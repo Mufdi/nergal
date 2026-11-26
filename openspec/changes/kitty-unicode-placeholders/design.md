@@ -31,7 +31,7 @@ Alternatives: fork or vendor termwiz and add `U` to `KittyImagePlacement` (every
 
 The session owns a `KittyKeyReader`: a `vtparse::VTParser` (git dependency, same tag, the exact crate termwiz uses) with an actor that only collects `apc_dispatch` data. Both parsers run the same state machine on the same bytes, so they end the same APCs at the same bytes, across reads. The reader keeps a payload only when `KittyImage::parse_apc` accepts it, the same filter termwiz applies in its own `apc_dispatch`, so the kept list lines up 1:1 with termwiz's `Action::KittyImage` actions of that read. For each kept payload it reads `U` and `q` from the raw keys, with the last duplicate winning, as `parse_apc` does.
 
-Pairing adds one check the settled plan did not spell out: a record is used only when its parsed `KittyImage` equals the termwiz action (`KittyImage` derives `PartialEq`). termwiz's tmux control mode (`DCS 1000 p`) bypasses vtparse, so the two can diverge there. On the first mismatch, that action and the rest of the read get no keys. Without keys the action takes the FRI-613 path, which is safe, so a divergence can cost a picture but never safety.
+Pairing adds one check the settled plan did not spell out: a record is used only when its parsed `KittyImage` equals the termwiz action (`KittyImage` derives `PartialEq`). termwiz's tmux control mode (`DCS 1000 p`) bypasses vtparse, so the two can diverge there. On the first mismatch, or when no record is left, that action and the rest of the read get unpaired keys: no `U`, and no permission to answer. Without `U` the action takes the FRI-613 path, which is safe. Without the permission a query is never answered, even if its own `q` key is absent, because the `q` value Nergal saw does not belong to it. In tmux control mode termwiz re-feeds an error string instead of the original bytes on a parse error (`parser/mod.rs:86-115`), so this case is real. A divergence can cost a picture, never an unrequested reply.
 
 `q` is needed because termwiz drops verbosity for queries (`KittyImage::Query` has no verbosity field).
 
@@ -66,13 +66,13 @@ Alternatives: kitty's exact semantics (virtual images survive `d=a`; nothing Ner
 
 ### D6. Nergal answers valid direct queries (settled)
 
-A query gets `ESC _ G i=<id> ; OK ESC \` when it names an id of at least 1, has no `q` or `q=0` (kitty sends no OK under `q=1` or `q=2`), is not chunked, passes the FRI-613 transmission checks (so a PNG query stays unanswered), and kitty is on. A terminal that reached a lifetime cap still answers: virtual images follow their own live budget (D7) and still draw there. Nergal never sends an error reply. The query is never stored and never reaches the emulator. File, temp-file and shared-memory queries fail the direct-data check and stay unanswered; the file is never opened.
+A query gets `ESC _ G i=<id> ; OK ESC \` when it was paired with an equal key record (D2), names an id of at least 1, has no `q` or `q=0` (kitty sends no OK under `q=1` or `q=2`), is not chunked, passes the FRI-613 transmission checks (so a PNG query stays unanswered), kitty is on, and the answer is on. `NERGAL_KITTY_QUERY=0`, read once when the gate is built like `NERGAL_DISABLE_KITTY`, turns off only the answer: kitty actions keep drawing, so chafa keeps working while probing programs fall back to sixel or iTerm2. It is the rollback for the regression in Risks without a release and without losing chafa. A terminal that reached a lifetime cap still answers: virtual images follow their own live budget (D7) and still draw there. Nergal never sends an error reply. The query is never stored and never reaches the emulator. File, temp-file and shared-memory queries fail the direct-data check and stay unanswered; the file is never opened.
 
 Order: `perform_capping_stacks` already applies actions in batches. A reply item closes the batch: the actions before it are applied, then the reply is written to the terminal's reply writer (the `status_reply` queue writer that the OSC 7501 reply uses), then the rest follow. wezterm writes its own answers through a `BufWriter` and a thread into the same queue, after the action runs, so the kitty answer always precedes wezterm's answers to later sequences, the DA1 included. An answer wezterm wrote for a sequence before the query can still be in wezterm's thread and arrive after the kitty answer; clients match replies by type, so this is accepted.
 
 A reply is about 15 bytes per query of at least 20 bytes, with no client-controlled text except the decimal id, so it cannot inject sequences or amplify output.
 
-Alternatives: no answer in a capped terminal (the first draft; dropped once virtual images left the lifetime caps, because a fresh Claude Code there could still draw); forward the query to the emulator with verbose replies (wezterm's query path runs its loader, which reads files; FRI-613 analysis).
+Alternatives: no answer in a capped terminal (the first draft; dropped once virtual images left the lifetime caps, because a fresh Claude Code there could still draw); widen the gate so fewer probing programs lose their pictures, by inferring `c` and `r` for direct placements from the image size (rejected: the gate keeps no per-image state, because wezterm's image cache can hand back other dimensions, FRI-613 D2, and an `a=p` names an image the gate never sized); only the `NERGAL_DISABLE_KITTY` rollback (it also turns chafa off, so a reply-only switch was added); forward the query to the emulator with verbose replies (wezterm's query path runs its loader, which reads files; FRI-613 analysis).
 
 ### D7. A live budget for virtual images (user, 2026-11-26)
 
@@ -84,7 +84,8 @@ Images bound for the emulator keep the FRI-613 lifetime caps, the paused notice 
 - Over budget, the action is dropped and logged (once per terminal until the next accepted virtual transmission). The terminal is not capped and shows no notice: the budget recovers on the next delete, and the notice says images are paused until the terminal is reopened, which would be false.
 - Virtual cells are not charged: a virtual placement holds no emulator cells and resolution allocates nothing per cell of its box.
 - The lifetime caps and the capped state do not apply to virtual images; a disabled gate still emits nothing.
-- A delete reaches the emulator, and counts toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator. wezterm's kitty delete only touches kitty placements (`kitty_remove_all_placements`), so skipping it before any kitty image reached wezterm changes nothing there. Without this rule, yazi's `d=A` per preview would reach the 4096-delete cap and pause the terminal.
+- A delete by id reaches the emulator, and counts toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator. A delete of all images (`d=a`/`d=A`) reaches it, and counts, only when a transmission or a placement reached the emulator since the last `All` that reached it; a second `All` in a row finds nothing new to remove. wezterm's kitty deletes only touch kitty placements (`kitty_remove_all_placements`), so a skipped delete changes nothing there. Without this rule, yazi's `d=A` per preview would reach the 4096-delete cap and pause the terminal, also after a single `chafa` image in the same terminal. A delete by id stays on the simpler rule, because knowing which ids the emulator holds needs the per-image state that FRI-613 D2 avoids. So after one emulator transmission, 4096 Claude Code image deletes (`d=I`) in one terminal can still reach the delete cap; this is rare and accepted.
+- `trip()` cancels only an emulator-bound in-flight transfer. A virtual transfer is not governed by the lifetime caps, so a cap reached between its chunks (for example by the stack check on an earlier placement in the same read) keeps it.
 
 Bounds per terminal: 256 MiB of virtual pixels plus one in-flight transfer of at most 64 MiB (and its decoded copy); 1024 store entries. A virtual transmission costs CPU linear in its own bytes and retains nothing past the budget. Placeholder resolution costs O(visible cells) per snapshot with O(1) work per cell (table lookup, map lookup, arithmetic).
 
@@ -139,6 +140,7 @@ flowchart LR
 
 ## Risks / Trade-offs
 
+- [Probing programs lose their fallback] → a program that picks kitty because Nergal answers the query, and then sends something the gate drops (direct PNG `f=100`, `o=z`, file, temp-file or shared-memory media, a direct placement without `c`/`r`, `a=f`), now draws nothing where it used to fall back to sixel or iTerm2. timg is a likely case (it sends PNG over kitty; not verified, not installed here). Accepted: Claude Code and yazi draw, chafa is unaffected. `NERGAL_KITTY_QUERY=0` restores the old fallback without a release and keeps chafa's kitty images.
 - [The two parsers diverge] → pairing checks equality and falls back to the FRI-613 path; the fallback can draw a Claude Code image at the cursor once, never unsafely. A test runs the Claude Code bytes split at every position.
 - [Double APC buffering] → an unterminated APC is held by both parsers, so the pre-existing unbounded buffer (FRI-629) costs twice the bytes. Constant factor; FRI-629 fixes both.
 - [Second parse costs CPU] → vtparse alone is a table-driven byte loop, lighter than termwiz's action building. A release-profile throughput check over 64 MiB of mixed output is part of verification.
@@ -152,10 +154,12 @@ flowchart LR
 - [Plain and virtual images use separate id spaces] → `a=t,i=5` and `a=T,U=1,i=5` do not replace each other. Accepted.
 - [A capped terminal still answers queries] → its virtual images still draw; a program that sends direct placements there (chafa does not query) sees nothing new, and the notice tells the user.
 - [Copying placeholder cells yields spaces] → accepted; kitty copies the private-use character.
+- [Two virtual images with the same pixels share a hash] → the `Rgba8` hash covers the bytes only, not the size (`WZ/termwiz/src/image.rs:269-310`), so a solid 20x40 and a solid 40x20 image collide in `ImageRegistry` and `terminal_image` can serve the wrong size. Low risk: Claude Code and yazi send real pictures. Noted, not fixed.
+- [The PTY write queue is unbounded] → pre-existing: `PtyWriteQueue` is an unbounded mpsc channel (`write_queue.rs:14`), and the DA1 answer already amplifies its query about 8 times. A kitty answer is smaller than its query, so it adds no amplification.
 
 ## Migration Plan
 
-No data migration. `NERGAL_DISABLE_KITTY=1` drops every kitty action, keeps the store empty and leaves every query unanswered, without a release. Rollback in a release: route `admit_keyed` to the FRI-613 behavior (no keys, no replies), which restores `kittyGraphics=no`.
+No data migration. `NERGAL_KITTY_QUERY=0` leaves every query unanswered and keeps kitty drawing, without a release. `NERGAL_DISABLE_KITTY=1` drops every kitty action, keeps the store empty and leaves every query unanswered, without a release. Rollback in a release: route `admit_keyed` to the FRI-613 behavior (no keys, no replies), which restores `kittyGraphics=no`.
 
 ## Open Questions
 

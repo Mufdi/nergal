@@ -2,7 +2,7 @@
 
 ### Requirement: Nergal reads kitty keys the emulator parser ignores
 
-The system SHALL feed every PTY read to a second parser from the same `vtparse` revision that termwiz uses, and SHALL collect the data of every APC it ends. Each collected APC SHALL be kept only when termwiz's own kitty parser (`KittyImage::parse_apc`) accepts it, so the collected list matches the kitty actions that the termwiz parser produces from the same bytes. For each kept APC, the system SHALL read the `U` key and the `q` key from the raw keys, the last value winning when a key repeats. The system SHALL pair each parsed kitty action with the next collected record of the same read, and SHALL use the record only when its parsed image equals the action. When they differ, that action and every later kitty action of the read SHALL be handled as having no `U` key and no `q` key, and the mismatch SHALL be logged.
+The system SHALL feed every PTY read to a second parser from the same `vtparse` revision that termwiz uses, and SHALL collect the data of every APC it ends. Each collected APC SHALL be kept only when termwiz's own kitty parser (`KittyImage::parse_apc`) accepts it, so the collected list matches the kitty actions that the termwiz parser produces from the same bytes. For each kept APC, the system SHALL read the `U` key and the `q` key from the raw keys, the last value winning when a key repeats. The system SHALL pair each parsed kitty action with the next collected record of the same read, and SHALL use the record only when its parsed image equals the action. When they differ, or no record is left, that action and every later kitty action of the read SHALL be handled as having no `U` key and as quiet, so none of them is ever answered whatever its keys say, and the mismatch SHALL be logged. Only a kitty action paired with an equal record SHALL be able to produce a query answer.
 
 #### Scenario: The U key is read
 
@@ -24,6 +24,18 @@ The system SHALL feed every PTY read to a second parser from the same `vtparse` 
 - **GIVEN** a read whose parsed kitty action is `a=T,f=32,s=1,v=1,i=42,c=1,r=1` and whose collected record carries a different image with `U=1`
 - **WHEN** the action is paired
 - **THEN** the action SHALL be handled as having no `U` key, so the emulator places it at the cursor
+
+#### Scenario: An unpaired query is never answered
+
+- **GIVEN** a read whose parsed kitty action is the query `i=31,s=1,v=1,a=q,t=d,f=24` and whose collected record differs from it or is missing
+- **WHEN** the action is paired and admitted
+- **THEN** nothing SHALL be written to the PTY
+
+#### Scenario: tmux control mode cannot trigger a reply
+
+- **GIVEN** the PTY output entered termwiz's tmux control mode with `ESC P 1000 p`
+- **WHEN** a later read carries malformed tmux lines and `ESC _ G i=31,s=1,v=1,a=q,t=d,f=24,q=2 ; AAAA ESC \`
+- **THEN** no kitty reply SHALL be written to the PTY
 
 ### Requirement: Nergal keeps kitty virtual placements
 
@@ -64,8 +76,8 @@ A transmission with a virtual placement (`a=T` with `U=1`) and a virtual placeme
 
 #### Scenario: Invalid PNG data is dropped
 
-- **WHEN** the PTY output carries `a=T,U=1,q=2,f=100,i=42,c=1,r=1` with a valid PNG whose first signature byte is changed, with a PNG whose `IHDR` width is 4097, with a PNG whose `IHDR` height is 0, and with the 8 signature bytes followed by an `IDAT` chunk
-- **THEN** the store SHALL stay empty and nothing SHALL reach the emulator
+- **WHEN** the PTY output carries `a=T,U=1,q=2,f=100,i=42,c=1,r=1` with a valid PNG whose first signature byte is changed, with a PNG whose `IHDR` width is 4097, with a PNG whose `IHDR` height is 0, with the 8 signature bytes followed by an `IDAT` chunk, with the 8 signature bytes alone, with the signature followed by 10 bytes of an `IHDR` chunk, and with the first 23 bytes of a valid PNG
+- **THEN** the store SHALL stay empty, nothing SHALL reach the emulator, and the app SHALL keep running
 
 #### Scenario: A PNG placement without U is still dropped
 
@@ -162,7 +174,7 @@ When the grid snapshot reads a visible cell whose text starts with `U+10EEEE`, t
 
 ### Requirement: Nergal answers the kitty graphics query
 
-The system SHALL answer a kitty query (`a=q`) by writing `ESC _ G i=<id> ; OK ESC \` to the PTY only when all of these hold: the query names an image id of at least 1; it has no `q` key or `q=0`; it is not chunked (`m` absent or 0); it is a transmission that the gate would forward (direct data, no compression, 24-bit RGB, 32-bit RGBA or no format, width and height in 1..=4096, no image number, exact decoded length); and kitty is not turned off with `NERGAL_DISABLE_KITTY=1`. A terminal that reached a kitty lifetime cap SHALL still answer, because virtual images follow their own live budget and still draw there. Every other query SHALL stay unanswered, including file, temp-file and shared-memory queries. A query SHALL never reach the emulator and SHALL never store an image. The answer SHALL go through the terminal's PTY write queue after the actions that come before the query in the same read are applied and before the actions after it are applied, so it reaches the PTY before any answer wezterm writes for sequences that follow the query.
+The system SHALL answer a kitty query (`a=q`) by writing `ESC _ G i=<id> ; OK ESC \` to the PTY only when all of these hold: the query was paired with an equal key record (requirement "Nergal reads kitty keys the emulator parser ignores"); it names an image id of at least 1; it has no `q` key or `q=0`; it is not chunked (`m` absent or 0); it is a transmission that the gate would forward (direct data, no compression, 24-bit RGB, 32-bit RGBA or no format, width and height in 1..=4096, no image number, exact decoded length); kitty is not turned off with `NERGAL_DISABLE_KITTY=1`; and the answer is not turned off with `NERGAL_KITTY_QUERY=0`. Both variables SHALL be read once, when the terminal is created. `NERGAL_KITTY_QUERY=0` SHALL change nothing else: kitty actions are still drawn, so a program that does not probe (chafa `-f kitty`) keeps working while probing programs fall back to their other protocols. A terminal that reached a kitty lifetime cap SHALL still answer, because virtual images follow their own live budget and still draw there. Every other query SHALL stay unanswered, including file, temp-file and shared-memory queries. A query SHALL never reach the emulator and SHALL never store an image. The answer SHALL go through the terminal's PTY write queue after the actions that come before the query in the same read are applied and before the actions after it are applied, so it reaches the PTY before any answer wezterm writes for sequences that follow the query.
 
 #### Scenario: Claude Code's probe is answered before its DA1 answer
 
@@ -189,6 +201,12 @@ The system SHALL answer a kitty query (`a=q`) by writing `ESC _ G i=<id> ; OK ES
 - **WHEN** a terminal of a Nergal started with `NERGAL_DISABLE_KITTY=1` receives the probe above
 - **THEN** nothing SHALL be written to the PTY
 
+#### Scenario: The answer can be turned off alone
+
+- **GIVEN** a terminal of a Nergal started with `NERGAL_KITTY_QUERY=0`
+- **WHEN** it receives the probe above, then `a=T,f=32,s=2,v=2,i=1,c=1,r=1` with the 2x2 image
+- **THEN** nothing SHALL be written to the PTY, and the emulator SHALL place image 1 at the cursor
+
 #### Scenario: A paused terminal still answers
 
 - **GIVEN** a terminal that reached its kitty lifetime cap and shows the paused notice
@@ -197,29 +215,51 @@ The system SHALL answer a kitty query (`a=q`) by writing `ESC _ G i=<id> ; OK ES
 
 ### Requirement: Virtual images stay under a live budget per terminal
 
-The images in Nergal's virtual image store SHALL count while they exist, per terminal: each image at the larger of width × height × 4, its stored byte length and 4 KiB, and each image as one virtual placement. The live totals SHALL never exceed 256 MiB and 1024 images. Replacing an image (a virtual transmission to a held id) SHALL refund the old entry before the new one is checked, and a delete that removes images from the store (`d=a`, `d=A`, `d=i`, `d=I`) SHALL refund them. A virtual transmission that would take a live total past its limit SHALL be dropped, the held entry for that id SHALL stay unchanged, and the drop SHALL be logged; the terminal SHALL NOT count as having reached a cap and SHALL show no notice, because the budget recovers when images are deleted. Virtual images SHALL NOT count toward the lifetime totals and SHALL NOT be dropped by a terminal that reached a lifetime cap. A kitty delete SHALL reach the emulator, and count toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator; before that it SHALL only update the store.
+The images in Nergal's virtual image store SHALL count while they exist, per terminal: each image at the larger of width × height × 4, its stored byte length and 4 KiB, and each image as one virtual placement. The live totals SHALL never exceed 256 MiB and 1024 images. Replacing an image (a virtual transmission to a held id) SHALL refund the old entry before the new one is checked, and a delete that removes images from the store (`d=a`, `d=A`, `d=i`, `d=I`) SHALL refund them. A virtual transmission that would take a live total past its limit SHALL be dropped, the held entry for that id SHALL stay unchanged, and the drop SHALL be logged; the terminal SHALL NOT count as having reached a cap and SHALL show no notice, because the budget recovers when images are deleted. Virtual images SHALL NOT count toward the lifetime totals and SHALL NOT be dropped by a terminal that reached a lifetime cap. A kitty delete by id SHALL reach the emulator, and count toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator. A kitty delete of all images SHALL reach the emulator, and count, only when a transmission or a placement reached the emulator since the last delete of all images that reached it. A delete that does not reach the emulator SHALL only update the store. Reaching a lifetime cap SHALL NOT cancel a virtual transmission whose chunks are still arriving.
 
 #### Scenario: A preview loop stays drawable
 
-- **WHEN** a program transmits 500 images of 800x600 RGBA with `a=T,U=1,q=2,C=1,i=7`, each followed by its placeholder cells, and sends `q=2,a=d,d=A` between previews
+- **GIVEN** a terminal whose live budget is set to 4 images and 1 MiB
+- **WHEN** a program transmits 500 images of 100x100 RGBA with `a=T,U=1,q=2,C=1,i=7`, each followed by its placeholder cells, and sends `q=2,a=d,d=A` between previews
 - **THEN** every preview SHALL draw image runs, the store SHALL hold at most one image, and no notice SHALL be shown
+
+#### Scenario: Repeated deletes of all images reach the emulator once
+
+- **GIVEN** a terminal where `chafa` placed one image through the emulator
+- **WHEN** a program then sends `q=2,a=d,d=A` 5000 times, with only virtual transmissions between them
+- **THEN** exactly one of those deletes SHALL reach the emulator, and no notice SHALL be shown
+
+#### Scenario: A cap reached mid-transfer keeps the virtual image
+
+- **GIVEN** 8 images stacked on the cells at the cursor
+- **WHEN** one read carries a ninth placement at the cursor and then the first chunk (`m=1`) of `a=T,U=1,q=2,f=32,s=20,v=40,i=42,c=2,r=2`, and the next read carries its final chunk (`m=0,q=2`)
+- **THEN** the ninth placement SHALL be dropped and the notice shown, and the store SHALL hold image 42
 
 #### Scenario: Replacing the same id refunds the old image
 
-- **WHEN** 100 images of 4096x4096 RGBA (64 MiB each) are transmitted with `a=T,U=1,c=1,r=1,i=9` and no delete
-- **THEN** every one SHALL be kept in turn, and the live bytes SHALL stay at 64 MiB
+- **GIVEN** a terminal whose live budget is set to 1 MiB
+- **WHEN** 100 images of 256x256 RGBA (256 KiB each) are transmitted with `a=T,U=1,c=1,r=1,i=9` and no delete
+- **THEN** every one SHALL be kept in turn, and the live bytes SHALL stay at 256 KiB
 
-#### Scenario: Live bytes never exceed 256 MiB
+#### Scenario: Live bytes never exceed the budget
 
-- **WHEN** 4096x4096 RGBA images are transmitted with `a=T,U=1,c=1,r=1` to ids 1 to 5
-- **THEN** ids 1 to 4 SHALL be kept, id 5 SHALL be dropped, the live bytes SHALL be 256 MiB, and no notice SHALL be shown
+- **GIVEN** a terminal whose live budget is set to 1 MiB
+- **WHEN** 256x256 RGBA images are transmitted with `a=T,U=1,c=1,r=1` to ids 1 to 5
+- **THEN** ids 1 to 4 SHALL be kept, id 5 SHALL be dropped, the live bytes SHALL be 1 MiB, and no notice SHALL be shown
 - **AND WHEN** the program then sends `a=d,d=I,i=1` and transmits id 5 again
 - **THEN** id 5 SHALL be kept
 
 #### Scenario: The live image count is capped
 
-- **WHEN** 1025 distinct 1x1 images are transmitted with `a=T,U=1,c=1,r=1`
-- **THEN** the first 1024 SHALL be kept and the last SHALL be dropped, with no notice
+- **GIVEN** a terminal whose live budget is set to 4 images
+- **WHEN** 5 distinct 1x1 images are transmitted with `a=T,U=1,c=1,r=1`
+- **THEN** the first 4 SHALL be kept and the last SHALL be dropped, with no notice
+
+#### Scenario: The default budget holds 256 MiB and 1024 images
+
+- **GIVEN** a terminal with the default limits
+- **WHEN** 4096x4096 RGBA images (64 MiB each) are transmitted with `a=T,U=1,c=1,r=1` to ids 1 to 5, then all are deleted with `a=d,d=A`, then 1025 distinct 1x1 images are transmitted the same way
+- **THEN** ids 1 to 4 SHALL be kept and id 5 dropped, and later the first 1024 small images SHALL be kept and the last dropped, with no notice
 
 #### Scenario: Deletes without emulator images do not count
 

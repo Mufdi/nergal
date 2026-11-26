@@ -1,0 +1,162 @@
+## Context
+
+FRI-613 (archived `2026-11-26-kitty-graphics-canvas`) made Nergal parse PTY output with its own termwiz parser, pass kitty actions through `KittyGate` (typed allowlist, chunk assembly, lifetime caps, quiet verbosity) and apply them with `perform_actions`. It left two gaps that block Claude Code images: queries are dropped unanswered, and termwiz ignores the `U` key, so a `U=1` transmission is an ordinary placement at the cursor (FRI-613 design D2 residual).
+
+Claude Code 2.1.332 (installed binary, read 2026-11-26) works like this:
+- Probe: `i=31,s=1,v=1,a=q,t=d,f=24;AAAA`, then a DA1. It sets `kittyGraphics=yes` only on `ESC _ G i=31 ; OK ESC \`. A second probe asks for the file medium (`t=f,f=32`).
+- Transmit: `a=T,U=1,q=2,f=<24|32|100>,s,v,i,c,r` with base64 chunks; continuation chunks are `m=1,q=2` and `m=0,q=2`. `c` and `r` are at most 297.
+- Placeholders: per row, `38;5;<id>` (small ids) or `38;2;R;G;B`, then per cell `U+10EEEE`, the row diacritic and the column diacritic.
+- Delete: `a=d,d=I,i=<id>,q=2`.
+- A mod `Image` source is `{ png }`, `{ rgba, width, height }`, `{ file, … }` or `{ shm, … }`; the format follows the source.
+
+yazi 26.1.22 (installed binary) sends the same probe and switches to kitty placeholders when it is answered: `q=2,a=T,C=1,U=1,f=..,s=..,v=..,i=..,m=..` with no `c` or `r`, and deletes with `q=2,a=d,d=A`. chafa `-f kitty` uses direct placements (`a=T` without `U`).
+
+Kitty protocol reference: https://sw.kovidgoyal.net/kitty/graphics-protocol/ ("Querying support", "Unicode placeholders", "Deleting images"). Row/column diacritics: `gen/rowcolumn-diacritics.txt` in the kitty repository, a data table of 297 code points (combining class 230, from Unicode 6.0.0), sorted ascending, index 0 = U+0305, 1 = U+030D, 2 = U+030E, 296 = U+1D244.
+
+## Goals / Non-Goals
+
+**Goals:** Claude Code mod images and yazi previews draw through kitty placeholders; `claude --debug` logs `kittyGraphics=yes`; chafa keeps working; no file access, unintended reply, crash, or unbounded memory or CPU from PTY output.
+
+**Non-Goals:** the file, temp-file and shared-memory media (the second Claude Code probe stays unanswered); PNG for emulator placements (PNG is accepted for virtual images only, D9); decoding PNG in the backend; feature queries (`e=`); relative placements (`P`, `Q`); placement ids on virtual placements; kitty's `d=r`/`d=n` deletes; images with a virtual placement that were transmitted by a separate `a=t`; the unbounded vtparse APC buffer (FRI-629); extreme pathological inputs beyond crash, file access, replies and unbounded resources (user, 2026-11-26).
+
+## Decisions
+
+### D1. No fork, no upstream adoption (settled)
+
+wezterm/termwiz stay at tag `20240203-110809-5046fc22`, unpatched.
+
+Alternatives: fork or vendor termwiz and add `U` to `KittyImagePlacement` (every wezterm update carries the patch; ruled out with FRI-613); adopt upstream PR #7924 (open since 2026-07-11, "Need Direction Review", built on a much newer wezterm, so it means a large upgrade); wait for upstream (no date, Claude Code images stay off).
+
+### D2. A second vtparse parser reads the ignored keys (settled)
+
+The session owns a `KittyKeyReader`: a `vtparse::VTParser` (git dependency, same tag, the exact crate termwiz uses) with an actor that only collects `apc_dispatch` data. Both parsers run the same state machine on the same bytes, so they end the same APCs at the same bytes, across reads. The reader keeps a payload only when `KittyImage::parse_apc` accepts it, the same filter termwiz applies in its own `apc_dispatch`, so the kept list lines up 1:1 with termwiz's `Action::KittyImage` actions of that read. For each kept payload it reads `U` and `q` from the raw keys, with the last duplicate winning, as `parse_apc` does.
+
+Pairing adds one check the settled plan did not spell out: a record is used only when its parsed `KittyImage` equals the termwiz action (`KittyImage` derives `PartialEq`). termwiz's tmux control mode (`DCS 1000 p`) bypasses vtparse, so the two can diverge there. On the first mismatch, that action and the rest of the read get no keys. Without keys the action takes the FRI-613 path, which is safe, so a divergence can cost a picture but never safety.
+
+`q` is needed because termwiz drops verbosity for queries (`KittyImage::Query` has no verbosity field).
+
+Alternatives: vendored termwiz (same cost as a fork); a raw-byte scanner (FRI-613 iprev round 1 showed every divergence from vtparse is a bypass; here a divergence would only mislabel `U`, but the second vtparse is exact for the same effort); waiting for upstream.
+
+### D3. Nergal keeps virtual images (settled)
+
+`a=T,U=1` and `a=p,U=1` never reach the emulator. The gate emits a virtual operation and the session applies it to `VirtualImages`, a per-terminal map from image id to the image (`Arc<termwiz::image::ImageData>`: RGBA, with RGB converted as wezterm does, or the undecoded PNG of D9), its pixel size, and its virtual columns and rows.
+
+Rules, chosen for Claude Code and yazi:
+- The transmission checks are FRI-613's (direct RGB/RGBA, 1..=4096 per side, exact length, chunk assembly), plus PNG (D9). An image id of at least 1 is required, because placeholders name images by id.
+- `c` and `r` are each in 1..=297. Rows above 297 cannot be addressed with diacritics. When both are absent (yazi), they are `ceil(width / cell width)` and `ceil(height / cell height)` of the image size (`s` and `v`, or the PNG header), with the cell size of the `CSI 16 t` answer (`pixel_width / cols`, `pixel_height / rows`). One given without the other is dropped.
+- `x`, `y` absent or 0; `w`, `h` absent. `X`, `Y`, `z`, `p` and `C` are ignored. Tiles draw at z 0.
+- One virtual placement per image id; a new `a=T,U=1` to a held id replaces the entry; `a=p,U=1` changes the columns and rows of a held id and needs explicit `c` and `r`.
+- `a=p,U=1` for an id Nergal does not hold does nothing. An image sent with `a=t` goes to the emulator (FRI-613), and Nergal cannot read it back, because wezterm's image map is private. So the two-step flow of the kitty docs (`a=t`, then `a=p,U=1`) draws nothing. Claude Code and yazi send `a=T,U=1` in one action.
+
+Alternatives: forward the transmission half to the emulator and keep a copy (doubles memory; the emulator copy is never drawn); keep a copy of every `a=t` so `a=p,U=1` can use it (doubles memory for every plain transmission); write tiles into the emulator's cells (needs placements at the placeholder positions, which brings back the clone and stacking costs of FRI-613 Revisions 1 and 2, and placeholders move as text).
+
+### D4. Placeholders resolve in the grid snapshot
+
+`grid_snapshot` already walks every visible cell. For each line it runs a pure resolver (`kitty_placeholder`): a cell whose text starts with `U+10EEEE` is parsed (diacritics by binary search in the 297-entry table), the kitty inference rules fill missing values from the placeholder cell directly to the left, and a missing value no rule supplies is 0. The image id comes from the foreground color, plus the third diacritic as bits 24 to 31. The resolver fits the image into its box (columns × cell width by rows × cell height), keeping the aspect ratio and centering it, and turns each cell's share into `u`/`v` fractions plus pixel padding. Adjacent cells of one row with contiguous slices merge into one run. The runs join the row's wezterm runs, so the differ, `terminal_image`, the frontend cache and the three-layer painter work unchanged. The session registers each drawn virtual image in `ImageRegistry` like a wezterm image (weak entry; the store holds the strong one). Every placeholder cell is sent with text `" "`.
+
+Kitty's text says only "fit to the specified rectangle, its aspect ratio preserved"; centering is Nergal's choice. Claude Code sizes `c` and `r` from the image, so the fit nearly fills the box.
+
+Alternatives: resolve in the frontend (it would need the store's ids and sizes over IPC, and the backend still owns the bytes); resolve once at print time and cache per cell (placeholders move as text; the emulator owns the cells).
+
+### D5. Deletes also clear virtual images (settled)
+
+A forwarded `d=a`/`d=A` empties the store and a forwarded `d=i`/`d=I` removes that id, lower case included. Kitty differs: `d=a` never touches virtual placements, and lower case keeps the image data. Nergal frees more, so memory stays smaller; yazi relies on `d=A` to clear its previews; Claude Code uses `d=I`.
+
+Alternatives: kitty's exact semantics (virtual images survive `d=a`; nothing Nergal targets needs that).
+
+### D6. Nergal answers valid direct queries (settled)
+
+A query gets `ESC _ G i=<id> ; OK ESC \` when it names an id of at least 1, has no `q` or `q=0` (kitty sends no OK under `q=1` or `q=2`), is not chunked, passes the FRI-613 transmission checks (so a PNG query stays unanswered), and kitty is on. A terminal that reached a lifetime cap still answers: virtual images follow their own live budget (D7) and still draw there. Nergal never sends an error reply. The query is never stored and never reaches the emulator. File, temp-file and shared-memory queries fail the direct-data check and stay unanswered; the file is never opened.
+
+Order: `perform_capping_stacks` already applies actions in batches. A reply item closes the batch: the actions before it are applied, then the reply is written to the terminal's reply writer (the `status_reply` queue writer that the OSC 7501 reply uses), then the rest follow. wezterm writes its own answers through a `BufWriter` and a thread into the same queue, after the action runs, so the kitty answer always precedes wezterm's answers to later sequences, the DA1 included. An answer wezterm wrote for a sequence before the query can still be in wezterm's thread and arrive after the kitty answer; clients match replies by type, so this is accepted.
+
+A reply is about 15 bytes per query of at least 20 bytes, with no client-controlled text except the decimal id, so it cannot inject sequences or amplify output.
+
+Alternatives: no answer in a capped terminal (the first draft; dropped once virtual images left the lifetime caps, because a fresh Claude Code there could still draw); forward the query to the emulator with verbose replies (wezterm's query path runs its loader, which reads files; FRI-613 analysis).
+
+### D7. A live budget for virtual images (user, 2026-11-26)
+
+Images bound for the emulator keep the FRI-613 lifetime caps, the paused notice and the stack depth cap unchanged, because wezterm's memory cannot be observed. Nergal owns virtual images exactly, so they follow a live budget instead. The gate keeps a ledger, image id → charged bytes, that mirrors the store; it is the only source of store operations, so the two cannot drift.
+
+- Charge per image: the larger of width × height × 4, its stored byte length (a PNG can carry extra chunks) and 4 KiB. Limits: 256 MiB live and 1024 live images; each held image is one virtual placement.
+- A virtual transmission to a held id is checked against the live total minus that id's charge. When it fits, the old entry is refunded and replaced. When it does not fit, it is dropped and the old entry stays.
+- A delete refunds what it removes from the store (`d=a`/`d=A` everything, `d=i`/`d=I` one id).
+- Over budget, the action is dropped and logged (once per terminal until the next accepted virtual transmission). The terminal is not capped and shows no notice: the budget recovers on the next delete, and the notice says images are paused until the terminal is reopened, which would be false.
+- Virtual cells are not charged: a virtual placement holds no emulator cells and resolution allocates nothing per cell of its box.
+- The lifetime caps and the capped state do not apply to virtual images; a disabled gate still emits nothing.
+- A delete reaches the emulator, and counts toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator. wezterm's kitty delete only touches kitty placements (`kitty_remove_all_placements`), so skipping it before any kitty image reached wezterm changes nothing there. Without this rule, yazi's `d=A` per preview would reach the 4096-delete cap and pause the terminal.
+
+Bounds per terminal: 256 MiB of virtual pixels plus one in-flight transfer of at most 64 MiB (and its decoded copy); 1024 store entries. A virtual transmission costs CPU linear in its own bytes and retains nothing past the budget. Placeholder resolution costs O(visible cells) per snapshot with O(1) work per cell (table lookup, map lookup, arithmetic).
+
+Alternatives (user decision):
+- Keep the lifetime caps for virtual images (the first draft): simplest, but yazi pauses after about 130 previews of 800x600.
+- Live budget that pauses the terminal when exceeded, with the notice: one rule for both kinds, but the notice would promise a pause until reopening while a delete recovers the budget.
+- Live budget with a drop and no notice (chosen): a program that exceeds 256 MiB of live images loses only the new image until it deletes old ones.
+
+### D9. PNG for virtual images only (user, 2026-11-26)
+
+A Claude Code mod `Image` with a `{ png }` source sends `f=100`. For a virtual transmission, the gate accepts PNG when the assembled bytes start with the 8-byte PNG signature, followed by an `IHDR` chunk (length 13) whose big-endian width and height are each in 1..=4096. Nergal never decodes the PNG. The store keeps the bytes as `ImageDataType::EncodedFile`, and `terminal_image` serves them as kind 1 through the FRI-611 path that iTerm2 PNGs use: `payload_for` passes PNG, JPEG and GIF through by signature and takes the size from the header. WebKit decodes the PNG under the frontend's decoded-size budget, which counts width × height × 4 from the response header. `s` and `v` are ignored for PNG. A PNG transfer has no declared size, so the gate caps the collected bytes at 64 MiB, the in-flight bound FRI-613 already uses. Emulator placements keep dropping PNG.
+
+Alternatives (user decision):
+- Keep dropping PNG (the first draft): Claude Code `{ png }` mod images draw nothing.
+- Decode PNG in the backend to RGBA: one format in the store, but a decoder on the PTY reader thread under the session lock, with decompression-bomb limits to maintain.
+- Undecoded PNG served as kind 1 (chosen): no backend decoder; WebKit already decodes untrusted iTerm2 PNGs the same way.
+
+### User decisions (2026-11-26)
+
+The user settled the two open questions of the first draft: PNG for virtual images only, undecoded, sized from `IHDR` and served through the FRI-611 encoded path (D9); and a live budget for virtual images with refunds on delete and replacement, while emulator images keep the FRI-613 lifetime caps (D7). The over-budget rule (drop without a notice) and the delete-forwarding rule are the minimal consistent choices for that decision, recorded in D7.
+
+### D8. The gate keeps `admit` and adds a keyed entry point
+
+`KittyGate::admit(actions, cols, rows) -> Vec<Action>` keeps its signature and behavior (no keys, no replies, no virtual operations), so the 1436 lines of FRI-613 gate tests keep compiling and passing. A new entry point takes the actions paired with their keys and the cell size, and returns ordered items: an action for the emulator, a virtual operation, or a reply. `admit` becomes a thin wrapper that keeps only the emulator actions. The continuation check already ignores verbosity, so `m=1,q=2` continuations are accepted today; the spec now says so.
+
+Alternatives: change `admit`'s signature (rewrites every locked FRI-613 test); a second gate for virtual images (two sets of totals for one cap).
+
+### Byte flow
+
+```mermaid
+flowchart LR
+  PTY[PTY read] --> RAW[raw bytes]
+  RAW --> SYNC[DEC 2026 tracker]
+  RAW --> OSC[OSC 7501 scanner]
+  OSC -->|query| WQ[per-PTY write queue]
+  RAW --> TP[termwiz Parser]
+  RAW --> KR[KittyKeyReader: vtparse APC collector + parse_apc filter]
+  TP --> PAIR[pair kitty actions with records by equality]
+  KR --> PAIR
+  PAIR --> G[KittyGate keyed: allowlist, chunks, Quiet, lifetime caps for emulator, live budget for virtual]
+  G -->|emulator action| STACK[stack depth check]
+  STACK --> EMU[terminal.perform_actions]
+  G -->|virtual op| VS[VirtualImages store: RGBA or undecoded PNG]
+  G -->|a=q reply, after prior batch| WQ
+  EMU -->|wezterm replies via its writer thread| WQ
+  EMU --> SNAP[grid_snapshot]
+  VS --> RES[placeholder resolver]
+  SNAP --> RES
+  RES --> RUNS[image runs + blank placeholder text]
+  RUNS --> CANVAS[frontend cache + paintRow layers]
+```
+
+## Risks / Trade-offs
+
+- [The two parsers diverge] → pairing checks equality and falls back to the FRI-613 path; the fallback can draw a Claude Code image at the cursor once, never unsafely. A test runs the Claude Code bytes split at every position.
+- [Double APC buffering] → an unterminated APC is held by both parsers, so the pre-existing unbounded buffer (FRI-629) costs twice the bytes. Constant factor; FRI-629 fixes both.
+- [Second parse costs CPU] → vtparse alone is a table-driven byte loop, lighter than termwiz's action building. A release-profile throughput check over 64 MiB of mixed output is part of verification.
+- [A diacritic split from its placeholder across PTY reads is lost] → wezterm flushes printed text at the end of each `perform_actions` call and drops a leading zero-width grapheme (upstream behavior, same with `advance_bytes`). The inference rules recover a cell that lost its diacritics when its left neighbor is a placeholder of the same row; a lost row diacritic in column 0 makes that cell draw the tile of row 0. Rare (one read boundary per several KiB of placeholder text) and limited to one cell. A carry of trailing print actions across reads is possible later but delays the last printed character.
+- [A program keeps more than 256 MiB of live virtual images] → the new image is dropped without a notice and logged; it draws again once the program deletes old images. Claude Code and yazi delete what they replace.
+- [WebKit decodes untrusted PNG] → the same exposure as iTerm2 PNGs today; the size is checked from `IHDR` (1..=4096 per side) before the bytes are stored, and the frontend budget counts the decoded size from the header. A PNG whose `IHDR` lies about its size fails or draws wrongly in WebKit; it cannot grow backend memory past its charged byte length.
+- [A PNG query stays unanswered] → queries use the emulator transmission checks; Claude Code probes with `f=24` only.
+- [`d=a` removes virtual images, unlike kitty] → accepted (D5).
+- [The two-step `a=t` then `a=p,U=1` draws nothing] → accepted (D3); the targeted programs send `a=T,U=1`.
+- [One virtual placement per image id] → the placement id (`p`, underline color) is ignored; two virtual placements of one image show the last one's size.
+- [Plain and virtual images use separate id spaces] → `a=t,i=5` and `a=T,U=1,i=5` do not replace each other. Accepted.
+- [A capped terminal still answers queries] → its virtual images still draw; a program that sends direct placements there (chafa does not query) sees nothing new, and the notice tells the user.
+- [Copying placeholder cells yields spaces] → accepted; kitty copies the private-use character.
+
+## Migration Plan
+
+No data migration. `NERGAL_DISABLE_KITTY=1` drops every kitty action, keeps the store empty and leaves every query unanswered, without a release. Rollback in a release: route `admit_keyed` to the FRI-613 behavior (no keys, no replies), which restores `kittyGraphics=no`.
+
+## Open Questions
+
+None. The first draft's two questions (PNG, lifetime caps for virtual images) were settled by the user on 2026-11-26 (D9, D7).

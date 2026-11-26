@@ -1,0 +1,17 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "critical",
+  "spec_target": "terminal-wezterm",
+  "tracker": { "system": "linear", "id": "FRI-624", "pending": [] },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": { "rounds": 0, "verdict": null },
+  "interview_answers": {
+    "order": "Kitty first: FRI-613 then FRI-624 (user, 2026-11-26); the iTerm2 identity was rejected (needs /tui fullscreen, misleads other apps).",
+    "no_fork": "No fork or patch of wezterm/termwiz (user, FRI-613); upstream PR #7924 not adopted (open, targets a much newer wezterm).",
+    "edge_cases": "Do not keep hunting extreme pathological edge cases (user, 2026-11-26): plan for Claude Code, yazi and chafa; report only crashes, file access, unintended PTY replies or unbounded memory/CPU.",
+    "caps": "FRI-613 lifetime caps per terminal (256 MiB, 131,072 cells, 4096 transmissions, 1024 placements, 4096 deletes) with the paused-images notice, plus the stack depth cap of 8, stay in force (user, 2026-11-26)."
+  },
+  "events": []
+}

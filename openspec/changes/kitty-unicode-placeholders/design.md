@@ -140,6 +140,9 @@ flowchart LR
 
 ## Risks / Trade-offs
 
+- [tmux control mode desyncs the two parsers] → termwiz stops feeding its `VTParser` in tmux control mode (`WZ/termwiz/src/escape/parser/mod.rs:86-115`) while the key reader keeps reading raw bytes, so the two run apart until the next `ESC` resynchronizes them. The equality check and `reply_allowed` keep it safe; the cost is at most one Claude Code image drawn at the cursor after leaving tmux mode. The tmux Red test guards the reply rule; the main guarantee is the default-keys tests (no record or an unequal record → no reply).
+- [`emulator_touched` is set when an action is emitted, not applied] → a placement the stack check drops later still sets it; the effect is at most one extra `d=A` reaching the emulator and counting toward the delete cap.
+
 - [Probing programs lose their fallback] → a program that picks kitty because Nergal answers the query, and then sends something the gate drops (direct PNG `f=100`, `o=z`, file, temp-file or shared-memory media, a direct placement without `c`/`r`, `a=f`), now draws nothing where it used to fall back to sixel or iTerm2. timg is a likely case (it sends PNG over kitty; not verified, not installed here). Accepted: Claude Code and yazi draw, chafa is unaffected. `NERGAL_KITTY_QUERY=0` restores the old fallback without a release and keeps chafa's kitty images.
 - [The two parsers diverge] → pairing checks equality and falls back to the FRI-613 path; the fallback can draw a Claude Code image at the cursor once, never unsafely. A test runs the Claude Code bytes split at every position.
 - [Double APC buffering] → an unterminated APC is held by both parsers, so the pre-existing unbounded buffer (FRI-629) costs twice the bytes. Constant factor; FRI-629 fixes both.

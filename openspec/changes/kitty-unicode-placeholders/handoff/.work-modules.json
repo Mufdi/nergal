@@ -8,11 +8,11 @@
     "id": "FRI-624",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 2,
+    "verdict": "APPROVED"
   },
   "interview_answers": {
     "order": "Kitty first: FRI-613 then FRI-624 (user, 2026-11-26); the iTerm2 identity was rejected (needs /tui fullscreen, misleads other apps).",
@@ -22,5 +22,11 @@
     "png": "Support PNG (f=100) for placeholder (virtual) images only: Nergal reads the size from the IHDR header (4096 px limit, charged w*h*4) without decoding and serves it through the FRI-611 encoded path; real placements stay without PNG (user, 2026-11-26).",
     "virtual_budget": "Live budget for Nergal-owned virtual images: they count while they exist and deletes/replacements refund them (max 256 MiB live and the same placement count); images bound for wezterm keep the FRI-613 lifetime caps (user, 2026-11-26)."
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-11-26",
+      "type": "validated",
+      "note": "iprev opus r1 REVISE (2 medium, 5 low, all applied) → r2 APPROVED (4 low applied); openspec validate green."
+    }
+  ]
 }

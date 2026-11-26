@@ -1319,3 +1319,7 @@ mod session_query_seen_tests;
 #[cfg(test)]
 #[path = "session_kitty_tests.rs"]
 mod kitty_tests;
+
+#[cfg(test)]
+#[path = "session_placeholder_tests.rs"]
+mod placeholder_tests;

@@ -1,0 +1,5 @@
+caf2324d20f4050228ddf3eee6d3040ff5fb598d  src-tauri/src/terminal/kitty_apc_tests.rs
+6a353708fec2a3642e854b58cc511864bbde4ca9  src-tauri/src/terminal/kitty_placeholder_tests.rs
+a237794ffe7df9eeab6d3521498972fa56da3f34  src-tauri/src/terminal/kitty_virtual_tests.rs
+9316ea9a281aa7d3113cf342c92903f109d1a0f3  src-tauri/src/terminal/kitty_gate_keyed_tests.rs
+5aaa23c2035abf0928b4e8802ecd32bb8ee9f565  src-tauri/src/terminal/session_placeholder_tests.rs

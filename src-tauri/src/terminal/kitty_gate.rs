@@ -438,3 +438,7 @@ fn decode_chunk(chunk: &str, max_len: usize) -> Option<Vec<u8>> {
 #[cfg(test)]
 #[path = "kitty_gate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "kitty_gate_keyed_tests.rs"]
+mod keyed_tests;

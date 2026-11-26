@@ -135,9 +135,9 @@ When the grid snapshot reads a visible cell whose text starts with `U+10EEEE`, t
 
 #### Scenario: A true color names a 24-bit id
 
-- **GIVEN** the store holds image 657164 with 1 column and 1 row
+- **GIVEN** the store holds image 658188 with 1 column and 1 row
 - **WHEN** the PTY output carries `ESC [ 38 ; 2 ; 10 ; 11 ; 12 m U+10EEEE U+0305 U+0305`
-- **THEN** the cell SHALL carry a run for image 657164
+- **THEN** the cell SHALL carry a run for image 658188
 
 #### Scenario: A fitted image is centered
 
@@ -161,7 +161,7 @@ When the grid snapshot reads a visible cell whose text starts with `U+10EEEE`, t
 #### Scenario: yazi-style placeholders draw
 
 - **GIVEN** a terminal with 10x20 px cells
-- **WHEN** the PTY output carries `a=T,U=1,q=2,C=1,f=32,s=30,v=40,i=657164,m=0` with 4800 decoded bytes, then, for rows 0 and 1, `ESC [ <row+1> ; 1 H ESC [ 38 ; 2 ; 10 ; 11 ; 12 m` and three cells of `U+10EEEE`, the row diacritic and the column diacritic
+- **WHEN** the PTY output carries `a=T,U=1,q=2,C=1,f=32,s=30,v=40,i=658188,m=0` with 4800 decoded bytes, then, for rows 0 and 1, `ESC [ <row+1> ; 1 H ESC [ 38 ; 2 ; 10 ; 11 ; 12 m` and three cells of `U+10EEEE`, the row diacritic and the column diacritic
 - **THEN** rows 0 and 1 SHALL each carry one run with column 0 and span 3
 - **AND WHEN** the PTY output then carries `q=2,a=d,d=A`
 - **THEN** the next grid snapshot SHALL carry no run on rows 0 and 1

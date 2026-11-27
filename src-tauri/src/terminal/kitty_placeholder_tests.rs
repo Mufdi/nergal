@@ -42,17 +42,12 @@ fn palette(n: u8) -> ColorAttribute {
 fn assert_runs(actual: &[Tile], expected: &[Expected]) {
     assert_eq!(actual.len(), expected.len(), "number of runs");
     for (tile, (col, span, uv, pad)) in actual.iter().zip(expected) {
-        assert_eq!((tile.col as usize, tile.span as usize), (*col, *span));
+        assert_eq!((tile.col, tile.span), (*col, *span));
         let got_uv = [tile.u0, tile.v0, tile.u1, tile.v1];
         for (g, e) in got_uv.iter().zip(uv) {
             assert!((g - e).abs() < EPS, "uv {got_uv:?} vs {uv:?}");
         }
-        let got_pad = [
-            tile.pad_left as u16,
-            tile.pad_top as u16,
-            tile.pad_right as u16,
-            tile.pad_bottom as u16,
-        ];
+        let got_pad = [tile.pad_left, tile.pad_top, tile.pad_right, tile.pad_bottom];
         assert_eq!(&got_pad, pad);
     }
 }
@@ -310,7 +305,7 @@ fn a_left_neighbor_of_another_color_supplies_nothing() {
     ];
 
     assert_runs(
-        &resolve_line(&cells, &both, CELL_W, CELL_H),
+        &resolve_line(&cells, both, CELL_W, CELL_H),
         &[
             (0, 1, [0.5, 0.5, 1.0, 1.0], [0; 4]),
             (1, 1, [0.0, 0.0, 0.5, 0.5], [0; 4]),

@@ -3,7 +3,6 @@ use std::sync::Arc;
 use termwiz::image::{ImageData, ImageDataType};
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct VirtualImage {
     pub data: Arc<ImageData>,
     pub width: u32,
@@ -13,14 +12,12 @@ pub struct VirtualImage {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum VirtualPixels {
     Raw { bytes_per_pixel: u8, bytes: Vec<u8> },
     Png(Vec<u8>),
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum VirtualOp {
     Store {
         image_id: u32,
@@ -48,7 +45,6 @@ pub struct VirtualImages {
 }
 
 impl VirtualImages {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn apply(&mut self, op: VirtualOp) {
         match op {
             VirtualOp::Store {
@@ -94,12 +90,10 @@ impl VirtualImages {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn get(&self, image_id: u32) -> Option<&VirtualImage> {
         self.images.get(&image_id)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn len(&self) -> usize {
         self.images.len()
     }

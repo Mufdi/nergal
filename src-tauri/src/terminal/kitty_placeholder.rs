@@ -6,7 +6,6 @@ const PLACEHOLDER: char = '\u{10EEEE}';
 const MAX_DIACRITICS: usize = 3;
 
 /// kitty's rowcolumn-diacritics table (index = value), sorted for binary search.
-#[cfg_attr(not(test), allow(dead_code))]
 pub const ROW_COLUMN_DIACRITICS: [char; 297] = [
     '\u{0305}',
     '\u{030D}',
@@ -308,7 +307,6 @@ pub const ROW_COLUMN_DIACRITICS: [char; 297] = [
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum Parsed {
     Malformed,
     Placeholder {
@@ -319,7 +317,6 @@ pub enum Parsed {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct PlaceholderCell {
     pub col: usize,
     pub parsed: Parsed,
@@ -328,7 +325,6 @@ pub struct PlaceholderCell {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Tile {
     pub image: Arc<ImageData>,
     pub col: usize,
@@ -343,7 +339,6 @@ pub struct Tile {
     pub pad_bottom: u16,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_cell(text: &str) -> Option<Parsed> {
     let mut chars = text.chars();
     if chars.next() != Some(PLACEHOLDER) {
@@ -509,7 +504,6 @@ fn extends(prev: &Tile, next: &Tile) -> bool {
 
 /// `cells` are one line's placeholder cells, left to right. `lookup` maps an
 /// image id to `(data, width, height, columns, rows)`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn resolve_line(
     cells: &[PlaceholderCell],
     lookup: impl Fn(u32) -> Option<(Arc<ImageData>, u32, u32, u32, u32)>,

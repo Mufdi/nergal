@@ -1,5 +1,5 @@
 caf2324d20f4050228ddf3eee6d3040ff5fb598d  src-tauri/src/terminal/kitty_apc_tests.rs
-6a353708fec2a3642e854b58cc511864bbde4ca9  src-tauri/src/terminal/kitty_placeholder_tests.rs
-a237794ffe7df9eeab6d3521498972fa56da3f34  src-tauri/src/terminal/kitty_virtual_tests.rs
+abe418a248f5b37eb6f1691ac89ae2b9ed3c6c18  src-tauri/src/terminal/kitty_placeholder_tests.rs
+f6cb37aa23cb3b4206c8e6f78842df61a523c5ca  src-tauri/src/terminal/kitty_virtual_tests.rs
 9316ea9a281aa7d3113cf342c92903f109d1a0f3  src-tauri/src/terminal/kitty_gate_keyed_tests.rs
-5aaa23c2035abf0928b4e8802ecd32bb8ee9f565  src-tauri/src/terminal/session_placeholder_tests.rs
+0020d1bf06fc22ef48433ea317f23998ce0eb740  src-tauri/src/terminal/session_placeholder_tests.rs

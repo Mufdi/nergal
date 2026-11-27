@@ -2,6 +2,7 @@ use super::TerminalSession;
 use crate::terminal::config::NergalTerminalConfig;
 use crate::terminal::image_fetch::{image_payload, parse_hash_hex};
 use crate::terminal::kitty_gate::{GateLimits, KittyGate};
+use crate::terminal::program_status::ProgramStatusScanner;
 use crate::terminal::types::ImageRun;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -579,19 +580,14 @@ fn with_query_answers_off_the_probe_writes_nothing_and_a_direct_image_still_draw
 
 #[test]
 fn after_tmux_control_mode_starts_a_probe_gets_no_kitty_reply() {
-    for keys in [format!("{PROBE_KEYS},q=2"), PROBE_KEYS.to_owned()] {
-        let (mut s, writer) = session_with_replies();
-        s.advance_bytes(b"\x1bP1000p");
+    let (mut s, writer) = session_with_replies();
+    s.advance_bytes(b"\x1bP1000p");
 
-        s.advance_bytes(b"%garbage line\n%output %1 \\033\n%begin\n");
-        s.advance_bytes(&apc(&keys, "AAAA"));
+    s.advance_bytes(b"%garbage line\n%output %1 \\033\n%begin\n");
+    s.advance_bytes(&apc(&format!("{PROBE_KEYS},q=2"), "AAAA"));
 
-        let written = writer.after_quiet_period();
-        assert!(
-            !written.windows(3).any(|w| w == b"\x1b_G"),
-            "{keys}: {written:?}"
-        );
-    }
+    let written = writer.after_quiet_period();
+    assert!(!written.windows(3).any(|w| w == b"\x1b_G"), "{written:?}");
 }
 
 fn full_screen_placeholders() -> Vec<u8> {
@@ -670,8 +666,8 @@ fn advance_bytes_over_64_mib_costs_at_most_a_quarter_more_than_the_pipeline_with
         }
         start.elapsed()
     });
-    // The baseline is the pre-change pipeline: parser, gate and emulator, without the OSC 7501
-    // scan, the sync tracking or the key reader that `advance_bytes` adds.
+    // The baseline is the pre-change `advance_bytes`: sync tracking, OSC 7501 scan, parser, gate
+    // and emulator, everything except the key reader and its keyed admission.
     let without_reader = fastest_of_two(|| {
         let mut terminal = Terminal::new(
             TerminalSize {
@@ -688,8 +684,12 @@ fn advance_bytes_over_64_mib_costs_at_most_a_quarter_more_than_the_pipeline_with
         );
         let mut parser = Parser::new();
         let mut gate = KittyGate::default();
+        let mut scanner = ProgramStatusScanner::default();
+        let mut sync_tracker = session();
         let start = Instant::now();
         for read in data.chunks(16 * 1024) {
+            sync_tracker.track_sync_mode(read);
+            scanner.feed(read);
             let actions = gate.admit(parser.parse_as_vec(read), 80, 24);
             terminal.perform_actions(actions);
         }

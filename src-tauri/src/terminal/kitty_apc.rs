@@ -6,14 +6,12 @@ use vtparse::{CsiParam, VTActor, VTParser};
 /// Keys termwiz's `KittyImage` drops. `Default` (both false) is what an unpaired
 /// action gets, so a mismatch can never produce a reply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct KittyKeys {
     pub unicode_placeholder: bool,
     pub reply_allowed: bool,
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct KittyRecord {
     pub image: KittyImage,
     pub keys: KittyKeys,
@@ -52,7 +50,6 @@ impl Default for KittyKeyReader {
 }
 
 impl KittyKeyReader {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new() -> Self {
         Self {
             parser: VTParser::new(),
@@ -60,7 +57,6 @@ impl KittyKeyReader {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn feed(&mut self, bytes: &[u8]) -> VecDeque<KittyRecord> {
         self.parser.parse(bytes, &mut self.actor);
         self.actor
@@ -104,7 +100,6 @@ fn read_keys(payload: &[u8]) -> KittyKeys {
 /// Aligns termwiz's actions with the reader's records. After the first
 /// mismatch every remaining kitty action gets default keys, since the
 /// alignment can no longer be trusted.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn pair(actions: Vec<Action>, mut records: VecDeque<KittyRecord>) -> Vec<(Action, KittyKeys)> {
     let mut aligned = true;
     let mut out = Vec::with_capacity(actions.len());

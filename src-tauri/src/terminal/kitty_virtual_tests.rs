@@ -65,7 +65,7 @@ fn tiles_for(images: &VirtualImages, id: u32) -> Vec<Tile> {
 fn shape(tiles: &[Tile]) -> Vec<(usize, usize, [f32; 4])> {
     tiles
         .iter()
-        .map(|t| (t.col as usize, t.span as usize, [t.u0, t.v0, t.u1, t.v1]))
+        .map(|t| (t.col, t.span, [t.u0, t.v0, t.u1, t.v1]))
         .collect()
 }
 

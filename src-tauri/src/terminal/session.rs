@@ -11,7 +11,10 @@ use wezterm_term::{Terminal, TerminalSize};
 use super::config::NergalTerminalConfig;
 use super::image_fetch::{ImageRegistry, hash_to_hex};
 use super::input::map_event;
-use super::kitty_gate::{GateLimits, KittyGate};
+use super::kitty_apc::{KittyKeyReader, pair};
+use super::kitty_gate::{GateGeometry, GateItem, GateLimits, KittyGate};
+use super::kitty_placeholder::{PlaceholderCell, parse_cell, resolve_line};
+use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::types::{CellSnapshot, CursorSnapshot, GridSnapshot, ImageRun, TerminalKeyEvent};
 
@@ -136,6 +139,8 @@ pub struct TerminalSession {
     query_seen: bool,
     parser: termwiz::escape::parser::Parser,
     kitty_gate: KittyGate,
+    kitty_keys: KittyKeyReader,
+    virtual_images: VirtualImages,
 }
 
 impl TerminalSession {
@@ -215,11 +220,21 @@ impl TerminalSession {
             query_seen: false,
             parser: termwiz::escape::parser::Parser::new(),
             kitty_gate: KittyGate::default(),
+            kitty_keys: KittyKeyReader::new(),
+            virtual_images: VirtualImages::default(),
         }
     }
 
     pub fn set_kitty_limits(&mut self, limits: GateLimits) {
         self.kitty_gate.set_limits(limits);
+    }
+
+    pub fn set_kitty_query_answers(&mut self, answer: bool) {
+        self.kitty_gate.set_answer_queries(answer);
+    }
+
+    pub(crate) fn virtual_images(&self) -> &VirtualImages {
+        &self.virtual_images
     }
 
     pub fn take_kitty_capped_notice(&mut self) -> bool {
@@ -297,29 +312,76 @@ impl TerminalSession {
                 Osc7501::Report(body) => reports.push(body),
             }
         }
+        // Both parsers must see the same bytes in the same call or the records stop lining up.
+        let records = self.kitty_keys.feed(bytes);
         let actions = self.parser.parse_as_vec(bytes);
-        let actions =
-            self.kitty_gate
-                .admit(actions, usize::from(self.cols), usize::from(self.rows));
-        self.perform_capping_stacks(actions);
+        // Without a kitty action there is nothing to pair, judge or stack-check, and a pending
+        // terminator swallow is the only gate state a plain batch could change.
+        if self.kitty_gate.passes_plain_batches()
+            && !actions
+                .iter()
+                .any(|action| matches!(action, termwiz::escape::Action::KittyImage(_)))
+        {
+            self.terminal.perform_actions(actions);
+            return reports;
+        }
+        let items = self
+            .kitty_gate
+            .admit_keyed(pair(actions, records), self.gate_geometry());
+        self.apply_items(items);
         reports
+    }
+
+    fn cell_pixels(&self) -> (u32, u32) {
+        (
+            u32::from(self.pixel_width) / u32::from(self.cols.max(1)),
+            u32::from(self.pixel_height) / u32::from(self.rows.max(1)),
+        )
+    }
+
+    fn gate_geometry(&self) -> GateGeometry {
+        let (cell_width, cell_height) = self.cell_pixels();
+        GateGeometry {
+            cols: usize::from(self.cols),
+            rows: usize::from(self.rows),
+            cell_width,
+            cell_height,
+        }
     }
 
     /// wezterm clones a cell's whole image list on every placement over it, so deep stacks cost
     /// O(depth^2) and grow every frame; a placement over a full stack is dropped and pauses kitty.
-    fn perform_capping_stacks(&mut self, actions: Vec<termwiz::escape::Action>) {
-        let mut ready = Vec::with_capacity(actions.len());
-        for action in actions {
-            if let Some((columns, rows)) = placement_footprint(&action) {
-                if !ready.is_empty() {
-                    self.terminal.perform_actions(std::mem::take(&mut ready));
+    ///
+    /// A reply closes the batch before it is written, so it reaches the PTY ahead of the answers
+    /// wezterm produces for sequences that follow it in the same read.
+    fn apply_items(&mut self, items: Vec<GateItem>) {
+        let mut ready = Vec::with_capacity(items.len());
+        for item in items {
+            match item {
+                GateItem::Emulator(action) => {
+                    if let Some((columns, rows)) = placement_footprint(&action) {
+                        if !ready.is_empty() {
+                            self.terminal.perform_actions(std::mem::take(&mut ready));
+                        }
+                        if self.stack_is_full(columns, rows) {
+                            self.kitty_gate.mark_capped();
+                            continue;
+                        }
+                    }
+                    ready.push(action);
                 }
-                if self.stack_is_full(columns, rows) {
-                    self.kitty_gate.mark_capped();
-                    continue;
+                GateItem::Virtual(op) => self.virtual_images.apply(op),
+                GateItem::Reply(bytes) => {
+                    if !ready.is_empty() {
+                        self.terminal.perform_actions(std::mem::take(&mut ready));
+                    }
+                    if let Some(reply) = self.status_reply.as_mut()
+                        && let Err(e) = reply.write_all(&bytes)
+                    {
+                        tracing::warn!("kitty query reply failed: {e}");
+                    }
                 }
             }
-            ready.push(action);
         }
         self.terminal.perform_actions(ready);
     }
@@ -645,11 +707,13 @@ impl TerminalSession {
         let mut images: Vec<Vec<ImageRun>> = Vec::with_capacity(visible.len());
         self.image_registry.prune();
         let mut hex_by_image: HashMap<*const termwiz::image::ImageData, String> = HashMap::new();
+        let (cell_w, cell_h) = self.cell_pixels();
 
         for line in &visible {
             let mut row_cells: Vec<CellSnapshot> = Vec::with_capacity(cols);
             let mut runs: Vec<ImageRun> = Vec::new();
             let mut open_runs = OpenRuns::new();
+            let mut placeholders: Vec<PlaceholderCell> = Vec::new();
             for cell in line.visible_cells() {
                 let attrs = cell.attrs();
                 if let Some(cell_images) = attrs.images() {
@@ -668,8 +732,21 @@ impl TerminalSession {
                         );
                     }
                 }
+                let parsed = parse_cell(cell.str());
+                if let Some(parsed) = parsed {
+                    placeholders.push(PlaceholderCell {
+                        col: cell.cell_index(),
+                        parsed,
+                        fg: attrs.foreground(),
+                        underline: attrs.underline_color(),
+                    });
+                }
                 let snap = CellSnapshot {
-                    ch: cell.str().to_owned(),
+                    ch: if parsed.is_some() {
+                        " ".to_owned()
+                    } else {
+                        cell.str().to_owned()
+                    },
                     fg: color_to_rgba(attrs.foreground(), &self.palette),
                     bg: color_to_rgba(attrs.background(), &self.palette),
                     bold: attrs.intensity() == termwiz::cell::Intensity::Bold,
@@ -679,6 +756,46 @@ impl TerminalSession {
                     hyperlink: attrs.hyperlink().map(|h| h.uri().to_owned()),
                 };
                 row_cells.push(snap);
+            }
+            let virtual_images = &self.virtual_images;
+            let tiles = resolve_line(
+                &placeholders,
+                |id| {
+                    virtual_images.get(id).map(|image| {
+                        (
+                            Arc::clone(&image.data),
+                            image.width,
+                            image.height,
+                            image.columns,
+                            image.rows,
+                        )
+                    })
+                },
+                cell_w,
+                cell_h,
+            );
+            for tile in tiles {
+                let hex = hex_by_image
+                    .entry(Arc::as_ptr(&tile.image))
+                    .or_insert_with(|| {
+                        self.image_registry.insert(&tile.image);
+                        hash_to_hex(&tile.image.hash())
+                    })
+                    .clone();
+                runs.push(ImageRun {
+                    hash: hex,
+                    col: tile.col,
+                    span: tile.span,
+                    u0: tile.u0,
+                    v0: tile.v0,
+                    u1: tile.u1,
+                    v1: tile.v1,
+                    pad_left: tile.pad_left,
+                    pad_top: tile.pad_top,
+                    pad_right: tile.pad_right,
+                    pad_bottom: tile.pad_bottom,
+                    z: 0,
+                });
             }
             while row_cells.len() < cols {
                 row_cells.push(CellSnapshot::default());

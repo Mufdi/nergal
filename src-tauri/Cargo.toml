@@ -83,6 +83,7 @@ futures-util = "0.3"
 # logic has been stable since. Update deliberately if upstream ships fixes.
 wezterm-term = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
 termwiz = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
+vtparse = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
 
 # toml_edit preserves formatting (used by codex theme sync). plain `toml`
 # is used by obsidian-bridge for the optional global override file — kept

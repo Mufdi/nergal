@@ -3187,6 +3187,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "vtparse",
  "walkdir",
  "webkit2gtk",
  "wezterm-term",

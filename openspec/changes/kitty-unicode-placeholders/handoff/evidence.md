@@ -16,3 +16,8 @@ Base main `439a141` = FRI-613 merge; its gates passed at `bd7ac40`/`c90b7c0` (cl
 - Red proof: `cargo test --no-run` fails only on missing planned symbols (E0432/E0599 for KittyKeyReader, pair, KittyKeys, KittyRecord, Parsed, PlaceholderCell, ROW_COLUMN_DIACRITICS, Tile, parse_cell, resolve_line, VirtualImage(s), VirtualOp, VirtualPixels, GateGeometry, GateItem, admit_keyed, with_switches, set_answer_queries, virtual_live_bytes, max_virtual_*, virtual_images, set_kitty_query_answers); A compiled its files against stubs with these exact signatures.
 - Open in 4.1: the placeholder-snapshot timed bound (2 s) and the +25% throughput bound are measured after Green.
 - Locks: handoff/.red-tests (5 files), hashes re-verified by the orchestrator.
+
+## Green groups 1-2 (2026-11-26)
+
+- Builder (sonnet): `vtparse` git dep (one vtparse 0.6.2 from tag 20240203-110809-5046fc22 per `cargo tree -i vtparse`), `kitty_apc.rs`, `kitty_placeholder.rs` (`[char; 297]` table), `kitty_virtual.rs`. Items carry `#[cfg_attr(not(test), allow(dead_code))]` until groups 3-4 wire them (to remove).
+- Gates: `cargo build` OK; `cargo clippy -- -D warnings` (lib) no issues; locked groups 1-2 modules 81 passed in a scratch copy without the group 3-4 includes; `cargo test --no-run` errors only on group 3-4 symbols; rustfmt check OK; locks match.

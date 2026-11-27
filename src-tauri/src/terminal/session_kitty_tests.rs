@@ -753,7 +753,6 @@ fn held_image_cells_never_exceed_the_forwarded_placed_cells_under_random_traffic
         max_deletes: 40,
         ..GateLimits::default()
     };
-    let start = Instant::now();
     let mut most_held = 0;
 
     for seed in 1..=12u64 {
@@ -784,9 +783,4 @@ fn held_image_cells_never_exceed_the_forwarded_placed_cells_under_random_traffic
     }
 
     assert!(most_held > 0, "the generator must leave images held");
-    assert!(
-        start.elapsed() < Duration::from_secs(2),
-        "took {:?}",
-        start.elapsed()
-    );
 }

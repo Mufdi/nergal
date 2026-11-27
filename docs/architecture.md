@@ -56,7 +56,8 @@ src-tauri/src/                    # Rust backend
 ├── hooks/         # cli.rs, server.rs, events.rs, state.rs
 ├── agents/        # AgentAdapter trait + claude_code/ codex/ opencode/ pi/
 ├── openspec.rs · tasks/ · browser.rs
-└── terminal/      # session, emitter, differ, input, transcript_parser, program_status, write_queue
+└── terminal/      # session, emitter, differ, input, transcript_parser, program_status, write_queue,
+                   # image_fetch, kitty_gate, kitty_apc, kitty_placeholder, kitty_virtual
 ```
 
 ## Communication patterns

@@ -141,6 +141,8 @@ Plan:
 
 Interface for the test-writer: `crate::terminal::kitty_gate::KittySwitches { disabled, answer_queries }`, `KittySwitches::from_values(Option<&str>, Option<&str>)`, `KittySwitches::forces_claude_images(self)`; `crate::pty::apply_claude_images_env(&mut CommandBuilder, KittySwitches)` (crate-private, visible to a `pty.rs` child test module); read the result with `CommandBuilder::get_env`. Tests never set process variables (tests share the environment).
 
+Review follow-up (REVIEW-revision1.md, nits 2 and 3): `spawn_pty` delegates its environment setup to `fn apply_pty_env(cmd: &mut CommandBuilder, switches: KittySwitches, session_id: Option<&str>)`, which sets `TERM`, `COLORTERM`, calls `apply_claude_images_env`, and sets `NERGAL_SESSION_ID` only for `Some` (session terminals pass `Some(session_id)`, quake shells `None`). `MISE_TRUSTED_CONFIG_PATHS` stays with `cwd` in `spawn_pty`. New tests in `src-tauri/src/pty_env_tests.rs` (the locked `pty_claude_images_tests.rs` stays untouched): a builder holding an empty value or `0` ends with `1` when on; a session terminal and a quake shell both get the variable; only the session terminal gets `NERGAL_SESSION_ID`; `TERM` and `COLORTERM` are set for both.
+
 Risk: [the PTY and the gate read the switches differently] → one `from_values` rule for both; the test checks the edge values (`true`, `no`, empty) through `from_values`.
 
 ## Verification

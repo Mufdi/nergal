@@ -178,7 +178,7 @@ Claude Code has one switch past the list: the environment variable `CLAUDE_CODE_
 
 ### D10. Nergal sets the variable in its PTYs (user, 2026-11-28)
 
-Every PTY that Nergal spawns, both session terminals and quake shells, gets `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` when kitty is on and the answer is on. When `NERGAL_DISABLE_KITTY=1` or `NERGAL_KITTY_QUERY=0` is set, the variable is removed from the PTY environment, also when the user's own environment sets it. So those two switches keep their walk results (`kittyGraphics=no`). The decision reads the same two variables, once per spawn, with the same rules as the gate, through one shared switch type, so the PTY environment and the gate cannot disagree.
+Every PTY that Nergal spawns, both session terminals and quake shells, gets `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` when kitty is on and the answer is on. When `NERGAL_DISABLE_KITTY=1` or `NERGAL_KITTY_QUERY=0` is set, the variable is removed from the PTY environment, also when the user's own environment sets it. So those two switches keep their walk results (`kittyGraphics=no`). The PTY and the gate read the same two variables through one shared switch type with one rule. Each reads them at spawn, separately; nothing changes `NERGAL_*` while Nergal runs, so both reads agree.
 
 The quake shells get the variable too, because each has its own gate and a user can start `claude` in one.
 
@@ -199,6 +199,6 @@ flowchart LR
 
 Risks of the revision:
 - [A mod image from a file or shared memory draws nothing] → the variable also tells Claude Code that the terminal reads image files. Claude Code then sends such an image with `t=f` or `t=s`, and the gate drops it, as it must. Its placeholder cells resolve to no image and stay blank, where Claude Code would otherwise show the alt text. Accepted: inline sources draw, and Nergal never opens a file named by a program.
-- [Claude Code inside tmux or screen in Nergal] → the variable passes into tmux, and it skips Claude Code's tmux check. Without tmux passthrough, an image box stays blank instead of showing the alt text. Accepted: rare in Nergal, and `NERGAL_KITTY_QUERY=0` removes the variable.
+- [Claude Code in a multiplexer or another terminal started from a Nergal shell] → the variable is inherited by tmux, screen, zellij, and by any terminal or editor launched from a Nergal shell. It skips Claude Code's tmux and screen checks, and Claude Code does not detect zellij at all. Where images do not pass through, an image box stays blank instead of showing the alt text. Accepted: rare in Nergal, and `NERGAL_KITTY_QUERY=0` removes the variable.
 - [A later Claude Code renames or drops the variable] → Claude Code goes back to the probe and the list, so mods show their alt text again. Nothing breaks. The periodic CC release sweep watches for it.
 - [The probe answer is now unused by Claude Code] → the variable settles `kittyGraphics` before the probe, so Claude Code sends no probe. D6 still matters for yazi and other programs that probe.

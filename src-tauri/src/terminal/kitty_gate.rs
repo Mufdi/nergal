@@ -199,11 +199,39 @@ impl Default for KittyGate {
     }
 }
 
+/// The two kitty switches, read with one rule so the gate and the PTY environment agree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KittySwitches {
+    pub disabled: bool,
+    pub answer_queries: bool,
+}
+
+impl KittySwitches {
+    pub fn from_values(disabled: Option<&str>, query: Option<&str>) -> Self {
+        Self {
+            disabled: disabled == Some("1"),
+            answer_queries: query != Some("0"),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self::from_values(
+            std::env::var(DISABLE_ENV).ok().as_deref(),
+            std::env::var(QUERY_ENV).ok().as_deref(),
+        )
+    }
+
+    /// Claude Code accepts kitty graphics only from terminals it names itself, so Nergal has to
+    /// tell it, and only when the gate would draw what it sends.
+    pub fn forces_claude_images(self) -> bool {
+        !self.disabled && self.answer_queries
+    }
+}
+
 impl KittyGate {
     pub fn with_limits(limits: GateLimits) -> Self {
-        let disabled = std::env::var(DISABLE_ENV).is_ok_and(|value| value == "1");
-        let answer_queries = !std::env::var(QUERY_ENV).is_ok_and(|value| value == "0");
-        Self::with_switches(limits, disabled, answer_queries)
+        let switches = KittySwitches::from_env();
+        Self::with_switches(limits, switches.disabled, switches.answer_queries)
     }
 
     pub fn with_limits_and_switch(limits: GateLimits, disabled: bool) -> Self {

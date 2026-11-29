@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
+use crate::terminal::kitty_gate::KittySwitches;
 use crate::terminal::write_queue::PtyWriteQueue;
 use crate::terminal::{NergalTerminalConfig, TerminalHandle, TerminalKeyEvent, TerminalSession};
 
@@ -805,6 +806,18 @@ pub struct StartClaudeResult {
     pty_id: String,
 }
 
+const CLAUDE_IMAGES_ENV: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
+
+/// Removing the variable when kitty is off matters too: a value inherited from the user would
+/// make Claude Code send images the gate drops, leaving blank boxes instead of alt text.
+fn apply_claude_images_env(cmd: &mut CommandBuilder, switches: KittySwitches) {
+    if switches.forces_claude_images() {
+        cmd.env(CLAUDE_IMAGES_ENV, "1");
+    } else {
+        cmd.env_remove(CLAUDE_IMAGES_ENV);
+    }
+}
+
 /// Internal: spawn a PTY, attach a wezterm-term session, spawn the emitter
 /// task, wire up the reader thread, store the instance.
 ///
@@ -850,6 +863,7 @@ fn spawn_pty(
 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
+    apply_claude_images_env(&mut cmd, KittySwitches::from_env());
     if agent_session {
         cmd.env("NERGAL_SESSION_ID", session_id);
     }

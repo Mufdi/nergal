@@ -3387,3 +3387,7 @@ mod pty_review_tests;
 #[cfg(test)]
 #[path = "pty_claude_images_tests.rs"]
 mod pty_claude_images_tests;
+
+#[cfg(test)]
+#[path = "pty_env_tests.rs"]
+mod pty_env_tests;

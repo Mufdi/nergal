@@ -808,13 +808,23 @@ pub struct StartClaudeResult {
 
 const CLAUDE_IMAGES_ENV: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
 
-/// Removing the variable when kitty is off matters too: a value inherited from the user would
-/// make Claude Code send images the gate drops, leaving blank boxes instead of alt text.
+/// Removing the variable when it is withheld matters too: a value inherited from the user would
+/// override `NERGAL_DISABLE_KITTY=1` (the gate drops every image, so boxes stay blank) and the
+/// `NERGAL_KITTY_QUERY=0` opt-out.
 fn apply_claude_images_env(cmd: &mut CommandBuilder, switches: KittySwitches) {
     if switches.forces_claude_images() {
         cmd.env(CLAUDE_IMAGES_ENV, "1");
     } else {
         cmd.env_remove(CLAUDE_IMAGES_ENV);
+    }
+}
+
+fn apply_pty_env(cmd: &mut CommandBuilder, switches: KittySwitches, session_id: Option<&str>) {
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    apply_claude_images_env(cmd, switches);
+    if let Some(id) = session_id {
+        cmd.env("NERGAL_SESSION_ID", id);
     }
 }
 
@@ -861,12 +871,11 @@ fn spawn_pty(
         cmd.env("MISE_TRUSTED_CONFIG_PATHS", dir);
     }
 
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    apply_claude_images_env(&mut cmd, KittySwitches::from_env());
-    if agent_session {
-        cmd.env("NERGAL_SESSION_ID", session_id);
-    }
+    apply_pty_env(
+        &mut cmd,
+        KittySwitches::from_env(),
+        agent_session.then_some(session_id),
+    );
 
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     let child_pid = child.process_id();

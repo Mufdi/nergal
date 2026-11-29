@@ -222,7 +222,8 @@ impl KittySwitches {
     }
 
     /// Claude Code accepts kitty graphics only from terminals it names itself, so Nergal has to
-    /// tell it, and only when the gate would draw what it sends.
+    /// tell it. `NERGAL_KITTY_QUERY=0` is the user's opt-out from programs choosing kitty, so it
+    /// withholds the variable too, even though the gate would still draw.
     pub fn forces_claude_images(self) -> bool {
         !self.disabled && self.answer_queries
     }

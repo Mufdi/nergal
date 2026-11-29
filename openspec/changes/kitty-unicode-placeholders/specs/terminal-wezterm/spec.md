@@ -213,6 +213,40 @@ The system SHALL answer a kitty query (`a=q`) by writing `ESC _ G i=<id> ; OK ES
 - **WHEN** it receives the probe above
 - **THEN** `ESC _ G i=31 ; OK ESC \` SHALL be written to the PTY
 
+### Requirement: Nergal tells Claude Code that kitty images draw
+
+Every PTY that Nergal spawns, session terminals and quake shells alike, SHALL get `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` in its environment when kitty is on (no `NERGAL_DISABLE_KITTY=1`) and the query answer is on (no `NERGAL_KITTY_QUERY=0`). Otherwise the variable SHALL be absent from the PTY environment, also when Nergal's own environment sets it. The decision SHALL read both variables with the same rules as the kitty gate. Nergal SHALL NOT change its XTVERSION answer.
+
+#### Scenario: Kitty and the answer are on
+
+- **GIVEN** neither `NERGAL_DISABLE_KITTY=1` nor `NERGAL_KITTY_QUERY=0` is set
+- **WHEN** Nergal builds the command for a PTY
+- **THEN** the command environment SHALL hold `CLAUDE_CODE_FORCE_TERMINAL_IMAGES` with the value `1`
+
+#### Scenario: Kitty is off
+
+- **GIVEN** `NERGAL_DISABLE_KITTY=1`, with or without `NERGAL_KITTY_QUERY=0`
+- **WHEN** Nergal builds the command for a PTY
+- **THEN** the command environment SHALL NOT hold `CLAUDE_CODE_FORCE_TERMINAL_IMAGES`
+
+#### Scenario: The answer is off
+
+- **GIVEN** `NERGAL_KITTY_QUERY=0` and kitty on
+- **WHEN** Nergal builds the command for a PTY
+- **THEN** the command environment SHALL NOT hold `CLAUDE_CODE_FORCE_TERMINAL_IMAGES`
+
+#### Scenario: A value inherited from the user is removed when off
+
+- **GIVEN** a command whose environment already holds `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1`, and `NERGAL_KITTY_QUERY=0`
+- **WHEN** Nergal applies the kitty switches to it
+- **THEN** the command environment SHALL NOT hold `CLAUDE_CODE_FORCE_TERMINAL_IMAGES`
+
+#### Scenario: Only the values 1 and 0 switch
+
+- **GIVEN** `NERGAL_DISABLE_KITTY=true` and `NERGAL_KITTY_QUERY=no`
+- **WHEN** Nergal reads the kitty switches
+- **THEN** kitty SHALL be on and the answer SHALL be on, as the gate reads them
+
 ### Requirement: Virtual images stay under a live budget per terminal
 
 The images in Nergal's virtual image store SHALL count while they exist, per terminal: each image at the larger of width × height × 4, its stored byte length and 4 KiB, and each image as one virtual placement. The live totals SHALL never exceed 256 MiB and 1024 images. Replacing an image (a virtual transmission to a held id) SHALL refund the old entry before the new one is checked, and a delete that removes images from the store (`d=a`, `d=A`, `d=i`, `d=I`) SHALL refund them. A virtual transmission that would take a live total past its limit SHALL be dropped, the held entry for that id SHALL stay unchanged, and the drop SHALL be logged; the terminal SHALL NOT count as having reached a cap and SHALL show no notice, because the budget recovers when images are deleted. Virtual images SHALL NOT count toward the lifetime totals and SHALL NOT be dropped by a terminal that reached a lifetime cap. A kitty delete by id SHALL reach the emulator, and count toward the lifetime delete cap, only once the terminal has forwarded at least one transmission to the emulator. A kitty delete of all images SHALL reach the emulator, and count, only when a transmission or a placement reached the emulator since the last delete of all images that reached it. A delete that does not reach the emulator SHALL only update the store. Reaching a lifetime cap SHALL NOT cancel a virtual transmission whose chunks are still arriving.

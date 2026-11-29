@@ -124,6 +124,25 @@ Claude Code 2.1.332 and yazi 26.1.22 (binaries, read 2026-11-26):
 - [Phase 6: snapshot cost] → a test fills an 80x24 screen with placeholders of one held image and takes 100 snapshots under a release-profile time bound measured first (stop and report if the measured time is far above the FRI-613 stacking bound).
 - [Phase 6: parse throughput] → measure `advance_bytes` on 64 MiB of mixed output with and without the key reader in release profile; record both numbers in the evidence; stop and report if the reader adds more than 25%.
 
+## Revision 1: the PTY environment variable (design D10, 2026-11-28)
+
+Verified facts (branch at `d1f14c9`, 2026-11-28):
+- CC `337940938`: `Xyo(name)` is true only for `kitty(<v>)` with `v >= 0.28.0`, `kitty`, `ghostty` (exact or followed by a space). CC `352817961`: `kittyGraphics` = reply received and `Xyo(xtversionName ?? terminal)`. Walk log: `kittyGraphics=no (probe: graphics reply OK, terminal nergal 0.5.0)`.
+- CC `337940938`, `M(e)`: `forced` (`CLAUDE_CODE_FORCE_TERMINAL_IMAGES` set) returns `{settled: true}` before any tmux, screen or terminal check; the probe runs only while the reading is `pending` (CC `352817961`, `ie`). CC `337946164`: the same variable settles `imageFiles` to yes. CC `353447328`: `imageFiles` is read only when `Hbn(source)` is true (file or shm source).
+- `spawn_pty` (`src-tauri/src/pty.rs:816-857`) builds one `portable_pty::CommandBuilder` for every PTY: session terminals and quake shells (`agent_session` false) both pass through it. It sets `TERM` and `COLORTERM` at `pty.rs:851-852`, then `NERGAL_SESSION_ID` only for session terminals (`:853-855`), then spawns (`:857`).
+- `portable-pty 0.9.0` `CommandBuilder` starts from the parent environment and has `env` (`cmdbuilder.rs:299`), `env_remove` (`:316`) and `get_env(&self, key) -> Option<&OsStr>` (`:328`).
+- `KittyGate::with_limits` reads `NERGAL_DISABLE_KITTY` (`== "1"` turns kitty off) and `NERGAL_KITTY_QUERY` (`== "0"` turns the answer off) at `kitty_gate.rs:203-206`, and passes both to `with_switches` (`:213`). `DISABLE_ENV` and `QUERY_ENV` are at `kitty_gate.rs:27-28`.
+- `pty.rs` attaches its test files with `#[cfg(test)] #[path = "..."] mod ...;` (`pty.rs:2604-2606`, `:3333-3343`).
+
+Plan:
+- `kitty_gate.rs`: `#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct KittySwitches { pub disabled: bool, pub answer_queries: bool }` with `from_values(disabled: Option<&str>, query: Option<&str>) -> Self` (the exact rules of `kitty_gate.rs:204-205`: disabled iff `Some("1")`, answer off iff `Some("0")`), `from_env()` (reads the two variables and calls `from_values`) and `forces_claude_images(self) -> bool` (`!disabled && answer_queries`). `with_limits` uses `KittySwitches::from_env()` and keeps calling `with_switches`, so the gate and the PTY read the variables with one rule.
+- `pty.rs`: `const CLAUDE_IMAGES_ENV: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES"` and `fn apply_claude_images_env(cmd: &mut CommandBuilder, switches: KittySwitches)`: `cmd.env(CLAUDE_IMAGES_ENV, "1")` when `forces_claude_images()`, else `cmd.env_remove(CLAUDE_IMAGES_ENV)`. `spawn_pty` calls it with `KittySwitches::from_env()` right after `COLORTERM` (`pty.rs:852`), for every PTY.
+- Docs: one sentence next to the kitty sentence in `docs/architecture.md`.
+
+Interface for the test-writer: `crate::terminal::kitty_gate::KittySwitches { disabled, answer_queries }`, `KittySwitches::from_values(Option<&str>, Option<&str>)`, `KittySwitches::forces_claude_images(self)`; `crate::pty::apply_claude_images_env(&mut CommandBuilder, KittySwitches)` (crate-private, visible to a `pty.rs` child test module); read the result with `CommandBuilder::get_env`. Tests never set process variables (tests share the environment).
+
+Risk: [the PTY and the gate read the switches differently] → one `from_values` rule for both; the test checks the edge values (`true`, `no`, empty) through `from_values`.
+
 ## Verification
 
 - `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `cargo test --release -- --ignored` for timed tests; `rustfmt --edition 2024 --config skip_children=true --check` on changed Rust files; `npx tsc --noEmit`; `pnpm test`.

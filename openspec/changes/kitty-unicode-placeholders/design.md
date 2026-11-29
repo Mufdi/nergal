@@ -169,3 +169,36 @@ No data migration. `NERGAL_KITTY_QUERY=0` leaves every query unanswered and keep
 ## Open Questions
 
 None. The first draft's two questions (PNG, lifetime caps for virtual images) were settled by the user on 2026-11-26 (D9, D7).
+
+## Revision 1: Claude Code also checks the terminal name (walk, 2026-11-28)
+
+The walk found walk steps 5.3 and 5.4 failing while every other step passed. Claude Code 2.1.332 logged `kittyGraphics=no (probe: graphics reply OK, terminal nergal 0.5.0)`: Nergal's answer arrives, but Claude Code also requires the XTVERSION name to be on a list. The list function (CC `337940938`) accepts `kitty(<version>)` from 0.28.0, `kitty` and `ghostty`, with or without a version after a space. Every other name gets `kittyGraphics=no`, so a mod `Image` shows its alt text. The research of 2026-11-26 missed this check, and D6 alone cannot turn Claude Code's images on.
+
+Claude Code has one switch past the list: the environment variable `CLAUDE_CODE_FORCE_TERMINAL_IMAGES`. It is in the same list of user-facing display variables as `CLAUDE_CODE_NO_FLICKER` and `CLAUDE_CODE_DISABLE_MOUSE` (CC `329195424`). When it is set, the initial readings settle `kittyGraphics` to yes without a probe (CC `337940938`, `forced`), and `imageFiles` to yes (CC `337946164`). Claude Code reads `imageFiles` only for a mod image whose source is a file or shared memory (CC `353447328`, `Hbn(source)`). Inline `{ rgba, width, height }` and `{ png }` sources do not use it.
+
+### D10. Nergal sets the variable in its PTYs (user, 2026-11-28)
+
+Every PTY that Nergal spawns, both session terminals and quake shells, gets `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` when kitty is on and the answer is on. When `NERGAL_DISABLE_KITTY=1` or `NERGAL_KITTY_QUERY=0` is set, the variable is removed from the PTY environment, also when the user's own environment sets it. So those two switches keep their walk results (`kittyGraphics=no`). The decision reads the same two variables, once per spawn, with the same rules as the gate, through one shared switch type, so the PTY environment and the gate cannot disagree.
+
+The quake shells get the variable too, because each has its own gate and a user can start `claude` in one.
+
+Alternatives (user decision):
+- Answer XTVERSION as kitty: every program that reads XTVERSION would see kitty and change its behavior, yazi included (it works today).
+- Ask Anthropic to add Nergal to the list and keep FRI-624 In Review until then: outside Nergal's control.
+- Set the variable (chosen): a Claude Code switch meant for users, and Nergal's identity does not change.
+
+```mermaid
+flowchart LR
+  ENV[NERGAL_DISABLE_KITTY / NERGAL_KITTY_QUERY] --> SW[KittySwitches::from_env]
+  SW --> GATE[KittyGate per terminal]
+  SW --> SPAWN[spawn_pty]
+  SPAWN -->|kitty on and answer on| SET[CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1]
+  SPAWN -->|otherwise| DEL[variable removed]
+  SET --> CC[Claude Code: kittyGraphics=yes, no probe]
+```
+
+Risks of the revision:
+- [A mod image from a file or shared memory draws nothing] → the variable also tells Claude Code that the terminal reads image files. Claude Code then sends such an image with `t=f` or `t=s`, and the gate drops it, as it must. Its placeholder cells resolve to no image and stay blank, where Claude Code would otherwise show the alt text. Accepted: inline sources draw, and Nergal never opens a file named by a program.
+- [Claude Code inside tmux or screen in Nergal] → the variable passes into tmux, and it skips Claude Code's tmux check. Without tmux passthrough, an image box stays blank instead of showing the alt text. Accepted: rare in Nergal, and `NERGAL_KITTY_QUERY=0` removes the variable.
+- [A later Claude Code renames or drops the variable] → Claude Code goes back to the probe and the list, so mods show their alt text again. Nothing breaks. The periodic CC release sweep watches for it.
+- [The probe answer is now unused by Claude Code] → the variable settles `kittyGraphics` before the probe, so Claude Code sends no probe. D6 still matters for yazi and other programs that probe.

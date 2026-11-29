@@ -4,7 +4,7 @@ Linux desktop wrapper for the Claude Code CLI. Tauri 2 + React 19. The agent CLI
 
 Tracker: Linear, team RR (FRI), project "Nergal". Bugs, features and ideas are issues there (classification rules in the vault note `Wiki/Linear.md`). Linear holds only live work: a daily sweep exports stale backlog and closed issues to `Projects/Nergal/Linear/FRI-n.md` in the vault and deletes them from Linear, so an id Linear cannot find lives there. Nobody writes backlog or a bug inbox in the vault by hand. Commits cite `FRI-n` as text, never a linear.app URL.
 
-**Focus freeze (2026-10-04):** work targets Linux + Claude Code + Linear only. Windows, macOS, OpenCode, Codex, Pi and ClickUp are frozen: existing code keeps compiling (the cross-platform CI gates below stay on), but no new work lands there and no new trackers are added.
+**Focus freeze (2026-10-04):** work targets Linux + Claude Code + Codex + Linear. Windows, macOS, OpenCode, Pi and ClickUp are frozen: existing code keeps compiling (the cross-platform CI gates below stay on), but no new work lands there and no new trackers are added. Codex left the freeze on 2026-11-29.
 
 ## Naming
 
@@ -19,7 +19,7 @@ Nergal corre **alrededor** del agente CLI, no en su lugar. Esto define el filtro
 - No reimplementa primitives nativos del agente (slash commands, skills, agents, hooks como motor). Los **observa y augmenta** vía hook pipeline + transcript watchers.
 
 **Abierto (evolutivo):**
-- **Multi-agent / agent-agnostic**: la infraestructura existe (4 OpenSpec changes archivados 2026-05-04), pero los agentes no-CC están congelados (ver Focus freeze arriba). Coordinator patterns y parallel agent comparisons sobre Claude Code siguen siendo bienvenidos.
+- **Multi-agent / agent-agnostic**: la infraestructura existe (4 OpenSpec changes archivados 2026-05-04), pero OpenCode y Pi están congelados (ver Focus freeze arriba); Claude Code y Codex están activos. Coordinator patterns y parallel agent comparisons siguen siendo bienvenidos.
 - **Surfaces alrededor del ecosistema del agente**: skills marketplace para discovery/install, MCP server propio para que el agente consulte nergal, usage dashboards, deep-link protocol — todos válidos. La línea está en "no reescribir lo que el agente ya hace", no en "ignorar el ecosistema".
 - **Workflow integrations** (issue trackers, design tools, browser preview, voice input, Docker isolation) son evoluciones naturales si reducen fricción en el loop agente↔humano.
 

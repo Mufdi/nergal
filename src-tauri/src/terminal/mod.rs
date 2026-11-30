@@ -25,6 +25,8 @@ mod types;
 pub mod write_queue;
 
 #[cfg(test)]
+mod image_fetch_gif_review_tests;
+#[cfg(test)]
 mod image_fetch_tests;
 #[cfg(test)]
 #[allow(clippy::type_complexity)]

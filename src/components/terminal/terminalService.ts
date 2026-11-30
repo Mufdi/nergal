@@ -30,6 +30,12 @@ import { TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
 import { readingLayout } from "./readingCols";
 import { clampedCell } from "./cellMapping";
 import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./imageCache";
+import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
+import { createGifPlayer, type GifPlayer } from "./gifPlayer";
+import { disposeResources, hideResources } from "./entryLifecycle";
+import { orderSelection, paintSelection, paintSelectionRows } from "./imageSelection";
+import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
 import { refitNeeded, waitUntil } from "./waitUntil";
 import { cssColorToRgb } from "./cssColor";
@@ -55,10 +61,12 @@ interface Selection {
 /// its own active terminal so both render simultaneously.
 export type Region = "center" | "quake";
 
-type BitmapCache = ImageCache<ImageBitmap>;
+type DrawableBitmap = ImageBitmap | AnimatedBitmap;
+type BitmapCache = ImageCache<DrawableBitmap>;
 
 interface Entry {
   images: BitmapCache;
+  animations: GifPlayer;
   rowImages: ImageRun[][];
   rowsByHash: Map<string, number[]>;
   /// Terminal key used in every backend invoke. The agent terminal's key is
@@ -138,6 +146,32 @@ async function syncDefaultColors(): Promise<void> {
   } catch (err) {
     console.warn("set_terminal_default_colors failed", err);
   }
+}
+
+let windowShownInstance: WindowShown | null = null;
+
+// Built on first use because the document and window APIs it reads do not exist when stores import this module under test.
+function windowShown(): WindowShown {
+  if (windowShownInstance) return windowShownInstance;
+  const created = createWindowShown({
+    documentHidden: () => document.hidden,
+    onVisibilityChange: (listener) => {
+      document.addEventListener("visibilitychange", listener);
+      return () => document.removeEventListener("visibilitychange", listener);
+    },
+    onWindowChange: (listener) => {
+      const handles = [getCurrentWindow().onFocusChanged(onlyFocusGained(listener)), getCurrentWindow().onResized(listener)];
+      handles.forEach((h) => h.catch((err) => console.warn("window listener registration failed", err)));
+      return () => handles.forEach((h) => void h.then((off) => off()).catch(() => {}));
+    },
+    isMinimized: isHiddenProbe({
+      isMinimized: () => getCurrentWindow().isMinimized(),
+      isFocused: () => getCurrentWindow().isFocused(),
+    }),
+  });
+  created.subscribe(() => repaintAnimatedImages());
+  windowShownInstance = created;
+  return created;
 }
 
 const failureToasted = new Set<string>();
@@ -267,7 +301,7 @@ export function setRegionVisible(region: Region, visible: boolean): void {
   if (wasHidden === !visible) return;
   for (const entry of entries.values()) {
     if (entry.region !== region) continue;
-    if (!visible) entry.images.releaseAll();
+    if (!visible) hideResources(entry);
     else if (entry.container.style.display !== "none") paintAll(entry);
   }
 }
@@ -276,7 +310,7 @@ function hideEntry(entry: Entry): void {
   if (entry.container.style.display === "none") return;
   reportUnfocused(entry);
   entry.container.style.display = "none";
-  entry.images.releaseAll();
+  hideResources(entry);
 }
 
 export async function show(
@@ -448,17 +482,31 @@ async function showTerminal(opts: {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("terminal canvas 2d context unavailable");
 
+    const animations = createGifPlayer({
+      now: () => performance.now(),
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (handle) => window.clearTimeout(handle),
+      shouldRun: (hash) => isAnimationVisible(entry, hash),
+      onFrame: (hash) => repaintImageRows(entry, hash),
+    });
     const entry: Entry = {
-      images: createImageCache<ImageBitmap>({
+      animations,
+      images: createImageCache<DrawableBitmap>({
         key,
         fetch: (imageKey, hash) => invoke<ArrayBuffer>("terminal_image", { sessionId: imageKey, hash }),
         decode: (header) => {
+          if (header.kind === 2) {
+            return decodeAnimated(header, (pixels, width, height) =>
+              createImageBitmap(new ImageData(pixels, width, height)),
+            );
+          }
           if (header.kind === 0) {
             return createImageBitmap(new ImageData(headerPixels(header), header.width, header.height));
           }
           return createImageBitmap(headerBlob(header), { imageOrientation: "none" });
         },
         onReady: (hash) => repaintImageRows(entry, hash),
+        onDrop: (hash) => animations.forget(hash),
       }),
       rowImages: [],
       rowsByHash: new Map(),
@@ -559,7 +607,7 @@ export function destroy(sessionId: string): void {
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;
     entry.unlisten();
-    entry.images.dispose();
+    disposeResources(entry);
     entry.container.remove();
     entries.delete(id);
   }
@@ -576,7 +624,7 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   const entry = entries.get(key);
   if (!entry) return;
   entry.unlisten();
-  entry.images.dispose();
+  disposeResources(entry);
   entry.container.remove();
   entries.delete(key);
   if (activeIds.get("quake") === key) activeIds.set("quake", null);
@@ -1134,29 +1182,6 @@ function serializeSelection(entry: Entry): string {
   return lines.join("\n");
 }
 
-function orderSelection(sel: Selection): {
-  startRow: number;
-  endRow: number;
-  startCol: number;
-  endCol: number;
-} {
-  const { anchor, head } = sel;
-  if (anchor.row < head.row || (anchor.row === head.row && anchor.col <= head.col)) {
-    return {
-      startRow: anchor.row,
-      endRow: head.row,
-      startCol: anchor.col,
-      endCol: head.col,
-    };
-  }
-  return {
-    startRow: head.row,
-    endRow: anchor.row,
-    startCol: head.col,
-    endCol: anchor.col,
-  };
-}
-
 function isPrintable(key: string): boolean {
   if (key.length !== 1) return false;
   const code = key.charCodeAt(0);
@@ -1381,7 +1406,11 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
   const incomingImages = update.rows.some((row) => row.images !== undefined && row.images.length > 0);
   if (entry.rowsByHash.size > 0 || incomingImages) {
     entry.rowImages = applyRowImages(entry.rowImages, update);
+    const previousHashes = [...entry.rowsByHash.keys()];
     entry.rowsByHash = indexRowsByHash(entry.rowImages);
+    for (const hash of previousHashes) {
+      if (!entry.rowsByHash.has(hash)) entry.animations.stop(hash);
+    }
     entry.images.setVisible(new Set(entry.rowsByHash.keys()));
   }
 
@@ -1516,7 +1545,14 @@ function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
     images.touch(run.hash);
     const p = drawParams(r);
     ctx.imageSmoothingEnabled = p.smooth;
-    ctx.drawImage(bitmap, p.sx, p.sy, p.sw, p.sh, r.dx, r.dy, r.dw, r.dh);
+    if ("frames" in bitmap) {
+      const frame = bitmap.frames[entry.animations.frameOf(run.hash)] ?? bitmap.frames[0];
+      ctx.drawImage(frame as ImageBitmap, p.sx, p.sy, p.sw, p.sh, r.dx, r.dy, r.dw, r.dh);
+      if (windowShown().isShown()) entry.animations.start(run.hash, bitmap.delays);
+      else windowShown().recheck();
+    } else {
+      ctx.drawImage(bitmap, p.sx, p.sy, p.sw, p.sh, r.dx, r.dy, r.dw, r.dh);
+    }
   }
   ctx.imageSmoothingEnabled = smoothingBefore;
 }
@@ -1524,37 +1560,38 @@ function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
 function repaintImageRows(entry: Entry, hash: string): void {
   const rows = entry.rowsByHash.get(hash);
   if (!rows) return;
-  let touched = false;
+  const repainted: number[] = [];
   for (const y of rows) {
     if (y >= entry.rows) continue;
     paintRow(entry, y);
-    touched = true;
+    repainted.push(y);
   }
-  if (!touched) return;
-  paintSelection(entry);
-  paintCursor(entry);
+  if (repainted.length === 0) return;
+  paintSelectionRows(entry, repainted);
+  if (repainted.includes(entry.cursor.y)) paintCursor(entry);
 }
 
-function paintSelection(entry: Entry): void {
-  if (!entry.selection) return;
-  if (!entry.selectionVisible) return;
-  const { anchor, head } = entry.selection;
-  if (anchor.col === head.col && anchor.row === head.row) return;
+function isAnimationVisible(entry: Entry, hash: string): boolean {
+  const shown = windowShown();
+  if (!shown.isShown()) {
+    shown.recheck();
+    return false;
+  }
+  return (
+    entry.rowsByHash.has(hash) &&
+    entry.container.style.display !== "none" &&
+    !hiddenRegions.has(entry.region) &&
+    activeIds.get(entry.region) === entry.sessionId
+  );
+}
 
-  const { startRow, endRow, startCol, endCol } = orderSelection(entry.selection);
-  const { ctx, metrics, cols, rows } = entry;
-  const delta = entry.scrollOffset - entry.selectionScrollOffset;
-
-  ctx.fillStyle = TERM_THEME.selectionBackground;
-  for (let row = startRow; row <= endRow; row += 1) {
-    const displayRow = row + delta;
-    if (displayRow < 0 || displayRow >= rows) continue;
-    const from = row === startRow ? startCol : 0;
-    const to = row === endRow ? endCol : cols - 1;
-    const dx = from * metrics.cellWidth;
-    const dy = displayRow * metrics.cellHeight;
-    const width = (to - from + 1) * metrics.cellWidth;
-    ctx.fillRect(dx, dy, width, metrics.cellHeight);
+function repaintAnimatedImages(): void {
+  for (const entry of entries.values()) {
+    if (entry.container.style.display === "none" || hiddenRegions.has(entry.region)) continue;
+    for (const hash of entry.rowsByHash.keys()) {
+      const bitmap = entry.images.get(hash);
+      if (bitmap && "frames" in bitmap) repaintImageRows(entry, hash);
+    }
   }
 }
 

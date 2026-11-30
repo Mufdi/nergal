@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Weak};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use termwiz::image::{ImageData, ImageDataType};
 
@@ -7,7 +7,10 @@ use super::session::TerminalSession;
 
 const KIND_RGBA: u8 = 0;
 const KIND_ENCODED: u8 = 1;
+const KIND_ANIMATED: u8 = 2;
 const HEADER_LEN: usize = 9;
+// Matches the frontend cache's accepted frame count, so a payload it would refuse is never built.
+const MAX_ANIMATION_FRAMES: usize = 1000;
 // Mirrors wezterm's check_image_dimensions cap so a decoded image never exceeds what the terminal accepts.
 const MAX_DECODED_BYTES: u64 = 100_000_000;
 // image 0.24's TIFF decoder splits max_alloc between the output buffer and the strip buffer, and a single-strip image needs both at full size plus the copy.
@@ -17,6 +20,44 @@ const DECODE_PERMITS: usize = 2;
 
 static DECODE_SLOTS: LazyLock<tokio::sync::Semaphore> =
     LazyLock::new(|| tokio::sync::Semaphore::new(DECODE_PERMITS));
+
+// A still-falling GIF can cost up to ~100 MB of decode work, and the frontend refetches it whenever the session is shown again.
+const STILL_MEMO_CAP: usize = 256;
+
+#[derive(Default)]
+struct StillMemo {
+    seen: HashSet<[u8; 32]>,
+    order: VecDeque<[u8; 32]>,
+}
+
+static STILL_GIFS: LazyLock<Mutex<StillMemo>> = LazyLock::new(Mutex::default);
+
+fn is_known_still(hash: &[u8; 32]) -> bool {
+    STILL_GIFS
+        .lock()
+        .map(|memo| memo.seen.contains(hash))
+        .unwrap_or(false)
+}
+
+fn remember_still(hash: [u8; 32]) {
+    let Ok(mut memo) = STILL_GIFS.lock() else {
+        return;
+    };
+    if !memo.seen.insert(hash) {
+        return;
+    }
+    memo.order.push_back(hash);
+    if memo.order.len() > STILL_MEMO_CAP
+        && let Some(oldest) = memo.order.pop_front()
+    {
+        memo.seen.remove(&oldest);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static GIF_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 pub fn decode_slots() -> &'static tokio::sync::Semaphore {
     &DECODE_SLOTS
@@ -124,6 +165,12 @@ pub fn payload_for(image: &ImageData) -> Result<Vec<u8>, ImageFetchError> {
             ..
         } => return Ok(pack(KIND_RGBA, *width, *height, data)),
         data @ ImageDataType::EncodedFile(bytes) if is_allowed_encoding(bytes) => {
+            if is_gif(bytes) && !is_known_still(&image.hash()) {
+                match animated_gif_payload(bytes) {
+                    Some(animated) => return Ok(animated),
+                    None => remember_still(image.hash()),
+                }
+            }
             let (width, height) = data
                 .dimensions()
                 .map_err(|_| ImageFetchError::UnsupportedFormat)?;
@@ -142,6 +189,106 @@ pub fn payload_for(image: &ImageData) -> Result<Vec<u8>, ImageFetchError> {
     };
     let (width, height, rgba) = decode_to_rgba(&bytes)?;
     Ok(pack(KIND_RGBA, width, height, &rgba))
+}
+
+fn is_gif(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
+}
+
+/// `None` sends the file down the encoded path, which WebKit decodes as a still frame; every limit and every decoder failure lands there instead of surfacing an error.
+fn animated_gif_payload(bytes: &[u8]) -> Option<Vec<u8>> {
+    use image::{AnimationDecoder, ImageDecoder, codecs::gif::GifDecoder};
+
+    #[cfg(test)]
+    GIF_DECODES.with(|n| n.set(n.get() + 1));
+    if !is_gif(bytes) {
+        return None;
+    }
+    let mut decoder = GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions();
+    let frame_size = u64::from(width) * u64::from(height) * 4 + 4;
+    if frame_size.checked_mul(2)? > MAX_DECODED_BYTES {
+        return None;
+    }
+    let mut limits = image::io::Limits::default();
+    limits.max_alloc = Some(MAX_DECODER_WORK_BYTES);
+    decoder.set_limits(limits).ok()?;
+
+    let mut out = vec![0u8; HEADER_LEN + 4];
+    let mut delays: Vec<u32> = Vec::new();
+    let mut total = 0u64;
+    for frame in decoder.into_frames() {
+        let Ok(frame) = frame else {
+            // Browsers animate a GIF that only lacks its trailer; a cut inside a frame keeps the still, as the decoder cannot tell the two apart.
+            if delays.len() >= 2 && ends_on_block_boundary(bytes) {
+                break;
+            }
+            return None;
+        };
+        total += frame_size;
+        if delays.len() >= MAX_ANIMATION_FRAMES || total > MAX_DECODED_BYTES {
+            return None;
+        }
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        delays.push(numer.div_ceil(denom.max(1)));
+        let buffer = frame.into_buffer();
+        if buffer.dimensions() != (width, height) {
+            return None;
+        }
+        out.extend_from_slice(buffer.as_raw());
+    }
+    if delays.len() < 2 {
+        return None;
+    }
+    out[0] = KIND_ANIMATED;
+    out[1..5].copy_from_slice(&width.to_le_bytes());
+    out[5..9].copy_from_slice(&height.to_le_bytes());
+    out[HEADER_LEN..HEADER_LEN + 4]
+        .copy_from_slice(&u32::try_from(delays.len()).ok()?.to_le_bytes());
+    for delay in delays {
+        out.extend_from_slice(&delay.to_le_bytes());
+    }
+    Some(out)
+}
+
+fn ends_on_block_boundary(bytes: &[u8]) -> bool {
+    fn skip_sub_blocks(bytes: &[u8], mut at: usize) -> Option<usize> {
+        loop {
+            let len = usize::from(*bytes.get(at)?);
+            at += 1 + len;
+            if len == 0 {
+                return (at <= bytes.len()).then_some(at);
+            }
+        }
+    }
+    fn color_table_len(packed: u8) -> usize {
+        if packed & 0x80 == 0 {
+            0
+        } else {
+            3 << (usize::from(packed & 0x07) + 1)
+        }
+    }
+
+    let Some(&screen_packed) = bytes.get(10) else {
+        return false;
+    };
+    let mut at = 13 + color_table_len(screen_packed);
+    loop {
+        if at == bytes.len() {
+            return true;
+        }
+        let next = match bytes.get(at) {
+            Some(0x21) => skip_sub_blocks(bytes, at + 2),
+            Some(0x2C) => bytes
+                .get(at + 9)
+                .and_then(|&packed| skip_sub_blocks(bytes, at + 10 + color_table_len(packed) + 1)),
+            _ => None,
+        };
+        match next {
+            Some(n) => at = n,
+            None => return false,
+        }
+    }
 }
 
 fn pack(kind: u8, width: u32, height: u32, body: &[u8]) -> Vec<u8> {

@@ -411,8 +411,11 @@ fn image_evicted_by_wezterm_after_clear_and_sixteen_new_images_is_an_error() {
 
 // payload_for_bounded and decode_slots are process-wide: only this test may use them,
 // so holding every permit cannot starve a parallel test (payload_for takes no permit).
+static SLOT_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn bounded_payload_waits_for_a_decode_slot_and_completes_when_one_frees() {
+    let _serial = SLOT_TESTS.lock().await;
     let image = {
         let mut s = session_800x480();
         s.advance_bytes(&iterm("", &solid_tiff_64x48()));
@@ -474,4 +477,266 @@ fn registry_reports_a_never_inserted_hash_as_unknown() {
         registry.get(&[9; 32]),
         Err(ImageFetchError::UnknownHash)
     ));
+}
+
+const GIF_PALETTE: [[u8; 3]; 4] = [[0, 0, 0], [200, 0, 0], [0, 200, 0], [0, 0, 200]];
+const GIF_CLEAR: u32 = 4;
+const GIF_END: u32 = 5;
+
+struct GifFrame {
+    left: u16,
+    top: u16,
+    width: u16,
+    height: u16,
+    indices: Vec<u8>,
+    delay_cs: u16,
+    disposal: u8,
+}
+
+fn solid_frame(width: u16, height: u16, index: u8, delay_cs: u16) -> GifFrame {
+    GifFrame {
+        left: 0,
+        top: 0,
+        width,
+        height,
+        indices: vec![index; usize::from(width) * usize::from(height)],
+        delay_cs,
+        disposal: 1,
+    }
+}
+
+// A clear code every two pixels keeps the code table below 8 entries, so the 3-bit code width never grows.
+fn gif_lzw(indices: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut acc = 0u32;
+    let mut bits = 0u32;
+    let mut codes = vec![GIF_CLEAR];
+    for pair in indices.chunks(2) {
+        codes.extend(pair.iter().map(|&i| u32::from(i)));
+        codes.push(GIF_CLEAR);
+    }
+    codes.push(GIF_END);
+    for code in codes {
+        acc |= code << bits;
+        bits += 3;
+        while bits >= 8 {
+            out.push((acc & 0xff) as u8);
+            acc >>= 8;
+            bits -= 8;
+        }
+    }
+    if bits > 0 {
+        out.push(acc as u8);
+    }
+    out
+}
+
+fn gif_bytes(canvas_w: u16, canvas_h: u16, frames: &[GifFrame]) -> Vec<u8> {
+    let mut out = b"GIF89a".to_vec();
+    out.extend_from_slice(&canvas_w.to_le_bytes());
+    out.extend_from_slice(&canvas_h.to_le_bytes());
+    out.extend_from_slice(&[0xF1, 0, 0]);
+    for color in GIF_PALETTE {
+        out.extend_from_slice(&color);
+    }
+    for frame in frames {
+        out.extend_from_slice(&[0x21, 0xF9, 0x04, frame.disposal << 2]);
+        out.extend_from_slice(&frame.delay_cs.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out.push(0x2C);
+        for v in [frame.left, frame.top, frame.width, frame.height] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&[0, 2]);
+        for block in gif_lzw(&frame.indices).chunks(255) {
+            out.push(block.len() as u8);
+            out.extend_from_slice(block);
+        }
+        out.push(0);
+    }
+    out.push(0x3B);
+    out
+}
+
+fn three_frame_gif_64x48() -> Vec<u8> {
+    gif_bytes(
+        64,
+        48,
+        &[
+            solid_frame(64, 48, 1, 10),
+            solid_frame(64, 48, 2, 20),
+            solid_frame(64, 48, 3, 30),
+        ],
+    )
+}
+
+fn tiny_frames_gif(canvas: u16, frames: usize) -> Vec<u8> {
+    let list: Vec<GifFrame> = (0..frames)
+        .map(|i| solid_frame(1, 1, (i % 4) as u8, 10))
+        .collect();
+    gif_bytes(canvas, canvas, &list)
+}
+
+fn payload_kind(result: &Result<Vec<u8>, ImageFetchError>) -> Option<u8> {
+    result.as_ref().ok().map(|p| p[0])
+}
+
+fn u32_at(payload: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([
+        payload[at],
+        payload[at + 1],
+        payload[at + 2],
+        payload[at + 3],
+    ])
+}
+
+fn frame_pixel(payload: &[u8], frame: usize, x: usize, y: usize, size: usize) -> [u8; 4] {
+    let at = 13 + frame * size * size * 4 + (y * size + x) * 4;
+    [
+        payload[at],
+        payload[at + 1],
+        payload[at + 2],
+        payload[at + 3],
+    ]
+}
+
+#[test]
+fn a_multi_frame_gif_is_served_as_kind_two_with_frames_then_delays() {
+    let mut s = session_800x480();
+    s.advance_bytes(&iterm("", &three_frame_gif_64x48()));
+    let hash = shown_hash(&mut s);
+
+    let payload = fetch(&s, &hash).expect("visible animated gif is fetchable");
+
+    assert_eq!(payload[0], 2);
+    assert_eq!(&payload[1..5], &64u32.to_le_bytes());
+    assert_eq!(&payload[5..9], &48u32.to_le_bytes());
+    assert_eq!(u32_at(&payload, 9), 3);
+    assert_eq!(payload.len(), 13 + 3 * 12288 + 3 * 4);
+    assert_eq!(&payload[13..17], &[200, 0, 0, 255]);
+    assert_eq!(&payload[13 + 12288..17 + 12288], &[0, 200, 0, 255]);
+    assert_eq!(&payload[13 + 2 * 12288..17 + 2 * 12288], &[0, 0, 200, 255]);
+    let delays = 13 + 3 * 12288;
+    assert_eq!(
+        [
+            u32_at(&payload, delays),
+            u32_at(&payload, delays + 4),
+            u32_at(&payload, delays + 8)
+        ],
+        [100, 200, 300]
+    );
+}
+
+#[test]
+fn a_gif_of_exactly_one_thousand_frames_is_animated() {
+    let payload = payload_for(&encoded_image(tiny_frames_gif(1, 1000)));
+
+    assert_eq!(payload_kind(&payload), Some(2));
+    assert_eq!(payload.map(|p| p.len()), Ok(13 + 1000 * 4 + 1000 * 4));
+}
+
+#[test]
+fn a_gif_of_one_thousand_and_one_frames_falls_back_to_kind_one() {
+    let gif = tiny_frames_gif(1, 1001);
+
+    let payload = payload_for(&encoded_image(gif.clone())).expect("no error");
+
+    assert_eq!(payload[0], 1);
+    assert_eq!(&payload[9..], gif.as_slice());
+}
+
+#[test]
+fn an_animation_whose_frames_exceed_the_byte_cap_falls_back_to_kind_one() {
+    let gif = tiny_frames_gif(2000, 10);
+
+    let payload = payload_for(&encoded_image(gif.clone())).expect("no error");
+
+    assert_eq!(payload[0], 1);
+    assert_eq!(&payload[1..5], &2000u32.to_le_bytes());
+    assert_eq!(&payload[9..], gif.as_slice());
+}
+
+#[test]
+fn a_canvas_too_large_for_two_frames_is_served_as_kind_one() {
+    let gif = tiny_frames_gif(3600, 2);
+
+    let payload = payload_for(&encoded_image(gif.clone())).expect("no error");
+
+    assert_eq!(payload[0], 1);
+    assert_eq!(&payload[9..], gif.as_slice());
+}
+
+#[test]
+fn a_still_gif_on_a_large_canvas_is_served_as_kind_one() {
+    let gif = tiny_frames_gif(2000, 1);
+
+    let payload = payload_for(&encoded_image(gif.clone())).expect("no error");
+
+    assert_eq!(payload[0], 1);
+    assert_eq!(&payload[9..], gif.as_slice());
+}
+
+#[test]
+fn a_truncated_animated_gif_falls_back_to_kind_one_without_error() {
+    let mut gif = three_frame_gif_64x48();
+    gif.truncate(gif.len() - 100);
+
+    let payload = payload_for(&encoded_image(gif.clone())).expect("no error");
+
+    assert_eq!(payload[0], 1);
+    assert_eq!(&payload[9..], gif.as_slice());
+}
+
+// Frame 3 must see frame 2's rectangle cleared (disposal 2) and everything else kept (disposal 1).
+#[test]
+fn partial_frames_composite_with_their_disposal_methods() {
+    let frame = |left, top, size, index, disposal| GifFrame {
+        left,
+        top,
+        width: size,
+        height: size,
+        indices: vec![index; usize::from(size) * usize::from(size)],
+        delay_cs: 10,
+        disposal,
+    };
+    let gif = gif_bytes(
+        4,
+        4,
+        &[
+            frame(0, 0, 4, 1, 1),
+            frame(1, 1, 2, 2, 2),
+            frame(0, 0, 1, 3, 1),
+        ],
+    );
+
+    let payload = payload_for(&encoded_image(gif)).expect("decodes");
+
+    assert_eq!(payload[0], 2);
+    assert_eq!(frame_pixel(&payload, 1, 0, 0, 4), [200, 0, 0, 255]);
+    assert_eq!(frame_pixel(&payload, 1, 1, 1, 4), [0, 200, 0, 255]);
+    assert_eq!(frame_pixel(&payload, 2, 0, 0, 4), [0, 0, 200, 255]);
+    assert_eq!(frame_pixel(&payload, 2, 3, 3, 4), [200, 0, 0, 255]);
+    assert_eq!(frame_pixel(&payload, 2, 1, 1, 4), [0, 0, 0, 0]);
+    assert_eq!(frame_pixel(&payload, 2, 2, 2, 4), [0, 0, 0, 0]);
+}
+
+#[tokio::test]
+async fn an_animated_gif_decode_waits_for_a_decode_slot() {
+    let _serial = SLOT_TESTS.lock().await;
+    let image = Arc::new(encoded_image(three_frame_gif_64x48()));
+    let first = decode_slots().acquire().await.expect("slot");
+    let second = decode_slots().acquire().await.expect("slot");
+
+    let fut = payload_for_bounded(image);
+    tokio::pin!(fut);
+    let blocked = tokio::time::timeout(std::time::Duration::from_millis(200), &mut fut).await;
+    assert!(blocked.is_err(), "gif decode ran with no free slot");
+
+    drop(first);
+    let payload = tokio::time::timeout(std::time::Duration::from_secs(5), &mut fut)
+        .await
+        .expect("a freed slot lets the decode run")
+        .expect("gif decodes");
+    assert_eq!(payload[0], 2);
+    drop(second);
 }

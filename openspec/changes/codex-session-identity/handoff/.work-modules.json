@@ -1,0 +1,37 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "critical",
+  "spec_target": "codex-adapter, nergal-mcp-server, session-continuity, cross-session-messaging",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-632",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "no_daemon": "Launch Codex always with --no-daemon; losing the shared app-server daemon is accepted (user, 2026-11-30)",
+    "scope": "All of: fail-closed identity, visible hook trust, fresh session starts idle, relayed wording; fix the root cause, whatever is needed (user, 2026-11-30)",
+    "expected_flow": "A session talks to another through the Nergal MCP; the target gets the message as a notice and replies when needed; an inactive target is revived through the approval popup, as today (user, 2026-11-30)",
+    "codex_unfrozen": "Codex left the focus freeze on 2026-11-29; macOS/Windows stay frozen and must keep compiling",
+    "hook_trust_write": "Nergal reads Codex hook trust and shows a notice; it never writes Codex config (plan choice, user scope: visible hook trust)",
+    "first_turn_invariant": "Invariant (user, 2026-11-30, convergence rule after 2 rounds on the fresh-session wake mechanism): text is never pasted into a session that has not completed at least one turn; a fresh session queues until its first turn ends. The fresh-session-idle group was dropped."
+  },
+  "events": [
+    {
+      "ts": "2026-11-30",
+      "type": "iprev-cap",
+      "note": "convergence rule fired on round 2 (fresh-session idle/wake mechanism); user set the first-turn invariant; redesigned D5/D7"
+    },
+    {
+      "ts": "2026-11-30",
+      "type": "validated",
+      "note": "iprev R5 APPROVED (R1 critical, R2 2 high + convergence -> first-turn invariant, R3 1 high, R4 mediums, R5 4 lows fixed)"
+    }
+  ]
+}

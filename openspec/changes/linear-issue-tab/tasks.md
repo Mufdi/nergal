@@ -1,6 +1,6 @@
 ## 1. Store: open-as-tab action
 
-- [ ] 1.1 Test (Red): en `src/stores/linearIssueTab.test.ts` (con `vi.mock("@/lib/tauri")` como `linearPrefsAtoms.test.ts:4-5`), cubrir los scenarios "Open as tab", "Reopening an issue reactivates its tab", "Several issues coexist as tabs", "Tab label" y "No active session" sobre `openLinearIssueTabAction` con `createStore`
+- [x] 1.1 Test (Red): en `src/stores/linearIssueTab.test.ts` (con `vi.mock("@/lib/tauri")` como `linearPrefsAtoms.test.ts:4-5`), cubrir los scenarios "Open as tab", "Reopening an issue reactivates its tab", "Several issues coexist as tabs", "Tab label" y "No active session" sobre `openLinearIssueTabAction` con `createStore`
 - [ ] 1.2 Agregar `openAsTab: "Open as tab (T)"` a `LINEAR_ACTION_LABELS` en `src/stores/linear.ts`
 - [ ] 1.3 Agregar `openLinearIssueTabAction` en `src/stores/linear.ts` (id `linear-issue:<id>`, `data: { issueId }`, label `identifier + title` o `"Issue"`, toast sin sesión), importando `openTabAction` de `./rightPanel`
 - [ ] 1.4 Confirmar que 1.1 pasa a Green con `pnpm test`
@@ -14,7 +14,7 @@
 
 ## 3. Floating detail: button and T verb
 
-- [ ] 3.1 Test (Red): en `src/stores/linearTabVerb.test.ts`, cubrir `resolveLinearTabVerb` contra los scenarios "T on a panel row opens a tab", "T on a panel row wins over an open floating detail" (elige la fila, `fromModal` false), "T inside the floating detail converts it to a tab" (elige el modal, `fromModal` true), "T is ignored while typing" (`inField`) y "T with a modifier is ignored" (ctrl, alt, shift, meta); más fuera de la zona `linear` y otra tecla devuelven `null`
+- [x] 3.1 Test (Red): en `src/stores/linearTabVerb.test.ts`, cubrir `resolveLinearTabVerb` contra los scenarios "T on a panel row opens a tab", "T on a panel row wins over an open floating detail" (elige la fila, `fromModal` false), "T inside the floating detail converts it to a tab" (elige el modal, `fromModal` true), "T is ignored while typing" (`inField`) y "T with a modifier is ignored" (ctrl, alt, shift, meta); más fuera de la zona `linear` y otra tecla devuelven `null`
 - [ ] 3.2 Crear `src/stores/linearTabVerb.ts` con `resolveLinearTabVerb`
 - [ ] 3.3 Agregar `onConvertToTab` a `LinearVerbToolbar` con el botón `PanelRight` "Open as tab (T)" en `src/components/linear/LinearTaskView.tsx`
 - [ ] 3.4 En `src/components/linear/LinearTaskDetail.tsx`: `convertToTab(id, fromModal)` (sin sesión: toast y salir antes de `suppressLinearDetailCloseFocus()`; con `fromModal`, `setFocusZone("panel")` antes de `setIssueId(null)`), `"KeyT"` en `VERB_KEYS` vía `resolveLinearTabVerb`, deps del efecto `openIssueTab` y `setIssueId` sin `eslint-disable`, y pasar `onConvertToTab` a la toolbar

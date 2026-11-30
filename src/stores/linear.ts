@@ -413,6 +413,7 @@ export const LINEAR_ACTION_LABELS = {
   unbind: `Unbind (B) — ${FUTURE_SPAWNS_HINT.toLowerCase()}`,
   reinject: "Re-inject into the live session (R)",
   closeOut: "Close out issue (C) — mark done & unbind",
+  openAsTab: "Open as tab (T)",
 } as const;
 
 /// Human label for an issue: identifier (ENG-123) when present, else the title.
@@ -421,6 +422,8 @@ function issueDisplay(get: Store["get"], issueId: string): string {
   if (!issue) return issueId;
   return issue.identifier ?? issue.title;
 }
+
+export const openLinearIssueTabAction = atom(null, (_get, _set, _issueId: string) => {});
 
 export const requestSendIssueAction = atom(null, (get, set, issueId: string) => {
   const sessionId = get(activeSessionIdAtom);

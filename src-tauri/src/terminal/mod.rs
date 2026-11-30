@@ -9,6 +9,7 @@
 
 #![allow(dead_code, unused_imports)]
 
+pub(crate) mod apc_guard;
 pub(crate) mod config;
 mod differ;
 mod emitter;

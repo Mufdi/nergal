@@ -270,6 +270,11 @@ impl KittyGate {
         !self.swallow_terminator
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_open_transfer(&self) -> bool {
+        self.transfer.is_some()
+    }
+
     pub fn virtual_live_bytes(&self) -> u64 {
         self.ledger.live_bytes
     }

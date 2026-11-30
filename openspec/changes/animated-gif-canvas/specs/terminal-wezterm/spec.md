@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Image bytes are fetched once per terminal
-The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file, 2 = animated RGBA frames), a little-endian u32 width and a little-endian u32 height (the image's pixel size for all kinds), then the bytes. For kind 2 the bytes are a little-endian u32 frame count N, then N little-endian u32 frame delays in milliseconds, then N full-canvas RGBA frames of width × height × 4 bytes each. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
+The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file, 2 = animated RGBA frames), a little-endian u32 width and a little-endian u32 height (the image's pixel size for all kinds), then the bytes. For kind 2 the bytes are a little-endian u32 frame count N, then N little-endian u32 frame delays in milliseconds, then N full-canvas RGBA frames of width × height × 4 bytes each. N SHALL be at most 1000, and the animation's size, (width × height × 4 + 4) × N, SHALL be at most 100,000,000 bytes. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
 
 #### Scenario: Fetch a sixel image
 - **GIVEN** a visible row shows a 64x48 sixel image with hash H
@@ -41,7 +41,7 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **AND** 3 × 12288 RGBA bytes follow
 
 ### Requirement: The backend narrows encoded formats before WebKit
-`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows) when its decoded frames would exceed 100,000,000 bytes in total, and a GIF it cannot decode as an error. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
+`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a truncated file or a frame larger than the decoder's own memory limit. The backend SHALL stop decoding as soon as a limit is crossed. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
 
 #### Scenario: Fetch an iTerm2 TIFF
 - **GIVEN** a visible row shows an iTerm2 TIFF of 64x48 pixels with hash H
@@ -85,13 +85,25 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **THEN** the response starts with kind 1, followed by the file bytes
 - **AND** the canvas shows the first frame
 
+#### Scenario: Too many frames fall back to kind 1
+- **GIVEN** a visible row shows an iTerm2 1x1 GIF with 1001 frames
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 1, followed by the file bytes
+- **AND** the backend stops decoding after frame 1001
+
+#### Scenario: A GIF the decoder rejects falls back to kind 1
+- **GIVEN** a visible row shows an iTerm2 GIF that is truncated after its second frame, or whose frame is 3600x3600 pixels
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 1, followed by the file bytes
+- **AND** the command returns no error
+
 #### Scenario: Animation decodes share the decode slots
 - **GIVEN** 2 backend decodes are running
 - **WHEN** the frontend fetches an animated GIF
 - **THEN** the fetch waits for a free slot before it decodes the frames
 
 ### Requirement: The canvas draws inline images
-The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. A GIF with two or more frames (kind 2) SHALL animate in the main terminal and in quake shells: each frame shows for its own delay, with a delay of 10 ms or less shown for 100 ms, and the animation loops until it stops. Each frame change SHALL repaint only the rows that reference the image. The animation SHALL stop, and its timer SHALL be cleared, when no painted row references the image (it left the viewport or was deleted), when its terminal is hidden (another session or shell shown in its place, or the quake overlay closed) and when the window is hidden. It SHALL resume from the frame it stopped on when the image is painted again. A single-frame GIF and every other format SHALL draw as before. This SHALL apply to the main terminal and to quake shells, live and scrolled into history.
+The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. A GIF with two or more frames (kind 2) SHALL animate in the main terminal and in quake shells: each frame shows for its own delay, with a delay of 10 ms or less shown for 100 ms, and the animation loops until it stops. Each frame change SHALL repaint only the rows that reference the image, and SHALL repaint the selection tint and the cursor only on those rows, so a selected row outside the image never gains tint from a frame change. The animation SHALL stop, and its timer SHALL be cleared, when no painted row references the image (it left the viewport or was deleted), when its terminal is hidden (another session or shell shown in its place, or the quake overlay closed) and when the window is hidden or minimized. It SHALL resume from the frame it stopped on when the image is painted again, as long as its bitmaps stay cached. When the cache drops or releases the animation, including a terminal hide, its frame position is forgotten and the next playback starts at frame 1. After a pause, the next frame SHALL be due one delay after the resume, with no burst of late frames. A single-frame GIF and every other format SHALL draw as before. This SHALL apply to the main terminal and to quake shells, live and scrolled into history.
 
 #### Scenario: Image appears after decode
 - **GIVEN** a grid update brings a row with an unseen hash H
@@ -134,13 +146,24 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 #### Scenario: The animation stops when the terminal is hidden
 - **GIVEN** an animated GIF is playing in a session terminal
 - **WHEN** the user switches to another session, or closes the quake overlay for a quake shell
-- **THEN** its frame timer is cleared
-- **AND** showing the terminal again restarts the animation
+- **THEN** its frame timer is cleared and the cache releases its frames
+- **AND** showing the terminal again fetches the image and restarts the animation at frame 1
 
 #### Scenario: The animation stops when the window is hidden
-- **GIVEN** an animated GIF is playing
-- **WHEN** the document becomes hidden
-- **THEN** no frame timer fires until the document is visible again
+- **GIVEN** an animated GIF is playing on frame 2
+- **WHEN** the document becomes hidden, or the Tauri window reports minimized
+- **THEN** no frame timer fires
+- **AND** when the window is shown again the animation continues from frame 2 with the next change due one delay later
+
+#### Scenario: Selection tint does not accumulate
+- **GIVEN** rows 2 to 10 are selected and a GIF covers rows 4 to 7
+- **WHEN** 100 frame changes happen
+- **THEN** the pixels of rows 2, 3 and 8 to 10 equal their pixels before the first frame change
+
+#### Scenario: A pause does not burst frames
+- **GIVEN** a GIF with 100 ms delays is paused for 5 s
+- **WHEN** it resumes
+- **THEN** it draws one frame at once and the next frame 100 ms later
 
 #### Scenario: A still GIF keeps today's behavior
 - **GIVEN** a visible row shows a single-frame GIF
@@ -148,7 +171,7 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 - **THEN** the canvas draws the image once and starts no timer
 
 ### Requirement: Each terminal caps its decoded images
-Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image data, counted as width × height × 4 bytes per bitmap, times the frame count for an animated image, from the response header, reserved when its decode starts and released if the decode fails. When an insertion exceeds the budget, the cache SHALL drop the least recently drawn images until it fits, releasing their bitmaps, but SHALL NOT drop an image that a current row references; the cache may exceed the budget while referenced images alone exceed it. A decode failure SHALL be permanent for that hash; a fetch failure SHALL be retried at most twice, at most once per grid update. With 512 MB or more held (decoded plus reserved), the cache SHALL NOT start decoding a new image even when a row references it; while another decode is in flight, it SHALL NOT start one that would take the total past 512 MB. Such an image's cells show text until the cache shrinks. A single decode started below the ceiling may cross it by at most one image (wezterm caps one image at 100 MB). A dropped image's cells SHALL show text only until a row referencing it is painted again, which fetches it again. A terminal that is hidden (another session or shell shown in its place) SHALL release its bitmaps and fetch them again when shown. An animated image SHALL be one cache entry: it is evicted, released and retried as a whole, and releasing it clears its frame timer. Closing a terminal, including a quake shell, SHALL release all its bitmaps, and afterwards a completing fetch SHALL skip the decode and a completing decode SHALL release its bitmap, both without drawing.
+Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image data, counted as width × height × 4 bytes per bitmap, and (width × height × 4 + 4) × frame count for an animated image (frames plus delays), from the response header, reserved when its decode starts and released if the decode fails. When an insertion exceeds the budget, the cache SHALL drop the least recently drawn images until it fits, releasing their bitmaps, but SHALL NOT drop an image that a current row references; the cache may exceed the budget while referenced images alone exceed it. A decode failure SHALL be permanent for that hash; a fetch failure SHALL be retried at most twice, at most once per grid update. With 512 MB or more held (decoded plus reserved), the cache SHALL NOT start decoding a new image even when a row references it; while another decode is in flight, it SHALL NOT start one that would take the total past 512 MB. Such an image's cells show text until the cache shrinks. A single decode started below the ceiling may cross it by at most one image (wezterm caps one image at 100 MB). A dropped image's cells SHALL show text only until a row referencing it is painted again, which fetches it again. A terminal that is hidden (another session or shell shown in its place) SHALL release its bitmaps and fetch them again when shown. An animated image SHALL be one cache entry: it is evicted, released and retried as a whole, and dropping or releasing it clears its frame timer and its frame position. Closing a terminal, including a quake shell, SHALL release all its bitmaps, and afterwards a completing fetch SHALL skip the decode and a completing decode SHALL release its bitmap, both without drawing.
 
 #### Scenario: Budget evicts the least recently drawn image
 - **GIVEN** a cache with a 256 MB budget holding images A (drawn first) and B (drawn later), 100 MB each, neither referenced by a current row
@@ -179,9 +202,9 @@ Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image 
 
 #### Scenario: Animation frames count toward the budget
 - **GIVEN** a cache with a 256 MB budget holding an unreferenced 100 MB image A
-- **WHEN** an animated GIF of 64x48 with 10,000 frames (122,880,000 bytes) is fetched and a second 100 MB image B follows
-- **THEN** the cache counts the GIF as 122,880,000 bytes when its decode starts
-- **AND** A is dropped before the cache passes 256 MB
+- **WHEN** a referenced animated GIF of 1000x1000 pixels with 24 frames (96,000,096 bytes) is fetched, and a referenced 100 MB image B follows
+- **THEN** the cache counts the GIF as 96,000,096 bytes when its decode starts
+- **AND** A is dropped when B is inserted, because 296 MB would pass the budget
 
 #### Scenario: An evicted animation releases all its frames
 - **GIVEN** an unreferenced animated image is the least recently drawn entry

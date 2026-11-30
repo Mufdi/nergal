@@ -37,11 +37,16 @@ Alternatives considered:
 - **Backend decode to wezterm `AnimRgba8`.** wezterm never draws it for us, because the canvas draws images. The frontend would still need the frames, so this adds a conversion without removing any frontend work.
 - **A first-frame fallback only.** The user rejected interim patches for the animation.
 
-The payload is larger than the GIF file. The cost is bounded by the 100,000,000 byte cap per image and by the 2 decode slots in `image_fetch.rs`.
+The payload is larger than the GIF file. Three limits bound it:
+- At most 1000 frames. Without it, a 1x1 GIF would fit about 25 million frames in the byte cap, and the frontend would make 25 million `createImageBitmap` calls.
+- At most 100,000,000 bytes for frames plus delays: (width × height × 4 + 4) × N. The 4 bytes per frame are the delay.
+- The 2 decode slots in `image_fetch.rs`.
+
+The decoder checks both limits on a running total and stops at the first frame that crosses one. It does not pre-count frames: the `gif` crate decodes the LZW data to skip a frame, so a counting pass costs as much as the decode.
 
 ### Decision 2: Frame scheduling in a pure module
 
-`gifClock.ts` holds pure functions: normalize delays (10 ms or less becomes 100 ms, the browser convention), find the frame for an elapsed time, and compute the delay until the next frame. `terminalService.ts` owns one timer per animated hash per terminal. Each timer targets an absolute deadline, so a slow paint does not drift the animation.
+`gifClock.ts` holds pure functions: normalize delays (10 ms or less becomes 100 ms, the browser convention), and `advance(state, delays, now)`. The state is `{ frame, due }`. Advancing moves to the next frame and sets `due = max(prevDue + delay, now)`. A slow paint therefore does not drift the animation, and a long pause cannot produce a burst of late frames. On resume the player rebases `due` to `now + delay(frame)` and keeps the frame index. There is no elapsed-time lookup, because the frame index is the single source of truth.
 
 Alternatives considered:
 - **A `requestAnimationFrame` loop for all images.** It repaints at 60 Hz even when the next frame is 100 ms away. Rejected for wasted wakeups.
@@ -51,23 +56,33 @@ On each timer tick the service advances the frame and calls `repaintImageRows`, 
 
 ### Decision 3: Stop conditions are checked at the tick and at the events
 
-An animation runs only while all of these hold: a painted row references its hash, the terminal's container is shown, the region is not hidden, the terminal is the active one for its region, and `document.hidden` is false. The tick re-checks these. Existing hide paths (`hideEntry`, `setRegionVisible`, `releaseAll`, `dispose`) also clear the timers. A `visibilitychange` listener resumes visible animations. The frame index is kept per hash so a resume continues where it stopped.
+An animation runs only while all of these hold: a painted row references its hash, the terminal's container is shown, the region is not hidden, the terminal is the active one for its region, and `document.hidden` is false. The tick re-checks these. The hide paths (`hideEntry`, `setRegionVisible`, `destroy`, `dropShellEntry`) also clear the timers. The frame index is kept per hash while the bitmaps stay cached, so a scroll-off or a window pause resumes where it stopped. A hide releases the bitmaps, and the cache's drop callback forgets the index, so playback restarts at frame 1 after a hide.
+
+**Hidden window.** A spike in a real `WebKit2.WebView` inside a `Gtk.Window` on X11 (WebKitGTK 2.50.4) iconified the window. `document.hidden` became `true` and one `visibilitychange` event fired (`hidden`). After a deiconify, `document.hidden` stayed `true` for 3 s and no `visible` event arrived. So the document signal reliably stops the animation but does not reliably restart it. It also says nothing about a window under another window, or about Wayland.
+
+The design therefore adds a Tauri fallback. `getCurrentWindow()` (already used in `src/lib/notifications.ts`) offers `onFocusChanged` and `onResized`. A small `windowShown.ts` keeps one flag. It is true when `!document.hidden` and `isMinimized()` is false, and it refreshes on `visibilitychange`, on `onFocusChanged` and on `onResized`. A change to true repaints the animated hashes of shown entries, which restarts their timers. Every normal draw also starts the player, so any grid update restarts a stopped animation as a last resort.
+
+Alternative considered: poll `isMinimized()` on a timer. Rejected, because it wakes the app while it is idle.
 
 ### Decision 4: One cache entry per animation, sized by frames
 
-The cache entry holds an `AnimatedBitmap` with `frames`, `delays`, `width`, `height` and `close()`. `onFetched` reads the frame count from the kind 2 header body and reserves width × height × 4 × N before it decodes. Eviction, the ceiling and `releaseAll` treat the entry as one unit, and `close()` closes every frame. The rest of the cache logic stays unchanged.
+The cache entry holds an `AnimatedBitmap` with `frames`, `delays`, `width`, `height` and `close()`. `onFetched` reads the frame count from the kind 2 header body and reserves (width × height × 4 + 4) × N before it decodes. A count above 1000 or a body of the wrong length ends the entry as `dead`. Eviction, the ceiling and `releaseAll` treat the entry as one unit, and `close()` closes every frame.
+
+The cache gains an optional `onDrop(hash)` callback. It fires from `evictFor`, `releaseAll`, `dispose` and the decode-failure path, so the player calls `forget(hash)` and its state map cannot outgrow the cache.
+
+The frontend decodes frames with `Promise.allSettled`. When any frame fails, it closes every bitmap that did resolve, then rejects. `Promise.all` would reject at the first failure and leak the frames still resolving.
 
 Alternative considered: one cache entry per frame. It would let the LRU drop single frames, and it would break the draw loop whenever a frame is missing. Rejected.
 
 ### Decision 5: Fallbacks keep today's behavior
 
-A GIF with one frame stays kind 1. A GIF whose total decoded size exceeds 100,000,000 bytes is served as kind 1, so the first frame shows. A GIF the decoder rejects returns an error, as an undecodable file does today.
+A GIF with one frame stays kind 1. A GIF with more than 1000 frames, or a total above 100,000,000 bytes, is served as kind 1, so the first frame shows. Any decoder failure also serves kind 1. The `gif` crate has its own per-frame memory limit, 50 MB by default. A 3600x3600 frame that wezterm accepts can fail there. A truncated GIF that WebKit tolerates can fail there too. Today's first-frame behavior is the floor, never an error. Only a failure to read the GIF dimensions returns an error, as today.
 
 ```mermaid
 flowchart LR
   A[OSC 1337 GIF] --> B[wezterm EncodedFile]
   B --> C[terminal_image]
-  C -->|1 frame or over cap| D[kind 1, first frame]
+  C -->|1 frame, over cap or decoder error| D[kind 1, first frame]
   C -->|2+ frames| E[kind 2: delays + RGBA frames]
   E --> F[cache entry: N ImageBitmaps]
   F --> G[frame timer per hash]
@@ -79,8 +94,10 @@ flowchart LR
 
 - [Disposal methods render wrong frames] → The `image` 0.24 GIF decoder composes frames onto the canvas. A Red test with a GIF that uses disposal "restore to background" and a partial-size frame pins the output before Green.
 - [Memory spikes: a 100 MB animation holds 100 MB of RGBA in IPC, then again as bitmaps] → The decode slots stay at 2, the budget counts the full size, and the backend frees its buffer after the response.
+- [A frame bitmap leaks when a sibling frame fails] → `allSettled` plus closing every resolved bitmap, covered by a test.
+- [Selection tint builds up when only some rows repaint] → The selection and the cursor repaint only on the rows that repaint, covered by a pixel test.
 - [Many animations at once cost CPU] → Each animation repaints only its rows and only while visible. One timer per hash keeps wakeups at the GIF's own rate.
-- [Hundreds of tiny frames make hundreds of `createImageBitmap` calls] → The calls run together through `Promise.all`, and the frame count is bounded by the 100 MB byte cap.
+- [Many frames make many `createImageBitmap` calls] → The backend caps frames at 1000, and the calls run together through `Promise.allSettled`.
 - [The loop count is ignored] → Accepted. Looping forever is the simplest default, and a loop count can follow as its own change.
 
 ## Migration Plan

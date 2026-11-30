@@ -65,12 +65,12 @@ The system SHALL pass every PTY read through an APC guard before either parser s
 
 #### Scenario: A cut chunked kitty APC sends no reply
 
-- **GIVEN** a kitty transmission `ESC _ G a=T,f=100,i=9,q=0,m=1 ; <body past the cap>` with no terminator
+- **GIVEN** a session cap of 64 bytes, a multiple of 4, and a kitty transmission `ESC _ G a=T,f=100,i=9,q=0,m=1 ;` with a base64 body past the cap and no terminator
 - **WHEN** the guard cuts it and the session processes the result
 - **THEN** the session SHALL queue no kitty reply to the PTY
-- **AND** the open chunked transfer SHALL be discarded when the next APC that is not a continuation arrives
+- **AND** a later kitty action that is not a continuation, such as `ESC _ G a=d ESC \`, SHALL drop the open transfer, so a following `m=0` chunk SHALL NOT join it
 
-#### Scenario: Bytes that are not collected do not count
+#### Scenario: A cut chunked query sends no reply
 
-- **WHEN** an APC body holds 200 MiB of bytes from `0xa0` to `0xff`
-- **THEN** the guard SHALL pass them unchanged, because the parser ignores them and holds nothing
+- **WHEN** the same cut applies to `ESC _ G a=q,i=9,q=0,m=1 ;` with a body past the cap
+- **THEN** the session SHALL queue no kitty reply to the PTY

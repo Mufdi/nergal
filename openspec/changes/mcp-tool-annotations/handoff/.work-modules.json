@@ -1,0 +1,30 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "medium",
+  "spec_target": "nergal-mcp-server",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-631",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "fix_approach": "Declare MCP annotations in the tool registry; do not write default_tools_approval_mode into the user's Codex config (settled in FRI-631)",
+    "codex_unfrozen": "Codex left the focus freeze on 2026-11-29 (user decision)",
+    "queue_position": "FRI-631 goes first in the queue (user, 2026-11-30)",
+    "send_to_session_approval": "No Codex approval for send_to_session and request_session_resume: annotate them destructiveHint false + openWorldHint false; cross-session injection without Codex approval is an accepted risk, documented with the existing controls (user, 2026-11-30)"
+  },
+  "events": [
+    {
+      "ts": "2026-11-30",
+      "type": "validated",
+      "note": "iprev R2 APPROVED (R1 REVISE, 10 items fixed; R2 2 lows fixed)"
+    }
+  ]
+}

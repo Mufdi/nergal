@@ -203,9 +203,32 @@ mod probe_with_fake_binary {
 
     fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\n[ \"$NERGAL_EXEC_PROBE\" = 1 ] && exit 0\n{body}\n"),
+        )
+        .unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        wait_until_executable(&path);
         path
+    }
+
+    // A concurrent test's fork can briefly inherit this thread's write handle, and exec of a file
+    // open for writing fails with ETXTBSY until that child execs. Renaming does not help (same
+    // inode), so wait it out here instead of letting the probe under test see a spawn failure.
+    fn wait_until_executable(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match std::process::Command::new(path)
+                .env("NERGAL_EXEC_PROBE", "1")
+                .status()
+            {
+                Err(e) if e.raw_os_error() == Some(26) && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return,
+            }
+        }
     }
 
     // Answers the three requests the probe is allowed to send, echoing each request id.
@@ -303,14 +326,17 @@ done"#,
             &format!("echo $$ > \"{}\"\nexec sleep 30", pid_file.display()),
         );
 
+        // Leaves a loaded machine room to reach `echo $$` before the timeout kill, so the test
+        // never judges a child that was killed before it ran.
+        let timeout = Duration::from_secs(2);
         let started = Instant::now();
-        let status = probe(&bin, Path::new("/fake/home"), SHORT);
+        let status = probe(&bin, Path::new("/fake/home"), timeout);
         let elapsed = started.elapsed();
 
         assert_eq!(status, HookStatus::Unknown);
         assert!(
-            elapsed < Duration::from_secs(3),
-            "probe waited {elapsed:?} on a 400 ms timeout"
+            elapsed < Duration::from_secs(6),
+            "probe waited {elapsed:?} on a 2 s timeout"
         );
         let pid = std::fs::read_to_string(&pid_file).expect("the probe never started the binary");
         assert!(

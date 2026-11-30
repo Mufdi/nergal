@@ -184,27 +184,41 @@ pub fn has_summary_api_key() -> Result<bool, String> {
 /// Keep the last `budget` bytes of the file, aligned to a line boundary so a
 /// backend never sees a half-line of JSONL. Returns the whole file when smaller.
 fn read_tail(path: &Path, budget: usize) -> Result<String> {
-    let raw = std::fs::read_to_string(path)
+    let mut file = std::fs::File::open(path)
         .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))?;
-    if raw.len() <= budget {
-        return Ok(raw);
-    }
-    let start = raw.len() - budget;
-    // Advance to the next newline so the first retained line is whole.
-    let aligned = raw[start..]
-        .find('\n')
-        .map(|nl| start + nl + 1)
-        .unwrap_or(start);
-    Ok(raw[aligned..].to_string())
+    let len = file
+        .metadata()
+        .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))?
+        .len();
+    read_tail_from(&mut file, len, budget)
+        .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))
 }
 
-#[cfg(test)]
+/// `len` is pinned by the caller: the transcript can grow between the length
+/// read and this read, and the result must still honor the budget.
 fn read_tail_from<R: std::io::Read + std::io::Seek>(
-    _reader: &mut R,
-    _len: u64,
-    _budget: usize,
+    reader: &mut R,
+    len: u64,
+    budget: usize,
 ) -> Result<String> {
-    Ok(String::new())
+    use std::io::{Read, SeekFrom};
+
+    let window = (budget as u64).min(len);
+    reader.seek(SeekFrom::Start(len - window))?;
+    let mut bytes = Vec::with_capacity(window as usize);
+    reader.take(window).read_to_end(&mut bytes)?;
+
+    let from = if len > budget as u64 {
+        // The cut can land mid-line or mid-character; dropping to the next
+        // newline keeps only whole lines.
+        bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(0, |nl| nl + 1)
+    } else {
+        0
+    };
+    Ok(String::from_utf8_lossy(&bytes[from..]).into_owned())
 }
 
 #[cfg(test)]

@@ -25,3 +25,18 @@ test result: FAILED. 25 passed; 24 failed; 0 ignored; 0 measured; 1613 filtered 
 ```
 
 `cargo fmt --check`: exit 0. `cargo clippy --all-targets -- -D warnings`: exit 0 (one pre-existing manifest warning, unused `pulldown-cmark`).
+
+## Green
+
+Implementation: `src-tauri/src/agents/claude_code/cost.rs` (path-keyed cache of `Arc<Mutex<ScanState>>` slots, `scan_from` over 1 MiB blocks with a carry buffer, inode identity on unix) and `src-tauri/src/mcp/summary/mod.rs` (`read_tail` delegating to `read_tail_from`, `take(budget)` pinned to the length read).
+
+Commands run from `src-tauri` with the shared cargo target dir:
+
+- `cargo test`: `1659 passed, 5 ignored (5 suites)`. The 24 Red tests pass, including the corrected `invalid_utf8_before_the_window_does_not_fail_the_read`.
+- `cargo clippy --all-targets -- -D warnings`: exit 0 (one pre-existing manifest warning, unused `pulldown-cmark`).
+- `rustfmt --edition 2024 --config skip_children=true` on both changed files, then `cargo fmt --check`: exit 0.
+- Locks: `git hash-object` of both locked test files equals `handoff/.red-tests`.
+- `~/.claude/skills/work/scripts/work-gates.sh main incremental-transcript-reads`: gates 2, 5, 6a-6d PASS or SKIP.
+- `openspec validate incremental-transcript-reads`: valid.
+- Comment audit: every added comment states a why (lock order, `touched` placement, carry buffer, unterminated tail, pinned length, newline cut).
+- Task 3.5 is covered by the scan tests that compare totals with `full_scan_reference` on grown files; no task measures time on a large synthetic file. Task 3.4 (`npx tsc --noEmit`) has no frontend change in this diff.

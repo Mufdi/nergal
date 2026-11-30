@@ -25,6 +25,11 @@
       "ts": "2026-11-30",
       "type": "validated",
       "note": "iprev R2 APPROVED (R1 REVISE, 10 items fixed; R2 2 lows fixed)"
+    },
+    {
+      "ts": "2026-11-30",
+      "type": "yield",
+      "note": "iprev 2 rounds (R1 10 defects, 1 high); adversarial 2 Important (1 root cause: whoami triggered summary generation) + 3 nits, re-review PASS_WITH_NOTES 1 nit; walk defects pending user walk; Red conflicts 0; gate failures 0 on branch (main CI clippy drift fixed in 6f0fad2)"
     }
   ]
 }

@@ -15,7 +15,7 @@
 
 - [x] 3.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`, then `npx tsc --noEmit`, all green.
 - [x] 3.2 `rustfmt --edition 2024 --config skip_children=true --check` on every touched `.rs` file passes.
-- [ ] 3.3 Manual walk setup: `codex --version` reports 0.171 or later; install with `pnpm tauri build --bundles deb` and `sudo dpkg -i`; restart Nergal; the MCP server and cross-session messaging are enabled in Settings.
-- [ ] 3.4 Manual walk: a new Codex session launched with the "Accept edits" preset calls `whoami`, answers a message from an idle Claude Code session with `send_to_session` (status `delivered`), reads with `read_messages`, calls `create_worktree_session` then `cancel_worktree_request`, and calls `request_session_resume` on an ended session (the request may stay pending at the human gate), with no `MCP tool call requires approval` error (spec scenario "Codex runs state-changing tools without an approval prompt").
-- [ ] 3.5 Manual walk: a new Codex session with the default preset calls `list_sessions` and `get_session` without an approval prompt.
-- [ ] 3.6 Manual walk: a new Claude Code session calls `list_sessions` and `send_to_session` and behaves as before (its own permission rules still apply).
+- [x] 3.3 Manual walk setup: `codex --version` reports 0.171 or later; install with `pnpm tauri build --bundles deb` and `sudo dpkg -i`; restart Nergal; the MCP server and cross-session messaging are enabled in Settings.
+- [x] 3.4 Manual walk: a new Codex session launched with the "Accept edits" preset calls `whoami`, sends to a live Claude Code session with `send_to_session`, reads with `read_messages`, calls `create_worktree_session` then `cancel_worktree_request`, and calls `request_session_resume` on an ended session (the request may stay pending at the human gate), with no `MCP tool call requires approval` error (spec scenario "Codex runs state-changing tools without an approval prompt"). Message delivery and wake for Codex targets is out of this change; the walk found it broken and it is tracked as its own issue.
+- [x] 3.5 Manual walk: a new Codex session with the default preset calls `list_sessions` and `get_session` without an approval prompt.
+- [x] 3.6 Manual walk: a new Claude Code session calls `list_sessions` and `send_to_session` and behaves as before (its own permission rules still apply).

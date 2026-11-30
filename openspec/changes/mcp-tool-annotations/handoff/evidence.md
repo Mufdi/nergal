@@ -49,3 +49,8 @@
 | 5. Deps | SKIP | no manifest or lockfile changed |
 | 6a/6b/6c | PASS | placeholders none, bar weakening none, gitleaks clean |
 | 2. Red locks | PASS | 4 locked file(s) unchanged |
+
+## Manual walk (user, 2026-11-30, deb built from 8c744ec)
+
+- W1 (Codex Accept edits: whoami, list_sessions), W3 (create_worktree_session, cancel_worktree_request, request_session_resume), W4 (Codex default preset: list_sessions, get_session), W5 (Claude Code unchanged): PASS. No `MCP tool call requires approval` error in any call.
+- W2: Codex read the message with `read_messages` and sent with `send_to_session` without approval errors (annotation scope PASS). The walk exposed separate delivery defects for Codex targets: messages stay `queued` and never wake the Codex session, a default-preset Codex session reports a "restriction" to reply, and an auto-preset Codex session never sees its messages. Out of this change's scope (annotations); tracked as a new issue. Task 3.4 text narrowed to the approval scope with the user's agreement.

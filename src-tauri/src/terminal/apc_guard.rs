@@ -38,7 +38,22 @@ impl ApcGuard {
 
     pub(crate) fn guard<'a>(&mut self, bytes: &'a [u8]) -> Cow<'a, [u8]> {
         let mut out: Option<Vec<u8>> = None;
-        for (i, &b) in bytes.iter().enumerate() {
+        let mut i = 0;
+        while i < bytes.len() {
+            if matches!(self.state, State::Ground) {
+                let skip = bytes[i..]
+                    .iter()
+                    .position(|&b| b == ESC)
+                    .unwrap_or(bytes.len() - i);
+                if let Some(buf) = out.as_mut() {
+                    buf.extend_from_slice(&bytes[i..i + skip]);
+                }
+                i += skip;
+                if i == bytes.len() {
+                    break;
+                }
+            }
+            let b = bytes[i];
             let mut emit = Some(b);
             self.state = match self.state {
                 State::Ground => {
@@ -81,6 +96,7 @@ impl ApcGuard {
             if let (Some(buf), Some(e)) = (out.as_mut(), emit) {
                 buf.push(e);
             }
+            i += 1;
         }
         match out {
             Some(buf) => Cow::Owned(buf),
@@ -92,3 +108,7 @@ impl ApcGuard {
 #[cfg(test)]
 #[path = "apc_guard_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "apc_guard_diff_tests.rs"]
+mod diff_tests;

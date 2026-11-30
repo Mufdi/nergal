@@ -37,7 +37,7 @@
 - ESC arrives inside `Dropping`. State goes to `Esc`, ESC is forwarded, and `\` follows as a harmless ground escape.
 - An APC starts inside an OSC or DCS string. The parser leaves the string on ESC, and so does the guard.
 - Truncated dispatch: the parser dispatches the first cap bytes at CAN. The kitty parse of that data fails or the gate budgets reject it. Both parsers get the same bytes, so pairing is unchanged.
-- A cut kitty APC with `m=1`: the gate holds a transfer only if the truncated base64 decodes, so the test cap lands on a 4-byte boundary. It never replies. The next kitty action that is not a continuation, such as `a=d`, discards it. A cut `a=q,m=1` also gets no reply. Session tests cover both.
+- A cut kitty APC with `m=1`: the gate holds a transfer only if the truncated base64 decodes, so the test cap equals the header length plus a multiple of 4. It never replies. The next kitty action that is not a continuation, such as `a=d`, discards it. A cut `a=q,m=1` also gets no reply. Session tests cover both.
 - ESC swallowed by the parser's UTF-8 sequence state: the guard may open an APC the parser does not. The guard then cuts only after 96 MiB with no terminator, and drops bytes the parser would print. This needs invalid UTF-8 immediately before `ESC _` and a 96 MiB body, so it does not occur in realistic programs.
 
 ## Per-phase risk

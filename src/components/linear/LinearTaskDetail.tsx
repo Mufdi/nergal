@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { FloatingPanel } from "@/components/floating/FloatingPanel";
@@ -13,12 +13,15 @@ import {
   consumeLinearDetailCloseFocusSuppress,
   linearClosureOfferAtom,
   linearDetailIssueIdAtom,
+  openLinearIssueTabAction,
   reinjectIssueAction,
   requestBindIssueAction,
   requestSendIssueAction,
   spawnWorktreeWithIssueAction,
+  suppressLinearDetailCloseFocus,
   togglePinIssueAction,
 } from "@/stores/linear";
+import { resolveLinearTabVerb } from "@/stores/linearTabVerb";
 import {
   LinearIssueBody,
   LinearIssueHistoryNav,
@@ -43,17 +46,33 @@ export function LinearTaskDetail() {
   const togglePin = useSetAtom(togglePinIssueAction);
   const requestBind = useSetAtom(requestBindIssueAction);
   const reinject = useSetAtom(reinjectIssueAction);
+  const openIssueTab = useSetAtom(openLinearIssueTabAction);
   const [, setClosureOffer] = useAtom(linearClosureOfferAtom);
   const [geometry, setGeometry] = useState<FloatingGeometry>(DEFAULT_GEOMETRY);
   const wasOpenRef = useRef(false);
 
   const c = useLinearIssueController({ issueId, setIssueId });
 
+  const convertToTab = useCallback(
+    (id: string, fromModal: boolean) => {
+      openIssueTab(id);
+      if (!fromModal) return;
+      // Without a session the action only toasts and the modal stays open; arming
+      // the suppress flag then would swallow the focus restore of the next close.
+      if (!activeSessionId) return;
+      suppressLinearDetailCloseFocus();
+      // The tab only pulls focus into itself while the panel zone is active.
+      setFocusZone("panel");
+      setIssueId(null);
+    },
+    [openIssueTab, activeSessionId, setFocusZone, setIssueId],
+  );
+
   // Contextual issue verbs: bare letters scoped to the Linear zone. The open
   // detail issue wins; otherwise the panel's data-nav-selected row (rows expose
   // data-issue-id). KeyC = close-out (free in VERB_KEYS, Decision 6).
   useEffect(() => {
-    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC"];
+    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyT"];
     function onKey(e: KeyboardEvent) {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       if (!VERB_KEYS.includes(e.code)) return;
@@ -68,6 +87,21 @@ export function LinearTaskDetail() {
       const selectedRow = document.querySelector<HTMLElement>(
         "[data-focus-zone='linear'] [data-nav-selected='true'][data-issue-id]",
       );
+      if (e.code === "KeyT") {
+        const resolved = resolveLinearTabVerb({
+          code: e.code,
+          mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
+          inField,
+          inLinearZone: true,
+          inPanelZone: !!target?.closest("[data-focus-zone='panel']"),
+          detailIssueId: issueId,
+          selectedRowId: selectedRow?.dataset.issueId ?? null,
+        });
+        if (!resolved) return;
+        e.preventDefault();
+        convertToTab(resolved.id, resolved.fromModal);
+        return;
+      }
       const id = issueId ?? selectedRow?.dataset.issueId ?? null;
       if (!id) return;
       if (e.code === "KeyS") {
@@ -98,7 +132,7 @@ export function LinearTaskDetail() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer]);
+  }, [issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer, convertToTab]);
 
   // Restore focus when the modal closes (mirrors ClickUpTaskDetail). Skipped
   // when a worktree spawn closed it — that flow owns focus (the new session's
@@ -197,7 +231,12 @@ export function LinearTaskDetail() {
         }
         toolbar={
           <TooltipProvider delay={0}>
-            {issueId && <LinearVerbToolbar issueId={issueId} />}
+            {issueId && (
+              <LinearVerbToolbar
+                issueId={issueId}
+                onConvertToTab={() => convertToTab(issueId, true)}
+              />
+            )}
           </TooltipProvider>
         }
       >

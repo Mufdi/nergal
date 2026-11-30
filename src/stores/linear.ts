@@ -16,6 +16,7 @@ import {
   type Session,
 } from "./workspace";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { openTabAction } from "./rightPanel";
 
 // ── Writeback: optimistic overlay (task 6.1 / Decision 1) ──
 
@@ -423,7 +424,24 @@ function issueDisplay(get: Store["get"], issueId: string): string {
   return issue.identifier ?? issue.title;
 }
 
-export const openLinearIssueTabAction = atom(null, (_get, _set, _issueId: string) => {});
+export const openLinearIssueTabAction = atom(null, (get, set, issueId: string) => {
+  if (!get(activeSessionIdAtom)) {
+    set(toastsAtom, {
+      message: "Open as tab",
+      description: "Tabs are session-scoped — select a session first.",
+      type: "info",
+    });
+    return;
+  }
+  const issue = get(linearIssuesAtom).find((i) => i.id === issueId);
+  const label = issue
+    ? [issue.identifier, issue.title].filter(Boolean).join(" ")
+    : "Issue";
+  set(openTabAction, {
+    tab: { id: `linear-issue:${issueId}`, type: "linear-issue", label, data: { issueId } },
+    activate: true,
+  });
+});
 
 export const requestSendIssueAction = atom(null, (get, set, issueId: string) => {
   const sessionId = get(activeSessionIdAtom);

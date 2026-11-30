@@ -32,6 +32,7 @@ import { FileBrowser } from "@/components/files/FileBrowser";
 import { ObsidianNoteView } from "@/components/obsidian/ObsidianNoteView";
 import { ClickUpPanel } from "@/components/clickup/ClickUpPanel";
 import { ClickUpTaskTab } from "@/components/clickup/ClickUpTaskTab";
+import { LinearIssueTab } from "@/components/linear/LinearIssueTab";
 import { LinearPanel } from "@/components/linear/LinearPanel";
 import { CrossSessionPanel } from "@/components/crosssession/CrossSessionPanel";
 import { VaultNoteFinder } from "@/components/obsidian/VaultNoteFinder";
@@ -490,8 +491,12 @@ function DocumentContent({ tab }: { tab: Tab }) {
     }
     case "linear":
       return <LinearPanel />;
-    case "linear-issue":
-      return <PlaceholderView label="Linear issue" />;
+    case "linear-issue": {
+      const issueId = tab.data?.issueId as string | undefined;
+      return issueId
+        ? <LinearIssueTab key={tab.id} issueId={issueId} />
+        : <PlaceholderView label="Select an issue" />;
+    }
     case "obsidiannote": {
       const notePath = tab.data?.path as string | undefined;
       return notePath

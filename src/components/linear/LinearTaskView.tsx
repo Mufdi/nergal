@@ -16,6 +16,7 @@ import {
   IterationCw,
   Link2,
   Paperclip,
+  PanelRight,
   Pin,
   PinOff,
   RefreshCw,
@@ -1085,6 +1086,7 @@ export function LinearIssueBody({
       <div
         ref={setOuterRef}
         tabIndex={0}
+        {...(isTab ? { "data-linear-nav-root": "" } : {})}
         className={`outline-none ${isTab ? "h-full overflow-y-auto" : "flex h-full"}`}
       >
         {placeholder}
@@ -1497,6 +1499,7 @@ export function LinearIssueBody({
       <div
         ref={setOuterRef}
         tabIndex={0}
+        data-linear-nav-root=""
         onKeyDown={c.handleNavKeyDown}
         onClick={c.handleContainerClick}
         className="h-full overflow-y-auto outline-none"
@@ -1629,7 +1632,13 @@ export function ToolbarAction({
 /// Issue → agent verbs for the floating-detail toolbar: send / spawn / pin /
 /// bind, plus an explicit re-inject when the issue is bound or pinned.
 /// Write controls: assign-to-me/unassign, close-out (state lives in the rail).
-export function LinearVerbToolbar({ issueId }: { issueId: string }) {
+export function LinearVerbToolbar({
+  issueId,
+  onConvertToTab,
+}: {
+  issueId: string;
+  onConvertToTab?: () => void;
+}) {
   const boundIssueId = useAtomValue(activeSessionLinearIssueAtom);
   const pinnedIssueIds = useAtomValue(activeSessionLinearPinsAtom);
   const requestSend = useSetAtom(requestSendIssueAction);
@@ -1689,6 +1698,11 @@ export function LinearVerbToolbar({ issueId }: { issueId: string }) {
 
   return (
     <>
+      {onConvertToTab && (
+        <ToolbarAction label={LINEAR_ACTION_LABELS.openAsTab} onClick={onConvertToTab}>
+          <PanelRight size={12} />
+        </ToolbarAction>
+      )}
       {/* Write controls: assign/unassign, close-out. State lives in the
           Properties rail (StatePickerRail) — no duplicate picker in the header. */}
       {viewerId && (

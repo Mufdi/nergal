@@ -516,6 +516,7 @@ fn random_growth_matches_reference_and_offset_at_every_step() {
 
 #[test]
 fn cache_evicts_the_oldest_touched_beyond_the_cap() {
+    let cache = ScanCache::new(MAX_CACHED_TRANSCRIPTS);
     let dir = tempfile::tempdir().unwrap();
     let paths: Vec<PathBuf> = (0..MAX_CACHED_TRANSCRIPTS + 6)
         .map(|i| {
@@ -525,17 +526,18 @@ fn cache_evicts_the_oldest_touched_beyond_the_cap() {
         })
         .collect();
     for p in &paths {
-        scan_transcript(p);
+        cache.scan(p);
     }
 
-    assert!(cache_len() <= MAX_CACHED_TRANSCRIPTS);
+    assert_eq!(cache.len(), MAX_CACHED_TRANSCRIPTS);
     let last = paths.last().unwrap();
-    assert_eq!(cached_offset(last), Some(file_len(last)));
-    assert_eq!(cached_offset(&paths[0]), None);
+    assert_eq!(cache.cached_offset(last), Some(file_len(last)));
+    assert_eq!(cache.cached_offset(&paths[0]), None);
 
-    let got = assert_matches_reference(&paths[0]);
+    let got = cache.scan(&paths[0]);
+    assert_scan_eq(&got, &full_scan_reference(&paths[0]));
     assert_eq!(got.cost.input_tokens, 1);
-    assert_eq!(cached_offset(&paths[0]), Some(file_len(&paths[0])));
+    assert_eq!(cache.cached_offset(&paths[0]), Some(file_len(&paths[0])));
 }
 
 #[test]

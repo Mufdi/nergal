@@ -18,6 +18,8 @@ Passing already (regression guards against the old algorithm): ascii_files_match
 
 Correction: `invalid_utf8_before_the_window_does_not_fail_the_read` miscounted its fixture (21 bytes, not 20); it now uses budget 13, keeps the invalid bytes before the window, and guards the length.
 
+Correction 2: `cache_evicts_the_oldest_touched_beyond_the_cap` now runs on its own `ScanCache::new(64)` instance; filling the process-wide cache evicted other tests' slots in parallel runs. 200 runs of the cost tests with 32 threads: 0 failures.
+
 Command (from `src-tauri`, shared cargo target dir): `cargo test --lib -- agents::claude_code::cost mcp::summary`
 
 ```

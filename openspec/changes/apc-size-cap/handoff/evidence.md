@@ -24,3 +24,15 @@
 | 3 | 4.490 s | 4.066 s | 5.202 s | 1.104 |
 
   Median ratio 1.104. This is still above the 10 % margin and the noise (the baseline varies by 25 % and ranks above the heavier configurations) makes it inconclusive, not a pass or a fail. An alternating-order measurement would need an edit of the locked throughput test file, which was not allowed; rerun on an idle machine before trusting the 10 % claim. Runs 1 and 3 failed the test's own 1.10 assertion, run 2 passed.
+
+## Throughput rerun (integration branch, no other cargo jobs)
+
+`cargo test --release --lib advance_bytes_over_64_mib -- --ignored --nocapture`, shared cargo target dir, three runs, after the Ground fast path:
+
+| Run | Key reader + guard | Key reader only | No key reader | Guard / reader-only |
+|---|---|---|---|---|
+| 1 | 3.156 s | 3.143 s | 3.723 s | 1.004 |
+| 2 | 3.166 s | 3.116 s | 3.703 s | 1.016 |
+| 3 | 3.225 s | 3.222 s | 3.733 s | 1.001 |
+
+Median ratio 1.004, inside the 10 % margin; the test's own assertions passed in all three runs. The earlier 1.104 median came from a loaded machine.

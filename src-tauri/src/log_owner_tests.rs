@@ -135,12 +135,14 @@ fn children_do_not_inherit_the_lock() {
     let dir = tempfile::tempdir().unwrap();
     let owner = try_lock_log(dir.path()).unwrap();
     let mut child = std::process::Command::new("sleep")
-        .arg("2")
+        .arg("10")
         .spawn()
         .unwrap();
 
     drop(owner);
-    let reacquired = try_lock_log(dir.path());
+    // Other tests fork concurrently; until their exec the fd is still open in that fork child
+    // and holds the flock briefly. A real leak into `sleep` outlives this window.
+    let reacquired = retry_lock_log(dir.path(), Duration::from_secs(3));
 
     let _ = child.kill();
     let _ = child.wait();

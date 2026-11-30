@@ -1,0 +1,55 @@
+## Context
+
+ClickUp ya resuelve este problema (`docs/patterns.md` §13): un controller compartido más un body parametrizado por `layout`, renderizados en el modal y en un tab. Linear ya tiene la mitad: `useLinearIssueController` y `LinearIssueBody` con `layout: "modal" | "tab"` existen. Faltan la action que abre el tab, el componente del tab, el verbo `T` y el botón.
+
+```mermaid
+flowchart TD
+  A[Fila del panel + T] --> O[openLinearIssueTabAction]
+  B[Detalle flotante + T o boton] --> C[convertToTab]
+  C --> O
+  C --> D[Cerrar modal + suprimir foco de cierre]
+  O -->|sin sesion activa| X[Toast informativo]
+  O -->|tab existe| R[Reactivar tab]
+  O -->|tab nuevo| N[Crear linear-issue:id]
+  R --> T[LinearIssueTab]
+  N --> T
+```
+
+## Decisions
+
+### D1. El tab usa su propia instancia del controller con estado local
+
+`LinearIssueTab` llama `useLinearIssueController({ issueId, setIssueId })` con `useState` local, igual que `ClickUpTaskTab`. El historial de drill-in queda independiente del modal. El cache SWR (`detailCache`) es de módulo y se comparte sin trabajo extra.
+
+Alternativas:
+- Compartir `linearDetailIssueIdAtom` entre modal y tab. Descartada: abrir un sub-issue en el tab cambiaría el modal, y con dos tabs abiertos se pisarían.
+- Un controller por sesión en un atom. Descartada: añade estado global sin necesidad, el cache de módulo ya evita el flash de carga.
+
+### D2. Segundo `T` sobre un issue ya abierto reactiva el tab
+
+El id del tab es `linear-issue:<issueId>` y `openTabAction` ya deduplica por id (`src/stores/rightPanel.ts:171`, rama `existingById`). No hace falta lógica nueva.
+
+Alternativa: permitir varios tabs del mismo issue. Descartada: ClickUp no lo hace y duplicaría el foco y el cursor.
+
+### D3. Si el issue sale del mirror, el tab sigue abierto
+
+El controller ya usa `mirrorIssue ?? detail?.issue`, y la carga pide `linear_read_issues` con `includeStale: true`. El tab hereda ese fallback y no se cierra solo. Si no hay ni mirror ni payload, el body ya renderiza un contenedor vacío enfocable, sin crash.
+
+Alternativas:
+- Cerrar el tab al desaparecer el issue. Descartada: cierra contenido que el usuario está leyendo por un sync ajeno.
+- Mensaje dedicado "issue no disponible". Descartada por alcance: el caso es raro y el estado actual no rompe nada. Queda fuera de este change.
+
+### D4. Los verbos viven en dos listeners con alcance distinto
+
+`T` va en el listener de `LinearTaskDetail` (siempre montado, cubre panel y modal), porque ahí ya viven `S/W/P/B/R/C`. El tab tiene su propio listener acotado a su wrapper (`wrapperRef.current.contains(target)`) con `S/W/P/B/R/C` y sin `T`: ya estás en un tab. Para saber si `T` vino del modal se usa `inLinearZone && !inPanelZone`, porque el panel y el modal llevan ambos `data-focus-zone="linear"` (gotcha de doble zona, §13).
+
+Alternativa: un único listener global para ambos. Descartada: con varios tabs abiertos dispararía el verbo en todos.
+
+### D5. `T` no necesita entrada en el registry
+
+Los verbos de letra suelta no son entradas de `src/stores/shortcuts.ts` (`docs/patterns.md` §1.5); verificado que `KeyT` no aparece ahí. No colisiona con la never-bind list de `docs/shortcuts.md`, que solo cubre señales de terminal, IME y readline.
+
+## Risks
+
+- El listener del tab y el del modal podrían disparar juntos. Mitigación: el tab no lleva `data-focus-zone="linear"`, así que el listener del modal ignora los eventos que nacen dentro de él.
+- Foco tras convertir desde el modal. Mitigación: reusar `suppressLinearDetailCloseFocus` (`src/stores/linear.ts:333`) antes de cerrar.

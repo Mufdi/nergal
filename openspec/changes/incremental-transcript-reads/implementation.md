@@ -6,7 +6,7 @@
 
 - `scan_transcript(path: &Path) -> TranscriptScan` is at `src-tauri/src/agents/claude_code/cost.rs:79`. It opens the file, iterates `BufReader::lines()`, and parses each line with `serde_json::from_str::<Value>`. A missing file returns the default scan.
 - `TranscriptScan { cost: CostSummary, last_effort: Option<String> }` is at `cost.rs:~72`. `cost` is built by `summary.with_cost()` after summing the four token fields.
-- `parse_cost_from_transcript` (`cost.rs:57`) is `scan_transcript(path).cost`. `get_cost` (`commands/tasks_costs.rs:53`) calls it.
+- `parse_cost_from_transcript` (`cost.rs:57`) is `scan_transcript(path).cost`, so after this change it goes through the cache and cannot serve as a reference. `get_cost` (`commands/tasks_costs.rs:53`) calls it.
 - The `Stop` handler calls `scan_transcript` at `hooks/server.rs:1271`. It uses `scan.cost` at `:1272` and `scan.last_effort` at `:1302`.
 - `assistant_effort` (`cost.rs:68`) accepts only `type == "assistant"` records. Effort test fixtures at `cost.rs:~270` have no `usage` key, for example `{"type":"assistant","effort":"high"}`. The prefilter must therefore accept `effort` as well as `usage`.
 - `write_transcript` (`cost.rs:~260-264`) joins lines with `\n` and writes no trailing newline. The existing test at `cost.rs:~306` expects 107 input tokens and effort `low` from the last, unterminated record.
@@ -27,15 +27,16 @@
 
 ### Cost scan (`cost.rs`)
 
-- Add a private `ScanState { offset: u64, identity: Option<u64>, summary: CostSummary, last_effort: Option<String>, touched: u64 }`. Hold `static SCAN_CACHE: Mutex<HashMap<PathBuf, Arc<Mutex<ScanState>>>>` through `std::sync::{Arc, LazyLock, Mutex}`. Lock the map only to look up or insert the `Arc`, then drop it. Lock the entry for the I/O. Recover poisoned locks with `into_inner` rather than `unwrap`. The hook handler runs this synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global I/O lock would stall other sessions.
+- Add a private `ScanState { offset: u64, identity: Option<u64>, summary: CostSummary, last_effort: Option<String> }` and `CacheSlot { state: Arc<Mutex<ScanState>>, touched: u64 }`. Hold `static SCAN_CACHE: Mutex<HashMap<PathBuf, CacheSlot>>` through `std::sync::{Arc, LazyLock, Mutex}`. Lock the map only to look up or insert the slot, update `touched` there, clone the `Arc`, then drop the map lock. Lock order: never take the map lock while holding an entry lock. Lock the entry for the I/O. Recover poisoned locks with `into_inner` rather than `unwrap`. The hook handler runs this synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global I/O lock would stall other sessions.
 - Identity: `#[cfg(unix)]` returns `Some(metadata.ino())` through `std::os::unix::fs::MetadataExt`. `#[cfg(not(unix))]` returns `None`. This keeps the Windows check green.
-- `scan_transcript`: reset the entry when `len < offset` or the identity differs, seek to the offset, then loop over 1 MiB blocks. Append each block to a carry buffer. Extract every line ended by a newline, leaving the remainder in the buffer. A line longer than a block grows the buffer until its newline arrives, so the memory bound is 1 MiB plus the longest line. After the last block, treat the remainder as a final record: parse it only if it passes `needs_parse`, and consume it only if it is a valid JSON object. A consumed remainder advances the offset to end of file. An unconsumed one leaves the offset before it.
+- `scan_transcript`: open the file, take identity and length from `file.metadata()` on that handle, and delegate to the generic core `scan_from<R: Read + Seek>(reader, &mut ScanState)`. Reset the entry when `len < offset` or the identity differs, seek to the offset, then loop over 1 MiB blocks. Append each block to a carry buffer. Extract every line ended by a newline, leaving the remainder in the buffer. A line longer than a block grows the buffer until its newline arrives, so the memory bound is 1 MiB plus the longest line. After the last block, treat the remainder as a final record: parse it only if it passes `needs_parse`, and consume it only if it is a valid JSON object. A consumed remainder advances the offset to end of file. An unconsumed one leaves the offset before it.
 - Commit the offset and the sums together after each processed block. On a read error, stop, keep the last committed state, and return it.
 - Decode each line with `std::str::from_utf8` and skip invalid lines, matching `lines()`.
 - Test seams: extract `fn needs_parse(line: &[u8]) -> bool` (contains `usage` or `effort`). Add a `#[cfg(test)]` accessor that returns the cached offset for a path, so tests assert bytes consumed.
 - Per line: skip unless `needs_parse`. Then parse and run the existing `assistant_effort` and token-summing logic, moved into a helper that adds into `ScanState`.
-- Eviction: when the map exceeds 64 entries, remove the entry with the smallest `touched` counter.
-- A scan that finds the file missing returns the default scan and removes any cached entry.
+- Eviction: when the map exceeds 64 entries, remove the slot with the smallest `touched`, read from the slot without locking its entry.
+- A scan that finds the file missing returns the default scan. It releases the entry lock first, then takes the map lock to remove the slot.
+- Test seams: `#[cfg(test)] fn full_scan_reference(path) -> TranscriptScan` keeps today's `BufReader::lines()` algorithm with no cache. Tests that assert equality compare against it. A test reader implementing `Read` fails after N bytes to exercise `scan_from`.
 
 ### Tail read (`mcp/summary/mod.rs`)
 

@@ -2,13 +2,13 @@
 
 ### Requirement: Cost scan reads transcripts incrementally
 
-The cost scan of a Claude Code transcript SHALL read only the bytes appended since the previous scan of the same file. Its totals and last assistant effort SHALL equal a full read from byte zero. The scenarios define line handling, resets, and error behavior.
+The cost scan of a Claude Code transcript SHALL read only the bytes appended since the previous scan of the same file. Its totals and last assistant effort SHALL equal the cache-free reference scan from byte zero. The reference scan is the previous algorithm kept without a cache for tests. The scenarios define line handling, resets, and error behavior.
 
 #### Scenario: Incremental scan equals a full scan
 
 - **GIVEN** a transcript with 3 usage lines totalling 300 input tokens, scanned once
 - **WHEN** 2 more usage lines of 100 input tokens each are appended and the file is scanned again
-- **THEN** the scan SHALL report 500 input tokens, equal to a fresh full scan of the same file
+- **THEN** the scan SHALL report 500 input tokens, equal to the cache-free reference scan of the same file
 - **AND** the second scan SHALL read only the appended bytes
 
 #### Scenario: Effort survives a scan with no new effort
@@ -22,7 +22,7 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 - **GIVEN** a transcript scanned at 10,000 bytes
 - **WHEN** the file is rewritten to 4,000 bytes and scanned again
 - **THEN** the scan SHALL restart from byte zero
-- **AND** the totals SHALL equal a fresh full scan of the 4,000-byte file
+- **AND** the totals SHALL equal the cache-free reference scan of the 4,000-byte file
 
 #### Scenario: Replaced file resets to zero
 
@@ -34,7 +34,7 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 
 - **GIVEN** a transcript whose last record is a valid usage line with no trailing newline
 - **WHEN** the file is scanned
-- **THEN** the totals SHALL include that record, equal to a full read
+- **THEN** the totals SHALL include that record, equal to the cache-free reference scan
 
 #### Scenario: Truncated trailing line is not consumed
 
@@ -53,13 +53,13 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 
 - **GIVEN** a transcript with one usage line longer than 1 MiB
 - **WHEN** the file is scanned
-- **THEN** the totals SHALL equal a full read
+- **THEN** the totals SHALL equal the cache-free reference scan
 
 #### Scenario: Invalid UTF-8 line is skipped
 
 - **GIVEN** a transcript with one line of invalid UTF-8 between two valid usage lines
 - **WHEN** the file is scanned
-- **THEN** the totals SHALL count only the two valid lines, equal to a full read
+- **THEN** the totals SHALL count only the two valid lines, equal to the cache-free reference scan
 
 #### Scenario: Read error keeps the last committed state
 
@@ -82,13 +82,13 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 
 ### Requirement: Cost scan line handling
 
-The scan SHALL consume newline-terminated lines and a valid JSON object left without a newline. It SHALL NOT consume a truncated trailing segment. It SHALL parse a line only when it contains `usage` or `effort`, and SHALL skip lines that are not valid UTF-8. On a read failure, it SHALL keep the offset and totals of the last fully processed block.
+The scan SHALL consume newline-terminated lines and an unterminated trailing segment that contains `usage` or `effort` and is a valid JSON object. It SHALL NOT consume a truncated trailing segment. A trailing object that contains neither text carries no tokens, so skipping it leaves the totals unchanged. It SHALL parse a line only when it contains `usage` or `effort`, and SHALL skip lines that are not valid UTF-8. On a read failure, it SHALL keep the offset and totals of the last fully processed block.
 
 #### Scenario: Line rules apply together
 
 - **GIVEN** a transcript with a valid usage line, an invalid UTF-8 line, and a valid unterminated final object
 - **WHEN** the file is scanned
-- **THEN** the totals SHALL equal a full read
+- **THEN** the totals SHALL equal the cache-free reference scan
 
 ### Requirement: Summary tail read seeks instead of loading the file
 

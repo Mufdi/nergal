@@ -18,7 +18,7 @@
 
 ### D1. Process-wide cache keyed by transcript path, one lock per entry
 
-A `static` `Mutex<HashMap<PathBuf, Arc<Mutex<ScanState>>>>` in `cost.rs` holds the entries. The map lock covers only lookup and insert. A scan clones the `Arc`, drops the map lock, then locks the entry for the file I/O. Scans of different transcripts run in parallel, and scans of one file serialize so they never read the same range twice. `ScanState` stores the byte offset, the file identity (inode), the running token sums and the last effort. The hook handler runs synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global lock around I/O would stall unrelated sessions.
+A `static` `Mutex<HashMap<PathBuf, CacheSlot>>` in `cost.rs` holds the entries, where `CacheSlot { state: Arc<Mutex<ScanState>>, touched: u64 }`. The `touched` counter lives beside the `Arc`, so picking an eviction victim never locks an entry. The map lock covers only lookup and insert. A scan clones the `Arc`, drops the map lock, then locks the entry for the file I/O. Lock order: never take the map lock while holding an entry lock. Removal of a missing file's entry happens after the entry lock is released. Without this order, a 900 MB first scan holding an entry lock could block every session or deadlock with `std::sync::Mutex`. Scans of different transcripts run in parallel, and scans of one file serialize so they never read the same range twice. `ScanState` stores the byte offset, the file identity (inode), the running token sums and the last effort. The hook handler runs synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global lock around I/O would stall unrelated sessions.
 
 In practice the concurrent callers are two `Stop` events for one session. `get_cost` has no caller in `src/`, so it is a secondary reader.
 
@@ -30,7 +30,7 @@ Alternatives:
 
 ### D2. Reset detection by length and file identity
 
-On each scan, read the file metadata. Reset to zero when the length is below the stored offset. On unix, also reset when the inode differs. Non-unix targets use the length check only, behind a `cfg(not(unix))` stub. This covers `CLAUDE_CODE_TRANSCRIPT_LOCAL_GC` rewrites. A rewrite that ends longer than the old offset with the same inode is not detectable and counts as an append. FRI-633 assumes Claude Code replaces the file on GC, which changes the inode. Task 1.5 checks this on a synthetic rewrite only.
+Open the file, then read identity and length from the opened handle with `file.metadata()`. A `stat` on the path before opening could describe a different file than the one read. Reset to zero when the length is below the stored offset. On unix, also reset when the inode differs. Non-unix targets use the length check only, behind a `cfg(not(unix))` stub. This covers `CLAUDE_CODE_TRANSCRIPT_LOCAL_GC` rewrites. A rewrite that ends longer than the old offset with the same inode is not detectable and counts as an append. FRI-633 assumes Claude Code replaces the file on GC, which changes the inode. Task 1.5 checks this on a synthetic rewrite only.
 
 Alternatives:
 - **Length only.** Misses a replacement that grows past the old offset.
@@ -101,3 +101,11 @@ None.
 - D5b (new): offset and sums commit together per block, and invalid UTF-8 lines are skipped. Reason: undefined I/O error behavior, and totals must equal `lines()`.
 - D6: `take(budget)` pinned to the length read. Equivalence with the old `read_tail` holds only for valid UTF-8 cut on an ASCII byte, since the old code panics or fails elsewhere.
 - Test seams: `needs_parse(&[u8]) -> bool` and a test-visible cached offset. Reason: tests must observe parsing and bytes read.
+
+## Revision 2: iprev round 2
+
+- Reference scan: the previous algorithm stays as `#[cfg(test)] fn full_scan_reference(path)` with no cache. Every "equals a full read" test compares against it. Reason: `parse_cost_from_transcript` now goes through the cache, so comparing it with `scan_transcript` compares the cache with itself.
+- D1: `touched` moved from `ScanState` into `CacheSlot` beside the `Arc`. The lock order is documented: no map lock while holding an entry lock.
+- D2: identity and length come from `file.metadata()` on the opened handle.
+- Read-error seam: a generic core `scan_from<R: Read>(reader, &mut ScanState)` lets a test reader fail after N bytes.
+- D3 wording: the scan consumes an unterminated object only if it passes `needs_parse`. An object with neither `usage` nor `effort` carries no tokens, so totals match.

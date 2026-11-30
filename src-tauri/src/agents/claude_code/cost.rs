@@ -98,47 +98,107 @@ struct CacheSlot {
     touched: u64,
 }
 
-// Lock order: the map lock is never taken while an entry lock is held, and the
-// map lock covers lookup/insert/removal only, never file I/O.
-static SCAN_CACHE: LazyLock<Mutex<HashMap<PathBuf, CacheSlot>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static TOUCH_CLOCK: AtomicU64 = AtomicU64::new(0);
-
 fn lock_recovering<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn slot_for(path: &Path) -> Arc<Mutex<ScanState>> {
-    let touched = TOUCH_CLOCK.fetch_add(1, Ordering::Relaxed);
-    let mut map = lock_recovering(&SCAN_CACHE);
-    if let Some(slot) = map.get_mut(path) {
-        slot.touched = touched;
-        return Arc::clone(&slot.state);
-    }
-    let state = Arc::new(Mutex::new(ScanState::default()));
-    map.insert(
-        path.to_path_buf(),
-        CacheSlot {
-            state: Arc::clone(&state),
-            touched,
-        },
-    );
-    if map.len() > MAX_CACHED_TRANSCRIPTS {
-        let oldest = map
-            .iter()
-            .filter(|(key, _)| key.as_path() != path)
-            .min_by_key(|(_, slot)| slot.touched)
-            .map(|(key, _)| key.clone());
-        if let Some(key) = oldest {
-            map.remove(&key);
-        }
-    }
-    state
+// An instance, not a bare static, so a test can fill and evict its own cache
+// without disturbing scans of other tests sharing the process-wide one.
+// Lock order: the map lock is never taken while an entry lock is held, and the
+// map lock covers lookup/insert/removal only, never file I/O.
+pub(crate) struct ScanCache {
+    slots: Mutex<HashMap<PathBuf, CacheSlot>>,
+    cap: usize,
+    clock: AtomicU64,
 }
 
-fn drop_slot(path: &Path) {
-    lock_recovering(&SCAN_CACHE).remove(path);
+impl ScanCache {
+    pub(crate) fn new(cap: usize) -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            cap,
+            clock: AtomicU64::new(0),
+        }
+    }
+
+    fn slot_for(&self, path: &Path) -> Arc<Mutex<ScanState>> {
+        let touched = self.clock.fetch_add(1, Ordering::Relaxed);
+        let mut map = lock_recovering(&self.slots);
+        if let Some(slot) = map.get_mut(path) {
+            slot.touched = touched;
+            return Arc::clone(&slot.state);
+        }
+        let state = Arc::new(Mutex::new(ScanState::default()));
+        map.insert(
+            path.to_path_buf(),
+            CacheSlot {
+                state: Arc::clone(&state),
+                touched,
+            },
+        );
+        if map.len() > self.cap {
+            let oldest = map
+                .iter()
+                .filter(|(key, _)| key.as_path() != path)
+                .min_by_key(|(_, slot)| slot.touched)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = oldest {
+                map.remove(&key);
+            }
+        }
+        state
+    }
+
+    fn drop_slot(&self, path: &Path) {
+        lock_recovering(&self.slots).remove(path);
+    }
+
+    pub(crate) fn scan(&self, path: &Path) -> TranscriptScan {
+        let slot = self.slot_for(path);
+        let scan = {
+            let mut state = lock_recovering(&slot);
+            let opened = File::open(path).and_then(|file| file.metadata().map(|meta| (file, meta)));
+            match opened {
+                Ok((mut file, meta)) => {
+                    let identity = file_identity(&meta);
+                    if meta.len() < state.offset || state.identity != identity {
+                        *state = ScanState {
+                            identity,
+                            ..ScanState::default()
+                        };
+                    }
+                    scan_from(&mut file, &mut state);
+                    Some(TranscriptScan {
+                        cost: state.summary.clone().with_cost(),
+                        last_effort: state.last_effort.clone(),
+                    })
+                }
+                Err(_) => None,
+            }
+        };
+        scan.unwrap_or_else(|| {
+            self.drop_slot(path);
+            TranscriptScan {
+                cost: CostSummary::default(),
+                last_effort: None,
+            }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_offset(&self, path: &Path) -> Option<u64> {
+        let slot = Arc::clone(&lock_recovering(&self.slots).get(path)?.state);
+        let offset = lock_recovering(&slot).offset;
+        Some(offset)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        lock_recovering(&self.slots).len()
+    }
 }
+
+static SCAN_CACHE: LazyLock<ScanCache> = LazyLock::new(|| ScanCache::new(MAX_CACHED_TRANSCRIPTS));
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
@@ -249,47 +309,17 @@ fn file_identity(_meta: &std::fs::Metadata) -> Option<u64> {
 }
 
 pub fn scan_transcript(path: &Path) -> TranscriptScan {
-    let slot = slot_for(path);
-    let scan = {
-        let mut state = lock_recovering(&slot);
-        let opened = File::open(path).and_then(|file| file.metadata().map(|meta| (file, meta)));
-        match opened {
-            Ok((mut file, meta)) => {
-                let identity = file_identity(&meta);
-                if meta.len() < state.offset || state.identity != identity {
-                    *state = ScanState {
-                        identity,
-                        ..ScanState::default()
-                    };
-                }
-                scan_from(&mut file, &mut state);
-                Some(TranscriptScan {
-                    cost: state.summary.clone().with_cost(),
-                    last_effort: state.last_effort.clone(),
-                })
-            }
-            Err(_) => None,
-        }
-    };
-    scan.unwrap_or_else(|| {
-        drop_slot(path);
-        TranscriptScan {
-            cost: CostSummary::default(),
-            last_effort: None,
-        }
-    })
+    SCAN_CACHE.scan(path)
 }
 
 #[cfg(test)]
 fn cached_offset(path: &Path) -> Option<u64> {
-    let slot = Arc::clone(&lock_recovering(&SCAN_CACHE).get(path)?.state);
-    let offset = lock_recovering(&slot).offset;
-    Some(offset)
+    SCAN_CACHE.cached_offset(path)
 }
 
 #[cfg(test)]
 fn cache_len() -> usize {
-    lock_recovering(&SCAN_CACHE).len()
+    SCAN_CACHE.len()
 }
 
 /// Parse a single transcript JSONL line into a [`RawCost`].

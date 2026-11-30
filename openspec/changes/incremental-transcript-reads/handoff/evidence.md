@@ -40,3 +40,7 @@ Commands run from `src-tauri` with the shared cargo target dir:
 - `openspec validate incremental-transcript-reads`: valid.
 - Comment audit: every added comment states a why (lock order, `touched` placement, carry buffer, unterminated tail, pinned length, newline cut).
 - Task 3.5 is covered by the scan tests that compare totals with `full_scan_reference` on grown files; no task measures time on a large synthetic file. Task 3.4 (`npx tsc --noEmit`) has no frontend change in this diff.
+
+## Review fixes
+
+`cost.rs` now holds the cache in `pub(crate) struct ScanCache { slots, cap, clock }` with `new(cap)`, `scan(path)` and `cfg(test)` `cached_offset`/`len`. Production keeps one `static` instance (cap `MAX_CACHED_TRANSCRIPTS`) and `scan_transcript` delegates to it, so a test can evict from its own instance without disturbing parallel scan tests. Lock order unchanged. After the change: `cargo test` 1659 passed, 5 ignored; `cargo clippy --all-targets -- -D warnings` exit 0; `cargo fmt --check` exit 0; locks and gates PASS. The locked eviction test still targets the static instance until the test-writer switches it to `ScanCache::new(64)`.

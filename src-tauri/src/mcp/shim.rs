@@ -227,18 +227,8 @@ mod tests {
     fn degraded_tools_list_matches_registry() {
         let m = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} });
         let r = degraded_response(&m, Origin::InsideNergal);
-        let names: Vec<String> = r["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|t| t["name"].as_str().map(String::from))
-            .collect();
-        // Single source: the degraded list must equal the daemon's registry.
-        let expected: Vec<String> = super::super::tool_definitions()
-            .iter()
-            .filter_map(|t| t["name"].as_str().map(String::from))
-            .collect();
-        assert_eq!(names, expected);
+        let tools: Vec<Value> = r["result"]["tools"].as_array().unwrap().clone();
+        assert_eq!(tools, super::super::tool_definitions());
     }
 
     #[test]

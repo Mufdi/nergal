@@ -1,0 +1,90 @@
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+
+use super::tool_definitions;
+
+const READ_ONLY_LOCAL: [&str; 8] = [
+    "whoami",
+    "list_sessions",
+    "search_sessions",
+    "list_threads",
+    "get_worktree_request_status",
+    "list_tracker_tasks",
+    "get_tracker_task",
+    "get_git_status",
+];
+const READ_ONLY_OPEN_WORLD: [&str; 2] = ["get_session", "get_pr_status"];
+const STATE_CHANGING: [&str; 5] = [
+    "send_to_session",
+    "read_messages",
+    "create_worktree_session",
+    "request_session_resume",
+    "cancel_worktree_request",
+];
+
+fn expected_annotations() -> BTreeMap<&'static str, Value> {
+    let mut table = BTreeMap::new();
+    for name in READ_ONLY_LOCAL {
+        table.insert(
+            name,
+            json!({ "readOnlyHint": true, "openWorldHint": false }),
+        );
+    }
+    for name in READ_ONLY_OPEN_WORLD {
+        table.insert(name, json!({ "readOnlyHint": true, "openWorldHint": true }));
+    }
+    for name in STATE_CHANGING {
+        table.insert(
+            name,
+            json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }),
+        );
+    }
+    table
+}
+
+fn tool_name(tool: &Value) -> &str {
+    tool["name"].as_str().unwrap_or("<unnamed>")
+}
+
+/// Mirrors Codex 0.171's `auto` rule: a missing hint counts as the worst case.
+fn codex_auto_needs_approval(annotations: &Value) -> bool {
+    if annotations["readOnlyHint"].as_bool() == Some(true) {
+        return false;
+    }
+    annotations["destructiveHint"].as_bool().unwrap_or(true)
+        || annotations["openWorldHint"].as_bool().unwrap_or(true)
+}
+
+#[test]
+fn every_tool_declares_exactly_the_annotations_of_its_spec_row() {
+    let expected = expected_annotations();
+    let tools = tool_definitions();
+
+    let mut registry_names: Vec<&str> = tools.iter().map(tool_name).collect();
+    registry_names.sort_unstable();
+    let table_names: Vec<&str> = expected.keys().copied().collect();
+    assert_eq!(
+        registry_names, table_names,
+        "registry tool names must match the spec table rows one to one"
+    );
+
+    for tool in &tools {
+        let name = tool_name(tool);
+        assert_eq!(
+            tool["annotations"], expected[name],
+            "tool `{name}` has wrong or missing `annotations`"
+        );
+    }
+}
+
+#[test]
+fn no_tool_needs_codex_approval_in_auto_mode() {
+    for tool in tool_definitions() {
+        assert!(
+            !codex_auto_needs_approval(&tool["annotations"]),
+            "tool `{}` would need Codex approval in auto mode, which would break the Codex \"Accept edits\" preset (--ask-for-approval never)",
+            tool_name(&tool)
+        );
+    }
+}

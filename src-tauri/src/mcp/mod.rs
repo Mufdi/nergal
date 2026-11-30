@@ -826,6 +826,10 @@ mod liveness_tests;
 mod warmup_liveness_tests;
 
 #[cfg(test)]
+#[path = "annotations_tests.rs"]
+mod annotations_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::Database;

@@ -12,6 +12,7 @@ Codex 0.171 decides whether an MCP tool call needs approval from the tool's MCP 
 - `openWorldHint` is `true` on two read tools that reach an outside service: `get_pr_status` reads GitHub through `gh`, and `get_session` can start a headless agent call to regenerate a stale summary. Every other tool declares `false`.
 - The degraded `tools/list` of the stdio shim returns the same annotations, because it already vendors the daemon registry.
 - Nergal does not write `default_tools_approval_mode` into the user's Codex config.
+- `whoami` stops triggering summary generation: it reads its own descriptor without the refresh that only `get_session` may start, as the session-directory and session-summary specs already require.
 
 ## Capabilities
 
@@ -22,10 +23,11 @@ None.
 ### Modified Capabilities
 
 - `nergal-mcp-server`: the tool registry gains a requirement that every tool declares MCP annotations, with the classification above.
+- `session-directory`: the `get_session` requirement states that other tools building the same descriptor, such as `whoami`, never trigger summary generation.
 
 ## Impact
 
-- Code: `src-tauri/src/mcp/mod.rs` (`tool_definitions`). The shim (`src-tauri/src/mcp/shim.rs`) reuses that list and needs no change.
+- Code: `src-tauri/src/mcp/mod.rs` (`tool_definitions`), `src-tauri/src/mcp/directory.rs` (`whoami` and `get_session` descriptor build), and a test-only seam in `src-tauri/src/mcp/summary/runner.rs`. The shim (`src-tauri/src/mcp/shim.rs`) reuses the tool list and needs no change.
 - Agents: Codex runs Nergal tools without approval in its default `auto` tool-approval mode, including `send_to_session`, which starts a turn in another session (risk accepted by the user, see design). Claude Code treats read-only tools as read-only and concurrency-safe; its permission rules do not change.
 - Rollout: the app must restart after install, and open agent sessions keep the old tool list until they restart. A revert undoes the change.
 - No config migration, no schema change, no new dependency.

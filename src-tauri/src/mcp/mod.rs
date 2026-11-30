@@ -239,6 +239,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "name": "whoami",
             "description": "Identify the calling agent's own nergal session (or report unidentified).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "list_sessions",
@@ -248,6 +249,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": { "include_self": { "type": "boolean", "description": "Include the caller's own session (default false)." } },
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "get_session",
@@ -258,6 +260,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["session_id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": true },
         }),
         json!({
             "name": "send_to_session",
@@ -272,6 +275,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["to", "message"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }),
         json!({
             "name": "read_messages",
@@ -281,11 +285,13 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": { "thread_id": { "type": "string", "description": "Scope to one thread (omit for all your unread)." } },
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }),
         json!({
             "name": "list_threads",
             "description": "List the cross-session conversation threads you participate in, with status (active/closed), participants, message count, and your unread count per thread.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "search_sessions",
@@ -295,6 +301,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": { "query": { "type": "string", "description": "Substring to match against session name + summary (empty = all)." } },
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "create_worktree_session",
@@ -320,6 +327,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["workspace_id", "prompt"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }),
         json!({
             "name": "request_session_resume",
@@ -333,6 +341,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["session_id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }),
         json!({
             "name": "get_worktree_request_status",
@@ -343,6 +352,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["request_id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "cancel_worktree_request",
@@ -353,6 +363,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["request_id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }),
         json!({
             "name": "list_tracker_tasks",
@@ -365,6 +376,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 },
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "get_tracker_task",
@@ -375,6 +387,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
         json!({
             "name": "get_pr_status",
@@ -384,6 +397,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": { "session_id": { "type": "string", "description": "Defaults to your own asserted session; a different session's id is rejected (cooperative same-user check, not cryptographically enforced)." } },
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": true },
         }),
         json!({
             "name": "get_git_status",
@@ -394,6 +408,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "required": ["session_id"],
                 "additionalProperties": false,
             },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
     ]
 }

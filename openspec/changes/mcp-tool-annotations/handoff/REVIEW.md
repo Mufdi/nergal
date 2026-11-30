@@ -1,3 +1,51 @@
-# REVIEW
+---
+type: review
+feature: mcp-tool-annotations
+reviewer: adversarial
+reviewed_at: 2026-11-30T00:00:00Z
+verdict: FAIL
+---
 
-Pending (B5).
+# Review — mcp-tool-annotations
+
+> Rules: review only the diff and the artifacts named below. Skip anything a gate or CI already enforces (types, lint, formatting, test pass/fail). Tag every finding with its pass and its severity. **Important** = would ship a defect, a vulnerability, or a divergence from spec/plan. **Nit** = everything else; **max 5 nits**, drop the rest.
+
+## Diff scope
+
+- Files changed: 3 · LOC: +111 / -12
+- `src-tauri/src/mcp/mod.rs` (15 annotation objects + test module attach), `src-tauri/src/mcp/annotations_tests.rs` (new), `src-tauri/src/mcp/shim.rs` (parity test widened).
+- Out of scope: `6f0fad2` (clippy fix merged from main) and `docs/shortcuts.md`.
+
+## Pass 1 — Bugs
+
+- [Important] `src-tauri/src/mcp/mod.rs:242` — `whoami` declares `openWorldHint: false`, but it reaches the same outside call as `get_session`. `directory::whoami` calls `get_session` (`src-tauri/src/mcp/directory.rs:97`). `get_session` calls `maybe_spawn` for a dirty session (`directory.rs:208`). That runs the headless agent CLI or an HTTP summary backend (`src-tauri/src/mcp/summary/runner.rs:130-143`). The caller's own live session is dirty after every `Stop` until a summary catches up. So with a summary backend on, `whoami` starts a paid model call and writes `session_summaries`. This breaks the design goal "Every MCP client gets truthful hints" (`design.md:13`). It also breaks the change's own rule for `get_session` (`design.md:32`, `proposal.md:12`). The plan review never examined `whoami` (`handoff/iprev/` has no mention). Codex approval does not change: `readOnlyHint: true` short-circuits first. → Pick one and ask the user. (a) Flip `whoami` to `openWorldHint: true`: move it to the `get_session` row of the delta spec table (`specs/nergal-mcp-server/spec.md:9`), the `READ_ONLY_OPEN_WORLD` list (`annotations_tests.rs:18`), and `proposal.md:12`. (b) Root-cause fix: split a pure descriptor read out of `get_session` so `whoami` never triggers generation. Option (b) changes tool behavior, which `design.md:15` lists as a non-goal.
+
+## Pass 2 — Security
+
+- No new finding. The removed Codex prompt for `send_to_session` and `request_session_resume` is a settled, documented risk (`design.md:44`).
+- `create_worktree_session` now runs without a Codex prompt. Its escalation inputs still reach the human gate. The gate shows `permission_preset`, `allow_skip_in_cycle` and `startup_command` (`src/components/worktree/WorktreeGate.tsx:592-612`). No layer of review is lost for those inputs.
+
+## Pass 3 — Compliance (vs specs/**, design.md, implementation.md, project CLAUDE.md conventions)
+
+- [Important] `src-tauri/src/mcp/mod.rs:256` and `src-tauri/src/mcp/mod.rs:213` — The `get_session` description and the server `instructions` say it is "the ONLY call that refreshes a summary". The main specs say the same (`openspec/specs/session-directory/spec.md:67`, `openspec/specs/session-summary/spec.md:90`). `whoami` also refreshes it (Pass 1). This drift predates the change. The change now builds its annotation table on that false claim. → Resolve it together with the Pass 1 finding. Option (a) needs the text amended to name `whoami`. Option (b) makes the text true again.
+- [Nit] `design.md:32`, `implementation.md:14` — `maybe_spawn` is cited at `directory.rs:206`; it is at `directory.rs:208`. `design.md:30` and `implementation.md:15` cite `drain_idle` at `messaging.rs:322`; it is at `messaging.rs:323`. `implementation.md:13` cites the take-on-read mark at `messaging.rs:339`; the mark is at `messaging.rs:347`. → Re-anchor per the `path:line` rule of `openspec/config.yaml`.
+- [Nit] `tasks.md:3-6` — Tasks 1.1 to 1.4 are still `[ ]`, but the code implements them. `handoff/evidence.md` has no post-Green gate results for tasks 2.1 and 2.2. → Mark the tasks after verification and record the gate output.
+- [Nit] `src-tauri/src/mcp/annotations_tests.rs:60` — The scenario "tools/list carries the annotations" names the daemon response. The test reads `tool_definitions()` directly, not `dispatch("tools/list")`. `mod.rs:429` returns that function today, so the gap is small. → Optional: assert on the `dispatch` result, like `tools_list_returns_directory_and_messaging_tools` (`mod.rs:882`).
+- Acceptance criteria:
+  - [x] Requirement "Every MCP tool declares its annotations": `mod.rs:242-411`; whole-object test `annotations_tests.rs:60-80`.
+  - [x] Clause "`readOnlyHint: true` omits `destructiveHint`": object equality, `annotations_tests.rs:76-79`.
+  - [x] Clause "a new tool declares its annotations in the same change": name-set equality, `annotations_tests.rs:64-71`.
+  - [x] Scenario "tools/list carries the annotations": `annotations_tests.rs:60-80` plus `mod.rs:429` (see Nit above).
+  - [x] Scenario "the degraded shim returns the same annotations": `shim.rs:227-232`.
+  - [x] Scenario "no tool is left unclassified": `annotations_tests.rs:64-71`.
+  - [x] Scenario "no tool needs Codex approval in auto mode": `annotations_tests.rs:51-57`, `annotations_tests.rs:82-90`. The predicate matches Codex `requires_mcp_tool_approval` (`mcp_tool_call.rs:2855-2868`, tag `rust-v0.171.0`).
+  - [.] Scenario "Codex runs state-changing tools without an approval prompt": walk-covered by tasks 2.3-2.6, not missing.
+- Every other annotation matches its handler. `list_sessions`, `search_sessions`, `list_threads`, `get_worktree_request_status`, `list_tracker_tasks`, `get_tracker_task` and `get_git_status` only read the DB, memory or local git. `read_messages` writes the consumed mark. The three worktree tools only touch the in-memory gate. Codex line anchors in `design.md` match the 0.171.0 source.
+
+## Harness entropy check
+
+- Speculative abstractions? No. · WHAT-comments? No; the one added doc comment (`annotations_tests.rs:50`) states a reason. · New deps without user confirm? No.
+
+## Verdict
+
+FAIL — One Important defect: `whoami` ships an untruthful `openWorldHint: false`. It shares the summary-generation path that earns `get_session` its `openWorldHint: true`. The fix is small, but the user must choose between flipping the hint and changing `whoami` behavior. The paired doc drift ("the ONLY call that refreshes a summary") closes with the same choice. Codex behavior and the Accept-edits fix are correct as built.

@@ -1,7 +1,12 @@
 #![allow(dead_code)]
+use std::collections::HashMap;
 use std::fs::File;
+#[cfg(test)]
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
@@ -75,59 +80,246 @@ fn assistant_effort(entry: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Single pass so Stop reads the transcript once for both cost and effort.
-pub fn scan_transcript(path: &Path) -> TranscriptScan {
-    let mut summary = CostSummary::default();
-    let mut last_effort = None;
+pub(crate) const SCAN_BLOCK_BYTES: usize = 1 << 20;
+pub(crate) const MAX_CACHED_TRANSCRIPTS: usize = 64;
 
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(_) => {
-            return TranscriptScan {
-                cost: summary,
-                last_effort,
-            };
+#[derive(Debug, Default)]
+struct ScanState {
+    offset: u64,
+    identity: Option<u64>,
+    summary: CostSummary,
+    last_effort: Option<String>,
+}
+
+struct CacheSlot {
+    state: Arc<Mutex<ScanState>>,
+    // Lives beside the Arc so choosing an eviction victim never locks an entry
+    // that a long scan may be holding.
+    touched: u64,
+}
+
+fn lock_recovering<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// An instance, not a bare static, so a test can fill and evict its own cache
+// without disturbing scans of other tests sharing the process-wide one.
+// Lock order: the map lock is never taken while an entry lock is held, and the
+// map lock covers lookup/insert/removal only, never file I/O.
+pub(crate) struct ScanCache {
+    slots: Mutex<HashMap<PathBuf, CacheSlot>>,
+    cap: usize,
+    clock: AtomicU64,
+}
+
+impl ScanCache {
+    pub(crate) fn new(cap: usize) -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            cap,
+            clock: AtomicU64::new(0),
         }
+    }
+
+    fn slot_for(&self, path: &Path) -> Arc<Mutex<ScanState>> {
+        let touched = self.clock.fetch_add(1, Ordering::Relaxed);
+        let mut map = lock_recovering(&self.slots);
+        if let Some(slot) = map.get_mut(path) {
+            slot.touched = touched;
+            return Arc::clone(&slot.state);
+        }
+        let state = Arc::new(Mutex::new(ScanState::default()));
+        map.insert(
+            path.to_path_buf(),
+            CacheSlot {
+                state: Arc::clone(&state),
+                touched,
+            },
+        );
+        if map.len() > self.cap {
+            let oldest = map
+                .iter()
+                .filter(|(key, _)| key.as_path() != path)
+                .min_by_key(|(_, slot)| slot.touched)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = oldest {
+                map.remove(&key);
+            }
+        }
+        state
+    }
+
+    fn drop_slot(&self, path: &Path) {
+        lock_recovering(&self.slots).remove(path);
+    }
+
+    pub(crate) fn scan(&self, path: &Path) -> TranscriptScan {
+        let slot = self.slot_for(path);
+        let scan = {
+            let mut state = lock_recovering(&slot);
+            let opened = File::open(path).and_then(|file| file.metadata().map(|meta| (file, meta)));
+            match opened {
+                Ok((mut file, meta)) => {
+                    let identity = file_identity(&meta);
+                    if meta.len() < state.offset || state.identity != identity {
+                        *state = ScanState {
+                            identity,
+                            ..ScanState::default()
+                        };
+                    }
+                    scan_from(&mut file, &mut state);
+                    Some(TranscriptScan {
+                        cost: state.summary.clone().with_cost(),
+                        last_effort: state.last_effort.clone(),
+                    })
+                }
+                Err(_) => None,
+            }
+        };
+        scan.unwrap_or_else(|| {
+            self.drop_slot(path);
+            TranscriptScan {
+                cost: CostSummary::default(),
+                last_effort: None,
+            }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_offset(&self, path: &Path) -> Option<u64> {
+        let slot = Arc::clone(&lock_recovering(&self.slots).get(path)?.state);
+        let offset = lock_recovering(&slot).offset;
+        Some(offset)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        lock_recovering(&self.slots).len()
+    }
+}
+
+static SCAN_CACHE: LazyLock<ScanCache> = LazyLock::new(|| ScanCache::new(MAX_CACHED_TRANSCRIPTS));
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Cheap byte prefilter: only assistant records carry `usage`, and effort
+/// rides on `effort`, so skipping other lines never changes the totals.
+fn needs_parse(line: &[u8]) -> bool {
+    contains(line, b"usage") || contains(line, b"effort")
+}
+
+fn apply_entry(state: &mut ScanState, entry: &serde_json::Value) {
+    if let Some(effort) = assistant_effort(entry) {
+        state.last_effort = Some(effort);
+    }
+
+    let Some(usage) = entry.get("message").and_then(|m| m.get("usage")) else {
+        return;
     };
+    let summary = &mut state.summary;
+    if let Some(v) = usage.get("input_tokens").and_then(|v| v.as_u64()) {
+        summary.input_tokens += v;
+    }
+    if let Some(v) = usage.get("output_tokens").and_then(|v| v.as_u64()) {
+        summary.output_tokens += v;
+    }
+    if let Some(v) = usage
+        .get("cache_read_input_tokens")
+        .and_then(|v| v.as_u64())
+    {
+        summary.cache_read_tokens += v;
+    }
+    if let Some(v) = usage
+        .get("cache_creation_input_tokens")
+        .and_then(|v| v.as_u64())
+    {
+        summary.cache_write_tokens += v;
+    }
+}
 
-    for line in BufReader::new(file).lines() {
-        let Ok(line) = line else { continue };
-        let Ok(entry) = serde_json::from_str::<serde_json::Value>(&line) else {
+fn apply_line(state: &mut ScanState, line: &[u8]) {
+    if !needs_parse(line) {
+        return;
+    }
+    let Ok(text) = std::str::from_utf8(line) else {
+        return;
+    };
+    let Ok(entry) = serde_json::from_str::<serde_json::Value>(text) else {
+        return;
+    };
+    apply_entry(state, &entry);
+}
+
+/// Consumes from `state.offset` to the end of the reader. A read error keeps
+/// the state at the end of the last consumed line, so the next call resumes
+/// without double counting.
+fn scan_from<R: Read + Seek>(reader: &mut R, state: &mut ScanState) {
+    if reader.seek(SeekFrom::Start(state.offset)).is_err() {
+        return;
+    }
+    let mut block = vec![0u8; SCAN_BLOCK_BYTES];
+    // Unconsumed bytes starting at file offset `state.offset`; a line longer
+    // than a block grows it until its newline arrives.
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        let read = match reader.read(&mut block) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return,
+        };
+        let Some(last_newline) = block[..read].iter().rposition(|b| *b == b'\n') else {
+            carry.extend_from_slice(&block[..read]);
             continue;
         };
-
-        if let Some(effort) = assistant_effort(&entry) {
-            last_effort = Some(effort);
+        let consumed = carry.len() + last_newline + 1;
+        carry.extend_from_slice(&block[..read]);
+        for line in carry[..consumed - 1].split(|b| *b == b'\n') {
+            apply_line(state, line);
         }
-
-        let Some(usage) = entry.get("message").and_then(|m| m.get("usage")) else {
-            continue;
-        };
-
-        if let Some(v) = usage.get("input_tokens").and_then(|v| v.as_u64()) {
-            summary.input_tokens += v;
-        }
-        if let Some(v) = usage.get("output_tokens").and_then(|v| v.as_u64()) {
-            summary.output_tokens += v;
-        }
-        if let Some(v) = usage
-            .get("cache_read_input_tokens")
-            .and_then(|v| v.as_u64())
-        {
-            summary.cache_read_tokens += v;
-        }
-        if let Some(v) = usage
-            .get("cache_creation_input_tokens")
-            .and_then(|v| v.as_u64())
-        {
-            summary.cache_write_tokens += v;
-        }
+        carry.drain(..consumed);
+        state.offset += consumed as u64;
     }
 
-    TranscriptScan {
-        cost: summary.with_cost(),
-        last_effort,
+    // A full read counts a final record that has no newline yet. Consume it
+    // only when it is a complete JSON object, so a half-written line is reread
+    // once its remainder arrives.
+    if !carry.is_empty()
+        && needs_parse(&carry)
+        && let Ok(text) = std::str::from_utf8(&carry)
+        && let Ok(entry) = serde_json::from_str::<serde_json::Value>(text)
+        && entry.is_object()
+    {
+        apply_entry(state, &entry);
+        state.offset += carry.len() as u64;
     }
+}
+
+#[cfg(unix)]
+fn file_identity(meta: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(meta.ino())
+}
+
+#[cfg(not(unix))]
+fn file_identity(_meta: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+pub fn scan_transcript(path: &Path) -> TranscriptScan {
+    SCAN_CACHE.scan(path)
+}
+
+#[cfg(test)]
+fn cached_offset(path: &Path) -> Option<u64> {
+    SCAN_CACHE.cached_offset(path)
+}
+
+#[cfg(test)]
+fn cache_len() -> usize {
+    SCAN_CACHE.len()
 }
 
 /// Parse a single transcript JSONL line into a [`RawCost`].
@@ -331,3 +523,7 @@ mod tests {
         assert_eq!(scan.last_effort, None);
     }
 }
+
+#[cfg(test)]
+#[path = "cost_scan_tests.rs"]
+mod scan_tests;

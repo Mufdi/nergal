@@ -59,6 +59,18 @@ pub fn send_hook_event(socket_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Writes one event line and waits for the server's ack line.
+pub fn write_event_and_wait_ack(socket_path: &Path, payload: &str) -> Result<()> {
+    let mut stream = crate::platform::sync_connect(socket_path)
+        .with_context(|| format!("connecting to {}", socket_path.display()))?;
+    stream
+        .write_all(payload.as_bytes())
+        .context("writing to socket")?;
+    stream.write_all(b"\n").context("writing newline")?;
+    stream.flush().context("flushing socket")?;
+    Ok(())
+}
+
 fn wants_agent_chain(payload: &serde_json::Value) -> bool {
     matches!(
         payload.get("hook_event_name").and_then(|v| v.as_str()),
@@ -1096,3 +1108,7 @@ mod tests {
 #[cfg(test)]
 #[path = "statusline_pr_tests.rs"]
 mod statusline_pr_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_ack_tests.rs"]
+mod cli_ack_tests;

@@ -23,3 +23,10 @@ Main CI green on `0090912` (the branch base; `17c12bc` is docs-only and skipped 
 - Locks unchanged; the inline Red `mod tests` blocks in `adapter.rs` and `platform_proc.rs` are byte-identical to `b739b5e`.
 - Gates: `cargo test` exit 0 (lib 1655 passed, 0 failed, 5 ignored); `cargo clippy --all-targets -- -D warnings` exit 0; `cargo fmt --check` exit 0; work gates 6a/6c/6d PASS, Red locks PASS.
 - 6b WARN justified: `#[allow(dead_code)]` on `LivePty.turn_owner` and `cfg_attr(not(test), allow(dead_code))` on the `/proc` helpers, each with a WHY comment; groups 3 and 6 wire them and must remove the allows.
+
+## Groups 3-4 Red (2026-11-30)
+
+- Test-writer (sonnet): `src-tauri/src/mcp/peer_identity_tests.rs` (`ConnIdentity`), `src-tauri/src/hooks/hook_identity_tests.rs` (`bind_hook_event` table, `turn_owner_for_stop` table, ack via `serve_hook_connection` for event and `rescan_agents` lines), `src-tauri/src/hooks/cli_ack_tests.rs` (250 ms ack wait, unix).
+- Stubs to replace: `ConnIdentity` in `src-tauri/src/mcp/mod.rs` (resolve → None, old error text); `HookBinding`, `bind_hook_event` (→ Accept), `turn_owner_for_stop` (→ None), `serve_hook_connection` (no ack) in `src-tauri/src/hooks/server.rs`; `write_event_and_wait_ack` (no wait) in `src-tauri/src/hooks/cli.rs`.
+- Red run: `cargo test` 1656 passed, 11 failed (all new, on assertions), 5 ignored; clippy clean.
+- Not unit-covered (manual walk / review): `process_event` conversation-id write behind `Reject` (needs an AppHandle; the Builder must call `bind_hook_event` before `process_event`), the real accept loop with `PlatformListener::accept` returning the pid, the non-Linux ack path (CI cross-checks).

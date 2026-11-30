@@ -1,1 +1,4 @@
 9993f6e48e4efb2a24f20c7366b915b3b828c6b1  src-tauri/src/agents/caller_identity_tests.rs
+9e67d1894a4b816de27bc82d03e915968a8b51f8  src-tauri/src/mcp/peer_identity_tests.rs
+7e4b954ee05c5268ac7f2036c4b3ed5a8df1b53d  src-tauri/src/hooks/hook_identity_tests.rs
+8623e3115d7d7322696ded33e0f3f0c3fa766064  src-tauri/src/hooks/cli_ack_tests.rs

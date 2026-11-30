@@ -444,6 +444,45 @@ pub async fn start_hook_server(
 /// `rescan_agents`: re-runs the registry's filesystem detection and emits an
 /// `agents:detected` event to the frontend with the fresh list. Future ops
 /// (shutdown, status, …) extend the match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum HookBinding {
+    Accept,
+    Reject,
+    LegacyPath,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn bind_hook_event(
+    _agents: &crate::agents::state::AgentRuntimeState,
+    _peer_ancestors: &[u32],
+    _event_session: Option<&str>,
+    _event_kind: &str,
+    _named_session_live: bool,
+) -> HookBinding {
+    HookBinding::Accept
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn turn_owner_for_stop(
+    _fg_pgrp: Option<i32>,
+    _shell_pid: u32,
+    _ancestor_pgrps: &[i32],
+) -> Option<i32> {
+    None
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) async fn serve_hook_connection<S>(stream: S, mut handler: impl FnMut(&str) + Send)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+{
+    let mut lines = tokio::io::BufReader::new(stream).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        handler(&line);
+    }
+}
+
 async fn process_control_message(
     app: &AppHandle,
     agent_state: &AgentRuntimeState,
@@ -1950,6 +1989,10 @@ fn process_task_event(
 #[cfg(test)]
 #[path = "server_identity_tests.rs"]
 mod identity_tests;
+
+#[cfg(test)]
+#[path = "hook_identity_tests.rs"]
+mod hook_identity_tests;
 
 #[cfg(test)]
 #[path = "pr_signature_tests.rs"]

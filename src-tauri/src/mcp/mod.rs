@@ -770,6 +770,44 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
     }
 }
 
+/// Per-connection caller identity from the peer process.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct ConnIdentity {
+    peer_pid: Option<u32>,
+    recorded_start_time: Option<u64>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl ConnIdentity {
+    pub(crate) fn new(peer_pid: Option<u32>) -> Self {
+        let recorded_start_time = peer_pid.and_then(crate::platform_proc::start_time_of);
+        Self {
+            peer_pid,
+            recorded_start_time,
+        }
+    }
+
+    pub(crate) fn with_recorded_start_time(peer_pid: Option<u32>, start_time: Option<u64>) -> Self {
+        Self {
+            peer_pid,
+            recorded_start_time: start_time,
+        }
+    }
+
+    pub(crate) fn resolve(
+        &mut self,
+        _agents: &AgentRuntimeState,
+        _hint: Option<&str>,
+    ) -> Option<String> {
+        let _ = (self.peer_pid, self.recorded_start_time);
+        None
+    }
+
+    pub(crate) fn unidentified_message(&self) -> &'static str {
+        "caller could not be identified (no live session hint)"
+    }
+}
+
 async fn handle_connection(mut stream: crate::platform::PlatformStream, ctx: DaemonContext) {
     // Per-connection cooperative identity hint, captured from `initialize`.
     // Re-resolved against the live registry on every tool call (lazy
@@ -831,6 +869,10 @@ async fn write_response(
     });
     transport::write_frame(stream, &bytes).await
 }
+
+#[cfg(test)]
+#[path = "peer_identity_tests.rs"]
+mod peer_identity_tests;
 
 #[cfg(test)]
 #[path = "liveness_tests.rs"]

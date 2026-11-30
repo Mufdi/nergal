@@ -132,22 +132,26 @@ fn retry_gives_up_at_the_timeout_and_leaves_the_logs_unchanged() {
 
 #[test]
 fn children_do_not_inherit_the_lock() {
+    // Other tests fork concurrently; until their exec the fd is still open in that fork child
+    // and holds the flock briefly, so the reacquire retries. The child must outlive the retry
+    // window, or a real leak into `sleep` would expire before the assert and pass unnoticed.
+    const RETRY_WINDOW: Duration = Duration::from_secs(3);
+    const CHILD_SECONDS: u64 = 10;
+
     let dir = tempfile::tempdir().unwrap();
     let owner = try_lock_log(dir.path()).unwrap();
     let mut child = std::process::Command::new("sleep")
-        .arg("10")
+        .arg(CHILD_SECONDS.to_string())
         .spawn()
         .unwrap();
 
     drop(owner);
-    // Other tests fork concurrently; until their exec the fd is still open in that fork child
-    // and holds the flock briefly. A real leak into `sleep` outlives this window.
-    let reacquired = retry_lock_log(dir.path(), Duration::from_secs(3));
+    let reacquired = retry_lock_log(dir.path(), RETRY_WINDOW);
 
     let _ = child.kill();
     let _ = child.wait();
     assert!(
         reacquired.is_some(),
-        "a running child must not keep the lock alive"
+        "a running child must not keep the lock alive (not reacquired within {RETRY_WINDOW:?})"
     );
 }

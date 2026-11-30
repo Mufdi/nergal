@@ -181,11 +181,18 @@ pub enum TurnOwner {
     Completed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerIdentity {
+    pub leader_start: Option<u64>,
+    pub agent_pids: Vec<u32>,
+}
+
 #[derive(Debug, Clone)]
 struct LivePty {
     pty_id: String,
     shell_pid: Option<u32>,
     turn_owner: Option<TurnOwner>,
+    owner_identity: Option<OwnerIdentity>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +265,7 @@ impl AgentRuntimeState {
                 pty_id: pty_id.to_string(),
                 shell_pid: None,
                 turn_owner: None,
+                owner_identity: None,
             },
         );
     }
@@ -282,6 +290,29 @@ impl AgentRuntimeState {
             && live.pty_id == pty_id
         {
             live.turn_owner = Some(owner);
+            live.owner_identity = None;
+        }
+    }
+
+    pub fn record_owner_identity(&self, session_id: &str, pty_id: &str, identity: OwnerIdentity) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.pty_id == pty_id
+        {
+            live.owner_identity = Some(identity);
+        }
+    }
+
+    pub fn owner_identity(&self, session_id: &str) -> Option<OwnerIdentity> {
+        self.live_ptys
+            .get(session_id)
+            .and_then(|l| l.owner_identity.clone())
+    }
+
+    /// The agent exited: its terminal now belongs to the shell, so no turn owner remains.
+    pub fn clear_turn_owner(&self, session_id: &str) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id) {
+            live.turn_owner = None;
+            live.owner_identity = None;
         }
     }
 
@@ -750,3 +781,7 @@ mod tests {
         assert!(state.session_last_message("s").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "owner_identity_tests.rs"]
+mod owner_identity_tests;

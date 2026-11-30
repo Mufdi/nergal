@@ -53,7 +53,7 @@ The system SHALL NOT paste a wake note into a session's PTY unless the process g
 
 ### Requirement: A wake pastes only into a ready agent
 
-Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) when a value cannot be read, nothing SHALL be written and the messages SHALL stay queued; a readiness poll SHALL re-check with backoff while the session is live, idle and has queued messages, and SHALL drain on the first ready check. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.
+Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) when a value cannot be read, nothing SHALL be written and the messages SHALL stay queued; a readiness poll SHALL re-check with backoff while the session is live, idle and has queued messages, and SHALL drain on the first ready check. On Linux the system SHALL also withhold the wake when the group leader's start time differs from the one recorded with the turn owner, or when any process of the foreground group other than the agent's own recorded pids has its stdin on the session's PTY slave, or when `/proc` cannot be read; this check runs only when the wake is evaluated. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.
 
 #### Scenario: Shell in the foreground
 
@@ -72,6 +72,18 @@ Right before a wake note is pasted, the system SHALL check that the PTY's foregr
 - **GIVEN** an idle target that completed a turn, with its agent (pid 801) in the foreground and `ICANON` clear
 - **WHEN** a drain runs for it
 - **THEN** the wake note SHALL be pasted and submitted
+
+#### Scenario: An editor opened by the agent holds the terminal
+
+- **GIVEN** an idle target that completed a turn, with its agent (pid 801) in the foreground group, `ICANON` clear, and a child `$EDITOR` (pid 802) in the same group whose stdin is the session's PTY slave
+- **WHEN** a drain runs for it on Linux
+- **THEN** no text SHALL be written to its PTY and its messages SHALL stay queued
+
+#### Scenario: A recycled leader pid is not the agent
+
+- **GIVEN** a recorded turn owner whose group leader start time is 10 and a process now holding that pid with start time 11
+- **WHEN** a drain runs for it on Linux
+- **THEN** no text SHALL be written to its PTY
 
 #### Scenario: The poll delivers once the agent is ready
 

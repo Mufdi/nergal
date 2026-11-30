@@ -298,7 +298,21 @@ fn record_osc_turn_owner(
         agents.shell_pid(session_id),
         HAS_PROCESS_GROUPS,
     ) {
+        let group = match owner {
+            crate::agents::state::TurnOwner::Group(group) => u32::try_from(group).ok(),
+            crate::agents::state::TurnOwner::Completed => None,
+        };
         agents.record_turn_owner(session_id, pty_id, owner);
+        if let Some(leader) = group {
+            agents.record_owner_identity(
+                session_id,
+                pty_id,
+                crate::agents::state::OwnerIdentity {
+                    leader_start: crate::platform_proc::start_time_of(leader),
+                    agent_pids: vec![leader],
+                },
+            );
+        }
     }
 }
 

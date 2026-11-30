@@ -548,10 +548,12 @@ pub struct ProcStat {
     pub start_time: u64,
 }
 
-/// Parses after the last `)`: the comm field may itself hold spaces and `)`.
+/// Parses after the last `)`: the comm field may itself hold spaces and `)`. Works on bytes
+/// because comm can be non-UTF-8 while every field after it is ASCII.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
-    let rest = &line[line.rfind(')')? + 1..];
+pub fn parse_proc_stat_bytes(line: &[u8]) -> Option<ProcStat> {
+    let close = line.iter().rposition(|b| *b == b')')?;
+    let rest = std::str::from_utf8(&line[close + 1..]).ok()?;
     let mut fields = rest.split_whitespace();
     // `rest` starts at field 3 (state): ppid is field 4, pgrp 5, starttime 22.
     let ppid = fields.nth(1)?.parse().ok()?;
@@ -564,9 +566,14 @@ pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
     })
 }
 
+#[cfg(test)]
+pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
+    parse_proc_stat_bytes(line.as_bytes())
+}
+
 #[cfg(target_os = "linux")]
 fn read_proc_stat(pid: u32) -> Option<ProcStat> {
-    parse_proc_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    parse_proc_stat_bytes(&std::fs::read(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Ancestors of `pid` from its parent upward, at most `max_depth`.
@@ -604,11 +611,82 @@ pub fn start_time_of(_pid: u32) -> Option<u64> {
     None
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    pub pid: u32,
+    pub pgrp: u32,
+    pub stdin_target: Option<String>,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn foreign_tty_reader(
+    members: &[GroupMember],
+    group: u32,
+    agent_pids: &[u32],
+    tty: &str,
+) -> Option<u32> {
+    members
+        .iter()
+        .filter(|m| m.pgrp == group && !agent_pids.contains(&m.pid))
+        .find(|m| m.stdin_target.as_deref() == Some(tty))
+        .map(|m| m.pid)
+}
+
+#[cfg(target_os = "linux")]
+pub fn stdin_target_of(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/fd/0"))
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Every live member of `group`. Any unreadable entry other than a process that just exited is an
+/// error, so the caller can fail closed instead of missing a reader it could not inspect.
+#[cfg(target_os = "linux")]
+pub fn read_group_members(group: u32) -> std::io::Result<Vec<GroupMember>> {
+    use std::io::ErrorKind;
+    let mut members = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
+            Ok(bytes) => parse_proc_stat_bytes(&bytes),
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let Some(stat) = stat else { continue };
+        if stat.pgrp != group {
+            continue;
+        }
+        let stdin_target = match std::fs::read_link(format!("/proc/{pid}/fd/0")) {
+            Ok(p) => Some(p.to_string_lossy().into_owned()),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        members.push(GroupMember {
+            pid,
+            pgrp: stat.pgrp,
+            stdin_target,
+        });
+    }
+    Ok(members)
+}
+
 // ── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 #[path = "platform_proc_claude_tests.rs"]
 mod claude_tests;
+
+#[cfg(test)]
+#[path = "platform_proc_group_tests.rs"]
+mod group_tests;
 
 #[cfg(test)]
 mod tests {

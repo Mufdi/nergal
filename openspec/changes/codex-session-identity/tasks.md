@@ -46,6 +46,14 @@
 - [x] 8.1 Test (Red): the notice renders for a Codex session when the cached hook status is `needs_attention`, not for `ok`, `unknown` or a non-Codex session; Rescan calls the rescan command.
 - [x] 8.2 A Tauri command that triggers the agent rescan and the Codex hook-status refresh (today only the CLI `rescan_agents` control message and startup do it); TS types and the `agents:hook-trust` event listener (payload `{ agent, status }`, `hook_status` on available agents) in `src/stores/agent.ts`; the notice in the Codex session view, neutral Spanish copy: approve and enable Nergal's hooks with `/hooks` in Codex, then Rescan.
 
+## 8b. Security review fixes
+
+- [x] 8b.1 Test (Red): a wake is withheld while a non-agent process of the foreground group reads the session terminal, or the leader start time changed, or `/proc` is unreadable (`foreign_reader_gate`, `foreign_tty_reader`, `read_group_members`).
+- [x] 8b.2 Record the owner identity (leader start time, agent pids) with the turn owner on the hook and OSC paths; clear the owner on a top-level `SessionEnd`; check it in `AppBridge::ready_for_wake`.
+- [x] 8b.3 Test (Red): the hook server answers `reject` for an unbound event, `ack` otherwise, rejects a reused peer pid; the CLI maps the reply to a verdict and `plan_review` exits silently on `reject`.
+- [x] 8b.4 Verdict before the ack in `src-tauri/src/hooks/server.rs`; `src-tauri/src/hooks/cli.rs` reads it.
+- [x] 8b.5 Byte-based `/proc/<pid>/stat` parse; MCP identity unidentified without a peer pid on Linux; the Codex probe runs in its own process group, killed as a group on timeout.
+
 ## 9. Verification
 
 - [ ] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit`, and `pnpm test` all green.

@@ -2,7 +2,7 @@
 
 ### Requirement: Hook events are bound to the sending process's session
 
-On Linux, the hook server SHALL read the peer pid of each hook connection and, in this order, read the event line, walk the peer's ancestors to the nearest live session's PTY shell (as the MCP daemon does), write a one-line ack, and only then process the event. When the walk finds a live session, an event whose `nergal_session_id` differs from it SHALL be rejected before any processing: no activity or mode update, no identity write, no drain, no plan-review release, no frontend emit. When the walk finds no live session, only a `SessionEnd` naming a session that is no longer live SHALL follow today's path; every other event SHALL be rejected. A rejection SHALL be logged with a rate limit. The server SHALL write the ack on every target and for every line it reads, including control messages such as `rescan_agents`; the walk runs only on Linux. The hook CLI SHALL wait for the ack after writing its event, for at most 250 ms, so its process is alive during the walk. The `agent_chain` SHALL keep its role in the nested-agent count of "Only the top-level agent process writes session identity". On other targets the hook server SHALL keep today's behavior.
+On Linux, the hook server SHALL read the peer pid of each hook connection and, in this order, read the event line, walk the peer's ancestors to the nearest live session's PTY shell (as the MCP daemon does), write a one-line verdict (`ack`, or `reject` for an event the binding refuses), and only then process the event. When the walk finds a live session, an event whose `nergal_session_id` differs from it SHALL be rejected before any processing: no activity or mode update, no identity write, no drain, no plan-review release, no frontend emit. When the walk finds no live session, only a `SessionEnd` naming a session that is no longer live SHALL follow today's path; every other event SHALL be rejected. A rejection SHALL be logged with a rate limit. The server SHALL write the ack on every target and for every line it reads, including control messages such as `rescan_agents`; the walk runs only on Linux. The hook CLI SHALL wait for the ack after writing its event, for at most 250 ms, so its process is alive during the walk. The `agent_chain` SHALL keep its role in the nested-agent count of "Only the top-level agent process writes session identity". On other targets the hook server SHALL keep today's behavior.
 
 #### Scenario: A shared agent daemon's Stop is rejected
 
@@ -26,6 +26,23 @@ On Linux, the hook server SHALL read the peer pid of each hook connection and, i
 
 - **WHEN** `nergal hook send` writes an event
 - **THEN** it SHALL wait for the server's ack line before exiting, and SHALL exit after 250 ms if no ack arrives
+
+#### Scenario: A rejected plan review does not block the CLI
+
+- **GIVEN** a `PlanReview` event whose sender is not under any session's PTY shell (Claude Code inside `tmux`)
+- **WHEN** the server rejects it
+- **THEN** it SHALL answer `reject`, and `nergal hook plan-review` SHALL exit at once printing nothing instead of waiting on its FIFO
+
+#### Scenario: A non-blocking sender treats a reject as an ack
+
+- **WHEN** the server answers `reject` to `nergal hook send`
+- **THEN** the sender SHALL exit successfully
+
+#### Scenario: A reused peer pid is rejected
+
+- **GIVEN** a connection accepted from pid 7 with start time 5
+- **WHEN** a line arrives and pid 7 now has start time 6
+- **THEN** the line SHALL be rejected
 
 #### Scenario: A late SessionEnd from a killed session keeps today's path
 

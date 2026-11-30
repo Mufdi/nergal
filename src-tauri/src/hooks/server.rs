@@ -366,24 +366,27 @@ pub async fn start_hook_server(
         let db = db.clone();
         let plan_state = plan_state.clone();
         let agent_state = agent_state.clone();
-        let binding_log = rejection_log.clone();
         let walk_app = app.clone();
         let walk_agents = agent_state.clone();
+        let walk_log = rejection_log.clone();
+        let peer_start = peer_pid.and_then(crate::platform_proc::start_time_of);
 
         tokio::spawn(async move {
             serve_hook_connection_with(
                 stream,
-                move |line| walk_peer(peer_pid, &walk_app, &walk_agents, line),
-                move |line, walk| {
-                    handle_hook_line(
+                move |line| {
+                    let walk = walk_peer(peer_pid, &walk_app, &walk_agents, line);
+                    let accepted = line_is_accepted(
                         line,
                         &walk,
-                        &app,
-                        &db,
-                        &plan_state,
-                        &agent_state,
-                        &binding_log,
+                        peer_pid.zip(peer_start),
+                        &walk_agents,
+                        &walk_log,
                     );
+                    (walk, accepted)
+                },
+                move |line, walk, accepted| {
+                    handle_hook_line(line, &walk, accepted, &app, &db, &plan_state, &agent_state);
                 },
             )
             .await;
@@ -433,11 +436,12 @@ pub(crate) fn turn_owner_for_stop(
 
 /// Reads hook lines off one connection. For each line: `identify` runs while
 /// the sender is still blocked on its ack (its ancestry is only readable while
-/// it lives), then the ack is written, then `handler` processes the line.
+/// it lives) and decides whether the event is accepted, then the verdict is
+/// written (`ack` or `reject`), then `handler` processes the line.
 pub(crate) async fn serve_hook_connection_with<S, W>(
     stream: S,
-    mut identify: impl FnMut(&str) -> W + Send,
-    mut handler: impl FnMut(&str, W) + Send,
+    mut identify: impl FnMut(&str) -> (W, bool) + Send,
+    mut handler: impl FnMut(&str, W, bool) + Send,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
     W: Send,
@@ -446,11 +450,12 @@ pub(crate) async fn serve_hook_connection_with<S, W>(
     let (read_half, mut write_half) = tokio::io::split(stream);
     let mut lines = tokio::io::BufReader::new(read_half).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        let walked = identify(&line);
+        let (walked, accepted) = identify(&line);
+        let reply: &[u8] = if accepted { b"ack\n" } else { b"reject\n" };
         // The sender may already be gone (fire-and-forget CLI); the event still counts.
-        let _ = write_half.write_all(b"ack\n").await;
+        let _ = write_half.write_all(reply).await;
         let _ = write_half.flush().await;
-        handler(&line, walked);
+        handler(&line, walked, accepted);
     }
 }
 
@@ -459,7 +464,7 @@ pub(crate) async fn serve_hook_connection<S>(stream: S, mut handler: impl FnMut(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
-    serve_hook_connection_with(stream, |_| (), move |line, ()| handler(line)).await;
+    serve_hook_connection_with(stream, |_| ((), true), move |line, (), _| handler(line)).await;
 }
 
 #[derive(Default)]
@@ -468,6 +473,8 @@ struct PeerWalk {
     ancestors: Vec<u32>,
     #[cfg(target_os = "linux")]
     ancestor_pgrps: Vec<i32>,
+    #[cfg(target_os = "linux")]
+    ancestor_groups: Vec<(u32, i32)>,
     /// The session PTY's foreground group, read only for lines that can end a turn.
     #[cfg_attr(not(unix), allow(dead_code))]
     foreground: Option<i32>,
@@ -502,7 +509,7 @@ fn walk_peer(
     line: &str,
 ) -> PeerWalk {
     #[cfg(target_os = "linux")]
-    let (ancestors, ancestor_pgrps) = {
+    let (ancestors, ancestor_pgrps, ancestor_groups) = {
         let ancestors = peer_pid
             .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
             .unwrap_or_default();
@@ -511,7 +518,11 @@ fn walk_peer(
             .chain(ancestors.iter().copied())
             .filter_map(crate::platform_proc::pgrp_of)
             .collect();
-        (ancestors, pgrps)
+        let groups = ancestors
+            .iter()
+            .filter_map(|pid| Some((*pid, crate::platform_proc::pgrp_of(*pid)?)))
+            .collect();
+        (ancestors, pgrps, groups)
     };
     // Read before the ack: once the CLI exits, the foreground group may already have moved on.
     // After the ancestors, so a slow probe can never cost the walk its 250 ms ack budget.
@@ -526,6 +537,7 @@ fn walk_peer(
         PeerWalk {
             ancestors,
             ancestor_pgrps,
+            ancestor_groups,
             foreground,
         }
     }
@@ -583,8 +595,45 @@ fn record_turn_end_owner(
         agent_state.live_pty(session_id),
         turn_owner_of_walk(agent_state, session_id, walk),
     ) {
+        #[cfg(unix)]
+        let group = match owner {
+            crate::agents::state::TurnOwner::Group(group) => Some(group),
+            crate::agents::state::TurnOwner::Completed => None,
+        };
         agent_state.record_turn_owner(session_id, &pty_id, owner);
+        #[cfg(unix)]
+        if let Some(identity) = group.and_then(|g| owner_identity_of_walk(g, walk)) {
+            agent_state.record_owner_identity(session_id, &pty_id, identity);
+        }
     }
+}
+
+#[cfg(unix)]
+fn owner_identity_of_walk(
+    group: i32,
+    walk: &PeerWalk,
+) -> Option<crate::agents::state::OwnerIdentity> {
+    let leader = u32::try_from(group).ok()?;
+    #[cfg(target_os = "linux")]
+    let mut agent_pids = agent_pids_in_group(group, &walk.ancestor_groups);
+    #[cfg(not(target_os = "linux"))]
+    let mut agent_pids = Vec::new();
+    if !agent_pids.contains(&leader) {
+        agent_pids.push(leader);
+    }
+    Some(crate::agents::state::OwnerIdentity {
+        leader_start: crate::platform_proc::start_time_of(leader),
+        agent_pids,
+    })
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn agent_pids_in_group(group: i32, ancestor_groups: &[(u32, i32)]) -> Vec<u32> {
+    ancestor_groups
+        .iter()
+        .filter(|(_, g)| *g == group)
+        .map(|(pid, _)| *pid)
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
@@ -621,14 +670,60 @@ fn event_is_bound(
     true
 }
 
+fn nergal_sid_of(parsed: Option<&serde_json::Value>) -> Option<String> {
+    parsed.and_then(|v| {
+        v.get("nergal_session_id")
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    })
+}
+
+/// True when the pid the connection was accepted from now belongs to a different process: its
+/// ancestry would describe the new owner of the pid, not the sender.
+pub(crate) fn peer_pid_reused(recorded: Option<u64>, current: Option<u64>) -> bool {
+    matches!((recorded, current), (Some(a), Some(b)) if a != b)
+}
+
+fn line_is_accepted(
+    line: &str,
+    walk: &PeerWalk,
+    peer: Option<(u32, u64)>,
+    agent_state: &AgentRuntimeState,
+    rejection_log: &RejectionRateLimit,
+) -> bool {
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok();
+    let is_control = parsed
+        .as_ref()
+        .and_then(|v| v.get("kind"))
+        .and_then(|v| v.as_str())
+        == Some("control");
+    if is_control {
+        return true;
+    }
+    if let Some((pid, recorded)) = peer
+        && peer_pid_reused(Some(recorded), crate::platform_proc::start_time_of(pid))
+    {
+        rejection_log.report("hook peer pid was reused", "hook");
+        return false;
+    }
+    event_is_bound(
+        agent_state,
+        walk,
+        parsed.as_ref(),
+        nergal_sid_of(parsed.as_ref()).as_deref(),
+        rejection_log,
+    )
+}
+
 fn handle_hook_line(
     line: &str,
     walk: &PeerWalk,
+    accepted: bool,
     app: &AppHandle,
     db: &SharedDb,
     plan_state: &SharedPlanState,
     agent_state: &AgentRuntimeState,
-    rejection_log: &RejectionRateLimit,
 ) {
     // Peek at the `kind` discriminator so control messages
     // (e.g. {"kind":"control","op":"rescan_agents"}) don't fall
@@ -654,20 +749,9 @@ fn handle_hook_line(
     // Treat empty string the same as missing: an empty NERGAL_SESSION_ID
     // env var is functionally equivalent to no env var, and registering
     // "" as a session would silently swallow every later event for it.
-    let nergal_sid = parsed.as_ref().and_then(|v| {
-        v.get("nergal_session_id")
-            .and_then(|s| s.as_str())
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-    });
+    let nergal_sid = nergal_sid_of(parsed.as_ref());
 
-    if !event_is_bound(
-        agent_state,
-        walk,
-        parsed.as_ref(),
-        nergal_sid.as_deref(),
-        rejection_log,
-    ) {
+    if !accepted {
         return;
     }
 
@@ -1474,6 +1558,7 @@ fn process_event(
             if let Some(csid) = nergal_session_id
                 && crate::hooks::events::disarms_on_session_end(top_level, reason.as_deref())
             {
+                agent_state.clear_turn_owner(csid);
                 // A late SessionEnd from a dead process must not disarm the newer live PTY.
                 if let Some(live) = agent_state.live_pty(csid)
                     && agent_state.program_status_armed(csid, &live)
@@ -3000,3 +3085,7 @@ mod tests {
         assert!(!preserves_background_wait("running", None, &pre));
     }
 }
+
+#[cfg(test)]
+#[path = "hook_reject_tests.rs"]
+mod hook_reject_tests;

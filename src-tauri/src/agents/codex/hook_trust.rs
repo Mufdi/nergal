@@ -127,19 +127,43 @@ fn send_handshake_and_queries(stdin: &mut impl Write, home: &Path) -> std::io::R
 /// Asks `codex app-server` over stdio for the hook listing; it never writes Codex's config. The
 /// child is always killed, so a silent or hung binary costs at most `timeout`.
 pub fn probe(codex_bin: &Path, home: &Path, timeout: Duration) -> HookStatus {
-    let Ok(mut child) = Command::new(codex_bin)
+    let mut command = Command::new(codex_bin);
+    command
         .arg("app-server")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+        .stderr(Stdio::null());
+    if let Some(dir) = dirs::home_dir() {
+        command.current_dir(dir);
+    }
+    // The npm wrapper launches the native app-server as a child: only a group kill reaches it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let Ok(mut child) = command.spawn() else {
         return HookStatus::Unknown;
     };
     let status = probe_child(&mut child, home, timeout);
-    let _ = child.kill();
+    kill_probe_tree(&mut child);
     let _ = child.wait();
     status
+}
+
+#[cfg(unix)]
+fn kill_probe_tree(child: &mut std::process::Child) {
+    match i32::try_from(child.id()) {
+        // SAFETY: a negative pid signals the group `process_group(0)` created for this child.
+        Ok(pgid) if pgid > 1 => unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        },
+        _ => {
+            let _ = child.kill();
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_probe_tree(child: &mut std::process::Child) {
+    let _ = child.kill();
 }
 
 fn probe_child(child: &mut std::process::Child, home: &Path, timeout: Duration) -> HookStatus {
@@ -281,3 +305,7 @@ pub fn request_refresh(app: &AppHandle, agents: &AgentRuntimeState) {
 #[cfg(test)]
 #[path = "hook_trust_tests.rs"]
 mod hook_trust_tests;
+
+#[cfg(all(test, unix))]
+#[path = "hook_trust_group_kill_tests.rs"]
+mod hook_trust_group_kill_tests;

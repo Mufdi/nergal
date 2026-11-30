@@ -57,20 +57,47 @@ pub fn write_event_and_wait_ack(socket_path: &Path, payload: &str) -> Result<()>
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AckVerdict {
+    Ack,
+    Reject,
+    Missing,
+}
+
+fn parse_ack(reply: &[u8]) -> AckVerdict {
+    match reply.split(|b| *b == b'\n').next().map(<[u8]>::trim_ascii) {
+        Some(b"ack") => AckVerdict::Ack,
+        Some(b"reject") => AckVerdict::Reject,
+        _ => AckVerdict::Missing,
+    }
+}
+
 /// The server walks this process's ancestry before acking, so the sender must
 /// stay alive until the ack lands; a missing ack only costs the timeout.
 #[cfg(unix)]
-fn wait_for_ack(stream: &mut std::os::unix::net::UnixStream) {
-    let mut byte = [0u8; 1];
-    if stream.set_read_timeout(Some(ACK_WAIT)).is_ok() {
-        let _ = stream.read(&mut byte);
+fn wait_for_ack(stream: &mut std::os::unix::net::UnixStream) -> AckVerdict {
+    const MAX_REPLY: usize = 16;
+    if stream.set_read_timeout(Some(ACK_WAIT)).is_err() {
+        return AckVerdict::Missing;
     }
+    let mut reply = Vec::with_capacity(MAX_REPLY);
+    let mut byte = [0u8; 1];
+    while reply.len() < MAX_REPLY {
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => break,
+            Ok(1) => reply.push(byte[0]),
+            _ => break,
+        }
+    }
+    parse_ack(&reply)
 }
 
 /// Windows has no read timeout on the named-pipe `File`, and a blocking read
 /// could hang a hook; the platform is frozen, so it does not wait.
 #[cfg(not(unix))]
-fn wait_for_ack<S>(_stream: &mut S) {}
+fn wait_for_ack<S>(_stream: &mut S) -> AckVerdict {
+    AckVerdict::Missing
+}
 
 fn wants_agent_chain(payload: &serde_json::Value) -> bool {
     matches!(
@@ -280,7 +307,11 @@ pub fn plan_review(socket_path: &Path) -> Result<()> {
         .context("writing to socket")?;
     stream.write_all(b"\n").context("writing newline")?;
     stream.flush().context("flushing socket")?;
-    wait_for_ack(&mut stream);
+    // A rejected review has no UI to answer it: stay silent so Claude Code uses its own prompt
+    // instead of this process blocking on a FIFO nobody writes.
+    if wait_for_ack(&mut stream) == AckVerdict::Reject {
+        return Ok(());
+    }
     drop(stream);
 
     // Liveness-aware blocking read from the endpoint.
@@ -1117,3 +1148,7 @@ mod statusline_pr_tests;
 #[cfg(all(test, unix))]
 #[path = "cli_ack_tests.rs"]
 mod cli_ack_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_reject_tests.rs"]
+mod cli_reject_tests;

@@ -132,7 +132,7 @@ impl SessionDelivery for AppBridge {
             probe.canonical,
             !super::messaging::delivery_busy(agents.inner(), session_id),
             crate::pty::HAS_PROCESS_GROUPS,
-        )
+        ) && terminal_clear_of_foreign_readers(agents.inner(), session_id, probe.group)
     }
 
     fn emit(&self, event: &str, payload: Value) {
@@ -188,6 +188,58 @@ pub fn wake_ready(
     } else {
         matches!(turn_owner, Some(TurnOwner::Completed)) && foreground.is_none()
     }
+}
+
+/// Whether the owning group still looks like the agent that completed the turn: its leader is the
+/// same process and nothing but the agent reads the session terminal. A child of the agent that
+/// inherited the group and the terminal (an `$EDITOR` opened from the prompt) puts the terminal in
+/// raw mode too, so group and mode alone cannot tell it from an idle agent. Unreadable state
+/// withholds the wake.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn foreign_reader_gate(
+    identity: Option<&crate::agents::state::OwnerIdentity>,
+    group: u32,
+    current_leader_start: Option<u64>,
+    tty: Option<&str>,
+    members: std::io::Result<Vec<crate::platform_proc::GroupMember>>,
+) -> bool {
+    let (Some(identity), Some(tty), Ok(members)) = (identity, tty, members) else {
+        return false;
+    };
+    identity.leader_start.is_some()
+        && identity.leader_start == current_leader_start
+        && crate::platform_proc::foreign_tty_reader(&members, group, &identity.agent_pids, tty)
+            .is_none()
+}
+
+#[cfg(target_os = "linux")]
+fn terminal_clear_of_foreign_readers(
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    group: Option<i32>,
+) -> bool {
+    let Some(group) = group.and_then(|g| u32::try_from(g).ok()) else {
+        return false;
+    };
+    let tty = agents
+        .shell_pid(session_id)
+        .and_then(crate::platform_proc::stdin_target_of);
+    foreign_reader_gate(
+        agents.owner_identity(session_id).as_ref(),
+        group,
+        crate::platform_proc::start_time_of(group),
+        tty.as_deref(),
+        crate::platform_proc::read_group_members(group),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn terminal_clear_of_foreign_readers(
+    _agents: &crate::agents::state::AgentRuntimeState,
+    _session_id: &str,
+    _group: Option<i32>,
+) -> bool {
+    true
 }
 
 /// Strip everything that could steer the terminal off a relayed string before it
@@ -637,3 +689,7 @@ mod tests {
 #[cfg(test)]
 #[path = "delivery_wake_ready_tests.rs"]
 mod wake_ready_tests;
+
+#[cfg(test)]
+#[path = "delivery_foreign_reader_tests.rs"]
+mod foreign_reader_tests;

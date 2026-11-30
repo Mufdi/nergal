@@ -759,9 +759,7 @@ impl ConnIdentity {
         agents: &AgentRuntimeState,
         hint: Option<&str>,
     ) -> Option<String> {
-        let Some(pid) = self.peer_pid else {
-            return agents.resolve_session_hint(hint?);
-        };
+        let pid = self.peer_pid?;
         let resolved = self.resolve_from_process(agents, hint, pid);
         if resolved.is_none() && !self.warned {
             self.warned = true;
@@ -1095,3 +1093,7 @@ mod tests {
         assert_eq!(r.error.unwrap().code, INVALID_PARAMS);
     }
 }
+
+#[cfg(test)]
+#[path = "conn_identity_no_pid_tests.rs"]
+mod conn_identity_no_pid_tests;

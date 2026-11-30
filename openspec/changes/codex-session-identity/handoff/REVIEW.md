@@ -35,3 +35,31 @@ Alcance: `git diff main...HEAD` del código (Rust y TS). Verificado: `cargo test
 6. **nit** `src-tauri/src/mcp/delivery.rs:183-191` con `src-tauri/src/pty.rs:224-227`. macOS usa la rama de grupos de proceso: un valor ilegible retiene el paste. El design D7 dice otra cosa: "On non-Linux targets an unreadable value keeps today's behavior". Escenario: ninguno grave, porque macOS está congelado y la conducta es más segura. Fix: alinear el texto de D7 con el código (Linux y macOS retienen; Windows usa la marca).
 
 Veredicto: un hallazgo important (deadlock por el mutex `instances` en el reader thread); conviene corregirlo antes del walk. El resto son nits.
+
+## Security review
+
+Alcance: `git diff main...HEAD` del código Rust, sin `docs/shortcuts.md`. Verificado: `cargo test --lib wake_ready` verde (2 tests). Sin hallazgos en estos puntos:
+
+- `parse_proc_stat` parte del último `)`, así que un `comm` con `)` y espacios no desplaza campos.
+- En Linux el hint de entorno ya no decide la identidad. Un hint que no coincide con el walk deja al caller sin identificar.
+- `setpgid` solo une grupos de la misma sesión POSIX. Un proceso no puede saltar al árbol de otra sesión.
+- El fd duplicado del master usa `F_DUPFD_CLOEXEC`, se crea tras el spawn y vive con el reader thread.
+- Los bloques `unsafe` de `tcgetpgrp` y `tcgetattr` son sound.
+- El texto relayed pasa por `sanitize_for_pty` y `strip_paste_markers`.
+- El probe de Codex tiene timeout y single-flight, y no escribe config.
+
+1. **important** `src-tauri/src/mcp/delivery.rs:172-191` (con `src-tauri/src/mcp/delivery.rs:118-136`). El gate compara solo el grupo de proceso y el modo del terminal. Un hijo del agente en el mismo grupo pasa el gate. Escenario: tras un turno, el usuario abre su prompt en `$EDITOR` con Ctrl+G de Claude Code. El editor hereda el grupo del agente y pone el terminal en raw. La sesión sigue idle. Otra sesión envía un mensaje. El wake se pega en el borrador del editor, seguido de `\r`. El texto relayed entra al prompt del usuario y se envía con su autoridad. Además el mensaje queda `delivered` y el agente nunca lo ve. No es una regresión, porque antes se pegaba sin gate. Pero D7 promete pegar solo en un agente listo. Fix: antes de pegar, revisar los descendientes del líder del grupo. Si alguno tiene `/proc/<pid>/fd/0` en el PTS de la sesión, la sesión no está lista. Hooks y servidores MCP usan pipes como stdin, así que no bloquean el wake.
+
+2. **important** `src-tauri/src/hooks/server.rs:449-453` con `src-tauri/src/hooks/cli.rs:283` y `:296`. El ack no lleva veredicto. Un `PlanReview` rechazado por el binding deja al CLI bloqueado en el FIFO. Escenario: el usuario corre Claude Code dentro de `tmux` en una sesión Nergal. El servidor de tmux cuelga de init, el walk no encuentra la shell y rechaza el evento. El GUI sigue vivo y nunca registra el review. `ExitPlanMode` queda colgado hasta 30 minutos (`PLAN_REVIEW_WALL_CLOCK_SECS`) sin UI. Antes del cambio ese evento se procesaba. El design acepta romper `exec tmux`, pero no prevé este cuelgue. Fix: responder `ack` o `reject` según `event_is_bound`. En `plan_review`, ante `reject`, salir sin imprimir nada para que Claude Code use su prompt nativo.
+
+3. **nit** `src-tauri/src/agents/state.rs:178-181` y `:280-292`. `TurnOwner::Group` guarda solo el pgid, sin el start time del líder. Solo se limpia con la entrada viva del PTY, no al salir el agente. Escenario: el agente sale y la shell sigue viva durante horas. Con cola pendiente, el readiness poll revisa cada 15 s. Un job nuevo en ese PTY reusa el pid del líder antiguo, por ejemplo `ssh` o `python` en raw. El gate pasa y el wake con `\r` se ejecuta en la shell remota o en el REPL. Requiere wraparound de pids (`pid_max` 4194304 en esta máquina), así que es improbable. Fix: guardar `(pgid, start_time_of(pgid))` y compararlo en `ready_for_wake`. Limpiar también el owner en un `SessionEnd` top-level.
+
+4. **nit** `src-tauri/src/hooks/server.rs:376` y `:498-520`. El hook server no fija el start time del peer, a diferencia de MCP (`src-tauri/src/mcp/mod.rs:783`). Una conexión admite muchas líneas, y cada una vuelve a caminar el mismo pid. Escenario: un proceso del mismo uid, fuera de toda sesión, conecta, pasa el fd a un hijo y sale. Su pid se reusa dentro del árbol de la sesión B. El hijo envía un `Stop` falso para B y el binding lo acepta. Ese `Stop` marca idle y permite un wake a mitad de turno. Fix: leer `start_time_of(peer_pid)` al aceptar y rechazar la línea si cambió, como hace `ConnIdentity`.
+
+5. **nit** `src-tauri/src/platform_proc.rs:568-570`. `read_proc_stat` usa `read_to_string`, pero `comm` admite bytes no UTF-8 (`prctl(PR_SET_NAME)`, un binario con nombre Latin-1). Escenario: un ancestro con ese nombre corta el walk y deja al caller sin identificar. Si es el propio peer, MCP falla en toda la conexión. Es fail-closed, pero rompe identidades legítimas. Fix: leer con `std::fs::read` y parsear bytes desde el último `)`.
+
+6. **nit** `src-tauri/src/mcp/mod.rs:762-763`. En Linux, sin `peer_pid`, la identidad vuelve al hint cooperativo. Hoy no ocurre, porque tokio siempre da el pid de `SO_PEERCRED`. Aun así es un camino fail-open dentro de la rama Linux. Escenario: un cambio futuro en `peer_pid_of` devuelve `None` y reabre la suplantación vía `NERGAL_SESSION_ID`. Fix: en Linux, devolver `None` cuando falta el pid.
+
+7. **nit** `src-tauri/src/agents/codex/hook_trust.rs:130-142`. `child.kill()` mata solo al hijo directo, y el hijo hereda el cwd de Nergal. El `codex` de npm es un wrapper de Node que lanza el binario nativo. Escenario: el app-server nativo se cuelga y el timeout mata solo a Node. El nativo queda huérfano y el thread lector de stdout sigue bloqueado. Cada Rescan repite la fuga. Fix: lanzar con `process_group(0)` y matar con `kill(-pgid, SIGKILL)`. Fijar `current_dir(home)` para alinear el proceso con `cwds`.
+
+Veredicto: dos hallazgos important (wake pegado en un editor hijo del agente, y `PlanReview` rechazado que cuelga `ExitPlanMode`); conviene corregirlos antes del walk. El resto son nits.

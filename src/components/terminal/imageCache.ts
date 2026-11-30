@@ -3,6 +3,10 @@ export const IMAGE_BUDGET_BYTES = 256 * MB;
 export const IMAGE_CEILING_BYTES = 512 * MB;
 
 const HEADER_BYTES = 9;
+const KIND_ANIMATED = 2;
+const MAX_ANIMATION_FRAMES = 1000;
+const FRAME_COUNT_BYTES = 4;
+const DELAY_BYTES = 4;
 const MAX_FETCH_RETRIES = 2;
 const MAX_IN_FLIGHT_FETCHES = 2;
 const UNSUPPORTED_FORMAT = "unsupported image format";
@@ -37,22 +41,37 @@ export interface ImageCache<B extends CachedBitmap> {
   bytes(): number;
 }
 
+function parseKind(raw: number): 0 | 1 | 2 {
+  if (raw === 0) return 0;
+  return raw === KIND_ANIMATED ? KIND_ANIMATED : 1;
+}
+
 export function parseImageHeader(buf: ArrayBuffer): ImageHeader {
   const view = new DataView(buf);
   return {
-    kind: view.getUint8(0) === 0 ? 0 : 1,
+    kind: parseKind(view.getUint8(0)),
     width: view.getUint32(1, true),
     height: view.getUint32(5, true),
     body: new Uint8Array(buf, HEADER_BYTES),
   };
 }
 
-export function headerFrameCount(_header: ImageHeader): number {
-  return 0;
+export function headerFrameCount(header: ImageHeader): number {
+  if (header.body.byteLength < FRAME_COUNT_BYTES) return 0;
+  const { buffer, byteOffset } = header.body;
+  return new DataView(buffer, byteOffset, FRAME_COUNT_BYTES).getUint32(0, true);
 }
 
 export function headerSize(header: ImageHeader): number {
-  return header.width * header.height * 4;
+  const frameBytes = header.width * header.height * 4;
+  if (header.kind !== KIND_ANIMATED) return frameBytes;
+  return (frameBytes + DELAY_BYTES) * headerFrameCount(header);
+}
+
+function isValidAnimation(header: ImageHeader): boolean {
+  const count = headerFrameCount(header);
+  if (count < 1 || count > MAX_ANIMATION_FRAMES) return false;
+  return header.body.byteLength === FRAME_COUNT_BYTES + headerSize(header);
 }
 
 export function headerPixels(header: ImageHeader): Uint8ClampedArray<ArrayBuffer> {
@@ -115,6 +134,7 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
       e.bitmap.close();
       total -= e.size;
       drop(hash);
+      opts.onDrop?.(hash);
     }
   }
 
@@ -123,6 +143,14 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
   function overCeiling(size: number, held: number = total, restarted: number = 0): boolean {
     if (held >= IMAGE_CEILING_BYTES) return true;
     return decoding + restarted > 0 && held + size > IMAGE_CEILING_BYTES;
+  }
+
+  function holdingHashes(): string[] {
+    const hashes: string[] = [];
+    for (const [hash, e] of entries) {
+      if (e.state === "ready" || e.state === "decoding") hashes.push(hash);
+    }
+    return hashes;
   }
 
   function unreferencedBytes(): number {
@@ -226,7 +254,11 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
       put(hash, { state: "dead" });
       return;
     }
-    const size = header.width * header.height * 4;
+    if (header.kind === KIND_ANIMATED && !isValidAnimation(header)) {
+      put(hash, { state: "dead" });
+      return;
+    }
+    const size = headerSize(header);
     evictFor(size);
     if (overCeiling(size)) {
       put(hash, { state: "blocked", size });
@@ -242,6 +274,7 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
       decoding -= 1;
       total -= size;
       put(hash, { state: "dead" });
+      opts.onDrop?.(hash);
       retryBlocked();
     };
 
@@ -288,6 +321,7 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
     },
     releaseAll() {
       epoch += 1;
+      const dropped = holdingHashes();
       for (const e of entries.values()) {
         if (e.state === "ready") e.bitmap.close();
       }
@@ -297,9 +331,11 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
       retryable = 0;
       decoding = 0;
       queue = [];
+      dropped.forEach((hash) => opts.onDrop?.(hash));
     },
     dispose() {
       disposed = true;
+      const dropped = holdingHashes();
       for (const e of entries.values()) {
         if (e.state === "ready") e.bitmap.close();
       }
@@ -307,6 +343,7 @@ export function createImageCache<B extends CachedBitmap>(opts: ImageCacheOptions
       total = 0;
       retryable = 0;
       queue = [];
+      dropped.forEach((hash) => opts.onDrop?.(hash));
     },
     bytes: () => total,
   };

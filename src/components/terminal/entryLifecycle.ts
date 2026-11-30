@@ -8,6 +8,12 @@ export interface DisposeTarget {
   animations: { stopAll(): void };
 }
 
-export function hideResources(_entry: HideTarget): void {}
+export function hideResources(entry: HideTarget): void {
+  entry.animations.stopAll();
+  entry.images.releaseAll();
+}
 
-export function disposeResources(_entry: DisposeTarget): void {}
+export function disposeResources(entry: DisposeTarget): void {
+  entry.animations.stopAll();
+  entry.images.dispose();
+}

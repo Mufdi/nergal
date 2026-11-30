@@ -7,7 +7,10 @@ use super::session::TerminalSession;
 
 const KIND_RGBA: u8 = 0;
 const KIND_ENCODED: u8 = 1;
+const KIND_ANIMATED: u8 = 2;
 const HEADER_LEN: usize = 9;
+// Matches the frontend cache's accepted frame count, so a payload it would refuse is never built.
+const MAX_ANIMATION_FRAMES: usize = 1000;
 // Mirrors wezterm's check_image_dimensions cap so a decoded image never exceeds what the terminal accepts.
 const MAX_DECODED_BYTES: u64 = 100_000_000;
 // image 0.24's TIFF decoder splits max_alloc between the output buffer and the strip buffer, and a single-strip image needs both at full size plus the copy.
@@ -124,6 +127,9 @@ pub fn payload_for(image: &ImageData) -> Result<Vec<u8>, ImageFetchError> {
             ..
         } => return Ok(pack(KIND_RGBA, *width, *height, data)),
         data @ ImageDataType::EncodedFile(bytes) if is_allowed_encoding(bytes) => {
+            if let Some(animated) = animated_gif_payload(bytes) {
+                return Ok(animated);
+            }
             let (width, height) = data
                 .dimensions()
                 .map_err(|_| ImageFetchError::UnsupportedFormat)?;
@@ -142,6 +148,58 @@ pub fn payload_for(image: &ImageData) -> Result<Vec<u8>, ImageFetchError> {
     };
     let (width, height, rgba) = decode_to_rgba(&bytes)?;
     Ok(pack(KIND_RGBA, width, height, &rgba))
+}
+
+fn is_gif(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
+}
+
+/// `None` sends the file down the encoded path, which WebKit decodes as a still frame; every limit and every decoder failure lands there instead of surfacing an error.
+fn animated_gif_payload(bytes: &[u8]) -> Option<Vec<u8>> {
+    use image::{AnimationDecoder, ImageDecoder, codecs::gif::GifDecoder};
+
+    if !is_gif(bytes) {
+        return None;
+    }
+    let mut decoder = GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions();
+    let frame_size = u64::from(width) * u64::from(height) * 4 + 4;
+    if frame_size.checked_mul(2)? > MAX_DECODED_BYTES {
+        return None;
+    }
+    let mut limits = image::io::Limits::default();
+    limits.max_alloc = Some(MAX_DECODER_WORK_BYTES);
+    decoder.set_limits(limits).ok()?;
+
+    let mut out = vec![0u8; HEADER_LEN + 4];
+    let mut delays: Vec<u32> = Vec::new();
+    let mut total = 0u64;
+    for frame in decoder.into_frames() {
+        let frame = frame.ok()?;
+        total += frame_size;
+        if delays.len() >= MAX_ANIMATION_FRAMES || total > MAX_DECODED_BYTES {
+            return None;
+        }
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        delays.push(numer.div_ceil(denom.max(1)));
+        let buffer = frame.into_buffer();
+        if buffer.dimensions() != (width, height) {
+            return None;
+        }
+        out.extend_from_slice(buffer.as_raw());
+    }
+    if delays.len() < 2 {
+        return None;
+    }
+    out[0] = KIND_ANIMATED;
+    out[1..5].copy_from_slice(&width.to_le_bytes());
+    out[5..9].copy_from_slice(&height.to_le_bytes());
+    out[HEADER_LEN..HEADER_LEN + 4]
+        .copy_from_slice(&u32::try_from(delays.len()).ok()?.to_le_bytes());
+    for delay in delays {
+        out.extend_from_slice(&delay.to_le_bytes());
+    }
+    Some(out)
 }
 
 fn pack(kind: u8, width: u32, height: u32, body: &[u8]) -> Vec<u8> {

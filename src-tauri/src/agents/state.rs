@@ -174,6 +174,11 @@ pub struct AgentRuntimeState {
     program_status_armed: Arc<DashMap<String, String>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallerError {
+    Unidentified,
+}
+
 impl AgentRuntimeState {
     /// Build a fresh runtime state with the default set of adapters
     /// registered. The CC adapter ships in the foundation; OpenCode, Pi and
@@ -238,6 +243,24 @@ impl AgentRuntimeState {
 
     pub fn live_pty(&self, session_id: &str) -> Option<String> {
         self.live_ptys.get(session_id).map(|p| p.clone())
+    }
+
+    /// Registers the PTY's shell pid only while `pty_id` is still the
+    /// session's PTY.
+    pub fn set_shell_pid(&self, _session_id: &str, _pty_id: &str, _pid: u32) {}
+
+    pub fn shell_pid(&self, _session_id: &str) -> Option<u32> {
+        None
+    }
+
+    /// The live session a caller runs in: the nearest ancestor that is a live
+    /// session's shell. A present hint must resolve to that same session.
+    pub fn resolve_caller(
+        &self,
+        hint: Option<&str>,
+        _ancestors: &[u32],
+    ) -> Result<String, CallerError> {
+        hint.map(str::to_string).ok_or(CallerError::Unidentified)
     }
 
     pub fn mark_dead(&self, session_id: &str) {
@@ -483,6 +506,10 @@ impl AgentRuntimeState {
             .map(|r| r.clone())
     }
 }
+
+#[cfg(test)]
+#[path = "caller_identity_tests.rs"]
+mod caller_identity_tests;
 
 #[cfg(test)]
 #[path = "liveness_tests.rs"]

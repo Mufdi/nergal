@@ -537,6 +537,37 @@ pub fn agent_chain() -> AgentChain {
     AgentChain { entries, complete }
 }
 
+// ── Process identity from /proc ──────────────────────────────────────────────
+
+/// Fields of `/proc/<pid>/stat` the identity walk needs.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcStat {
+    pub ppid: u32,
+    pub pgrp: u32,
+    pub start_time: u64,
+}
+
+/// Parses after the last `)`: the comm field may itself hold spaces and `)`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn parse_proc_stat(_line: &str) -> Option<ProcStat> {
+    None
+}
+
+/// Ancestors of `pid` from its parent upward, at most `max_depth`. Empty on
+/// targets without `/proc`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn ancestors_of(_pid: u32, _max_depth: usize) -> Vec<u32> {
+    Vec::new()
+}
+
+/// Start time of `pid` in clock ticks since boot. `None` on targets without
+/// `/proc` or when the process is gone.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn start_time_of(_pid: u32) -> Option<u64> {
+    None
+}
+
 // ── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -596,6 +627,68 @@ mod tests {
         let mut ports = parse_proc_net_listen_ports(sample);
         ports.sort_unstable();
         assert_eq!(ports, vec![3000, 5432]);
+    }
+
+    #[test]
+    fn stat_line_fields_are_read_after_the_last_paren() {
+        let plain =
+            "4242 (bash) S 4100 4242 4242 34816 4242 4194304 1 0 0 0 0 0 0 0 20 0 1 0 987654 1 1";
+        assert_eq!(
+            parse_proc_stat(plain),
+            Some(ProcStat {
+                ppid: 4100,
+                pgrp: 4242,
+                start_time: 987654
+            })
+        );
+        let tricky =
+            "77 (tmux: server (x) y) S 1 77 77 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 555 1 1";
+        assert_eq!(
+            parse_proc_stat(tricky),
+            Some(ProcStat {
+                ppid: 1,
+                pgrp: 77,
+                start_time: 555
+            })
+        );
+    }
+
+    #[test]
+    fn a_truncated_or_malformed_stat_line_is_rejected() {
+        assert_eq!(parse_proc_stat(""), None);
+        assert_eq!(parse_proc_stat("12 (bash"), None);
+        assert_eq!(parse_proc_stat("12 (bash) S 1 12"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ancestors_of_self_starts_with_the_real_parent() {
+        let parent = std::os::unix::process::parent_id();
+        let walk = ancestors_of(std::process::id(), 16);
+        assert_eq!(walk.first().copied(), Some(parent));
+        assert!(walk.len() <= 16);
+        assert!(!walk.contains(&std::process::id()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ancestors_of_honours_the_depth_cap() {
+        assert_eq!(ancestors_of(std::process::id(), 1).len(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn start_time_of_self_is_known_and_stable() {
+        let first = start_time_of(std::process::id());
+        assert!(first.is_some_and(|t| t > 0));
+        assert_eq!(start_time_of(std::process::id()), first);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn without_proc_the_helpers_report_nothing() {
+        assert!(ancestors_of(std::process::id(), 16).is_empty());
+        assert_eq!(start_time_of(std::process::id()), None);
     }
 }
 

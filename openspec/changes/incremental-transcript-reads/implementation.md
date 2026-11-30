@@ -9,6 +9,8 @@
 - `parse_cost_from_transcript` (`cost.rs:57`) is `scan_transcript(path).cost`. `get_cost` (`commands/tasks_costs.rs:53`) calls it.
 - The `Stop` handler calls `scan_transcript` at `hooks/server.rs:1271`. It uses `scan.cost` at `:1272` and `scan.last_effort` at `:1302`.
 - `assistant_effort` (`cost.rs:68`) accepts only `type == "assistant"` records. Effort test fixtures at `cost.rs:~270` have no `usage` key, for example `{"type":"assistant","effort":"high"}`. The prefilter must therefore accept `effort` as well as `usage`.
+- `write_transcript` (`cost.rs:~260-264`) joins lines with `\n` and writes no trailing newline. The existing test at `cost.rs:~306` expects 107 input tokens and effort `low` from the last, unterminated record.
+- `get_cost` has no caller in `src/`. The concurrent case in practice is two `Stop` events.
 - Existing scan tests live at `cost.rs:270-333`: effort wins last, none without effort, malformed trailing line skipped, user-record effort ignored, cost equals `parse_cost_from_transcript`, missing file. They must stay green.
 - `cost.rs` imports `BufRead, BufReader, File, Path` at lines 2-4 and is marked `#![allow(dead_code)]` at line 1.
 - `read_tail(path: &Path, budget: usize) -> Result<String>` is at `mcp/summary/mod.rs:186`. It calls `read_to_string`, then aligns to the next newline. Its caller is `mod.rs:64` with `TRANSCRIPT_BUDGET_BYTES = 48_000` (`mod.rs:37`). Tests at `mod.rs:238-254` cover the small file and the whole-last-lines cases.
@@ -25,22 +27,27 @@
 
 ### Cost scan (`cost.rs`)
 
-- Add a private `ScanState { offset: u64, identity: Option<u64>, summary: CostSummary, last_effort: Option<String>, touched: u64 }`. Hold `static SCAN_CACHE: Mutex<HashMap<PathBuf, ScanState>>` through `std::sync::{LazyLock, Mutex}`. Recover a poisoned lock with `into_inner` rather than `unwrap`.
+- Add a private `ScanState { offset: u64, identity: Option<u64>, summary: CostSummary, last_effort: Option<String>, touched: u64 }`. Hold `static SCAN_CACHE: Mutex<HashMap<PathBuf, Arc<Mutex<ScanState>>>>` through `std::sync::{Arc, LazyLock, Mutex}`. Lock the map only to look up or insert the `Arc`, then drop it. Lock the entry for the I/O. Recover poisoned locks with `into_inner` rather than `unwrap`. The hook handler runs this synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global I/O lock would stall other sessions.
 - Identity: `#[cfg(unix)]` returns `Some(metadata.ino())` through `std::os::unix::fs::MetadataExt`. `#[cfg(not(unix))]` returns `None`. This keeps the Windows check green.
-- `scan_transcript`: lock the cache, read metadata, reset the entry when `len < offset` or the identity differs, seek to the offset, read blocks of 1 MiB into a buffer, process only up to the last newline, advance the offset by the consumed bytes, then return `TranscriptScan` from the stored sums with `with_cost()`.
-- Per line: skip unless the bytes contain `usage` or `effort`. Then parse and run the existing `assistant_effort` and token-summing logic, moved into a helper that adds into `ScanState`.
+- `scan_transcript`: reset the entry when `len < offset` or the identity differs, seek to the offset, then loop over 1 MiB blocks. Append each block to a carry buffer. Extract every line ended by a newline, leaving the remainder in the buffer. A line longer than a block grows the buffer until its newline arrives, so the memory bound is 1 MiB plus the longest line. After the last block, treat the remainder as a final record: parse it only if it passes `needs_parse`, and consume it only if it is a valid JSON object. A consumed remainder advances the offset to end of file. An unconsumed one leaves the offset before it.
+- Commit the offset and the sums together after each processed block. On a read error, stop, keep the last committed state, and return it.
+- Decode each line with `std::str::from_utf8` and skip invalid lines, matching `lines()`.
+- Test seams: extract `fn needs_parse(line: &[u8]) -> bool` (contains `usage` or `effort`). Add a `#[cfg(test)]` accessor that returns the cached offset for a path, so tests assert bytes consumed.
+- Per line: skip unless `needs_parse`. Then parse and run the existing `assistant_effort` and token-summing logic, moved into a helper that adds into `ScanState`.
 - Eviction: when the map exceeds 64 entries, remove the entry with the smallest `touched` counter.
 - A scan that finds the file missing returns the default scan and removes any cached entry.
 
 ### Tail read (`mcp/summary/mod.rs`)
 
-- Rewrite `read_tail`: open, read `len`, return the whole file as text when `len <= budget`. Otherwise seek to `len - budget`, `read_to_end` into bytes, find the first `\n`, and return the lossy text after it. If no newline exists in the window, return the lossy window as the old code did.
+- Rewrite `read_tail`: open, read `len`, return the whole file as text when `len <= budget`. Otherwise seek to `len - budget`, read through `take(budget)` pinned to that `len`, find the first `\n`, and return the lossy text after it. If no newline exists in the window, return the lossy window as the old code did.
 - Keep the signature and the caller unchanged.
-- Equivalence: the old code cut at a byte index that could split a character and would panic on a non-boundary slice. The new code cuts on bytes, then drops to a newline, so it never splits a character in the output.
+- Equivalence holds only for valid UTF-8 with the cut on an ASCII byte. The old code panics on a non-boundary slice (`mod.rs:~188-197`) and fails on invalid UTF-8 through `read_to_string`. The new code cuts on bytes, then drops to a newline, so it never splits a character.
 
 ## Per-phase risk
 
-- Cost scan, wrong totals after an append mid-line: the newline cut and the partial-line test cover it.
+- Cost scan, wrong totals after an append mid-line: the newline cut, the unterminated-record rule, and the truncated-line test cover it.
+- Cost scan, a line larger than a block: the carry buffer and the single >1 MiB line test cover it.
+- Cost scan, I/O error midway: per-block commit and the error test cover it.
 - Cost scan, cache poisoned by a panic: lock recovery with `into_inner` keeps scans working.
 - Cost scan, cross-platform build: the inode helper is `cfg(unix)` with a `cfg(not(unix))` stub, so `windows-check` stays green.
-- Tail read, behavior drift: a property-style test compares the new result against the old whole-file algorithm on a generated file.
+- Tail read, behavior drift: a property-style test compares the new result against a non-panicking copy of the old algorithm on generated ASCII files.

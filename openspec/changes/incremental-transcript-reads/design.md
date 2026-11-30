@@ -16,13 +16,14 @@
 
 ## Decisions
 
-### D1. Process-wide cache keyed by transcript path
+### D1. Process-wide cache keyed by transcript path, one lock per entry
 
-A `static` `Mutex<HashMap<PathBuf, ScanState>>` in `cost.rs` holds the state. `ScanState` stores the byte offset, the file identity, the running token sums, and the last effort. Both callers share one entry per file, so `get_cost` and `Stop` never double-count.
+A `static` `Mutex<HashMap<PathBuf, Arc<Mutex<ScanState>>>>` in `cost.rs` holds the entries. The map lock covers only lookup and insert. A scan clones the `Arc`, drops the map lock, then locks the entry for the file I/O. Scans of different transcripts run in parallel, and scans of one file serialize so they never read the same range twice. `ScanState` stores the byte offset, the file identity (inode), the running token sums and the last effort. The hook handler runs synchronously inside `tokio::spawn` (`hooks/server.rs:~370`), so a global lock around I/O would stall unrelated sessions.
 
-Lock scope: the lock covers one scan, so concurrent scans of one file serialize and cannot read the same range twice. Different files also serialize, which is acceptable because a scan after warm-up reads a few KB.
+In practice the concurrent callers are two `Stop` events for one session. `get_cost` has no caller in `src/`, so it is a secondary reader.
 
 Alternatives:
+- **One global lock around the scan.** Simplest, but serializes I/O across sessions on tokio worker threads. Rejected.
 - **Per-session cache in `AppState`.** Needs plumbing through the hook handler and `get_cost`, which receives only a path. A resumed session also gets a new transcript path, so a path key is the natural identity.
 - **Offset stored in SQLite.** Survives restarts but needs a migration and keeps token sums in two places. Rejected as scope creep for a 0.3 to 0.8 s one-time cost.
 - **A file-watcher feeding the totals.** Larger change and duplicates the transcript watchers. Rejected.
@@ -35,9 +36,13 @@ Alternatives:
 - **Length only.** Misses a replacement that grows past the old offset.
 - **Hash of the first N bytes.** Detects in-place rewrites but adds a read per scan. Rejected for now.
 
-### D3. Complete lines only
+### D3. Complete lines, plus a valid unterminated final record
 
-The scan reads from the offset to end of file. It cuts at the last newline in the chunk and advances the offset to just past it. The remainder stays unread, so a line the agent is still writing is never parsed half-way or counted twice.
+A full read today counts a last record that has no newline. The test helper `write_transcript` joins lines with newlines and leaves none. The test `scan_transcript_cost_equals_parse_cost_from_transcript` expects 107 tokens that include that last record. The scan therefore cuts at the last newline, then tries the trailing segment. If the segment parses as a JSON object, the scan counts it and advances the offset past it. A truncated object is never valid JSON, so a half-written line stays unread. When the newline arrives later, the scan sees an empty line and ignores it, so nothing counts twice.
+
+Alternatives:
+- **Consume only newline-terminated lines.** Breaks the existing test and drops a final record that a full read counts. Rejected.
+- **Count the unterminated record but keep the offset before it.** Needs separate pending sums that the next scan removes and recomputes. More state for no gain. Rejected.
 
 ### D4. Parse prefilter on `usage` and `effort`
 
@@ -45,21 +50,27 @@ A line is parsed only if it contains the byte string `usage` or `effort`. Assist
 
 ### D5. Bounded memory
 
-The cache holds about 100 bytes per transcript. It evicts the oldest-touched entry beyond 64 entries. An evicted file costs one full read on its next scan, which equals today's behavior. The chunk read per scan is the appended range, read in a bounded loop of 1 MiB blocks so a first scan of a 900 MB file never holds the file in memory.
+The cache holds about 100 bytes per transcript and evicts the oldest-touched entry beyond 64 entries. An evicted file costs one full read, which equals today's behavior.
+
+The scan reads 1 MiB blocks and carries the unconsumed remainder to the next block. A line longer than a block, such as a `tool_result` or a base64 image, makes the buffer grow until its newline arrives. The memory bound is therefore 1 MiB plus the longest line, not 1 MiB. Today `lines()` holds the same longest line, so the peak does not rise.
+
+### D5b. Atomic commit and strict UTF-8
+
+The scan commits the offset and the sums together after each processed block. If a read fails, the scan discards the uncommitted rest and returns the last committed state. The next scan resumes from that offset. Lines are decoded with `std::str::from_utf8`. A line that is not valid UTF-8 is skipped, as `lines()` does today, so totals stay equal.
 
 ### D6. Seek-based tail read
 
-`read_tail` opens the file, reads the length, seeks to `len - budget`, and reads to the end as bytes. It then converts lossily, drops bytes up to the first newline, and returns the rest. It reuses the seek pattern in `conversation.rs:75` (`continued_in`). When the file fits the budget, it returns the whole file.
+`read_tail` opens the file, reads the length, seeks to `len - budget`, and reads as bytes. It limits the read with `take(budget)` pinned to the length it read, so a file that grows between the length call and the read cannot exceed the budget. It drops bytes up to the first newline, then decodes the rest with `from_utf8_lossy` (a cut inside a multibyte character falls before the first newline and is dropped). It reuses the seek pattern in `conversation.rs:75` (`continued_in`). When the file fits the budget, it returns the whole file.
 
 ```mermaid
 flowchart TD
-  A[Stop or get_cost] --> B{cache entry for path?}
+  A[Stop or get_cost] --> B{cache entry for path? map lock only}
   B -- no --> E[offset = 0, sums = 0]
   B -- yes --> C{len < offset or inode changed?}
   C -- yes --> E
   C -- no --> F[seek to offset]
   E --> F
-  F --> G[read appended blocks, cut at last newline]
+  F --> G[read blocks, carry remainder, commit offset and sums per block]
   G --> H{line contains usage or effort?}
   H -- yes --> I[parse JSON, add tokens, track effort]
   H -- no --> J[skip]
@@ -70,9 +81,9 @@ flowchart TD
 ## Risks / Trade-offs
 
 - [Same-inode rewrite that grows past the old offset] -> Document the limit. the GC rewrite is assumed to replace the file.
-- [Cache lock held during a slow first scan blocks a concurrent scan] -> Acceptable. The second caller then reads only the delta.
+- [Per-entry lock held during a slow first scan blocks a second Stop of the same session] -> Acceptable. The second caller then reads only the delta.
 - [Totals drift if an earlier scan read a line later edited in place] -> Transcripts are append-only apart from rewrites, which the reset covers.
-- [Lossy UTF-8 on the tail cut] -> The cut drops bytes up to the first newline, so a split character never reaches the result.
+- [Tail cut inside a multibyte character] -> The cut drops bytes up to the first newline, so a split character never reaches the result. The old code panicked there, so this is a fix.
 
 ## Migration Plan
 
@@ -81,3 +92,12 @@ No data migration. The cache starts empty on launch. Rollback is a code revert.
 ## Open Questions
 
 None.
+
+## Revision 1: iprev round 1
+
+- D1: one `Arc<Mutex<ScanState>>` per path. The map lock covers lookup and insert only. Reason: a global lock serialized I/O of different transcripts inside tokio tasks.
+- D3: a valid JSON object without a trailing newline is counted, and the offset advances past it. Reason: the existing test expects 107 tokens from an unterminated last record, and a full read counts it.
+- D5: lines longer than a block carry across blocks. The real bound is 1 MiB plus the longest line.
+- D5b (new): offset and sums commit together per block, and invalid UTF-8 lines are skipped. Reason: undefined I/O error behavior, and totals must equal `lines()`.
+- D6: `take(budget)` pinned to the length read. Equivalence with the old `read_tail` holds only for valid UTF-8 cut on an ASCII byte, since the old code panics or fails elsewhere.
+- Test seams: `needs_parse(&[u8]) -> bool` and a test-visible cached offset. Reason: tests must observe parsing and bytes read.

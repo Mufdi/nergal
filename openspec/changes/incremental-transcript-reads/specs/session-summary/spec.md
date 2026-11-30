@@ -2,7 +2,7 @@
 
 ### Requirement: Cost scan reads transcripts incrementally
 
-The cost scan of a Claude Code transcript SHALL read only the bytes appended since the previous scan of the same file. The cumulative token totals and the last assistant effort SHALL equal the result of a full read from byte zero. The scan SHALL consume only complete lines, meaning lines ended by a newline. The scan SHALL parse a line as JSON only when the line contains the text `usage` or `effort`.
+The cost scan of a Claude Code transcript SHALL read only the bytes appended since the previous scan of the same file. Its totals and last assistant effort SHALL equal a full read from byte zero. The scenarios define line handling, resets, and error behavior.
 
 #### Scenario: Incremental scan equals a full scan
 
@@ -30,12 +30,43 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 - **WHEN** the file is replaced by a different file of 6,000 bytes at the same path, with a different inode
 - **THEN** the scan SHALL restart from byte zero
 
-#### Scenario: Partial last line is not consumed
+#### Scenario: Final record without a newline counts
+
+- **GIVEN** a transcript whose last record is a valid usage line with no trailing newline
+- **WHEN** the file is scanned
+- **THEN** the totals SHALL include that record, equal to a full read
+
+#### Scenario: Truncated trailing line is not consumed
 
 - **GIVEN** a scanned transcript
-- **WHEN** an appended usage line ends without a newline and the file is scanned
+- **WHEN** an appended usage line is cut mid-object, with no newline, and the file is scanned
 - **THEN** the totals SHALL NOT include that line
-- **AND** after the newline is appended and the file is scanned again, the totals SHALL include it exactly once
+- **AND** after the rest of the line and its newline are appended and the file is scanned again, the totals SHALL include it exactly once
+
+#### Scenario: A complete unterminated record is not counted twice
+
+- **GIVEN** a scanned transcript whose last record is complete and has no newline
+- **WHEN** a newline is appended and the file is scanned again
+- **THEN** the totals SHALL be unchanged
+
+#### Scenario: A single line larger than one block
+
+- **GIVEN** a transcript with one usage line longer than 1 MiB
+- **WHEN** the file is scanned
+- **THEN** the totals SHALL equal a full read
+
+#### Scenario: Invalid UTF-8 line is skipped
+
+- **GIVEN** a transcript with one line of invalid UTF-8 between two valid usage lines
+- **WHEN** the file is scanned
+- **THEN** the totals SHALL count only the two valid lines, equal to a full read
+
+#### Scenario: Read error keeps the last committed state
+
+- **GIVEN** a scan that processed block 1 and fails while reading block 2
+- **WHEN** the scan returns
+- **THEN** the totals and offset SHALL equal the state after block 1
+- **AND** the next scan SHALL resume from that offset without double counting
 
 #### Scenario: Lines without usage or effort skip JSON parsing
 
@@ -49,9 +80,19 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 - **WHEN** the transcript path does not exist
 - **THEN** the scan SHALL return zero totals and no effort, and SHALL NOT raise an error
 
+### Requirement: Cost scan line handling
+
+The scan SHALL consume newline-terminated lines and a valid JSON object left without a newline. It SHALL NOT consume a truncated trailing segment. It SHALL parse a line only when it contains `usage` or `effort`, and SHALL skip lines that are not valid UTF-8. On a read failure, it SHALL keep the offset and totals of the last fully processed block.
+
+#### Scenario: Line rules apply together
+
+- **GIVEN** a transcript with a valid usage line, an invalid UTF-8 line, and a valid unterminated final object
+- **WHEN** the file is scanned
+- **THEN** the totals SHALL equal a full read
+
 ### Requirement: Summary tail read seeks instead of loading the file
 
-The summary tail read SHALL read at most the byte budget from the end of the transcript by seeking. It SHALL NOT load the whole file into memory. It SHALL return the same text the previous whole-file read returned: the full file when it fits the budget, otherwise the last whole lines within the budget.
+The summary tail read SHALL read at most the byte budget from the end of the transcript by seeking. It SHALL NOT load the whole file into memory. It SHALL return the full file when it fits the budget, otherwise the last whole lines within the budget. For valid UTF-8 with a cut on an ASCII byte, the text SHALL equal the previous whole-file result. The previous code panicked on a cut inside a multibyte character and failed on invalid UTF-8, so the new behavior replaces those failures.
 
 #### Scenario: Small file is returned whole
 
@@ -64,7 +105,7 @@ The summary tail read SHALL read at most the byte budget from the end of the tra
 - **GIVEN** a transcript larger than the budget with many lines
 - **WHEN** the tail is read
 - **THEN** the result SHALL start at a line boundary and be no longer than the budget
-- **AND** it SHALL equal the tail the whole-file implementation returns for the same file
+- **AND** for ASCII content it SHALL equal the tail the previous algorithm returns
 
 #### Scenario: Multibyte character on the cut
 

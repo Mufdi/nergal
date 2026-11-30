@@ -93,7 +93,8 @@ Toggle it in Settings → Keymap.
 
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
-(`S/W/P/B/R/C/O/T`), Conflicts (`O/T`), PrViewer (`A`, `M` merge, confirm-gated), Obsidian note
+(`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`), Conflicts (`O/T`), PrViewer
+(`A`, `M` merge, confirm-gated), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated). Bare-letter
 verbs are **NOT** registry entries; their affordance is the tooltip advertising
@@ -584,6 +585,10 @@ Contract:
 - The tab type is a **non-singleton document tab** (`clickup-task`, id
   `clickup-task:<taskId>`): multiple tasks coexist, reopening one reactivates it,
   in-memory like every tab (survives session-switch, not restart).
+- Linear follows the same contract: `LinearIssueTab`, tab type `linear-issue`, id
+  `linear-issue:<issueId>`, opened with `T`, the row action or the detail toolbar's
+  "Open as tab". The panel and the modal both carry `data-focus-zone="linear"`.
+  `resolveLinearTabVerb` decides from the `panel` zone which one a `T` belongs to.
 - **SWR detail cache** (module-level `Map` in the controller): revisiting a task
   renders the cached detail **immediately** (no loader, no reload flash) then
   revalidates silently; a loader only shows on a true cold load. A

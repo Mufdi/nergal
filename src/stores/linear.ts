@@ -16,6 +16,7 @@ import {
   type Session,
 } from "./workspace";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { openTabAction } from "./rightPanel";
 
 // ── Writeback: optimistic overlay (task 6.1 / Decision 1) ──
 
@@ -413,6 +414,7 @@ export const LINEAR_ACTION_LABELS = {
   unbind: `Unbind (B) — ${FUTURE_SPAWNS_HINT.toLowerCase()}`,
   reinject: "Re-inject into the live session (R)",
   closeOut: "Close out issue (C) — mark done & unbind",
+  openAsTab: "Open as tab (T)",
 } as const;
 
 /// Human label for an issue: identifier (ENG-123) when present, else the title.
@@ -421,6 +423,29 @@ function issueDisplay(get: Store["get"], issueId: string): string {
   if (!issue) return issueId;
   return issue.identifier ?? issue.title;
 }
+
+export const openLinearIssueTabAction = atom(
+  null,
+  (get, set, issueId: string, snapshot?: Pick<IssueView, "identifier" | "title">) => {
+    if (!get(activeSessionIdAtom)) {
+      set(toastsAtom, {
+        message: "Open as tab",
+        description: "Tabs are session-scoped — select a session first.",
+        type: "info",
+      });
+      return;
+    }
+    // The mirror omits stale issues, so a drilled-in sub-issue only has a name through the caller's snapshot.
+    const issue = get(linearIssuesAtom).find((i) => i.id === issueId) ?? snapshot;
+    const label = issue
+      ? [issue.identifier, issue.title].filter(Boolean).join(" ")
+      : "Issue";
+    set(openTabAction, {
+      tab: { id: `linear-issue:${issueId}`, type: "linear-issue", label, data: { issueId } },
+      activate: true,
+    });
+  },
+);
 
 export const requestSendIssueAction = atom(null, (get, set, issueId: string) => {
   const sessionId = get(activeSessionIdAtom);

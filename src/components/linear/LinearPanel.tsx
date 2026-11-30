@@ -15,6 +15,7 @@ import {
   GitBranchPlus,
   Link2,
   ListFilter,
+  PanelRight,
   Paperclip,
   Pin,
   PinOff,
@@ -65,6 +66,7 @@ import {
   linearSyncStatusAtom,
   linearTeamFilterAtom,
   linearTeamsAtom,
+  openLinearIssueTabAction,
   reinjectIssueAction,
   requestBindIssueAction,
   requestSendIssueAction,
@@ -1529,6 +1531,7 @@ function LinearIssueRow({
   // trailing meta yields on hover / keyboard-cursor, the buttons take its place.
   const boundIssueId = useAtomValue(activeSessionLinearIssueAtom);
   const pinnedIssueIds = useAtomValue(activeSessionLinearPinsAtom);
+  const openIssueTab = useSetAtom(openLinearIssueTabAction);
   const requestSend = useSetAtom(requestSendIssueAction);
   const spawnWorktree = useSetAtom(spawnWorktreeWithIssueAction);
   const togglePin = useSetAtom(togglePinIssueAction);
@@ -1788,6 +1791,9 @@ function LinearIssueRow({
       {/* Verb buttons — appear on mouse hover AND on the keyboard cursor
           (data-nav-selected), same affordance as ClickUpPanel rows. */}
       <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-data-[nav-selected=true]:flex">
+        <RowAction label={LINEAR_ACTION_LABELS.openAsTab} onClick={() => openIssueTab(issue.id)}>
+          <PanelRight size={10} />
+        </RowAction>
         <RowAction label={LINEAR_ACTION_LABELS.send} onClick={() => requestSend(issue.id)}>
           <Send size={10} />
         </RowAction>

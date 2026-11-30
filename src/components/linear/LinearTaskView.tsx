@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import {
@@ -16,6 +16,7 @@ import {
   IterationCw,
   Link2,
   Paperclip,
+  PanelRight,
   Pin,
   PinOff,
   RefreshCw,
@@ -233,9 +234,11 @@ export type LinearIssueController = ReturnType<typeof useLinearIssueController>;
 export function useLinearIssueController({
   issueId,
   setIssueId,
+  autoFocus = true,
 }: {
   issueId: string | null;
   setIssueId: (id: string | null) => void;
+  autoFocus?: boolean;
 }) {
   const issues = useAtomValue(linearIssuesAtom);
   const copyIssue = useSetAtom(copyLinearIssueAction);
@@ -268,17 +271,25 @@ export function useLinearIssueController({
   // Reset + grab focus when issue opens (clear the index cursor on drill-in)
   useEffect(() => {
     setNavKey(null);
-    if (issueId === null) return;
+    if (issueId === null || !autoFocus) return;
     const t = setTimeout(() => contentRef.current?.focus({ preventScroll: true }), 60);
     return () => clearTimeout(t);
-  }, [issueId]);
+  }, [issueId, autoFocus]);
 
   // When a rail dropdown (state/cycle) closes, return focus to the nav container
-  // so arrow nav resumes. Mirrors ClickUp.
+  // so arrow nav resumes. Mirrors ClickUp. Without autoFocus only a real
+  // picker close restores it; the mount run must not steal the zone's focus.
+  const pickerWasOpenRef = useRef(false);
   useEffect(() => {
-    if (issueId === null || statusPickerOpen || cyclePickerOpen) return;
-    contentRef.current?.focus({ preventScroll: true });
-  }, [statusPickerOpen, cyclePickerOpen, issueId]);
+    const pickerOpen = statusPickerOpen || cyclePickerOpen;
+    if (issueId === null || pickerOpen) {
+      pickerWasOpenRef.current = pickerOpen;
+      return;
+    }
+    const closedPicker = pickerWasOpenRef.current;
+    pickerWasOpenRef.current = false;
+    if (autoFocus || closedPicker) contentRef.current?.focus({ preventScroll: true });
+  }, [statusPickerOpen, cyclePickerOpen, issueId, autoFocus]);
 
   // Status and due are in the properties rail (always at top) — scroll the main
   // content area to the top instead of scrollIntoView (which would scroll the
@@ -316,15 +327,15 @@ export function useLinearIssueController({
     setHistNav({ canBack: h.index > 0, canFwd: h.index < h.stack.length - 1 });
   }, [issueId]);
 
-  function stepHistory(delta: number) {
+  const stepHistory = useCallback((delta: number) => {
     const h = detailHistory.current;
     const next = h.index + delta;
     if (next < 0 || next >= h.stack.length) return;
     h.index = next;
     navInternal.current = true;
-    setIssueId(h.stack[next]);
+    setIssueIdRef.current(h.stack[next]);
     setHistNav({ canBack: next > 0, canFwd: next < h.stack.length - 1 });
-  }
+  }, []);
 
   useEffect(() => {
     if (!issueId) {
@@ -1085,6 +1096,7 @@ export function LinearIssueBody({
       <div
         ref={setOuterRef}
         tabIndex={0}
+        {...(isTab ? { "data-linear-nav-root": "" } : {})}
         className={`outline-none ${isTab ? "h-full overflow-y-auto" : "flex h-full"}`}
       >
         {placeholder}
@@ -1497,6 +1509,7 @@ export function LinearIssueBody({
       <div
         ref={setOuterRef}
         tabIndex={0}
+        data-linear-nav-root=""
         onKeyDown={c.handleNavKeyDown}
         onClick={c.handleContainerClick}
         className="h-full overflow-y-auto outline-none"
@@ -1629,7 +1642,13 @@ export function ToolbarAction({
 /// Issue → agent verbs for the floating-detail toolbar: send / spawn / pin /
 /// bind, plus an explicit re-inject when the issue is bound or pinned.
 /// Write controls: assign-to-me/unassign, close-out (state lives in the rail).
-export function LinearVerbToolbar({ issueId }: { issueId: string }) {
+export function LinearVerbToolbar({
+  issueId,
+  onConvertToTab,
+}: {
+  issueId: string;
+  onConvertToTab?: () => void;
+}) {
   const boundIssueId = useAtomValue(activeSessionLinearIssueAtom);
   const pinnedIssueIds = useAtomValue(activeSessionLinearPinsAtom);
   const requestSend = useSetAtom(requestSendIssueAction);
@@ -1689,6 +1708,11 @@ export function LinearVerbToolbar({ issueId }: { issueId: string }) {
 
   return (
     <>
+      {onConvertToTab && (
+        <ToolbarAction label={LINEAR_ACTION_LABELS.openAsTab} onClick={onConvertToTab}>
+          <PanelRight size={12} />
+        </ToolbarAction>
+      )}
       {/* Write controls: assign/unassign, close-out. State lives in the
           Properties rail (StatePickerRail) — no duplicate picker in the header. */}
       {viewerId && (

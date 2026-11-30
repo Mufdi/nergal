@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appStore } from "./jotaiStore";
+import { invoke } from "@/lib/tauri";
 
 /// Capability flags emitted by the Rust adapter via custom Serialize on
 /// `AgentCapability` (see `src-tauri/src/agents/mod.rs`). Stored as a string
@@ -39,6 +40,17 @@ export interface AgentDetection {
   binary_path: string | null;
   config_path: string | null;
   version: string | null;
+  hook_status?: HookStatus;
+}
+
+export type HookStatus = "ok" | "needs_attention" | "unknown";
+
+export const codexHookStatusAtom = atom<HookStatus | null>(null);
+
+export const codexHookNoticeVisibleAtom = atom<boolean>(() => false);
+
+export async function refreshAgents(): Promise<void> {
+  void invoke;
 }
 
 /// Compact metadata about a single agent from the adapter's perspective.

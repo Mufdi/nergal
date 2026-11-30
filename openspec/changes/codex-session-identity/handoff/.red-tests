@@ -8,3 +8,5 @@ bd3bf64ec88b88b1523ef6832a2ba227abc49b47  src-tauri/src/mcp/delivery_wake_ready_
 ca875d4a784c0f330c583d11f722984cfacba677  src-tauri/src/mcp/messaging_wake_gate_tests.rs
 da1503cfe47183d8d5c9d16a6e4bc58681336904  src-tauri/src/mcp/relay_wording_tests.rs
 27b92dedfe2753d10474b2f6495740f8909e251a  src-tauri/src/pty_turn_owner_tests.rs
+0cff9d4fbaf9587a5ef8a21df883caf3cfb4a5ca  src-tauri/src/mcp/worktree_sessions_readiness_tests.rs
+32e136270c37e11b46593ac5930ad9320d5aff18  src/stores/codexHookNotice.test.ts

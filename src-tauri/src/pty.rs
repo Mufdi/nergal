@@ -188,16 +188,43 @@ fn reports_apply(agent_session: bool, armed: bool) -> bool {
 /// The turn owner a root-status change leaves behind: the foreground group, recorded only when
 /// the root goes `Working` to `Done`/`Idle` (a first startup `Idle` report is not a turn end),
 /// and never the shell's own group. Targets without process groups record the bare marker.
-// Called from `apply_program_reports` in the Green step; until then only tests call it.
-#[cfg_attr(not(test), allow(dead_code))]
 fn osc_turn_owner(
-    _change: &crate::agents::state::StatusChange,
-    _foreground: Option<i32>,
-    _shell_pid: Option<u32>,
-    _has_process_groups: bool,
+    change: &crate::agents::state::StatusChange,
+    foreground: Option<i32>,
+    shell_pid: Option<u32>,
+    has_process_groups: bool,
 ) -> Option<crate::agents::state::TurnOwner> {
-    None
+    use crate::agents::state::TurnOwner;
+    use crate::terminal::program_status::RootState;
+    let turn_ended = change
+        .previous
+        .as_ref()
+        .is_some_and(|p| p.state == RootState::Working)
+        && change
+            .current
+            .as_ref()
+            .is_some_and(|c| matches!(c.state, RootState::Done | RootState::Idle));
+    if !turn_ended {
+        return None;
+    }
+    if !has_process_groups {
+        return Some(TurnOwner::Completed);
+    }
+    let group = foreground?;
+    let shell = shell_pid?;
+    (u32::try_from(group).ok() != Some(shell)).then_some(TurnOwner::Group(group))
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct ForegroundProbe {
+    pub group: Option<i32>,
+    pub canonical: Option<bool>,
+}
+
+#[cfg(unix)]
+pub(crate) const HAS_PROCESS_GROUPS: bool = true;
+#[cfg(not(unix))]
+pub(crate) const HAS_PROCESS_GROUPS: bool = false;
 
 fn apply_program_reports(
     app: &AppHandle,
@@ -235,6 +262,18 @@ fn apply_program_reports(
         let Some(change) = agents.apply_program_status(session_id, pty_id, action, now) else {
             continue;
         };
+        let foreground = app
+            .try_state::<PtyManager>()
+            .and_then(|pty| pty.foreground_probe(session_id))
+            .and_then(|probe| probe.group);
+        if let Some(owner) = osc_turn_owner(
+            &change,
+            foreground,
+            agents.shell_pid(session_id),
+            HAS_PROCESS_GROUPS,
+        ) {
+            agents.record_turn_owner(session_id, pty_id, owner);
+        }
         let _ = app.emit(
             "session:program-status",
             status_payload(session_id, &change),
@@ -306,6 +345,31 @@ impl PtyManager {
                 g.contains_key(session_id),
             ),
             Err(_) => (false, true),
+        }
+    }
+
+    pub(crate) fn foreground_probe(&self, session_id: &str) -> Option<ForegroundProbe> {
+        if session_id.contains("::") {
+            return None;
+        }
+        let pty_id = self.session_ptys.lock().ok()?.get(session_id).cloned()?;
+        let instances = self.instances.lock().ok()?;
+        let instance = instances.get(&pty_id)?;
+        #[cfg(unix)]
+        {
+            let canonical = instance.master.get_termios().map(|t| {
+                let raw: libc::termios = t.into();
+                raw.c_lflag & libc::ICANON != 0
+            });
+            Some(ForegroundProbe {
+                group: instance.master.process_group_leader(),
+                canonical,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = instance;
+            Some(ForegroundProbe::default())
         }
     }
 

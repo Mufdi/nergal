@@ -1077,6 +1077,8 @@ pub struct AvailableAgent {
     /// Whether the adapter maps `allow_skip_in_cycle` to a real flag (CC
     /// `--allow-dangerously-skip-permissions`).
     pub allow_skip_cycle_supported: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_status: Option<&'static str>,
 }
 
 /// Returns the registered adapters with their current detection status. Used
@@ -1114,6 +1116,10 @@ pub async fn list_available_agents(
             capabilities,
             permission_presets,
             allow_skip_cycle_supported: adapter.supports_allow_skip_cycle(),
+            hook_status: (id == crate::agents::AgentId::codex())
+                .then(|| agents.codex_hook_status())
+                .flatten()
+                .map(|s| s.as_str()),
         });
     }
     Ok(out)

@@ -367,11 +367,13 @@ pub async fn start_hook_server(
         let plan_state = plan_state.clone();
         let agent_state = agent_state.clone();
         let binding_log = rejection_log.clone();
+        let walk_app = app.clone();
+        let walk_agents = agent_state.clone();
 
         tokio::spawn(async move {
             serve_hook_connection_with(
                 stream,
-                move |_line| walk_peer(peer_pid),
+                move |line| walk_peer(peer_pid, &walk_app, &walk_agents, line),
                 move |line, walk| {
                     handle_hook_line(
                         line,
@@ -418,8 +420,7 @@ pub(crate) fn bind_hook_event(
 
 /// The foreground process group that owns the turn that just ended: one of the
 /// hook's own ancestors' groups, and never the PTY shell's group.
-// Group 6 records it on Stop; until then only tests call it.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn turn_owner_for_stop(
     fg_pgrp: Option<i32>,
     shell_pid: u32,
@@ -461,20 +462,125 @@ where
     serve_hook_connection_with(stream, |_| (), move |line, ()| handler(line)).await;
 }
 
-#[cfg(target_os = "linux")]
-type PeerWalk = Vec<u32>;
-#[cfg(not(target_os = "linux"))]
-type PeerWalk = ();
-
-#[cfg(target_os = "linux")]
-fn walk_peer(peer_pid: Option<u32>) -> PeerWalk {
-    peer_pid
-        .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
-        .unwrap_or_default()
+#[derive(Default)]
+struct PeerWalk {
+    #[cfg(target_os = "linux")]
+    ancestors: Vec<u32>,
+    #[cfg(target_os = "linux")]
+    ancestor_pgrps: Vec<i32>,
+    /// The session PTY's foreground group, read only for lines that can end a turn.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    foreground: Option<i32>,
 }
 
-#[cfg(not(target_os = "linux"))]
-fn walk_peer(_peer_pid: Option<u32>) -> PeerWalk {}
+fn line_may_end_turn(line: &str) -> Option<String> {
+    if !line.contains("\"Stop\"") && !line.contains("agent_completed") {
+        return None;
+    }
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok()?;
+    let ends_turn = match parsed.get("hook_event_name").and_then(|v| v.as_str()) {
+        Some("Stop") => true,
+        Some("Notification") => {
+            parsed.get("notification_type").and_then(|v| v.as_str()) == Some("agent_completed")
+        }
+        _ => false,
+    };
+    if !ends_turn {
+        return None;
+    }
+    parsed
+        .get("nergal_session_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+fn walk_peer(
+    peer_pid: Option<u32>,
+    app: &AppHandle,
+    agent_state: &AgentRuntimeState,
+    line: &str,
+) -> PeerWalk {
+    // Read before the ack: once the CLI exits, the foreground group may already have moved on.
+    let foreground = line_may_end_turn(line).and_then(|sid| {
+        agent_state.live_pty(&sid)?;
+        app.try_state::<crate::pty::PtyManager>()?
+            .foreground_probe(&sid)?
+            .group
+    });
+    #[cfg(target_os = "linux")]
+    {
+        let ancestors = peer_pid
+            .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
+            .unwrap_or_default();
+        let ancestor_pgrps = peer_pid
+            .into_iter()
+            .chain(ancestors.iter().copied())
+            .filter_map(crate::platform_proc::pgrp_of)
+            .collect();
+        PeerWalk {
+            ancestors,
+            ancestor_pgrps,
+            foreground,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = peer_pid;
+        PeerWalk { foreground }
+    }
+}
+
+#[cfg(unix)]
+fn turn_owner_of_walk(
+    agent_state: &AgentRuntimeState,
+    session_id: &str,
+    walk: &PeerWalk,
+) -> Option<crate::agents::state::TurnOwner> {
+    let shell_pid = agent_state.shell_pid(session_id)?;
+    #[cfg(target_os = "linux")]
+    let ancestor_pgrps = walk.ancestor_pgrps.clone();
+    // Identity is cooperative off Linux: no ancestry to compare, only the shell's own group
+    // is excluded.
+    #[cfg(not(target_os = "linux"))]
+    let ancestor_pgrps: Vec<i32> = walk.foreground.into_iter().collect();
+    turn_owner_for_stop(walk.foreground, shell_pid, &ancestor_pgrps)
+        .map(crate::agents::state::TurnOwner::Group)
+}
+
+#[cfg(not(unix))]
+fn turn_owner_of_walk(
+    _agent_state: &AgentRuntimeState,
+    _session_id: &str,
+    _walk: &PeerWalk,
+) -> Option<crate::agents::state::TurnOwner> {
+    Some(crate::agents::state::TurnOwner::Completed)
+}
+
+fn record_turn_end_owner(
+    agent_state: &AgentRuntimeState,
+    event: &HookEvent,
+    session_id: &str,
+    top_level: bool,
+    walk: &PeerWalk,
+) {
+    let ends_turn = match event {
+        HookEvent::Stop { .. } => top_level,
+        HookEvent::Notification {
+            notification_type, ..
+        } => notification_type.as_deref() == Some("agent_completed"),
+        _ => false,
+    };
+    if !ends_turn {
+        return;
+    }
+    if let (Some(pty_id), Some(owner)) = (
+        agent_state.live_pty(session_id),
+        turn_owner_of_walk(agent_state, session_id, walk),
+    ) {
+        agent_state.record_turn_owner(session_id, &pty_id, owner);
+    }
+}
 
 #[cfg(target_os = "linux")]
 fn event_is_bound(
@@ -484,6 +590,7 @@ fn event_is_bound(
     nergal_sid: Option<&str>,
     rejection_log: &RejectionRateLimit,
 ) -> bool {
+    let walk = &walk.ancestors;
     let kind = parsed
         .and_then(|v| v.get("hook_event_name"))
         .and_then(|v| v.as_str())
@@ -579,6 +686,9 @@ fn handle_hook_line(
 
     match serde_json::from_str::<HookEvent>(line) {
         Ok(event) => {
+            if let Some(sid) = nergal_sid.as_deref() {
+                record_turn_end_owner(agent_state, &event, sid, top_level, walk);
+            }
             process_event(
                 app,
                 &event,
@@ -619,10 +729,17 @@ async fn process_control_message(
                 binary_path: Option<String>,
                 config_path: Option<String>,
                 version: Option<String>,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                hook_status: Option<&'static str>,
             }
+            crate::agents::codex::hook_trust::request_refresh(app, agent_state);
             let payload: Vec<Entry> = detections
                 .into_iter()
                 .map(|(id, det)| Entry {
+                    hook_status: (id == crate::agents::AgentId::codex())
+                        .then(|| agent_state.codex_hook_status())
+                        .flatten()
+                        .map(|s| s.as_str()),
                     id: id.as_str().to_string(),
                     installed: det.installed,
                     binary_path: det.binary_path.map(|p| p.display().to_string()),
@@ -1275,6 +1392,9 @@ fn process_event(
         // worktree-outcome drain only runs when the cross-session drain pasted
         // nothing this Stop; otherwise it waits for the next idle.
         let delivered = crate::mcp::delivery::drain_idle(db, &bridge, csid, cross_session_enabled);
+        if delivered == 0 {
+            crate::mcp::messaging::schedule_readiness_poll_for_app(app, csid);
+        }
         if delivered == 0
             && let Some(gate) = app.try_state::<crate::mcp::worktree_sessions::WorktreeGateState>()
         {

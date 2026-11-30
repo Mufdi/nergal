@@ -172,6 +172,7 @@ pub struct AgentRuntimeState {
     /// has the protocol on. The agent PTY is an interactive shell, so reports printed by plain
     /// data (`cat`, `curl`) before or after Claude Code must not become the root status.
     program_status_armed: Arc<DashMap<String, String>>,
+    codex_hook_status: Arc<Mutex<Option<super::codex::hook_trust::HookStatus>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,7 +185,6 @@ pub enum TurnOwner {
 struct LivePty {
     pty_id: String,
     shell_pid: Option<u32>,
-    #[allow(dead_code)] // later groups record the turn owner
     turn_owner: Option<TurnOwner>,
 }
 
@@ -217,6 +217,7 @@ impl AgentRuntimeState {
             live_ptys: Arc::new(DashMap::new()),
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
+            codex_hook_status: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -276,15 +277,26 @@ impl AgentRuntimeState {
     }
 
     /// Records the turn owner only while `pty_id` is still the session's PTY.
-    // Wired by the hook server, the OSC 7501 path and the send path in the Green step.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn record_turn_owner(&self, _session_id: &str, _pty_id: &str, _owner: TurnOwner) {}
+    pub fn record_turn_owner(&self, session_id: &str, pty_id: &str, owner: TurnOwner) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.pty_id == pty_id
+        {
+            live.turn_owner = Some(owner);
+        }
+    }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn turn_owner(&self, session_id: &str) -> Option<TurnOwner> {
         self.live_ptys
             .get(session_id)
             .and_then(|l| l.turn_owner.clone())
+    }
+
+    pub fn codex_hook_status(&self) -> Option<super::codex::hook_trust::HookStatus> {
+        *self.codex_hook_status.lock()
+    }
+
+    pub fn set_codex_hook_status(&self, status: super::codex::hook_trust::HookStatus) {
+        *self.codex_hook_status.lock() = Some(status);
     }
 
     pub fn shell_pid(&self, session_id: &str) -> Option<u32> {

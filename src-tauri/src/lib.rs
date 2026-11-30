@@ -893,6 +893,7 @@ pub fn run() {
             let hook_db = db.clone();
             let hook_plan = plan_state.clone();
             let hook_agents = agent_state.clone();
+            crate::agents::codex::hook_trust::request_refresh(&app_handle, &agent_state);
             tauri::async_runtime::spawn(async move {
                 if let Err(e) =
                     start_hook_server(&socket_path, hook_app, hook_db, hook_plan, hook_agents).await

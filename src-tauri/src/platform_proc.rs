@@ -594,6 +594,11 @@ pub fn ancestors_of(_pid: u32, _max_depth: usize) -> Vec<u32> {
     Vec::new()
 }
 
+#[cfg(target_os = "linux")]
+pub fn pgrp_of(pid: u32) -> Option<i32> {
+    read_proc_stat(pid).and_then(|s| i32::try_from(s.pgrp).ok())
+}
+
 /// Start time of `pid` in clock ticks since boot. `None` on targets without
 /// `/proc` or when the process is gone.
 #[cfg(target_os = "linux")]

@@ -90,8 +90,9 @@ fn cut_inside_a_multibyte_character_starts_at_the_next_line() {
 fn invalid_utf8_before_the_window_does_not_fail_the_read() {
     let mut body = b"\xff\xfe junk\n".to_vec();
     body.extend_from_slice(b"first\nsecond\n");
+    assert_eq!(body.len(), 21);
     let (_dir, path) = write(&body);
-    assert_eq!(read_tail(&path, 14).unwrap(), "second\n");
+    assert_eq!(read_tail(&path, 13).unwrap(), "second\n");
 }
 
 #[test]

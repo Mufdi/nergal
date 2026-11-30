@@ -16,6 +16,8 @@ Failing by assertion (24):
 
 Passing already (regression guards against the old algorithm): ascii_files_match_the_previous_algorithm_for_any_budget, budget_equal_to_the_length_returns_the_whole_file, missing_file_is_an_error. All 22 pre-existing tests in `agents::claude_code::cost` and `mcp::summary` still pass.
 
+Correction: `invalid_utf8_before_the_window_does_not_fail_the_read` miscounted its fixture (21 bytes, not 20); it now uses budget 13, keeps the invalid bytes before the window, and guards the length.
+
 Command (from `src-tauri`, shared cargo target dir): `cargo test --lib -- agents::claude_code::cost mcp::summary`
 
 ```

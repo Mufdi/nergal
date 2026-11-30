@@ -49,3 +49,37 @@ verdict: FAIL
 ## Verdict
 
 FAIL — One Important defect: `whoami` ships an untruthful `openWorldHint: false`. It shares the summary-generation path that earns `get_session` its `openWorldHint: true`. The fix is small, but the user must choose between flipping the hint and changing `whoami` behavior. The paired doc drift ("the ONLY call that refreshes a summary") closes with the same choice. Codex behavior and the Accept-edits fix are correct as built.
+
+## Re-review after Revision 1
+
+Scope: `git diff 6cc6867..HEAD` (commits `d923a57`, `611bc0e`, `16237f2`), `design.md` section "Revision 1", and the new delta `specs/session-directory/spec.md`.
+
+### Pass 1 — Bugs
+
+- No new finding. The Pass 1 Important is resolved. `whoami` now calls `describe_session(ctx, id, false)` (`src-tauri/src/mcp/directory.rs:98`). `get_session` calls it with `true` (`directory.rs:175`). The trigger gate is `marker.as_ref().filter(|_| trigger_summary)` (`directory.rs:214`). `whoami` keeps `openWorldHint: false`, and that hint is now true.
+- Callers: `get_session` has one production caller, the `dispatch` arm (`src-tauri/src/mcp/mod.rs:461`). `describe_session` is private and has two callers, `whoami` and `get_session`. `whoami` has one caller (`mod.rs:448`). No other path lost or gained the trigger. `list_sessions` and `search_sessions` still never reach `maybe_spawn`.
+- Test seam: every seam item is `#[cfg(test)]` (`src-tauri/src/mcp/summary/runner.rs:39`, `runner.rs:45`, `runner.rs:78`). The lint allow is `cfg_attr(test, ...)` (`runner.rs:68`). A non-test build compiles none of it, so production behavior does not change. The integration tests under `src-tauri/tests/` build the library without `cfg(test)`, and none of them calls `get_session`. No existing unit test covered the debounce or single-flight gates, so the seam removes no coverage.
+- The new tests use distinct session ids against a process-wide set. They stay correct when run in parallel. The `get_session` positive control (`src-tauri/src/mcp/directory_whoami_tests.rs:62`) proves the shared fixture is dirty. So the negative `whoami` test (`directory_whoami_tests.rs:48`) cannot pass vacuously.
+
+### Pass 2 — Security
+
+- No new finding. `whoami` no longer starts a paid model call or writes `session_summaries`.
+
+### Pass 3 — Compliance
+
+- The Pass 3 Important is resolved. These texts now agree with the code: the `get_session` description (`mod.rs:256`), the server `instructions` (`mod.rs:213`), the doc comments (`directory.rs:95-96`, `directory.rs:170-173`), `openspec/specs/session-summary/spec.md:90`, and the new delta for the session-directory spec. The delta keeps all three existing scenarios and adds "whoami does not trigger summary generation". `openspec validate mcp-tool-annotations` passes.
+- Nit 2 is resolved. Tasks 1.1-1.4 and 2.1-3.2 are `[x]`, and `handoff/evidence.md` records the gate output. Only the manual walks 3.3-3.6 stay open.
+- Nit 3 is resolved. The daemon `tools/list` drift guard compares whole entries (`mod.rs:907`).
+- [Nit] `design.md:32`, `design.md:45` — Nit 1 is fixed for the old anchors, but `16237f2` shifted them again. `get_session` is now at `directory.rs:174`, not 173. The `maybe_spawn` call is now in `describe_session` at `directory.rs:217`, not 208. The headless command and the summary call are now at `runner.rs:150-162`, not 130-143. The semaphore and debounce are at `runner.rs:85-92` and `runner.rs:157`, not 120-140. The anchors in `implementation.md` are pinned to base `b3a6f3f`, and Revision 1 describes the code before the fix, so both are fine. → Re-anchor D2 and the `get_session` risk bullet against `HEAD`.
+- Acceptance criteria:
+  - [x] Delta scenario "whoami does not trigger summary generation": `directory.rs:98`, `directory.rs:214`; tests `directory_whoami_tests.rs:48`, `directory_whoami_tests.rs:62`.
+  - [x] The three carried-over `get_session` scenarios are unchanged and keep their tests (`directory.rs:456`, `directory.rs:476`, `src-tauri/src/mcp/liveness_tests.rs:95-136`).
+  - [.] Scenario "Codex runs state-changing tools without an approval prompt": walk-covered by tasks 3.3-3.6, not missing.
+
+### Harness entropy check
+
+- Speculative abstractions? No; `describe_session` has exactly two callers. · WHAT-comments? No. The seam comment (`runner.rs:77`) and the trigger comment (`directory.rs:212-213`) give reasons. · New deps? No.
+
+### Verdict (Revision 1)
+
+PASS_WITH_NOTES — Both Important findings are fixed at the cause. `whoami` reads without the summary trigger, and its `openWorldHint: false` is now true. The test seam is test-only and changes no production path. Nits 2 and 3 are resolved. Nit 1 came back because the Green commit shifted lines, which leaves stale anchors in `design.md`. Only the manual walks (tasks 3.3-3.6) remain.

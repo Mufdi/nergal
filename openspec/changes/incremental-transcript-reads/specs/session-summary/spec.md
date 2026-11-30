@@ -82,7 +82,13 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 
 ### Requirement: Cost scan line handling
 
-The scan SHALL consume newline-terminated lines and an unterminated trailing segment that contains `usage` or `effort` and is a valid JSON object. It SHALL NOT consume a truncated trailing segment. A trailing object that contains neither text carries no tokens, so skipping it leaves the totals unchanged. It SHALL parse a line only when it contains `usage` or `effort`, and SHALL skip lines that are not valid UTF-8. On a read failure, it SHALL keep the offset and totals of the last fully processed block.
+The scan SHALL consume newline-terminated lines. It SHALL consume an unterminated trailing segment only when it contains `usage` or `effort` and is a valid JSON object. It SHALL parse a line only when it contains one of those texts, and SHALL skip lines that are not valid UTF-8. On a read failure, it SHALL keep the last fully processed block.
+
+#### Scenario: Unterminated object without usage or effort
+
+- **GIVEN** a transcript ending in a valid object with neither text and no newline
+- **WHEN** the file is scanned
+- **THEN** the object SHALL be skipped and the totals SHALL equal the cache-free reference scan
 
 #### Scenario: Line rules apply together
 

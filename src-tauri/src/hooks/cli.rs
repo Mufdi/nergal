@@ -11,15 +11,7 @@ use crate::hooks::state::HookState;
 /// updating the available agents view. No-op (best effort) if nergal isn't
 /// running — the connection error is surfaced to the caller.
 pub fn send_rescan_agents(socket_path: &Path) -> Result<()> {
-    let payload = r#"{"kind":"control","op":"rescan_agents"}"#;
-    let mut stream = crate::platform::sync_connect(socket_path)
-        .with_context(|| format!("connecting to {}", socket_path.display()))?;
-    stream
-        .write_all(payload.as_bytes())
-        .context("writing control message")?;
-    stream.write_all(b"\n").context("writing newline")?;
-    stream.flush().context("flushing socket")?;
-    Ok(())
+    write_event_and_wait_ack(socket_path, r#"{"kind":"control","op":"rescan_agents"}"#)
 }
 
 /// Reads stdin JSON, validates it, sends to the hook socket as a single line.
@@ -47,19 +39,12 @@ pub fn send_hook_event(socket_path: &Path) -> Result<()> {
 
     let payload = serde_json::to_string(&json).context("serializing JSON")?;
 
-    let mut stream = crate::platform::sync_connect(socket_path)
-        .with_context(|| format!("connecting to {}", socket_path.display()))?;
-
-    stream
-        .write_all(payload.as_bytes())
-        .context("writing to socket")?;
-    stream.write_all(b"\n").context("writing newline")?;
-    stream.flush().context("flushing socket")?;
-
-    Ok(())
+    write_event_and_wait_ack(socket_path, &payload)
 }
 
-/// Writes one event line and waits for the server's ack line.
+const ACK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Writes one event line and waits briefly for the server's ack line.
 pub fn write_event_and_wait_ack(socket_path: &Path, payload: &str) -> Result<()> {
     let mut stream = crate::platform::sync_connect(socket_path)
         .with_context(|| format!("connecting to {}", socket_path.display()))?;
@@ -68,8 +53,24 @@ pub fn write_event_and_wait_ack(socket_path: &Path, payload: &str) -> Result<()>
         .context("writing to socket")?;
     stream.write_all(b"\n").context("writing newline")?;
     stream.flush().context("flushing socket")?;
+    wait_for_ack(&mut stream);
     Ok(())
 }
+
+/// The server walks this process's ancestry before acking, so the sender must
+/// stay alive until the ack lands; a missing ack only costs the timeout.
+#[cfg(unix)]
+fn wait_for_ack(stream: &mut std::os::unix::net::UnixStream) {
+    let mut byte = [0u8; 1];
+    if stream.set_read_timeout(Some(ACK_WAIT)).is_ok() {
+        let _ = stream.read(&mut byte);
+    }
+}
+
+/// Windows has no read timeout on the named-pipe `File`, and a blocking read
+/// could hang a hook; the platform is frozen, so it does not wait.
+#[cfg(not(unix))]
+fn wait_for_ack<S>(_stream: &mut S) {}
 
 fn wants_agent_chain(payload: &serde_json::Value) -> bool {
     matches!(
@@ -279,6 +280,7 @@ pub fn plan_review(socket_path: &Path) -> Result<()> {
         .context("writing to socket")?;
     stream.write_all(b"\n").context("writing newline")?;
     stream.flush().context("flushing socket")?;
+    wait_for_ack(&mut stream);
     drop(stream);
 
     // Liveness-aware blocking read from the endpoint.
@@ -574,6 +576,7 @@ pub fn notification(socket_path: &Path) -> Result<()> {
             let _ = stream.write_all(payload.as_bytes());
             let _ = stream.write_all(b"\n");
             let _ = stream.flush();
+            wait_for_ack(&mut stream);
         }
         Err(e) => {
             tracing::debug!(
@@ -626,6 +629,7 @@ pub fn ask_user(socket_path: &Path) -> Result<()> {
             let _ = stream.write_all(payload.as_bytes());
             let _ = stream.write_all(b"\n");
             let _ = stream.flush();
+            wait_for_ack(&mut stream);
         }
         Err(e) => {
             tracing::debug!(
@@ -672,6 +676,7 @@ pub fn statusline(socket_path: &Path, silent: bool) {
                 let _ = stream.write_all(payload.as_bytes());
                 let _ = stream.write_all(b"\n");
                 let _ = stream.flush();
+                wait_for_ack(&mut stream);
             }
             Err(e) => {
                 tracing::debug!(

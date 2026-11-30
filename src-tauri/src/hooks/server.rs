@@ -345,7 +345,7 @@ pub async fn start_hook_server(
     loop {
         // A single bad connection (I/O error, SID-extraction failure on
         // Windows) must not kill the server — log and keep accepting.
-        let (stream, peer) = match listener.accept().await {
+        let (stream, peer, peer_pid) = match listener.accept().await {
             Ok(pair) => pair,
             Err(e) => {
                 tracing::warn!(ipc_event = "accept_error", error = %e, "hook accept failed");
@@ -366,77 +366,232 @@ pub async fn start_hook_server(
         let db = db.clone();
         let plan_state = plan_state.clone();
         let agent_state = agent_state.clone();
+        let binding_log = rejection_log.clone();
 
         tokio::spawn(async move {
-            let reader = tokio::io::BufReader::new(stream);
-            let mut lines = reader.lines();
-
-            while let Ok(Some(line)) = lines.next_line().await {
-                // Peek at the `kind` discriminator so control messages
-                // (e.g. {"kind":"control","op":"rescan_agents"}) don't fall
-                // into the hook-event parser. Missing `kind` is treated as
-                // `hook_event` for backward compat with installed CC hook
-                // pipelines (Decision 14).
-                let parsed = serde_json::from_str::<serde_json::Value>(&line).ok();
-                let kind = parsed
-                    .as_ref()
-                    .and_then(|v| v.get("kind"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("hook_event");
-
-                if kind == "control" {
-                    process_control_message(&app, &agent_state, parsed.as_ref()).await;
-                    continue;
-                }
-
-                // Treat empty string the same as missing: an empty NERGAL_SESSION_ID
-                // env var is functionally equivalent to no env var, and registering
-                // "" as a session would silently swallow every later event for it.
-                let nergal_sid = parsed.as_ref().and_then(|v| {
-                    v.get("nergal_session_id")
-                        .and_then(|s| s.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(String::from)
-                });
-
-                let top_level = match (parsed.as_ref(), nergal_sid.as_deref()) {
-                    (Some(raw), Some(sid)) => {
-                        let chain = parse_agent_chain(raw);
-                        let shell_pid = app
-                            .try_state::<crate::agents::state::AgentRuntimeState>()
-                            .and_then(|agents| agents.shell_pid(sid));
-                        if let (Some(c), Some(shell)) = (chain.as_ref(), shell_pid)
-                            && !c.complete
-                            && !c.entries.iter().any(|(pid, _)| *pid == shell)
-                        {
-                            tracing::warn!(
-                                session_id = %sid,
-                                "agent chain lacks the PTY shell pid; treating the event as top-level"
-                            );
-                        }
-                        is_top_level_chain(chain.as_ref(), shell_pid)
-                    }
-                    _ => true,
-                };
-
-                match serde_json::from_str::<HookEvent>(&line) {
-                    Ok(event) => {
-                        process_event(
-                            &app,
-                            &event,
-                            &db,
-                            &plan_state,
-                            &agent_state,
-                            nergal_sid.as_deref(),
-                            top_level,
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!("failed to parse hook event: {e}");
-                    }
-                }
-            }
+            serve_hook_connection_with(
+                stream,
+                move |_line| walk_peer(peer_pid),
+                move |line, walk| {
+                    handle_hook_line(
+                        line,
+                        &walk,
+                        &app,
+                        &db,
+                        &plan_state,
+                        &agent_state,
+                        &binding_log,
+                    );
+                },
+            )
+            .await;
         });
+    }
+}
+
+// Only the Linux peer walk binds events.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HookBinding {
+    Accept,
+    Reject,
+    LegacyPath,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn bind_hook_event(
+    agents: &crate::agents::state::AgentRuntimeState,
+    peer_ancestors: &[u32],
+    event_session: Option<&str>,
+    event_kind: &str,
+    named_session_live: bool,
+) -> HookBinding {
+    match agents.resolve_caller(None, peer_ancestors) {
+        Ok(bound) if event_session == Some(bound.as_str()) => HookBinding::Accept,
+        Ok(_) => HookBinding::Reject,
+        // A dying agent's late SessionEnd is the only event that legitimately
+        // arrives with no live shell above it.
+        Err(_) if event_kind == "SessionEnd" && !named_session_live => HookBinding::LegacyPath,
+        Err(_) => HookBinding::Reject,
+    }
+}
+
+/// The foreground process group that owns the turn that just ended: one of the
+/// hook's own ancestors' groups, and never the PTY shell's group.
+// Group 6 records it on Stop; until then only tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn turn_owner_for_stop(
+    fg_pgrp: Option<i32>,
+    shell_pid: u32,
+    ancestor_pgrps: &[i32],
+) -> Option<i32> {
+    let fg = fg_pgrp?;
+    let shell_is_leader = u32::try_from(fg).is_ok_and(|g| g == shell_pid);
+    (!shell_is_leader && ancestor_pgrps.contains(&fg)).then_some(fg)
+}
+
+/// Reads hook lines off one connection. For each line: `identify` runs while
+/// the sender is still blocked on its ack (its ancestry is only readable while
+/// it lives), then the ack is written, then `handler` processes the line.
+pub(crate) async fn serve_hook_connection_with<S, W>(
+    stream: S,
+    mut identify: impl FnMut(&str) -> W + Send,
+    mut handler: impl FnMut(&str, W) + Send,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+    W: Send,
+{
+    use tokio::io::AsyncWriteExt;
+    let (read_half, mut write_half) = tokio::io::split(stream);
+    let mut lines = tokio::io::BufReader::new(read_half).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let walked = identify(&line);
+        // The sender may already be gone (fire-and-forget CLI); the event still counts.
+        let _ = write_half.write_all(b"ack\n").await;
+        let _ = write_half.flush().await;
+        handler(&line, walked);
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn serve_hook_connection<S>(stream: S, mut handler: impl FnMut(&str) + Send)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+{
+    serve_hook_connection_with(stream, |_| (), move |line, ()| handler(line)).await;
+}
+
+#[cfg(target_os = "linux")]
+type PeerWalk = Vec<u32>;
+#[cfg(not(target_os = "linux"))]
+type PeerWalk = ();
+
+#[cfg(target_os = "linux")]
+fn walk_peer(peer_pid: Option<u32>) -> PeerWalk {
+    peer_pid
+        .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn walk_peer(_peer_pid: Option<u32>) -> PeerWalk {}
+
+#[cfg(target_os = "linux")]
+fn event_is_bound(
+    agent_state: &AgentRuntimeState,
+    walk: &PeerWalk,
+    parsed: Option<&serde_json::Value>,
+    nergal_sid: Option<&str>,
+    rejection_log: &RejectionRateLimit,
+) -> bool {
+    let kind = parsed
+        .and_then(|v| v.get("hook_event_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let named_live = nergal_sid.is_some_and(|sid| agent_state.is_live(sid));
+    match bind_hook_event(agent_state, walk, nergal_sid, kind, named_live) {
+        HookBinding::Accept | HookBinding::LegacyPath => true,
+        HookBinding::Reject => {
+            rejection_log.report("hook event outside its session terminal", "hook");
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn event_is_bound(
+    _agent_state: &AgentRuntimeState,
+    _walk: &PeerWalk,
+    _parsed: Option<&serde_json::Value>,
+    _nergal_sid: Option<&str>,
+    _rejection_log: &RejectionRateLimit,
+) -> bool {
+    true
+}
+
+fn handle_hook_line(
+    line: &str,
+    walk: &PeerWalk,
+    app: &AppHandle,
+    db: &SharedDb,
+    plan_state: &SharedPlanState,
+    agent_state: &AgentRuntimeState,
+    rejection_log: &RejectionRateLimit,
+) {
+    // Peek at the `kind` discriminator so control messages
+    // (e.g. {"kind":"control","op":"rescan_agents"}) don't fall
+    // into the hook-event parser. Missing `kind` is treated as
+    // `hook_event` for backward compat with installed CC hook
+    // pipelines (Decision 14).
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok();
+    let kind = parsed
+        .as_ref()
+        .and_then(|v| v.get("kind"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("hook_event");
+
+    if kind == "control" {
+        let app = app.clone();
+        let agent_state = agent_state.clone();
+        tokio::spawn(async move {
+            process_control_message(&app, &agent_state, parsed.as_ref()).await;
+        });
+        return;
+    }
+
+    // Treat empty string the same as missing: an empty NERGAL_SESSION_ID
+    // env var is functionally equivalent to no env var, and registering
+    // "" as a session would silently swallow every later event for it.
+    let nergal_sid = parsed.as_ref().and_then(|v| {
+        v.get("nergal_session_id")
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    });
+
+    if !event_is_bound(
+        agent_state,
+        walk,
+        parsed.as_ref(),
+        nergal_sid.as_deref(),
+        rejection_log,
+    ) {
+        return;
+    }
+
+    let top_level = match (parsed.as_ref(), nergal_sid.as_deref()) {
+        (Some(raw), Some(sid)) => {
+            let chain = parse_agent_chain(raw);
+            let shell_pid = agent_state.shell_pid(sid);
+            if let (Some(c), Some(shell)) = (chain.as_ref(), shell_pid)
+                && !c.complete
+                && !c.entries.iter().any(|(pid, _)| *pid == shell)
+            {
+                tracing::warn!(
+                    session_id = %sid,
+                    "agent chain lacks the PTY shell pid; treating the event as top-level"
+                );
+            }
+            is_top_level_chain(chain.as_ref(), shell_pid)
+        }
+        _ => true,
+    };
+
+    match serde_json::from_str::<HookEvent>(line) {
+        Ok(event) => {
+            process_event(
+                app,
+                &event,
+                db,
+                plan_state,
+                agent_state,
+                nergal_sid.as_deref(),
+                top_level,
+            );
+        }
+        Err(e) => {
+            tracing::warn!("failed to parse hook event: {e}");
+        }
     }
 }
 
@@ -444,45 +599,6 @@ pub async fn start_hook_server(
 /// `rescan_agents`: re-runs the registry's filesystem detection and emits an
 /// `agents:detected` event to the frontend with the fresh list. Future ops
 /// (shutdown, status, …) extend the match.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) enum HookBinding {
-    Accept,
-    Reject,
-    LegacyPath,
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn bind_hook_event(
-    _agents: &crate::agents::state::AgentRuntimeState,
-    _peer_ancestors: &[u32],
-    _event_session: Option<&str>,
-    _event_kind: &str,
-    _named_session_live: bool,
-) -> HookBinding {
-    HookBinding::Accept
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn turn_owner_for_stop(
-    _fg_pgrp: Option<i32>,
-    _shell_pid: u32,
-    _ancestor_pgrps: &[i32],
-) -> Option<i32> {
-    None
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) async fn serve_hook_connection<S>(stream: S, mut handler: impl FnMut(&str) + Send)
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
-{
-    let mut lines = tokio::io::BufReader::new(stream).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        handler(&line);
-    }
-}
-
 async fn process_control_message(
     app: &AppHandle,
     agent_state: &AgentRuntimeState,

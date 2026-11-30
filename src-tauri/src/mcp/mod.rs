@@ -477,12 +477,7 @@ pub async fn dispatch(
                 },
                 Some("send_to_session") => {
                     let Some(sender) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     let to = args.get("to").and_then(|v| v.as_str());
                     let message = args.get("message").and_then(|v| v.as_str());
@@ -507,12 +502,7 @@ pub async fn dispatch(
                 }
                 Some("read_messages") => {
                     let Some(caller) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     let thread_id = args.get("thread_id").and_then(|v| v.as_str());
                     match messaging::read_messages(ctx, caller, thread_id) {
@@ -522,12 +512,7 @@ pub async fn dispatch(
                 }
                 Some("list_threads") => {
                     let Some(caller) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     match messaging::list_threads(ctx, caller) {
                         Ok(v) => tool_ok(req.id.clone(), v),
@@ -543,12 +528,7 @@ pub async fn dispatch(
                 }
                 Some("create_worktree_session") => {
                     let Some(requester) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     let workspace_id = args.get("workspace_id").and_then(|v| v.as_str());
                     let prompt = args.get("prompt").and_then(|v| v.as_str());
@@ -585,12 +565,7 @@ pub async fn dispatch(
                 }
                 Some("request_session_resume") => {
                     let Some(requester) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     match args.get("session_id").and_then(|v| v.as_str()) {
                         Some(session_id) => {
@@ -627,12 +602,7 @@ pub async fn dispatch(
                 }
                 Some("cancel_worktree_request") => {
                     let Some(caller) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     match args.get("request_id").and_then(|v| v.as_str()) {
                         Some(request_id) => tool_ok(
@@ -664,12 +634,7 @@ pub async fn dispatch(
                 },
                 Some("get_pr_status") => {
                     let Some(caller) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     let caller = caller.to_string();
                     let session_id = args
@@ -684,12 +649,7 @@ pub async fn dispatch(
                 }
                 Some("get_git_status") => {
                     let Some(caller) = identity else {
-                        return err(
-                            req.id.clone(),
-                            INVALID_PARAMS,
-                            "caller could not be identified (no live session hint)",
-                            None,
-                        );
+                        return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
                     };
                     match args.get("session_id").and_then(|v| v.as_str()) {
                         Some(session_id) => {
@@ -747,7 +707,7 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
     tracing::info!("mcp daemon listening on {}", listener.path().display());
     loop {
         match listener.accept().await {
-            Ok((stream, peer)) => {
+            Ok((stream, peer, peer_pid)) => {
                 if !peer.matches_current_process() {
                     rejection_log.report(&peer.display(), "mcp");
                     continue; // stream dropped → closed
@@ -759,7 +719,7 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
                 let ctx = ctx.clone();
                 tokio::spawn(async move {
                     let _permit = permit; // released on task end
-                    handle_connection(stream, ctx).await
+                    handle_connection(stream, ctx, peer_pid).await
                 });
             }
             Err(e) => {
@@ -770,45 +730,85 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
     }
 }
 
+const UNIDENTIFIED_MESSAGE: &str = "caller does not run inside a Nergal session terminal (for example a shared agent daemon, `exec tmux`, or a helper started outside the PTY)";
+
 /// Per-connection caller identity from the peer process.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct ConnIdentity {
     peer_pid: Option<u32>,
     recorded_start_time: Option<u64>,
+    warned: bool,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl ConnIdentity {
     pub(crate) fn new(peer_pid: Option<u32>) -> Self {
         let recorded_start_time = peer_pid.and_then(crate::platform_proc::start_time_of);
-        Self {
-            peer_pid,
-            recorded_start_time,
-        }
+        Self::with_recorded_start_time(peer_pid, recorded_start_time)
     }
 
     pub(crate) fn with_recorded_start_time(peer_pid: Option<u32>, start_time: Option<u64>) -> Self {
         Self {
             peer_pid,
             recorded_start_time: start_time,
+            warned: false,
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn resolve(
         &mut self,
-        _agents: &AgentRuntimeState,
-        _hint: Option<&str>,
+        agents: &AgentRuntimeState,
+        hint: Option<&str>,
     ) -> Option<String> {
-        let _ = (self.peer_pid, self.recorded_start_time);
-        None
+        let Some(pid) = self.peer_pid else {
+            return agents.resolve_session_hint(hint?);
+        };
+        let resolved = self.resolve_from_process(agents, hint, pid);
+        if resolved.is_none() && !self.warned {
+            self.warned = true;
+            tracing::warn!(peer_pid = pid, "mcp: {}", self.unidentified_message());
+        }
+        resolved
     }
 
+    #[cfg(target_os = "linux")]
+    fn resolve_from_process(
+        &self,
+        agents: &AgentRuntimeState,
+        hint: Option<&str>,
+        pid: u32,
+    ) -> Option<String> {
+        use crate::platform_proc::{ancestors_of, start_time_of};
+        // A recorded start time that no longer matches means the pid was
+        // reused by another process; an unreadable one cannot be trusted.
+        if self.recorded_start_time.is_none() || start_time_of(pid) != self.recorded_start_time {
+            return None;
+        }
+        agents.resolve_caller(hint, &ancestors_of(pid, 16)).ok()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn resolve(
+        &mut self,
+        agents: &AgentRuntimeState,
+        hint: Option<&str>,
+    ) -> Option<String> {
+        let _ = (self.peer_pid, self.recorded_start_time, self.warned);
+        agents.resolve_session_hint(hint?)
+    }
+
+    // Only the Linux process walk reports through it; elsewhere dispatch uses the constant.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn unidentified_message(&self) -> &'static str {
-        "caller could not be identified (no live session hint)"
+        UNIDENTIFIED_MESSAGE
     }
 }
 
-async fn handle_connection(mut stream: crate::platform::PlatformStream, ctx: DaemonContext) {
+async fn handle_connection(
+    mut stream: crate::platform::PlatformStream,
+    ctx: DaemonContext,
+    peer_pid: Option<u32>,
+) {
+    let mut conn_identity = ConnIdentity::new(peer_pid);
     // Per-connection cooperative identity hint, captured from `initialize`.
     // Re-resolved against the live registry on every tool call (lazy
     // re-validation handles the connect-before-register race).
@@ -845,9 +845,7 @@ async fn handle_connection(mut stream: crate::platform::PlatformStream, ctx: Dae
         }
         // JSON-RPC notifications (no id) get no response.
         let is_notification = req.id.is_none();
-        let identity = hint
-            .as_deref()
-            .and_then(|h| ctx.agents.resolve_session_hint(h));
+        let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
         let enabled = Config::load().mcp_server_enabled;
         let resp = dispatch(&ctx, identity.as_deref(), enabled, &req).await;
         if is_notification {

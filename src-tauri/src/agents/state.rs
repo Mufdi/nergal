@@ -404,6 +404,10 @@ impl AgentRuntimeState {
         self.program_status.get(session_id).map(|e| e.clone())
     }
 
+    pub fn is_live(&self, session_id: &str) -> bool {
+        self.live_ptys.contains_key(session_id)
+    }
+
     /// Snapshot of the live session id set: sessions with a live PTY (`live_ptys`),
     /// independent of `agent_id_cache`. Owned, lock-free per entry.
     pub fn live_session_ids(&self) -> std::collections::HashSet<String> {

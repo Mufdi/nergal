@@ -572,7 +572,6 @@ fn read_proc_stat(pid: u32) -> Option<ProcStat> {
 /// Ancestors of `pid` from its parent upward, at most `max_depth`. Empty on
 /// targets without `/proc`.
 #[cfg(target_os = "linux")]
-#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
 pub fn ancestors_of(pid: u32, max_depth: usize) -> Vec<u32> {
     let mut chain = Vec::new();
     let mut current = pid;
@@ -598,13 +597,11 @@ pub fn ancestors_of(_pid: u32, _max_depth: usize) -> Vec<u32> {
 /// Start time of `pid` in clock ticks since boot. `None` on targets without
 /// `/proc` or when the process is gone.
 #[cfg(target_os = "linux")]
-#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
 pub fn start_time_of(pid: u32) -> Option<u64> {
     read_proc_stat(pid).map(|s| s.start_time)
 }
 
 #[cfg(not(target_os = "linux"))]
-#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
 pub fn start_time_of(_pid: u32) -> Option<u64> {
     None
 }

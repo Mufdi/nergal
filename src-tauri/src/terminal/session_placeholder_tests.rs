@@ -658,11 +658,20 @@ fn fastest_of_two(mut run: impl FnMut() -> Duration) -> Duration {
 
 #[test]
 #[ignore = "throughput record for the release profile: cargo test --release -- --ignored --nocapture"]
-fn advance_bytes_over_64_mib_costs_at_most_a_quarter_more_than_the_pipeline_without_the_key_reader()
-{
+fn advance_bytes_over_64_mib_costs_at_most_a_quarter_more_with_the_key_reader_and_a_tenth_more_with_the_guard()
+ {
     let data = mixed_output(64 * 1024 * 1024);
 
     let with_reader = fastest_of_two(|| {
+        let mut s = session();
+        s.bypass_apc_guard(true);
+        let start = Instant::now();
+        for read in data.chunks(16 * 1024) {
+            s.advance_bytes(read);
+        }
+        start.elapsed()
+    });
+    let with_guard = fastest_of_two(|| {
         let mut s = session();
         let start = Instant::now();
         for read in data.chunks(16 * 1024) {
@@ -701,7 +710,11 @@ fn advance_bytes_over_64_mib_costs_at_most_a_quarter_more_than_the_pipeline_with
     });
 
     eprintln!(
-        "64 MiB mixed output: {with_reader:?} with the key reader, {without_reader:?} without"
+        "64 MiB mixed output: {with_guard:?} with the key reader and the guard, {with_reader:?} with the key reader only, {without_reader:?} without"
+    );
+    assert!(
+        with_guard.as_secs_f64() <= with_reader.as_secs_f64() * 1.10,
+        "{with_guard:?} with the guard against {with_reader:?} with the key reader only"
     );
     assert!(
         with_reader.as_secs_f64() <= without_reader.as_secs_f64() * 1.25,

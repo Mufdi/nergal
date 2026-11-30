@@ -8,6 +8,7 @@ use wezterm_term::TerminalConfiguration;
 use wezterm_term::color::ColorPalette;
 use wezterm_term::{Terminal, TerminalSize};
 
+use super::apc_guard::ApcGuard;
 use super::config::NergalTerminalConfig;
 use super::image_fetch::{ImageRegistry, hash_to_hex};
 use super::input::map_event;
@@ -141,6 +142,11 @@ pub struct TerminalSession {
     kitty_gate: KittyGate,
     kitty_keys: KittyKeyReader,
     virtual_images: VirtualImages,
+    apc_guard: ApcGuard,
+    #[cfg(test)]
+    guarded_tap: Option<Vec<u8>>,
+    #[cfg(test)]
+    bypass_apc_guard: bool,
 }
 
 impl TerminalSession {
@@ -222,7 +228,35 @@ impl TerminalSession {
             kitty_gate: KittyGate::default(),
             kitty_keys: KittyKeyReader::new(),
             virtual_images: VirtualImages::default(),
+            apc_guard: ApcGuard::new(),
+            #[cfg(test)]
+            guarded_tap: None,
+            #[cfg(test)]
+            bypass_apc_guard: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_apc_guard_cap(&mut self, cap: usize) {
+        self.apc_guard = ApcGuard::with_cap(cap);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tap_guarded_bytes(&mut self) {
+        self.guarded_tap = Some(Vec::new());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take_guarded_bytes(&mut self) -> Vec<u8> {
+        self.guarded_tap
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bypass_apc_guard(&mut self, bypass: bool) {
+        self.bypass_apc_guard = bypass;
     }
 
     pub fn set_kitty_limits(&mut self, limits: GateLimits) {
@@ -314,8 +348,20 @@ impl TerminalSession {
             }
         }
         // Both parsers must see the same bytes in the same call or the records stop lining up.
-        let records = self.kitty_keys.feed(bytes);
-        let actions = self.parser.parse_as_vec(bytes);
+        #[cfg(test)]
+        let guarded = if self.bypass_apc_guard {
+            std::borrow::Cow::Borrowed(bytes)
+        } else {
+            self.apc_guard.guard(bytes)
+        };
+        #[cfg(not(test))]
+        let guarded = self.apc_guard.guard(bytes);
+        #[cfg(test)]
+        if let Some(tap) = self.guarded_tap.as_mut() {
+            tap.extend_from_slice(&guarded);
+        }
+        let records = self.kitty_keys.feed(&guarded);
+        let actions = self.parser.parse_as_vec(&guarded);
         // Without a kitty action there is nothing to pair, judge or stack-check, and a pending
         // terminator swallow is the only gate state a plain batch could change.
         if self.kitty_gate.passes_plain_batches()
@@ -1441,3 +1487,7 @@ mod kitty_tests;
 #[cfg(test)]
 #[path = "session_placeholder_tests.rs"]
 mod placeholder_tests;
+
+#[cfg(test)]
+#[path = "session_apc_guard_tests.rs"]
+mod apc_guard_session_tests;

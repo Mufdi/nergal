@@ -1,0 +1,28 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "medium",
+  "spec_target": "terminal-wezterm",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-629",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "no_fork": "No fork of wezterm/termwiz (user decision, FRI-613)",
+    "edge_cases": "Plan for realistic programs; report only crashes, file access, unintended PTY replies or unbounded memory/CPU (user)"
+  },
+  "events": [
+    {
+      "ts": "2026-11-30",
+      "type": "validated",
+      "note": "iprev R3 APPROVED (R1 1 high, R2 2 medium, R3 2 lows fixed)"
+    }
+  ]
+}

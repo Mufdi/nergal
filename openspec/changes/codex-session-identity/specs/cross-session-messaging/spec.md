@@ -2,7 +2,7 @@
 
 ### Requirement: No wake before the first completed turn
 
-The system SHALL NOT paste a wake note into a session's PTY unless the process group in the PTY's foreground is the one that completed the session's last turn. When a turn completes (a top-level `Stop`, an OSC 7501 root-status change from working to done or idle, or an `agent_completed` notification), the system SHALL record the PTY's foreground process group as the turn owner, but only a group that is not the shell's and, for a hook event on Linux, one that the hook process or one of its ancestors belongs to (on macOS, where identity stays cooperative, the hook's foreground group is recorded without that ancestor check); the record is cleared when the PTY stops being live. On targets without process groups, a turn completion SHALL record a marker without a group and wakes SHALL keep today's behavior. While there is no turn owner, or the foreground group differs from it, `send_to_session` SHALL report `queued`, messages SHALL stay queued, and they SHALL be drained when a turn completes. The rule SHALL hold for every agent.
+The system SHALL NOT paste a wake note into a session's PTY unless the process group in the PTY's foreground is the one that completed the session's last turn. While there is no turn owner, or the foreground group differs from it, `send_to_session` SHALL report `queued`, messages SHALL stay queued, and they SHALL be drained when a turn completes. The rule SHALL hold for every agent.
 
 #### Scenario: Fresh session queues until its first turn ends
 
@@ -33,6 +33,10 @@ The system SHALL NOT paste a wake note into a session's PTY unless the process g
 - **WHEN** a drain runs for it
 - **THEN** no text SHALL be written to its PTY
 
+### Requirement: A completed turn records its owner
+
+When a turn completes (top-level `Stop`, root status from working to done or idle, or `agent_completed`), the system SHALL record the PTY's foreground process group as the turn owner, never the shell's group. On Linux, for a hook event, the hook process or one of its ancestors SHALL belong to that group; on macOS the group is recorded without that check. The record SHALL be cleared when the PTY stops being live. Targets without process groups SHALL record a marker without a group.
+
 #### Scenario: An agent relaunched in the same PTY
 
 - **GIVEN** a session whose agent completed a turn as group 801 and exited, and the user starts the agent again (group 960) in that PTY
@@ -53,7 +57,7 @@ The system SHALL NOT paste a wake note into a session's PTY unless the process g
 
 ### Requirement: A wake pastes only into a ready agent
 
-Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) when a value cannot be read, nothing SHALL be written and the messages SHALL stay queued; a readiness poll SHALL re-check with backoff while the session is live, idle and has queued messages, and SHALL drain on the first ready check. On Linux the system SHALL also withhold the wake when the group leader's start time differs from the one recorded with the turn owner, or when any process of the foreground group other than the agent's own recorded pids has its stdin on the session's PTY slave, or when `/proc` cannot be read; this check runs only when the wake is evaluated. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.
+Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) a value cannot be read, nothing SHALL be written and the messages SHALL stay queued. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.
 
 #### Scenario: Shell in the foreground
 
@@ -73,6 +77,10 @@ Right before a wake note is pasted, the system SHALL check that the PTY's foregr
 - **WHEN** a drain runs for it
 - **THEN** the wake note SHALL be pasted and submitted
 
+### Requirement: On Linux a wake is withheld while another process may hold the terminal
+
+On Linux the system SHALL also withhold a wake when the group leader's start time differs from the one recorded with the turn owner, when any process of the foreground group other than the agent's own recorded pids has its stdin on the session's PTY slave, or when `/proc` cannot be read. This check SHALL run only when the wake is evaluated.
+
 #### Scenario: An editor opened by the agent holds the terminal
 
 - **GIVEN** an idle target that completed a turn, with its agent (pid 801) in the foreground group, `ICANON` clear, and a child `$EDITOR` (pid 802) in the same group whose stdin is the session's PTY slave
@@ -84,6 +92,10 @@ Right before a wake note is pasted, the system SHALL check that the PTY's foregr
 - **GIVEN** a recorded turn owner whose group leader start time is 10 and a process now holding that pid with start time 11
 - **WHEN** a drain runs for it on Linux
 - **THEN** no text SHALL be written to its PTY
+
+### Requirement: A withheld wake is retried by a readiness poll
+
+While a session is live, idle and has queued messages, a readiness poll SHALL re-check the wake conditions with backoff and SHALL drain on the first ready check. Polling SHALL stop when the session is no longer live, no longer idle, or has no queued message.
 
 #### Scenario: The poll delivers once the agent is ready
 

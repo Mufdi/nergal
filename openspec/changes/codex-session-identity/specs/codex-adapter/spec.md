@@ -26,17 +26,7 @@ When the detected Codex version supports `--no-daemon` (or the version is unknow
 
 ### Requirement: Nergal reads whether Codex trusts its hooks
 
-Nergal SHALL read the trust status of its own Codex hooks (entries whose command starts with `nergal hook`) by running `codex app-server` over stdio and calling `hooks/list` with an explicit `cwds` of the user's home directory. The read SHALL run in the background after the agent scan, never inside `detect()`, with a timeout after which the child is killed; only one read SHALL run at a time, and requests that arrive meanwhile SHALL fold into one rerun; its result SHALL be cached and sent to the frontend. The result SHALL be `ok` when the busy-signal hooks (`UserPromptSubmit`, `PreToolUse`, `Stop`) are present, trusted and enabled; `needs_attention` when a Nergal hook is untrusted or modified, or a busy-signal hook is missing or disabled; `unknown` when the read fails or lists no Nergal hook. When an app-server call reports the effective hooks feature state and it is off, the result SHALL be `needs_attention`; when no call reports it, `ok` SHALL mean trusted and enabled hooks with the feature state not verified. Nergal SHALL NOT write Codex's configuration to grant trust.
-
-#### Scenario: Trusted and enabled hooks
-
-- **WHEN** `hooks/list` returns the Nergal `user_prompt_submit`, `pre_tool_use` and `stop` hooks with `trustStatus` `trusted` and `enabled` true
-- **THEN** the cached status SHALL be `ok`
-
-#### Scenario: An untrusted, modified, disabled or missing hook
-
-- **WHEN** `hooks/list` returns a Nergal `stop` hook with `trustStatus` `untrusted` or `modified`, or with `enabled` false, or lists no Nergal `stop` hook while listing other Nergal hooks
-- **THEN** the cached status SHALL be `needs_attention`
+Nergal SHALL read the trust status of its own Codex hooks from `codex app-server`. The read SHALL run in the background after the agent scan, never inside `detect()`, and SHALL be killed after a timeout. Only one read SHALL run at a time; requests that arrive meanwhile SHALL fold into one rerun. The result SHALL be cached and sent to the frontend. Nergal SHALL NOT write Codex's configuration to grant trust.
 
 #### Scenario: Codex unavailable or slow
 
@@ -47,6 +37,20 @@ Nergal SHALL read the trust status of its own Codex hooks (entries whose command
 
 - **WHEN** the read finds a Nergal hook that needs attention
 - **THEN** Nergal SHALL NOT call `config/batchWrite` or edit any Codex configuration file
+
+### Requirement: The hook-trust result reflects the state of Nergal's hooks
+
+The result SHALL be `ok` when the busy-signal hooks (`UserPromptSubmit`, `PreToolUse`, `Stop`) are present, trusted and enabled; `needs_attention` when a Nergal hook is untrusted or modified, or a busy-signal hook is missing or disabled; `unknown` when the read fails or lists no Nergal hook. When an app-server call reports the hooks feature as off, the result SHALL be `needs_attention`; when no call reports it, `ok` SHALL mean trusted and enabled hooks with the feature state not verified.
+
+#### Scenario: Trusted and enabled hooks
+
+- **WHEN** `hooks/list` returns the Nergal `user_prompt_submit`, `pre_tool_use` and `stop` hooks with `trustStatus` `trusted` and `enabled` true
+- **THEN** the cached status SHALL be `ok`
+
+#### Scenario: An untrusted, modified, disabled or missing hook
+
+- **WHEN** `hooks/list` returns a Nergal `stop` hook with `trustStatus` `untrusted` or `modified`, or with `enabled` false, or lists no Nergal `stop` hook while listing other Nergal hooks
+- **THEN** the cached status SHALL be `needs_attention`
 
 ### Requirement: Codex session shows a hook-trust notice
 

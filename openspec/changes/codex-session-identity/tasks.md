@@ -56,8 +56,8 @@
 
 ## 9. Verification
 
-- [ ] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit`, and `pnpm test` all green.
-- [ ] 9.2 The /work gates script (base `main`, slug `codex-session-identity`) passes, including gate 6d.
+- [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit`, and `pnpm test` all green.
+- [x] 9.2 The /work gates script (base `main`, slug `codex-session-identity`) passes, including gate 6d.
 - [ ] 9.3 Manual walk setup: install the deb (`pnpm tauri build --bundles deb`, `sudo dpkg -i`), restart Nergal, close every running Codex session so the old shared daemon is not used; check `/hooks` in Codex shows Nergal's hooks trusted.
 - [ ] 9.4 Manual walk: two new Codex sessions (one Accept edits, one default) and one Claude Code session, each after one completed turn. `whoami` names each session correctly; a message from Claude Code wakes each Codex session automatically and the reply arrives from the right sender; a message between the two Codex sessions arrives and wakes the target.
 - [ ] 9.5 Manual walk: a message to a session that has not had a turn waits, and is delivered right after its first turn; a session whose agent exited back to the shell gets no text typed into the shell.

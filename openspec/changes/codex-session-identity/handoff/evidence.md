@@ -111,3 +111,40 @@ Verify: `cargo clippy --all-targets -- -D warnings`: 0 errors (only the existing
 Change (test file only): `write_script` now runs the freshly written script once with `NERGAL_EXEC_PROBE=1` (the script exits immediately in that mode) and retries while exec reports ETXTBSY, so the probe under test never sees a spawn failure. The silent-binary test also uses a 2 s timeout and a 6 s elapsed bound so a loaded machine cannot kill the shell before `echo $$`; the assertions (returns `Unknown`, returns promptly, started child is dead) are unchanged.
 
 Results: `cargo test --lib hook_trust` 40 consecutive runs while two full `cargo test` runs executed in parallel, 0 failures; both full runs 1722 passed, 0 failed.
+
+## Final checks
+
+The spec requirements were split and tightened (implementation detail left to implementation.md and design.md) to clear the length warnings, with no behavior change; `openspec validate codex-session-identity` is valid with no warnings.
+
+`cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check` (exit 0):
+
+```
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
+test result: ok. 1722 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 45.72s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+`npx tsc --noEmit` (exit 0, output empty)
+
+`pnpm test` (exit 0):
+
+```
+Test Files  66 passed (66)
+Tests  792 passed (792)
+```
+
+`work-gates.sh main codex-session-identity` (exit 0):
+
+```
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| 2. Red locks | PASS | 12 locked file(s) unchanged |
+```

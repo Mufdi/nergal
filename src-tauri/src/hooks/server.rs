@@ -345,7 +345,7 @@ pub async fn start_hook_server(
     loop {
         // A single bad connection (I/O error, SID-extraction failure on
         // Windows) must not kill the server — log and keep accepting.
-        let (stream, peer) = match listener.accept().await {
+        let (stream, peer, peer_pid) = match listener.accept().await {
             Ok(pair) => pair,
             Err(e) => {
                 tracing::warn!(ipc_event = "accept_error", error = %e, "hook accept failed");
@@ -366,75 +366,431 @@ pub async fn start_hook_server(
         let db = db.clone();
         let plan_state = plan_state.clone();
         let agent_state = agent_state.clone();
+        let walk_app = app.clone();
+        let walk_agents = agent_state.clone();
+        let walk_log = rejection_log.clone();
+        let peer_start = peer_pid.and_then(crate::platform_proc::start_time_of);
 
         tokio::spawn(async move {
-            let reader = tokio::io::BufReader::new(stream);
-            let mut lines = reader.lines();
-
-            while let Ok(Some(line)) = lines.next_line().await {
-                // Peek at the `kind` discriminator so control messages
-                // (e.g. {"kind":"control","op":"rescan_agents"}) don't fall
-                // into the hook-event parser. Missing `kind` is treated as
-                // `hook_event` for backward compat with installed CC hook
-                // pipelines (Decision 14).
-                let parsed = serde_json::from_str::<serde_json::Value>(&line).ok();
-                let kind = parsed
-                    .as_ref()
-                    .and_then(|v| v.get("kind"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("hook_event");
-
-                if kind == "control" {
-                    process_control_message(&app, &agent_state, parsed.as_ref()).await;
-                    continue;
-                }
-
-                // Treat empty string the same as missing: an empty NERGAL_SESSION_ID
-                // env var is functionally equivalent to no env var, and registering
-                // "" as a session would silently swallow every later event for it.
-                let nergal_sid = parsed.as_ref().and_then(|v| {
-                    v.get("nergal_session_id")
-                        .and_then(|s| s.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(String::from)
-                });
-
-                let top_level = match (parsed.as_ref(), nergal_sid.as_deref()) {
-                    (Some(raw), Some(sid)) => {
-                        let chain = parse_agent_chain(raw);
-                        let shell_pid = app.state::<crate::pty::PtyManager>().agent_shell_pid(sid);
-                        if let (Some(c), Some(shell)) = (chain.as_ref(), shell_pid)
-                            && !c.complete
-                            && !c.entries.iter().any(|(pid, _)| *pid == shell)
-                        {
-                            tracing::warn!(
-                                session_id = %sid,
-                                "agent chain lacks the PTY shell pid; treating the event as top-level"
-                            );
-                        }
-                        is_top_level_chain(chain.as_ref(), shell_pid)
-                    }
-                    _ => true,
-                };
-
-                match serde_json::from_str::<HookEvent>(&line) {
-                    Ok(event) => {
-                        process_event(
-                            &app,
-                            &event,
-                            &db,
-                            &plan_state,
-                            &agent_state,
-                            nergal_sid.as_deref(),
-                            top_level,
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!("failed to parse hook event: {e}");
-                    }
-                }
-            }
+            serve_hook_connection_with(
+                stream,
+                move |line| {
+                    let walk = walk_peer(peer_pid, &walk_app, &walk_agents, line);
+                    let accepted = line_is_accepted(
+                        line,
+                        &walk,
+                        peer_pid.zip(peer_start),
+                        &walk_agents,
+                        &walk_log,
+                    );
+                    (walk, accepted)
+                },
+                move |line, walk, accepted| {
+                    handle_hook_line(line, &walk, accepted, &app, &db, &plan_state, &agent_state);
+                },
+            )
+            .await;
         });
+    }
+}
+
+// Only the Linux peer walk binds events.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HookBinding {
+    Accept,
+    Reject,
+    LegacyPath,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn bind_hook_event(
+    agents: &crate::agents::state::AgentRuntimeState,
+    peer_ancestors: &[u32],
+    event_session: Option<&str>,
+    event_kind: &str,
+    named_session_live: bool,
+) -> HookBinding {
+    match agents.resolve_caller(None, peer_ancestors) {
+        Ok(bound) if event_session == Some(bound.as_str()) => HookBinding::Accept,
+        Ok(_) => HookBinding::Reject,
+        // A dying agent's late SessionEnd is the only event that legitimately
+        // arrives with no live shell above it.
+        Err(_) if event_kind == "SessionEnd" && !named_session_live => HookBinding::LegacyPath,
+        Err(_) => HookBinding::Reject,
+    }
+}
+
+/// The foreground process group that owns the turn that just ended: one of the
+/// hook's own ancestors' groups, and never the PTY shell's group.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn turn_owner_for_stop(
+    fg_pgrp: Option<i32>,
+    shell_pid: u32,
+    ancestor_pgrps: &[i32],
+) -> Option<i32> {
+    let fg = fg_pgrp?;
+    let shell_is_leader = u32::try_from(fg).is_ok_and(|g| g == shell_pid);
+    (!shell_is_leader && ancestor_pgrps.contains(&fg)).then_some(fg)
+}
+
+/// Reads hook lines off one connection. For each line: `identify` runs while
+/// the sender is still blocked on its ack (its ancestry is only readable while
+/// it lives) and decides whether the event is accepted, then the verdict is
+/// written (`ack` or `reject`), then `handler` processes the line.
+pub(crate) async fn serve_hook_connection_with<S, W>(
+    stream: S,
+    mut identify: impl FnMut(&str) -> (W, bool) + Send,
+    mut handler: impl FnMut(&str, W, bool) + Send,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+    W: Send,
+{
+    use tokio::io::AsyncWriteExt;
+    let (read_half, mut write_half) = tokio::io::split(stream);
+    let mut lines = tokio::io::BufReader::new(read_half).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let (walked, accepted) = identify(&line);
+        let reply: &[u8] = if accepted { b"ack\n" } else { b"reject\n" };
+        // The sender may already be gone (fire-and-forget CLI); the event still counts.
+        let _ = write_half.write_all(reply).await;
+        let _ = write_half.flush().await;
+        handler(&line, walked, accepted);
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn serve_hook_connection<S>(stream: S, mut handler: impl FnMut(&str) + Send)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+{
+    serve_hook_connection_with(stream, |_| ((), true), move |line, (), _| handler(line)).await;
+}
+
+#[derive(Default)]
+struct PeerWalk {
+    #[cfg(target_os = "linux")]
+    ancestors: Vec<u32>,
+    #[cfg(target_os = "linux")]
+    ancestor_pgrps: Vec<i32>,
+    #[cfg(target_os = "linux")]
+    ancestor_groups: Vec<(u32, i32)>,
+    /// The session PTY's foreground group, read only for lines that can end a turn.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    foreground: Option<i32>,
+}
+
+fn line_may_end_turn(line: &str) -> Option<String> {
+    if !line.contains("\"Stop\"") && !line.contains("agent_completed") {
+        return None;
+    }
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok()?;
+    let ends_turn = match parsed.get("hook_event_name").and_then(|v| v.as_str()) {
+        Some("Stop") => true,
+        Some("Notification") => {
+            parsed.get("notification_type").and_then(|v| v.as_str()) == Some("agent_completed")
+        }
+        _ => false,
+    };
+    if !ends_turn {
+        return None;
+    }
+    parsed
+        .get("nergal_session_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+fn walk_peer(
+    peer_pid: Option<u32>,
+    app: &AppHandle,
+    agent_state: &AgentRuntimeState,
+    line: &str,
+) -> PeerWalk {
+    #[cfg(target_os = "linux")]
+    let (ancestors, ancestor_pgrps, ancestor_groups) = {
+        let ancestors = peer_pid
+            .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
+            .unwrap_or_default();
+        let pgrps = peer_pid
+            .into_iter()
+            .chain(ancestors.iter().copied())
+            .filter_map(crate::platform_proc::pgrp_of)
+            .collect();
+        let groups = ancestors
+            .iter()
+            .filter_map(|pid| Some((*pid, crate::platform_proc::pgrp_of(*pid)?)))
+            .collect();
+        (ancestors, pgrps, groups)
+    };
+    // Read before the ack: once the CLI exits, the foreground group may already have moved on.
+    // After the ancestors, so a slow probe can never cost the walk its 250 ms ack budget.
+    let foreground = line_may_end_turn(line).and_then(|sid| {
+        agent_state.live_pty(&sid)?;
+        app.try_state::<crate::pty::PtyManager>()?
+            .try_foreground_probe(&sid)?
+            .group
+    });
+    #[cfg(target_os = "linux")]
+    {
+        PeerWalk {
+            ancestors,
+            ancestor_pgrps,
+            ancestor_groups,
+            foreground,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = peer_pid;
+        PeerWalk { foreground }
+    }
+}
+
+#[cfg(unix)]
+fn turn_owner_of_walk(
+    agent_state: &AgentRuntimeState,
+    session_id: &str,
+    walk: &PeerWalk,
+) -> Option<crate::agents::state::TurnOwner> {
+    let shell_pid = agent_state.shell_pid(session_id)?;
+    #[cfg(target_os = "linux")]
+    let ancestor_pgrps = walk.ancestor_pgrps.clone();
+    // Identity is cooperative off Linux: no ancestry to compare, only the shell's own group
+    // is excluded.
+    #[cfg(not(target_os = "linux"))]
+    let ancestor_pgrps: Vec<i32> = walk.foreground.into_iter().collect();
+    turn_owner_for_stop(walk.foreground, shell_pid, &ancestor_pgrps)
+        .map(crate::agents::state::TurnOwner::Group)
+}
+
+#[cfg(not(unix))]
+fn turn_owner_of_walk(
+    _agent_state: &AgentRuntimeState,
+    _session_id: &str,
+    _walk: &PeerWalk,
+) -> Option<crate::agents::state::TurnOwner> {
+    Some(crate::agents::state::TurnOwner::Completed)
+}
+
+fn record_turn_end_owner(
+    agent_state: &AgentRuntimeState,
+    event: &HookEvent,
+    session_id: &str,
+    top_level: bool,
+    walk: &PeerWalk,
+) {
+    let ends_turn = match event {
+        HookEvent::Stop { .. } => top_level,
+        HookEvent::Notification {
+            notification_type, ..
+        } => notification_type.as_deref() == Some("agent_completed"),
+        _ => false,
+    };
+    if !ends_turn {
+        return;
+    }
+    if let (Some(pty_id), Some(owner)) = (
+        agent_state.live_pty(session_id),
+        turn_owner_of_walk(agent_state, session_id, walk),
+    ) {
+        #[cfg(unix)]
+        let group = match owner {
+            crate::agents::state::TurnOwner::Group(group) => Some(group),
+            crate::agents::state::TurnOwner::Completed => None,
+        };
+        agent_state.record_turn_owner(session_id, &pty_id, owner);
+        #[cfg(unix)]
+        if let Some(identity) = group.and_then(|g| owner_identity_of_walk(g, walk)) {
+            agent_state.record_owner_identity(session_id, &pty_id, identity);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn owner_identity_of_walk(
+    group: i32,
+    walk: &PeerWalk,
+) -> Option<crate::agents::state::OwnerIdentity> {
+    let leader = u32::try_from(group).ok()?;
+    #[cfg(target_os = "linux")]
+    let mut agent_pids = agent_pids_in_group(group, &walk.ancestor_groups);
+    #[cfg(not(target_os = "linux"))]
+    let mut agent_pids = Vec::new();
+    if !agent_pids.contains(&leader) {
+        agent_pids.push(leader);
+    }
+    Some(crate::agents::state::OwnerIdentity {
+        leader_start: crate::platform_proc::start_time_of(leader),
+        agent_pids,
+    })
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn agent_pids_in_group(group: i32, ancestor_groups: &[(u32, i32)]) -> Vec<u32> {
+    ancestor_groups
+        .iter()
+        .filter(|(_, g)| *g == group)
+        .map(|(pid, _)| *pid)
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn event_is_bound(
+    agent_state: &AgentRuntimeState,
+    walk: &PeerWalk,
+    parsed: Option<&serde_json::Value>,
+    nergal_sid: Option<&str>,
+    rejection_log: &RejectionRateLimit,
+) -> bool {
+    let walk = &walk.ancestors;
+    let kind = parsed
+        .and_then(|v| v.get("hook_event_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let named_live = nergal_sid.is_some_and(|sid| agent_state.is_live(sid));
+    match bind_hook_event(agent_state, walk, nergal_sid, kind, named_live) {
+        HookBinding::Accept | HookBinding::LegacyPath => true,
+        HookBinding::Reject => {
+            rejection_log.report("hook event outside its session terminal", "hook");
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn event_is_bound(
+    _agent_state: &AgentRuntimeState,
+    _walk: &PeerWalk,
+    _parsed: Option<&serde_json::Value>,
+    _nergal_sid: Option<&str>,
+    _rejection_log: &RejectionRateLimit,
+) -> bool {
+    true
+}
+
+fn nergal_sid_of(parsed: Option<&serde_json::Value>) -> Option<String> {
+    parsed.and_then(|v| {
+        v.get("nergal_session_id")
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    })
+}
+
+/// True when the pid the connection was accepted from now belongs to a different process: its
+/// ancestry would describe the new owner of the pid, not the sender.
+pub(crate) fn peer_pid_reused(recorded: Option<u64>, current: Option<u64>) -> bool {
+    matches!((recorded, current), (Some(a), Some(b)) if a != b)
+}
+
+fn line_is_accepted(
+    line: &str,
+    walk: &PeerWalk,
+    peer: Option<(u32, u64)>,
+    agent_state: &AgentRuntimeState,
+    rejection_log: &RejectionRateLimit,
+) -> bool {
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok();
+    let is_control = parsed
+        .as_ref()
+        .and_then(|v| v.get("kind"))
+        .and_then(|v| v.as_str())
+        == Some("control");
+    if is_control {
+        return true;
+    }
+    if let Some((pid, recorded)) = peer
+        && peer_pid_reused(Some(recorded), crate::platform_proc::start_time_of(pid))
+    {
+        rejection_log.report("hook peer pid was reused", "hook");
+        return false;
+    }
+    event_is_bound(
+        agent_state,
+        walk,
+        parsed.as_ref(),
+        nergal_sid_of(parsed.as_ref()).as_deref(),
+        rejection_log,
+    )
+}
+
+fn handle_hook_line(
+    line: &str,
+    walk: &PeerWalk,
+    accepted: bool,
+    app: &AppHandle,
+    db: &SharedDb,
+    plan_state: &SharedPlanState,
+    agent_state: &AgentRuntimeState,
+) {
+    // Peek at the `kind` discriminator so control messages
+    // (e.g. {"kind":"control","op":"rescan_agents"}) don't fall
+    // into the hook-event parser. Missing `kind` is treated as
+    // `hook_event` for backward compat with installed CC hook
+    // pipelines (Decision 14).
+    let parsed = serde_json::from_str::<serde_json::Value>(line).ok();
+    let kind = parsed
+        .as_ref()
+        .and_then(|v| v.get("kind"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("hook_event");
+
+    if kind == "control" {
+        let app = app.clone();
+        let agent_state = agent_state.clone();
+        tokio::spawn(async move {
+            process_control_message(&app, &agent_state, parsed.as_ref()).await;
+        });
+        return;
+    }
+
+    // Treat empty string the same as missing: an empty NERGAL_SESSION_ID
+    // env var is functionally equivalent to no env var, and registering
+    // "" as a session would silently swallow every later event for it.
+    let nergal_sid = nergal_sid_of(parsed.as_ref());
+
+    if !accepted {
+        return;
+    }
+
+    let top_level = match (parsed.as_ref(), nergal_sid.as_deref()) {
+        (Some(raw), Some(sid)) => {
+            let chain = parse_agent_chain(raw);
+            let shell_pid = agent_state.shell_pid(sid);
+            if let (Some(c), Some(shell)) = (chain.as_ref(), shell_pid)
+                && !c.complete
+                && !c.entries.iter().any(|(pid, _)| *pid == shell)
+            {
+                tracing::warn!(
+                    session_id = %sid,
+                    "agent chain lacks the PTY shell pid; treating the event as top-level"
+                );
+            }
+            is_top_level_chain(chain.as_ref(), shell_pid)
+        }
+        _ => true,
+    };
+
+    match serde_json::from_str::<HookEvent>(line) {
+        Ok(event) => {
+            if let Some(sid) = nergal_sid.as_deref() {
+                record_turn_end_owner(agent_state, &event, sid, top_level, walk);
+            }
+            process_event(
+                app,
+                &event,
+                db,
+                plan_state,
+                agent_state,
+                nergal_sid.as_deref(),
+                top_level,
+            );
+        }
+        Err(e) => {
+            tracing::warn!("failed to parse hook event: {e}");
+        }
     }
 }
 
@@ -453,33 +809,45 @@ async fn process_control_message(
         .unwrap_or("");
 
     match op {
-        "rescan_agents" => {
-            let detections = agent_state.registry.scan().await;
-            #[derive(Clone, serde::Serialize)]
-            struct Entry {
-                id: String,
-                installed: bool,
-                binary_path: Option<String>,
-                config_path: Option<String>,
-                version: Option<String>,
-            }
-            let payload: Vec<Entry> = detections
-                .into_iter()
-                .map(|(id, det)| Entry {
-                    id: id.as_str().to_string(),
-                    installed: det.installed,
-                    binary_path: det.binary_path.map(|p| p.display().to_string()),
-                    config_path: det.config_path.map(|p| p.display().to_string()),
-                    version: det.version,
-                })
-                .collect();
-            let _ = app.emit("agents:detected", payload);
-            tracing::info!("rescan-agents: emitted agents:detected");
-        }
+        "rescan_agents" => rescan_agents(app, agent_state).await,
         other => {
             tracing::warn!(op = other, "unknown control op; ignoring");
         }
     }
+}
+
+/// Re-runs the registry's filesystem detection, refreshes the Codex hook-trust status and emits
+/// `agents:detected` with the fresh list. Shared by the CLI control message and the
+/// `refresh_agents` command.
+pub async fn rescan_agents(app: &AppHandle, agent_state: &AgentRuntimeState) {
+    let detections = agent_state.registry.scan().await;
+    #[derive(Clone, serde::Serialize)]
+    struct Entry {
+        id: String,
+        installed: bool,
+        binary_path: Option<String>,
+        config_path: Option<String>,
+        version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hook_status: Option<&'static str>,
+    }
+    crate::agents::codex::hook_trust::request_refresh(app, agent_state);
+    let payload: Vec<Entry> = detections
+        .into_iter()
+        .map(|(id, det)| Entry {
+            hook_status: (id == crate::agents::AgentId::codex())
+                .then(|| agent_state.codex_hook_status())
+                .flatten()
+                .map(|s| s.as_str()),
+            id: id.as_str().to_string(),
+            installed: det.installed,
+            binary_path: det.binary_path.map(|p| p.display().to_string()),
+            config_path: det.config_path.map(|p| p.display().to_string()),
+            version: det.version,
+        })
+        .collect();
+    let _ = app.emit("agents:detected", payload);
+    tracing::info!("rescan-agents: emitted agents:detected");
 }
 
 /// Drains the EventSink that adapters feed (OpenCode SSE, Pi JSONL tail).
@@ -1118,6 +1486,9 @@ fn process_event(
         // worktree-outcome drain only runs when the cross-session drain pasted
         // nothing this Stop; otherwise it waits for the next idle.
         let delivered = crate::mcp::delivery::drain_idle(db, &bridge, csid, cross_session_enabled);
+        if delivered == 0 {
+            crate::mcp::messaging::schedule_readiness_poll_for_app(app, csid);
+        }
         if delivered == 0
             && let Some(gate) = app.try_state::<crate::mcp::worktree_sessions::WorktreeGateState>()
         {
@@ -1187,6 +1558,7 @@ fn process_event(
             if let Some(csid) = nergal_session_id
                 && crate::hooks::events::disarms_on_session_end(top_level, reason.as_deref())
             {
+                agent_state.clear_turn_owner(csid);
                 // A late SessionEnd from a dead process must not disarm the newer live PTY.
                 if let Some(live) = agent_state.live_pty(csid)
                     && agent_state.program_status_armed(csid, &live)
@@ -1950,6 +2322,10 @@ fn process_task_event(
 mod identity_tests;
 
 #[cfg(test)]
+#[path = "hook_identity_tests.rs"]
+mod hook_identity_tests;
+
+#[cfg(test)]
 #[path = "pr_signature_tests.rs"]
 mod pr_signature_tests;
 
@@ -2709,3 +3085,7 @@ mod tests {
         assert!(!preserves_background_wait("running", None, &pre));
     }
 }
+
+#[cfg(test)]
+#[path = "hook_reject_tests.rs"]
+mod hook_reject_tests;

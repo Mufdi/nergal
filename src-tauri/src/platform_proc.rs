@@ -537,11 +537,156 @@ pub fn agent_chain() -> AgentChain {
     AgentChain { entries, complete }
 }
 
+// ── Process identity from /proc ──────────────────────────────────────────────
+
+/// Fields of `/proc/<pid>/stat` the identity walk needs.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcStat {
+    pub ppid: u32,
+    pub pgrp: u32,
+    pub start_time: u64,
+}
+
+/// Parses after the last `)`: the comm field may itself hold spaces and `)`. Works on bytes
+/// because comm can be non-UTF-8 while every field after it is ASCII.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn parse_proc_stat_bytes(line: &[u8]) -> Option<ProcStat> {
+    let close = line.iter().rposition(|b| *b == b')')?;
+    let rest = std::str::from_utf8(&line[close + 1..]).ok()?;
+    let mut fields = rest.split_whitespace();
+    // `rest` starts at field 3 (state): ppid is field 4, pgrp 5, starttime 22.
+    let ppid = fields.nth(1)?.parse().ok()?;
+    let pgrp = fields.next()?.parse().ok()?;
+    let start_time = fields.nth(16)?.parse().ok()?;
+    Some(ProcStat {
+        ppid,
+        pgrp,
+        start_time,
+    })
+}
+
+#[cfg(test)]
+pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
+    parse_proc_stat_bytes(line.as_bytes())
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_stat(pid: u32) -> Option<ProcStat> {
+    parse_proc_stat_bytes(&std::fs::read(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// Ancestors of `pid` from its parent upward, at most `max_depth`.
+#[cfg(target_os = "linux")]
+pub fn ancestors_of(pid: u32, max_depth: usize) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut current = pid;
+    while chain.len() < max_depth {
+        let Some(stat) = read_proc_stat(current) else {
+            break;
+        };
+        if stat.ppid <= 1 {
+            break;
+        }
+        chain.push(stat.ppid);
+        current = stat.ppid;
+    }
+    chain
+}
+
+#[cfg(target_os = "linux")]
+pub fn pgrp_of(pid: u32) -> Option<i32> {
+    read_proc_stat(pid).and_then(|s| i32::try_from(s.pgrp).ok())
+}
+
+/// Start time of `pid` in clock ticks since boot. `None` on targets without
+/// `/proc` or when the process is gone.
+#[cfg(target_os = "linux")]
+pub fn start_time_of(pid: u32) -> Option<u64> {
+    read_proc_stat(pid).map(|s| s.start_time)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn start_time_of(_pid: u32) -> Option<u64> {
+    None
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    pub pid: u32,
+    pub pgrp: u32,
+    pub stdin_target: Option<String>,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn foreign_tty_reader(
+    members: &[GroupMember],
+    group: u32,
+    agent_pids: &[u32],
+    tty: &str,
+) -> Option<u32> {
+    members
+        .iter()
+        .filter(|m| m.pgrp == group && !agent_pids.contains(&m.pid))
+        .find(|m| m.stdin_target.as_deref() == Some(tty))
+        .map(|m| m.pid)
+}
+
+#[cfg(target_os = "linux")]
+pub fn stdin_target_of(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/fd/0"))
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Every live member of `group`. Any unreadable entry other than a process that just exited is an
+/// error, so the caller can fail closed instead of missing a reader it could not inspect.
+#[cfg(target_os = "linux")]
+pub fn read_group_members(group: u32) -> std::io::Result<Vec<GroupMember>> {
+    use std::io::ErrorKind;
+    let mut members = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
+            Ok(bytes) => parse_proc_stat_bytes(&bytes),
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let Some(stat) = stat else { continue };
+        if stat.pgrp != group {
+            continue;
+        }
+        let stdin_target = match std::fs::read_link(format!("/proc/{pid}/fd/0")) {
+            Ok(p) => Some(p.to_string_lossy().into_owned()),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        members.push(GroupMember {
+            pid,
+            pgrp: stat.pgrp,
+            stdin_target,
+        });
+    }
+    Ok(members)
+}
+
 // ── Unit tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 #[path = "platform_proc_claude_tests.rs"]
 mod claude_tests;
+
+#[cfg(test)]
+#[path = "platform_proc_group_tests.rs"]
+mod group_tests;
 
 #[cfg(test)]
 mod tests {
@@ -596,6 +741,67 @@ mod tests {
         let mut ports = parse_proc_net_listen_ports(sample);
         ports.sort_unstable();
         assert_eq!(ports, vec![3000, 5432]);
+    }
+
+    #[test]
+    fn stat_line_fields_are_read_after_the_last_paren() {
+        let plain =
+            "4242 (bash) S 4100 4242 4242 34816 4242 4194304 1 0 0 0 0 0 0 0 20 0 1 0 987654 1 1";
+        assert_eq!(
+            parse_proc_stat(plain),
+            Some(ProcStat {
+                ppid: 4100,
+                pgrp: 4242,
+                start_time: 987654
+            })
+        );
+        let tricky =
+            "77 (tmux: server (x) y) S 1 77 77 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 555 1 1";
+        assert_eq!(
+            parse_proc_stat(tricky),
+            Some(ProcStat {
+                ppid: 1,
+                pgrp: 77,
+                start_time: 555
+            })
+        );
+    }
+
+    #[test]
+    fn a_truncated_or_malformed_stat_line_is_rejected() {
+        assert_eq!(parse_proc_stat(""), None);
+        assert_eq!(parse_proc_stat("12 (bash"), None);
+        assert_eq!(parse_proc_stat("12 (bash) S 1 12"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ancestors_of_self_starts_with_the_real_parent() {
+        let parent = std::os::unix::process::parent_id();
+        let walk = ancestors_of(std::process::id(), 16);
+        assert_eq!(walk.first().copied(), Some(parent));
+        assert!(walk.len() <= 16);
+        assert!(!walk.contains(&std::process::id()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ancestors_of_honours_the_depth_cap() {
+        assert_eq!(ancestors_of(std::process::id(), 1).len(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn start_time_of_self_is_known_and_stable() {
+        let first = start_time_of(std::process::id());
+        assert!(first.is_some_and(|t| t > 0));
+        assert_eq!(start_time_of(std::process::id()), first);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn without_proc_the_helpers_report_nothing() {
+        assert_eq!(start_time_of(std::process::id()), None);
     }
 }
 

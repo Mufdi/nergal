@@ -251,7 +251,7 @@ impl WorktreeGateState {
 
     /// Queue an outcome note for a session that could not be woken now (it was
     /// working/awaiting). Drained on its next idle transition.
-    fn enqueue_outcome(&self, session: &str, note: String) {
+    pub(crate) fn enqueue_outcome(&self, session: &str, note: String) {
         self.lock()
             .undelivered
             .entry(session.to_string())
@@ -260,6 +260,13 @@ impl WorktreeGateState {
     }
 
     /// Remove and return a session's queued outcome notes (for the idle drain).
+    pub(crate) fn has_outcomes(&self, session: &str) -> bool {
+        self.lock()
+            .undelivered
+            .get(session)
+            .is_some_and(|notes| !notes.is_empty())
+    }
+
     fn take_outcomes(&self, session: &str) -> Vec<String> {
         self.lock().undelivered.remove(session).unwrap_or_default()
     }
@@ -513,9 +520,12 @@ pub fn notify_outcome(
                 || agents
                     .session_activity(requesting_session)
                     .is_some_and(|a| a.mode == "idle"));
-        // Idle → wake now; on a wake failure, queue for the next idle drain
-        // rather than dropping it. Working/awaiting → queue (never paste now).
-        if idle {
+        // Idle and ready → wake now; on a wake failure, queue for the next idle drain
+        // rather than dropping it. Working/awaiting or not ready → queue (never paste now).
+        if idle && !delivery.ready_for_wake(requesting_session) {
+            gate.enqueue_outcome(requesting_session, note);
+            delivery.schedule_readiness_poll(requesting_session);
+        } else if idle {
             // Worktree outcomes have no consumption bookkeeping tied to submit
             // confirmation (unlike cross-session-messaging) — paste success is
             // sufficient here, so the settle callback is a no-op.
@@ -542,6 +552,9 @@ pub fn drain_worktree_outcomes(
     delivery: &dyn SessionDelivery,
     session_id: &str,
 ) {
+    if !delivery.ready_for_wake(session_id) {
+        return;
+    }
     if !crate::mcp::delivery::try_mark_in_flight(session_id) {
         return;
     }
@@ -1329,3 +1342,7 @@ mod notify_outcome_tests;
 #[cfg(test)]
 #[path = "outcome_inflight_tests.rs"]
 mod outcome_inflight_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_readiness_tests.rs"]
+mod worktree_sessions_readiness_tests;

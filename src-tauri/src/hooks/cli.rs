@@ -11,15 +11,7 @@ use crate::hooks::state::HookState;
 /// updating the available agents view. No-op (best effort) if nergal isn't
 /// running — the connection error is surfaced to the caller.
 pub fn send_rescan_agents(socket_path: &Path) -> Result<()> {
-    let payload = r#"{"kind":"control","op":"rescan_agents"}"#;
-    let mut stream = crate::platform::sync_connect(socket_path)
-        .with_context(|| format!("connecting to {}", socket_path.display()))?;
-    stream
-        .write_all(payload.as_bytes())
-        .context("writing control message")?;
-    stream.write_all(b"\n").context("writing newline")?;
-    stream.flush().context("flushing socket")?;
-    Ok(())
+    write_event_and_wait_ack(socket_path, r#"{"kind":"control","op":"rescan_agents"}"#)
 }
 
 /// Reads stdin JSON, validates it, sends to the hook socket as a single line.
@@ -47,16 +39,64 @@ pub fn send_hook_event(socket_path: &Path) -> Result<()> {
 
     let payload = serde_json::to_string(&json).context("serializing JSON")?;
 
+    write_event_and_wait_ack(socket_path, &payload)
+}
+
+const ACK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Writes one event line and waits briefly for the server's ack line.
+pub fn write_event_and_wait_ack(socket_path: &Path, payload: &str) -> Result<()> {
     let mut stream = crate::platform::sync_connect(socket_path)
         .with_context(|| format!("connecting to {}", socket_path.display()))?;
-
     stream
         .write_all(payload.as_bytes())
         .context("writing to socket")?;
     stream.write_all(b"\n").context("writing newline")?;
     stream.flush().context("flushing socket")?;
-
+    wait_for_ack(&mut stream);
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AckVerdict {
+    Ack,
+    Reject,
+    Missing,
+}
+
+fn parse_ack(reply: &[u8]) -> AckVerdict {
+    match reply.split(|b| *b == b'\n').next().map(<[u8]>::trim_ascii) {
+        Some(b"ack") => AckVerdict::Ack,
+        Some(b"reject") => AckVerdict::Reject,
+        _ => AckVerdict::Missing,
+    }
+}
+
+/// The server walks this process's ancestry before acking, so the sender must
+/// stay alive until the ack lands; a missing ack only costs the timeout.
+#[cfg(unix)]
+fn wait_for_ack(stream: &mut std::os::unix::net::UnixStream) -> AckVerdict {
+    const MAX_REPLY: usize = 16;
+    if stream.set_read_timeout(Some(ACK_WAIT)).is_err() {
+        return AckVerdict::Missing;
+    }
+    let mut reply = Vec::with_capacity(MAX_REPLY);
+    let mut byte = [0u8; 1];
+    while reply.len() < MAX_REPLY {
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => break,
+            Ok(1) => reply.push(byte[0]),
+            _ => break,
+        }
+    }
+    parse_ack(&reply)
+}
+
+/// Windows has no read timeout on the named-pipe `File`, and a blocking read
+/// could hang a hook; the platform is frozen, so it does not wait.
+#[cfg(not(unix))]
+fn wait_for_ack<S>(_stream: &mut S) -> AckVerdict {
+    AckVerdict::Missing
 }
 
 fn wants_agent_chain(payload: &serde_json::Value) -> bool {
@@ -267,6 +307,11 @@ pub fn plan_review(socket_path: &Path) -> Result<()> {
         .context("writing to socket")?;
     stream.write_all(b"\n").context("writing newline")?;
     stream.flush().context("flushing socket")?;
+    // A rejected review has no UI to answer it: stay silent so Claude Code uses its own prompt
+    // instead of this process blocking on a FIFO nobody writes.
+    if wait_for_ack(&mut stream) == AckVerdict::Reject {
+        return Ok(());
+    }
     drop(stream);
 
     // Liveness-aware blocking read from the endpoint.
@@ -562,6 +607,7 @@ pub fn notification(socket_path: &Path) -> Result<()> {
             let _ = stream.write_all(payload.as_bytes());
             let _ = stream.write_all(b"\n");
             let _ = stream.flush();
+            wait_for_ack(&mut stream);
         }
         Err(e) => {
             tracing::debug!(
@@ -614,6 +660,7 @@ pub fn ask_user(socket_path: &Path) -> Result<()> {
             let _ = stream.write_all(payload.as_bytes());
             let _ = stream.write_all(b"\n");
             let _ = stream.flush();
+            wait_for_ack(&mut stream);
         }
         Err(e) => {
             tracing::debug!(
@@ -660,6 +707,7 @@ pub fn statusline(socket_path: &Path, silent: bool) {
                 let _ = stream.write_all(payload.as_bytes());
                 let _ = stream.write_all(b"\n");
                 let _ = stream.flush();
+                wait_for_ack(&mut stream);
             }
             Err(e) => {
                 tracing::debug!(
@@ -1096,3 +1144,11 @@ mod tests {
 #[cfg(test)]
 #[path = "statusline_pr_tests.rs"]
 mod statusline_pr_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_ack_tests.rs"]
+mod cli_ack_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_reject_tests.rs"]
+mod cli_reject_tests;

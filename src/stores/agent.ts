@@ -2,6 +2,8 @@ import { atom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appStore } from "./jotaiStore";
+import { invoke } from "@/lib/tauri";
+import { activeSessionAtom } from "./workspace";
 
 /// Capability flags emitted by the Rust adapter via custom Serialize on
 /// `AgentCapability` (see `src-tauri/src/agents/mod.rs`). Stored as a string
@@ -39,6 +41,52 @@ export interface AgentDetection {
   binary_path: string | null;
   config_path: string | null;
   version: string | null;
+  hook_status?: HookStatus;
+}
+
+export type HookStatus = "ok" | "needs_attention" | "unknown";
+
+export const codexHookStatusAtom = atom<HookStatus | null>(null);
+
+// `activeAgentMetadataAtom` has no production writer, so the session row is the fallback source.
+export const codexHookNoticeVisibleAtom = atom<boolean>((get) => {
+  const agentId = get(activeAgentMetadataAtom)?.id ?? get(activeSessionAtom)?.agent_id;
+  return agentId === "codex" && get(codexHookStatusAtom) === "needs_attention";
+});
+
+export async function refreshAgents(): Promise<void> {
+  await invoke("refresh_agents");
+}
+
+export const RESCAN_TIMEOUT_MS = 10_000;
+
+export const codexRescanBusyAtom = atom(false);
+
+let rescanTimer: ReturnType<typeof setTimeout> | null = null;
+let hookTrustEvents = 0;
+
+function endRescan() {
+  if (rescanTimer) clearTimeout(rescanTimer);
+  rescanTimer = null;
+  appStore.set(codexRescanBusyAtom, false);
+}
+
+/// `refresh_agents` returns before the background refresh finishes, so the result arrives as an
+/// `agents:hook-trust` event: stay busy until it lands or the timeout gives up.
+export async function rescanCodexHooks(timeoutMs = RESCAN_TIMEOUT_MS): Promise<void> {
+  appStore.set(codexRescanBusyAtom, true);
+  if (rescanTimer) clearTimeout(rescanTimer);
+  rescanTimer = setTimeout(endRescan, timeoutMs);
+  try {
+    await refreshAgents();
+  } catch (err) {
+    endRescan();
+    throw err;
+  }
+}
+
+function applyCodexEntry(codex: AgentDetection | undefined) {
+  if (codex) appStore.set(codexHookStatusAtom, codex.hook_status ?? null);
 }
 
 /// Compact metadata about a single agent from the adapter's perspective.
@@ -82,19 +130,42 @@ export const activateAgentMetadataAtom = atom(
 );
 
 let detachAgentsDetectedListener: UnlistenFn | null = null;
+let detachHookTrustListener: UnlistenFn | null = null;
 
 /// Wire up the `agents:detected` listener so the store reflects whatever the
 /// backend currently sees. Idempotent — call once at app startup. Detaches if
 /// called again (returning the prior unlisten function for tests).
 export async function setupAgentListeners(): Promise<UnlistenFn> {
-  if (detachAgentsDetectedListener) {
-    detachAgentsDetectedListener();
-  }
-  detachAgentsDetectedListener = await listen<AgentDetection[]>(
+  detachAgentsDetectedListener?.();
+  detachHookTrustListener?.();
+  const detachDetected = await listen<AgentDetection[]>(
     "agents:detected",
     (event) => {
       appStore.set(availableAgentsAtom, event.payload);
+      applyCodexEntry(event.payload.find((a) => a.id === "codex"));
     },
   );
-  return detachAgentsDetectedListener;
+  const detachHookTrust = await listen<{ agent: string; status: HookStatus }>(
+    "agents:hook-trust",
+    (event) => {
+      if (event.payload.agent === "codex") {
+        hookTrustEvents += 1;
+        appStore.set(codexHookStatusAtom, event.payload.status);
+        endRescan();
+      }
+    },
+  );
+  const eventsAtRequest = hookTrustEvents;
+  invoke<AgentDetection[]>("list_available_agents")
+    .then((agents) => {
+      if (hookTrustEvents !== eventsAtRequest) return;
+      applyCodexEntry(Array.isArray(agents) ? agents.find((a) => a.id === "codex") : undefined);
+    })
+    .catch((err) => console.warn("[agents] list_available_agents failed:", err));
+  detachAgentsDetectedListener = detachDetected;
+  detachHookTrustListener = detachHookTrust;
+  return () => {
+    detachDetected();
+    detachHookTrust();
+  };
 }

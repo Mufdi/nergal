@@ -537,11 +537,22 @@ pub fn probe_socket_alive(path: &Path) -> bool {
 ///
 /// On Linux: `SO_PEERCRED`. On macOS: `LOCAL_PEERCRED` / `getpeereid`.
 /// Abstracted by `tokio`'s `peer_cred()` so no platform-specific code here.
-/// WHY never peer PID: macOS `LOCAL_PEERCRED` does not expose a peer PID.
+/// The peer PID is read separately and only on Linux (`peer_pid_of`): macOS
+/// `LOCAL_PEERCRED` does not expose it.
 #[cfg(unix)]
 pub fn peer_uid_of(stream: &tokio::net::UnixStream) -> io::Result<u32> {
     let cred = stream.peer_cred()?;
     Ok(cred.uid())
+}
+
+#[cfg(target_os = "linux")]
+fn peer_pid_of(cred: &tokio::net::unix::UCred) -> Option<u32> {
+    cred.pid().and_then(|pid| u32::try_from(pid).ok())
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn peer_pid_of(_cred: &tokio::net::unix::UCred) -> Option<u32> {
+    None
 }
 
 // ── Peer identity (cross-platform principal) ─────────────────────────────────
@@ -736,11 +747,16 @@ impl PlatformListener {
         })
     }
 
-    /// Accept one connection, returning the stream and the peer identity.
-    pub async fn accept(&self) -> io::Result<(PlatformStream, PeerIdentity)> {
+    /// Accept one connection, returning the stream, the peer identity and, on
+    /// Linux, the peer pid captured by the kernel at `connect()`.
+    pub async fn accept(&self) -> io::Result<(PlatformStream, PeerIdentity, Option<u32>)> {
         let (stream, _addr) = self.listener.accept().await?;
-        let uid = peer_uid_of(&stream)?;
-        Ok((PlatformStream(stream), PeerIdentity::Uid(uid)))
+        let cred = stream.peer_cred()?;
+        Ok((
+            PlatformStream(stream),
+            PeerIdentity::Uid(cred.uid()),
+            peer_pid_of(&cred),
+        ))
     }
 
     pub fn path(&self) -> &Path {
@@ -889,7 +905,7 @@ impl PlatformListener {
     /// NEXT instance (same owner-only SD) BEFORE handing this one off, so the
     /// pipe is continuously available (Decision 9 — shrink the ERROR_PIPE_BUSY
     /// window). The client SID is extracted synchronously (Decision 5).
-    pub async fn accept(&self) -> io::Result<(PlatformStream, PeerIdentity)> {
+    pub async fn accept(&self) -> io::Result<(PlatformStream, PeerIdentity, Option<u32>)> {
         // Take the ready instance (recreate if somehow absent).
         let server = {
             let mut guard = self.current.lock().unwrap();
@@ -922,7 +938,7 @@ impl PlatformListener {
         // constraint on this path (see win_sec::client_sid_of).
         let handle = HANDLE(server.as_raw_handle());
         let sid = win_sec::client_sid_of(handle)?;
-        Ok((PlatformStream::Server(server), PeerIdentity::Sid(sid)))
+        Ok((PlatformStream::Server(server), PeerIdentity::Sid(sid), None))
     }
 
     pub fn path(&self) -> &Path {

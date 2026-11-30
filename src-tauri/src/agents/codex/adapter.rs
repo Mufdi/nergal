@@ -33,6 +33,9 @@ pub struct CodexAdapter {
     /// `rollout-*.jsonl` by its `session_meta.cwd` (newest-after-spawn alone
     /// grabs the wrong file when another codex session is around or on resume).
     session_cwds: Arc<DashMap<String, PathBuf>>,
+    /// Output of `codex --version`, cached by `refresh_version`; `spawn` is
+    /// synchronous and cannot probe it.
+    version: Arc<parking_lot::Mutex<Option<String>>>,
 }
 
 impl Default for CodexAdapter {
@@ -68,8 +71,71 @@ impl CodexAdapter {
             config_root,
             tails: Arc::new(DashMap::new()),
             session_cwds: Arc::new(DashMap::new()),
+            version: Arc::new(parking_lot::Mutex::new(None)),
         }
     }
+}
+
+const NO_DAEMON_SINCE: (u64, u64, u64) = (0, 156, 0);
+
+/// An unknown or unparseable version gets the flag: a current Codex is the
+/// likelier install, and a missing flag lets Codex spawn its daemon.
+fn supports_no_daemon(version: Option<&str>) -> bool {
+    let parsed = version.and_then(|raw| {
+        let token = raw
+            .split_whitespace()
+            .find(|t| t.starts_with(|c: char| c.is_ascii_digit()))?;
+        let mut parts = token.split(['.', '-', '+']).map(|p| p.parse::<u64>().ok());
+        Some((parts.next()??, parts.next()??, parts.next()??))
+    });
+    parsed.is_none_or(|v| v >= NO_DAEMON_SINCE)
+}
+
+/// Argv for `codex`, without the launch prompt (it travels out of band). The
+/// preset only applies to a fresh launch: `resume` reuses the stored session's.
+fn codex_args(
+    resume_from: Option<&str>,
+    preset: crate::models::PermissionPreset,
+    version: Option<&str>,
+) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if supports_no_daemon(version) {
+        args.push("--no-daemon".into());
+    }
+    // Sentinels shared with the rest of the adapters:
+    //   - "continue"    → `codex resume --last`     (latest session)
+    //   - "resume_pick" → `codex resume`            (Codex shows a picker)
+    //   - "<any other>" → `codex resume <id>`       (specific Codex session)
+    match resume_from {
+        None => {}
+        Some("continue") => {
+            args.push("resume".into());
+            args.push("--last".into());
+        }
+        Some("resume_pick") => args.push("resume".into()),
+        Some(id) => {
+            args.push("resume".into());
+            args.push(id.to_string());
+        }
+    }
+    // Verified against codex-cli 0.139.0: `--full-auto` was REMOVED; the modern
+    // equivalent is `--ask-for-approval never --sandbox workspace-write`. Bypass
+    // drops the sandbox too. Plan/Auto stay unmapped (Codex plan mode is TUI-only).
+    if resume_from.is_none() {
+        match preset {
+            crate::models::PermissionPreset::AcceptEdits => {
+                args.push("--ask-for-approval".into());
+                args.push("never".into());
+                args.push("--sandbox".into());
+                args.push("workspace-write".into());
+            }
+            crate::models::PermissionPreset::Bypass => {
+                args.push("--dangerously-bypass-approvals-and-sandbox".into());
+            }
+            _ => {}
+        }
+    }
+    args
 }
 
 #[async_trait]
@@ -146,7 +212,9 @@ impl AgentAdapter for CodexAdapter {
         crate::platform_spawn::NoWindow::no_window(&mut cmd);
         let out = cmd.arg("--version").output().await.ok()?;
         let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if raw.is_empty() { None } else { Some(raw) }
+        let version = if raw.is_empty() { None } else { Some(raw) };
+        *self.version.lock() = version.clone();
+        version
     }
 
     fn spawn(&self, ctx: &SpawnContext<'_>) -> Result<SpawnSpec, AdapterError> {
@@ -154,44 +222,12 @@ impl AgentAdapter for CodexAdapter {
             .insert(ctx.session_id.to_string(), ctx.cwd.to_path_buf());
         let binary = which::which("codex")
             .map_err(|e| AdapterError::Transport(anyhow::anyhow!("codex not on PATH: {e}")))?;
-        let mut args: Vec<String> = Vec::new();
-        // Sentinels shared with the rest of the adapters:
-        //   - "continue"    → `codex resume --last`     (latest session)
-        //   - "resume_pick" → `codex resume`            (Codex shows a picker)
-        //   - "<any other>" → `codex resume <id>`       (specific Codex session)
-        match ctx.resume_from {
-            None => {}
-            Some("continue") => {
-                args.push("resume".into());
-                args.push("--last".into());
-            }
-            Some("resume_pick") => args.push("resume".into()),
-            Some(id) => {
-                args.push("resume".into());
-                args.push(id.to_string());
-            }
-        }
-        // Permission preset → Codex approval flags (verified against codex-cli
-        // 0.139.0). `--full-auto` was REMOVED; the modern equivalent of "run
-        // without per-command approval, sandboxed to the workspace" is
-        // `--ask-for-approval never --sandbox workspace-write`. Bypass drops the
-        // sandbox too. Plan/Auto stay unmapped (Codex plan mode is TUI-only).
-        if ctx.resume_from.is_none()
-            && let Some(opts) = ctx.launch_options
-        {
-            match opts.permission_preset {
-                crate::models::PermissionPreset::AcceptEdits => {
-                    args.push("--ask-for-approval".into());
-                    args.push("never".into());
-                    args.push("--sandbox".into());
-                    args.push("workspace-write".into());
-                }
-                crate::models::PermissionPreset::Bypass => {
-                    args.push("--dangerously-bypass-approvals-and-sandbox".into());
-                }
-                _ => {}
-            }
-        }
+        let preset = ctx
+            .launch_options
+            .map(|opts| opts.permission_preset)
+            .unwrap_or_default();
+        let version = self.version.lock().clone();
+        let args = codex_args(ctx.resume_from, preset, version.as_deref());
         // Codex takes the prompt as a positional `[PROMPT]` arg, which the
         // `resume` subcommand reinterprets as a session id — so the preamble
         // only rides a fresh launch. Re-inject on resume falls to the next turn.
@@ -447,37 +483,93 @@ command = "/usr/bin/foo"
         assert!(raw.contains("theme = \"monochrome\""));
     }
 
-    #[test]
-    fn spawn_resume_modes_map_to_correct_codex_flags() {
-        let a = CodexAdapter::new();
-        let cwd = std::path::Path::new("/tmp");
-        let mk = |resume: Option<&'static str>| SpawnContext {
-            session_id: "s",
-            cwd,
-            resume_from: resume,
-            initial_prompt: None,
-            injected_context: None,
-            launch_options: None,
-        };
-        if let Ok(spec) = a.spawn(&mk(None)) {
-            assert!(spec.args.is_empty());
-        }
-        if let Ok(spec) = a.spawn(&mk(Some("continue"))) {
-            assert_eq!(spec.args, vec!["resume".to_string(), "--last".to_string()]);
-        }
-        if let Ok(spec) = a.spawn(&mk(Some("resume_pick"))) {
-            assert_eq!(spec.args, vec!["resume".to_string()]);
-        }
-        if let Ok(spec) = a.spawn(&mk(Some("abc-uuid"))) {
-            assert_eq!(
-                spec.args,
-                vec!["resume".to_string(), "abc-uuid".to_string()]
-            );
-        }
+    fn args(resume: Option<&str>, preset: crate::models::PermissionPreset) -> Vec<String> {
+        codex_args(resume, preset, Some("codex-cli 0.172.0"))
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
-    fn spawn_carries_folded_preamble_in_spec_prompt_only_on_fresh_launch() {
+    fn every_resume_form_carries_no_daemon_first() {
+        use crate::models::PermissionPreset::Default;
+        assert_eq!(args(None, Default), strings(&["--no-daemon"]));
+        assert_eq!(
+            args(Some("continue"), Default),
+            strings(&["--no-daemon", "resume", "--last"])
+        );
+        assert_eq!(
+            args(Some("resume_pick"), Default),
+            strings(&["--no-daemon", "resume"])
+        );
+        assert_eq!(
+            args(Some("abc-uuid"), Default),
+            strings(&["--no-daemon", "resume", "abc-uuid"])
+        );
+    }
+
+    #[test]
+    fn permission_presets_keep_their_flags_after_no_daemon() {
+        use crate::models::PermissionPreset::{AcceptEdits, Bypass};
+        assert_eq!(
+            args(None, AcceptEdits),
+            strings(&[
+                "--no-daemon",
+                "--ask-for-approval",
+                "never",
+                "--sandbox",
+                "workspace-write"
+            ])
+        );
+        assert_eq!(
+            args(None, Bypass),
+            strings(&["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"])
+        );
+    }
+
+    #[test]
+    fn a_resume_ignores_the_permission_preset() {
+        use crate::models::PermissionPreset::Bypass;
+        assert_eq!(
+            args(Some("continue"), Bypass),
+            strings(&["--no-daemon", "resume", "--last"])
+        );
+    }
+
+    #[test]
+    fn a_codex_older_than_the_flag_gets_no_no_daemon() {
+        use crate::models::PermissionPreset::{AcceptEdits, Default};
+        let old = Some("codex-cli 0.155.1");
+        assert_eq!(codex_args(None, Default, old), Vec::<String>::new());
+        assert_eq!(
+            codex_args(Some("continue"), Default, old),
+            strings(&["resume", "--last"])
+        );
+        assert_eq!(
+            codex_args(None, AcceptEdits, old),
+            strings(&[
+                "--ask-for-approval",
+                "never",
+                "--sandbox",
+                "workspace-write"
+            ])
+        );
+    }
+
+    #[test]
+    fn the_first_release_with_the_flag_and_an_unknown_version_get_it() {
+        use crate::models::PermissionPreset::Default;
+        let flag = strings(&["--no-daemon"]);
+        assert_eq!(codex_args(None, Default, Some("codex-cli 0.156.0")), flag);
+        assert_eq!(codex_args(None, Default, None), flag);
+    }
+
+    #[test]
+    fn spawn_keeps_the_launch_prompt_out_of_args_and_carries_it_only_on_fresh_launch() {
+        let Ok(binary) = which::which("codex") else {
+            return;
+        };
         let a = CodexAdapter::new();
         let cwd = std::path::Path::new("/tmp");
         let mk = |resume: Option<&'static str>| SpawnContext {
@@ -488,62 +580,16 @@ command = "/usr/bin/foo"
             injected_context: Some("# ctx"),
             launch_options: None,
         };
-        if let Ok(spec) = a.spawn(&mk(None)) {
-            assert_eq!(
-                spec.prompt,
-                Some(crate::agents::LaunchPrompt {
-                    text: "# ctx\n\ndo the thing".to_string(),
-                    attach: crate::agents::PromptAttach::AfterDoubleDash,
-                })
-            );
-            assert!(spec.args.is_empty());
-        }
-        if let Ok(spec) = a.spawn(&mk(Some("continue"))) {
-            assert_eq!(spec.prompt, None);
-        }
-    }
-
-    #[test]
-    fn permission_presets_map_to_real_codex_0139_flags() {
-        // Regression guard: `--full-auto` was removed in codex-cli 0.139.0.
-        use crate::models::{LaunchOptions, PermissionPreset};
-        let a = CodexAdapter::new();
-        let cwd = std::path::Path::new("/tmp");
-        let mk = |preset: PermissionPreset| {
-            let opts = LaunchOptions {
-                permission_preset: preset,
-                ..Default::default()
-            };
-            // Leak so the &-borrow in SpawnContext lives for the call.
-            let opts: &'static LaunchOptions = Box::leak(Box::new(opts));
-            SpawnContext {
-                session_id: "s",
-                cwd,
-                resume_from: None,
-                initial_prompt: None,
-                injected_context: None,
-                launch_options: Some(opts),
-            }
-        };
-        // `if let Ok` (not `.unwrap()`) so the test is robust when `codex` is not
-        // installed on PATH — mirrors `spawn_resume_modes_map_to_correct_codex_flags`.
-        if let Ok(edits) = a.spawn(&mk(PermissionPreset::AcceptEdits)) {
-            assert_eq!(
-                edits.args,
-                vec![
-                    "--ask-for-approval".to_string(),
-                    "never".to_string(),
-                    "--sandbox".to_string(),
-                    "workspace-write".to_string(),
-                ]
-            );
-            assert!(!edits.args.iter().any(|a| a == "--full-auto"));
-        }
-        if let Ok(bypass) = a.spawn(&mk(PermissionPreset::Bypass)) {
-            assert_eq!(
-                bypass.args,
-                vec!["--dangerously-bypass-approvals-and-sandbox".to_string()]
-            );
-        }
+        let fresh = a.spawn(&mk(None)).unwrap();
+        assert_eq!(fresh.binary, binary);
+        assert_eq!(
+            fresh.prompt,
+            Some(crate::agents::LaunchPrompt {
+                text: "# ctx\n\ndo the thing".to_string(),
+                attach: crate::agents::PromptAttach::AfterDoubleDash,
+            })
+        );
+        assert_eq!(fresh.args, strings(&["--no-daemon"]));
+        assert_eq!(a.spawn(&mk(Some("continue"))).unwrap().prompt, None);
     }
 }

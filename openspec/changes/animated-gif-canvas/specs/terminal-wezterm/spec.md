@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Image bytes are fetched once per terminal
-The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file, 2 = animated RGBA frames), a little-endian u32 width and a little-endian u32 height (the image's pixel size for all kinds), then the bytes. For kind 2 the bytes are a little-endian u32 frame count N, then N little-endian u32 frame delays in milliseconds, then N full-canvas RGBA frames of width × height × 4 bytes each. N SHALL be at most 1000, and the animation's size, (width × height × 4 + 4) × N, SHALL be at most 100,000,000 bytes. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
+The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file, 2 = animated RGBA frames), a little-endian u32 width and a little-endian u32 height (the image's pixel size for all kinds), then the bytes. For kind 2 the bytes are a little-endian u32 frame count N, then N full-canvas RGBA frames of width × height × 4 bytes each, then N little-endian u32 frame delays in milliseconds. N SHALL be at most 1000, and the animation's size, (width × height × 4 + 4) × N, SHALL be at most 100,000,000 bytes. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
 
 #### Scenario: Fetch a sixel image
 - **GIVEN** a visible row shows a 64x48 sixel image with hash H
@@ -37,11 +37,12 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **GIVEN** a visible row shows an iTerm2 GIF of 64x48 pixels with 3 frames and delays of 100, 200 and 300 ms, with hash H
 - **WHEN** the frontend calls `terminal_image(session, H)`
 - **THEN** the response starts with kind 2, width 64 and height 48
-- **AND** the next bytes are the frame count 3 and the delays 100, 200 and 300
+- **AND** the next bytes are the frame count 3
 - **AND** 3 × 12288 RGBA bytes follow
+- **AND** the delays 100, 200 and 300 follow the frames
 
 ### Requirement: The backend narrows encoded formats before WebKit
-`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a truncated file or a frame larger than the decoder's own memory limit. The backend SHALL stop decoding as soon as a limit is crossed. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
+`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a truncated file or a frame larger than the decoder's own memory limit. The backend SHALL serve kind 1 without decoding any frame when two frames of the image, 2 × (width × height × 4 + 4) bytes, would exceed 100,000,000 bytes. It SHALL stop decoding as soon as a limit is crossed. It SHALL decode a single-frame GIF no further than its first frame, and it SHALL serve it as kind 1. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
 
 #### Scenario: Fetch an iTerm2 TIFF
 - **GIVEN** a visible row shows an iTerm2 TIFF of 64x48 pixels with hash H
@@ -154,6 +155,7 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 - **WHEN** the document becomes hidden, or the Tauri window reports minimized
 - **THEN** no frame timer fires
 - **AND** when the window is shown again the animation continues from frame 2 with the next change due one delay later
+- **AND** a window focus or resize event with the window not minimized restarts the animation even when `document.hidden` still reads true
 
 #### Scenario: Selection tint does not accumulate
 - **GIVEN** rows 2 to 10 are selected and a GIF covers rows 4 to 7

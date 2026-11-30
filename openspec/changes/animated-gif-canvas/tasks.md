@@ -1,9 +1,9 @@
 ## 1. Backend GIF frames (kind 2)
 
-- [ ] 1.1 Test (Red): in `src-tauri/src/terminal/image_fetch_tests.rs`, cover "Fetch an animated GIF" (kind 2, width, height, frame count 3, delays 100, 200, 300, 3 × 12288 bytes), "JPEG and GIF stay encoded", "An oversized animation falls back to kind 1", "Too many frames fall back to kind 1" (1001 frames, decoding stops after frame 1001), "A GIF the decoder rejects falls back to kind 1" (truncated file and a 3600x3600 frame, no error), "Animation decodes share the decode slots", and a partial-frame GIF with disposal "restore to background" matching the expected composited pixels
-- [ ] 1.2 Add `KIND_ANIMATED = 2`, `MAX_ANIMATION_FRAMES = 1000` and `decode_gif_frames` in `src-tauri/src/terminal/image_fetch.rs`: decode with `image::codecs::gif::GifDecoder`, stop at the first frame that crosses 1000 frames or 100,000,000 bytes of (w × h × 4 + 4) × frames, no pre-count pass, return `None` on any decoder error
+- [ ] 1.1 Test (Red): in `src-tauri/src/terminal/image_fetch_tests.rs`, cover "Fetch an animated GIF" (kind 2, width, height, frame count 3, 3 × 12288 frame bytes, then delays 100, 200, 300), "JPEG and GIF stay encoded", "An oversized animation falls back to kind 1", "Too many frames fall back to kind 1" (1001 frames, decoding stops after frame 1001), "A GIF the decoder rejects falls back to kind 1" (truncated file and a 3600x3600 frame, no error), "Animation decodes share the decode slots", a 2000x2000 still GIF served as kind 1 with no frame decoded, a 64x48 still GIF that decodes at most its first frame, and a partial-frame GIF with disposal "restore to background" matching the expected composited pixels
+- [ ] 1.2 Add `KIND_ANIMATED = 2`, `MAX_ANIMATION_FRAMES = 1000` and `decode_gif_frames` in `src-tauri/src/terminal/image_fetch.rs`: read the dimensions and return `None` when 2 × (w × h × 4 + 4) exceeds the cap, call `set_limits` with `MAX_DECODER_WORK_BYTES`, decode with `image::codecs::gif::GifDecoder`, pull at most two frames for a still GIF, stop at the first frame that crosses 1000 frames or 100,000,000 bytes of (w × h × 4 + 4) × frames, no pre-count pass, return `None` on any decoder error
 - [ ] 1.3 Branch `payload_for` for GIF magic: kind 2 for two or more frames, kind 1 for one frame, for `None`, and for a failed decode; only a dimension failure returns `UnsupportedFormat`
-- [ ] 1.4 Pack kind 2 as frame count u32 LE, N delays u32 LE in ms, N RGBA frames, into one pre-sized buffer
+- [ ] 1.4 Pack kind 2 as frame count u32 LE, N RGBA frames, then N delays u32 LE in ms, appending frames to one `Vec` as they decode
 
 ## 2. Frame clock
 
@@ -12,7 +12,7 @@
 
 ## 3. Cache header, size and drop callback
 
-- [ ] 3.1 Test (Red): in `src/components/terminal/imageCache.test.ts`, a kind 2 header parses its frame count with `DataView` (including a count at an unaligned offset); the reserved size is (width × height × 4 + 4) × N; "Animation frames count toward the budget"; "An evicted animation releases all its frames" with `bytes()` back to 0 after `releaseAll`; a count of 0 or 1001, or a body of the wrong length, ends `dead`; `onDrop` fires once per hash from `evictFor`, `releaseAll`, `dispose` and a failed decode
+- [ ] 3.1 Test (Red): in `src/components/terminal/imageCache.test.ts`, a kind 2 header parses its frame count and its trailing delays with `DataView` (the delays sit at an unaligned offset); the reserved size is (width × height × 4 + 4) × N; "Animation frames count toward the budget"; "An evicted animation releases all its frames" with `bytes()` back to 0 after `releaseAll`; a count of 0 or 1001, or a body of the wrong length, ends `dead`; `onDrop` fires once per hash from `evictFor`, `releaseAll`, `dispose` and a failed decode
 - [ ] 3.2 Widen `ImageHeader.kind` to `0 | 1 | 2` and add `headerFrameCount` and `headerSize` in `src/components/terminal/imageCache.ts`
 - [ ] 3.3 Use `headerSize` for the reserved size in `onFetched`, and validate the count and body length
 - [ ] 3.4 Add the optional `onDrop(hash)` option and call it from `evictFor`, `releaseAll`, `dispose` and the decode-failure path
@@ -36,7 +36,7 @@
 
 ## 7. Window visibility
 
-- [ ] 7.1 Test (Red): `src/components/terminal/windowShown.test.ts` with injected deps for "The animation stops when the window is hidden": `document.hidden` true clears the flag; minimized from the Tauri window clears it; a focus or resize event with a non-minimized window sets it and notifies once; a deiconify with `document.hidden` stuck true but Tauri reporting shown, after a focus event, sets it
+- [ ] 7.1 Test (Red): `src/components/terminal/windowShown.test.ts` with injected deps for "The animation stops when the window is hidden": `document.hidden` true clears the flag; minimized from the Tauri window clears it; a focus or resize event with a non-minimized window sets it and notifies once; `visibilitychange` to hidden clears it; a deiconify with `document.hidden` stuck true, then a focus or resize event with `isMinimized()` false, sets it true; a Tauri event with the window minimized clears it
 - [ ] 7.2 Create `src/components/terminal/windowShown.ts` using `visibilitychange`, `getCurrentWindow().onFocusChanged`, `onResized` and `isMinimized`
 
 ## 8. Canvas wiring
@@ -57,5 +57,5 @@
 - [ ] 9.7 Manual: open the quake overlay, send the same GIF, and confirm it animates there
 - [ ] 9.8 Manual: scroll the GIF out of the viewport, confirm CPU settles, scroll back, and confirm it resumes
 - [ ] 9.9 Manual: select text across rows around the GIF, let it run 30 s, and confirm the tint on rows outside the GIF does not darken
-- [ ] 9.10 Manual: switch to another session, close the quake overlay, and minimize then restore the window, and confirm the animation stops each time and restarts when shown
+- [ ] 9.10 Manual: switch to another session, close the quake overlay, and minimize then restore the window, and confirm the animation stops each time and restarts when shown; after restoring the window, measure the frame cadence over 10 s against the GIF's delays, because WebKit may throttle page timers while `document.hidden` stays true
 - [ ] 9.11 Manual: send a still GIF, a truncated GIF and a PNG and confirm they draw as before, the truncated one showing its first frame

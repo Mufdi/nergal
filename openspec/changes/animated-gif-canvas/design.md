@@ -37,12 +37,15 @@ Alternatives considered:
 - **Backend decode to wezterm `AnimRgba8`.** wezterm never draws it for us, because the canvas draws images. The frontend would still need the frames, so this adds a conversion without removing any frontend work.
 - **A first-frame fallback only.** The user rejected interim patches for the animation.
 
-The payload is larger than the GIF file. Three limits bound it:
+The payload is larger than the GIF file. Four limits bound it:
 - At most 1000 frames. Without it, a 1x1 GIF would fit about 25 million frames in the byte cap, and the frontend would make 25 million `createImageBitmap` calls.
 - At most 100,000,000 bytes for frames plus delays: (width × height × 4 + 4) × N. The 4 bytes per frame are the delay.
 - The 2 decode slots in `image_fetch.rs`.
+- A pre-check before any frame decodes: when 2 × (w × h × 4 + 4) exceeds the cap, the GIF cannot be a valid animation, so it is served as kind 1 with no decode. Without it, `GifDecoder::new` uses `Limits::no_limits()` (`image-0.24.9/src/codecs/gif.rs:63`) and the first frame would allocate the canvas, the frame and the output, about 250 MB per slot. The decoder also gets `set_limits` with `MAX_DECODER_WORK_BYTES`, as `decode_with` does.
 
-The decoder checks both limits on a running total and stops at the first frame that crosses one. It does not pre-count frames: the `gif` crate decodes the LZW data to skip a frame, so a counting pass costs as much as the decode.
+A still GIF does not get a full decode. The decoder reads the first frame and then asks for a second. With one frame it stops and the backend serves the file as kind 1, as today.
+
+The payload layout is: frame count, then the frames, then the delays. Delays come last so the backend appends frames to one growing buffer as it decodes, with no pre-count and no second copy. The decoder checks both limits on a running total and stops at the first frame that crosses one. It does not pre-count frames: the `gif` crate decodes the LZW data to skip a frame, so a counting pass costs as much as the decode.
 
 ### Decision 2: Frame scheduling in a pure module
 
@@ -60,7 +63,7 @@ An animation runs only while all of these hold: a painted row references its has
 
 **Hidden window.** A spike in a real `WebKit2.WebView` inside a `Gtk.Window` on X11 (WebKitGTK 2.50.4) iconified the window. `document.hidden` became `true` and one `visibilitychange` event fired (`hidden`). After a deiconify, `document.hidden` stayed `true` for 3 s and no `visible` event arrived. So the document signal reliably stops the animation but does not reliably restart it. It also says nothing about a window under another window, or about Wayland.
 
-The design therefore adds a Tauri fallback. `getCurrentWindow()` (already used in `src/lib/notifications.ts`) offers `onFocusChanged` and `onResized`. A small `windowShown.ts` keeps one flag. It is true when `!document.hidden` and `isMinimized()` is false, and it refreshes on `visibilitychange`, on `onFocusChanged` and on `onResized`. A change to true repaints the animated hashes of shown entries, which restarts their timers. Every normal draw also starts the player, so any grid update restarts a stopped animation as a last resort.
+The design therefore adds a Tauri fallback. `getCurrentWindow()` (already used in `src/lib/notifications.ts`) offers `onFocusChanged` and `onResized`. A small `windowShown.ts` keeps one flag. The rules are: `visibilitychange` to hidden sets it false. A Tauri window event (`onFocusChanged` or `onResized`) with `isMinimized()` false sets it true, even when `document.hidden` still reads true, because the spike showed that value can stick. A Tauri event with the window minimized sets it false. A `visibilitychange` to visible sets it true. A change to true repaints the animated hashes of shown entries, which restarts their timers. Every normal draw also starts the player, so any grid update restarts a stopped animation as a last resort.
 
 Alternative considered: poll `isMinimized()` on a timer. Rejected, because it wakes the app while it is idle.
 

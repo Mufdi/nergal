@@ -10,7 +10,7 @@
 - `MAX_DECODED_BYTES = 100_000_000` is wezterm's per-image cap: `src-tauri/src/terminal/image_fetch.rs:12`. `decode_with` already refuses width × height × 4 above it at `:173`.
 - The `image` crate is `0.24.9` with default features (`image = "0.24"` at `src-tauri/Cargo.toml:15`), and `Cargo.lock` already holds the `gif` crate. No Cargo change is needed. The `gif` crate has a default 50 MB per-frame memory limit, so it can reject a frame wezterm accepted. The existing GIF fixture is `gif_64x48` at `src-tauri/src/terminal/image_fetch_tests.rs:123`, and the kind 1 GIF test is at `:211`.
 - The frontend header parser is `parseImageHeader` (`src/components/terminal/imageCache.ts:39`). `kind` is typed `0 | 1` at `:10` and read as `getUint8(0) === 0 ? 0 : 1`, so kind 2 would read as 1 today.
-- The header body starts at byte 9, so the frame count sits at an offset that is not 4-aligned, and so do the delays and frames. Read the count and the delays with `DataView` (`getUint32(offset, true)`), never with a `Uint32Array` view. A `Uint8ClampedArray` view of each frame needs no alignment.
+- The header body starts at byte 9, so the frame count sits at an offset that is not 4-aligned, and so do the delays and frames. Read the count and the delays with `DataView` (`getUint32(offset, true)`), never with a `Uint32Array` view. The delays follow the frames, so their offset is also unaligned. A `Uint8ClampedArray` view of each frame needs no alignment.
 - `CachedBitmap` is `{ width, height, close() }` (`imageCache.ts:17`). The cache is generic over it, so an `AnimatedBitmap` fits.
 - The cache size is `header.width * header.height * 4` at `imageCache.ts:220`, in `onFetched` (`:204`). It is reserved before the decode starts, and `evictFor` (`:97`) and `overCeiling` (`:114`) use it.
 - `evictFor` (`imageCache.ts:97`), `releaseAll` (`:280`) and `dispose` (`:292`) close ready bitmaps and drop entries, and nothing tells the caller which hash was dropped. The decode-failure path `fail` is inside `onFetched`.
@@ -42,8 +42,10 @@
 
 - Add `KIND_ANIMATED: u8 = 2`, `MAX_ANIMATION_FRAMES: usize = 1000`.
 - In the `EncodedFile` arm, when the bytes start with a GIF magic, call `decode_gif_frames`. It returns `Some(frames_and_delays)` for two or more frames. It returns `None` for one frame, for more than `MAX_ANIMATION_FRAMES` frames, for a running total of (w × h × 4 + 4) × frames above `MAX_DECODED_BYTES`, and for any decoder error. `None` falls through to today's kind 1 path.
+- Before decoding, read the logical-screen size from `GifDecoder::dimensions()` (the constructor reads only the header). When 2 × (w × h × 4 + 4) exceeds `MAX_DECODED_BYTES`, return `None` with no frame decoded. Then call `set_limits` with `MAX_DECODER_WORK_BYTES` before `into_frames`, because `GifDecoder::new` uses `Limits::no_limits()` (`image-0.24.9/src/codecs/gif.rs:63`).
+- Pull at most two frames to classify a still GIF. With one frame, return `None` and serve kind 1.
 - Count on the running total only. Stop at the first frame that crosses a limit. Do not pre-count frames: the `gif` crate decodes LZW to skip a frame, so a count pass costs a full decode.
-- Pack kind 2 as: frame count u32 LE, N delays u32 LE in milliseconds, N frames of w × h × 4 RGBA bytes, into one pre-sized buffer. Convert each `image::Delay` with `numer_denom_ms` and round up.
+- Pack kind 2 as: frame count u32 LE, N frames of w × h × 4 RGBA bytes, then N delays u32 LE in milliseconds. Append frames to one `Vec` as they decode and write the count at the front at the end, so no frame is copied a second time and no pre-count pass is needed. The delays follow the frames, at offset 13 + N × w × h × 4 in the payload. Convert each `image::Delay` with `numer_denom_ms` and round up.
 - Only a failure to read the dimensions returns `UnsupportedFormat`, as today.
 - Do not hold the PTY maps while decoding: `payload_for_bounded` already guarantees this.
 
@@ -69,7 +71,7 @@
 
 ### Animated bitmap (`src/components/terminal/animatedBitmap.ts`, new)
 
-- `decodeAnimated(header, createBitmap)` reads the delays with `DataView`, slices each frame as a `Uint8ClampedArray` view, and decodes all frames with `Promise.allSettled`.
+- `decodeAnimated(header, createBitmap)` slices each frame as a `Uint8ClampedArray` view starting after the 4-byte count, reads the delays after the last frame with `DataView`, and decodes all frames with `Promise.allSettled`.
 - When any frame is rejected, close every fulfilled bitmap, then reject. On success return `{ width, height, frames, delays, close() }`.
 
 ### Selection seam (`src/components/terminal/imageSelection.ts`, new)
@@ -84,7 +86,7 @@
 
 ### Window seam (`src/components/terminal/windowShown.ts`, new)
 
-- `createWindowShown(deps)` keeps a flag from `document.hidden`, `isMinimized()` and the events `visibilitychange`, `onFocusChanged` and `onResized`. It notifies listeners on a change to true. Dependencies are injected for tests.
+- `createWindowShown(deps)` keeps one flag. `visibilitychange` to hidden sets it false, and to visible sets it true. A Tauri `onFocusChanged` or `onResized` event reads `isMinimized()`: not minimized sets it true even when `document.hidden` still reads true, minimized sets it false. It notifies listeners on a change to true. Dependencies are injected for tests.
 
 ### Service (`src/components/terminal/terminalService.ts`)
 
@@ -98,7 +100,7 @@
 ## Per-phase risk
 
 - Backend decode: disposal methods and partial frames. Mitigation: a Red test with a hand-built GIF (frame 2 smaller than the canvas, disposal "restore to background") compared with the expected composited pixels. If `image` 0.24 composes wrongly, composite from the raw `gif` crate frames, which `image` already depends on.
-- Backend memory: N frames plus the packed copy peak above the final size. Mitigation: pack straight into one pre-sized buffer, and stop at the first limit crossed.
+- Backend memory: the decoder holds the canvas, a frame and the output while the payload grows. Mitigation: the 2-frame pre-check keeps a one-image allocation under the cap, `set_limits` bounds the decoder, the payload is one growing `Vec` with no second copy, and decoding stops at the first limit crossed.
 - Decoder strictness: the `gif` crate rejects some files WebKit shows. Mitigation: every decoder failure falls back to kind 1, with tests for a truncated GIF and an oversized frame.
 - Cache size mismatch: the size reserved at fetch must equal what a drop releases. Mitigation: a test that fills the cache with animations and checks `bytes()` returns to 0 after `releaseAll`.
 - Player state growth and timer leaks. Mitigation: `onDrop` calls `forget`, and tests assert an empty state map and zero pending timers after drops, `stopAll`, `hideResources` and `disposeResources`.

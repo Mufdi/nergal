@@ -92,9 +92,10 @@ pub struct SessionDescriptor {
     pub pinned_note_paths: Vec<String>,
 }
 
-/// `whoami`: the caller's own resolved identity (or unidentified).
+/// `whoami`: the caller's own resolved identity (or unidentified). Reads the
+/// descriptor without triggering summary generation, so it stays side-effect free.
 pub fn whoami(ctx: &DaemonContext, identity: Option<&str>) -> Value {
-    match identity.and_then(|id| get_session(ctx, id).ok().flatten()) {
+    match identity.and_then(|id| describe_session(ctx, id, false).ok().flatten()) {
         Some(desc) => serde_json::json!({
             "identified": true,
             "session": desc,
@@ -171,6 +172,14 @@ pub fn list_sessions(
 /// it spawns generation detached and returns the current (stale/null) summary
 /// without blocking.
 pub fn get_session(ctx: &DaemonContext, id: &str) -> anyhow::Result<Option<SessionDescriptor>> {
+    describe_session(ctx, id, true)
+}
+
+fn describe_session(
+    ctx: &DaemonContext,
+    id: &str,
+    trigger_summary: bool,
+) -> anyhow::Result<Option<SessionDescriptor>> {
     let is_live = ctx.agents.live_session_ids().contains(id);
     let (workspaces, summary, marker) = {
         let guard = ctx
@@ -200,9 +209,9 @@ pub fn get_session(ctx: &DaemonContext, id: &str) -> anyhow::Result<Option<Sessi
         let ws_path = ws.repo_path.to_string_lossy().to_string();
         for s in ws.sessions {
             if s.id == id {
-                // Lazy trigger (sole generation entrypoint). A markerless session
-                // has nothing to summarize, so it never spawns.
-                if let Some(t) = &marker {
+                // Lazy trigger (`get_session` is the sole caller that enables it). A
+                // markerless session has nothing to summarize, so it never spawns.
+                if let Some(t) = marker.as_ref().filter(|_| trigger_summary) {
                     let dirty = is_dirty(summary.as_ref().map(|sm| sm.updated_at), t.last_stop_at);
                     if dirty {
                         crate::mcp::summary::runner::maybe_spawn(

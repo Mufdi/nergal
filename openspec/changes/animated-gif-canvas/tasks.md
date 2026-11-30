@@ -58,4 +58,4 @@
 - [ ] 9.8 Manual: scroll the GIF out of the viewport, confirm CPU settles, scroll back, and confirm it resumes
 - [ ] 9.9 Manual: select text across rows around the GIF, let it run 30 s, and confirm the tint on rows outside the GIF does not darken
 - [ ] 9.10 Manual: switch to another session, close the quake overlay, and minimize then restore the window, and confirm the animation stops each time and restarts when shown; after restoring the window, measure the frame cadence over 10 s against the GIF's delays, because WebKit may throttle page timers while `document.hidden` stays true
-- [ ] 9.11 Manual: send a still GIF, a truncated GIF and a PNG and confirm they draw as before, the truncated one showing its first frame
+- [ ] 9.11 Manual: send a still GIF, a GIF cut in the middle of a frame and a PNG and confirm they draw as before, the cut one showing its first frame; a GIF with only its trailer removed animates

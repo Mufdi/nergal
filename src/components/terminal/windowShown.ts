@@ -79,3 +79,20 @@ export function createWindowShown(deps: WindowShownDeps): WindowShown {
     },
   };
 }
+
+export interface WindowState {
+  isMinimized: () => Promise<boolean>;
+  isFocused: () => Promise<boolean>;
+}
+
+// A covered or other-workspace window is not minimized, so minimized alone cannot tell it from a visible one; requiring focus keeps it hidden until it is focused again.
+export function isHiddenProbe(win: WindowState): () => Promise<boolean> {
+  return async () => (await win.isMinimized()) || !(await win.isFocused());
+}
+
+// A focus loss is not evidence the window is shown, and forwarding it would let the probe flip a hidden window back to shown.
+export function onlyFocusGained(listener: () => void): (event: { payload: boolean }) => void {
+  return (event) => {
+    if (event.payload) listener();
+  };
+}

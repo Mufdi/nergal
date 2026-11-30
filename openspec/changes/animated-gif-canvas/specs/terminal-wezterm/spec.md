@@ -42,7 +42,7 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **AND** the delays 100, 200 and 300 follow the frames
 
 ### Requirement: The backend narrows encoded formats before WebKit
-`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a truncated file or a frame larger than the decoder's own memory limit. The backend SHALL serve kind 1 without decoding any frame when two frames of the image, 2 × (width × height × 4 + 4) bytes, would exceed 100,000,000 bytes. It SHALL stop decoding as soon as a limit is crossed. It SHALL decode a single-frame GIF no further than its first frame, and it SHALL serve it as kind 1. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
+`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a frame larger than the decoder's own memory limit. A GIF whose decoder fails after two or more complete frames SHALL be served as kind 2 with those frames when the file ends exactly between blocks (only the trailer is missing), and as kind 1 when it is cut inside a block or when fewer than two frames are complete. The backend SHALL NOT decode a GIF again after it fell back to kind 1: it SHALL remember up to 256 such content hashes and serve kind 1 for them without decoding. The backend SHALL serve kind 1 without decoding any frame when two frames of the image, 2 × (width × height × 4 + 4) bytes, would exceed 100,000,000 bytes. It SHALL stop decoding as soon as a limit is crossed. It SHALL decode a single-frame GIF no further than its first frame, and it SHALL serve it as kind 1. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
 
 #### Scenario: Fetch an iTerm2 TIFF
 - **GIVEN** a visible row shows an iTerm2 TIFF of 64x48 pixels with hash H
@@ -93,10 +93,21 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **AND** the backend stops decoding after frame 1001
 
 #### Scenario: A GIF the decoder rejects falls back to kind 1
-- **GIVEN** a visible row shows an iTerm2 GIF that is truncated after its second frame, or whose frame is 3600x3600 pixels
+- **GIVEN** a visible row shows an iTerm2 GIF that is cut inside a block of its second or third frame, or whose frame is 3600x3600 pixels
 - **WHEN** the frontend calls `terminal_image(session, H)`
 - **THEN** the response starts with kind 1, followed by the file bytes
 - **AND** the command returns no error
+
+#### Scenario: A GIF missing only its trailer animates its frames
+- **GIVEN** a visible row shows an iTerm2 GIF of 3 frames whose final trailer byte 0x3B is removed
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 2 and the frame count 3
+
+#### Scenario: A GIF that fell back to the still is not decoded again
+- **GIVEN** a GIF cut inside its second frame was already served as kind 1
+- **WHEN** the frontend calls `terminal_image(session, H)` again for the same image
+- **THEN** the response starts with kind 1
+- **AND** the backend decodes no frame
 
 #### Scenario: Animation decodes share the decode slots
 - **GIVEN** 2 backend decodes are running

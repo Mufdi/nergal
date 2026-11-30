@@ -34,7 +34,7 @@ import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
 import { createGifPlayer, type GifPlayer } from "./gifPlayer";
 import { disposeResources, hideResources } from "./entryLifecycle";
 import { orderSelection, paintSelection, paintSelectionRows } from "./imageSelection";
-import { createWindowShown, type WindowShown } from "./windowShown";
+import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
 import { refitNeeded, waitUntil } from "./waitUntil";
@@ -160,11 +160,14 @@ function windowShown(): WindowShown {
       return () => document.removeEventListener("visibilitychange", listener);
     },
     onWindowChange: (listener) => {
-      const handles = [getCurrentWindow().onFocusChanged(listener), getCurrentWindow().onResized(listener)];
+      const handles = [getCurrentWindow().onFocusChanged(onlyFocusGained(listener)), getCurrentWindow().onResized(listener)];
       handles.forEach((h) => h.catch((err) => console.warn("window listener registration failed", err)));
       return () => handles.forEach((h) => void h.then((off) => off()).catch(() => {}));
     },
-    isMinimized: () => getCurrentWindow().isMinimized(),
+    isMinimized: isHiddenProbe({
+      isMinimized: () => getCurrentWindow().isMinimized(),
+      isFocused: () => getCurrentWindow().isFocused(),
+    }),
   });
   created.subscribe(() => repaintAnimatedImages());
   windowShownInstance = created;

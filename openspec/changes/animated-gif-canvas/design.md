@@ -79,7 +79,7 @@ Alternative considered: one cache entry per frame. It would let the LRU drop sin
 
 ### Decision 5: Fallbacks keep today's behavior
 
-A GIF with one frame stays kind 1. A GIF with more than 1000 frames, or a total above 100,000,000 bytes, is served as kind 1, so the first frame shows. Any decoder failure also serves kind 1. The `gif` crate has its own per-frame memory limit, 50 MB by default. A 3600x3600 frame that wezterm accepts can fail there. A truncated GIF that WebKit tolerates can fail there too. Today's first-frame behavior is the floor, never an error. Only a failure to read the GIF dimensions returns an error, as today.
+A GIF with one frame stays kind 1. A GIF with more than 1000 frames, or a total above 100,000,000 bytes, is served as kind 1, so the first frame shows. Any decoder failure also serves kind 1. The `gif` crate has its own per-frame memory limit, 50 MB by default. A 3600x3600 frame that wezterm accepts can fail there. A truncated GIF that WebKit tolerates can fail there too: when only the trailer is missing and two or more frames decoded, those frames are served as kind 2; a cut inside a block keeps kind 1, because the decoder reports both the same way and the byte walk tells them apart. A GIF that fell back to kind 1 is remembered by content hash (256 at most) so a refetch skips the decode. Today's first-frame behavior is the floor, never an error. Only a failure to read the GIF dimensions returns an error, as today.
 
 ```mermaid
 flowchart LR

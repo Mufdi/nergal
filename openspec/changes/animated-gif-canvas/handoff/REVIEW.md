@@ -36,3 +36,35 @@ Alcance: `git diff main...HEAD -- src/`. `npx tsc --noEmit` pasa sin errores. No
 7. `src/components/terminal/gifPlayer.ts:30` y `src/components/terminal/terminalService.ts:1572`: una excepción en `shouldRun` o en `onFrame` corta el loop sin dejar rastro.
    - Si `windowShown()` lanza (por ejemplo, `getCurrentWindow` falla en la primera llamada), el tick termina con `timer` null.
    - Se recupera en el próximo draw, así que el efecto es leve. Fix: capturar y loguear con `console.warn`.
+
+## Adversarial review
+
+Alcance: `git diff main...HEAD` en `src-tauri/src/terminal/image_fetch.rs` y `src/components/terminal/*`. `cargo test image_fetch` pasa. `pnpm test` pasa: 72 archivos, 813 tests.
+
+Sin defectos en el packing ni en el parsing. Los offsets coinciden: header de 9 bytes, count en el offset 9, frames y delays al final. La longitud del body es la misma en backend y frontend: 4 + (w × h × 4 + 4) × N. No hay overflow: el pre-check usa u64 y `checked_mul`. El `image` 0.24.9 siempre compone frames del tamaño del screen, así que el chequeo de dimensiones nunca falla. Los timers se limpian en hide, dispose, evict y decode fallido. No hay acceso a archivos nuevo ni respuestas al PTY.
+
+### Important
+
+1. `src/components/terminal/terminalService.ts:163` y `src/components/terminal/windowShown.ts:52`: un evento de pérdida de foco reactiva la animación con la ventana oculta.
+   - Defecto: `onFocusChanged` llama a `query` sin mirar el payload. `query` pone `shown = !minimized` y nada más.
+   - Una ventana tapada o en otro workspace no está minimizada. Por eso `isMinimized()` responde false y el flag vuelve a true.
+   - `recheck()` tiene el mismo efecto: cualquier draw con el flag en false consulta `isMinimized()` y lo pone en true.
+   - Escenario: el usuario maximiza el navegador encima de Nergal. WebKitGTK marca el documento hidden, pero el foco perdido dispara `query`. Claude sigue escribiendo y cada draw llama a `recheck()`. El GIF sigue animando a su tasa en una ventana invisible.
+   - Contradice el spec: "WHEN the document becomes hidden THEN no frame timer fires".
+   - Fix: en el adaptador de `terminalService.ts`, reenviar `onFocusChanged` solo con `payload === true`. En la dependencia `isMinimized`, responder "oculto" si la ventana está minimizada o no tiene foco (`isFocused()` false). Los tests bloqueados de `windowShown` siguen válidos, porque el cambio vive en el adaptador.
+
+### Nit
+
+2. `src-tauri/src/terminal/image_fetch.rs:178`: un error en el último frame descarta toda la animación.
+   - Defecto: `frame.ok()?` devuelve `None` ante cualquier error, aunque ya haya varios frames decodificados.
+   - El `gif` 0.13.3 devuelve `UnexpectedEof` si falta el trailer `0x3B` (`gif-0.13.3/src/reader/mod.rs:213`).
+   - Escenario: un GIF de 60 frames sin trailer o con el final truncado. Los navegadores lo animan; Nergal muestra solo el primer frame.
+   - El spec pide justo este fallback, así que no es un bug de implementación. Fix opcional: con 2 o más frames completos, servir kind 2 con esos frames y ajustar el spec.
+
+3. `src-tauri/src/terminal/image_fetch.rs:180`: el veredicto de fallback no se recuerda, y cada refetch repite el decode.
+   - Defecto: cada hide libera los bitmaps, y cada show vuelve a llamar `terminal_image`. El backend decodifica todo otra vez.
+   - Escenario: un screen recording de 1920x1080 con 40 frames. Cada cambio de sesión decodifica unos 12 frames (100 MB) y los descarta para servir kind 1.
+   - Un GIF kind 2 de 480x270 con 100 frames manda 52 MB por IPC en cada vuelta a la sesión.
+   - El costo está acotado por los slots y los límites. Fix: guardar por hash, en la sesión, que el GIF cae en kind 1, y saltar el decode en los refetch.
+
+Veredicto: aprobable tras corregir el hallazgo 1; los nits pueden quedar como follow-up.

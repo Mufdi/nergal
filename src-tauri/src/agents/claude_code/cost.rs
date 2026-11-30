@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::Path;
 
 use serde::Serialize;
@@ -128,6 +128,37 @@ pub fn scan_transcript(path: &Path) -> TranscriptScan {
         cost: summary.with_cost(),
         last_effort,
     }
+}
+
+pub(crate) const SCAN_BLOCK_BYTES: usize = 1 << 20;
+pub(crate) const MAX_CACHED_TRANSCRIPTS: usize = 64;
+
+#[derive(Debug, Default)]
+struct ScanState {
+    offset: u64,
+    identity: Option<u64>,
+    summary: CostSummary,
+    last_effort: Option<String>,
+}
+
+fn needs_parse(_line: &[u8]) -> bool {
+    true
+}
+
+fn scan_from<R: Read + Seek>(_reader: &mut R, _state: &mut ScanState) {}
+
+fn file_identity(_meta: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+#[cfg(test)]
+fn cached_offset(_path: &Path) -> Option<u64> {
+    None
+}
+
+#[cfg(test)]
+fn cache_len() -> usize {
+    0
 }
 
 /// Parse a single transcript JSONL line into a [`RawCost`].
@@ -331,3 +362,7 @@ mod tests {
         assert_eq!(scan.last_effort, None);
     }
 }
+
+#[cfg(test)]
+#[path = "cost_scan_tests.rs"]
+mod scan_tests;

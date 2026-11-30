@@ -199,6 +199,15 @@ fn read_tail(path: &Path, budget: usize) -> Result<String> {
 }
 
 #[cfg(test)]
+fn read_tail_from<R: std::io::Read + std::io::Seek>(
+    _reader: &mut R,
+    _len: u64,
+    _budget: usize,
+) -> Result<String> {
+    Ok(String::new())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -259,3 +268,7 @@ mod tests {
         assert!(tail.contains("line-999"));
     }
 }
+
+#[cfg(test)]
+#[path = "read_tail_tests.rs"]
+mod read_tail_tests;

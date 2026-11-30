@@ -161,6 +161,7 @@ function windowShown(): WindowShown {
     },
     onWindowChange: (listener) => {
       const handles = [getCurrentWindow().onFocusChanged(listener), getCurrentWindow().onResized(listener)];
+      handles.forEach((h) => h.catch((err) => console.warn("window listener registration failed", err)));
       return () => handles.forEach((h) => void h.then((off) => off()).catch(() => {}));
     },
     isMinimized: () => getCurrentWindow().isMinimized(),
@@ -1544,7 +1545,8 @@ function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
     if ("frames" in bitmap) {
       const frame = bitmap.frames[entry.animations.frameOf(run.hash)] ?? bitmap.frames[0];
       ctx.drawImage(frame as ImageBitmap, p.sx, p.sy, p.sw, p.sh, r.dx, r.dy, r.dw, r.dh);
-      entry.animations.start(run.hash, bitmap.delays);
+      if (windowShown().isShown()) entry.animations.start(run.hash, bitmap.delays);
+      else windowShown().recheck();
     } else {
       ctx.drawImage(bitmap, p.sx, p.sy, p.sw, p.sh, r.dx, r.dy, r.dw, r.dh);
     }
@@ -1567,8 +1569,12 @@ function repaintImageRows(entry: Entry, hash: string): void {
 }
 
 function isAnimationVisible(entry: Entry, hash: string): boolean {
+  const shown = windowShown();
+  if (!shown.isShown()) {
+    shown.recheck();
+    return false;
+  }
   return (
-    windowShown().isShown() &&
     entry.rowsByHash.has(hash) &&
     entry.container.style.display !== "none" &&
     !hiddenRegions.has(entry.region) &&

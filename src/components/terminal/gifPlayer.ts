@@ -19,13 +19,32 @@ export interface GifPlayer {
 interface HashState extends ClockState {
   timer: number | null;
   ticking: boolean;
+  lastTick: number;
+  throttled: boolean;
+}
+
+export const MIN_TICK_MS = 33;
+
+// The tick ceiling delays ticks past their frame's deadline, so frames whose time already elapsed are skipped instead of played late.
+function catchUp(state: ClockState, delays: readonly number[], now: number): ClockState {
+  let frame = state.frame;
+  let due = state.due;
+  for (let i = 0; i < delays.length; i++) {
+    frame = (frame + 1) % delays.length;
+    due += normalizeDelay(delays[frame]);
+    if (due > now) break;
+  }
+  return { frame, due: Math.max(due, now) };
 }
 
 export function createGifPlayer(opts: GifPlayerOptions): GifPlayer {
   const states = new Map<string, HashState>();
 
   function schedule(hash: string, state: HashState, delays: readonly number[]): void {
-    const wait = Math.max(0, state.due - opts.now());
+    const now = opts.now();
+    const ceiling = state.lastTick + MIN_TICK_MS - now;
+    const wait = Math.max(0, state.due - now, ceiling);
+    state.throttled = ceiling > state.due - now;
     state.timer = opts.setTimeout(() => tick(hash, delays), wait);
   }
 
@@ -33,13 +52,23 @@ export function createGifPlayer(opts: GifPlayerOptions): GifPlayer {
     const state = states.get(hash);
     if (!state) return;
     state.timer = null;
-    if (!opts.shouldRun(hash)) return;
-    const next = advance(state, delays, opts.now());
+    try {
+      if (!opts.shouldRun(hash)) return;
+    } catch (err) {
+      console.warn("gif shouldRun failed", err);
+      return;
+    }
+    const now = opts.now();
+    const next = state.throttled ? catchUp(state, delays, now) : advance(state, delays, now);
     state.frame = next.frame;
     state.due = next.due;
+    state.lastTick = now;
     state.ticking = true;
     try {
       opts.onFrame(hash);
+    } catch (err) {
+      console.warn("gif onFrame failed", err);
+      return;
     } finally {
       state.ticking = false;
     }
@@ -51,7 +80,7 @@ export function createGifPlayer(opts: GifPlayerOptions): GifPlayer {
       if (delays.length < 2) return;
       let state = states.get(hash);
       if (!state) {
-        state = { frame: 0, due: 0, timer: null, ticking: false };
+        state = { frame: 0, due: 0, timer: null, ticking: false, lastTick: -Infinity, throttled: false };
         states.set(hash, state);
       }
       if (state.timer !== null || state.ticking) return;

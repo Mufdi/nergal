@@ -4,6 +4,13 @@
 
 The system SHALL let the user open a Linear issue as a non-singleton document tab of the right panel, with type `linear-issue` and id `linear-issue:<issueId>`. The tab SHALL render the issue as a single column with the same body, detail cache and actions as the floating detail, and its drill-in history SHALL be independent of the floating detail. Tabs are session-scoped, so opening one SHALL require an active session.
 
+#### Scenario: Converting without a session keeps the detail open
+
+- **GIVEN** no session is active and the floating detail is open
+- **WHEN** the user presses `T` or clicks "Open as tab (T)"
+- **THEN** a toast SHALL explain that tabs are session-scoped
+- **AND** the floating detail SHALL stay open
+
 #### Scenario: Open as tab from the floating detail toolbar
 
 - **GIVEN** the floating detail is open for issue `FRI-605` and a session is active
@@ -86,6 +93,13 @@ The panel SHALL be a focus zone (`data-focus-zone="linear"`). List rows SHALL pa
 - **WHEN** the user presses `T`
 - **THEN** the tab `linear-issue:<A>` SHALL open and become active
 - **AND** no floating detail SHALL open or close as a side effect
+
+#### Scenario: T on a panel row wins over an open floating detail
+
+- **GIVEN** the floating detail is open for issue B and the panel zone has focus with a row for issue A selected
+- **WHEN** the user presses `T`
+- **THEN** the tab `linear-issue:<A>` SHALL open
+- **AND** the floating detail SHALL stay open on issue B
 
 #### Scenario: T inside the floating detail converts it to a tab
 

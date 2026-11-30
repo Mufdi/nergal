@@ -52,13 +52,19 @@ Orden de ejecución, test-first en cada paso.
    - Importar `openTabAction` de `./rightPanel`.
    - Agregar `openAsTab: "Open as tab (T)"` a `LINEAR_ACTION_LABELS`.
    - Agregar `openLinearIssueTabAction = atom(null, (get, set, issueId: string) => ...)`: sin sesión activa, toast `{ message: "Open as tab", description: "Tabs are session-scoped — select a session first.", type: "info" }` y salir. Si no, `set(openTabAction, { tab: { id: \`linear-issue:${issueId}\`, type: "linear-issue", label, data: { issueId } }, activate: true })`. `label` = `${identifier} ${title}` si el issue está en `linearIssuesAtom`, o `"Issue"` si no (identifier opcional: usar solo `title` si falta).
-   - Test: `src/stores/linearIssueTab.test.ts` (vitest, `createStore`, siembra de `activeSessionIdAtom`, `linearIssuesAtom` y `tabStateMapAtom`).
+   - Test: `src/stores/linearIssueTab.test.ts` (vitest, `createStore`, siembra de `activeSessionIdAtom`, `linearIssuesAtom` y `tabStateMapAtom`). `linear.ts` importa `invoke`/`listen` al cargar: el test abre con `const invoke = vi.hoisted(...)` y `vi.mock("@/lib/tauri", () => ({ invoke, listen: vi.fn() }))`, como `src/stores/linearPrefsAtoms.test.ts:4-5`.
 
 2. Toolbar (`LinearTaskView.tsx`)
    - `LinearVerbToolbar` recibe `onConvertToTab?: () => void`. Si existe, renderiza primero `<ToolbarAction label={LINEAR_ACTION_LABELS.openAsTab}>` con icono `PanelRight` (agregar a los imports de lucide).
    - Agregar `data-linear-nav-root` al contenedor externo de `LinearIssueBody` en ambas ramas (`:1086` y `:1498`) para que el tab enfoque ahí.
 
-3. Tab (`src/components/linear/LinearIssueTab.tsx`, nuevo)
+3. Resolver puro (`src/stores/linearTabVerb.ts`, nuevo)
+   - `resolveLinearTabVerb({ code, mods: { ctrl, alt, meta, shift }, inField, inLinearZone, inPanelZone, detailIssueId, selectedRowId }): { id: string; fromModal: boolean } | null`.
+   - Devuelve `null` si `code !== "KeyT"`, hay algún modificador, `inField`, o no está en la zona `linear`. Si no, elige el id: con `inPanelZone`, `selectedRowId ?? detailIssueId`; fuera del panel, `detailIssueId ?? selectedRowId`. `fromModal = !inPanelZone`.
+   - Motivo: el listener actual resuelve `issueId ?? selectedRow` (`LinearTaskDetail.tsx` en el cálculo de `id`), así que con el modal abierto `T` sobre una fila abriría el issue del modal. ClickUp tiene el mismo defecto; no se copia ni se toca.
+
+3b. Tab (`src/components/linear/LinearIssueTab.tsx`, nuevo)
+   - El toolbar y los verbos usan el id vigente del controller (`c.issueId`, que sigue el drill-in), no el prop raíz `issueId`; `ClickUpTaskTab` hace lo mismo con `c.taskId`.
    - Copia estructural de `ClickUpTaskTab.tsx`: `useState(rootIssueId)`, controller con `setIssueId` que ignora `null`, `wrapperRef`, efecto de foco al nav root cuando `focusZoneAtom === "panel"`.
    - Listener de verbos `S/W/P/B/R/C` acotado a `wrapperRef.current.contains(target)`, con las mismas reglas que `LinearTaskDetail`: `R` solo si el issue está bound o pinned; `C` solo con sesión activa (en Linear no exige bound; replicar `LinearTaskDetail.tsx`, no ClickUp).
    - Listener `Ctrl+←/→` para `c.stepHistory`, acotado al wrapper.
@@ -71,10 +77,10 @@ Orden de ejecución, test-first en cada paso.
 
 5. Detalle flotante (`LinearTaskDetail.tsx`)
    - `useSetAtom(openLinearIssueTabAction)`.
-   - `convertToTab(id, fromModal)`: llama la action; si `fromModal`, `suppressLinearDetailCloseFocus()` y `setIssueId(null)`. Orden: la action primero, para que un toast de "sin sesión" no cierre el modal; si no hay sesión activa, no cerrar el modal (`if (!activeSessionId) return` tras la action, o leer el resultado vía `activeSessionId`).
-   - Agregar `"KeyT"` a `VERB_KEYS`. Calcular `inPanelZone = !!target?.closest("[data-focus-zone='panel']")` y llamar `convertToTab(id, !inPanelZone)` (aquí `inLinearZone` ya está garantizado por el guard existente).
+   - `convertToTab(id, fromModal)` en este orden exacto: `if (!activeSessionId) { openIssueTab(id); return; }` (la action muestra el toast y el modal queda abierto, sin tocar el flag); luego `openIssueTab(id)`; y solo si `fromModal`, `suppressLinearDetailCloseFocus()` y `setIssueId(null)`. Poner el flag sin cerrar el modal lo dejaría encendido y el siguiente cierre con Esc no devolvería el foco al panel (el efecto lo consume en `LinearTaskDetail.tsx:111`). ClickUp cierra el modal aunque no haya sesión (`ClickUpTaskDetail.tsx:66-71`); Linear no lo copia.
+   - Agregar `"KeyT"` a `VERB_KEYS` y, para esa tecla, delegar en `resolveLinearTabVerb` (con `inPanelZone = !!target?.closest("[data-focus-zone='panel']")`); si devuelve `null` no se hace nada, si no, `convertToTab(id, fromModal)`.
    - Pasar `onConvertToTab={() => convertToTab(issueId, true)}` a `LinearVerbToolbar`.
-   - Agregar `convertToTab` o sus dependencias al array de deps del efecto.
+   - Deps del efecto: agregar `openIssueTab` y `setIssueId` (estables), no `convertToTab` (se recrea en cada render). Sin `eslint-disable`: si `convertToTab` se declara dentro del efecto o usa solo esas deps, el lint queda limpio.
 
 6. Docs
    - `docs/patterns.md` §13: una frase indicando que Linear sigue el mismo contrato (`LinearIssueTab`, tipo `linear-issue`, id `linear-issue:<id>`). §1.5 agrega `T` de Linear a la lista de verbos de letra suelta de ClickUp.
@@ -94,7 +100,8 @@ Orden de ejecución, test-first en cada paso.
 |---|---|---|
 | 3 | Foco del tab no llega al nav root | Atributo `data-linear-nav-root` + efecto por `focusZoneAtom`, igual que ClickUp |
 | 5 | El modal pelea foco al cerrar | `suppressLinearDetailCloseFocus()` antes de `setIssueId(null)` |
-| 5 | `T` desde el panel cierra un modal ajeno | `fromModal = !inPanelZone` |
+| 5 | `T` desde el panel cierra un modal ajeno o abre su issue | `fromModal = !inPanelZone` y el resolver prefiere la fila en el panel |
+| 5 | Flag de foco queda encendido sin sesión | Chequeo de sesión antes de `suppressLinearDetailCloseFocus()` |
 | 3 | Verbos duplicados modal + tab | El tab no lleva zona `linear` |
 
 ## Fuera de alcance

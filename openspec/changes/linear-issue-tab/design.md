@@ -53,3 +53,11 @@ Los verbos de letra suelta no son entradas de `src/stores/shortcuts.ts` (`docs/p
 
 - El listener del tab y el del modal podrían disparar juntos. Mitigación: el tab no lleva `data-focus-zone="linear"`, así que el listener del modal ignora los eventos que nacen dentro de él.
 - Foco tras convertir desde el modal. Mitigación: reusar `suppressLinearDetailCloseFocus` (`src/stores/linear.ts:333`) antes de cerrar.
+
+## Revision 1: iprev round 1
+
+- **Qué issue abre `T`.** Con el modal abierto, resolver `issueId ?? selectedRow` hace que `T` sobre una fila abra el issue del modal. Decisión: un resolver puro `resolveLinearTabVerb` que, dentro de la zona `panel`, prefiere la fila seleccionada. Alternativa descartada: copiar el cálculo de ClickUp (mismo defecto); ClickUp queda sin tocar por alcance.
+- **Testabilidad.** Una función `!inPanelZone` no cubre modificadores ni campos. El resolver recibe `code`, modificadores, `inField`, zonas e ids, y devuelve `{ id, fromModal } | null`, así los scenarios de teclado se prueban en vitest sin DOM.
+- **Orden sin sesión.** El chequeo de sesión va antes de `suppressLinearDetailCloseFocus()`. Sin sesión: toast, el modal queda abierto y el flag intacto. ClickUp cierra el modal igualmente; Linear no lo copia.
+- **Id del tab.** Toolbar y verbos del tab usan `c.issueId` (sigue el drill-in), no el prop raíz.
+- **Deps del efecto.** `openIssueTab` y `setIssueId`, sin `convertToTab` ni `eslint-disable`.

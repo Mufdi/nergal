@@ -8,7 +8,7 @@ const MAX_IN_FLIGHT_FETCHES = 2;
 const UNSUPPORTED_FORMAT = "unsupported image format";
 
 export interface ImageHeader {
-  kind: 0 | 1;
+  kind: 0 | 1 | 2;
   width: number;
   height: number;
   body: Uint8Array<ArrayBuffer>;
@@ -25,6 +25,7 @@ export interface ImageCacheOptions<B extends CachedBitmap> {
   fetch: (key: string, hash: string) => Promise<ArrayBuffer>;
   decode: (header: ImageHeader) => Promise<B>;
   onReady: (hash: string) => void;
+  onDrop?: (hash: string) => void;
 }
 
 export interface ImageCache<B extends CachedBitmap> {
@@ -44,6 +45,14 @@ export function parseImageHeader(buf: ArrayBuffer): ImageHeader {
     height: view.getUint32(5, true),
     body: new Uint8Array(buf, HEADER_BYTES),
   };
+}
+
+export function headerFrameCount(_header: ImageHeader): number {
+  return 0;
+}
+
+export function headerSize(header: ImageHeader): number {
+  return header.width * header.height * 4;
 }
 
 export function headerPixels(header: ImageHeader): Uint8ClampedArray<ArrayBuffer> {

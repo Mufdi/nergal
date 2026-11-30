@@ -3,6 +3,8 @@ import {
   createImageCache,
   IMAGE_BUDGET_BYTES,
   IMAGE_CEILING_BYTES,
+  headerFrameCount,
+  headerSize,
   parseImageHeader,
 } from "./imageCache";
 
@@ -753,5 +755,147 @@ describe("dispose", () => {
 
     expect(bitmap.close).toHaveBeenCalledTimes(1);
     expect(t.ready).toEqual([]);
+  });
+});
+
+function animBuf(width: number, height: number, frames: number, bodyFrames = frames): ArrayBuffer {
+  const frameBytes = width * height * 4;
+  const out = new ArrayBuffer(9 + 4 + bodyFrames * frameBytes + bodyFrames * 4);
+  const view = new DataView(out);
+  view.setUint8(0, 2);
+  view.setUint32(1, width, true);
+  view.setUint32(5, height, true);
+  view.setUint32(9, frames, true);
+  return out;
+}
+
+function animHarness() {
+  const dropped: string[] = [];
+  const bitmaps: Bitmap[] = [];
+  const pendingFetch = new Map<string, ReturnType<typeof deferred<ArrayBuffer>>>();
+  const pendingDecode: { header: Header; d: ReturnType<typeof deferred<Bitmap>> }[] = [];
+  const cache = createImageCache<Bitmap>({
+    key: "sess::shell",
+    fetch: (_key, hash) => {
+      const d = deferred<ArrayBuffer>();
+      pendingFetch.set(hash, d);
+      return d.promise;
+    },
+    decode: (header) => {
+      const d = deferred<Bitmap>();
+      pendingDecode.push({ header, d });
+      return d.promise;
+    },
+    onReady: () => {},
+    onDrop: (hash) => dropped.push(hash),
+  });
+
+  async function fetched(hash: string, buffer: ArrayBuffer): Promise<void> {
+    cache.get(hash);
+    pendingFetch.get(hash)?.resolve(buffer);
+    await flush();
+  }
+
+  async function ready(hash: string, buffer: ArrayBuffer): Promise<Bitmap> {
+    await fetched(hash, buffer);
+    const header = parseImageHeader(buffer);
+    const bitmap: Bitmap = { width: header.width, height: header.height, close: vi.fn<() => void>() };
+    bitmaps.push(bitmap);
+    pendingDecode[pendingDecode.length - 1].d.resolve(bitmap);
+    await flush();
+    return bitmap;
+  }
+
+  return { cache, dropped, pendingDecode, pendingFetch, fetched, ready };
+}
+
+describe("kind 2 header", () => {
+  it("reads the kind, the unaligned frame count and the reserved size", () => {
+    const header = parseImageHeader(animBuf(2, 3, 3));
+
+    expect(header.kind).toBe(2);
+    expect(headerFrameCount(header)).toBe(3);
+    expect(headerSize(header)).toBe((2 * 3 * 4 + 4) * 3);
+  });
+
+  it("keeps the width x height x 4 size for a still image", () => {
+    expect(headerSize(parseImageHeader(buf(0, 2, 3)))).toBe(24);
+  });
+});
+
+describe("animation entries", () => {
+  it("reserves frames plus delays when the decode starts, then returns to 0 on releaseAll", async () => {
+    const t = animHarness();
+
+    const bitmap = await t.ready("g", animBuf(2, 3, 3));
+
+    expect(t.cache.bytes()).toBe(84);
+    t.cache.releaseAll();
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(t.cache.bytes()).toBe(0);
+  });
+
+  it("counts a 24-frame 1000x1000 animation as 96,000,096 bytes and evicts the older image for the next one", async () => {
+    const t = animHarness();
+    const older = await t.ready("a", sizedBuf(100));
+    t.cache.setVisible(new Set(["g", "b"]));
+
+    await t.fetched("g", animBuf(1000, 1000, 24));
+    expect(t.cache.bytes()).toBe(100 * MB + 96_000_096);
+
+    await t.fetched("b", sizedBuf(100));
+    expect(older.close).toHaveBeenCalledTimes(1);
+    expect(t.dropped).toEqual(["a"]);
+  });
+
+  it("an evicted animation closes its bitmap and gives back its full size", async () => {
+    const t = animHarness();
+    const anim = await t.ready("g", animBuf(2, 3, 3));
+
+    await t.ready("big", sizedBuf(256));
+
+    expect(anim.close).toHaveBeenCalledTimes(1);
+    expect(t.cache.bytes()).toBe(256 * MB);
+    expect(t.dropped).toEqual(["g"]);
+  });
+
+  it.each([
+    ["a frame count of 0", animBuf(1, 1, 0)],
+    ["a frame count of 1001", animBuf(1, 1, 1001)],
+    ["a body shorter than its frame count", animBuf(1, 1, 2, 1)],
+  ])("%s ends the entry as dead without decoding", async (_name, buffer) => {
+    const t = animHarness();
+
+    await t.fetched("g", buffer);
+
+    expect(t.pendingDecode).toHaveLength(0);
+    expect(t.cache.bytes()).toBe(0);
+    expect(t.cache.get("g")).toBeUndefined();
+  });
+});
+
+describe("onDrop", () => {
+  it("fires once for a failed decode and releases its reserved size", async () => {
+    const t = animHarness();
+    await t.fetched("g", animBuf(1, 1, 2));
+
+    t.pendingDecode[0].d.reject(new Error("decode failed"));
+    await flush();
+
+    expect(t.dropped).toEqual(["g"]);
+    expect(t.cache.bytes()).toBe(0);
+  });
+
+  it.each([
+    ["releaseAll", (c: ReturnType<typeof animHarness>["cache"]) => c.releaseAll()],
+    ["dispose", (c: ReturnType<typeof animHarness>["cache"]) => c.dispose()],
+  ])("%s reports every ready and every still-decoding hash once", async (_name, drop) => {
+    const t = animHarness();
+    await t.ready("ready", animBuf(1, 1, 2));
+    await t.fetched("decoding", animBuf(1, 1, 2));
+
+    drop(t.cache);
+
+    expect([...t.dropped].sort()).toEqual(["decoding", "ready"]);
   });
 });

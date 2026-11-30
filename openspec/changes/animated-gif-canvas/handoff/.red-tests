@@ -1,0 +1,8 @@
+58b47a341097df1e1998ef9f71137d60b9ec49b5  src/components/terminal/gifClock.test.ts
+ff4a32adb96843beda6574d25be1e0982a8b7d54  src/components/terminal/gifPlayer.test.ts
+e56e4fa302bbd2680afccb741d25c4f47a5d3666  src/components/terminal/animatedBitmap.test.ts
+6ca96ee8b8df9b15d2edd9fe05eba76013496edf  src/components/terminal/imageSelection.test.ts
+7012e9bb34b04670e176295084acd7794d00cf2a  src/components/terminal/entryLifecycle.test.ts
+7747b93e67ceb9e67a0da5fb78af0d12ae65398a  src/components/terminal/windowShown.test.ts
+9398a1c0e9053cf4f9a4a7e73e1576f054960601  src/components/terminal/imageCache.test.ts
+334d649784e3a663f9abd8d8a650961c55ff1ef5  src-tauri/src/terminal/image_fetch_tests.rs

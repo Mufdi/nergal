@@ -1,15 +1,15 @@
 ## 1. Codex launches without the shared daemon
 
-- [ ] 1.1 Find the first openai/codex release that ships `--no-daemon` (tags and `tui/src/cli.rs` history) and record it in `handoff/evidence.md`.
-- [ ] 1.2 Test (Red): update `spawn_resume_modes_map_to_correct_codex_flags`, `spawn_carries_folded_preamble_in_spec_prompt_only_on_fresh_launch` and `permission_presets_map_to_real_codex_0139_flags` in `src-tauri/src/agents/codex/adapter.rs` to the scenarios of "Codex runs without the shared app-server daemon", and add the older-version case (no `--no-daemon`). Make the argv builder testable without `codex` on PATH, so the tests are not silent no-ops.
-- [ ] 1.3 `CodexAdapter::spawn` pushes `--no-daemon` first on every path, gated on the cached version.
+- [x] 1.1 Find the first openai/codex release that ships `--no-daemon` (tags and `tui/src/cli.rs` history) and record it in `handoff/evidence.md`.
+- [x] 1.2 Test (Red): update `spawn_resume_modes_map_to_correct_codex_flags`, `spawn_carries_folded_preamble_in_spec_prompt_only_on_fresh_launch` and `permission_presets_map_to_real_codex_0139_flags` in `src-tauri/src/agents/codex/adapter.rs` to the scenarios of "Codex runs without the shared app-server daemon", and add the older-version case (no `--no-daemon`). Make the argv builder testable without `codex` on PATH, so the tests are not silent no-ops.
+- [x] 1.3 `CodexAdapter::spawn` pushes `--no-daemon` first on every path, gated on the cached version.
 
 ## 2. Shell pid single source and process identity core
 
-- [ ] 2.1 Test (Red): `/proc/<pid>/stat` parsing (comm with spaces and `)`, parent field, start time field); `ancestors_of` and `start_time_of` on the test process (Linux-gated); non-Linux stubs.
-- [ ] 2.2 Test (Red): `AgentRuntimeState` shell pid set with a pty-id compare (stale pty id ignored), cleared by `mark_dead`, `mark_dead_if` and `forget_session`; `resolve_caller` covers every scenario of "Cooperative identity from the env hint" over fake maps, including nearest-ancestor-wins, a Claude Code chain (shim → claude → shell), a Codex chain (shim → codex → shell) and a deep chain (shim → codex-native → node → prelude → shell) within the 16-level walk.
-- [ ] 2.3 `src-tauri/src/platform_proc.rs` helpers with `cfg(target_os = "linux")` and stubs.
-- [ ] 2.4 `live_ptys` value `{ pty_id, shell_pid, turn_owner }`, `set_shell_pid`, `shell_pid`, `resolve_caller` in `src-tauri/src/agents/state.rs`; `src-tauri/src/pty.rs` registers the shell pid after `spawn_pty`; the hook server's top-level check reads `shell_pid` from the agent state.
+- [x] 2.1 Test (Red): `/proc/<pid>/stat` parsing (comm with spaces and `)`, parent field, start time field); `ancestors_of` and `start_time_of` on the test process (Linux-gated); non-Linux stubs.
+- [x] 2.2 Test (Red): `AgentRuntimeState` shell pid set with a pty-id compare (stale pty id ignored), cleared by `mark_dead`, `mark_dead_if` and `forget_session`; `resolve_caller` covers every scenario of "Cooperative identity from the env hint" over fake maps, including nearest-ancestor-wins, a Claude Code chain (shim → claude → shell), a Codex chain (shim → codex → shell) and a deep chain (shim → codex-native → node → prelude → shell) within the 16-level walk.
+- [x] 2.3 `src-tauri/src/platform_proc.rs` helpers with `cfg(target_os = "linux")` and stubs.
+- [x] 2.4 `live_ptys` value `{ pty_id, shell_pid, turn_owner }`, `set_shell_pid`, `shell_pid`, `resolve_caller` in `src-tauri/src/agents/state.rs`; `src-tauri/src/pty.rs` registers the shell pid after `spawn_pty`; the hook server's top-level check reads `shell_pid` from the agent state.
 
 ## 3. MCP daemon identity on Linux
 
@@ -26,7 +26,7 @@
 
 - [ ] 5.1 Check against the installed binary: the `codex app-server` stdio handshake (initialize → initialized → `hooks/list` with `cwds: [home]`), that the call starts no MCP server and runs no hook, and which app-server call (if any) reports the effective hooks feature state. Print only event names, `enabled` and trust statuses of entries whose command starts with `nergal hook`. Record request and response shapes in `handoff/evidence.md`.
 - [ ] 5.2 Test (Red): `classify()` fixtures: busy-signal hooks present, trusted and enabled → `ok`; one Nergal hook `untrusted` or `modified`, a busy-signal hook disabled, or the `stop` hook missing → `needs_attention`; managed-only, empty, malformed, or no Nergal entry → `unknown`; non-Nergal hooks ignored. `probe()` with an injected fake binary: missing → unknown, error exit → unknown, silent past the timeout → unknown and the child killed; the scan completes without waiting; no Codex config write.
-- [ ] 5.3 New `src-tauri/src/agents/codex/hook_trust.rs`; single-flight background task after startup and every rescan (concurrent requests fold into one rerun, covered by a test in 5.2); cache in the agent state; event to the frontend; `list_available_agents` reads the cache.
+- [ ] 5.3 New `src-tauri/src/agents/codex/hook_trust.rs`; single-flight background task after startup and every rescan (it also runs `CodexAdapter::refresh_version`, so the `--no-daemon` version gate sees the installed version; until it runs, an unknown version gets the flag) (concurrent requests fold into one rerun, covered by a test in 5.2); cache in the agent state; event to the frontend; `list_available_agents` reads the cache.
 
 ## 6. No wake before the first turn; wake only into a ready agent
 

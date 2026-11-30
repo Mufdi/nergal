@@ -1006,8 +1006,15 @@ fn spawn_pty(
         .instances
         .lock()
         .map_err(|e| e.to_string())?
-        .insert(pty_id, instance);
+        .insert(pty_id.clone(), instance);
     drop(replaced);
+
+    if agent_session
+        && let Some(pid) = child_pid
+        && let Some(agents) = app.try_state::<crate::agents::state::AgentRuntimeState>()
+    {
+        agents.set_shell_pid(session_id, &pty_id, pid);
+    }
 
     Ok(())
 }

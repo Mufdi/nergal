@@ -33,6 +33,9 @@ pub struct CodexAdapter {
     /// `rollout-*.jsonl` by its `session_meta.cwd` (newest-after-spawn alone
     /// grabs the wrong file when another codex session is around or on resume).
     session_cwds: Arc<DashMap<String, PathBuf>>,
+    /// Output of `codex --version`, cached by `refresh_version`; `spawn` is
+    /// synchronous and cannot probe it.
+    version: Arc<parking_lot::Mutex<Option<String>>>,
 }
 
 impl Default for CodexAdapter {
@@ -68,8 +71,24 @@ impl CodexAdapter {
             config_root,
             tails: Arc::new(DashMap::new()),
             session_cwds: Arc::new(DashMap::new()),
+            version: Arc::new(parking_lot::Mutex::new(None)),
         }
     }
+}
+
+const NO_DAEMON_SINCE: (u64, u64, u64) = (0, 156, 0);
+
+/// An unknown or unparseable version gets the flag: a current Codex is the
+/// likelier install, and a missing flag lets Codex spawn its daemon.
+fn supports_no_daemon(version: Option<&str>) -> bool {
+    let parsed = version.and_then(|raw| {
+        let token = raw
+            .split_whitespace()
+            .find(|t| t.starts_with(|c: char| c.is_ascii_digit()))?;
+        let mut parts = token.split(['.', '-', '+']).map(|p| p.parse::<u64>().ok());
+        Some((parts.next()??, parts.next()??, parts.next()??))
+    });
+    parsed.is_none_or(|v| v >= NO_DAEMON_SINCE)
 }
 
 /// Argv for `codex`, without the launch prompt (it travels out of band). The
@@ -77,9 +96,12 @@ impl CodexAdapter {
 fn codex_args(
     resume_from: Option<&str>,
     preset: crate::models::PermissionPreset,
-    _version: Option<&str>,
+    version: Option<&str>,
 ) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
+    if supports_no_daemon(version) {
+        args.push("--no-daemon".into());
+    }
     // Sentinels shared with the rest of the adapters:
     //   - "continue"    → `codex resume --last`     (latest session)
     //   - "resume_pick" → `codex resume`            (Codex shows a picker)
@@ -190,7 +212,9 @@ impl AgentAdapter for CodexAdapter {
         crate::platform_spawn::NoWindow::no_window(&mut cmd);
         let out = cmd.arg("--version").output().await.ok()?;
         let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if raw.is_empty() { None } else { Some(raw) }
+        let version = if raw.is_empty() { None } else { Some(raw) };
+        *self.version.lock() = version.clone();
+        version
     }
 
     fn spawn(&self, ctx: &SpawnContext<'_>) -> Result<SpawnSpec, AdapterError> {
@@ -202,7 +226,8 @@ impl AgentAdapter for CodexAdapter {
             .launch_options
             .map(|opts| opts.permission_preset)
             .unwrap_or_default();
-        let args = codex_args(ctx.resume_from, preset, None);
+        let version = self.version.lock().clone();
+        let args = codex_args(ctx.resume_from, preset, version.as_deref());
         // Codex takes the prompt as a positional `[PROMPT]` arg, which the
         // `resume` subcommand reinterprets as a session id — so the preamble
         // only rides a fresh launch. Re-inject on resume falls to the next turn.

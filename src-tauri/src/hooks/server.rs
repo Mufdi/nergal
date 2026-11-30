@@ -402,7 +402,9 @@ pub async fn start_hook_server(
                 let top_level = match (parsed.as_ref(), nergal_sid.as_deref()) {
                     (Some(raw), Some(sid)) => {
                         let chain = parse_agent_chain(raw);
-                        let shell_pid = app.state::<crate::pty::PtyManager>().agent_shell_pid(sid);
+                        let shell_pid = app
+                            .try_state::<crate::agents::state::AgentRuntimeState>()
+                            .and_then(|agents| agents.shell_pid(sid));
                         if let (Some(c), Some(shell)) = (chain.as_ref(), shell_pid)
                             && !c.complete
                             && !c.entries.iter().any(|(pid, _)| *pid == shell)

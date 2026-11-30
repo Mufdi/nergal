@@ -549,21 +549,62 @@ pub struct ProcStat {
 }
 
 /// Parses after the last `)`: the comm field may itself hold spaces and `)`.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn parse_proc_stat(_line: &str) -> Option<ProcStat> {
-    None
+#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
+pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
+    let rest = &line[line.rfind(')')? + 1..];
+    let mut fields = rest.split_whitespace();
+    // `rest` starts at field 3 (state): ppid is field 4, pgrp 5, starttime 22.
+    let ppid = fields.nth(1)?.parse().ok()?;
+    let pgrp = fields.next()?.parse().ok()?;
+    let start_time = fields.nth(16)?.parse().ok()?;
+    Some(ProcStat {
+        ppid,
+        pgrp,
+        start_time,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_stat(pid: u32) -> Option<ProcStat> {
+    parse_proc_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Ancestors of `pid` from its parent upward, at most `max_depth`. Empty on
 /// targets without `/proc`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
+pub fn ancestors_of(pid: u32, max_depth: usize) -> Vec<u32> {
+    let mut chain = Vec::new();
+    let mut current = pid;
+    while chain.len() < max_depth {
+        let Some(stat) = read_proc_stat(current) else {
+            break;
+        };
+        if stat.ppid <= 1 {
+            break;
+        }
+        chain.push(stat.ppid);
+        current = stat.ppid;
+    }
+    chain
+}
+
+#[cfg(not(target_os = "linux"))]
+#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
 pub fn ancestors_of(_pid: u32, _max_depth: usize) -> Vec<u32> {
     Vec::new()
 }
 
 /// Start time of `pid` in clock ticks since boot. `None` on targets without
 /// `/proc` or when the process is gone.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
+pub fn start_time_of(pid: u32) -> Option<u64> {
+    read_proc_stat(pid).map(|s| s.start_time)
+}
+
+#[cfg(not(target_os = "linux"))]
+#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
 pub fn start_time_of(_pid: u32) -> Option<u64> {
     None
 }

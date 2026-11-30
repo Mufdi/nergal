@@ -15,3 +15,11 @@ Main CI green on `0090912` (the branch base; `17c12bc` is docs-only and skipped 
 - Test-writer (sonnet) added Red tests and compiling stubs: `codex_args(resume_from, preset, version)` in `src-tauri/src/agents/codex/adapter.rs` (today's argv, no flag); `ProcStat`, `parse_proc_stat`, `ancestors_of`, `start_time_of` in `src-tauri/src/platform_proc.rs` (None/empty); `CallerError`, `set_shell_pid`, `shell_pid`, `resolve_caller` in `src-tauri/src/agents/state.rs` (no-op / None / hint echo).
 - Red run: `cargo test` 1634 passed, 21 failed (all new, on assertions), 5 ignored; clippy clean.
 - Locked: `src-tauri/src/agents/caller_identity_tests.rs`. The adapter and platform_proc tests are inline in production files: the Builder must not change their `mod tests` blocks (checked by diff after Green).
+
+## Groups 1-2 Green (2026-11-30)
+
+- Builder (sonnet): `codex_args` with `supports_no_daemon` (>= 0.156.0 or unknown) and a version cache filled by `refresh_version`; Linux `/proc` helpers with non-Linux stubs; `live_ptys` value `LivePty { pty_id, shell_pid, turn_owner }`, `TurnOwner { Group, Completed }`, `set_shell_pid` (pty-id compare), `shell_pid`, `resolve_caller`; `spawn_pty` registers the agent shell pid; the hook top-level check reads `shell_pid` from the agent state.
+- Deviation: nothing called `refresh_version`, so the version cache stays empty and every launch gets `--no-daemon` (correct for installed 0.172). Ruling: the group-5 background task also runs `refresh_version` (task 5.3 updated); the scan stays spawn-free.
+- Locks unchanged; the inline Red `mod tests` blocks in `adapter.rs` and `platform_proc.rs` are byte-identical to `b739b5e`.
+- Gates: `cargo test` exit 0 (lib 1655 passed, 0 failed, 5 ignored); `cargo clippy --all-targets -- -D warnings` exit 0; `cargo fmt --check` exit 0; work gates 6a/6c/6d PASS, Red locks PASS.
+- 6b WARN justified: `#[allow(dead_code)]` on `LivePty.turn_owner` and `cfg_attr(not(test), allow(dead_code))` on the `/proc` helpers, each with a WHY comment; groups 3 and 6 wire them and must remove the allows.

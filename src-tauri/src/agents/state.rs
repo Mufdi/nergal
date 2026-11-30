@@ -163,7 +163,7 @@ pub struct AgentRuntimeState {
     /// `nergal_session_id → pty id` of the PTY currently backing the session.
     /// Written only by the PTY lifecycle; the pty id lets a stale teardown
     /// (older PTY) avoid clearing a newer PTY's entry.
-    live_ptys: Arc<DashMap<String, String>>,
+    live_ptys: Arc<DashMap<String, LivePty>>,
     /// `nergal_session_id → root status` reported over OSC 7501. Kept apart from
     /// `session_activity`: writing the status there would reset the `just_idled`
     /// window and invent a hook mode.
@@ -172,6 +172,20 @@ pub struct AgentRuntimeState {
     /// has the protocol on. The agent PTY is an interactive shell, so reports printed by plain
     /// data (`cat`, `curl`) before or after Claude Code must not become the root status.
     program_status_armed: Arc<DashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnOwner {
+    Group(i32),
+    Completed,
+}
+
+#[derive(Debug, Clone)]
+struct LivePty {
+    pty_id: String,
+    shell_pid: Option<u32>,
+    #[allow(dead_code)] // later groups record the turn owner
+    turn_owner: Option<TurnOwner>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,20 +251,32 @@ impl AgentRuntimeState {
 
     /// Overwrites any prior pty id: the newest reservation owns the entry.
     pub fn mark_live(&self, session_id: &str, pty_id: &str) {
-        self.live_ptys
-            .insert(session_id.to_string(), pty_id.to_string());
+        self.live_ptys.insert(
+            session_id.to_string(),
+            LivePty {
+                pty_id: pty_id.to_string(),
+                shell_pid: None,
+                turn_owner: None,
+            },
+        );
     }
 
     pub fn live_pty(&self, session_id: &str) -> Option<String> {
-        self.live_ptys.get(session_id).map(|p| p.clone())
+        self.live_ptys.get(session_id).map(|p| p.pty_id.clone())
     }
 
     /// Registers the PTY's shell pid only while `pty_id` is still the
     /// session's PTY.
-    pub fn set_shell_pid(&self, _session_id: &str, _pty_id: &str, _pid: u32) {}
+    pub fn set_shell_pid(&self, session_id: &str, pty_id: &str, pid: u32) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.pty_id == pty_id
+        {
+            live.shell_pid = Some(pid);
+        }
+    }
 
-    pub fn shell_pid(&self, _session_id: &str) -> Option<u32> {
-        None
+    pub fn shell_pid(&self, session_id: &str) -> Option<u32> {
+        self.live_ptys.get(session_id).and_then(|l| l.shell_pid)
     }
 
     /// The live session a caller runs in: the nearest ancestor that is a live
@@ -258,9 +284,22 @@ impl AgentRuntimeState {
     pub fn resolve_caller(
         &self,
         hint: Option<&str>,
-        _ancestors: &[u32],
+        ancestors: &[u32],
     ) -> Result<String, CallerError> {
-        hint.map(str::to_string).ok_or(CallerError::Unidentified)
+        let bound = ancestors
+            .iter()
+            .find_map(|pid| {
+                self.live_ptys
+                    .iter()
+                    .find(|e| e.shell_pid == Some(*pid))
+                    .map(|e| e.key().clone())
+            })
+            .ok_or(CallerError::Unidentified)?;
+        match hint {
+            None => Ok(bound),
+            Some(h) if self.resolve_session_hint(h).as_deref() == Some(bound.as_str()) => Ok(bound),
+            Some(_) => Err(CallerError::Unidentified),
+        }
     }
 
     pub fn mark_dead(&self, session_id: &str) {
@@ -271,7 +310,7 @@ impl AgentRuntimeState {
     /// teardown of an old PTY cannot kill a newer one's entry.
     pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) {
         self.live_ptys
-            .remove_if(session_id, |_, current| current == pty_id);
+            .remove_if(session_id, |_, current| current.pty_id == pty_id);
     }
 
     pub fn apply_program_status(
@@ -281,7 +320,10 @@ impl AgentRuntimeState {
         action: ReportAction,
         now: u64,
     ) -> Option<StatusChange> {
-        let live = self.live_ptys.get(session_id).is_some_and(|p| *p == pty_id);
+        let live = self
+            .live_ptys
+            .get(session_id)
+            .is_some_and(|p| p.pty_id == pty_id);
         if !live {
             return None;
         }
@@ -325,7 +367,10 @@ impl AgentRuntimeState {
 
     /// A newer PTY's arming replaces the older one's, so the old shell stops being believed.
     pub fn arm_program_status(&self, session_id: &str, pty_id: &str) {
-        let live = self.live_ptys.get(session_id).is_some_and(|p| *p == pty_id);
+        let live = self
+            .live_ptys
+            .get(session_id)
+            .is_some_and(|p| p.pty_id == pty_id);
         if !live {
             return;
         }

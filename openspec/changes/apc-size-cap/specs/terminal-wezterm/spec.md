@@ -13,7 +13,7 @@ The system SHALL pass every PTY read through an APC guard before either parser s
 
 #### Scenario: A kitty image sent in one APC still works
 
-- **GIVEN** a kitty transmission `ESC _ G a=T,f=100,i=7 ; <base64 of a 1 MiB PNG> ESC \` in a single APC
+- **GIVEN** a kitty transmission `ESC _ G a=T,f=32,s=512,v=512,i=7 ; <base64 of 1 MiB of raw RGBA> ESC \` in a single APC
 - **WHEN** the PTY output carries it
 - **THEN** the guard SHALL pass every byte unchanged
 - **AND** termwiz SHALL produce one kitty action for image 7, as it does without the guard
@@ -65,7 +65,7 @@ The system SHALL pass every PTY read through an APC guard before either parser s
 
 #### Scenario: A cut chunked kitty APC sends no reply
 
-- **GIVEN** a session cap of 63 bytes and a kitty transmission `ESC _ G a=T,f=100,i=9,q=0,m=1 ;` (23 body bytes) with a base64 body past the cap and no terminator, so the cut chunk holds 40 base64 characters
+- **GIVEN** a session cap of 74 bytes and a kitty transmission `ESC _ G a=t,f=32,s=100,v=100,i=9,q=0,m=1 ;` (34 body bytes) with a base64 body past the cap and no terminator, so the cut chunk holds 40 base64 characters
 - **WHEN** the guard cuts it and the session processes the result
 - **THEN** the session SHALL queue no kitty reply to the PTY
 - **AND** the gate SHALL hold an open transfer before the next kitty action arrives
@@ -73,5 +73,5 @@ The system SHALL pass every PTY read through an APC guard before either parser s
 
 #### Scenario: A cut chunked query sends no reply
 
-- **WHEN** the same cut applies to `ESC _ G a=q,i=9,q=0,m=1 ;` with a body past the cap
+- **WHEN** the same cut applies to `ESC _ G a=q,i=9,q=0,m=1 ;` (18 body bytes) with a session cap of 58 bytes and a body past the cap
 - **THEN** the session SHALL queue no kitty reply to the PTY

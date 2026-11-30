@@ -38,6 +38,8 @@ pub trait SessionDelivery: Send + Sync {
     /// return (paste failure) short-circuits before any callback: the caller
     /// treats it as failed without waiting on `on_settled`.
     fn wake_idle(&self, session_id: &str, note: &str, on_settled: SettleCallback) -> Result<()>;
+    /// Whether the target's agent PTY would accept a paste right now.
+    fn ready_for_wake(&self, session_id: &str) -> bool;
     /// Emit a frontend Tauri event (best-effort; a no-op without a live app).
     fn emit(&self, event: &str, payload: Value);
     /// See [`EmitHandle`].
@@ -107,6 +109,10 @@ impl SessionDelivery for AppBridge {
         Ok(())
     }
 
+    fn ready_for_wake(&self, _session_id: &str) -> bool {
+        false
+    }
+
     fn emit(&self, event: &str, payload: Value) {
         let _ = self.app.emit(event, payload);
     }
@@ -130,10 +136,27 @@ impl SessionDelivery for NoopDelivery {
         // fires (design D4).
         Err(anyhow::anyhow!("no live app for delivery"))
     }
+    fn ready_for_wake(&self, _session_id: &str) -> bool {
+        false
+    }
     fn emit(&self, _event: &str, _payload: Value) {}
     fn emit_handle(&self) -> EmitHandle {
         Box::new(|_, _| {})
     }
+}
+
+/// A wake is pasted only into the process group that completed the last turn, in raw mode, while
+/// the session is idle. Targets without process groups accept the completed marker alone.
+// Wired into the app bridge in the Green step; until then only tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn wake_ready(
+    _turn_owner: Option<crate::agents::state::TurnOwner>,
+    _foreground: Option<i32>,
+    _canonical: Option<bool>,
+    _idle: bool,
+    _has_process_groups: bool,
+) -> bool {
+    false
 }
 
 /// Strip everything that could steer the terminal off a relayed string before it
@@ -277,7 +300,7 @@ pub(crate) mod test_support {
     use super::*;
     use std::sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     /// Captures the `on_settled` callback instead of running a real 250ms PTY
@@ -288,6 +311,8 @@ pub(crate) mod test_support {
         captured: Mutex<Option<SettleCallback>>,
         emitted: Arc<Mutex<Vec<(String, Value)>>>,
         fail_paste: bool,
+        ready: AtomicBool,
+        ready_checks: AtomicUsize,
     }
 
     impl MockDelivery {
@@ -298,7 +323,17 @@ pub(crate) mod test_support {
                 captured: Mutex::new(None),
                 emitted: Arc::new(Mutex::new(Vec::new())),
                 fail_paste,
+                ready: AtomicBool::new(true),
+                ready_checks: AtomicUsize::new(0),
             }
+        }
+
+        pub(crate) fn set_ready(&self, ready: bool) {
+            self.ready.store(ready, Ordering::SeqCst);
+        }
+
+        pub(crate) fn ready_checks(&self) -> usize {
+            self.ready_checks.load(Ordering::SeqCst)
         }
 
         pub(crate) fn pastes(&self) -> usize {
@@ -340,6 +375,11 @@ pub(crate) mod test_support {
             self.paste_count.fetch_add(1, Ordering::SeqCst);
             *self.captured.lock().unwrap() = Some(on_settled);
             Ok(())
+        }
+
+        fn ready_for_wake(&self, _session_id: &str) -> bool {
+            self.ready_checks.fetch_add(1, Ordering::SeqCst);
+            self.ready.load(Ordering::SeqCst)
         }
 
         fn emit(&self, event: &str, payload: Value) {
@@ -562,3 +602,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "delivery_wake_ready_tests.rs"]
+mod wake_ready_tests;

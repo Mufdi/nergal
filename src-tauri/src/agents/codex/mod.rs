@@ -18,6 +18,7 @@
 //! nergal.
 
 pub mod adapter;
+pub mod hook_trust;
 pub mod rollout_resolver;
 pub mod rollout_tail;
 pub mod setup;

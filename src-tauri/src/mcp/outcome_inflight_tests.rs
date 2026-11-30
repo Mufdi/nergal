@@ -32,6 +32,10 @@ impl SessionDelivery for ProbeDelivery {
         Ok(())
     }
 
+    fn ready_for_wake(&self, _session_id: &str) -> bool {
+        true
+    }
+
     fn emit(&self, _event: &str, _payload: serde_json::Value) {}
 
     fn emit_handle(&self) -> EmitHandle {

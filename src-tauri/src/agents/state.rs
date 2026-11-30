@@ -275,6 +275,18 @@ impl AgentRuntimeState {
         }
     }
 
+    /// Records the turn owner only while `pty_id` is still the session's PTY.
+    // Wired by the hook server, the OSC 7501 path and the send path in the Green step.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn record_turn_owner(&self, _session_id: &str, _pty_id: &str, _owner: TurnOwner) {}
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn turn_owner(&self, session_id: &str) -> Option<TurnOwner> {
+        self.live_ptys
+            .get(session_id)
+            .and_then(|l| l.turn_owner.clone())
+    }
+
     pub fn shell_pid(&self, session_id: &str) -> Option<u32> {
         self.live_ptys.get(session_id).and_then(|l| l.shell_pid)
     }
@@ -559,6 +571,10 @@ impl AgentRuntimeState {
 #[cfg(test)]
 #[path = "caller_identity_tests.rs"]
 mod caller_identity_tests;
+
+#[cfg(test)]
+#[path = "turn_owner_tests.rs"]
+mod turn_owner_tests;
 
 #[cfg(test)]
 #[path = "liveness_tests.rs"]

@@ -2,3 +2,9 @@
 9e67d1894a4b816de27bc82d03e915968a8b51f8  src-tauri/src/mcp/peer_identity_tests.rs
 7e4b954ee05c5268ac7f2036c4b3ed5a8df1b53d  src-tauri/src/hooks/hook_identity_tests.rs
 8623e3115d7d7322696ded33e0f3f0c3fa766064  src-tauri/src/hooks/cli_ack_tests.rs
+d8e70759592e87c14596eda2c904a167aadd40c5  src-tauri/src/agents/codex/hook_trust_tests.rs
+3493551e678b3b305cb9837ebb77be4542dfb83c  src-tauri/src/agents/turn_owner_tests.rs
+bd3bf64ec88b88b1523ef6832a2ba227abc49b47  src-tauri/src/mcp/delivery_wake_ready_tests.rs
+ca875d4a784c0f330c583d11f722984cfacba677  src-tauri/src/mcp/messaging_wake_gate_tests.rs
+da1503cfe47183d8d5c9d16a6e4bc58681336904  src-tauri/src/mcp/relay_wording_tests.rs
+27b92dedfe2753d10474b2f6495740f8909e251a  src-tauri/src/pty_turn_owner_tests.rs

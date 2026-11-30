@@ -885,6 +885,10 @@ mod warmup_liveness_tests;
 mod annotations_tests;
 
 #[cfg(test)]
+#[path = "relay_wording_tests.rs"]
+mod relay_wording_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::Database;

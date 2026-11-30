@@ -185,6 +185,20 @@ fn reports_apply(agent_session: bool, armed: bool) -> bool {
     agent_session && armed
 }
 
+/// The turn owner a root-status change leaves behind: the foreground group, recorded only when
+/// the root goes `Working` to `Done`/`Idle` (a first startup `Idle` report is not a turn end),
+/// and never the shell's own group. Targets without process groups record the bare marker.
+// Called from `apply_program_reports` in the Green step; until then only tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+fn osc_turn_owner(
+    _change: &crate::agents::state::StatusChange,
+    _foreground: Option<i32>,
+    _shell_pid: Option<u32>,
+    _has_process_groups: bool,
+) -> Option<crate::agents::state::TurnOwner> {
+    None
+}
+
 fn apply_program_reports(
     app: &AppHandle,
     session_id: &str,
@@ -3395,6 +3409,10 @@ mod deliver_prompt_tests;
 #[cfg(test)]
 #[path = "pty_program_status_tests.rs"]
 mod pty_program_status_tests;
+
+#[cfg(test)]
+#[path = "pty_turn_owner_tests.rs"]
+mod pty_turn_owner_tests;
 
 #[cfg(test)]
 #[path = "pty_review_tests.rs"]

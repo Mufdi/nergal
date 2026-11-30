@@ -167,6 +167,8 @@ fn enabled() -> crate::config::CrossSessionConfig {
 
 fn target_with_root(ctx: &DaemonContext, sid: &str, hook: Option<(&str, u64)>, root: RootState) {
     ctx.agents.mark_live(sid, "pty-1");
+    ctx.agents
+        .record_turn_owner(sid, "pty-1", crate::agents::state::TurnOwner::Group(4242));
     if let Some((mode, last_activity)) = hook {
         ctx.agents
             .set_activity_for_test(sid, mode, None, last_activity);

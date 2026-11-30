@@ -91,6 +91,23 @@ pub async fn ready_drain(
     pasted
 }
 
+/// Re-checks a withheld wake with doubling backoff (`first_delay` up to `max_delay`) while the
+/// session is live, idle and has queued messages, and drains on the first ready check. Returns
+/// the count pasted.
+// Spawned from the wake paths in the Green step; until then only tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn readiness_poll(
+    _db: SharedDb,
+    _agents: AgentRuntimeState,
+    _delivery: Arc<dyn delivery::SessionDelivery>,
+    _session_id: String,
+    _enabled: bool,
+    _first_delay: std::time::Duration,
+    _max_delay: std::time::Duration,
+) -> usize {
+    0
+}
+
 pub fn schedule_ready_drain(
     db: SharedDb,
     agents: AgentRuntimeState,
@@ -567,7 +584,10 @@ mod tests {
             pinned_linear_issue_ids: Vec::new(),
         };
         ctx.db.lock().unwrap().create_session(&s).unwrap();
-        ctx.agents.mark_live(id, &format!("pty-test-{id}"));
+        let pty = format!("pty-test-{id}");
+        ctx.agents.mark_live(id, &pty);
+        ctx.agents
+            .record_turn_owner(id, &pty, crate::agents::state::TurnOwner::Group(4242));
     }
 
     fn cfg(max_hops: u32, msg_budget: u32) -> crate::config::CrossSessionConfig {
@@ -738,3 +758,7 @@ mod status_tests;
 #[cfg(test)]
 #[path = "messaging_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "messaging_wake_gate_tests.rs"]
+mod wake_gate_tests;

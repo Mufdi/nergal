@@ -1,2 +1,4 @@
 ae87072aef4cc31c9ec47a4fd6caeaca792cb5ce  src-tauri/src/mcp/annotations_tests.rs
 e8f8669f620a001d92419d3dafdfbb2507cfacfa  src-tauri/src/mcp/shim.rs
+68e27b2e4eb802d4f3b92018114e32fa3f708072  src-tauri/src/mcp/directory_whoami_tests.rs
+4b77d50602241d3796c4ac726e42a2624bdce2db  src-tauri/src/mcp/summary/runner.rs

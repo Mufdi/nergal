@@ -904,6 +904,7 @@ mod tests {
                 "get_git_status",
             ]
         );
+        assert_eq!(tools, tool_definitions());
     }
 
     #[tokio::test]

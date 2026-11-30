@@ -36,6 +36,17 @@ fn in_flight() -> &'static DashSet<String> {
     M.get_or_init(DashSet::new)
 }
 
+#[cfg(test)]
+fn test_triggers() -> &'static DashSet<String> {
+    static M: OnceLock<DashSet<String>> = OnceLock::new();
+    M.get_or_init(DashSet::new)
+}
+
+#[cfg(test)]
+pub(crate) fn was_triggered(session_id: &str) -> bool {
+    test_triggers().contains(session_id)
+}
+
 fn gen_semaphore() -> &'static Semaphore {
     static S: OnceLock<Semaphore> = OnceLock::new();
     S.get_or_init(|| Semaphore::new(MAX_CONCURRENT))
@@ -54,6 +65,7 @@ fn gen_semaphore() -> &'static Semaphore {
 /// single-flight `insert` (sole correctness gate) → bail if present; (3) arm the
 /// debounce at spawn time; (4) spawn detached; (5) prelude + dirty re-check
 /// inside the task.
+#[cfg_attr(test, allow(unreachable_code))]
 pub fn maybe_spawn(
     db: &SharedDb,
     agents: &AgentRuntimeState,
@@ -62,6 +74,13 @@ pub fn maybe_spawn(
     transcript_path: &str,
     consumed_last_stop_at: u64,
 ) {
+    // Tests never spawn: a real backend could run from the developer's config.
+    #[cfg(test)]
+    {
+        test_triggers().insert(session_id.to_string());
+        let _ = (db, agents, project, transcript_path, consumed_last_stop_at);
+        return;
+    }
     // (1) Debounce: cheap DashMap read; bail without spawning if inside window.
     if let Some(prev) = last_run().get(session_id)
         && prev.elapsed() < DEBOUNCE

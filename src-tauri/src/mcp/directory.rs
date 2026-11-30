@@ -470,3 +470,7 @@ mod tests {
         assert_eq!(d.summary.as_deref(), Some("did the thing"));
     }
 }
+
+#[cfg(test)]
+#[path = "directory_whoami_tests.rs"]
+mod directory_whoami_tests;

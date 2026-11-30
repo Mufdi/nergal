@@ -150,8 +150,12 @@ fn shapes(runs: &[ImageRun]) -> Vec<Shape> {
 
 fn assert_blank_cells(s: &mut TerminalSession, row: usize, columns: usize) {
     let grid = s.grid_snapshot();
-    for col in 0..columns {
-        assert_eq!(grid.rows[row][col].ch, " ", "row {row} column {col}");
+    assert!(
+        grid.rows[row].len() >= columns,
+        "row {row} is shorter than {columns} columns"
+    );
+    for (col, cell) in grid.rows[row].iter().take(columns).enumerate() {
+        assert_eq!(cell.ch, " ", "row {row} column {col}");
     }
 }
 

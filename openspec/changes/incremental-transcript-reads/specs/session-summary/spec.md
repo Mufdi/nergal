@@ -11,6 +11,13 @@ The cost scan of a Claude Code transcript SHALL read only the bytes appended sin
 - **THEN** the scan SHALL report 500 input tokens, equal to the cache-free reference scan of the same file
 - **AND** the second scan SHALL read only the appended bytes
 
+#### Scenario: Second scan ignores bytes before the offset
+
+- **GIVEN** a transcript scanned once, with line 1 holding 100 input tokens
+- **WHEN** line 1 is rewritten in place to 900 input tokens with the same length and inode, one usage line of 100 tokens is appended, and the file is scanned again
+- **THEN** the total SHALL count line 1 as 100 and the new line as 100, ignoring the rewrite
+- **AND** the total SHALL differ from the cache-free reference scan, which counts 900
+
 #### Scenario: Effort survives a scan with no new effort
 
 - **GIVEN** a scanned transcript whose last assistant record has effort `high`

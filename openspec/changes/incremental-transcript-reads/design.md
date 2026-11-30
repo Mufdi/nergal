@@ -56,7 +56,7 @@ The scan reads 1 MiB blocks and carries the unconsumed remainder to the next blo
 
 ### D5b. Atomic commit and strict UTF-8
 
-The scan commits the offset and the sums together after each processed block. If a read fails, the scan discards the uncommitted rest and returns the last committed state. The next scan resumes from that offset. Lines are decoded with `std::str::from_utf8`. A line that is not valid UTF-8 is skipped, as `lines()` does today, so totals stay equal.
+The scan commits the offset and the sums together after each processed block. The committed offset is the end of the last consumed line, not the end of the block read. A partial line carried past the block boundary stays uncommitted, so the next scan rereads it. If a read fails, the scan discards the uncommitted rest and returns the last committed state. The next scan resumes from that offset. Lines are decoded with `std::str::from_utf8`. A line that is not valid UTF-8 is skipped, as `lines()` does today, so totals stay equal.
 
 ### D6. Seek-based tail read
 
@@ -109,3 +109,9 @@ None.
 - D2: identity and length come from `file.metadata()` on the opened handle.
 - Read-error seam: a generic core `scan_from<R: Read>(reader, &mut ScanState)` lets a test reader fail after N bytes.
 - D3 wording: the scan consumes an unterminated object only if it passes `needs_parse`. An object with neither `usage` nor `effort` carries no tokens, so totals match.
+
+## Revision 3: iprev round 3
+
+- D5b: the committed offset is the end of the last consumed line, not the end of the block read.
+- Incremental proof: a new scenario rewrites line 1 in place without changing length or inode, appends a line, and scans again. The total ignores the rewrite and differs from `full_scan_reference`, which proves the second scan did not reread old bytes. A cached offset alone cannot prove this, since it also equals the file length after a full read.
+- Read-error test: the usage line crosses the block-1 and block-2 boundary, so the test proves the carried partial line is reread after the error.

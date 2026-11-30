@@ -17,7 +17,8 @@ The system SHALL let the user open a Linear issue as a non-singleton document ta
 - **WHEN** the user clicks the "Open as tab (T)" toolbar button
 - **THEN** a tab with id `linear-issue:<id of FRI-605>` SHALL be created and activated in the right panel
 - **AND** the floating detail SHALL close
-- **AND** focus SHALL NOT return to the Linear panel or the terminal
+- **AND** the focus zone SHALL be set to the panel so the new tab takes focus
+- **AND** focus SHALL NOT return to the Linear panel list or the terminal
 
 #### Scenario: Reopening an issue reactivates its tab
 

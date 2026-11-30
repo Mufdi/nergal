@@ -61,3 +61,8 @@ Los verbos de letra suelta no son entradas de `src/stores/shortcuts.ts` (`docs/p
 - **Orden sin sesión.** El chequeo de sesión va antes de `suppressLinearDetailCloseFocus()`. Sin sesión: toast, el modal queda abierto y el flag intacto. ClickUp cierra el modal igualmente; Linear no lo copia.
 - **Id del tab.** Toolbar y verbos del tab usan `c.issueId` (sigue el drill-in), no el prop raíz.
 - **Deps del efecto.** `openIssueTab` y `setIssueId`, sin `convertToTab` ni `eslint-disable`.
+
+## Revision 2: iprev round 2
+
+- **Foco tras convertir desde el modal.** `LinearIssueTab` enfoca su nav root solo con `focusZoneAtom === "panel"`, y ni `FloatingPanel` ni `openTabAction` actualizan esa zona. Decisión: `convertToTab` llama `setFocusZone("panel")` antes de `setIssueId(null)` cuando `fromModal`. No es lógica pura, así que se cubre en el walk manual. ClickUp queda fuera de alcance.
+- **Ramas de `LinearIssueBody`.** Son tres (placeholder, modal, tab). El atributo `data-linear-nav-root` va solo en placeholder y tab.

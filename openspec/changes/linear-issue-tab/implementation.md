@@ -19,7 +19,7 @@ Linear UI:
 - `src/components/linear/LinearTaskView.tsx:233`: `useLinearIssueController({ issueId, setIssueId })`.
 - `src/components/linear/LinearTaskView.tsx:231`: tipo `LinearIssueController`.
 - `src/components/linear/LinearTaskView.tsx:1056-1064`: `LinearIssueBody({ c, layout: "modal" | "tab" })`; el layout `tab` ya existe (`isTab`).
-- `src/components/linear/LinearTaskView.tsx:1066-1092`: el contenedor externo enfocable (`tabIndex={0}`, `ref={setOuterRef}`) no tiene atributo de nav root; hay dos ramas (placeholder y contenido).
+- `src/components/linear/LinearTaskView.tsx:1066-1092`: el contenedor externo enfocable (`tabIndex={0}`, `ref={setOuterRef}`) no tiene atributo de nav root. `LinearIssueBody` tiene tres ramas con contenedor propio: placeholder (`:1086`), contenido del modal y contenido del tab (`:1495-1498`, `if (isTab)`).
 - `src/components/linear/LinearTaskView.tsx:1543` y `:1571`: `LinearIssueHistoryNav` y `LinearIssueTitleContent`, ya exportados.
 - `src/components/linear/LinearTaskView.tsx:1595`: `ToolbarAction` exportado.
 - `src/components/linear/LinearTaskView.tsx:1632`: `LinearVerbToolbar({ issueId })`; no recibe callback de convertir.
@@ -56,7 +56,7 @@ Orden de ejecución, test-first en cada paso.
 
 2. Toolbar (`LinearTaskView.tsx`)
    - `LinearVerbToolbar` recibe `onConvertToTab?: () => void`. Si existe, renderiza primero `<ToolbarAction label={LINEAR_ACTION_LABELS.openAsTab}>` con icono `PanelRight` (agregar a los imports de lucide).
-   - Agregar `data-linear-nav-root` al contenedor externo de `LinearIssueBody` en ambas ramas (`:1086` y `:1498`) para que el tab enfoque ahí.
+   - Agregar `data-linear-nav-root` solo en la rama placeholder (`:1086`, que también sirve al tab mientras carga) y en la rama del tab (`:1498`). NO en la rama del modal: el atributo es exclusivo del tab.
 
 3. Resolver puro (`src/stores/linearTabVerb.ts`, nuevo)
    - `resolveLinearTabVerb({ code, mods: { ctrl, alt, meta, shift }, inField, inLinearZone, inPanelZone, detailIssueId, selectedRowId }): { id: string; fromModal: boolean } | null`.
@@ -78,6 +78,7 @@ Orden de ejecución, test-first en cada paso.
 5. Detalle flotante (`LinearTaskDetail.tsx`)
    - `useSetAtom(openLinearIssueTabAction)`.
    - `convertToTab(id, fromModal)` en este orden exacto: `if (!activeSessionId) { openIssueTab(id); return; }` (la action muestra el toast y el modal queda abierto, sin tocar el flag); luego `openIssueTab(id)`; y solo si `fromModal`, `suppressLinearDetailCloseFocus()` y `setIssueId(null)`. Poner el flag sin cerrar el modal lo dejaría encendido y el siguiente cierre con Esc no devolvería el foco al panel (el efecto lo consume en `LinearTaskDetail.tsx:111`). ClickUp cierra el modal aunque no haya sesión (`ClickUpTaskDetail.tsx:66-71`); Linear no lo copia.
+   - Si `fromModal`, llamar `setFocusZone("panel")` (`focusZoneAtom` de `@/stores/shortcuts`, ya importado en este componente) antes de `setIssueId(null)`: ni `FloatingPanel` ni `openTabAction` lo actualizan, y `LinearIssueTab` solo enfoca su nav root cuando `focusZoneAtom === "panel"`. Orden final con sesión: `openIssueTab(id)`, `suppressLinearDetailCloseFocus()`, `setFocusZone("panel")`, `setIssueId(null)`.
    - Agregar `"KeyT"` a `VERB_KEYS` y, para esa tecla, delegar en `resolveLinearTabVerb` (con `inPanelZone = !!target?.closest("[data-focus-zone='panel']")`); si devuelve `null` no se hace nada, si no, `convertToTab(id, fromModal)`.
    - Pasar `onConvertToTab={() => convertToTab(issueId, true)}` a `LinearVerbToolbar`.
    - Deps del efecto: agregar `openIssueTab` y `setIssueId` (estables), no `convertToTab` (se recrea en cada render). Sin `eslint-disable`: si `convertToTab` se declara dentro del efecto o usa solo esas deps, el lint queda limpio.
@@ -101,6 +102,7 @@ Orden de ejecución, test-first en cada paso.
 | 3 | Foco del tab no llega al nav root | Atributo `data-linear-nav-root` + efecto por `focusZoneAtom`, igual que ClickUp |
 | 5 | El modal pelea foco al cerrar | `suppressLinearDetailCloseFocus()` antes de `setIssueId(null)` |
 | 5 | `T` desde el panel cierra un modal ajeno o abre su issue | `fromModal = !inPanelZone` y el resolver prefiere la fila en el panel |
+| 5 | El tab recién abierto no recibe foco | `setFocusZone("panel")` antes de cerrar el modal |
 | 5 | Flag de foco queda encendido sin sesión | Chequeo de sesión antes de `suppressLinearDetailCloseFocus()` |
 | 3 | Verbos duplicados modal + tab | El tab no lleva zona `linear` |
 

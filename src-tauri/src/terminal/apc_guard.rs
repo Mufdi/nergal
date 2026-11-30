@@ -2,8 +2,26 @@ use std::borrow::Cow;
 
 pub(crate) const APC_BODY_CAP: usize = 96 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
+enum State {
+    Ground,
+    Esc,
+    InApc { kept: usize },
+    Dropping,
+}
+
 pub(crate) struct ApcGuard {
     cap: usize,
+    state: State,
+}
+
+const CAN: u8 = 0x18;
+const SUB: u8 = 0x1a;
+const ESC: u8 = 0x1b;
+
+// Bytes vtparse's apc_string state keeps as body data.
+fn is_kept(b: u8) -> bool {
+    matches!(b, 0x00..=0x17 | 0x19 | 0x1c..=0x7f)
 }
 
 impl ApcGuard {
@@ -12,12 +30,62 @@ impl ApcGuard {
     }
 
     pub(crate) fn with_cap(cap: usize) -> Self {
-        Self { cap }
+        Self {
+            cap,
+            state: State::Ground,
+        }
     }
 
     pub(crate) fn guard<'a>(&mut self, bytes: &'a [u8]) -> Cow<'a, [u8]> {
-        let _ = self.cap;
-        Cow::Borrowed(bytes)
+        let mut out: Option<Vec<u8>> = None;
+        for (i, &b) in bytes.iter().enumerate() {
+            let mut emit = Some(b);
+            self.state = match self.state {
+                State::Ground => {
+                    if b == ESC {
+                        State::Esc
+                    } else {
+                        State::Ground
+                    }
+                }
+                State::Esc => match b {
+                    b'_' => State::InApc { kept: 0 },
+                    ESC | 0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f | 0xa0..=0xff => State::Esc,
+                    _ => State::Ground,
+                },
+                State::InApc { kept } => match b {
+                    ESC => State::Esc,
+                    CAN | SUB | 0x80..=0x9f => State::Ground,
+                    _ if is_kept(b) => {
+                        if kept >= self.cap {
+                            emit = Some(CAN);
+                            State::Dropping
+                        } else {
+                            State::InApc { kept: kept + 1 }
+                        }
+                    }
+                    _ => State::InApc { kept },
+                },
+                State::Dropping => match b {
+                    ESC => State::Esc,
+                    CAN | SUB | 0x80..=0x9f => State::Ground,
+                    _ => {
+                        emit = None;
+                        State::Dropping
+                    }
+                },
+            };
+            if emit != Some(b) && out.is_none() {
+                out = Some(bytes[..i].to_vec());
+            }
+            if let (Some(buf), Some(e)) = (out.as_mut(), emit) {
+                buf.push(e);
+            }
+        }
+        match out {
+            Some(buf) => Cow::Owned(buf),
+            None => Cow::Borrowed(bytes),
+        }
     }
 }
 

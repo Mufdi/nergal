@@ -44,6 +44,8 @@ pub trait SessionDelivery: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
     /// See [`EmitHandle`].
     fn emit_handle(&self) -> EmitHandle;
+    /// Starts the readiness poll for a session whose wake was withheld. A no-op without a live app.
+    fn schedule_readiness_poll(&self, _session_id: &str) {}
 }
 
 /// Guarantees `on_settled` fires exactly once even if the spawned settle task
@@ -107,6 +109,10 @@ impl SessionDelivery for AppBridge {
             guard.fire(ok);
         });
         Ok(())
+    }
+
+    fn schedule_readiness_poll(&self, session_id: &str) {
+        super::messaging::schedule_readiness_poll_for_app(&self.app, session_id);
     }
 
     fn ready_for_wake(&self, session_id: &str) -> bool {

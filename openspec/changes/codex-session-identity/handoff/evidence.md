@@ -60,3 +60,10 @@ Main CI green on `0090912` (the branch base; `17c12bc` is docs-only and skipped 
 - Stubs in `src/stores/agent.ts`: `HookStatus`, `hook_status?` on `AgentDetection`, `codexHookStatusAtom`, `codexHookNoticeVisibleAtom` (→ false), `refreshAgents` (no-op).
 - Red run: Rust 3 failed (new), vitest 4 failed (new), tsc clean, clippy clean.
 - Limits: the repo has no component-test setup (vitest node, no jsdom), so the rendered notice and its copy are covered by the walk and the frontend review. `readiness_poll` watches only queued cross-session messages; 6.4 must also make it cover pending worktree outcomes.
+
+## Group 6.3/6.4 + 8 (Green)
+
+- Worktree outcome wakes now pass `ready_for_wake`; a withheld outcome is re-tried by `readiness_poll_with_outcomes` (poll stays alive while `has_outcomes`). Tauri command `refresh_agents` reruns the agent rescan and the Codex hook-trust probe; `CodexHookNotice` renders in the Codex session view on `needs_attention`.
+- 6b: the Builder's `#[allow(clippy::too_many_arguments)]` was replaced by a `PollBackoff { first, max }` struct; the stale `cfg_attr(not(test), allow(dead_code))` on `ProcStat`/`parse_proc_stat` became `cfg_attr(not(target_os = "linux"), ...)` and the unused non-Linux `ancestors_of` stub was removed (every caller is Linux-gated). Gate 6b now PASS.
+- Locks: 12 locked files unchanged. `cargo test`: 1695 passed, 0 failed, 5 ignored (before the 6b cleanup); after it `cargo clippy --all-targets -D warnings` clean and `cargo test mcp::` 138 passed.
+- Gates: 6a PASS, 6b PASS, 6c PASS (gitleaks clean), 6d PASS, Red locks PASS.

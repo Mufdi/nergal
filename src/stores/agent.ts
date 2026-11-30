@@ -3,6 +3,7 @@ import { atomFamily } from "jotai/utils";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appStore } from "./jotaiStore";
 import { invoke } from "@/lib/tauri";
+import { activeSessionAtom } from "./workspace";
 
 /// Capability flags emitted by the Rust adapter via custom Serialize on
 /// `AgentCapability` (see `src-tauri/src/agents/mod.rs`). Stored as a string
@@ -47,10 +48,14 @@ export type HookStatus = "ok" | "needs_attention" | "unknown";
 
 export const codexHookStatusAtom = atom<HookStatus | null>(null);
 
-export const codexHookNoticeVisibleAtom = atom<boolean>(() => false);
+// `activeAgentMetadataAtom` has no production writer, so the session row is the fallback source.
+export const codexHookNoticeVisibleAtom = atom<boolean>((get) => {
+  const agentId = get(activeAgentMetadataAtom)?.id ?? get(activeSessionAtom)?.agent_id;
+  return agentId === "codex" && get(codexHookStatusAtom) === "needs_attention";
+});
 
 export async function refreshAgents(): Promise<void> {
-  void invoke;
+  await invoke("refresh_agents");
 }
 
 /// Compact metadata about a single agent from the adapter's perspective.
@@ -94,19 +99,40 @@ export const activateAgentMetadataAtom = atom(
 );
 
 let detachAgentsDetectedListener: UnlistenFn | null = null;
+let detachHookTrustListener: UnlistenFn | null = null;
 
 /// Wire up the `agents:detected` listener so the store reflects whatever the
 /// backend currently sees. Idempotent — call once at app startup. Detaches if
 /// called again (returning the prior unlisten function for tests).
 export async function setupAgentListeners(): Promise<UnlistenFn> {
-  if (detachAgentsDetectedListener) {
-    detachAgentsDetectedListener();
-  }
-  detachAgentsDetectedListener = await listen<AgentDetection[]>(
+  detachAgentsDetectedListener?.();
+  detachHookTrustListener?.();
+  const detachDetected = await listen<AgentDetection[]>(
     "agents:detected",
     (event) => {
       appStore.set(availableAgentsAtom, event.payload);
+      const codex = event.payload.find((a) => a.id === "codex");
+      if (codex?.hook_status) appStore.set(codexHookStatusAtom, codex.hook_status);
     },
   );
-  return detachAgentsDetectedListener;
+  const detachHookTrust = await listen<{ agent: string; status: HookStatus }>(
+    "agents:hook-trust",
+    (event) => {
+      if (event.payload.agent === "codex") {
+        appStore.set(codexHookStatusAtom, event.payload.status);
+      }
+    },
+  );
+  invoke<AgentDetection[]>("list_available_agents")
+    .then((agents) => {
+      const codex = Array.isArray(agents) ? agents.find((a) => a.id === "codex") : undefined;
+      if (codex?.hook_status) appStore.set(codexHookStatusAtom, codex.hook_status);
+    })
+    .catch(() => {});
+  detachAgentsDetectedListener = detachDetected;
+  detachHookTrustListener = detachHookTrust;
+  return () => {
+    detachDetected();
+    detachHookTrust();
+  };
 }

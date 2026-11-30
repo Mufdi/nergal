@@ -33,8 +33,8 @@
 - [x] 6.1 Test (Red): exhaustive table test of `wake_ready` over turn owner (none, group A, completed marker without group) × foreground (shell, group A, other group B, unreadable) × terminal mode (canonical, raw, unreadable) × session mode (idle, running): on unix, true only for owner A / foreground A / raw / idle (the user's invariant); the marker without group is accepted only on non-unix with an unreadable foreground (today's behavior). A `cfg(target_os = "macos")` case: a hook `Stop` records the foreground group without the ancestor check, never the shell's. The "shell in the foreground" case uses raw mode, so it tests the group check alone. Plus: the turn owner is recorded by a top-level `Stop` and by `agent_completed` (task 4.1 covers the walk tie), and by OSC 7501 only on a root change `Working` → `Done`/`Idle` through `apply_program_reports` (a first report `Idle` records nothing); it is cleared with the live entry; a fresh Codex session and a fresh Claude Code session (root status idle) get `queued` from `send_to_session` with nothing written; an agent relaunched in the same PTY and a raw-mode program (`vim`) in the foreground after the agent exited get nothing written; the first completed turn drains the queue; the readiness poll pastes once the agent is ready and stops when the session is not live, not idle, or has no queued message.
 - [x] 6.2 `turn_owner` in the agent state and its three setters; `send_to_session` reports `queued` without a matching turn owner; `wake_ready`; the app bridge reads `process_group_leader()` and `get_termios()` (ICANON) for the agent PTY; `SessionDelivery` readiness query (Noop/Mock implement it); the readiness poll with backoff.
 
-- [ ] 6.3 Test (Red): the worktree outcome wakes (`src-tauri/src/mcp/worktree_sessions.rs` ~522 and ~558, which call `wake_idle` directly) go through the same readiness gate: a target without a matching turn owner, with the shell in the foreground, or in canonical mode gets nothing pasted and the outcome stays pending until a ready drain.
-- [ ] 6.4 Route the worktree outcome wakes through the readiness gate (`ready_for_wake`) and the readiness poll.
+- [x] 6.3 Test (Red): the worktree outcome wakes (`src-tauri/src/mcp/worktree_sessions.rs` ~522 and ~558, which call `wake_idle` directly) go through the same readiness gate: a target without a matching turn owner, with the shell in the foreground, or in canonical mode gets nothing pasted and the outcome stays pending until a ready drain.
+- [x] 6.4 Route the worktree outcome wakes through the readiness gate (`ready_for_wake`) and the readiness poll.
 
 ## 7. Relayed label permits a reply
 
@@ -43,8 +43,8 @@
 
 ## 8. Hook trust notice (frontend)
 
-- [ ] 8.1 Test (Red): the notice renders for a Codex session when the cached hook status is `needs_attention`, not for `ok`, `unknown` or a non-Codex session; Rescan calls the rescan command.
-- [ ] 8.2 A Tauri command that triggers the agent rescan and the Codex hook-status refresh (today only the CLI `rescan_agents` control message and startup do it); TS types and the `agents:hook-trust` event listener (payload `{ agent, status }`, `hook_status` on available agents) in `src/stores/agent.ts`; the notice in the Codex session view, neutral Spanish copy: approve and enable Nergal's hooks with `/hooks` in Codex, then Rescan.
+- [x] 8.1 Test (Red): the notice renders for a Codex session when the cached hook status is `needs_attention`, not for `ok`, `unknown` or a non-Codex session; Rescan calls the rescan command.
+- [x] 8.2 A Tauri command that triggers the agent rescan and the Codex hook-status refresh (today only the CLI `rescan_agents` control message and startup do it); TS types and the `agents:hook-trust` event listener (payload `{ agent, status }`, `hook_status` on available agents) in `src/stores/agent.ts`; the notice in the Codex session view, neutral Spanish copy: approve and enable Nergal's hooks with `/hooks` in Codex, then Rescan.
 
 ## 9. Verification
 

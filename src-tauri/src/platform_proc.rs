@@ -540,7 +540,7 @@ pub fn agent_chain() -> AgentChain {
 // ── Process identity from /proc ──────────────────────────────────────────────
 
 /// Fields of `/proc/<pid>/stat` the identity walk needs.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcStat {
     pub ppid: u32,
@@ -549,7 +549,7 @@ pub struct ProcStat {
 }
 
 /// Parses after the last `)`: the comm field may itself hold spaces and `)`.
-#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_proc_stat(line: &str) -> Option<ProcStat> {
     let rest = &line[line.rfind(')')? + 1..];
     let mut fields = rest.split_whitespace();
@@ -569,8 +569,7 @@ fn read_proc_stat(pid: u32) -> Option<ProcStat> {
     parse_proc_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-/// Ancestors of `pid` from its parent upward, at most `max_depth`. Empty on
-/// targets without `/proc`.
+/// Ancestors of `pid` from its parent upward, at most `max_depth`.
 #[cfg(target_os = "linux")]
 pub fn ancestors_of(pid: u32, max_depth: usize) -> Vec<u32> {
     let mut chain = Vec::new();
@@ -586,12 +585,6 @@ pub fn ancestors_of(pid: u32, max_depth: usize) -> Vec<u32> {
         current = stat.ppid;
     }
     chain
-}
-
-#[cfg(not(target_os = "linux"))]
-#[cfg_attr(not(test), allow(dead_code))] // wired by the MCP and hook identity groups
-pub fn ancestors_of(_pid: u32, _max_depth: usize) -> Vec<u32> {
-    Vec::new()
 }
 
 #[cfg(target_os = "linux")]

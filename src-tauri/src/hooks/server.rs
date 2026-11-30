@@ -720,40 +720,45 @@ async fn process_control_message(
         .unwrap_or("");
 
     match op {
-        "rescan_agents" => {
-            let detections = agent_state.registry.scan().await;
-            #[derive(Clone, serde::Serialize)]
-            struct Entry {
-                id: String,
-                installed: bool,
-                binary_path: Option<String>,
-                config_path: Option<String>,
-                version: Option<String>,
-                #[serde(skip_serializing_if = "Option::is_none")]
-                hook_status: Option<&'static str>,
-            }
-            crate::agents::codex::hook_trust::request_refresh(app, agent_state);
-            let payload: Vec<Entry> = detections
-                .into_iter()
-                .map(|(id, det)| Entry {
-                    hook_status: (id == crate::agents::AgentId::codex())
-                        .then(|| agent_state.codex_hook_status())
-                        .flatten()
-                        .map(|s| s.as_str()),
-                    id: id.as_str().to_string(),
-                    installed: det.installed,
-                    binary_path: det.binary_path.map(|p| p.display().to_string()),
-                    config_path: det.config_path.map(|p| p.display().to_string()),
-                    version: det.version,
-                })
-                .collect();
-            let _ = app.emit("agents:detected", payload);
-            tracing::info!("rescan-agents: emitted agents:detected");
-        }
+        "rescan_agents" => rescan_agents(app, agent_state).await,
         other => {
             tracing::warn!(op = other, "unknown control op; ignoring");
         }
     }
+}
+
+/// Re-runs the registry's filesystem detection, refreshes the Codex hook-trust status and emits
+/// `agents:detected` with the fresh list. Shared by the CLI control message and the
+/// `refresh_agents` command.
+pub async fn rescan_agents(app: &AppHandle, agent_state: &AgentRuntimeState) {
+    let detections = agent_state.registry.scan().await;
+    #[derive(Clone, serde::Serialize)]
+    struct Entry {
+        id: String,
+        installed: bool,
+        binary_path: Option<String>,
+        config_path: Option<String>,
+        version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hook_status: Option<&'static str>,
+    }
+    crate::agents::codex::hook_trust::request_refresh(app, agent_state);
+    let payload: Vec<Entry> = detections
+        .into_iter()
+        .map(|(id, det)| Entry {
+            hook_status: (id == crate::agents::AgentId::codex())
+                .then(|| agent_state.codex_hook_status())
+                .flatten()
+                .map(|s| s.as_str()),
+            id: id.as_str().to_string(),
+            installed: det.installed,
+            binary_path: det.binary_path.map(|p| p.display().to_string()),
+            config_path: det.config_path.map(|p| p.display().to_string()),
+            version: det.version,
+        })
+        .collect();
+    let _ = app.emit("agents:detected", payload);
+    tracing::info!("rescan-agents: emitted agents:detected");
 }
 
 /// Drains the EventSink that adapters feed (OpenCode SSE, Pi JSONL tail).

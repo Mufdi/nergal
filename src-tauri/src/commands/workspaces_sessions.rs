@@ -1125,6 +1125,16 @@ pub async fn list_available_agents(
     Ok(out)
 }
 
+/// Same work as the CLI `rescan_agents` control message, for the UI's Rescan button.
+#[tauri::command]
+pub async fn refresh_agents(
+    app: tauri::AppHandle,
+    agents: State<'_, AgentRuntimeState>,
+) -> Result<(), String> {
+    crate::hooks::server::rescan_agents(&app, agents.inner()).await;
+    Ok(())
+}
+
 /// Push nergal's active palette to every adapter that advertises
 /// `THEME_SYNC`. Invoked from the frontend `applyTheme` flow after the DOM
 /// `data-theme` mutation commits. Failures are logged inside the registry

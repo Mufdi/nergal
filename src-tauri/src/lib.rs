@@ -669,6 +669,7 @@ pub fn run() {
             commands::read_file_content,
             commands::write_file_content,
             commands::list_available_agents,
+            commands::refresh_agents,
             commands::resolve_default_agent,
             commands::apply_theme_to_agents,
             commands::get_obsidian_config,

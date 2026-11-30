@@ -106,22 +106,64 @@ pub async fn readiness_poll(
     first_delay: std::time::Duration,
     max_delay: std::time::Duration,
 ) -> usize {
-    let mut wait = first_delay;
+    readiness_poll_with_outcomes(
+        db,
+        agents,
+        None,
+        delivery,
+        session_id,
+        enabled,
+        PollBackoff {
+            first: first_delay,
+            max: max_delay,
+        },
+    )
+    .await
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PollBackoff {
+    pub first: std::time::Duration,
+    pub max: std::time::Duration,
+}
+
+/// [`readiness_poll`] that also keeps polling while the session has a pending worktree outcome.
+pub async fn readiness_poll_with_outcomes(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+    enabled: bool,
+    backoff: PollBackoff,
+) -> usize {
+    let mut wait = backoff.first;
     loop {
         tokio::time::sleep(wait).await;
-        let queued = db
-            .lock()
-            .ok()
-            .and_then(|g| g.cross_session_undelivered_for(&session_id).ok())
-            .is_some_and(|pending| !pending.is_empty());
-        if agents.live_pty(&session_id).is_none() || delivery_busy(&agents, &session_id) || !queued
+        let queued = enabled
+            && db
+                .lock()
+                .ok()
+                .and_then(|g| g.cross_session_undelivered_for(&session_id).ok())
+                .is_some_and(|pending| !pending.is_empty());
+        let outcome_pending = gate.as_ref().is_some_and(|g| g.has_outcomes(&session_id));
+        if agents.live_pty(&session_id).is_none()
+            || delivery_busy(&agents, &session_id)
+            || !(queued || outcome_pending)
         {
             return 0;
         }
         if delivery.ready_for_wake(&session_id) {
-            return delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled);
+            let pasted = delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled);
+            if pasted == 0
+                && !delivery::is_in_flight(&session_id)
+                && let Some(gate) = &gate
+            {
+                drain_worktree_outcomes(gate, delivery.as_ref(), &session_id);
+            }
+            return pasted;
         }
-        wait = (wait * 2).min(max_delay);
+        wait = (wait * 2).min(backoff.max);
     }
 }
 
@@ -143,7 +185,19 @@ pub fn schedule_readiness_poll(
     session_id: String,
     enabled: bool,
 ) {
-    if !enabled {
+    schedule_readiness_poll_with_outcomes(db, agents, None, delivery, session_id, enabled);
+}
+
+pub fn schedule_readiness_poll_with_outcomes(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+    enabled: bool,
+) {
+    let outcome_pending = gate.as_ref().is_some_and(|g| g.has_outcomes(&session_id));
+    if !enabled && !outcome_pending {
         return;
     }
     let first = polling_sessions()
@@ -153,14 +207,17 @@ pub fn schedule_readiness_poll(
         return;
     }
     tauri::async_runtime::spawn(async move {
-        readiness_poll(
+        readiness_poll_with_outcomes(
             db,
             agents,
+            gate,
             delivery,
             session_id.clone(),
             enabled,
-            READINESS_FIRST_DELAY,
-            READINESS_MAX_DELAY,
+            PollBackoff {
+                first: READINESS_FIRST_DELAY,
+                max: READINESS_MAX_DELAY,
+            },
         )
         .await;
         if let Ok(mut set) = polling_sessions().lock() {
@@ -177,9 +234,13 @@ pub fn schedule_readiness_poll_for_app(app: &tauri::AppHandle, session_id: &str)
     ) else {
         return;
     };
-    schedule_readiness_poll(
+    let gate = app
+        .try_state::<WorktreeGateState>()
+        .map(|g| Arc::new(g.inner().clone()));
+    schedule_readiness_poll_with_outcomes(
         db.inner().clone(),
         agents.inner().clone(),
+        gate,
         Arc::new(delivery::AppBridge::new(app.clone())),
         session_id.to_string(),
         Config::load().cross_session.enabled,

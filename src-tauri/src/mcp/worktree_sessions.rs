@@ -251,7 +251,7 @@ impl WorktreeGateState {
 
     /// Queue an outcome note for a session that could not be woken now (it was
     /// working/awaiting). Drained on its next idle transition.
-    fn enqueue_outcome(&self, session: &str, note: String) {
+    pub(crate) fn enqueue_outcome(&self, session: &str, note: String) {
         self.lock()
             .undelivered
             .entry(session.to_string())

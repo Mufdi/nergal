@@ -58,6 +58,37 @@ export async function refreshAgents(): Promise<void> {
   await invoke("refresh_agents");
 }
 
+export const RESCAN_TIMEOUT_MS = 10_000;
+
+export const codexRescanBusyAtom = atom(false);
+
+let rescanTimer: ReturnType<typeof setTimeout> | null = null;
+let hookTrustEvents = 0;
+
+function endRescan() {
+  if (rescanTimer) clearTimeout(rescanTimer);
+  rescanTimer = null;
+  appStore.set(codexRescanBusyAtom, false);
+}
+
+/// `refresh_agents` returns before the background refresh finishes, so the result arrives as an
+/// `agents:hook-trust` event: stay busy until it lands or the timeout gives up.
+export async function rescanCodexHooks(timeoutMs = RESCAN_TIMEOUT_MS): Promise<void> {
+  appStore.set(codexRescanBusyAtom, true);
+  if (rescanTimer) clearTimeout(rescanTimer);
+  rescanTimer = setTimeout(endRescan, timeoutMs);
+  try {
+    await refreshAgents();
+  } catch (err) {
+    endRescan();
+    throw err;
+  }
+}
+
+function applyCodexEntry(codex: AgentDetection | undefined) {
+  if (codex) appStore.set(codexHookStatusAtom, codex.hook_status ?? null);
+}
+
 /// Compact metadata about a single agent from the adapter's perspective.
 export interface AgentMetadata {
   id: string;
@@ -111,24 +142,26 @@ export async function setupAgentListeners(): Promise<UnlistenFn> {
     "agents:detected",
     (event) => {
       appStore.set(availableAgentsAtom, event.payload);
-      const codex = event.payload.find((a) => a.id === "codex");
-      if (codex?.hook_status) appStore.set(codexHookStatusAtom, codex.hook_status);
+      applyCodexEntry(event.payload.find((a) => a.id === "codex"));
     },
   );
   const detachHookTrust = await listen<{ agent: string; status: HookStatus }>(
     "agents:hook-trust",
     (event) => {
       if (event.payload.agent === "codex") {
+        hookTrustEvents += 1;
         appStore.set(codexHookStatusAtom, event.payload.status);
+        endRescan();
       }
     },
   );
+  const eventsAtRequest = hookTrustEvents;
   invoke<AgentDetection[]>("list_available_agents")
     .then((agents) => {
-      const codex = Array.isArray(agents) ? agents.find((a) => a.id === "codex") : undefined;
-      if (codex?.hook_status) appStore.set(codexHookStatusAtom, codex.hook_status);
+      if (hookTrustEvents !== eventsAtRequest) return;
+      applyCodexEntry(Array.isArray(agents) ? agents.find((a) => a.id === "codex") : undefined);
     })
-    .catch(() => {});
+    .catch((err) => console.warn("[agents] list_available_agents failed:", err));
   detachAgentsDetectedListener = detachDetected;
   detachHookTrustListener = detachHookTrust;
   return () => {

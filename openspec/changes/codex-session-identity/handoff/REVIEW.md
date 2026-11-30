@@ -1,3 +1,37 @@
 # REVIEW
 
 Pending (B5).
+
+## Frontend review
+
+Verificado: `npx tsc --noEmit` limpio y `pnpm test` verde (780 tests). Copy sin voseo. `role="status"`, listeners y atom correctos en lo esencial.
+
+1. **important** `src/components/session/CodexHookNotice.tsx:11-18`. El fallo de `refreshAgents` solo va a `console.warn`. Escenario: el IPC falla, el botón vuelve a habilitarse y el usuario no ve nada. Fix: mostrar un toast de error (Sileo) o un `role="alert"` inline en el catch.
+2. **important** `src/components/session/CodexHookNotice.tsx:28,40`. Colores fuera del sistema. `docs/design.md:27` define warning como yellow-500, y el aviso análogo (`src/components/settings/SettingsPanel.tsx:1006`) usa `border-yellow-500/30 bg-yellow-500/10 text-yellow-400`. `amber` está reservado a window chrome (`docs/design.md:565`). Fix: pasar a yellow, con texto `text-yellow-400`.
+3. **important** `src/components/session/CodexHookNotice.tsx:38-46`. El botón es un `<button>` crudo, sin foco visible ni componente `Button`. Escenario: con teclado, Tab llega al botón sin indicador de foco. Fix: usar `Button` de `src/components/ui/button.tsx` (`variant="outline" size="xs"`) y añadir `focus:ring-1 focus:ring-inset focus:ring-primary`, porque `focus-visible` no dispara con foco programático en WebKitGTK.
+4. **nit** `src/components/session/CodexHookNotice.tsx:15,44`. `refresh_agents` termina de inmediato: `request_refresh` corre en background (`src-tauri/src/hooks/server.rs:745`). Escenario: si el estado sigue `needs_attention`, el botón parpadea sin feedback. Fix: mantener `busy` hasta el siguiente evento `agents:hook-trust` (con timeout), o mostrar "Reescaneando…".
+5. **nit** `src/components/session/CodexHookNotice.tsx:22`. El `role="status"` se monta ya poblado, y los lectores de pantalla pueden no anunciarlo. Fix: contenedor `role="status"` siempre montado con el contenido condicional dentro, o `role="alert"`.
+6. **nit** `src/stores/agent.ts:112-116,128-130`. Si Codex llega sin `hook_status` (no instalado, o la caché aún vacía), el status previo `needs_attention` no se limpia. Escenario: se desinstala Codex, y el aviso persiste en una sesión Codex abierta. Fix: setear `null` cuando el entry de `codex` existe sin `hook_status`.
+7. **nit** `src/stores/agent.ts:126-131`. El `.catch(() => {})` traga el error y la respuesta de `list_available_agents` puede pisar un evento `agents:hook-trust` más nuevo. Fix: loguear con `console.warn` y descartar la respuesta si ya llegó un evento.
+8. **nit** `src/components/session/CodexHookNotice.tsx:28`. `rounded-md` en vez de `rounded-lg` (default de `docs/design.md:35`). Fix: `rounded-lg`.
+9. **nit** `src/stores/codexHookNotice.test.ts` (tarea 8.1). Los tests cubren el atom y `refreshAgents`, pero ninguno renderiza el componente. Escenario: un cambio que rompa el click en Reescanear o la deshabilitación del botón no falla ningún test. Fix: un test con `@testing-library/react` que renderice el notice, haga click y compruebe `invoke("refresh_agents")` y `disabled`. Además, el atom se prueba solo vía `activeAgentMetadataAtom`; falta el camino `activeSessionAtom.agent_id` (`src/stores/agent.ts:55`).
+
+Sin hallazgos: listeners (`src/stores/agent.ts:101-136`) se desuscriben en el cleanup de `src/App.tsx:211`, sin fugas ni doble listen bajo StrictMode. Re-render en `Workspace.tsx`: el atom derivado entrega un booleano y solo re-renderiza `CodexHookNotice`.
+
+## Adversarial review
+
+Alcance: `git diff main...HEAD` del código (Rust y TS). Verificado: `cargo test --lib hook_identity` verde (4 tests). Sin pánicos nuevos, sin `unwrap` fuera de tests. Identidad MCP y hook: el walk, el pin de start time y `resolve_caller` son correctos. Ningún camino de paste evita `ready_for_wake`. Los gates `cfg` compilan en `cargo check` para macOS y Windows.
+
+1. **important** `src-tauri/src/pty.rs:265-268` (con `pty.rs:355-356`). El reader thread del PTY ahora toma el mutex global `instances` en cada reporte OSC 7501. Varios escritores retienen ese mutex durante un `write_all` bloqueante: `write_session_data` (`pty.rs:1959-1965`), `paste_to_session` (`pty.rs:2309-2312`). Antes el reader thread nunca tomaba ese mutex. Escenario: el usuario pega 200 KB en Claude Code a mitad de turno. `write_to_session_pty` corre en el main thread y retiene `instances` mientras escribe. El turno termina y Claude Code emite OSC 7501 `Done`. El reader thread se bloquea en `foreground_probe`. Claude Code sigue dibujando, llena el buffer de salida y se bloquea en su write síncrono a la TTY. Ya no lee stdin, así que el `write_all` nunca termina. Resultado: deadlock y la UI congelada, porque el main thread queda bloqueado. Fix: no tomar `instances` en el reader thread. Opciones: guardar en un `Arc` aparte un handle para `process_group_leader`, o usar `try_lock` y omitir el registro si falla. Además, llamar a `foreground_probe` solo cuando el cambio es `Working` a `Done`/`Idle`.
+
+2. **nit** `src-tauri/src/hooks/server.rs:505-514`. `walk_peer` lee primero el foreground, que toma `session_ptys` e `instances`. Después lee los ancestros del peer. Si `instances` está retenido más de 250 ms, el CLI agota su espera y termina. `ancestors_of` devuelve vacío y el `Stop` se rechaza. Escenario: un paste grande en curso coincide con el `Stop` de otra sesión. El modo queda en `running` y la cola espera al siguiente turno. Fix: leer los ancestros y sus pgrps antes del probe del foreground, y usar `try_lock` en el probe.
+
+3. **nit** `src-tauri/src/mcp/messaging.rs:143` y `:157`. `readiness_poll_with_outcomes` usa el `enabled` capturado al programar el poll. El poll puede durar sin límite mientras la sesión esté viva, idle y con cola. Escenario: el usuario apaga cross-session con un target en la shell. Luego relanza el agente y completa un turno. El poll ve el target listo y pega los mensajes pese al kill switch. Fix: leer `Config::load().cross_session.enabled` en cada iteración, o antes de `drain_idle`.
+
+4. **nit** `src-tauri/src/mcp/messaging.rs:92`, `:485-492` y `:205`. El set de polls es por sesión e ignora si el poll lleva el gate de worktree. `ready_drain` y `send_to_session` programan polls sin gate. Si uno corre, el pedido con gate de `notify_outcome` o del `Stop` se descarta. Escenario: un outcome se retiene, y el agente consume sus mensajes con `read_messages`. El poll sin gate termina y el outcome espera al siguiente turno. Fix: pasar siempre el gate (`ctx.worktree_gate`, `try_state` en `ready_drain`), o registrar en el set una marca de "con outcomes".
+
+5. **nit** `src-tauri/src/platform_proc.rs:723-728`. El test `without_proc_the_helpers_report_nothing` (`cfg(not(target_os = "linux"))`) llama a `ancestors_of`. El stub no Linux de `ancestors_of` se borró (evidence, grupo 6.3/6.4). Escenario: `cargo test` en macOS o Windows no compila. Los gates de CI solo corren `cargo check`, así que no lo detectan. Fix: quitar esa aserción del test, o restaurar un stub `cfg(test)`.
+
+6. **nit** `src-tauri/src/mcp/delivery.rs:183-191` con `src-tauri/src/pty.rs:224-227`. macOS usa la rama de grupos de proceso: un valor ilegible retiene el paste. El design D7 dice otra cosa: "On non-Linux targets an unreadable value keeps today's behavior". Escenario: ninguno grave, porque macOS está congelado y la conducta es más segura. Fix: alinear el texto de D7 con el código (Linux y macOS retienen; Windows usa la marca).
+
+Veredicto: un hallazgo important (deadlock por el mutex `instances` en el reader thread); conviene corregirlo antes del walk. El resto son nits.

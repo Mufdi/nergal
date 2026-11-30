@@ -67,3 +67,23 @@ Main CI green on `0090912` (the branch base; `17c12bc` is docs-only and skipped 
 - 6b: the Builder's `#[allow(clippy::too_many_arguments)]` was replaced by a `PollBackoff { first, max }` struct; the stale `cfg_attr(not(test), allow(dead_code))` on `ProcStat`/`parse_proc_stat` became `cfg_attr(not(target_os = "linux"), ...)` and the unused non-Linux `ancestors_of` stub was removed (every caller is Linux-gated). Gate 6b now PASS.
 - Locks: 12 locked files unchanged. `cargo test`: 1695 passed, 0 failed, 5 ignored (before the 6b cleanup); after it `cargo clippy --all-targets -D warnings` clean and `cargo test mcp::` 138 passed.
 - Gates: 6a PASS, 6b PASS, 6c PASS (gitleaks clean), 6d PASS, Red locks PASS.
+
+## Review fixes
+
+| Finding | Change | Test |
+|---|---|---|
+| Adversarial 1: reader thread took `instances` (deadlock with a blocking paste) | `ForegroundHandle` in `pty.rs`: a dup of the master fd captured at spawn and held by the reader thread; `tcgetpgrp`/`tcgetattr` run on it, only on a root `Working` to `Done`/`Idle` change (`record_osc_turn_owner`). `PtyManager::writer_for` clones the writer `Arc` so `write_session_data`, `paste_to_session`, `submit_to_session` and the user paste in `paste_to_terminal` write without holding `instances`. Not changed: the aux-shell launch write and the per-key write (tiny writes, they read other instance fields under the lock) | `pty_reader_lock_tests`: the OSC owner is recorded on a real pty while another thread holds `instances` (5 s timeout); the probe is lazy |
+| Adversarial 2: `walk_peer` order and blocking probe | Ancestors and pgrps read first; foreground read with `try_foreground_probe` (`try_lock`) | `pty_reader_lock_tests::the_nonblocking_probe_gives_up_while_the_instances_lock_is_held` |
+| Adversarial 3: stale `enabled` in the poll | `EnabledSource` seam; `readiness_poll_source`, `ready_drain_with`, `schedule_readiness_poll_source`; production schedulers re-read `Config::load().cross_session.enabled` each iteration; the bool-signature functions stay as wrappers over a constant source | `messaging_poll_review_tests::the_poll_re_reads_the_kill_switch_before_it_pastes` |
+| Adversarial 4: poll set dropped gated requests | Every scheduler passes the gate: `ready_drain_with`, `send_to_session` (both paths, `ctx.worktree_gate`), `schedule_readiness_poll_for_app` | `messaging_poll_review_tests::the_poll_scheduled_by_a_ready_drain_carries_the_worktree_gate` (fails with the gate dropped, verified) |
+| Adversarial 5: non-Linux test used the removed stub | Removed the `ancestors_of` assertion from `without_proc_the_helpers_report_nothing` | compile-only; `cargo check` for other targets is the CI gate |
+| Adversarial 6: D7 vs code | design.md D7 and the delta spec: Linux and macOS withhold on an unreadable value, only Windows falls back to the marker; `openspec instructions design` followed, `openspec validate codex-session-identity` valid | none (docs) |
+| Frontend 1 | Rescan failure shows an error toast (`toastsAtom`) with neutral Spanish copy, plus the console warning | store test: command failure clears busy and rethrows |
+| Frontend 2, 3, 8 | Yellow warning palette, `Button variant="outline" size="xs"` with `focus:ring-1 focus:ring-inset focus:ring-primary`, `rounded-lg` | none (visual) |
+| Frontend 4 | `rescanCodexHooks` keeps `codexRescanBusyAtom` until the next codex `agents:hook-trust` event or 10 s | `codexHookNoticeReview.test.ts`: busy until event, timeout, other agent ignored |
+| Frontend 5 | `role="alert"` | none |
+| Frontend 6 | A codex entry without `hook_status` sets the status to `null` | `codexHookNoticeReview.test.ts` |
+| Frontend 7 | `list_available_agents` failure logged; response dropped when a hook-trust event arrived after the request started | `codexHookNoticeReview.test.ts` (stale drop, apply, log) |
+| Frontend 9 | `activeSessionAtom.agent_id` path covered in `.test.ts` (component render test left out: vitest only includes `src/**/*.test.ts`) | `codexHookNoticeReview.test.ts` |
+
+Verify: `cargo clippy --all-targets -- -D warnings` clean; `cargo test`: 1702 passed, 5 ignored; `cargo fmt --check` clean; `npx tsc --noEmit` clean; `pnpm test`: 792 passed; red locks unchanged; `work-gates.sh main codex-session-identity`: 6a-6d and locks PASS.

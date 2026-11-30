@@ -723,7 +723,6 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn without_proc_the_helpers_report_nothing() {
-        assert!(ancestors_of(std::process::id(), 16).is_empty());
         assert_eq!(start_time_of(std::process::id()), None);
     }
 }

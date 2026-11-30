@@ -77,19 +77,46 @@ pub async fn ready_drain(
     session_id: String,
     enabled: bool,
 ) -> usize {
+    ready_drain_with(
+        db,
+        agents,
+        gate,
+        delivery,
+        session_id,
+        Arc::new(move || enabled),
+    )
+    .await
+}
+
+/// Where a long-lived drain or poll re-reads the kill switch, so turning cross-session off
+/// takes effect on work already scheduled.
+pub type EnabledSource = Arc<dyn Fn() -> bool + Send + Sync>;
+
+fn live_enabled() -> EnabledSource {
+    Arc::new(|| Config::load().cross_session.enabled)
+}
+
+pub async fn ready_drain_with(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+    enabled: EnabledSource,
+) -> usize {
     tokio::time::sleep(std::time::Duration::from_secs(IDLE_SETTLE_SECS + 1)).await;
     if delivery_busy(&agents, &session_id) {
         return 0;
     }
-    let pasted = delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled);
+    let pasted = delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled());
     if pasted == 0
         && !delivery::is_in_flight(&session_id)
-        && let Some(gate) = gate
+        && let Some(gate) = &gate
     {
-        drain_worktree_outcomes(&gate, delivery.as_ref(), &session_id);
+        drain_worktree_outcomes(gate, delivery.as_ref(), &session_id);
     }
     if pasted == 0 && !delivery::is_in_flight(&session_id) {
-        schedule_readiness_poll(db, agents, delivery, session_id, enabled);
+        schedule_readiness_poll_source(db, agents, gate, delivery, session_id, enabled);
     }
     pasted
 }
@@ -137,9 +164,31 @@ pub async fn readiness_poll_with_outcomes(
     enabled: bool,
     backoff: PollBackoff,
 ) -> usize {
+    readiness_poll_source(
+        db,
+        agents,
+        gate,
+        delivery,
+        session_id,
+        Arc::new(move || enabled),
+        backoff,
+    )
+    .await
+}
+
+pub async fn readiness_poll_source(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+    enabled_source: EnabledSource,
+    backoff: PollBackoff,
+) -> usize {
     let mut wait = backoff.first;
     loop {
         tokio::time::sleep(wait).await;
+        let enabled = enabled_source();
         let queued = enabled
             && db
                 .lock()
@@ -196,8 +245,26 @@ pub fn schedule_readiness_poll_with_outcomes(
     session_id: String,
     enabled: bool,
 ) {
+    schedule_readiness_poll_source(
+        db,
+        agents,
+        gate,
+        delivery,
+        session_id,
+        Arc::new(move || enabled),
+    );
+}
+
+pub fn schedule_readiness_poll_source(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+    enabled: EnabledSource,
+) {
     let outcome_pending = gate.as_ref().is_some_and(|g| g.has_outcomes(&session_id));
-    if !enabled && !outcome_pending {
+    if !enabled() && !outcome_pending {
         return;
     }
     let first = polling_sessions()
@@ -207,7 +274,7 @@ pub fn schedule_readiness_poll_with_outcomes(
         return;
     }
     tauri::async_runtime::spawn(async move {
-        readiness_poll_with_outcomes(
+        readiness_poll_source(
             db,
             agents,
             gate,
@@ -237,13 +304,13 @@ pub fn schedule_readiness_poll_for_app(app: &tauri::AppHandle, session_id: &str)
     let gate = app
         .try_state::<WorktreeGateState>()
         .map(|g| Arc::new(g.inner().clone()));
-    schedule_readiness_poll_with_outcomes(
+    schedule_readiness_poll_source(
         db.inner().clone(),
         agents.inner().clone(),
         gate,
         Arc::new(delivery::AppBridge::new(app.clone())),
         session_id.to_string(),
-        Config::load().cross_session.enabled,
+        live_enabled(),
     );
 }
 
@@ -258,6 +325,23 @@ pub fn schedule_ready_drain(
     tauri::async_runtime::spawn(ready_drain(db, agents, gate, delivery, session_id, enabled));
 }
 
+fn schedule_ready_drain_live(
+    db: SharedDb,
+    agents: AgentRuntimeState,
+    gate: Option<Arc<WorktreeGateState>>,
+    delivery: Arc<dyn delivery::SessionDelivery>,
+    session_id: String,
+) {
+    tauri::async_runtime::spawn(ready_drain_with(
+        db,
+        agents,
+        gate,
+        delivery,
+        session_id,
+        live_enabled(),
+    ));
+}
+
 pub fn schedule_ready_drain_for_app(app: &tauri::AppHandle, session_id: &str) {
     use tauri::Manager;
     let (Some(db), Some(agents)) = (
@@ -269,13 +353,12 @@ pub fn schedule_ready_drain_for_app(app: &tauri::AppHandle, session_id: &str) {
     let gate = app
         .try_state::<WorktreeGateState>()
         .map(|g| Arc::new(g.inner().clone()));
-    schedule_ready_drain(
+    schedule_ready_drain_live(
         db.inner().clone(),
         agents.inner().clone(),
         gate,
         Arc::new(delivery::AppBridge::new(app.clone())),
         session_id.to_string(),
-        Config::load().cross_session.enabled,
     );
 }
 
@@ -469,6 +552,7 @@ pub fn send_to_session(
             let agents = ctx.agents.clone();
             let to_owned = to.to_string();
             let enabled = cfg.enabled;
+            let gate = Some(Arc::new(ctx.worktree_gate.clone()));
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(IDLE_SETTLE_SECS + 1)).await;
                 // Skip the paste if B started a new task while we waited;
@@ -476,19 +560,27 @@ pub fn send_to_session(
                 if !delivery_busy(&agents, &to_owned) {
                     let pasted = delivery::drain_idle(&db, delivery.as_ref(), &to_owned, enabled);
                     if pasted == 0 {
-                        schedule_readiness_poll(db, agents, delivery, to_owned, enabled);
+                        schedule_readiness_poll_source(
+                            db,
+                            agents,
+                            gate,
+                            delivery,
+                            to_owned,
+                            live_enabled(),
+                        );
                     }
                 }
             });
         }
         "queued"
     } else if !ctx.delivery.ready_for_wake(to) {
-        schedule_readiness_poll(
+        schedule_readiness_poll_source(
             ctx.db.clone(),
             ctx.agents.clone(),
+            Some(Arc::new(ctx.worktree_gate.clone())),
             ctx.delivery.clone(),
             to.to_string(),
-            cfg.enabled,
+            live_enabled(),
         );
         "queued"
     } else {
@@ -917,3 +1009,7 @@ mod review_tests;
 #[cfg(test)]
 #[path = "messaging_wake_gate_tests.rs"]
 mod wake_gate_tests;
+
+#[cfg(test)]
+#[path = "messaging_poll_review_tests.rs"]
+mod poll_review_tests;

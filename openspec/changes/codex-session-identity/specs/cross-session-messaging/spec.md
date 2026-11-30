@@ -53,7 +53,7 @@ The system SHALL NOT paste a wake note into a session's PTY unless the process g
 
 ### Requirement: A wake pastes only into a ready agent
 
-Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on Linux when a value cannot be read, nothing SHALL be written and the messages SHALL stay queued; a readiness poll SHALL re-check with backoff while the session is live, idle and has queued messages, and SHALL drain on the first ready check. On other targets an unreadable value SHALL keep today's behavior.
+Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) when a value cannot be read, nothing SHALL be written and the messages SHALL stay queued; a readiness poll SHALL re-check with backoff while the session is live, idle and has queued messages, and SHALL drain on the first ready check. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.
 
 #### Scenario: Shell in the foreground
 

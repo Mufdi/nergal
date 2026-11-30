@@ -501,23 +501,28 @@ fn walk_peer(
     agent_state: &AgentRuntimeState,
     line: &str,
 ) -> PeerWalk {
-    // Read before the ack: once the CLI exits, the foreground group may already have moved on.
-    let foreground = line_may_end_turn(line).and_then(|sid| {
-        agent_state.live_pty(&sid)?;
-        app.try_state::<crate::pty::PtyManager>()?
-            .foreground_probe(&sid)?
-            .group
-    });
     #[cfg(target_os = "linux")]
-    {
+    let (ancestors, ancestor_pgrps) = {
         let ancestors = peer_pid
             .map(|pid| crate::platform_proc::ancestors_of(pid, 16))
             .unwrap_or_default();
-        let ancestor_pgrps = peer_pid
+        let pgrps = peer_pid
             .into_iter()
             .chain(ancestors.iter().copied())
             .filter_map(crate::platform_proc::pgrp_of)
             .collect();
+        (ancestors, pgrps)
+    };
+    // Read before the ack: once the CLI exits, the foreground group may already have moved on.
+    // After the ancestors, so a slow probe can never cost the walk its 250 ms ack budget.
+    let foreground = line_may_end_turn(line).and_then(|sid| {
+        agent_state.live_pty(&sid)?;
+        app.try_state::<crate::pty::PtyManager>()?
+            .try_foreground_probe(&sid)?
+            .group
+    });
+    #[cfg(target_os = "linux")]
+    {
         PeerWalk {
             ancestors,
             ancestor_pgrps,

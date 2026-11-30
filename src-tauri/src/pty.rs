@@ -117,6 +117,25 @@ fn drop_off_main_thread<T: Send + 'static>(value: T) {
     std::thread::spawn(move || drop(value));
 }
 
+fn probe_instance(instance: &PtyInstance) -> ForegroundProbe {
+    #[cfg(unix)]
+    {
+        let canonical = instance.master.get_termios().map(|t| {
+            let raw: libc::termios = t.into();
+            raw.c_lflag & libc::ICANON != 0
+        });
+        ForegroundProbe {
+            group: instance.master.process_group_leader(),
+            canonical,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = instance;
+        ForegroundProbe::default()
+    }
+}
+
 pub struct PtyManager {
     instances: Mutex<HashMap<String, PtyInstance>>,
     /// Maps session_id -> pty_id for idempotency. Aux shells register here
@@ -195,16 +214,7 @@ fn osc_turn_owner(
     has_process_groups: bool,
 ) -> Option<crate::agents::state::TurnOwner> {
     use crate::agents::state::TurnOwner;
-    use crate::terminal::program_status::RootState;
-    let turn_ended = change
-        .previous
-        .as_ref()
-        .is_some_and(|p| p.state == RootState::Working)
-        && change
-            .current
-            .as_ref()
-            .is_some_and(|c| matches!(c.state, RootState::Done | RootState::Idle));
-    if !turn_ended {
+    if !turn_ended(change) {
         return None;
     }
     if !has_process_groups {
@@ -213,6 +223,83 @@ fn osc_turn_owner(
     let group = foreground?;
     let shell = shell_pid?;
     (u32::try_from(group).ok() != Some(shell)).then_some(TurnOwner::Group(group))
+}
+
+fn turn_ended(change: &crate::agents::state::StatusChange) -> bool {
+    use crate::terminal::program_status::RootState;
+    change
+        .previous
+        .as_ref()
+        .is_some_and(|p| p.state == RootState::Working)
+        && change
+            .current
+            .as_ref()
+            .is_some_and(|c| matches!(c.state, RootState::Done | RootState::Idle))
+}
+
+/// Own descriptor for the foreground probe, held by the reader thread: that thread must never
+/// take the `instances` lock, which writers hold across a blocking `write_all`.
+pub(crate) struct ForegroundHandle {
+    #[cfg(unix)]
+    fd: std::os::fd::OwnedFd,
+}
+
+impl ForegroundHandle {
+    #[cfg(unix)]
+    fn from_master(master: &dyn portable_pty::MasterPty) -> Option<Self> {
+        use std::os::fd::BorrowedFd;
+        let raw = master.as_raw_fd()?;
+        // SAFETY: `raw` is open for the duration of this call because `master` is borrowed.
+        let fd = unsafe { BorrowedFd::borrow_raw(raw) }
+            .try_clone_to_owned()
+            .ok()?;
+        Some(Self { fd })
+    }
+
+    #[cfg(not(unix))]
+    fn from_master(_master: &dyn portable_pty::MasterPty) -> Option<Self> {
+        Some(Self {})
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn probe(&self) -> ForegroundProbe {
+        use std::os::fd::AsRawFd;
+        let raw_fd = self.fd.as_raw_fd();
+        // SAFETY: `raw_fd` is owned by `self.fd`, which outlives the call.
+        let group = match unsafe { libc::tcgetpgrp(raw_fd) } {
+            pid if pid > 0 => Some(pid),
+            _ => None,
+        };
+        let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
+        let canonical = (unsafe { libc::tcgetattr(raw_fd, termios.as_mut_ptr()) } == 0)
+            // SAFETY: `tcgetattr` returned 0, so it filled the struct.
+            .then(|| unsafe { termios.assume_init() }.c_lflag & libc::ICANON != 0);
+        ForegroundProbe { group, canonical }
+    }
+
+    #[cfg(not(unix))]
+    pub(crate) fn probe(&self) -> ForegroundProbe {
+        ForegroundProbe::default()
+    }
+}
+
+/// Probes the foreground only when a root turn just ended: it is the sole case that records one.
+fn record_osc_turn_owner(
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    pty_id: &str,
+    change: &crate::agents::state::StatusChange,
+    probe: impl FnOnce() -> ForegroundProbe,
+) {
+    let foreground = turn_ended(change).then(probe).and_then(|p| p.group);
+    if let Some(owner) = osc_turn_owner(
+        change,
+        foreground,
+        agents.shell_pid(session_id),
+        HAS_PROCESS_GROUPS,
+    ) {
+        agents.record_turn_owner(session_id, pty_id, owner);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -231,6 +318,7 @@ fn apply_program_reports(
     session_id: &str,
     pty_id: &str,
     agent_session: bool,
+    foreground: Option<&ForegroundHandle>,
     query_seen: bool,
     bodies: Vec<Vec<u8>>,
 ) {
@@ -262,18 +350,9 @@ fn apply_program_reports(
         let Some(change) = agents.apply_program_status(session_id, pty_id, action, now) else {
             continue;
         };
-        let foreground = app
-            .try_state::<PtyManager>()
-            .and_then(|pty| pty.foreground_probe(session_id))
-            .and_then(|probe| probe.group);
-        if let Some(owner) = osc_turn_owner(
-            &change,
-            foreground,
-            agents.shell_pid(session_id),
-            HAS_PROCESS_GROUPS,
-        ) {
-            agents.record_turn_owner(session_id, pty_id, owner);
-        }
+        record_osc_turn_owner(agents.inner(), session_id, pty_id, &change, || {
+            foreground.map(ForegroundHandle::probe).unwrap_or_default()
+        });
         let _ = app.emit(
             "session:program-status",
             status_payload(session_id, &change),
@@ -348,29 +427,37 @@ impl PtyManager {
         }
     }
 
+    /// Clones the writer out so a blocking `write_all` never runs under the `instances` lock.
+    fn writer_for(&self, pty_id: &str) -> Result<SharedWriter, String> {
+        let instances = self.instances.lock().map_err(|e| e.to_string())?;
+        instances
+            .get(pty_id)
+            .map(|instance| Arc::clone(&instance.writer))
+            .ok_or_else(|| "PTY instance not found".to_string())
+    }
+
     pub(crate) fn foreground_probe(&self, session_id: &str) -> Option<ForegroundProbe> {
         if session_id.contains("::") {
             return None;
         }
         let pty_id = self.session_ptys.lock().ok()?.get(session_id).cloned()?;
         let instances = self.instances.lock().ok()?;
-        let instance = instances.get(&pty_id)?;
-        #[cfg(unix)]
-        {
-            let canonical = instance.master.get_termios().map(|t| {
-                let raw: libc::termios = t.into();
-                raw.c_lflag & libc::ICANON != 0
-            });
-            Some(ForegroundProbe {
-                group: instance.master.process_group_leader(),
-                canonical,
-            })
+        Some(probe_instance(instances.get(&pty_id)?))
+    }
+
+    /// Never waits on a lock: the hook walk has a 250 ms budget a held `instances` would blow.
+    pub(crate) fn try_foreground_probe(&self, session_id: &str) -> Option<ForegroundProbe> {
+        if session_id.contains("::") {
+            return None;
         }
-        #[cfg(not(unix))]
-        {
-            let _ = instance;
-            Some(ForegroundProbe::default())
-        }
+        let pty_id = self
+            .session_ptys
+            .try_lock()
+            .ok()?
+            .get(session_id)
+            .cloned()?;
+        let instances = self.instances.try_lock().ok()?;
+        Some(probe_instance(instances.get(&pty_id)?))
     }
 
     pub fn agent_shell_pid(&self, session_id: &str) -> Option<u32> {
@@ -962,6 +1049,7 @@ fn spawn_pty(
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let raw_writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let writer: SharedWriter = Arc::new(Mutex::new(raw_writer));
+    let foreground_handle = ForegroundHandle::from_master(pair.master.as_ref());
 
     let session =
         build_terminal_session(cols, rows, pixel_width, pixel_height, Arc::clone(&writer));
@@ -1019,6 +1107,7 @@ fn spawn_pty(
                             &eof_session,
                             &eof_pty_id,
                             agent_session,
+                            foreground_handle.as_ref(),
                             query_seen,
                             reports,
                         );
@@ -1956,11 +2045,8 @@ fn write_session_data(state: &PtyManager, session_id: &str, data: &str) -> Resul
     let pty_id = pty_id.clone();
     drop(session_ptys);
 
-    let instances = state.instances.lock().map_err(|e| e.to_string())?;
-    let Some(instance) = instances.get(&pty_id) else {
-        return Err("PTY instance not found".into());
-    };
-    let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
+    let writer = state.writer_for(&pty_id)?;
+    let mut w = writer.lock().map_err(|e| e.to_string())?;
     w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())?;
     Ok(())
@@ -2199,8 +2285,10 @@ pub fn terminal_paste(
         }
     }
 
+    let writer = Arc::clone(&instance.writer);
+    drop(instances);
     {
-        let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
+        let mut w = writer.lock().map_err(|e| e.to_string())?;
         w.write_all(payload.as_bytes()).map_err(|e| e.to_string())?;
         w.flush().map_err(|e| e.to_string())?;
     }
@@ -2306,9 +2394,8 @@ pub(crate) fn paste_to_session(
             .cloned()
             .ok_or_else(|| "no PTY for session".to_string())?
     };
-    let instances = state.instances.lock().map_err(|e| e.to_string())?;
-    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
-    let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
+    let writer = state.writer_for(&pty_id)?;
+    let mut w = writer.lock().map_err(|e| e.to_string())?;
     write_bracketed(&mut *w, text, submit).map_err(|e| e.to_string())
 }
 
@@ -2327,9 +2414,8 @@ pub(crate) fn submit_to_session(state: &PtyManager, session_id: &str) -> Result<
             .cloned()
             .ok_or_else(|| "no PTY for session".to_string())?
     };
-    let instances = state.instances.lock().map_err(|e| e.to_string())?;
-    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
-    let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
+    let writer = state.writer_for(&pty_id)?;
+    let mut w = writer.lock().map_err(|e| e.to_string())?;
     w.write_all(b"\r").map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())
 }
@@ -3477,6 +3563,10 @@ mod pty_program_status_tests;
 #[cfg(test)]
 #[path = "pty_turn_owner_tests.rs"]
 mod pty_turn_owner_tests;
+
+#[cfg(test)]
+#[path = "pty_reader_lock_tests.rs"]
+mod pty_reader_lock_tests;
 
 #[cfg(test)]
 #[path = "pty_review_tests.rs"]

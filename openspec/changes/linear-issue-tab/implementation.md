@@ -108,6 +108,15 @@ Orden de ejecución, test-first en cada paso.
 
 ## Fuera de alcance
 
-- Botón "Open as tab" por fila en el panel (ClickUp lo tiene en `ClickUpPanel.tsx:1311`; el issue pide solo botón en el detalle y la tecla `T`).
 - Mensaje dedicado cuando el issue desaparece del mirror.
 - Cambios en Rust, DB o `shortcuts.ts`.
+
+## Revision 3: review findings
+
+- `LinearPanel.tsx` (`LinearRow`): `RowAction` `LINEAR_ACTION_LABELS.openAsTab` con `PanelRight size={10}` antes de `send`, llama `openLinearIssueTabAction(issue.id)` (el botón por fila sale de "Fuera de alcance").
+- `LinearTaskDetail.tsx`: el listener `Ctrl+←/→` sale si el target está dentro de `[data-focus-zone='panel']`; `convertToTab` pasa `c.issue` como snapshot de label cuando el id coincide.
+- `src/stores/linear.ts`: `openLinearIssueTabAction(issueId, snapshot?)`; el mirror gana, el snapshot es el fallback antes de "Issue".
+- `LinearTaskView.tsx`: opción `autoFocus` (default true) en `useLinearIssueController`, que gobierna el timer de 60 ms y el refoco al montar; `stepHistory` en `useCallback` con `setIssueIdRef`.
+- `LinearIssueTab.tsx`: `autoFocus: false`; el efecto de foco depende también de `tabOpenedSignalAtom`; los verbos leen el estado vivo de un ref y el listener se instala una vez.
+- `RightPanel.tsx`: la señal de tab abierto enfoca el card solo si el foco no está ya dentro del panel.
+- `docs/patterns.md`: línea de §1.5 a <100 columnas y frase de §13 partida en dos.

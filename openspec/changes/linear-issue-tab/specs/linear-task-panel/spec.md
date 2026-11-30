@@ -120,3 +120,10 @@ The panel SHALL be a focus zone (`data-focus-zone="linear"`). List rows SHALL pa
 
 - **WHEN** the user presses `Ctrl+T`, `Alt+T`, `Shift+T` or `Meta+T` in the Linear zone
 - **THEN** the Linear tab verb SHALL NOT fire
+
+#### Scenario: Row action opens a tab
+
+- **GIVEN** a session is active and the Linear panel shows a row for issue A
+- **WHEN** the user clicks the "Open as tab (T)" row action, visible on row hover and on the keyboard cursor
+- **THEN** the tab `linear-issue:<A>` SHALL open and become active
+- **AND** no floating detail SHALL open or close as a side effect

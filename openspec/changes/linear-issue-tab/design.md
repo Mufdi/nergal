@@ -66,3 +66,13 @@ Los verbos de letra suelta no son entradas de `src/stores/shortcuts.ts` (`docs/p
 
 - **Foco tras convertir desde el modal.** `LinearIssueTab` enfoca su nav root solo con `focusZoneAtom === "panel"`, y ni `FloatingPanel` ni `openTabAction` actualizan esa zona. Decisión: `convertToTab` llama `setFocusZone("panel")` antes de `setIssueId(null)` cuando `fromModal`. No es lógica pura, así que se cubre en el walk manual. ClickUp queda fuera de alcance.
 - **Ramas de `LinearIssueBody`.** Son tres (placeholder, modal, tab). El atributo `data-linear-nav-root` va solo en placeholder y tab.
+
+## Revision 3: review findings
+
+- **Row action.** The "Open as tab (T)" button per panel row (`ClickUpPanel` parity) enters the scope: a mouse-only user had no way to open the tab from the list. The row calls `openLinearIssueTabAction` directly. Delta spec gains "Row action opens a tab".
+- **History keys.** The modal's `Ctrl+←/→` listener ignores events whose target is inside `[data-focus-zone='panel']`, so a focused tab steps only its own history. Alternative rejected: requiring the target inside the modal wrapper, which would also drop keys when focus rests on the body.
+- **Focus.** `useLinearIssueController` takes `autoFocus` (default true, the modal's behavior); the tab passes `false` because its own effect already gates focus by `focusZoneAtom`, and the controller's unconditional timer stole focus from the terminal on a session switch. The picker-close refocus still runs after a real picker close. ClickUp is untouched.
+- **Already-active tab.** Opening a tab that is already active does not remount it. The tab's focus effect also depends on `tabOpenedSignalAtom`, and `RightPanel` focuses its card only when focus is not already inside the panel; the tab registers its rAF first, so its nav root keeps focus.
+- **Label.** `openLinearIssueTabAction` takes an optional `{ identifier, title }` snapshot; the modal passes the controller issue when the target is the open issue (the mirror excludes stale issues). The mirror lookup stays first.
+- **Stable history step.** `stepHistory` is a `useCallback` over refs, and the tab keeps its verb state in a ref so the listener installs once per tab.
+- **Close-out key.** `C` in the tab requires only an active session, same as `LinearTaskDetail` and the toolbar's `handleCloseOut` (which toasts without a session). ClickUp's bound-task check is not copied; no change.

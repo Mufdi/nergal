@@ -424,24 +424,28 @@ function issueDisplay(get: Store["get"], issueId: string): string {
   return issue.identifier ?? issue.title;
 }
 
-export const openLinearIssueTabAction = atom(null, (get, set, issueId: string) => {
-  if (!get(activeSessionIdAtom)) {
-    set(toastsAtom, {
-      message: "Open as tab",
-      description: "Tabs are session-scoped — select a session first.",
-      type: "info",
+export const openLinearIssueTabAction = atom(
+  null,
+  (get, set, issueId: string, snapshot?: Pick<IssueView, "identifier" | "title">) => {
+    if (!get(activeSessionIdAtom)) {
+      set(toastsAtom, {
+        message: "Open as tab",
+        description: "Tabs are session-scoped — select a session first.",
+        type: "info",
+      });
+      return;
+    }
+    // The mirror omits stale issues, so a drilled-in sub-issue only has a name through the caller's snapshot.
+    const issue = get(linearIssuesAtom).find((i) => i.id === issueId) ?? snapshot;
+    const label = issue
+      ? [issue.identifier, issue.title].filter(Boolean).join(" ")
+      : "Issue";
+    set(openTabAction, {
+      tab: { id: `linear-issue:${issueId}`, type: "linear-issue", label, data: { issueId } },
+      activate: true,
     });
-    return;
-  }
-  const issue = get(linearIssuesAtom).find((i) => i.id === issueId);
-  const label = issue
-    ? [issue.identifier, issue.title].filter(Boolean).join(" ")
-    : "Issue";
-  set(openTabAction, {
-    tab: { id: `linear-issue:${issueId}`, type: "linear-issue", label, data: { issueId } },
-    activate: true,
-  });
-});
+  },
+);
 
 export const requestSendIssueAction = atom(null, (get, set, issueId: string) => {
   const sessionId = get(activeSessionIdAtom);

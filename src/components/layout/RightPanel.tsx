@@ -111,7 +111,7 @@ export function RightPanel({ collapsed }: RightPanelProps) {
       setFocusZone("panel");
       requestAnimationFrame(() => {
         const panel = document.querySelector("[data-focus-zone='panel']") as HTMLElement | null;
-        if (panel) panel.focus();
+        if (panel && !panel.contains(document.activeElement)) panel.focus();
       });
     }
   }, [tabOpenedSignal]);

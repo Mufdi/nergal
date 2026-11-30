@@ -27,3 +27,24 @@ Implemented: `openLinearIssueTabAction` (store), `resolveLinearTabVerb`, `Linear
 - Comment audit: only WHY comments remain (suppress-flag ordering, panel-zone focus, resolver dual-zone rationale, nav-root focus on zone return).
 - Deviation: `convertToTab` is a `useCallback` (deps `openIssueTab`, `activeSessionId`, `setFocusZone`, `setIssueId`) shared by the key listener and the toolbar, so the effect depends on a stable callback instead of declaring it inline. No eslint-disable added.
 - Manual walk tasks 2.1 and 5.5.x remain open.
+
+## Review fixes
+
+| Finding | Change | Test or walk step |
+|---|---|---|
+| A1 modal Ctrl+arrows step both histories | `LinearTaskDetail.tsx` listener ignores targets inside `[data-focus-zone='panel']` | walk 6.5.8 |
+| A2 controller steals focus on mount | `autoFocus` option in `useLinearIssueController` (default true), tab passes `false`; picker-close refocus kept | walk 6.5.9 |
+| A3 focus left on the card for an already-active tab | tab focus effect also depends on `tabOpenedSignalAtom`; `RightPanel.tsx` focuses the card only when focus is not already inside the panel | walk 6.5.10 |
+| A4 label "Issue" for stale sub-issues | `openLinearIssueTabAction(issueId, snapshot?)`, modal passes `c.issue`; mirror wins | `src/stores/linearIssueTabLabel.test.ts` (3 tests), walk 6.5.12 |
+| F1/A5 unstable `stepHistory` | `useCallback` in the controller over `setIssueIdRef` | covered by tsc and walk 6.5.5 |
+| F2 row action | `RowAction` "Open as tab (T)" in `LinearPanel.tsx`; spec scenario, design Revision 3, implementation, tasks updated | walk 6.5.11 |
+| F3 `C` binding | verified: modal key and toolbar `handleCloseOut` require only an active session, tab matches; no code change | none |
+| F4 verbs listener | state in a `live` ref, listener installed once per tab | covered by tsc, walk 6.5.5 |
+| F8 docs | `docs/patterns.md` §1.5 line wrapped under 100 columns, §13 sentence split | none |
+
+Verify tails:
+- `npx tsc --noEmit`: clean (no output).
+- `pnpm test`: Test Files 67 passed (67), Tests 801 passed (801).
+- `openspec validate linear-issue-tab`: Change 'linear-issue-tab' is valid.
+- work-gates: 5 SKIP; 6a, 6b, 6c, 6d PASS; 2 Red locks PASS (2 locked files unchanged).
+- Comment audit: the 6 added comments are WHY only (focus-signal ordering, history ownership, picker-close restore, snapshot fallback).

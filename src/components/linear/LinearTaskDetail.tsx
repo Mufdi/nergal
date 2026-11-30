@@ -53,9 +53,10 @@ export function LinearTaskDetail() {
 
   const c = useLinearIssueController({ issueId, setIssueId });
 
+  const detailIssue = c.issue;
   const convertToTab = useCallback(
     (id: string, fromModal: boolean) => {
-      openIssueTab(id);
+      openIssueTab(id, detailIssue?.id === id ? detailIssue : undefined);
       if (!fromModal) return;
       // Without a session the action only toasts and the modal stays open; arming
       // the suppress flag then would swallow the focus restore of the next close.
@@ -65,7 +66,7 @@ export function LinearTaskDetail() {
       setFocusZone("panel");
       setIssueId(null);
     },
-    [openIssueTab, activeSessionId, setFocusZone, setIssueId],
+    [openIssueTab, detailIssue, activeSessionId, setFocusZone, setIssueId],
   );
 
   // Contextual issue verbs: bare letters scoped to the Linear zone. The open
@@ -191,6 +192,8 @@ export function LinearTaskDetail() {
       if (e.code !== "ArrowLeft" && e.code !== "ArrowRight") return;
       const t = e.target as HTMLElement | null;
       if (t?.tagName === "TEXTAREA" || t?.tagName === "INPUT") return;
+      // A linear-issue tab owns its own history; the window-wide listener would step both.
+      if (t?.closest("[data-focus-zone='panel']")) return;
       e.preventDefault();
       c.stepHistory(e.code === "ArrowLeft" ? -1 : 1);
     }

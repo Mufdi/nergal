@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { focusZoneAtom } from "@/stores/shortcuts";
+import { tabOpenedSignalAtom } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import {
   activeSessionLinearIssueAtom,
@@ -31,6 +32,7 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
     setIssueId: (id) => {
       if (id !== null) setIssueId(id);
     },
+    autoFocus: false,
   });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
@@ -38,6 +40,7 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
   const pinnedIssueIds = useAtomValue(activeSessionLinearPinsAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const focusZone = useAtomValue(focusZoneAtom);
+  const tabOpenedSignal = useAtomValue(tabOpenedSignalAtom);
   const requestSend = useSetAtom(requestSendIssueAction);
   const spawnWorktree = useSetAtom(spawnWorktreeWithIssueAction);
   const togglePin = useSetAtom(togglePinIssueAction);
@@ -45,8 +48,13 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
   const reinject = useSetAtom(reinjectIssueAction);
   const setClosureOffer = useSetAtom(linearClosureOfferAtom);
 
+  const live = useRef({ issueId: c.issueId, boundIssueId, pinnedIssueIds, activeSessionId });
+  live.current = { issueId: c.issueId, boundIssueId, pinnedIssueIds, activeSessionId };
+
   // The tab stays mounted while the terminal or prompt steals the zone, so a
-  // mount-only focus would not restore the keyboard cursor on return.
+  // mount-only focus would not restore the keyboard cursor on return. The
+  // signal re-runs it when opening an already-active tab does not remount it;
+  // it registers its rAF before RightPanel's card focus, which then yields.
   useEffect(() => {
     if (focusZone !== "panel") return;
     const root = wrapperRef.current;
@@ -55,7 +63,7 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
       root.querySelector<HTMLElement>("[data-linear-nav-root]")?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(id);
-  }, [focusZone]);
+  }, [focusZone, tabOpenedSignal]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -69,7 +77,7 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
         target?.getAttribute("contenteditable") === "true";
       if (inField) return;
       if (!wrapperRef.current?.contains(target)) return;
-      const id = c.issueId;
+      const { issueId: id, boundIssueId, pinnedIssueIds, activeSessionId } = live.current;
       if (!id) return;
       if (e.code === "KeyS") {
         e.preventDefault();
@@ -97,7 +105,7 @@ export function LinearIssueTab({ issueId: rootIssueId }: { issueId: string }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [c.issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, setClosureOffer, boundIssueId, pinnedIssueIds, activeSessionId]);
+  }, [requestSend, spawnWorktree, togglePin, requestBind, reinject, setClosureOffer]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

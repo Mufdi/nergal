@@ -2,7 +2,7 @@
 
 ### Requirement: Nergal bounds the body of every APC string
 
-The system SHALL pass every PTY read through an APC guard before either parser sees it. The guard SHALL count the body bytes of an APC string that the `vtparse` state machine keeps: every byte from `0x00` to `0x17`, `0x19`, and `0x1c` to `0x7f`. The count SHALL carry across reads. When the count reaches 96 MiB (100,663,296 bytes), the guard SHALL replace the next kept byte with CAN (`0x18`), so the parser ends the APC and returns to ground state. The guard SHALL then drop every further byte of that APC body, and SHALL forward the first byte that would have ended the APC unchanged. Those bytes are ESC, CAN, SUB, and `0x80` to `0x9f`. The guard SHALL hand the same guarded bytes to termwiz's parser and to the second `vtparse` parser that collects kitty keys, so both end the APC at the same byte. A body under the cap SHALL pass through byte for byte. The cap SHALL apply to every APC, kitty or not.
+The system SHALL pass every PTY read through an APC guard before either parser sees it. The guard SHALL count the body bytes of an APC string that the `vtparse` state machine keeps: every byte from `0x00` to `0x17`, `0x19`, and `0x1c` to `0x7f`. The guard SHALL recognize `ESC _` the way the parser does: bytes the parser's escape state ignores or executes between `ESC` and `_` (`0x00-0x17`, `0x19`, `0x1c-0x1f`, `0x7f`, `0xa0-0xff`, and further ESC) SHALL NOT prevent the APC from opening. The count SHALL carry across reads. When the count reaches 96 MiB (100,663,296 bytes), the guard SHALL replace the next kept byte with CAN (`0x18`), so the parser ends the APC and returns to ground state. The guard SHALL then drop every further byte of that APC body, and SHALL forward the first byte that would have ended the APC unchanged. Those bytes are ESC, CAN, SUB, and `0x80` to `0x9f`. The guard SHALL hand the same guarded bytes to termwiz's parser and to the second `vtparse` parser that collects kitty keys, so both end the APC at the same byte. A body under the cap SHALL pass through byte for byte. The cap SHALL apply to every APC, kitty or not.
 
 #### Scenario: An oversized APC is cut and memory stays bounded
 
@@ -56,6 +56,19 @@ The system SHALL pass every PTY read through an APC guard before either parser s
 
 - **WHEN** the PTY output carries `ESC`, then `0x00`, then `_`, then a body past the cap
 - **THEN** the guard SHALL treat it as an APC and cut it at the cap
+
+#### Scenario: Bytes the escape state ignores still open an APC
+
+- **WHEN** the PTY output carries `ESC`, then `0xff`, then `_`, then a body past the cap
+- **THEN** the guard SHALL cut it at the cap
+- **AND** the same holds with `0x7f` or `0xa5` in place of `0xff`
+
+#### Scenario: A cut chunked kitty APC sends no reply
+
+- **GIVEN** a kitty transmission `ESC _ G a=T,f=100,i=9,q=0,m=1 ; <body past the cap>` with no terminator
+- **WHEN** the guard cuts it and the session processes the result
+- **THEN** the session SHALL queue no kitty reply to the PTY
+- **AND** the open chunked transfer SHALL be discarded when the next APC that is not a continuation arrives
 
 #### Scenario: Bytes that are not collected do not count
 

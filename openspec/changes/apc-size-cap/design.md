@@ -13,6 +13,7 @@ How `vtparse` treats an APC, verified in `transitions.rs`:
 - Bytes `0xa0-0xff` are ignored: they stay in the state and are not stored.
 - `ESC`, CAN (`0x18`), SUB (`0x1a`), and `0x80-0x9f` leave the state. Leaving runs the exit action, which dispatches the data collected so far.
 - CAN and SUB go to ground. ESC goes to escape. `0x9c` goes to ground.
+- The escape state (`transitions.rs:68-91`) keeps its state on `0x00-0x17`, `0x19`, `0x1c-0x1f`, `0x7f`, `0xa0-0xff`, and ESC. `0x20-0x2f` goes to escape-intermediate. `0x30-0x7e` goes to ground or to a string state, except `_`, which opens the APC. CAN, SUB, and `0x80-0x9f` leave to ground or a string state. A guard that sends any of the keep-state bytes to ground misses `ESC 0xff _`.
 
 ## Goals / Non-Goals
 
@@ -57,7 +58,7 @@ At the cap, the guard emits CAN in place of the next kept byte. `vtparse` ends t
 
 The kitty gate caps a single PNG transmission at `MAX_PNG_BYTES`, 64 MiB (`kitty_gate.rs:30`). Base64 grows data by 4/3, so 64 MiB becomes about 85.4 MiB, plus keys. 96 MiB is the next round value above that. A single unchunked APC that the gate would accept therefore passes the guard.
 
-Worst-case memory is 96 MiB per parser, 192 MiB per session. That is an acceptable fixed bound, against the unbounded growth today.
+Both parsers keep up to 96 MiB of `apc_data`. When the APC ends, termwiz (`parser/mod.rs:217`) and the key reader (`kitty_apc.rs:66`) each call `KittyImage::parse_apc`, which base64-decodes the payload. That adds about 72 MiB of transient memory per call, and the two calls do not overlap. The peak is about 96 + 96 + 72 MiB per session, roughly 264 MiB. That is a fixed bound, against the unbounded growth today.
 
 **Alternatives considered:**
 
@@ -72,9 +73,9 @@ The guard counts only the bytes `ApcPut` keeps, and ends the APC at the same byt
 stateDiagram-v2
     [*] --> Ground
     Ground --> Esc: ESC
-    Esc --> Esc: C0 control
+    Esc --> Esc: C0 controls except CAN and SUB, 0x7f, 0xa0-0xff, ESC
     Esc --> InApc: "_"
-    Esc --> Ground: other byte
+    Esc --> Ground: CAN, SUB, 0x20-0x7e except _, 0x80-0x9f
     InApc --> InApc: kept byte, count below cap
     InApc --> Dropping: kept byte at cap (emit CAN)
     InApc --> Esc: ESC
@@ -88,7 +89,8 @@ stateDiagram-v2
 
 - [The parser dispatches the first 96 MiB of the cut APC] → Termwiz and the key reader parse it as a kitty image only if it starts with `G`. The gate's existing budgets then reject or cap it. Both parsers see the same bytes, so pairing holds.
 - [The guard and `vtparse` drift apart in a later wezterm tag] → The guard tests encode the verified state table. A tag bump runs them.
-- [An extra pass over every PTY read] → One byte loop with a borrowed result. The existing 64 MiB throughput test in `session_placeholder_tests.rs` measures it; the task list sets a limit.
+- [An extra pass over every PTY read] → One byte loop with a borrowed result. The guard has its own margin: at most 10 percent over the pipeline as it stands before this change, measured with the existing 64 MiB throughput test, on top of the key reader's 25 percent budget.
+- [A cut kitty APC with `m=1` leaves a chunked transfer open] → The truncated first chunk is a valid chunk with more data following, so the gate holds a transfer and sends no reply (`judge_query` returns nothing while more data follows, `kitty_gate.rs:431`). The next APC that is not a continuation takes and drops the transfer (`kitty_gate.rs:349`). The transfer holds at most the existing per-image and lifetime budgets. The gate has no timer, so an idle open transfer stays until then.
 - [A legitimate APC over 96 MiB is cut] → Accepted. The gate refuses such an image already (64 MiB cap).
 
 ## Migration Plan

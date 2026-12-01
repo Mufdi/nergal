@@ -1,8 +1,9 @@
+import { PanelRight } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
 import { LinearStatusIcon } from "@/components/linear/LinearStatusIcon";
-import type { VaultRow } from "@/stores/linear";
+import { LINEAR_ACTION_LABELS, type VaultRow } from "@/stores/linear";
 import { vaultRowAttributes } from "@/stores/linearVaultRow";
 
 const PRIORITY_BY_NAME: Record<string, string> = {
@@ -20,11 +21,13 @@ export function VaultIssueRow({
   row,
   onOpen,
   onOpenObsidian,
+  onOpenTab,
 }: {
   row: VaultRow;
   selected?: boolean;
   onOpen: () => void;
   onOpenObsidian: () => void;
+  onOpenTab: () => void;
 }) {
   const priority = vaultPriority(row.vault.linearPriority);
   return (
@@ -81,6 +84,27 @@ export function VaultIssueRow({
             <ObsidianIcon size={10} />
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
+        </Tooltip>
+      </span>
+      <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-data-[nav-selected=true]:flex">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label={LINEAR_ACTION_LABELS.openAsTab}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenTab();
+                }}
+                className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+              />
+            }
+          >
+            <PanelRight size={10} />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-[10px]">{LINEAR_ACTION_LABELS.openAsTab}</TooltipContent>
         </Tooltip>
       </span>
     </div>

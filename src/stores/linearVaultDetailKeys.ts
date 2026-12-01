@@ -56,3 +56,15 @@ export function vaultDetailOwnsSave(input: { vaultDetailOpen: boolean; mode: Vau
 export function isNestedPopupTarget(target: { closest: (selector: string) => unknown } | null): boolean {
   return !!target?.closest(".cm-panels, [data-floating-popup]");
 }
+
+export type VaultNavAction = "open-tab" | "open-in-obsidian" | "enter-edit" | "none";
+
+export function vaultNavAction(
+  key: string,
+  ctx: { editable: boolean; inTab: boolean },
+): VaultNavAction {
+  if (key === "open-tab") return ctx.inTab ? "none" : "open-tab";
+  if (key === "obsidian") return "open-in-obsidian";
+  if (key === "edit") return ctx.editable ? "enter-edit" : "none";
+  return "none";
+}

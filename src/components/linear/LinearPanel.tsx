@@ -73,6 +73,7 @@ import {
   mergeVaultRows,
   openLinearVaultDetailAtom,
   openVaultNoteInObsidianAction,
+  openVaultIssueTabAction,
   refreshLinearVault,
   linearSortAtom,
   linearSyncStatusAtom,
@@ -317,6 +318,7 @@ export function LinearPanel() {
   const vaultDetailOpen = useAtomValue(linearVaultDetailAtom) !== null;
   const openVaultDetail = useSetAtom(openLinearVaultDetailAtom);
   const openVaultInObsidian = useSetAtom(openVaultNoteInObsidianAction);
+  const openVaultTab = useSetAtom(openVaultIssueTabAction);
   const workspaceId = useAtomValue(activeWorkspaceAtom)?.id ?? null;
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const setDetailIssueId = useSetAtom(linearDetailIssueIdAtom);
@@ -1390,6 +1392,10 @@ export function LinearPanel() {
                   workspaceId &&
                   openVaultInObsidian({ workspaceId, projectDir: row.vault.projectDir, id: row.id })
                 }
+                onOpenVaultTab={(row) =>
+                  workspaceId &&
+                  openVaultTab({ workspaceId, projectDir: row.vault.projectDir, id: row.id }, row.title)
+                }
                 copyIssue={copyIssue}
                 allIssues={issues}
               />
@@ -1417,6 +1423,7 @@ function LinearGroupSection({
   onOpen,
   onOpenVault,
   onOpenVaultObsidian,
+  onOpenVaultTab,
   copyIssue,
   allIssues,
 }: {
@@ -1431,6 +1438,7 @@ function LinearGroupSection({
   onOpen: (issueId: string) => void;
   onOpenVault: (row: VaultRow) => void;
   onOpenVaultObsidian: (row: VaultRow) => void;
+  onOpenVaultTab: (row: VaultRow) => void;
   copyIssue: (identifier: string) => void;
   allIssues: readonly IssueView[];
 }) {
@@ -1446,6 +1454,7 @@ function LinearGroupSection({
           selected={false}
           onOpen={() => onOpenVault(issue)}
           onOpenObsidian={() => onOpenVaultObsidian(issue)}
+          onOpenTab={() => onOpenVaultTab(issue)}
         />
       );
     }

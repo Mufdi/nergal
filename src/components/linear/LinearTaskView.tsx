@@ -65,6 +65,7 @@ import {
 } from "@/stores/linear";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { toastsAtom } from "@/stores/toast";
+import { nextNavKey } from "@/stores/detailNavCursor";
 
 // ── Shared helpers ──
 
@@ -478,10 +479,7 @@ export function useLinearIssueController({
       if (keys.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
-      const idx = navKey ? keys.indexOf(navKey) : -1;
-      const next =
-        e.code === "ArrowDown" ? Math.min(idx + 1, keys.length - 1) : Math.max(idx - 1, 0);
-      setNavKey(keys[idx === -1 ? 0 : next] ?? keys[0]);
+      setNavKey(nextNavKey(keys, navKey, e.code === "ArrowDown" ? "down" : "up"));
     } else if ((e.code === "Enter" || e.code === "Space") && navKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -1610,11 +1608,15 @@ export function ToolbarAction({
   label,
   onClick,
   active = false,
+  navKey,
+  navSelected = false,
   children,
 }: {
   label: string;
   onClick: () => void;
   active?: boolean;
+  navKey?: string;
+  navSelected?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -1624,8 +1626,12 @@ export function ToolbarAction({
           <button
             type="button"
             aria-label={label}
+            data-nav-key={navKey}
+            data-nav-selected={navSelected || undefined}
             onClick={onClick}
             className={`flex size-5 items-center justify-center rounded transition-colors ${
+              navSelected ? "ring-1 ring-foreground/50" : ""
+            } ${
               active
                 ? "text-primary hover:bg-secondary/60"
                 : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"

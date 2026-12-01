@@ -1,4 +1,4 @@
-c7b2ebcdb7bc7905ee92b640d6708dc28f350b12  src-tauri/src/agents/codex/thread_watch_tests.rs
-477fa2011b2c7f32d875bfc86f24ef45f04c8d1c  src-tauri/src/agents/state_thread_state_tests.rs
-a0afb05540df3d5fbf0d890250a932259fc2307c  src-tauri/src/pty_thread_check_tests.rs
-7ba5d8f9a4c30b6c0600e12e6638d6bf94476304  src/stores/codexThreadNotice.test.ts
+4b681514798026eb040308326720c021e36083cb  src-tauri/src/agents/codex/thread_watch_tests.rs
+c8977c707a54d484f3907a9aa72380b0dd96f749  src-tauri/src/agents/state_thread_state_tests.rs
+fe66679b3b8ad7dbe20dbcc5b1a80352d19a3bc2  src-tauri/src/pty_thread_check_tests.rs
+87655ea66ac571282c414c90f59f59484468f358  src/stores/codexThreadNotice.test.ts

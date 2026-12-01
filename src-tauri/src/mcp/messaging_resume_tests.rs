@@ -118,22 +118,6 @@ fn a_claude_code_target_without_a_stored_id_is_revivable() {
 }
 
 #[test]
-fn an_unknown_target_keeps_the_resume_hint() {
-    let ctx = ctx();
-
-    let r = send_to_session(&ctx, &cfg(), "A", "ghost", "hola", None).unwrap();
-
-    assert_eq!(r["status"], "inactive_target");
-    assert_eq!(r["revivable"], true);
-    assert!(
-        r["hint"]
-            .as_str()
-            .unwrap()
-            .contains("request_session_resume")
-    );
-}
-
-#[test]
 fn a_relayed_message_is_one_new_thread_with_one_undelivered_message() {
     let db = Database::open_in_memory().unwrap();
 

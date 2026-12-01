@@ -14,6 +14,18 @@ fn meta_line(id: &str, cwd: &str, parent: Option<&str>) -> String {
     )
 }
 
+fn meta_line_with(id: &str, cwd: &str, extra: serde_json::Value) -> String {
+    let mut payload = serde_json::json!({
+        "id": id,
+        "cwd": cwd,
+        "timestamp": "2026-12-01T10:00:00Z",
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        payload[k] = v.clone();
+    }
+    serde_json::json!({ "type": "session_meta", "payload": payload }).to_string()
+}
+
 fn turn_line(cwd: &str) -> String {
     format!(r#"{{"type":"turn_context","payload":{{"cwd":"{cwd}"}}}}"#)
 }
@@ -88,6 +100,71 @@ fn a_newer_subagent_rollout_is_not_the_working_thread() {
     );
 
     let (id, _) = working_thread(&[root, sub]).unwrap();
+
+    assert_eq!(id, "thread-a");
+}
+
+#[test]
+fn a_newer_review_rollout_without_a_parent_id_is_not_the_working_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = rollout(
+        dir.path(),
+        "root",
+        &[meta_line_with(
+            "thread-a",
+            WORKTREE,
+            serde_json::json!({ "source": "cli" }),
+        )],
+        100,
+    );
+    let review = rollout(
+        dir.path(),
+        "review",
+        &[meta_line_with(
+            "thread-review",
+            WORKTREE,
+            serde_json::json!({ "source": { "subagent": "review" } }),
+        )],
+        200,
+    );
+
+    let (id, _) = working_thread(&[root.clone(), review.clone()]).unwrap();
+    let check = evaluate(
+        &HeldFiles::Held(vec![root, review]),
+        Some("thread-a"),
+        Path::new(WORKTREE),
+    )
+    .unwrap();
+
+    assert_eq!(id, "thread-a");
+    assert_eq!(check.state, ThreadState::Ok);
+}
+
+#[test]
+fn a_newer_guardian_review_rollout_is_not_the_working_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = rollout(
+        dir.path(),
+        "root",
+        &[meta_line_with(
+            "thread-a",
+            WORKTREE,
+            serde_json::json!({ "source": "cli", "thread_source": "user" }),
+        )],
+        100,
+    );
+    let guardian = rollout(
+        dir.path(),
+        "guardian",
+        &[meta_line_with(
+            "thread-guardian",
+            WORKTREE,
+            serde_json::json!({ "source": "cli", "thread_source": "guardian_review" }),
+        )],
+        200,
+    );
+
+    let (id, _) = working_thread(&[root, guardian]).unwrap();
 
     assert_eq!(id, "thread-a");
 }

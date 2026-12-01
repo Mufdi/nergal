@@ -13,13 +13,14 @@ vi.mock("@/lib/tauri", () => ({
   }),
 }));
 
+import { appStore } from "@/stores/jotaiStore";
 import { codexThreadNoticeAtom, codexThreadStateAtom } from "@/stores/agent";
 import { applyCodexThreadEvent, clearCodexThreadOnStatus, setupHookListeners } from "@/stores/hooks";
 import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
 import { CodexThreadNotice } from "@/components/session/CodexThreadNotice";
 
 const OTHER_THREAD_COPY =
-  "Codex cambió a otra conversación. El panel de git sigue mostrando el worktree de esta sesión. Vuelve a la conversación original en Codex; el aviso desaparece con tu próximo turno en ella.";
+  "Codex cambió a otra conversación. Vuelve a la original; el aviso desaparece con tu próximo turno en ella.";
 const FOREIGN_CWD = "/data/codex-worktrees/ab12/repo";
 
 function storeWithActiveSession(agentId: string, sessionId = "thread-s1") {
@@ -29,6 +30,10 @@ function storeWithActiveSession(agentId: string, sessionId = "thread-s1") {
   ] as never);
   store.set(activeSessionIdAtom, sessionId);
   return store;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 }
 
 function render(store: ReturnType<typeof createStore>): string {
@@ -87,8 +92,8 @@ describe("clearCodexThreadOnStatus", () => {
 
 describe("session:codex-thread and session:program-status listeners", () => {
   it("the event fills the map and a null program status clears it", async () => {
-    const store = (await import("@/stores/jotaiStore")).appStore;
-    await setupHookListeners();
+    const store = appStore;
+    await setupHookListeners(appStore);
 
     handlers["session:codex-thread"]?.({ session_id: "ct-live", state: "other_thread", cwd: null });
     expect(store.get(codexThreadStateAtom)["ct-live"]?.state).toBe("other_thread");
@@ -143,8 +148,22 @@ describe("CodexThreadNotice", () => {
 
     const html = render(store);
 
-    expect(html).toContain(`Codex está trabajando en ${FOREIGN_CWD}, fuera del worktree de esta sesión.`);
+    expect(html).toMatch(
+      new RegExp(
+        `Codex está trabajando en <code[^>]*>${escapeRegExp(FOREIGN_CWD)}</code>, fuera del worktree de esta sesión\\.`,
+      ),
+    );
     expect(html).toContain("El panel de git no muestra esos cambios.");
+  });
+
+  it.each([
+    ["other_thread", null],
+    ["outside_worktree", FOREIGN_CWD],
+  ] as const)("the text span of %s can shrink and breaks long words", (state, cwd) => {
+    const store = storeWithActiveSession("codex");
+    store.set(codexThreadStateAtom, { "thread-s1": { state, cwd } });
+
+    expect(render(store)).toContain("min-w-0 break-words");
   });
 
   it.each([

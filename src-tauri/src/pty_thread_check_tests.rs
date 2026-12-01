@@ -63,3 +63,17 @@ fn a_turn_start_probes_without_a_recheck() {
         Some(ThreadAction::Probe { recheck: false })
     );
 }
+
+#[test]
+fn a_clear_report_of_an_unresolved_agent_also_resets() {
+    let c = change(Some(RootState::Idle), None);
+
+    assert_eq!(thread_check_action(None, &c), Some(ThreadAction::ResetOk));
+}
+
+#[test]
+fn a_clear_report_of_claude_code_does_not_reset() {
+    let c = change(Some(RootState::Idle), None);
+
+    assert_eq!(thread_check_action(Some(&AgentId::claude_code()), &c), None);
+}

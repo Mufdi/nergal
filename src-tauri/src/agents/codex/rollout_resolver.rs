@@ -228,3 +228,7 @@ fn collect_rollouts(dir: &Path, name_suffix: Option<&str>, out: &mut Vec<(PathBu
 #[cfg(test)]
 #[path = "rollout_select_tests.rs"]
 mod select_tests;
+
+#[cfg(test)]
+#[path = "rollout_root_thread_tests.rs"]
+mod root_thread_tests;

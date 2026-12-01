@@ -91,4 +91,4 @@ PASS_WITH_NOTES — No Important finding. The Codex extractor matches the delta 
 - Fixed: `directory.rs` picks the format with `AgentId::codex()`.
 - Fixed: `mod.rs` returns `is_user` from the role match.
 - Fixed: `TranscriptFormat::ClaudeCode` is not renamed (locked tests reference it); a doc comment states it is the raw-tail input of every non-Codex agent, and design D2 says so.
-- Not changed: the weak 5 MiB test nit (locked test file).
+- Fixed in 74d28ade (test-writer): the 5 MiB test fills the gap with function_call_output only, so only the 2 MiB bound excludes "head message".

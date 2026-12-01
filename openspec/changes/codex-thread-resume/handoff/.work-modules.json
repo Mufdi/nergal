@@ -1,0 +1,47 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "codex-adapter, agent-spawned-worktrees, cross-session-messaging",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-635",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "design": "Design A: a message to an inactive Codex session follows the Claude Code flow: inactive_target, request_session_resume, human-gate popup, Nergal revives the session in its PTY with codex resume <thread-id>, the relayed message is stored as a normal pending cross-session message and delivered by the normal wake only after the revived session completes a turn (user, 2026-11-30)",
+    "first_turn_invariant": "Text is never pasted into a session that has not completed at least one turn (user invariant from FRI-632)",
+    "no_codex_queue": "No codex queue --resume: headless, needs the daemon, breaks the invariant and identity (user, 2026-11-30)",
+    "thread_id_source": "The Codex thread id is persisted from the rollout session_meta the rollout tail/resolver already reads, not from the SessionStart hook (a probe outside Nergal ran no hooks); this also closes the codex-adapter spec/code gap on agent_internal_session_id (user, 2026-11-30)",
+    "no_last_fallback": "Without a stored thread id Nergal never falls back to codex resume --last for a message-triggered revive; the revive is not offered and send_to_session explains why (user, 2026-11-30)",
+    "scope": "Plan for realistic use only; do not hunt extreme edge cases (user rule)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "planned",
+      "note": "proposal, delta specs, design, implementation and tasks written via openspec instructions"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-round",
+      "note": "R1 REVISE: 2 high (tail lifecycle across relaunch/close; Fresh rule binds a foreign same-cwd thread), 2 medium (relay thread deadline, untestable approval), 4 low; all fixed (generation + SessionProbe liveness, Linux held-rollout filter, consume-time deadline, resume_delivery seam)"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-round",
+      "note": "R2 APPROVED with 3 medium (held_files three-state, runtime check that Codex keeps the rollout open, record_launch testable without codex on PATH) and 3 low (orphan message on failed approval, 7-day fallback deadline, spawn_blocking); all fixed"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "iprev R2 APPROVED; openspec validate green"
+    }
+  ]
+}

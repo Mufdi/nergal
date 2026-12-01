@@ -3593,3 +3593,7 @@ mod pty_claude_images_tests;
 #[cfg(test)]
 #[path = "pty_env_tests.rs"]
 mod pty_env_tests;
+
+#[cfg(test)]
+#[path = "pty_unsolicited_status_tests.rs"]
+mod unsolicited_status_tests;

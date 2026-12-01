@@ -117,6 +117,28 @@ impl Database {
         Ok(n > 0)
     }
 
+    /// Thread id of an undelivered message with the same sender, target and
+    /// dedup key, so a retried relay reuses it instead of queuing a duplicate.
+    pub fn cross_session_undelivered_thread_for(
+        &self,
+        from: &str,
+        to: &str,
+        dedup_key: &str,
+    ) -> Result<Option<String>> {
+        let res = self.conn.query_row(
+            "SELECT thread_id FROM cross_session_messages
+             WHERE from_session = ?1 AND to_session = ?2 AND dedup_key = ?3 AND agent_consumed_at IS NULL
+             ORDER BY created_at ASC LIMIT 1",
+            params![from, to, dedup_key],
+            |r| r.get(0),
+        );
+        match res {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn row_to_cross_session_message(row: &rusqlite::Row) -> rusqlite::Result<CrossSessionMessage> {
         Ok(CrossSessionMessage {
             id: row.get(0)?,

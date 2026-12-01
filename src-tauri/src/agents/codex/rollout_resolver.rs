@@ -162,7 +162,7 @@ pub fn select_rollout(
         };
         if !allowed {
             if matches!(held, HeldFiles::Held(_)) {
-                tracing::debug!(path = %path.display(), "codex rollout matches the launch but its process tree does not hold it");
+                tracing::info!(path = %path.display(), "codex rollout matches the launch but its process tree does not hold it, so no thread id is bound");
             }
             continue;
         }
@@ -177,37 +177,43 @@ pub fn select_rollout(
 /// without bound and this runs on every poll.
 pub fn load_candidates(root: &Path, target: &RolloutTarget) -> Vec<(PathBuf, u64, String)> {
     let mut files = Vec::new();
-    collect_rollouts(root, &mut files);
+    let by_id_suffix = match target {
+        RolloutTarget::ById { thread_id } => Some(format!("-{thread_id}.jsonl")),
+        _ => None,
+    };
+    collect_rollouts(root, by_id_suffix.as_deref(), &mut files);
     files
         .into_iter()
-        .filter(|(path, mtime)| match target {
+        .filter(|(_, mtime)| match target {
             RolloutTarget::Fresh { spawned_at, .. } => {
                 *mtime >= spawned_at.saturating_sub(SPAWN_SKEW_SECS)
             }
             RolloutTarget::Modified { spawned_at, .. } => *mtime >= *spawned_at,
-            RolloutTarget::ById { thread_id } => path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.contains(thread_id.as_str())),
+            RolloutTarget::ById { .. } => true,
         })
         .filter_map(|(path, mtime)| read_first_line(&path).map(|line| (path, mtime, line)))
         .collect()
 }
 
-fn collect_rollouts(dir: &Path, out: &mut Vec<(PathBuf, u64)>) {
+/// `name_suffix` skips the `stat` of every file whose name cannot match, which
+/// matters because a `ById` poll repeats for as long as the session lives.
+fn collect_rollouts(dir: &Path, name_suffix: Option<&str>, out: &mut Vec<(PathBuf, u64)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = entry.metadata() else {
+        let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        if meta.is_dir() {
-            collect_rollouts(&path, out);
-        } else if meta.is_file() {
+        if file_type.is_dir() {
+            collect_rollouts(&path, name_suffix, out);
+        } else if file_type.is_file() {
             let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+            let wanted = name.starts_with("rollout-")
+                && name.ends_with(".jsonl")
+                && name_suffix.is_none_or(|suffix| name.ends_with(suffix));
+            if wanted && let Ok(meta) = entry.metadata() {
                 let mtime = meta
                     .modified()
                     .ok()

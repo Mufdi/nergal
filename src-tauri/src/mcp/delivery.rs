@@ -360,8 +360,8 @@ pub fn drain_idle(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(u64::MAX >> 1);
+        let deadline_secs = crate::config::Config::load().cross_session.deadline_secs;
         if let Ok(g) = db_for_settle.lock() {
-            let deadline_secs = crate::config::Config::load().cross_session.deadline_secs;
             let _ = g.mark_cross_session_agent_consumed(&ids, now, deadline_secs);
         }
         emit_handle(

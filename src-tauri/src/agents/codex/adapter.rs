@@ -29,12 +29,17 @@ pub struct CodexAdapter {
     /// Root of the codex user config (`~/.codex` in practice). Captured at
     /// construction so theme writes go to a hermetic location in tests.
     config_root: PathBuf,
+    /// Active rollout tails (one per live session) feeding status-bar
+    /// telemetry and thread binding. Cleared on `stop_event_pump`.
     tails: Arc<DashMap<String, RunningTail>>,
     launches: Arc<DashMap<String, Launch>>,
     launch_counter: AtomicU64,
     /// Lets a tail skip a rollout another session's tail already bound.
     bound_threads: Arc<DashMap<String, String>>,
     probe: parking_lot::Mutex<Option<Arc<dyn SessionProbe>>>,
+    /// cwd captured at spawn, so the rollout tail can match the right
+    /// `rollout-*.jsonl` by its `session_meta.cwd` (newest-after-spawn alone
+    /// grabs the wrong file when another codex session is around or on resume).
     session_cwds: Arc<DashMap<String, PathBuf>>,
     /// Output of `codex --version`, cached by `refresh_version`; `spawn` is
     /// synchronous and cannot probe it.
@@ -118,16 +123,24 @@ fn threads_bound_by_others(bound: &DashMap<String, String>, session: &str) -> Ha
         .collect()
 }
 
+fn is_current_launch(launches: &DashMap<String, Launch>, session: &str, generation: u64) -> bool {
+    launches
+        .get(session)
+        .is_some_and(|l| l.generation == generation)
+}
+
 fn bind_if_current(
     tails: &DashMap<String, RunningTail>,
+    launches: &DashMap<String, Launch>,
     bound: &DashMap<String, String>,
     session: &str,
     generation: u64,
     thread_id: &str,
 ) {
-    if tails
-        .get(session)
-        .is_some_and(|t| t.generation == generation)
+    if is_current_launch(launches, session, generation)
+        && tails
+            .get(session)
+            .is_some_and(|t| t.generation == generation)
     {
         bound.insert(session.to_string(), thread_id.to_string());
     }
@@ -182,6 +195,7 @@ impl CodexAdapter {
     fn bind_thread(&self, session: &str, generation: u64, thread_id: &str) {
         bind_if_current(
             &self.tails,
+            &self.launches,
             &self.bound_threads,
             session,
             generation,
@@ -428,12 +442,23 @@ impl AgentAdapter for CodexAdapter {
 
         let (relay_tx, mut relay_rx) = tokio::sync::mpsc::unbounded_channel();
         let tails = self.tails.clone();
+        let launches = self.launches.clone();
         let bound = self.bound_threads.clone();
         let relay_session = session_id.to_string();
         tokio::spawn(async move {
             while let Some(ev) = relay_rx.recv().await {
+                if !is_current_launch(&launches, &relay_session, generation) {
+                    break;
+                }
                 if let HookEvent::AgentThreadId { thread_id, .. } = &ev {
-                    bind_if_current(&tails, &bound, &relay_session, generation, thread_id);
+                    bind_if_current(
+                        &tails,
+                        &launches,
+                        &bound,
+                        &relay_session,
+                        generation,
+                        thread_id,
+                    );
                 }
                 if sink.send(ev).is_err() {
                     break;

@@ -428,6 +428,10 @@ pub fn store_relayed_message(
     body: &str,
     now: u64,
 ) -> Result<String> {
+    let key = router::dedup_key(sender, to, body);
+    if let Some(existing) = db.cross_session_undelivered_thread_for(sender, to, &key)? {
+        return Ok(existing);
+    }
     let thread = new_thread(
         cfg,
         sender,
@@ -436,15 +440,7 @@ pub fn store_relayed_message(
         now + RELAY_FALLBACK_SECS,
         now,
     );
-    let msg = new_message(
-        &thread.id,
-        sender,
-        to,
-        body,
-        1,
-        router::dedup_key(sender, to, body),
-        now,
-    );
+    let msg = new_message(&thread.id, sender, to, body, 1, key, now);
     db.insert_cross_session_thread(&thread)?;
     if let Err(e) = db.insert_cross_session_message(&msg) {
         let _ = db.delete_cross_session_thread(&thread.id);
@@ -482,13 +478,18 @@ pub fn send_to_session(
     // Active-only target (Decision 6): an inactive session has no agent to
     // receive — point the caller at the worktree-spawn capability instead.
     if !ctx.agents.live_session_ids().contains(to) {
-        let target = ctx.with_db(|db| db.find_session(to))?;
-        let unrevivable = target.is_some_and(|row| {
-            ctx.agents
-                .resume_traits_for(&row.agent_id)
-                .agent_revive_needs_stored_id
-                && row.agent_internal_session_id.is_none()
-        });
+        let Some(row) = ctx.with_db(|db| db.find_session(to))? else {
+            return Ok(json!({
+                "status": "inactive_target",
+                "revivable": false,
+                "hint": "target session does not exist; check the id with list_sessions, or start one with create_worktree_session",
+            }));
+        };
+        let unrevivable = ctx
+            .agents
+            .resume_traits_for(&row.agent_id)
+            .agent_revive_needs_stored_id
+            && row.agent_internal_session_id.is_none();
         if unrevivable {
             return Ok(json!({
                 "status": "inactive_target",

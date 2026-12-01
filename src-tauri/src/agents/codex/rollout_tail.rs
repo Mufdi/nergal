@@ -249,11 +249,17 @@ pub fn start_rollout_tail(
             return;
         }
 
+        let mut liveness = tokio::time::interval(schedule.slow);
         loop {
             tokio::select! {
                 _ = &mut cancel_rx => break,
                 Some(_) = notify_rx.recv() => {
                     offset = read_appended(&mut file, offset, &mut acc, &sink).await;
+                }
+                _ = liveness.tick() => {
+                    if probe.as_ref().is_some_and(|p| !p.is_live(&acc.session_id)) {
+                        break;
+                    }
                 }
             }
         }

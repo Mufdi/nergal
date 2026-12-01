@@ -112,9 +112,13 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
 
   const targetKey = target ? `${target.workspaceId}\u0000${target.projectDir}\u0000${target.id}` : null;
 
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
   // Always a fresh read: the listing carries no body and may be stale.
   useEffect(() => {
-    setMode("view");
+    // A new tab must not clear another tab's editing flag, which guards the global save shortcut.
+    if (variant === "detail" || modeRef.current !== "view") setMode("view");
     setSaveError(null);
     setLoadError(null);
     setNote(null);

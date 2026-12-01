@@ -35,11 +35,17 @@ import {
   LinearVerbToolbar,
   useLinearIssueController,
 } from "@/components/linear/LinearTaskView";
+import {
+  LINEAR_DETAIL_DEFAULT_GEOMETRY,
+  LINEAR_DETAIL_GEOMETRY_KEY,
+  LINEAR_DETAIL_MIN_HEIGHT,
+  LINEAR_DETAIL_MIN_WIDTH,
+} from "@/components/linear/linearDetailGeometry";
 
-const DETAIL_PANEL_ID = "linear-issue-detail";
-const DEFAULT_GEOMETRY: FloatingGeometry = { x: 200, y: 90, width: 780, height: 660 };
-const MIN_WIDTH = 680;
-const MIN_HEIGHT = 600;
+const DETAIL_PANEL_ID = LINEAR_DETAIL_GEOMETRY_KEY;
+const DEFAULT_GEOMETRY = LINEAR_DETAIL_DEFAULT_GEOMETRY;
+const MIN_WIDTH = LINEAR_DETAIL_MIN_WIDTH;
+const MIN_HEIGHT = LINEAR_DETAIL_MIN_HEIGHT;
 
 export function LinearTaskDetail() {
   const [issueId, setIssueId] = useAtom(linearDetailIssueIdAtom);
@@ -203,8 +209,10 @@ export function LinearTaskDetail() {
     wasOpenRef.current = false;
   }, [issueId, activeSessionId, setFocusZone]);
 
-  // Geometry persisted in the same scratchpad row family as the ClickUp detail
+  const detailOpen = issueId !== null;
+  // The vault detail shares this geometry row, so a resize there must show here on the next open.
   useEffect(() => {
+    if (!detailOpen) return;
     invoke<{ geometry_json: string; opacity: number } | null>("scratchpad_get_geometry", {
       panelId: DETAIL_PANEL_ID,
     })
@@ -222,7 +230,7 @@ export function LinearTaskDetail() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [detailOpen]);
 
   // Ctrl+←/→ steps drill-in history (mirrors ClickUpTaskDetail; no collision in shortcuts.ts).
   // Editable fields keep their own word-nav.

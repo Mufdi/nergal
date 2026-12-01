@@ -23,11 +23,17 @@ import {
   type VaultNoteView,
 } from "@/stores/linear";
 import { vaultDetailAfterLinearDetail, vaultDetailOnClose } from "@/stores/linearVaultDetailKeys";
+import {
+  LINEAR_DETAIL_DEFAULT_GEOMETRY,
+  LINEAR_DETAIL_GEOMETRY_KEY,
+  LINEAR_DETAIL_MIN_HEIGHT,
+  LINEAR_DETAIL_MIN_WIDTH,
+} from "@/components/linear/linearDetailGeometry";
 
 const PANEL_ID = "linear-vault-detail";
-const DEFAULT_GEOMETRY: FloatingGeometry = { x: 200, y: 90, width: 780, height: 660 };
-const MIN_WIDTH = 680;
-const MIN_HEIGHT = 600;
+const DEFAULT_GEOMETRY = LINEAR_DETAIL_DEFAULT_GEOMETRY;
+const MIN_WIDTH = LINEAR_DETAIL_MIN_WIDTH;
+const MIN_HEIGHT = LINEAR_DETAIL_MIN_HEIGHT;
 
 const inCard = (el: HTMLElement | null) => !!el?.closest(`[data-floating-panel-id='${PANEL_ID}']`);
 
@@ -89,9 +95,12 @@ export function LinearVaultDetail() {
     });
   }, [target, activeSessionId, setFocusZone]);
 
+  const open = target !== null;
+  // Same geometry row as the Linear detail so both cards open at one size; the DOM panel id stays distinct.
   useEffect(() => {
+    if (!open) return;
     invoke<{ geometry_json: string; opacity: number } | null>("scratchpad_get_geometry", {
-      panelId: PANEL_ID,
+      panelId: LINEAR_DETAIL_GEOMETRY_KEY,
     })
       .then((row) => {
         if (!row) return;
@@ -107,12 +116,12 @@ export function LinearVaultDetail() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [open]);
 
   function handleGeometryChange(next: FloatingGeometry) {
     setGeometry(next);
     invoke("scratchpad_set_geometry", {
-      panelId: PANEL_ID,
+      panelId: LINEAR_DETAIL_GEOMETRY_KEY,
       geometryJson: JSON.stringify(next),
       opacity: 1,
     }).catch(() => {});

@@ -205,6 +205,12 @@ fn reports_apply(agent_session: bool, armed: bool, unsolicited_trusted: bool) ->
     agent_session && (armed || unsolicited_trusted)
 }
 
+/// Codex prints its clear while exiting, often after the shell already took the foreground back,
+/// and a clear can only return the session to the hook mode it had before any report.
+fn clears_status(action: &crate::terminal::program_status::ReportAction) -> bool {
+    matches!(action, crate::terminal::program_status::ReportAction::Clear)
+}
+
 /// Judged per report, never remembered: once Codex exits, the shell must not be able to spoof
 /// status by printing a report.
 pub(crate) fn unsolicited_report_trusted(
@@ -366,8 +372,9 @@ fn apply_program_reports(
         agents.arm_program_status(session_id, pty_id);
     }
     for body in bodies {
+        let action = crate::terminal::program_status::parse_report(&body);
         let armed = agents.program_status_armed(session_id, pty_id);
-        let unsolicited_trusted = !armed && {
+        let unsolicited_trusted = !armed && !clears_status(&action) && {
             let group = foreground
                 .map(ForegroundHandle::probe)
                 .and_then(|p| p.group);
@@ -381,7 +388,7 @@ fn apply_program_reports(
                     .as_deref(),
             )
         };
-        if !reports_apply(agent_session, armed, unsolicited_trusted) {
+        if !clears_status(&action) && !reports_apply(agent_session, armed, unsolicited_trusted) {
             continue;
         }
         let busy_before = delivery_busy(agents.inner(), session_id);
@@ -389,7 +396,6 @@ fn apply_program_reports(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let action = crate::terminal::program_status::parse_report(&body);
         let Some(change) = agents.apply_program_status(session_id, pty_id, action, now) else {
             continue;
         };
@@ -3627,3 +3633,7 @@ mod pty_env_tests;
 #[allow(clippy::type_complexity)]
 #[path = "pty_unsolicited_status_tests.rs"]
 mod unsolicited_status_tests;
+
+#[cfg(test)]
+#[path = "pty_status_clear_tests.rs"]
+mod status_clear_tests;

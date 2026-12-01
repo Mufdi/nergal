@@ -18,3 +18,22 @@ Full vitest run with the Red tests and stubs: Test Files 10 failed | 91 passed (
 | src/stores/panesLayoutRule.test.ts | 7 | 5 |
 | src/stores/leaderPanes.test.ts | 3 | 0 |
 | src/stores/paneShortcuts.test.ts | 21 | 5 |
+
+## UI brief
+
+Scope: add-feature inside the existing Nergal design system (`docs/design.md`); no new visual language.
+
+- Frame: each pane reuses today's wrapper classes (`rounded-lg border-2 bg-terminal-surface p-2 nergal-panel-focus`), so one pane renders as before. The halo (`border-primary`) shows only on the focused pane while the terminal zone has focus; the pulse setting applies per frame.
+- TopBar marker: 2 px inset underline from the same inset-shadow family as the sidebar active marker (`--color-primary` focused, `--color-muted-foreground` other).
+- Handles: the existing `ResizableHandle` (8 px). No new primitive, no new copy beyond the toast text fixed in the spec; no emoji, no animation added.
+- Platform guidance (Tauri/WebKitGTK): keyboard stays on `event.code`; the new leader entries use arrow codes; focus uses `:focus` semantics already in place. Modern-web-guidance searches skipped: no new dialogs, popovers or forms.
+
+## Build
+
+- `pnpm vitest run`: Test Files 101 passed, Tests 1159 passed (all 10 locked files green; Red counts before: 108 failed).
+- `npx tsc --noEmit`: no errors.
+- `pnpm build`: built in 9.79s (chunk-size warning is pre-existing).
+- `work-gates.sh main session-panes`: 6a PASS, 6b PASS, 6c PASS, 6d PASS, 2 Red locks PASS (10 files unchanged), 5 SKIP.
+- Comment audit: added comments are WHY-only (invariants of the write rule, collapse carry, focus resolution at call time, pending-key assignment).
+- Rust untouched; cargo gates not rerun.
+- `openspec validate session-panes`: valid; 3 length warnings on spec requirements inherited from the approved plan.

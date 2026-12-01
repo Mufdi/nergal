@@ -208,3 +208,12 @@ One Builder group. The work is frontend only and sequential: the store model (st
 - `npx tsc --noEmit`, `pnpm test`.
 - Format check of touched files only; never a bare `cargo fmt`.
 - Manual walk: see `tasks.md` group 9.
+
+## Landed code (path:line)
+
+- Helpers: `src/lib/paneLayout.ts:28-240`; derived atom `src/stores/workspace.ts:90-98`; actions `src/stores/panes.ts:23-110`; layout rule `src/stores/panesLayoutRule.ts:3-25`.
+- Removal hooks: `src/stores/sessionTabs.ts:111`, `:191`; `src/stores/pendingDeletes.ts:122`, `:225`; `src/stores/git.ts:333-335`.
+- Service: `src/components/terminal/terminalService.ts` `focusedCenterKey` `:337`, `setPaneHost` `:347`, `showInPane` `:377`, `fitPane`/`fitAllPanes` `:410-418`, `cellCssWidth` `:422`, spawn-end placement `:674`, `focusActive` `:754`, `entryOnScreen` `:1654`.
+- Rendering: `src/components/terminal/TerminalPane.tsx`, `TerminalManager.tsx`, `paneFrameClass.ts`, `paneRoom.ts`; wrapper `src/components/layout/Workspace.tsx:395`.
+- Layout rule wiring: `src/components/layout/Workspace.tsx:88`, `:134`, `:173-177`, `:286`; empty card `src/components/layout/RightPanel.tsx:288`.
+- Shortcuts: `src/stores/shortcuts.ts:326-384`, `:477-520`; TopBar `src/components/layout/TopBar.tsx:223`, `:488`.

@@ -1000,3 +1000,7 @@ mod tests {
 #[cfg(test)]
 #[path = "resume_traits_tests.rs"]
 mod resume_traits_tests;
+
+#[cfg(test)]
+#[path = "launch_env_agree_tests.rs"]
+mod launch_env_agree_tests;

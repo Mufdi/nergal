@@ -780,3 +780,7 @@ mod tests {
 #[cfg(test)]
 #[path = "config_reading_mode_tests.rs"]
 mod reading_mode_tests;
+
+#[cfg(test)]
+#[path = "config_keep_sessions_tests.rs"]
+mod keep_sessions_tests;

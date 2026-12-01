@@ -714,3 +714,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "x");
     }
 }
+
+#[cfg(test)]
+#[path = "launch_env_tests.rs"]
+mod launch_env_tests;

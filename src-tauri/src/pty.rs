@@ -3811,3 +3811,7 @@ mod thread_check_tests;
 #[cfg(test)]
 #[path = "pty_codex_marker_tests.rs"]
 mod codex_marker_tests;
+
+#[cfg(test)]
+#[path = "pty_agent_env_tests.rs"]
+mod pty_agent_env_tests;

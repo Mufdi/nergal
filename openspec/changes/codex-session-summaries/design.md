@@ -25,7 +25,7 @@ The rollout format comes from openai/codex `rust-v0.172.0`: `codex-rs/rollout/sr
 
 ### D2. A format input chosen by the caller, not sniffed from the file
 
-- Chosen: a `TranscriptFormat` value (`ClaudeCode` or `CodexRollout`) that `describe_session` derives from the session's `agent_id` and passes through `maybe_spawn` to `summarize_transcript`.
+- Chosen: a `TranscriptFormat` value (`ClaudeCode` or `CodexRollout`; `ClaudeCode` is the raw-tail input of every non-Codex agent, kept under its original name) that `describe_session` derives from the session's `agent_id` and passes through `maybe_spawn` to `summarize_transcript`.
 - Alternative: detect the format from the first lines. The tail may not contain `session_meta`, and a mis-detection would silently change Claude Code input.
 - Alternative: pass the `agent_id` string down. A closed enum keeps the match exhaustive.
 

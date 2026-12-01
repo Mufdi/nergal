@@ -214,7 +214,7 @@ fn describe_session(
                 // markerless session has nothing to summarize, so it never spawns. The
                 // format follows the agent because a Codex rollout needs condensing first.
                 if let Some(t) = marker.as_ref().filter(|_| trigger_summary) {
-                    let format = if s.agent_id == "codex" {
+                    let format = if s.agent_id == crate::agents::AgentId::codex().as_str() {
                         TranscriptFormat::CodexRollout
                     } else {
                         TranscriptFormat::ClaudeCode

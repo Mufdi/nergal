@@ -33,3 +33,9 @@ Command: `cargo test codex_input` in `src-tauri` with the shared target dir.
 - `a_rollout_larger_than_the_read_bound_reads_only_the_tail`: rewritten with `function_call_output` filler (dropped by the extractor), so only the 2 MiB bound can exclude the head message. Passes against the current implementation.
 - `pasted_image_markers_are_dropped`: new, FAILS (Red) as expected; the `<image ...>` and `</image>` marker parts still reach the input.
 - Other 13 `codex_input_tests`: pass. Totals: 14 passed, 1 failed.
+
+## Review fixes
+
+- `cargo clippy --all-targets -- -D warnings`: finished clean.
+- `cargo test`: 1990 passed, 5 ignored (5 suites); `pasted_image_markers_are_dropped` green; locked test hashes unchanged.
+- `openspec validate codex-session-summaries`: valid (two length warnings on existing requirements).

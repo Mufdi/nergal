@@ -42,6 +42,8 @@ const CODEX_ROLLOUT_WINDOW_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptFormat {
+    /// Raw-tail input used by every non-Codex agent (Claude Code, OpenCode, Pi); the
+    /// name is kept because the variant predates the other agents.
     ClaudeCode,
     CodexRollout,
 }
@@ -242,12 +244,12 @@ fn codex_conversation(tail: &str) -> String {
         };
         match payload.get("type").and_then(|t| t.as_str()) {
             Some("message") => {
-                let (label, part_type) = match payload.get("role").and_then(|r| r.as_str()) {
-                    Some("user") => ("User", "input_text"),
-                    Some("assistant") => ("Assistant", "output_text"),
+                let (label, part_type, is_user) = match payload.get("role").and_then(|r| r.as_str())
+                {
+                    Some("user") => ("User", "input_text", true),
+                    Some("assistant") => ("Assistant", "output_text", false),
                     _ => continue,
                 };
-                let is_user = label == "User";
                 let Some(parts) = payload.get("content").and_then(|c| c.as_array()) else {
                     continue;
                 };
@@ -279,11 +281,12 @@ fn codex_conversation(tail: &str) -> String {
     }
 }
 
-/// Codex injects environment and AGENTS.md context as user messages; they
-/// describe the setup, not what the session did.
+/// Codex injects environment and AGENTS.md context as user messages, and wraps
+/// pasted images in marker parts carrying a local path; none of it describes
+/// what the session did.
 fn is_injected_context(text: &str) -> bool {
     let t = text.trim();
-    if t.starts_with("# AGENTS.md instructions") {
+    if t.starts_with("# AGENTS.md instructions") || t.starts_with("<image") || t == "</image>" {
         return true;
     }
     let Some(rest) = t.strip_prefix('<') else {

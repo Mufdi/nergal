@@ -57,8 +57,8 @@ enum HookAction {
 }
 
 fn main() {
-    // clap parsea argv[1] como subcomando y aborta con URLs; saltarlo deja que
-    // tauri-plugin-{deep-link,single-instance} consuman la URL desde env::args.
+    // clap parses argv[1] as a subcommand and aborts on URLs; skipping it lets
+    // tauri-plugin-{deep-link,single-instance} read the URL from env::args.
     if std::env::args()
         .nth(1)
         .is_some_and(|a| a.starts_with("nergal://"))

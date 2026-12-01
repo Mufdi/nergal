@@ -876,8 +876,8 @@ pub fn run() {
                 for url in event.urls() {
                     let url_str = url.to_string();
                     tracing::info!("deeplink received: {url_str}");
-                    // Cold start: el listener del frontend monta después de este emit;
-                    // el buffer lo cubre via drain_pending_deeplinks.
+                    // Cold start: the frontend listener mounts after this emit, so
+                    // drain_pending_deeplinks replays it from the buffer.
                     if let Some(state) = deep_link_emitter.try_state::<PendingDeepLinks>()
                         && let Ok(mut buf) = state.0.lock()
                     {

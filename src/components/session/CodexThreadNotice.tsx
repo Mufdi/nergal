@@ -16,14 +16,14 @@ export function CodexThreadNotice() {
       <AlertTriangle size={12} className="mt-0.5 shrink-0" />
       <span className="flex-1 min-w-0 break-words">
         {notice.state === "other_thread" ? (
-          "Codex cambió a otra conversación. Vuelve a la original; el aviso desaparece con tu próximo turno en ella."
+          "Codex switched to another conversation. Go back to the original one; this notice clears on your next turn there."
         ) : (
           <>
-            Codex está trabajando en{" "}
+            Codex is working in{" "}
             <code className="rounded bg-yellow-500/20 px-1 font-mono text-[10px] break-all">
-              {notice.cwd ?? "otro directorio"}
+              {notice.cwd ?? "another directory"}
             </code>
-            , fuera del worktree de esta sesión. El panel de git no muestra esos cambios.
+            , outside this session's worktree. The git panel does not show those changes.
           </>
         )}
       </span>

@@ -1,4 +1,4 @@
 b3a7c722e010df3f084d2837eb88f87d2d6cdf51  src-tauri/src/agents/codex/thread_watch_tests.rs
 2b5df7235067e23fb1a1542841c66836f0c1d784  src-tauri/src/agents/state_thread_state_tests.rs
 19a9e7a194e66619b7a4b61d53b7884b1bc3a451  src-tauri/src/pty_thread_check_tests.rs
-0d059abc39c76a57e546e08b26f8ac7254ab4dc2  src/stores/codexThreadNotice.test.ts
+cc1f553b9b490b36e42bb55a9f425af8ad2afb2a  src/stores/codexThreadNotice.test.ts

@@ -31,6 +31,7 @@ Nergal corre **alrededor** del agente CLI, no en su lugar. Esto define el filtro
 ## Critical conventions
 
 - **Read before Write/Edit.** Always read files before modifying.
+- **App UI copy is English only** (labels, notices, toasts, buttons), even though the team talks in Spanish.
 - **Comments: WHY only, never WHAT.** Document non-obvious constraints, workarounds, invariants. Restating the next line is not a comment.
 - **Keyboard shortcuts use `event.code`** (not `event.key`) — WebKitGTK Linux bug. Verify `src/stores/shortcuts.ts` before adding a binding (collisions silently break flows); read [`docs/shortcuts.md`](./docs/shortcuts.md) first for the layer it belongs in and the never-bind list.
 - **No `unwrap()` / `expect()` in Rust outside tests.** Propagate with `anyhow` and `?`.

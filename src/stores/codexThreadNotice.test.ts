@@ -20,7 +20,7 @@ import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
 import { CodexThreadNotice } from "@/components/session/CodexThreadNotice";
 
 const OTHER_THREAD_COPY =
-  "Codex cambió a otra conversación. Vuelve a la original; el aviso desaparece con tu próximo turno en ella.";
+  "Codex switched to another conversation. Go back to the original one; this notice clears on your next turn there.";
 const FOREIGN_CWD = "/data/codex-worktrees/ab12/repo";
 
 function storeWithActiveSession(agentId: string, sessionId = "thread-s1") {
@@ -150,10 +150,10 @@ describe("CodexThreadNotice", () => {
 
     expect(html).toMatch(
       new RegExp(
-        `Codex está trabajando en <code[^>]*>${escapeRegExp(FOREIGN_CWD)}</code>, fuera del worktree de esta sesión\\.`,
+        `Codex is working in <code[^>]*>${escapeRegExp(FOREIGN_CWD)}</code>, outside this session(&#x27;|')s worktree\\.`,
       ),
     );
-    expect(html).toContain("El panel de git no muestra esos cambios.");
+    expect(html).toContain("The git panel does not show those changes.");
   });
 
   it.each([

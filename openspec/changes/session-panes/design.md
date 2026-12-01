@@ -112,22 +112,24 @@ Alternatives considered:
 - 40 columns. The Claude Code TUI wraps tool output into unreadable lines.
 - Close the right panel or the sidebar to make room. It changes surfaces the user did not touch.
 
-### D7. Shortcuts: `Alt+←/→` walks panes; `leader i` and `leader u`
+### D7. Shortcuts: all pane actions live in the leader
 
-`Alt+←/→` already moves between modules (`docs/patterns.md` §1.6). Each pane becomes a step of that walk inside the terminal zone. At an edge pane the keys leave the zone, as today. Entering the terminal zone from another zone keeps the focused pane. This avoids a new binding, and the right panel does not jump to another session on the way in.
+Four new leader entries in the `session` which-key group:
 
-Two new leader entries in the `session` which-key group:
-
+- `leader ←` (`focus-pane-left`, keys `leader arrowleft`) and `leader →` (`focus-pane-right`, keys `leader arrowright`): focus the neighbor pane, set the zone to `terminal`, and focus its terminal input. They work from any zone. At the first or last pane they do nothing: no wrap, no move to another zone.
 - `leader i` (`open-tab-in-pane`): open the next TopBar tab that is in no pane, in a new pane. This is the minimal entry that makes the change walkable. FRI-640 adds the real entries.
 - `leader u` (`close-pane`): close the focused pane.
 
-The leader is the documented home for new features (`docs/shortcuts.md`, 4-layer model). `i` and `u` are free leader keys (verified against the registry). Neither key is on the never-bind list, because a leader continuation never reaches the PTY.
+The leader is the documented home for new features (`docs/shortcuts.md`, 4-layer model and promotion rule). The leader already accepts arrow continuations: `KEY_TO_CODE` maps `arrowleft` and `arrowright` to `ArrowLeft` and `ArrowRight` (`src/lib/keymap.ts:23`), `resolveContinuation` matches a continuation by `event.code` and Shift (`src/stores/leader.ts`), and the which-key popover shows them as `←` and `→` (`src/lib/keymap.ts:154`). No registry entry uses `leader i`, `leader u`, `leader arrowleft` or `leader arrowright` today. A leader continuation never reaches the PTY, so none of these keys shadows the agent.
+
+`Alt+←/→` keeps today's meaning: it cycles the focus zones. Entering the terminal zone keeps the focused pane, so the right panel does not jump to another session on the way in. The edge-exit rule of the first plan (walk panes, then leave the zone at the edge pane) is dropped. It only made sense while `Alt+←/→` did both jobs. With a dedicated leader pair, an edge press that changes zones would surprise more than it helps.
 
 Alternatives considered:
 
+- `Alt+←/→` walks the panes inside the terminal zone and leaves it at the edge pane. Rejected: inside the terminal it would extend an agent-shadowing global with a new meaning. Claude Code's prompt and readline use `Alt+←/→` for word jumps (the CLI-leaders class in `docs/shortcuts.md`), and the promotion rule says new shortcuts start in the leader.
+- `leader [` and `leader ]`. `KEY_TO_CODE` has no entry for `[` or `]`, so the registry cannot express them without a keymap change, and the bracket keys move on many layouts.
 - `Ctrl+Alt+←/→`. The `Ctrl+Alt` tier was retired in the 2026-07 restructure because of the Windows AltGr collision.
 - `leader 1..9` to focus a pane by index. `leader 0` is zen, and digits are a family better left to FRI-640.
-- `Ctrl+[` and `Ctrl+]`. `Ctrl+[` is Escape in a terminal.
 
 ### D8. Removing a session from the panes
 

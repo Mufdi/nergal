@@ -40,6 +40,7 @@ Stores:
 Shortcuts:
 
 - `FocusZone` (`src/stores/shortcuts.ts:46`), `focusZoneAtom` (`:65`). `getVisibleZones` (`:198`), `detectCurrentZone` (`:204`), `focusZone(zone)` (`:214`) with the first-textarea blur at `:226-231`. `focus-left` / `focus-right` registry entries (`:431-444`). `nextSessionTab` / `prevSessionTab` set the active session (`:323-345`). Leader entries use `group: "session"` (`:473`, `:478`). Free leader keys: `i`, `j`, `k`, `u`, `y`, `z` (the registry uses `0 a b c d e f g h l m n o p q r s t v w x`, `shift+b`, `shift+w`).
+- Leader arrow continuations work: `KEY_TO_CODE` maps `arrowleft`/`arrowright` to `ArrowLeft`/`ArrowRight` (`src/lib/keymap.ts:23`), `parseChord` parses `leader arrowleft` (`keymap.ts:63`), `resolveContinuation` matches a chord entry by `event.code` and Shift, never with Alt (`src/stores/leader.ts:89-117`), and the which-key `Kbd` shows `←`/`→` (`keymap.ts:154`). No entry uses `leader arrowleft`, `leader arrowright`, `leader i` or `leader u`.
 - `Workspace.tsx:297-300` and `:338-341` blur `[data-focus-zone='terminal'] textarea` (the first match only).
 - `useKeyboardShortcuts.ts:87` (leader raw passthrough) and `:145` (Tab) call `sendSpecialKeyToActive` and `focusActive` for the `center` region.
 - vitest runs in the node environment (`vitest.config.ts`, include `src/**/*.test.ts`), so pure helpers and Jotai store actions are testable without a DOM.
@@ -57,7 +58,7 @@ Backend (no change needed):
 5. `src/components/terminal/terminalService.ts`: pane hosts, `showInPane`, `fitPane`, `fitAllPanes`, focus listener, image gating, `cellCssWidth`.
 6. `src/components/terminal/TerminalPane.tsx` (new) and `TerminalManager.tsx`: the pane row.
 7. `src/components/layout/Workspace.tsx`: move the halo to the frames, keep the zone wrapper.
-8. `src/stores/shortcuts.ts` + `Workspace.tsx`: blur every terminal textarea, pane-aware `Alt+←/→`, `leader i`, `leader u`.
+8. `src/stores/shortcuts.ts` + `Workspace.tsx`: blur every terminal textarea; add `leader ←`, `leader →`, `leader i`, `leader u`.
 9. `src/components/layout/TopBar.tsx`: pane marker.
 10. `docs/patterns.md`: navigation tiers (§1.6) and leader list (§1.3).
 
@@ -80,7 +81,6 @@ Types from design D9: `Pane`, `PaneLayout`. Functions, all pure, all returning a
 - `paneMinWidthPx(cellCssWidth)`: `60 * cellCssWidth + 20`. Constants `MIN_PANE_COLS = 60`, `PANE_FRAME_PX = 20`, `PANE_HANDLE_PX = 8`.
 - `maxPaneCount(rowWidthPx, minPanePx)`: the largest `N >= 1` with `N * min + (N - 1) * 8 <= row`.
 - `nextTabForPane(tabIds, layout)`: the first tab after the focused session, wrapping, that is in no pane, or `null`.
-- `paneWalk(layout, zone, dir)`: `{ kind: "pane", index }` when the terminal zone has focus and a neighbor pane exists, else `{ kind: "zone" }` (today's zone cycle).
 - `paneTabMarker(tabId, layout)`: `"focused"`, `"other"` or `null`; always `null` with 1 pane.
 
 ### 2. `src/stores/workspace.ts`
@@ -132,8 +132,8 @@ The wrapper (`:394-407`) keeps `data-focus-zone="terminal"`, the fullscreen clas
 ### 8. Shortcuts
 
 - `focusZone()` (`shortcuts.ts:226-231`) and `Workspace.tsx:297-300`, `:338-341`: blur every `[data-focus-zone='terminal'] textarea` (`querySelectorAll`).
-- `focus-left` / `focus-right`: ask `paneWalk`. On `"pane"`, call `focusPaneAction(index)` and `focusActive()`. On `"zone"`, run today's zone cycle.
-- New entries after `close-session` (`:478`): `open-tab-in-pane` (`leader i`) and `close-pane` (`leader u`), `category: "session"`, `group: "session"`. `open-tab-in-pane` uses `nextTabForPane` and `measurePaneCapacity()`.
+- `focus-left` / `focus-right` (`:431-444`) stay unchanged: `Alt+←/→` cycles zones only.
+- New entries after `close-session` (`:478`), all `category: "session"`, `group: "session"`: `focus-pane-left` (`leader arrowleft`), `focus-pane-right` (`leader arrowright`), `open-tab-in-pane` (`leader i`) and `close-pane` (`leader u`). The focus entries call `focusNeighborPaneAction(dir)`; when it returns `true` they set the zone to `terminal` and call `focusActive()` in a rAF; at an edge they do nothing. `open-tab-in-pane` uses `nextTabForPane` and `measurePaneCapacity()`.
 
 ### 9. TopBar
 
@@ -141,7 +141,7 @@ In the tab map (`TopBar.tsx:475-490`), use `paneTabMarker` and add `shadow-[inse
 
 ### 10. Docs
 
-`docs/patterns.md` §1.3 leader list gains `leader i/u`. §1.6 states that `Alt+←/→` walks the panes inside the terminal zone. Do not touch `docs/shortcuts.md`.
+`docs/patterns.md` §1.3 leader list gains `leader ←/→` (pane focus) and `leader i/u`. §1.6 gains a row for moving between session panes (`leader ←/→`) and keeps `Alt+←/→` for modules. Do not touch `docs/shortcuts.md`.
 
 ## Builder coordination
 
@@ -155,7 +155,7 @@ One Builder group. The work is frontend only and sequential: the store model (st
 - [Step 5: a pane host unmounts while its entry is focused] → `setPaneHost(paneId, null)` reports unfocused first (same reason as `setHost(null)` today: WebKitGTK does not fire `blur` reliably on a detached element).
 - [Step 6: the group remounts and re-parents every terminal] → Always render the group; reset sizes through `setLayout` instead of a `key` change.
 - [Step 7: one pane looks different from today] → The single frame keeps today's class string. The walk compares it side by side.
-- [Step 8: `Alt+←/→` with the zen overlay open] → The existing zen guard (`useKeyboardShortcuts.ts:263-274`) returns before the registry, so the pane walk never runs under zen.
+- [Step 8: a leader arrow continuation is not recognized] → `KEY_TO_CODE` maps `arrowleft`/`arrowright` (`src/lib/keymap.ts:23`) and `resolveContinuation` (`src/stores/leader.ts`) matches by `event.code` and Shift. A `leader.test.ts` case covers `ArrowRight` resolving to `focus-pane-right`.
 
 ## Verification
 

@@ -35,8 +35,8 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 
 ## 6. Pane shortcuts and focus routing
 
-- [ ] 6.1 Test (Red): a pure `paneWalk(layout, zone, dir)` decision for "Alt+Right walks to the next pane", "Alt+Right at the last pane leaves the zone", "Alt+Left at the first pane leaves the zone", "Entering the zone keeps the focused pane" and "One pane cycles zones as before"; a registry test that `open-tab-in-pane` is `leader i` and `close-pane` is `leader u` in group `session`, and that no other registry entry uses those keys
-- [ ] 6.2 `src/stores/shortcuts.ts`: use `paneWalk` in `focus-left` / `focus-right`; add the `open-tab-in-pane` and `close-pane` entries after `close-session`
+- [ ] 6.1 Test (Red): store tests for "Leader Right focuses the next pane", "Leader Left at the first pane changes nothing", "Leader Right from another zone", "leader Left focuses the previous pane" and "leader Right at the last pane does not wrap" through the registry handlers; a `leader.test.ts` case where `ArrowRight` and `ArrowLeft` resolve to `focus-pane-right` and `focus-pane-left` via `resolveContinuation`; a registry test that `focus-pane-left`, `focus-pane-right`, `open-tab-in-pane` and `close-pane` use `leader arrowleft`, `leader arrowright`, `leader i` and `leader u` in group `session`, that no other entry uses those keys, and that `focus-left` / `focus-right` keep `alt+arrowleft` / `alt+arrowright` unchanged ("Alt+Right still cycles zones with two panes")
+- [ ] 6.2 `src/stores/shortcuts.ts`: add the `focus-pane-left`, `focus-pane-right`, `open-tab-in-pane` and `close-pane` entries after `close-session`; leave `focus-left` / `focus-right` unchanged
 - [ ] 6.3 Blur every terminal textarea in `focusZone()` (`shortcuts.ts:226-231`) and in `Workspace.tsx:297-300`, `:338-341`; confirm by grep that no other first-textarea selector remains
 
 ## 7. TopBar pane marker
@@ -46,7 +46,7 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 
 ## 8. Docs
 
-- [ ] 8.1 `docs/patterns.md`: add `leader i` / `leader u` to the leader list (§1.3) and the pane walk to the navigation tiers (§1.6); do not touch `docs/shortcuts.md`
+- [ ] 8.1 `docs/patterns.md`: add `leader ←/→`, `leader i` and `leader u` to the leader list (§1.3) and a pane row (`leader ←/→`) to the navigation tiers (§1.6); do not touch `docs/shortcuts.md`
 
 ## 9. Verification
 
@@ -56,7 +56,7 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [ ] 9.4 Path check: no real machine path in the change directory or the diff
 - [ ] 9.5 Walk, one pane: switch tabs with clicks, `Ctrl+Tab` and `Ctrl+1..9`, close and undo a tab, toggle fullscreen; everything looks and behaves as on main
 - [ ] 9.6 Walk, three panes: open 3 tabs, press `leader i` twice; three live terminals render side by side; typing in each reaches only its own session
-- [ ] 9.7 Walk, focus: click each pane and use `Alt+←/→`; the halo, the right panel, the TopBar workspace name and the quake overlay (`Ctrl+}`) follow the focused pane; `Alt+→` on the last pane enters the right panel
+- [ ] 9.7 Walk, focus: click each pane and use `leader ←/→`; the halo, the right panel, the TopBar workspace name and the quake overlay (`Ctrl+}`) follow the focused pane; `leader →` on the last pane does nothing; the which-key popover lists `←` and `→`; `Alt+←/→` still cycles sidebar, terminal and panel
 - [ ] 9.8 Walk, resize: drag the handles; each Claude Code session redraws at its new width; a drag stops at about 60 columns; `leader f` caps every pane at 100 columns
 - [ ] 9.9 Walk, close: `leader u` closes the focused pane and the session stays a TopBar tab; `leader i` brings it back with its scrollback and no restart; `Ctrl+W` on a pane session closes its pane and pulls no other session in; `Ctrl+Shift+T` reopens the pane
 - [ ] 9.10 Walk, limits and images: with the right panel open on a narrow window, `leader i` shows `No room for another pane`; an animated GIF in a pane keeps playing after another pane takes focus

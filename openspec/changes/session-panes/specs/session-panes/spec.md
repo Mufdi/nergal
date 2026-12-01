@@ -231,14 +231,18 @@ With exactly 1 pane, the center area SHALL render one frame with the same border
 - **THEN** both panes fill the window side by side and the frame of pane 2 has `border-primary`
 
 ### Requirement: Pane shortcuts
-The shortcut registry SHALL hold two leader entries in the `session` which-key group:
+The shortcut registry SHALL hold four leader entries in the `session` which-key group:
 
 | Id | Keys | Label |
 |---|---|---|
 | `open-tab-in-pane` | `leader i` | `Open Next Tab in New Pane` |
 | `close-pane` | `leader u` | `Close Pane` |
+| `focus-pane-left` | `leader arrowleft` | `Focus Pane Left` |
+| `focus-pane-right` | `leader arrowright` | `Focus Pane Right` |
 
-`leader i` SHALL pick the first TopBar tab after the focused session, wrapping around, whose session is in no pane, and SHALL open it in a new pane. When every open tab is already in a pane, it SHALL show an info toast `No other open tab to show in a new pane`. Both entries SHALL match on `event.code`.
+`leader ←` and `leader →` SHALL focus the pane left or right of the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. At the first or last pane they SHALL change nothing; they SHALL NOT wrap around and SHALL NOT move to another zone.
+
+`leader i` SHALL pick the first TopBar tab after the focused session, wrapping around, whose session is in no pane, and SHALL open it in a new pane. When every open tab is already in a pane, it SHALL show an info toast `No other open tab to show in a new pane`. Every entry SHALL match on `event.code`.
 
 #### Scenario: leader i opens the next tab
 - **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s1]`, and the row has room for 3 panes
@@ -249,6 +253,16 @@ The shortcut registry SHALL hold two leader entries in the `session` which-key g
 - **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s3]`, and the row has room for 2 panes
 - **WHEN** the user presses `Ctrl+Space` then `i`
 - **THEN** the layout holds `[s3, s1]`
+
+#### Scenario: leader Left focuses the previous pane
+- **GIVEN** the layout holds `[s1, s2, s3]`, `focusedIndex` is 2, and the sidebar zone has focus
+- **WHEN** the user presses `Ctrl+Space` then `←`
+- **THEN** `focusedIndex` is 1, `focusZoneAtom` is `"terminal"`, and the input of `s2` holds keyboard focus
+
+#### Scenario: leader Right at the last pane does not wrap
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+- **WHEN** the user presses `Ctrl+Space` then `→`
+- **THEN** `focusedIndex` is 1
 
 #### Scenario: leader i with every tab in a pane
 - **GIVEN** the TopBar tabs are `[s1, s2]` and the layout holds `[s1, s2]`

@@ -402,8 +402,13 @@ export const linearVaultErrorAtom = atom<string | null>(null);
 
 /// Rows are cleared first so a failed listing never leaves another workspace's
 /// rows behind, where opening one would pair the new workspace id with a stale project dir.
+let lastVaultWorkspaceId: string | null = null;
+
 export async function refreshLinearVault(store: Store, workspaceId: string): Promise<void> {
-  store.set(linearVaultIssuesAtom, []);
+  // Clearing on every refresh would blank the list after each save; only another
+  // workspace's rows must never stay on screen.
+  if (lastVaultWorkspaceId !== workspaceId) store.set(linearVaultIssuesAtom, []);
+  lastVaultWorkspaceId = workspaceId;
   try {
     const listing = await invoke<VaultListing>("linear_vault_list_issues", { workspaceId });
     if (store.get(activeWorkspaceAtom)?.id !== workspaceId) return;
@@ -413,6 +418,7 @@ export async function refreshLinearVault(store: Store, workspaceId: string): Pro
   } catch (err) {
     console.warn("[linear] vault listing failed:", err);
     if (store.get(activeWorkspaceAtom)?.id === workspaceId) {
+      store.set(linearVaultIssuesAtom, []);
       store.set(linearVaultErrorAtom, "Could not read the vault issues.");
     }
   }

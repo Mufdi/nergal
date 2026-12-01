@@ -55,6 +55,28 @@ When a turn completes (top-level `Stop`, root status from working to done or idl
 - **WHEN** its first OSC 7501 report is `idle`
 - **THEN** no turn owner SHALL be recorded
 
+### Requirement: Codex root status counts only while Codex leads the terminal
+
+Codex reports its root status with OSC 7501 without ever sending the query. For a Codex session, an unsolicited OSC 7501 report SHALL apply only while the PTY's foreground process group is not the shell's group and its leader executable file name is `codex` or starts with `codex-`. The check SHALL run for each report and SHALL NOT arm the PTY. Claude Code keeps the rule that reports apply once its query was seen.
+
+#### Scenario: A Codex turn end shows done and enables the wake
+
+- **GIVEN** a Codex session whose process leads the foreground group and whose root status is `working`
+- **WHEN** the report `state=done:app=codex` arrives without any query
+- **THEN** the root status SHALL become `done`, the session indicator SHALL show done, and the foreground group SHALL be recorded as the turn owner so a queued message can wake the session
+
+#### Scenario: A report from another program is ignored
+
+- **GIVEN** a Codex session whose agent exited, so the shell (or `cat`) is in the foreground
+- **WHEN** a report `state=done:app=codex` is printed in that PTY
+- **THEN** the root status SHALL NOT change and no turn owner SHALL be recorded
+
+#### Scenario: A first idle report records no turn owner
+
+- **GIVEN** a fresh Codex session whose process leads the foreground group
+- **WHEN** its first report is `state=idle:app=codex`
+- **THEN** the root status SHALL become `idle` and no turn owner SHALL be recorded
+
 ### Requirement: A wake pastes only into a ready agent
 
 Right before a wake note is pasted, the system SHALL check that the PTY's foreground process group equals the session's turn owner (which excludes the shell) and that the terminal is in non-canonical mode. When a check fails, or on a Unix target (Linux, macOS) a value cannot be read, nothing SHALL be written and the messages SHALL stay queued. On targets without process groups (Windows) the completed-turn marker alone SHALL allow the paste.

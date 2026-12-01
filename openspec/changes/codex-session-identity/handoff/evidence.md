@@ -148,3 +148,19 @@ Tests  792 passed (792)
 | 6d. Local paths | PASS | none |
 | 2. Red locks | PASS | 12 locked file(s) unchanged |
 ```
+
+## Codex unsolicited OSC 7501 status (walk finding)
+
+Codex >= 0.163 reports root status without sending the `ESC]7501;?` query, so the armed-only gate never applied its reports. `unsolicited_report_trusted` now trusts a report per body when the session is Codex and the foreground leader is not the shell and is named `codex` or `codex-*`; nothing is armed.
+
+- Authorised arity-only edit: `src-tauri/src/pty_review_tests.rs` line 12 now passes `false` as the third `reports_apply` argument.
+- `pty.rs` declares the locked test module with `#[allow(clippy::type_complexity)]` because the locked file trips that lint and cannot be edited.
+- `git hash-object src-tauri/src/pty_unsolicited_status_tests.rs` = `7dbafa42a95de9ca161629865e5b62b7ed1beccf` (unchanged).
+- Frontend: `session:program-status` feeds `programStatusMapAtom` for any session id (`src/stores/hooks.ts:239`); no agent filter, no change needed.
+
+```
+cargo clippy --all-targets -- -D warnings   -> 0 errors (one pre-existing manifest warning: unused dependency pulldown-cmark)
+cargo test   -> test result: ok. 1731 passed; 0 failed; 5 ignored
+rustfmt --edition 2024 --config skip_children=true --check pty.rs platform_proc.rs pty_review_tests.rs terminal/session.rs -> clean
+openspec validate codex-session-identity -> valid
+```

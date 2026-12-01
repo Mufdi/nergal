@@ -33,7 +33,7 @@
 - Seed: `S/pty.rs:1072` `record_activity(session_id, "running", None)` in `reserve_session_pty`, unconditional, before `adapter.spawn` (~1327). No stored launch-prompt flag; the prompt is `initial_prompt` from `state.pending_prompts` (~1300-1305) plus `injected_context`, normalized by `normalize_launch_prompt` (empty → None) inside `prepare_launch` (`pty.rs:598+`).
 - `mcp_mode()` (`S/hooks/events.rs:281-288`): `SessionStart | UserPromptSubmit | PreToolUse | PostToolUse | TaskCreated | TaskCompleted → Some("running")`.
 - Busy rule `busy_rule(root, hook_mode)` (`S/mcp/messaging.rs:34-47`): hook busy for `running`/`needs_attention`; root `Blocked` → busy; root `Working` or `None` → hook busy; `Done|Idle|Error` → not busy. Queued path ~280-310 (`IDLE_SETTLE_SECS = 2` deferred wake).
-- Drains: OSC 7501 (`pty.rs:228-229`), `agent_completed` Notification (`server.rs:1608-1613`), top-level Stop (`server.rs:1103-1121`). Root status lives in `AgentRuntimeState.program_status` (`state.rs:~170`); in practice only Claude Code arms it.
+- Drains: OSC 7501 (`pty.rs:228-229`), `agent_completed` Notification (`server.rs:1608-1613`), top-level Stop (`server.rs:1103-1121`). Root status lives in `AgentRuntimeState.program_status` (`state.rs:~170`); Claude Code arms it by sending the query; Codex (>= 0.163) reports without a query and is trusted per report by `unsolicited_report_trusted` (`S/pty.rs:210`) while its binary leads the foreground group (`S/pty.rs:370`, `S/platform_proc.rs:616`).
 - Tests: `S/mcp/messaging_status_tests.rs` (`ctx_with` 150, `target_with_root` 169, `set_activity_for_test`, `set_root`), `S/pty_program_status_tests.rs`, `S/pty_launch_prompt_tests.rs`, `S/pty_liveness_tests.rs`.
 
 ### Relayed wording

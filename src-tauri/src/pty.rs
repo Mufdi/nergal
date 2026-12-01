@@ -3761,3 +3761,7 @@ mod status_clear_tests;
 #[cfg(test)]
 #[path = "pty_thread_check_tests.rs"]
 mod thread_check_tests;
+
+#[cfg(test)]
+#[path = "pty_codex_marker_tests.rs"]
+mod codex_marker_tests;

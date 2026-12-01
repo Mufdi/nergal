@@ -483,3 +483,7 @@ mod tests {
 #[cfg(test)]
 #[path = "directory_whoami_tests.rs"]
 mod directory_whoami_tests;
+
+#[cfg(test)]
+#[path = "directory_codex_tests.rs"]
+mod directory_codex_tests;

@@ -753,6 +753,10 @@ pub trait AgentAdapter: Send + Sync {
         None
     }
 
+    fn bound_rollout_path(&self, _session_id: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
     fn resume_traits(&self) -> ResumeTraits {
         ResumeTraits::default()
     }

@@ -260,6 +260,51 @@ fn turn_ended(change: &crate::agents::state::StatusChange) -> bool {
             .is_some_and(|c| matches!(c.state, RootState::Done | RootState::Idle))
 }
 
+fn codex_turn_marker(
+    agent: Option<&crate::agents::AgentId>,
+    change: &crate::agents::state::StatusChange,
+    bound_rollout: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    if agent != Some(&crate::agents::AgentId::codex()) || !turn_ended(change) {
+        return None;
+    }
+    bound_rollout.map(std::path::Path::to_path_buf)
+}
+
+fn persist_codex_turn_marker(
+    app: &AppHandle,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    change: &crate::agents::state::StatusChange,
+    now: u64,
+) {
+    let bound = agents
+        .registry
+        .get(&crate::agents::AgentId::codex())
+        .and_then(|adapter| adapter.bound_rollout_path(session_id));
+    let Some(path) = codex_turn_marker(
+        agents.resolve(session_id).as_ref(),
+        change,
+        bound.as_deref(),
+    ) else {
+        return;
+    };
+    let Some(db) = app.try_state::<crate::db::SharedDb>() else {
+        return;
+    };
+    let db = db.inner().clone();
+    let session_id = session_id.to_string();
+    // The DB mutex can be held across slow writes; the PTY reader must keep draining output.
+    std::thread::spawn(move || {
+        let Ok(guard) = db.lock() else {
+            return;
+        };
+        if let Err(e) = guard.set_session_transcript(&session_id, &path.to_string_lossy(), now) {
+            tracing::warn!(session_id = %session_id, "persisting codex pull-marker failed: {e:#}");
+        }
+    });
+}
+
 /// Own descriptor for the foreground probe, held by the reader thread: that thread must never
 /// take the `instances` lock, which writers hold across a blocking `write_all`.
 pub(crate) struct ForegroundHandle {
@@ -521,6 +566,7 @@ fn apply_program_reports(
         record_osc_turn_owner(agents.inner(), session_id, pty_id, &change, || {
             foreground.map(ForegroundHandle::probe).unwrap_or_default()
         });
+        persist_codex_turn_marker(app, agents.inner(), session_id, &change, now);
         let _ = app.emit(
             "session:program-status",
             status_payload(session_id, &change),

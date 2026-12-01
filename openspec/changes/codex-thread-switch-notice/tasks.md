@@ -17,6 +17,6 @@
 
 - [x] 4.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit` and `pnpm test` all green.
 - [x] 4.2 Voseo grep from CLAUDE.md on the changed `.tsx`/`.ts` files and comment audit on the diff (WHY-only); no real machine paths in versioned files.
-- [ ] 4.3 Walk (deb build, Nergal restarted, FRI-635 in the build and its walk 9.4 passed): Codex session S with one completed turn. Press the left arrow in Codex, open another conversation that no other session has open, run a turn there: the notice "Codex cambió a otra conversación" appears on S. Go back to S's conversation: the notice stays until a turn runs there, then disappears.
-- [ ] 4.4 Walk: in S, run `/worktree` and start a new conversation in the new checkout, run a turn: a notice appears (another conversation, or outside the worktree with the checkout path). Exit Codex: the notice disappears.
-- [ ] 4.5 Walk: open in S's Codex a conversation that another Nergal Codex session has open: Codex shows it read-only and no notice appears (documented limit).
+- [x] 4.3 Walk (deb build, Nergal restarted, FRI-635 in the build and its walk 9.4 passed): Codex session S with one completed turn. Press the left arrow in Codex, open another conversation that no other session has open, run a turn there: the notice "Codex cambió a otra conversación" appears on S. Go back to S's conversation: the notice stays until a turn runs there, then disappears.
+- [x] 4.4 Walk: in S, run `/worktree` and start a new conversation in the new checkout, run a turn: a notice appears (another conversation, or outside the worktree with the checkout path). Exit Codex: the notice disappears.
+- [x] 4.5 Walk: open in S's Codex a conversation that another Nergal Codex session has open: Codex shows it read-only and no notice appears (documented limit).

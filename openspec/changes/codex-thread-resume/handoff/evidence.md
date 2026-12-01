@@ -88,3 +88,7 @@ pnpm test                                  -> Test Files 81 passed (81), Tests 8
 .red-tests hashes (git hash-object)        -> codex-thread-resume 18 of 18 match, codex-thread-switch-notice 4 of 4 match
 openspec validate codex-thread-resume      -> valid
 ```
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

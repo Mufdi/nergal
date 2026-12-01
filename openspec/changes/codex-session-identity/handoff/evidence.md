@@ -164,3 +164,7 @@ cargo test   -> test result: ok. 1731 passed; 0 failed; 5 ignored
 rustfmt --edition 2024 --config skip_children=true --check pty.rs platform_proc.rs pty_review_tests.rs terminal/session.rs -> clean
 openspec validate codex-session-identity -> valid
 ```
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

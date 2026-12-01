@@ -46,13 +46,13 @@
 
 - [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit` and `pnpm test` all green. (evidence in handoff/evidence.md)
 - [x] 9.2 Comment audit on the diff (`git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`): WHY-only; no real machine paths in versioned files. (diff audited; no machine paths)
-- [ ] 9.3 Walk setup: `pnpm tauri build --bundles deb`, `sudo dpkg -i`, restart Nergal; enable cross-session messaging and agent-spawned worktrees.
-- [ ] 9.4 Walk: new Codex session C, wait a minute, then run one turn; the session row now stores a UUID thread id (`get_session`), the rollout `session_meta.timestamp` is within seconds of the launch, not of the first turn, and `ls -l /proc/<codex pid>/fd` lists the rollout right after the turn and again after a minute idle.
-- [ ] 9.5 Walk: close C. From a Claude Code session, `send_to_session` to C returns `inactive_target` with `revivable` true; `request_session_resume` with a message opens the popup; approve it. C opens its own conversation (not the newest one of the cwd); nothing is typed into it. Run one turn in C: the relayed message arrives once, naming the Claude Code session, and C can reply with `send_to_session` in that thread.
-- [ ] 9.6 Walk: a Codex session that never completed a turn, closed: `send_to_session` returns `revivable` false with the explanation, and `request_session_resume` returns `not_revivable` with no popup.
+- [x] 9.3 Walk setup: `pnpm tauri build --bundles deb`, `sudo dpkg -i`, restart Nergal; enable cross-session messaging and agent-spawned worktrees.
+- [x] 9.4 Walk: new Codex session C, wait a minute, then run one turn; the session row now stores a UUID thread id (`get_session`), the rollout `session_meta.timestamp` is within seconds of the launch, not of the first turn, and `ls -l /proc/<codex pid>/fd` lists the rollout right after the turn and again after a minute idle.
+- [x] 9.5 Walk: close C. From a Claude Code session, `send_to_session` to C returns `inactive_target` with `revivable` true; `request_session_resume` with a message opens the popup; approve it. C opens its own conversation (not the newest one of the cwd); nothing is typed into it. Run one turn in C: the relayed message arrives once, naming the Claude Code session, and C can reply with `send_to_session` in that thread.
+- [x] 9.6 Walk: a Codex session that never completed a turn, closed: `send_to_session` returns `revivable` false with the explanation, and `request_session_resume` returns `not_revivable` with no popup.
 
 ## 10. Codex sessions in the session directory (walk 2 fix)
 
 - [x] 10.1 Test (Red): `codex_turn_marker` yields the bound rollout only for a Codex turn that ends with a rollout bound; the directory lists a closed Codex session with `is_live` false and never spawns a summary for it, while Claude Code still does. (src-tauri/src/pty_codex_marker_tests.rs, src-tauri/src/mcp/directory_codex_tests.rs)
 - [x] 10.2 Implement the adapter's bound rollout path, `codex_turn_marker` with its write in `apply_program_reports`, and the summary skip for Codex in `describe_session`. (src-tauri/src/agents/codex/adapter.rs, src-tauri/src/agents/mod.rs, src-tauri/src/pty.rs, src-tauri/src/mcp/directory.rs)
-- [ ] 10.3 Walk: close a Codex session after one completed turn; from another session, `list_sessions` lists it with `is_live` false and `get_session` returns it with a null summary.
+- [x] 10.3 Walk: close a Codex session after one completed turn; from another session, `list_sessions` lists it with `is_live` false and `get_session` returns it with a null summary.

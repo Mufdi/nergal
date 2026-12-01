@@ -55,3 +55,7 @@ Walk findings (T from the list, tab width):
 - `src/nodeFs.d.ts` types `node:fs` for the locked source-pinning test (no @types/node in the project).
 - `npx tsc --noEmit`: clean. `pnpm test`: 68 files, 803 tests passed. Locked test hash 2e35192425d53e690e1c4ff13ba8ec7f694adea9 unchanged.
 - FRI-605 linearVerbZone: `pnpm vitest run src/stores/linearVerbZone.test.ts src/stores/linearTabVerb.test.ts` -> 2 files, 27 tests passed; `pnpm test` -> 68 files, 809 tests passed; `npx tsc --noEmit` -> clean. Locked hash f9de779bfbb2a3314d2cec03dfb6a233c5dcadd3 unchanged.
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

@@ -32,3 +32,7 @@ Verify: `npx tsc --noEmit` clean; `pnpm test` 72 files / 813 tests passed; 8 of 
 Deviation on 2: the locked test `a_truncated_animated_gif_falls_back_to_kind_one_without_error` cuts 100 bytes inside frame 3 (2 frames complete) and expects kind 1, so the literal "2+ complete frames" rule failed it. The kind 2 path is narrowed to a file that ends exactly between blocks (only the trailer missing), which the locked test and the requested behavior both satisfy.
 
 Verify: `cargo clippy --all-targets -- -D warnings` exit 0 (only the pre-existing `unused_dependencies` manifest warning for `pulldown-cmark`); `cargo test --lib` 1642 passed / 5 ignored; `cargo fmt --check` exit 0; `npx tsc --noEmit` no errors; `pnpm test` 73 files / 817 tests passed; red locks 8 unchanged; work-gates 6a/6b/6c/6d PASS, 2 PASS; comment audit: 4 WHY comments.
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

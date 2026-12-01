@@ -46,3 +46,7 @@ Task 6.4 (walk against a live Codex session) stays open. `npx tsc --noEmit` not 
 - Nit 5: `rustfmt --edition 2024 --config skip_children=true --check` on rollout_tail.rs, rollout_tail_status_tests.rs and rollout_tail_review_tests.rs: clean. `cargo test --lib rollout_tail`: 26 passed. Locked hashes unchanged (90e57014..., 577ea5d0...).
 - Nit 1 accepted: after an idle reset the cell keeps its value until the next turn; clearing it needs a timer in the status bar and the next turn corrects it.
 - Nit 4 unchanged: the replay on resume emits one status per historical record, as before this change; the final state is correct.
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

@@ -46,3 +46,7 @@ Commands run from `src-tauri` with the shared cargo target dir:
 ## Review fixes
 
 `cost.rs` now holds the cache in `pub(crate) struct ScanCache { slots, cap, clock }` with `new(cap)`, `scan(path)` and `cfg(test)` `cached_offset`/`len`. Production keeps one `static` instance (cap `MAX_CACHED_TRANSCRIPTS`) and `scan_transcript` delegates to it, so a test can evict from its own instance without disturbing parallel scan tests. Lock order unchanged. After the change: `cargo test` 1659 passed, 5 ignored; `cargo clippy --all-targets -- -D warnings` exit 0; `cargo fmt --check` exit 0; locks and gates PASS. The locked eviction test still targets the static instance until the test-writer switches it to `ScanCache::new(64)`.
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

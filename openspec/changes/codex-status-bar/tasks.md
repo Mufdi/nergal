@@ -30,4 +30,4 @@ Read `implementation.md` before starting. All code tasks touch only `src-tauri/s
 - [x] 6.1 `cd src-tauri && cargo test codex::rollout_tail` passes.
 - [x] 6.2 Full check passes: `cd src-tauri && cargo clippy -- -D warnings && cargo test && cargo fmt --check && cd .. && npx tsc --noEmit`.
 - [x] 6.3 Audit added comments with `git diff -U0 main -- src-tauri | grep -nE '^\+\s*(//|/\*|\*)'`. Only WHY comments remain.
-- [ ] 6.4 Walk: open a Codex session in Nergal with a ChatGPT login and send two prompts. Run `/status` in Codex. The Nergal context gauge equals 100 minus Codex's "context left", within 1 point. The 5h and weekly cells equal 100 minus Codex's "5h limit" and "Weekly limit" left values, and the reset times match.
+- [x] 6.4 Walk: open a Codex session in Nergal with a ChatGPT login and send two prompts. Run `/status` in Codex. The Nergal context gauge equals 100 minus Codex's "context left", within 1 point. The 5h and weekly cells equal 100 minus Codex's "5h limit" and "Weekly limit" left values, and the reset times match.

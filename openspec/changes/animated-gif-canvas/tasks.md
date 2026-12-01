@@ -53,9 +53,9 @@
 - [x] 9.3 `pnpm test`
 - [x] 9.4 `openspec validate animated-gif-canvas`
 - [x] 9.5 Comment audit: every added comment states a WHY, and `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*)'` shows nothing that restates the code
-- [ ] 9.6 Manual: send a 3-frame GIF with `chafa -f iterm` or `imgcat` in a session terminal and confirm it animates with its timings
-- [ ] 9.7 Manual: open the quake overlay, send the same GIF, and confirm it animates there
-- [ ] 9.8 Manual: scroll the GIF out of the viewport, confirm CPU settles, scroll back, and confirm it resumes
-- [ ] 9.9 Manual: select text across rows around the GIF, let it run 30 s, and confirm the tint on rows outside the GIF does not darken
-- [ ] 9.10 Manual: switch to another session, close the quake overlay, and minimize then restore the window, and confirm the animation stops each time and restarts when shown; after restoring the window, measure the frame cadence over 10 s against the GIF's delays, because WebKit may throttle page timers while `document.hidden` stays true
-- [ ] 9.11 Manual: send a still GIF, a GIF cut in the middle of a frame and a PNG and confirm they draw as before, the cut one showing its first frame; a GIF with only its trailer removed animates
+- [x] 9.6 Manual: send a 3-frame GIF with `chafa -f iterm` or `imgcat` in a session terminal and confirm it animates with its timings
+- [x] 9.7 Manual: open the quake overlay, send the same GIF, and confirm it animates there
+- [x] 9.8 Manual: scroll the GIF out of the viewport, confirm CPU settles, scroll back, and confirm it resumes
+- [x] 9.9 Manual: select text across rows around the GIF, let it run 30 s, and confirm the tint on rows outside the GIF does not darken
+- [x] 9.10 Manual: switch to another session, close the quake overlay, and minimize then restore the window, and confirm the animation stops each time and restarts when shown; after restoring the window, measure the frame cadence over 10 s against the GIF's delays, because WebKit may throttle page timers while `document.hidden` stays true
+- [x] 9.11 Manual: send a still GIF, a GIF cut in the middle of a frame and a PNG and confirm they draw as before, the cut one showing its first frame; a GIF with only its trailer removed animates

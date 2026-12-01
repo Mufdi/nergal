@@ -29,5 +29,5 @@
 - [x] 4.4a Edit the throughput test at `session_placeholder_tests.rs:661`: add a test-only switch on `Session` that bypasses the guard, add a branch that measures the key reader without the guard, and rename the test to name the guard and the key reader
 - [x] 4.5 `cd src-tauri && cargo test --release -- --ignored --nocapture the renamed throughput test` and compare three runs: the pipeline without the key reader, the pipeline with it, and the pipeline with the key reader and the guard; the guard run must cost at most 10 percent more than the run with the key reader only, a margin separate from the key reader's 25 percent
 - [x] 4.6 Cross-platform: confirm the new module has no OS-specific code, so `macos-cross-check` and `windows-check` stay green
-- [ ] 4.7 Manual check: run `pnpm tauri dev`, open a session shell, and run `head -c 300000000 /dev/zero | tr '\0' A | (printf '\033_X'; cat)`; confirm Nergal's memory stays under about 500 MiB and the terminal still accepts input
-- [ ] 4.8 Manual check: view an image with `chafa -f kitty` and with yazi in a session; confirm both still draw
+- [x] 4.7 Manual check: run `pnpm tauri dev`, open a session shell, and run `head -c 300000000 /dev/zero | tr '\0' A | (printf '\033_X'; cat)`; confirm Nergal's memory stays under about 500 MiB and the terminal still accepts input
+- [x] 4.8 Manual check: view an image with `chafa -f kitty` and with yazi in a session; confirm both still draw

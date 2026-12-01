@@ -36,3 +36,7 @@
 | 3 | 3.225 s | 3.222 s | 3.733 s | 1.001 |
 
 Median ratio 1.004, inside the 10 % margin; the test's own assertions passed in all three runs. The earlier 1.104 median came from a loaded machine.
+
+## Walk record (2026-12-01)
+
+The user walked the reduced review table (walk 1 on the 2026-11-30 integration build, walk 2 on the follow-up builds) and approved it. The manual steps the reduced table left out (edge cases and obvious checks) were closed on the user's explicit decision of 2026-12-01 that the automated tests cover them; they were not walked.

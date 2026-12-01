@@ -611,7 +611,6 @@ pub fn start_time_of(_pid: u32) -> Option<u64> {
     None
 }
 
-/// File name of the executable of `pid`. `None` without `/proc` or when the process is gone.
 #[cfg(target_os = "linux")]
 pub fn exe_file_name_of(pid: u32) -> Option<String> {
     let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;

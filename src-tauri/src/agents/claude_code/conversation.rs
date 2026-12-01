@@ -130,30 +130,16 @@ fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
     current
 }
 
-fn find_predecessor(id: &str, current: &Path, projects_dirs: &[PathBuf]) -> Option<String> {
-    let mut dirs: Vec<PathBuf> = current
-        .parent()
-        .map(Path::to_path_buf)
-        .into_iter()
-        .collect();
-    for root in projects_dirs {
-        for project in std::fs::read_dir(root).into_iter().flatten().flatten() {
-            let path = project.path();
-            if path.is_dir() && !dirs.contains(&path) {
-                dirs.push(path);
-            }
-        }
-    }
-    dirs.iter().find_map(|dir| {
-        std::fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
-            .filter(|path| continued_in(path).as_deref() == Some(id))
-            .find_map(|path| file_stem(&path))
-            .filter(|stem| is_valid_conversation_id(stem))
-    })
+// The background copy keeps the session's cwd, so its predecessor shares its project dir.
+fn find_predecessor(id: &str, current: &Path) -> Option<String> {
+    std::fs::read_dir(current.parent()?)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .filter(|path| continued_in(path).as_deref() == Some(id))
+        .find_map(|path| file_stem(&path))
+        .filter(|stem| is_valid_conversation_id(stem))
 }
 
 fn resolve_resume_id(id: String, projects_dirs: &[PathBuf]) -> String {
@@ -166,8 +152,7 @@ fn resolve_resume_id(id: String, projects_dirs: &[PathBuf]) -> String {
         if holds_conversation(&path) {
             break;
         }
-        let Some(prev) =
-            find_predecessor(&current, &path, projects_dirs).filter(|prev| !visited.contains(prev))
+        let Some(prev) = find_predecessor(&current, &path).filter(|prev| !visited.contains(prev))
         else {
             break;
         };

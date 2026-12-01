@@ -3,6 +3,7 @@ import { activeSessionIdAtom } from "./workspace";
 import { closedTabsStackAtom, CLOSED_TABS_MAX } from "./shortcuts";
 import { pushBounded } from "@/lib/boundedRecord";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { NO_SESSION_PANEL_KEY } from "./panelCollapse";
 // Safe cycle with pinnedNotes.ts: both sides only touch the imported atoms inside callbacks.
 import { pinnedNotesMapAtom } from "./pinnedNotes";
 import { toastsAtom } from "./toast";
@@ -88,15 +89,7 @@ export const filePickerOpenAtom = atom(false);
 /// the equivalent for tab-less standalone panels.
 export const activePanelViewMapAtom = sessionScopedMapAtom<TabType | null>();
 
-/// Missing entry means "no user gesture yet, defer to layout preset" —
-/// the layout effect needs this third state to avoid clobbering the
-/// preset on first encounter while still respecting a saved gesture.
-export const rightPanelCollapsedMapAtom = sessionScopedMapAtom<boolean>();
-
-/// Sentinel map key for panel state when no session is active. Session-less
-/// views (ClickUp reads a global mirror) must still open — without this the
-/// facade write no-ops and the user gets an expanded-but-empty right panel.
-export const NO_SESSION_PANEL_KEY = "__no-session__";
+export { rightPanelCollapsedMapAtom, NO_SESSION_PANEL_KEY } from "./panelCollapse";
 
 /// Reader/writer facade keyed by the active session. All call sites use
 /// `useAtomValue` / `useSetAtom`, so flipping this from primitive to derived

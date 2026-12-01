@@ -3,6 +3,7 @@ import type { GithubPr } from "./prSignal";
 import type { CostSummary } from "@/lib/types";
 import type { PromptCacheStatus } from "@/lib/agentTelemetry";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { initialPaneLayout, type PaneLayout } from "@/lib/paneLayout";
 
 /// Mirrors `PermissionPreset` in src-tauri/src/models.rs (kebab-case wire
 /// form). One mode per session — CC's `--dangerously-skip-permissions` is
@@ -82,6 +83,8 @@ export interface Workspace {
 // Core atoms
 export const workspacesAtom = atom<Workspace[]>([]);
 export const activeSessionIdAtom = atom<string | null>(null);
+export const paneLayoutAtom = atom<PaneLayout>(initialPaneLayout());
+export const paneCountAtom = atom((get) => get(paneLayoutAtom).panes.length);
 
 // Derived atoms
 export const activeSessionAtom = atom<Session | null>((get) => {

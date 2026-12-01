@@ -37,3 +37,10 @@ Commands (shared CARGO_TARGET_DIR):
 - `openspec validate keep-claude-sessions-in-terminal`: valid (one pre-existing length warning on the cc-adapter requirement).
 
 Deviations: none. Adapters whose `spawn()` no longer builds a map had their now-unused `HashMap` imports removed. The wiring of `start_claude_session` is covered only by the walk (4.2/4.3), as planned.
+
+## Review fixes
+
+- `cargo clippy --all-targets -- -D warnings`: 0 errors (1 pre-existing warning: unused dependency `pulldown-cmark`).
+- `cargo test`: `cargo test: 1986 passed, 5 ignored (5 suites)` (1984 + 2 new read-only loader tests); locked Red files unmodified, hashes match.
+- `openspec validate keep-claude-sessions-in-terminal`: valid (pre-existing length warning on the ADDED requirement).
+- rustfmt `--edition 2024 --config skip_children=true` on the changed Rust files: no diff left.

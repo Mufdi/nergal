@@ -503,6 +503,22 @@ impl Config {
         cfg
     }
 
+    /// Same result as [`Self::load`] but never writes: an unparseable file falls
+    /// back to defaults without the `.corrupt` backup. For hot paths that only
+    /// read one setting and must stay side-effect free.
+    pub fn load_read_only() -> Self {
+        Self::load_read_only_from(&Self::config_path())
+    }
+
+    fn load_read_only_from(path: &Path) -> Self {
+        let mut cfg: Self = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_default();
+        cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+        cfg
+    }
+
     /// Save config to disk.
     pub fn save(&self) -> anyhow::Result<()> {
         let path = Self::config_path();
@@ -789,3 +805,7 @@ mod reading_mode_tests;
 #[cfg(test)]
 #[path = "config_keep_sessions_tests.rs"]
 mod keep_sessions_tests;
+
+#[cfg(test)]
+#[path = "config_read_only_tests.rs"]
+mod read_only_tests;

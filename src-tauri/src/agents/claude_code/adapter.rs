@@ -125,7 +125,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
     fn launch_env(&self, session_id: &str) -> HashMap<String, String> {
         cc_launch_env(
             session_id,
-            crate::config::Config::load().claude_keep_sessions_in_terminal,
+            crate::config::Config::load_read_only().claude_keep_sessions_in_terminal,
         )
     }
 

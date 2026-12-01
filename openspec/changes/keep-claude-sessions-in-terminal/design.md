@@ -43,6 +43,8 @@ Claude Code 2.1.333 reads `CLAUDE_CODE_DISABLE_AGENT_VIEW` (and the managed sett
 - [A missing wire, like the todo-tools bug] → `spawn_pty` takes the env as a required `&HashMap` (no `Option`, no default), so the call site cannot silently pass nothing; a test checks that `spawn().env` equals `launch_env()` for every adapter.
 - [A `claude` typed by hand in an old tab] → it inherits what the shell got at creation; the setting hint says it applies to sessions Nergal starts or resumes.
 - [A user exported `CLAUDE_CODE_DISABLE_AGENT_VIEW` themselves] → with the setting off, Nergal does not remove it; the user's own environment wins.
+- [Two config reads per launch: once for the shell, once in `spawn()`] → `SpawnSpec.env` has no runtime reader and the shell env is authoritative, so a toggle between the two reads changes nothing observable. Both reads use the side-effect-free loader.
+- [The "spawn and launch_env agree" tests return early without the agent binary] → the equality is structural (`spawn()` builds its env by calling `launch_env`), and the Claude Code contract is covered by the pure `cc_launch_env` tests, which need no binary or config.
 - [Claude Code renames the variable] → the release sweep (/cc-triage) watches it; the failure mode is today's behavior.
 
 ## Revision 1: iprev round 1

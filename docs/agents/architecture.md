@@ -44,7 +44,9 @@ src-tauri/src/
     `requires_nergal_setup`.
   - Detection: `detect` (lightweight, no spawn), `refresh_version` (async,
     background — the version probe is slow because it shells out).
-  - Lifecycle: `spawn(ctx) -> SpawnSpec`, `start_event_pump(session_id, sink)`,
+  - Lifecycle: `launch_env(session_id)` (side-effect-free env the agent shell
+    receives at creation; `spawn` builds `SpawnSpec.env` from it),
+    `spawn(ctx) -> SpawnSpec`, `start_event_pump(session_id, sink)`,
     `stop_event_pump(session_id)`.
   - Per-line parsing: `parse_transcript_line` (sync, hot path).
   - Capability-gated ops: `submit_plan_decision`, `submit_ask_answer` (default

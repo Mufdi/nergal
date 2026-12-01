@@ -35,3 +35,10 @@
 
 - `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`.
 - Walk: in a new Claude Code session, the left arrow on an empty prompt does not open the agents view; with the switch off and a new session, it does.
+
+## Anchors after implementation
+
+- `AgentAdapter::launch_env` default: `src-tauri/src/agents/mod.rs:674`.
+- `cc_launch_env` and the Claude Code `launch_env` override: `src-tauri/src/agents/claude_code/adapter.rs:105,125`; each adapter's `spawn()` takes its env from `self.launch_env(ctx.session_id)` (`claude_code/adapter.rs:265`, `codex/adapter.rs:415`, `opencode/adapter.rs:229`, `pi/adapter.rs:174`).
+- Config field: `src-tauri/src/config.rs:253` (default `config.rs:455`).
+- `apply_agent_env` and the required `agent_env` argument of `spawn_pty`: `src-tauri/src/pty.rs:1213,1234-1245`, applied at `pty.rs:1275`.

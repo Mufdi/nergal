@@ -1,6 +1,5 @@
 //! Pi adapter — implements [`AgentAdapter`] over a JSONL tail.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -172,8 +171,7 @@ impl AgentAdapter for PiAdapter {
             args.push("--append-system-prompt".into());
             args.push(context.to_string());
         }
-        let mut env = HashMap::new();
-        env.insert("NERGAL_SESSION_ID".into(), ctx.session_id.to_string());
+        let env = self.launch_env(ctx.session_id);
         Ok(SpawnSpec {
             binary,
             args,

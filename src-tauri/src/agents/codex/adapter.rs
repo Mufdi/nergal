@@ -3,7 +3,7 @@
 //! as CC; the adapter primarily contributes detection, cost extraction,
 //! and the hooks.json setup helper.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -412,8 +412,7 @@ impl AgentAdapter for CodexAdapter {
         } else {
             None
         };
-        let mut env = HashMap::new();
-        env.insert("NERGAL_SESSION_ID".into(), ctx.session_id.to_string());
+        let env = self.launch_env(ctx.session_id);
         Ok(SpawnSpec {
             binary,
             args,

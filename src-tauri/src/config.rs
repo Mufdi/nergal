@@ -247,6 +247,10 @@ pub struct Config {
     /// full-width tables.
     #[serde(default = "default_true")]
     pub reading_mode_full_width_tables: bool,
+    /// Sets `CLAUDE_CODE_DISABLE_AGENT_VIEW`; defaults on so configs written
+    /// before this field existed get the behavior.
+    #[serde(default = "default_true")]
+    pub claude_keep_sessions_in_terminal: bool,
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -448,6 +452,7 @@ impl Default for Config {
             reading_mode_terminal: false,
             reading_mode_markdown: false,
             reading_mode_full_width_tables: true,
+            claude_keep_sessions_in_terminal: true,
         }
     }
 }

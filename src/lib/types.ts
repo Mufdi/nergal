@@ -49,6 +49,7 @@ export interface Config {
   sidebar_dot_grid: boolean;
   panel_focus_pulse: boolean;
   panel_glow: boolean;
+  claude_keep_sessions_in_terminal: boolean;
   scratchpad_path: string | null;
   default_agent: string | null;
   agent_overrides: Record<string, string>;

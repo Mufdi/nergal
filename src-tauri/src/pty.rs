@@ -1208,6 +1208,21 @@ fn apply_pty_env(cmd: &mut CommandBuilder, switches: KittySwitches, session_id: 
     }
 }
 
+/// Only the agent shell gets the adapter env: an auxiliary shell inheriting it
+/// would let an agent launched by hand inside it behave as the owning session.
+fn apply_agent_env(
+    cmd: &mut CommandBuilder,
+    agent_env: &HashMap<String, String>,
+    agent_session: bool,
+) {
+    if !agent_session {
+        return;
+    }
+    for (key, value) in agent_env {
+        cmd.env(key, value);
+    }
+}
+
 /// Internal: spawn a PTY, attach a wezterm-term session, spawn the emitter
 /// task, wire up the reader thread, store the instance.
 ///
@@ -1227,6 +1242,7 @@ fn spawn_pty(
     cwd: Option<&str>,
     session_id: &str,
     agent_session: bool,
+    agent_env: &HashMap<String, String>,
     shell_ready_tx: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<(), String> {
     let pty_system = NativePtySystem::default();
@@ -1256,6 +1272,7 @@ fn spawn_pty(
         KittySwitches::from_env(),
         agent_session.then_some(session_id),
     );
+    apply_agent_env(&mut cmd, agent_env, agent_session);
 
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     let child_pid = child.process_id();
@@ -1579,6 +1596,35 @@ pub async fn start_claude_session(
     }
     let mut rollback = LaunchRollback::new(&state, &agents, &session_id, &pty_id);
 
+    // Resolve order:
+    //   1. In-memory cache (set on session creation; lives until app exit)
+    //   2. DB session row (covers app restart — cache is gone but row persists)
+    //   3. CC fallback (defensive — every legacy row has agent_id="claude-code")
+    // Without (2), resuming a Pi/OpenCode session after a nergal restart
+    // would silently spawn `claude --continue` because the cache miss
+    // falls straight to the default.
+    let agent_id = agents
+        .resolve(&session_id)
+        .or_else(|| {
+            let stored = db
+                .lock()
+                .ok()
+                .and_then(|g| g.find_session(&session_id).ok().flatten())
+                .map(|s| s.agent_id);
+            let parsed = stored.and_then(|s| crate::agents::AgentId::new(&s).ok());
+            if let Some(ref id) = parsed {
+                // Re-populate the cache so subsequent hook events route
+                // through the right adapter without another DB hit.
+                agents.register_session(&session_id, id.clone());
+            }
+            parsed
+        })
+        .unwrap_or_else(crate::agents::AgentId::claude_code);
+    let adapter = agents
+        .registry
+        .get(&agent_id)
+        .ok_or_else(|| format!("no adapter registered for {agent_id}"))?;
+
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
 
     spawn_pty(
@@ -1592,6 +1638,7 @@ pub async fn start_claude_session(
         cwd.as_deref(),
         session_id.as_str(),
         true,
+        &adapter.launch_env(&session_id),
         Some(ready_tx),
     )?;
 
@@ -1618,35 +1665,6 @@ pub async fn start_claude_session(
         // Leading space guards against first-byte loss from PTY race conditions
         // (SIGWINCH during readline init). If lost, the space is sacrificed, not the binary's first byte.
         // If not lost, zsh treats leading-space commands normally (just skips history).
-        //
-        // Resolve order:
-        //   1. In-memory cache (set on session creation; lives until app exit)
-        //   2. DB session row (covers app restart — cache is gone but row persists)
-        //   3. CC fallback (defensive — every legacy row has agent_id="claude-code")
-        // Without (2), resuming a Pi/OpenCode session after a nergal restart
-        // would silently spawn `claude --continue` because the cache miss
-        // falls straight to the default.
-        let agent_id = agents
-            .resolve(&session_id)
-            .or_else(|| {
-                let stored = db
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.find_session(&session_id).ok().flatten())
-                    .map(|s| s.agent_id);
-                let parsed = stored.and_then(|s| crate::agents::AgentId::new(&s).ok());
-                if let Some(ref id) = parsed {
-                    // Re-populate the cache so subsequent hook events route
-                    // through the right adapter without another DB hit.
-                    agents.register_session(&session_id, id.clone());
-                }
-                parsed
-            })
-            .unwrap_or_else(crate::agents::AgentId::claude_code);
-        let adapter = agents
-            .registry
-            .get(&agent_id)
-            .ok_or_else(|| format!("no adapter registered for {agent_id}"))?;
 
         let cwd_path = cwd
             .as_deref()
@@ -2029,6 +2047,7 @@ pub async fn spawn_aux_shell(
         cwd.as_deref(),
         term_id.as_str(),
         false,
+        &HashMap::new(),
         Some(ready_tx),
     ) {
         if let Ok(mut session_ptys) = state.session_ptys.lock() {

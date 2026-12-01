@@ -7,7 +7,6 @@
 //! same dispatcher CC's socket events use, so the Modified Files / Activity
 //! panels light up identically — without restoring the old chat-panel UI.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -227,8 +226,7 @@ impl AgentAdapter for OpenCodeAdapter {
         } else {
             None
         };
-        let mut env = HashMap::new();
-        env.insert("NERGAL_SESSION_ID".into(), ctx.session_id.to_string());
+        let env = self.launch_env(ctx.session_id);
         Ok(SpawnSpec {
             binary,
             args,

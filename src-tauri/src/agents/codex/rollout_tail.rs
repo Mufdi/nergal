@@ -271,6 +271,10 @@ async fn read_appended(
 }
 
 #[cfg(test)]
+#[path = "rollout_tail_status_tests.rs"]
+mod status_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;
@@ -422,7 +426,7 @@ mod tests {
     fn turn_context_sets_model_and_effort() {
         let mut a = acc();
         let line = r#"{"type":"turn_context","payload":{"model":"gpt-5.5","effort":"high"}}"#;
-        match a.ingest(line).unwrap() {
+        match a.ingest(line, 1_764_000_000).unwrap() {
             HookEvent::AgentStatus {
                 model_name,
                 effort_level,
@@ -440,15 +444,15 @@ mod tests {
     #[test]
     fn token_count_computes_context_pct() {
         let mut a = acc();
-        let line = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":25840},"model_context_window":258400}}}"#;
-        match a.ingest(line).unwrap() {
+        let line = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":500000},"last_token_usage":{"total_tokens":37000},"model_context_window":112000}}}"#;
+        match a.ingest(line, 1_764_000_000).unwrap() {
             HookEvent::AgentStatus {
                 context_used_pct,
                 context_window_size,
                 ..
             } => {
-                assert_eq!(context_window_size, Some(258400));
-                assert_eq!(context_used_pct, Some(10.0));
+                assert_eq!(context_window_size, Some(112000));
+                assert_eq!(context_used_pct, Some(25.0));
             }
             other => panic!("expected AgentStatus, got {other:?}"),
         }
@@ -457,9 +461,12 @@ mod tests {
     #[test]
     fn model_persists_across_lines() {
         let mut a = acc();
-        a.ingest(r#"{"type":"turn_context","payload":{"model":"gpt-5.5"}}"#);
+        a.ingest(
+            r#"{"type":"turn_context","payload":{"model":"gpt-5.5"}}"#,
+            1_764_000_000,
+        );
         let ev = a
-            .ingest(r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":10},"model_context_window":100}}}"#)
+            .ingest(r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":500000},"last_token_usage":{"total_tokens":62000},"model_context_window":112000}}}"#, 1_764_000_000)
             .unwrap();
         match ev {
             HookEvent::AgentStatus {
@@ -468,7 +475,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(model_name.as_deref(), Some("gpt-5.5"));
-                assert_eq!(context_used_pct, Some(10.0));
+                assert_eq!(context_used_pct, Some(50.0));
             }
             other => panic!("expected AgentStatus, got {other:?}"),
         }
@@ -478,13 +485,16 @@ mod tests {
     fn unrelated_records_yield_nothing() {
         let mut a = acc();
         assert!(
-            a.ingest(r#"{"type":"session_meta","payload":{"id":"x"}}"#)
-                .is_none()
+            a.ingest(
+                r#"{"type":"session_meta","payload":{"id":"x"}}"#,
+                1_764_000_000
+            )
+            .is_none()
         );
         assert!(
-            a.ingest(r#"{"type":"response_item","payload":{}}"#)
+            a.ingest(r#"{"type":"response_item","payload":{}}"#, 1_764_000_000)
                 .is_none()
         );
-        assert!(a.ingest("garbage").is_none());
+        assert!(a.ingest("garbage", 1_764_000_000).is_none());
     }
 }

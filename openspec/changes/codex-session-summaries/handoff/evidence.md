@@ -14,3 +14,14 @@ error[E0433]: cannot find type `TranscriptFormat` in this scope
 error[E0425]: cannot find function `summary_input` in this scope
 error: could not compile `nergal` (lib test) due to 10 previous errors
 ```
+
+## Green (tasks 1.2-2.3)
+
+Commands (run in `src-tauri` with the shared target dir):
+
+- `cargo clippy --all-targets -- -D warnings`: finished clean (only the pre-existing `unused dependency pulldown-cmark` manifest warning).
+- `cargo test`: `test result: ok. 1987 passed; 0 failed; 5 ignored` (lib), plus the two single-test targets passing. All 14 `codex_input_tests` and the 2 new `directory_codex_tests` pass.
+- `rustfmt --edition 2024 --config skip_children=true` on `summary/mod.rs`, `summary/runner.rs`, `directory.rs`.
+- `git hash-object` of both locked test files matches `handoff/.red-tests`.
+
+Deviations: none. Anchors in `implementation.md` that moved were updated.

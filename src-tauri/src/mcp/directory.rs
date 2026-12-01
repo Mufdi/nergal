@@ -15,6 +15,7 @@ use super::DaemonContext;
 use crate::agents::state::{TouchedFile, combined_mode};
 use crate::config::Config;
 use crate::db::SessionSummary;
+use crate::mcp::summary::TranscriptFormat;
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -211,12 +212,13 @@ fn describe_session(
             if s.id == id {
                 // Lazy trigger (`get_session` is the sole caller that enables it). A
                 // markerless session has nothing to summarize, so it never spawns. The
-                // summarizer reads raw transcript bytes, which a Codex rollout would turn
-                // into a junk recap.
-                if let Some(t) = marker
-                    .as_ref()
-                    .filter(|_| trigger_summary && s.agent_id != "codex")
-                {
+                // format follows the agent because a Codex rollout needs condensing first.
+                if let Some(t) = marker.as_ref().filter(|_| trigger_summary) {
+                    let format = if s.agent_id == "codex" {
+                        TranscriptFormat::CodexRollout
+                    } else {
+                        TranscriptFormat::ClaudeCode
+                    };
                     let dirty = is_dirty(summary.as_ref().map(|sm| sm.updated_at), t.last_stop_at);
                     if dirty {
                         crate::mcp::summary::runner::maybe_spawn(
@@ -226,6 +228,7 @@ fn describe_session(
                             &ws.repo_path,
                             &t.transcript_path,
                             t.last_stop_at,
+                            format,
                         );
                     }
                 }

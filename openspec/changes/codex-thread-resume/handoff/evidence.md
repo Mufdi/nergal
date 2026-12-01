@@ -76,3 +76,15 @@ pnpm test                                  -> Test Files 81 passed (81), Tests 8
 voseo grep on src/components/session/CodexThreadNotice.tsx -> no matches
 .red-tests hashes (git hash-object or sha1sum, per entry): codex-thread-resume 16 of 16 match, codex-thread-switch-notice 4 of 4 match
 ```
+
+## Walk 2 fix: Codex sessions in the directory
+
+```
+cargo clippy --all-targets -- -D warnings -> 0 errors (known unused dependency `pulldown-cmark` note)
+cargo test                                 -> 1953 passed, 0 failed, 5 ignored (lib) plus 2 integration tests passed
+rustfmt --edition 2024 --config skip_children=true --check src/pty.rs src/agents/mod.rs src/agents/codex/adapter.rs src/agents/codex/adapter_rollout_path_tests.rs src/mcp/directory.rs -> clean
+npx tsc --noEmit                           -> no errors
+pnpm test                                  -> Test Files 81 passed (81), Tests 897 passed (897)
+.red-tests hashes (git hash-object)        -> codex-thread-resume 18 of 18 match, codex-thread-switch-notice 4 of 4 match
+openspec validate codex-thread-resume      -> valid
+```

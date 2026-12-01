@@ -25,6 +25,7 @@ None.
 - `codex-adapter`: "Session resume via UUID from rollout filename" is removed. New requirements store the thread id from the rollout `session_meta`, select the rollout by launch kind with no time limit, and resume with the stored id.
 - `agent-spawned-worktrees`: "request_session_resume revives an existing inactive session through the same gate" delivers a Codex message as a pending cross-session message; new requirements refuse a Codex revive without a stored thread id, and one with a message while cross-session messaging is off.
 - `cross-session-messaging`: a new requirement for `send_to_session` to an inactive Codex session without a stored thread id.
+- `session-directory`: a closed Codex session stays listed for the history window; its marker is written from the Codex turn end with the bound rollout, and no summary is generated for it.
 
 ## Impact
 

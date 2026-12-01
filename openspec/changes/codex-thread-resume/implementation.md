@@ -102,6 +102,11 @@
 ### Group 8. Frontend toast
 - `approveWorktreeRequest`: when `isResume && session.agent_id === "codex"`, the description says the relayed message arrives after the session's first completed turn.
 
+### Group 9. Codex sessions in the session directory (walk 2 fix)
+- `CodexAdapter` records the rollout path next to `bound_threads` (`bound_rollouts`), resolved by thread id with `load_candidates` and guarded by the same generation check; cleared with the thread binding. `AgentAdapter::bound_rollout_path` (default `None`) exposes it.
+- `pty.rs`: `codex_turn_marker` (pure) and `persist_codex_turn_marker`, called in `apply_program_reports` after `record_osc_turn_owner`; the write runs on a short thread so the PTY reader never waits on the DB mutex.
+- `mcp/directory.rs` `describe_session` skips `maybe_spawn` for `agent_id == "codex"`.
+
 ## Per-phase risk
 
 - [Group 0: `/proc/<pid>/fd` of a process owned by another user or exiting mid-read] → exited processes are skipped; any other error makes `held_files` `None` for that attempt, and the tail waits for the next poll instead of falling back to the unfiltered rule on Linux (`Unavailable` is never treated as `Unsupported`).

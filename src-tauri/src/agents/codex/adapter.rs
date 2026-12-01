@@ -13,7 +13,7 @@ use dashmap::DashMap;
 
 use std::path::{Path, PathBuf};
 
-use super::rollout_resolver::RolloutTarget;
+use super::rollout_resolver::{RolloutTarget, load_candidates, parse_session_meta};
 use super::rollout_tail::{PollSchedule, RolloutTailHandle, start_rollout_tail};
 use super::transcript::parse_transcript_line;
 use crate::agents::{
@@ -36,6 +36,9 @@ pub struct CodexAdapter {
     launch_counter: AtomicU64,
     /// Lets a tail skip a rollout another session's tail already bound.
     bound_threads: Arc<DashMap<String, String>>,
+    /// Rollout file of the bound thread; the session directory's marker
+    /// points at it so a closed session stays listed.
+    bound_rollouts: Arc<DashMap<String, PathBuf>>,
     probe: parking_lot::Mutex<Option<Arc<dyn SessionProbe>>>,
     /// cwd captured at spawn, so the rollout tail can match the right
     /// `rollout-*.jsonl` by its `session_meta.cwd` (newest-after-spawn alone
@@ -81,6 +84,7 @@ impl CodexAdapter {
             launches: Arc::new(DashMap::new()),
             launch_counter: AtomicU64::new(0),
             bound_threads: Arc::new(DashMap::new()),
+            bound_rollouts: Arc::new(DashMap::new()),
             probe: parking_lot::Mutex::new(None),
             session_cwds: Arc::new(DashMap::new()),
             version: Arc::new(parking_lot::Mutex::new(None)),
@@ -129,6 +133,18 @@ fn is_current_launch(launches: &DashMap<String, Launch>, session: &str, generati
         .is_some_and(|l| l.generation == generation)
 }
 
+fn is_current_tail(
+    tails: &DashMap<String, RunningTail>,
+    launches: &DashMap<String, Launch>,
+    session: &str,
+    generation: u64,
+) -> bool {
+    is_current_launch(launches, session, generation)
+        && tails
+            .get(session)
+            .is_some_and(|t| t.generation == generation)
+}
+
 fn bind_if_current(
     tails: &DashMap<String, RunningTail>,
     launches: &DashMap<String, Launch>,
@@ -137,13 +153,32 @@ fn bind_if_current(
     generation: u64,
     thread_id: &str,
 ) {
-    if is_current_launch(launches, session, generation)
-        && tails
-            .get(session)
-            .is_some_and(|t| t.generation == generation)
-    {
+    if is_current_tail(tails, launches, session, generation) {
         bound.insert(session.to_string(), thread_id.to_string());
     }
+}
+
+fn bind_rollout_if_current(
+    tails: &DashMap<String, RunningTail>,
+    launches: &DashMap<String, Launch>,
+    rollouts: &DashMap<String, PathBuf>,
+    session: &str,
+    generation: u64,
+    path: PathBuf,
+) {
+    if is_current_tail(tails, launches, session, generation) {
+        rollouts.insert(session.to_string(), path);
+    }
+}
+
+fn rollout_path_of(sessions_root: &Path, thread_id: &str) -> Option<PathBuf> {
+    let target = RolloutTarget::ById {
+        thread_id: thread_id.to_string(),
+    };
+    load_candidates(sessions_root, &target)
+        .into_iter()
+        .find(|(_, _, line)| parse_session_meta(line).is_some_and(|m| m.id == thread_id))
+        .map(|(path, _, _)| path)
 }
 
 impl CodexAdapter {
@@ -437,6 +472,7 @@ impl AgentAdapter for CodexAdapter {
         if let Some((_, old)) = self.tails.remove(session_id) {
             tracing::debug!(session_id, old = ?old.target, new = ?target, "replacing codex rollout tail");
             self.bound_threads.remove(session_id);
+            self.bound_rollouts.remove(session_id);
             old.handle.cancel().await;
         }
 
@@ -444,6 +480,8 @@ impl AgentAdapter for CodexAdapter {
         let tails = self.tails.clone();
         let launches = self.launches.clone();
         let bound = self.bound_threads.clone();
+        let rollouts = self.bound_rollouts.clone();
+        let sessions_root = self.config_root.join("sessions");
         let relay_session = session_id.to_string();
         tokio::spawn(async move {
             while let Some(ev) = relay_rx.recv().await {
@@ -459,6 +497,20 @@ impl AgentAdapter for CodexAdapter {
                         generation,
                         thread_id,
                     );
+                    let root = sessions_root.clone();
+                    let id = thread_id.clone();
+                    if let Ok(Some(path)) =
+                        tokio::task::spawn_blocking(move || rollout_path_of(&root, &id)).await
+                    {
+                        bind_rollout_if_current(
+                            &tails,
+                            &launches,
+                            &rollouts,
+                            &relay_session,
+                            generation,
+                            path,
+                        );
+                    }
                 }
                 if sink.send(ev).is_err() {
                     break;
@@ -494,6 +546,7 @@ impl AgentAdapter for CodexAdapter {
             running.handle.cancel().await;
         }
         self.bound_threads.remove(session_id);
+        self.bound_rollouts.remove(session_id);
         self.launches.remove(session_id);
         self.session_cwds.remove(session_id);
         Ok(())
@@ -505,6 +558,10 @@ impl AgentAdapter for CodexAdapter {
 
     fn installed_session_probe(&self) -> Option<Arc<dyn SessionProbe>> {
         self.probe.lock().clone()
+    }
+
+    fn bound_rollout_path(&self, session_id: &str) -> Option<PathBuf> {
+        self.bound_rollouts.get(session_id).map(|p| p.clone())
     }
 
     fn resume_traits(&self) -> ResumeTraits {
@@ -810,3 +867,7 @@ mod launch_tests;
 #[cfg(test)]
 #[path = "adapter_generation_tests.rs"]
 mod generation_tests;
+
+#[cfg(test)]
+#[path = "adapter_rollout_path_tests.rs"]
+mod rollout_path_tests;

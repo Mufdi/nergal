@@ -400,13 +400,12 @@ export const openLinearVaultDetailAtom = atom(null, (get, set, target: LinearVau
 
 export const linearVaultErrorAtom = atom<string | null>(null);
 
-/// Rows are cleared first so a failed listing never leaves another workspace's
-/// rows behind, where opening one would pair the new workspace id with a stale project dir.
 let lastVaultWorkspaceId: string | null = null;
 
+/// Another workspace's rows are cleared before the listing so they never stay on
+/// screen, where opening one would pair the new workspace id with a stale project
+/// dir. A refresh of the same workspace keeps its rows so a save does not blank the list.
 export async function refreshLinearVault(store: Store, workspaceId: string): Promise<void> {
-  // Clearing on every refresh would blank the list after each save; only another
-  // workspace's rows must never stay on screen.
   if (lastVaultWorkspaceId !== workspaceId) store.set(linearVaultIssuesAtom, []);
   lastVaultWorkspaceId = workspaceId;
   try {

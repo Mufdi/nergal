@@ -48,3 +48,10 @@ Verify tails:
 - `openspec validate linear-issue-tab`: Change 'linear-issue-tab' is valid.
 - work-gates: 5 SKIP; 6a, 6b, 6c, 6d PASS; 2 Red locks PASS (2 locked files unchanged).
 - Comment audit: the 6 added comments are WHY only (focus-signal ordering, history ownership, picker-close restore, snapshot fallback).
+
+Walk findings (T from the list, tab width):
+- `LinearTaskDetail.tsx` verb listener accepts targets in the linear zone or in the panel zone when a list row is selected; passes real `inLinearZone`/`inPanelZone` to `resolveLinearTabVerb`. Verbs typed inside an issue tab find no selected row (list unmounted) and stay inert.
+- `LinearTaskView.tsx` tab branch drops the card border/background/padding so properties align with the ClickUp tab column.
+- `src/nodeFs.d.ts` types `node:fs` for the locked source-pinning test (no @types/node in the project).
+- `npx tsc --noEmit`: clean. `pnpm test`: 68 files, 803 tests passed. Locked test hash 2e35192425d53e690e1c4ff13ba8ec7f694adea9 unchanged.
+- FRI-605 linearVerbZone: `pnpm vitest run src/stores/linearVerbZone.test.ts src/stores/linearTabVerb.test.ts` -> 2 files, 27 tests passed; `pnpm test` -> 68 files, 809 tests passed; `npx tsc --noEmit` -> clean. Locked hash f9de779bfbb2a3314d2cec03dfb6a233c5dcadd3 unchanged.

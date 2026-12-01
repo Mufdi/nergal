@@ -24,3 +24,17 @@ export function resolveLinearTabVerb(
   if (!id) return null;
   return { id, fromModal: !inPanelZone };
 }
+
+/// The list keeps DOM focus on the panel wrapper (an ancestor of the linear
+/// zone) and a selected row only exists while the list is the mounted tab, so
+/// keys typed inside an issue tab resolve to null instead of reaching the list verbs.
+export function linearVerbZone(input: {
+  targetInLinear: boolean;
+  targetInPanel: boolean;
+  hasSelectedRow: boolean;
+}): { inLinearZone: boolean; inPanelZone: boolean } | null {
+  const { targetInLinear, targetInPanel, hasSelectedRow } = input;
+  if (targetInLinear) return { inLinearZone: true, inPanelZone: targetInPanel };
+  if (targetInPanel && hasSelectedRow) return { inLinearZone: true, inPanelZone: true };
+  return null;
+}

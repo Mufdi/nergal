@@ -21,7 +21,7 @@ import {
   suppressLinearDetailCloseFocus,
   togglePinIssueAction,
 } from "@/stores/linear";
-import { resolveLinearTabVerb } from "@/stores/linearTabVerb";
+import { linearVerbZone, resolveLinearTabVerb } from "@/stores/linearTabVerb";
 import {
   LinearIssueBody,
   LinearIssueHistoryNav,
@@ -84,17 +84,23 @@ export function LinearTaskDetail() {
         !!target?.closest(".cm-editor") ||
         target?.getAttribute("contenteditable") === "true";
       if (inField) return;
-      if (!target?.closest("[data-focus-zone='linear']")) return;
       const selectedRow = document.querySelector<HTMLElement>(
         "[data-focus-zone='linear'] [data-nav-selected='true'][data-issue-id]",
       );
+      const zone = linearVerbZone({
+        targetInLinear: !!target?.closest("[data-focus-zone='linear']"),
+        targetInPanel: !!target?.closest("[data-focus-zone='panel']"),
+        hasSelectedRow: !!selectedRow,
+      });
+      if (!zone) return;
+      const { inLinearZone, inPanelZone } = zone;
       if (e.code === "KeyT") {
         const resolved = resolveLinearTabVerb({
           code: e.code,
           mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
           inField,
-          inLinearZone: true,
-          inPanelZone: !!target?.closest("[data-focus-zone='panel']"),
+          inLinearZone,
+          inPanelZone,
           detailIssueId: issueId,
           selectedRowId: selectedRow?.dataset.issueId ?? null,
         });

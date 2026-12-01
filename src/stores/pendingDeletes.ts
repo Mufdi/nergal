@@ -10,6 +10,7 @@ import {
 } from "./workspace";
 import { appStore } from "./jotaiStore";
 import { CountdownLabel } from "./sessionTabs";
+import { removeSessionsFromPanesAction } from "./panes";
 import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction } from "./sessionScope";
@@ -118,7 +119,8 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
     prev.map((w) => ({ ...w, sessions: w.sessions.filter((s) => s.id !== session.id) })),
   );
   set(sessionTabIdsAtom, (prev) => prev.filter((id) => id !== session.id));
-  if (wasActive) set(activeSessionIdAtom, null);
+  const closedPane = set(removeSessionsFromPanesAction, [session.id]);
+  if (wasActive && !closedPane) set(activeSessionIdAtom, null);
 
   const deadline = Date.now() + DELETE_GRACE_MS;
   const toastId = sileo.action({
@@ -220,7 +222,8 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
 
   set(workspacesAtom, (prev) => prev.filter((w) => w.id !== workspace.id));
   set(sessionTabIdsAtom, (prev) => prev.filter((id) => !sessionIds.has(id)));
-  if (activeInWs) set(activeSessionIdAtom, null);
+  const closedPane = set(removeSessionsFromPanesAction, [...sessionIds]);
+  if (activeInWs && !closedPane) set(activeSessionIdAtom, null);
 
   const deadline = Date.now() + DELETE_GRACE_MS;
   const toastId = sileo.action({

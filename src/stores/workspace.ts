@@ -3,7 +3,12 @@ import type { GithubPr } from "./prSignal";
 import type { CostSummary } from "@/lib/types";
 import type { PromptCacheStatus } from "@/lib/agentTelemetry";
 import { sessionScopedMapAtom } from "./sessionScope";
-import { initialPaneLayout, type PaneLayout } from "@/lib/paneLayout";
+import {
+  activateSession,
+  focusedSessionId,
+  initialPaneLayout,
+  type PaneLayout,
+} from "@/lib/paneLayout";
 
 /// Mirrors `PermissionPreset` in src-tauri/src/models.rs (kebab-case wire
 /// form). One mode per session — CC's `--dangerously-skip-permissions` is
@@ -82,8 +87,14 @@ export interface Workspace {
 
 // Core atoms
 export const workspacesAtom = atom<Workspace[]>([]);
-export const activeSessionIdAtom = atom<string | null>(null);
 export const paneLayoutAtom = atom<PaneLayout>(initialPaneLayout());
+/// The focused pane's session. A write focuses the pane that already holds the
+/// id, else replaces the focused pane's session; `null` clears only a single
+/// pane. Writers rely on this so with one pane the atom acts as a plain atom.
+export const activeSessionIdAtom = atom(
+  (get) => focusedSessionId(get(paneLayoutAtom)),
+  (get, set, id: string | null) => set(paneLayoutAtom, activateSession(get(paneLayoutAtom), id)),
+);
 export const paneCountAtom = atom((get) => get(paneLayoutAtom).panes.length);
 
 // Derived atoms

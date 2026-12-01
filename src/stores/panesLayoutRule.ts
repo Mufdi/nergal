@@ -1,18 +1,22 @@
-export function panesCollapseKey(_paneCount: number, _activeSessionId: string | null): string {
-  return "";
+import { NO_SESSION_PANEL_KEY, PANES_PANEL_KEY } from "./panelCollapse";
+
+export function panesCollapseKey(paneCount: number, activeSessionId: string | null): string {
+  if (paneCount >= 2) return PANES_PANEL_KEY;
+  return activeSessionId ?? NO_SESSION_PANEL_KEY;
 }
 
-export function shouldApplyPreset(_args: {
+export function shouldApplyPreset(args: {
   sessionChanged: boolean;
   presetChanged: boolean;
   paneCount: number;
 }): boolean {
-  return false;
+  if (args.presetChanged) return true;
+  return args.sessionChanged && args.paneCount < 2;
 }
 
 export function planReviewMayOpen(
-  _rightCollapsedMap: Record<string, boolean>,
-  _collapseKey: string,
+  rightCollapsedMap: Record<string, boolean>,
+  collapseKey: string,
 ): boolean {
-  return false;
+  return rightCollapsedMap[collapseKey] !== true;
 }

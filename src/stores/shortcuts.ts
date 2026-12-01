@@ -2,7 +2,10 @@ import { atom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { appStore } from "./jotaiStore";
 import { configAtom, settingsOpenAtom } from "./config";
-import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom } from "./workspace";
+import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom, paneLayoutAtom, paneCountAtom } from "./workspace";
+import { cycleTabForFocusedPane, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
+import { closeFocusedPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction } from "./panes";
+import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import * as terminalService from "@/components/terminal/terminalService";
 import {
   activeTabsAtom,
@@ -224,10 +227,9 @@ function focusZone(zone: FocusZone) {
   } else {
     // Blur the terminal's input textarea first so it doesn't immediately
     // recapture focus after we move it to the target zone.
-    const terminalInput = document.querySelector(
-      "[data-focus-zone='terminal'] textarea",
-    ) as HTMLElement | null;
-    terminalInput?.blur();
+    document
+      .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
+      .forEach((input) => input.blur());
     // Focus the deepest focusable container (e.g. file picker inside panel)
     const focusTarget = el.querySelector<HTMLElement>("[data-nav-container]") ?? el;
     focusTarget.focus();
@@ -321,8 +323,51 @@ function prevTab() {
   }
 }
 
+function cycleSessionTabInPanes(dir: PaneDir) {
+  const s = store();
+  const next = cycleTabForFocusedPane(s.get(sessionTabIdsAtom), s.get(paneLayoutAtom), dir);
+  if (next) s.set(activeSessionIdAtom, next);
+}
+
+function walkFocus(dir: PaneDir) {
+  const s = store();
+  const walk = paneWalk(s.get(paneLayoutAtom), s.get(focusZoneAtom), dir);
+  if (walk.kind === "pane") {
+    s.set(focusPaneAction, walk.index);
+    focusZone("terminal");
+    return;
+  }
+  const zones = getVisibleZones();
+  const idx = zones.indexOf(s.get(focusZoneAtom));
+  const target = dir === 1 ? (idx + 1) % zones.length : idx <= 0 ? zones.length - 1 : idx - 1;
+  focusZone(zones[target]);
+}
+
+function focusPaneBeside(dir: PaneDir) {
+  if (store().set(focusNeighborPaneAction, dir)) focusZone("terminal");
+}
+
+function openNextTabInPane() {
+  const s = store();
+  const tab = nextTabForPane(s.get(sessionTabIdsAtom), s.get(paneLayoutAtom));
+  if (!tab) {
+    s.set(toastsAtom, { message: "No other open tab to show in a new pane", type: "info" });
+    return;
+  }
+  const result = s.set(openInNewPaneAction, { sessionId: tab, capacity: measurePaneCapacity() });
+  if (result !== "no-room") focusZone("terminal");
+}
+
+function closeFocusedPane() {
+  const s = store();
+  if (s.get(paneCountAtom) < 2) return;
+  s.set(closeFocusedPaneAction);
+  if (s.get(focusZoneAtom) === "terminal") terminalService.focusActive();
+}
+
 function nextSessionTab() {
   const s = store();
+  if (s.get(paneCountAtom) >= 2) return cycleSessionTabInPanes(1);
   const tabIds = s.get(sessionTabIdsAtom);
   const activeId = s.get(activeSessionIdAtom);
   if (tabIds.length === 0) return;
@@ -336,6 +381,7 @@ function nextSessionTab() {
 
 function prevSessionTab() {
   const s = store();
+  if (s.get(paneCountAtom) >= 2) return cycleSessionTabInPanes(-1);
   const tabIds = s.get(sessionTabIdsAtom);
   const activeId = s.get(activeSessionIdAtom);
   if (tabIds.length === 0) return;
@@ -428,20 +474,8 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   // from any zone in both ownership modes (user request post-walk 2026-07-03).
   { id: "toggle-sidebar-leader", label: "Toggle Sidebar", keys: "leader shift+b", category: "navigation", keywords: ["sidebar", "left", "panel"], group: "surfaces", handler: () => store().set(toggleSidebarAtom, (p: number) => p + 1) },
   { id: "toggle-right-panel", label: "Toggle Right Panel", keys: "ctrl+shift+b", category: "navigation", keywords: ["right", "panel"], handler: () => store().set(toggleRightPanelAtom, (p: number) => p + 1) },
-  { id: "focus-left", label: "Focus Left", keys: "alt+arrowleft", category: "navigation", keywords: ["move", "focus", "left"], handler: () => {
-    const zones = getVisibleZones();
-    const current = store().get(focusZoneAtom);
-    const idx = zones.indexOf(current);
-    const prev = idx <= 0 ? zones.length - 1 : idx - 1;
-    focusZone(zones[prev]);
-  }},
-  { id: "focus-right", label: "Focus Right", keys: "alt+arrowright", category: "navigation", keywords: ["move", "focus", "right"], handler: () => {
-    const zones = getVisibleZones();
-    const current = store().get(focusZoneAtom);
-    const idx = zones.indexOf(current);
-    const next = (idx + 1) % zones.length;
-    focusZone(zones[next]);
-  }},
+  { id: "focus-left", label: "Focus Left", keys: "alt+arrowleft", category: "navigation", keywords: ["move", "focus", "left"], handler: () => walkFocus(-1) },
+  { id: "focus-right", label: "Focus Right", keys: "alt+arrowright", category: "navigation", keywords: ["move", "focus", "right"], handler: () => walkFocus(1) },
   { id: "focus-terminal", label: "Focus Terminal", keys: "ctrl+ñ", category: "navigation", keywords: ["terminal", "pty", "cli"], handler: () => focusZone("terminal") },
   // Matched by a dedicated handler in useKeyboardShortcuts (the `}` glyph is
   // layout-dependent, so it needs key+code dual matching that parseKeys
@@ -480,6 +514,10 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     const sid = s.get(activeSessionIdAtom);
     if (sid) s.set(softCloseSessionAction, sid);
   } },
+  { id: "focus-pane-left", label: "Focus Pane Left", keys: "leader arrowleft", category: "session", group: "session", keywords: ["pane", "focus", "left", "split"], handler: () => focusPaneBeside(-1) },
+  { id: "focus-pane-right", label: "Focus Pane Right", keys: "leader arrowright", category: "session", group: "session", keywords: ["pane", "focus", "right", "split"], handler: () => focusPaneBeside(1) },
+  { id: "open-tab-in-pane", label: "Open Next Tab in New Pane", keys: "leader i", category: "session", group: "session", keywords: ["pane", "split", "open", "tab", "side"], handler: openNextTabInPane },
+  { id: "close-pane", label: "Close Pane", keys: "leader u", category: "session", group: "session", keywords: ["pane", "split", "close"], handler: closeFocusedPane },
   { id: "project-1", label: "Jump to Project 1", keys: "ctrl+shift+1", category: "navigation", keywords: ["project", "workspace", "jump"], handler: () => store().set(triggerJumpToProjectAtom, { tick: Date.now(), index: 0 }) },
   { id: "project-2", label: "Jump to Project 2", keys: "ctrl+shift+2", category: "navigation", keywords: ["project", "workspace", "jump"], handler: () => store().set(triggerJumpToProjectAtom, { tick: Date.now(), index: 1 }) },
   { id: "project-3", label: "Jump to Project 3", keys: "ctrl+shift+3", category: "navigation", keywords: ["project", "workspace", "jump"], handler: () => store().set(triggerJumpToProjectAtom, { tick: Date.now(), index: 2 }) },

@@ -55,3 +55,12 @@ Commands (shared target dir) and real output tails:
 - `git hash-object` on the six locked test files matches `.red-tests`.
 
 Deviations: `commands::obsidian` went from private to `pub(crate)` so the linear module can call `resolve_vault_root_opt`; `linear_vault_read_note` also reports `editable: false` when the id is a live mirror identifier (extra guard, same refusal the write path applies); the header gets a vault toggle button next to show-completed so the switch is reachable by mouse (V remains the keyboard path).
+
+## Red (review fixes)
+
+New locked file: `src/stores/linearVaultReview.test.ts` (node env, `@/lib/tauri` mocked). Targeted APIs:
+- `resolveVaultDetailKey` (new input `targetInNestedPopup`; `save` from outside the editor in edit mode), `vaultDetailOwnsSave({ vaultDetailOpen, mode })`, `isNestedPopupTarget({ closest })` in `@/stores/linearVaultDetailKeys`.
+- `openLinearVaultDetailAtom` arms `suppressLinearDetailCloseFocus` when a Linear detail is open and keeps the same target object for the same workspaceId, projectDir and id.
+- `consumeVaultDetailCloseFocusSuppress()` in `@/stores/linear`, armed when `linearDetailIssueIdAtom` becomes non-null while the vault detail is open.
+- `refreshLinearVault` clears `linearVaultIssuesAtom` before the response, leaves it empty on failure, and sets `linearVaultErrorAtom` ("Could not read the vault issues.") until the next success.
+- Group keys (adversarial nit): no test added; unmatched vault project/assignee names cannot derive from server ids, so the main spec requirement must be modified. Matched names already resolve to `project:<id>` / `assignee:<id>`.

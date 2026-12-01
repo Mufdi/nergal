@@ -8,11 +8,11 @@
     "id": "FRI-639",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 2,
-    "verdict": "REVISE"
+    "rounds": 3,
+    "verdict": "APPROVED"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move shortcut; FRI-641 layout persistence and restore.",
@@ -39,6 +39,11 @@
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R2 REVISE (1 high, 2 medium, 2 low; round-1 items confirmed); all 5 addressed in Revision 2"
+    },
+    {
+      "ts": "2026-12-01T23:42:24Z",
+      "type": "validated",
+      "note": "iprev 3 rounds, APPROVED"
     }
   ]
 }

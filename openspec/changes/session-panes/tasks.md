@@ -39,6 +39,7 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 
 - [ ] 6.1 Test (Red): `src/stores/panesLayoutRule.test.ts` for a pure `panesCollapseKey(paneCount, activeSessionId)` (`__panes__` with 2 or more panes, the session key or `__no-session__` with 1), a pure `shouldApplyPreset({ sessionChanged, presetChanged, paneCount })` covering "Focusing a pane keeps the widths" (false for a session change with 2 panes) and today's cases with 1 pane, and a pure `planReviewMayOpen(rightCollapsedMap, collapseKey)` covering "A hidden panel stays hidden on a plan review" (`map.__panes__ = true` blocks it)
 - [ ] 6.2 Wire the helpers into `Workspace.tsx`: `collapseKey` at `:92`, the early return in the preset effect at `:173-231`, and both plan-review guards (`:139`, `:287`) through `planReviewMayOpen`; no paneCount effect (the store actions carry the value)
+- [ ] 6.3 `src/components/layout/RightPanel.tsx` (`:287-300`): give the empty "No panel open" card `data-focus-zone="panel"`, `tabIndex={-1}` and `onMouseDown={handlePanelFocus}` like `:194` and `:256`, so "Alt+Right at the last pane leaves the zone" reaches the open panel even when the focused session has no panel view (covered by walk 9.12: `Alt+→` reaches the panel)
 
 ## 7. Shortcuts and focus routing
 

@@ -163,6 +163,7 @@ Actions:
 - D12, multi-pane layout rule:
   - `collapseKey` (`:92`) becomes `paneCount >= 2 ? PANES_PANEL_KEY : (activeSessionId ?? NO_SESSION_PANEL_KEY)`. No effect copies values; the store actions do it (step 3).
   - The plan-review guards at `:139` and `:287` read `rightCollapsedMap[collapseKey]` instead of `rightCollapsedMap[activeSessionId]`.
+- `src/components/layout/RightPanel.tsx`: the empty "No panel open" card (`:287-300`) gets `data-focus-zone="panel"`, `tabIndex={-1}` and `onMouseDown={handlePanelFocus}`, like the tab branch (`:194`) and the view branch (`:256`). With 2 or more panes the panel can be open for a focused session that has no panel view, and without the zone marker `getVisibleZones` (`shortcuts.ts:198`) skips the panel, so `Alt+→` from the last pane could not reach it (scenario "Alt+Right at the last pane leaves the zone").
   - The layout-preset effect (`:173-231`): when `sessionChanged` and `paneCount >= 2`, update `prevSessionRef` / `prevPresetRef` and return before any resize. A preset change within the same session still applies.
   - The plan-review auto-open (`:136-153`) stays.
 

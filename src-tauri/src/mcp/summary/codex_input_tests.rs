@@ -240,7 +240,7 @@ fn a_rollout_larger_than_the_read_bound_reads_only_the_tail() {
     let path = dir.path().join("rollout.jsonl");
     let mut f = std::fs::File::create(&path).unwrap();
     writeln!(f, "{}", user("head message")).unwrap();
-    let filler = assistant(&"z".repeat(900));
+    let filler = function_call_output("c1", &"z".repeat(900));
     let target = 5 * 1024 * 1024;
     let mut written = 0usize;
     while written < target {
@@ -255,6 +255,27 @@ fn a_rollout_larger_than_the_read_bound_reads_only_the_tail() {
 
     assert!(out.contains("tail message"));
     assert!(!out.contains("head message"));
+}
+
+#[test]
+fn pasted_image_markers_are_dropped() {
+    let body = rollout(&[item(json!({
+        "type": "message",
+        "role": "user",
+        "content": [
+            {"type": "input_text", "text": "look at this"},
+            {"type": "input_text", "text": "<image name=[Image #1] path=/tmp/x.png>"},
+            {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+            {"type": "input_text", "text": "</image>"},
+        ],
+    }))]);
+
+    let out = codex_input(&body);
+
+    assert!(out.contains("look at this"), "out {out:?}");
+    assert!(!out.contains("<image"), "out {out:?}");
+    assert!(!out.contains("</image>"), "out {out:?}");
+    assert!(!out.contains("/tmp/x.png"), "out {out:?}");
 }
 
 #[tokio::test]

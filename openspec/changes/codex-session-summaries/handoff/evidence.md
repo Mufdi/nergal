@@ -25,3 +25,11 @@ Commands (run in `src-tauri` with the shared target dir):
 - `git hash-object` of both locked test files matches `handoff/.red-tests`.
 
 Deviations: none. Anchors in `implementation.md` that moved were updated.
+
+## Red (review nits)
+
+Command: `cargo test codex_input` in `src-tauri` with the shared target dir.
+
+- `a_rollout_larger_than_the_read_bound_reads_only_the_tail`: rewritten with `function_call_output` filler (dropped by the extractor), so only the 2 MiB bound can exclude the head message. Passes against the current implementation.
+- `pasted_image_markers_are_dropped`: new, FAILS (Red) as expected; the `<image ...>` and `</image>` marker parts still reach the input.
+- Other 13 `codex_input_tests`: pass. Totals: 14 passed, 1 failed.

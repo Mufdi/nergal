@@ -109,6 +109,10 @@ fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
     current
 }
 
+pub fn continuation_ids(_id: &str, _projects_dirs: &[PathBuf]) -> Vec<String> {
+    Vec::new()
+}
+
 pub fn pick_resume_id(c: &ResumeCandidates, projects_dirs: &[PathBuf]) -> Option<String> {
     if let Some(id) = &c.stored_id {
         return (is_valid_conversation_id(id) && transcript_exists(id, projects_dirs))

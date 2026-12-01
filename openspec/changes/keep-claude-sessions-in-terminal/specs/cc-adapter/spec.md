@@ -46,6 +46,26 @@ Before Nergal resumes a Claude Code conversation by its id, it SHALL read `claud
 - **WHEN** Nergal resumes a conversation
 - **THEN** Nergal SHALL launch `claude --resume <id>` as before
 
+#### Scenario: A background copy that never ran a turn is stopped and the original is resumed
+
+- **GIVEN** conversation `A` whose transcript ends with `continued-in` → `B`, and `B` has a transcript holding only `ai-title` and `agent-name` rows
+- **AND** `claude agents --json` lists `B` with `"kind": "background"` and `"status": "idle"`
+- **WHEN** Nergal resumes the session whose stored conversation is `A`
+- **THEN** Nergal SHALL run `claude stop B` and wait until `B` is gone
+- **AND** it SHALL launch `claude --resume A`
+
+#### Scenario: A stored id that is a stub continuation resumes its predecessor
+
+- **GIVEN** conversation `A` with user and assistant rows ending with `continued-in` → `B`, and `B` holding only metadata rows
+- **WHEN** Nergal resumes the session whose stored conversation is `B`
+- **THEN** it SHALL launch `claude --resume A`, after the background check ran for `A` and `B`
+
+#### Scenario: A continuation with its own turns is resumed
+
+- **GIVEN** conversation `A` ending with `continued-in` → `B`, and `B` holding a user row
+- **WHEN** Nergal resumes the session whose stored conversation is `A`
+- **THEN** it SHALL launch `claude --resume B`, after the background check ran for `A` and `B`
+
 ## MODIFIED Requirements
 
 ### Requirement: CC adapter spawns claude binary with current behavior

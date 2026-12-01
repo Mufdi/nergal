@@ -3,3 +3,4 @@
 77f4c5a772945fb53ce86ecadcb5449fe0d8eda6 src-tauri/src/pty_agent_env_tests.rs
 f4a1780bd319edc6bf1c57748debdd844625f552 src-tauri/src/agents/launch_env_agree_tests.rs
 f1d080008cad2bd9a5d9e9bc88f95ccd242f0e5d src-tauri/src/agents/claude_code/background_tests.rs
+d0037ff3363c25d0c78a47284356be851ee118d9 src-tauri/src/agents/claude_code/conversation_chain_tests.rs

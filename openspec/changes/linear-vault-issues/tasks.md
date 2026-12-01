@@ -24,11 +24,11 @@
 
 ## 5. Walk fixes round 2: row tab button, detail nav, resize, focus
 
-- [ ] 5.1 Test (Red): `nextNavKey` in `src/stores/detailNavCursor.ts` (first key from no or missing cursor, one step down and up, clamped at both ends, empty gives `null`) and `vaultNavAction` in `src/stores/linearVaultDetailKeys.ts` (`open-tab`, `obsidian`, `edit` map to actions; `edit` only when editable; `open-tab` not in the tab; unknown key gives `none`) ("Arrow keys move a cursor over the vault detail's actions", "Enter and Space activate the selected element", "The vault tab has the same keyboard navigation")
-- [ ] 5.2 Add the "Open as tab (T)" icon button to `VaultIssueRow`, same icon, tooltip and placement as the Linear row, next to the Obsidian icon; its click opens the tab without opening the detail ("A vault row shows the open-as-tab button", "Clicking the open-as-tab button opens the tab")
-- [ ] 5.3 Make `LinearTaskView`'s cursor use `nextNavKey` without changing Linear behavior; give the vault detail and the vault tab the `data-nav-key` cursor with `data-nav-selected`, `ArrowUp`/`ArrowDown` on `e.code`, `Enter`/`Space` activation through `vaultNavAction`, click-to-move with container refocus, inactive in edit mode and in nested popups
-- [ ] 5.4 Make the vault detail's bottom resize corners reachable (the body's `HintBar` covers them) ("The vault detail resizes from all four corners")
-- [ ] 5.5 Return focus to the vault detail card when `Esc` leaves edit mode ("Esc out of edit mode keeps focus in the vault detail")
+- [x] 5.1 Test (Red): `nextNavKey` in `src/stores/detailNavCursor.ts` (first key from no or missing cursor, one step down and up, clamped at both ends, empty gives `null`) and `vaultNavAction` in `src/stores/linearVaultDetailKeys.ts` (`open-tab`, `obsidian`, `edit` map to actions; `edit` only when editable; `open-tab` not in the tab; unknown key gives `none`) ("Arrow keys move a cursor over the vault detail's actions", "Enter and Space activate the selected element", "The vault tab has the same keyboard navigation")
+- [x] 5.2 Add the "Open as tab (T)" icon button to `VaultIssueRow`, same icon, tooltip and placement as the Linear row, next to the Obsidian icon; its click opens the tab without opening the detail ("A vault row shows the open-as-tab button", "Clicking the open-as-tab button opens the tab")
+- [x] 5.3 Make `LinearTaskView`'s cursor use `nextNavKey` without changing Linear behavior; give the vault detail and the vault tab the `data-nav-key` cursor with `data-nav-selected`, `ArrowUp`/`ArrowDown` on `e.code`, `Enter`/`Space` activation through `vaultNavAction`, click-to-move with container refocus, inactive in edit mode and in nested popups
+- [x] 5.4 Make the vault detail's bottom resize corners reachable (the body's `HintBar` covers them) ("The vault detail resizes from all four corners")
+- [x] 5.5 Return focus to the vault detail card when `Esc` leaves edit mode ("Esc out of edit mode keeps focus in the vault detail")
 
 ## 6. Verification
 

@@ -60,8 +60,11 @@ export function isNestedPopupTarget(target: { closest: (selector: string) => unk
 export type VaultNavAction = "open-tab" | "open-in-obsidian" | "enter-edit" | "none";
 
 export function vaultNavAction(
-  _key: string,
-  _ctx: { editable: boolean; inTab: boolean },
+  key: string,
+  ctx: { editable: boolean; inTab: boolean },
 ): VaultNavAction {
+  if (key === "open-tab") return ctx.inTab ? "none" : "open-tab";
+  if (key === "obsidian") return "open-in-obsidian";
+  if (key === "edit") return ctx.editable ? "enter-edit" : "none";
   return "none";
 }

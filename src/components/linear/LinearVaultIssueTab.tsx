@@ -16,7 +16,8 @@ export function LinearVaultIssueTab({ target }: { target: VaultIssueTarget }) {
   const focusZone = useAtomValue(focusZoneAtom);
   const tabOpenedSignal = useAtomValue(tabOpenedSignalAtom);
   const inScope = useCallback((el: HTMLElement | null) => !!el && !!wrapperRef.current?.contains(el), []);
-  const v = useVaultNote({ target, variant: "tab", inScope });
+  const getRoot = useCallback(() => wrapperRef.current, []);
+  const v = useVaultNote({ target, variant: "tab", inScope, getRoot });
 
   // Same re-focus contract as LinearIssueTab: the tab stays mounted while the
   // terminal steals the zone, so a mount-only focus would not restore the cursor.
@@ -37,7 +38,7 @@ export function LinearVaultIssueTab({ target }: { target: VaultIssueTarget }) {
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <VaultTitleContent id={target.id} note={v.note} />
           </div>
-          <VaultObsidianAction onClick={v.openNoteInObsidian} />
+          <VaultObsidianAction onClick={v.openNoteInObsidian} navKey={v.navKey} />
         </TooltipProvider>
       </div>
       <div className="min-h-0 flex-1">

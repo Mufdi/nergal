@@ -90,3 +90,13 @@ Locked: `src/stores/linearVaultDetailKeys.test.ts` (edited), `src/stores/linearV
 - `work-gates.sh` 6b WARN: one `eslint-disable-next-line react-hooks/exhaustive-deps` moved verbatim from `LinearVaultDetail.tsx` into the shared `LinearVaultNote.tsx` (the editor is built only on edit-mode start).
 - Rust touched (new command `linear_vault_note_path`, `resolve_note_path` made `pub`): `cargo clippy --all-targets -- -D warnings` finished clean; `cargo test`: 1999 passed, 0 failed, 5 ignored; rustfmt `--edition 2024 --config skip_children=true` on the touched files.
 - API: `linear_vault_note_path(workspaceId, projectDir, id) -> String` returns the canonical absolute note path from the backend; the frontend never builds paths. `openVaultNoteInObsidianAction` (src/stores/linear.ts) wraps it with `openInObsidian` and an error toast.
+
+## Walk fix round 2 Green (5.1-5.5)
+
+- `pnpm vitest run`: Test Files 91 passed (91), Tests 1018 passed (1018), including the locked `detailNavCursor` and `linearVaultNavAction` tests.
+- `npx tsc --noEmit`: no output (clean).
+- `work-gates.sh main linear-vault-issues`: 6a, 6c, 6d, 2 PASS (11 locked files unchanged); 6b WARN is the pre-existing `eslint-disable-next-line react-hooks/exhaustive-deps` on the editor-build effect, unchanged.
+- `openspec validate linear-vault-issues`: valid (only length warnings on existing requirements).
+- Rust untouched.
+- Root cause 5.4: `FloatingPanel` resize handles had no z-index and sit after the children, while the body's `HintBar` is `z-10`, so it painted over the bottom corners; handles now carry `z-20`.
+- Root cause 5.5: leaving edit unmounts the CodeMirror host and focus falls to `<body>`, outside the card scope the key handler requires; an effect on the edit-to-view transition refocuses the card (detail) or wrapper (tab).

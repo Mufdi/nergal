@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { PanelRight } from "lucide-react";
+import { PanelRight, Pencil } from "lucide-react";
 import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
 import { invoke } from "@/lib/tauri";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
@@ -26,9 +26,11 @@ import {
   refreshLinearVault,
   type VaultNoteView,
 } from "@/stores/linear";
+import { nextNavKey } from "@/stores/detailNavCursor";
 import {
   isNestedPopupTarget,
   resolveVaultDetailKey,
+  vaultNavAction,
   vaultSaveErrorMessage,
   type VaultDetailMode,
 } from "@/stores/linearVaultDetailKeys";
@@ -62,6 +64,19 @@ function isField(target: HTMLElement | null): boolean {
   );
 }
 
+function focusTarget(root: HTMLElement | null): HTMLElement | null {
+  if (!root) return null;
+  return root.matches("[tabindex]") ? root : root.querySelector<HTMLElement>("[tabindex]");
+}
+
+function visibleNavKeys(root: HTMLElement | null): string[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-nav-key]"))
+    .filter((el) => el.offsetParent !== null)
+    .map((el) => el.dataset.navKey ?? "")
+    .filter(Boolean);
+}
+
 function readOnlyReason(note: VaultNoteView): string {
   if (note.promotedTo) return `promoted to ${note.promotedTo}`;
   if (note.linearStatusType !== "backlog" && note.linearStatusType !== "triage") return "closed issue";
@@ -72,10 +87,11 @@ interface UseVaultNoteOptions {
   target: VaultIssueTarget | null;
   variant: "detail" | "tab";
   inScope: (el: HTMLElement | null) => boolean;
+  getRoot: () => HTMLElement | null;
   onOpenTab?: (note: VaultNoteView | null) => void;
 }
 
-export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNoteOptions) {
+export function useVaultNote({ target, variant, inScope, getRoot, onOpenTab }: UseVaultNoteOptions) {
   const theme = useThemeName();
   const openInObsidian = useSetAtom(openVaultNoteInObsidianAction);
 
@@ -85,6 +101,7 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editorFocused, setEditorFocused] = useState(false);
+  const [navKey, setNavKey] = useState<string | null>(null);
 
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -122,6 +139,7 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
     setSaveError(null);
     setLoadError(null);
     setNote(null);
+    setNavKey(null);
     const t = targetRef.current;
     if (!t) return;
     let cancelled = false;
@@ -206,6 +224,28 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
         saving,
         inTab: variant === "tab",
       });
+      if (action === "none" && mode === "view" && inScope(el) && !isField(el) && !el?.closest("[data-floating-popup]")) {
+        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        if (e.code === "ArrowDown" || e.code === "ArrowUp") {
+          const next = nextNavKey(visibleNavKeys(getRoot()), navKey, e.code === "ArrowDown" ? "down" : "up");
+          if (next === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setNavKey(next);
+          return;
+        }
+        if ((e.code === "Enter" || e.code === "Space") && navKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const nav = vaultNavAction(navKey, { editable: note?.editable ?? false, inTab: variant === "tab" });
+          if (nav === "enter-edit") {
+            setSaveError(null);
+            setMode("edit");
+          } else if (nav === "open-in-obsidian") openNoteInObsidian();
+          else if (nav === "open-tab") onOpenTab?.(noteRef.current);
+          return;
+        }
+      }
       if (action === "enter-edit") {
         if (appStore.get(leaderPendingAtom)) return;
         e.preventDefault();
@@ -229,7 +269,7 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [target, mode, note?.editable, saving, variant, inScope, leaveEdit, save, setMode, openNoteInObsidian, onOpenTab]);
+  }, [target, mode, navKey, note?.editable, saving, variant, inScope, getRoot, leaveEdit, save, setMode, openNoteInObsidian, onOpenTab]);
 
   useEffect(() => {
     const host = editorHostRef.current;
@@ -259,6 +299,36 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
+  // The editor host unmounting drops focus to <body>, where the card-scoped key handler never sees it.
+  const prevModeRef = useRef(mode);
+  useEffect(() => {
+    const wasEditing = prevModeRef.current === "edit";
+    prevModeRef.current = mode;
+    if (wasEditing && mode === "view") focusTarget(getRoot())?.focus({ preventScroll: true });
+  }, [mode, getRoot]);
+
+  useEffect(() => {
+    if (!navKey) return;
+    getRoot()
+      ?.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(navKey)}"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [navKey, getRoot]);
+
+  // WebKitGTK does not focus buttons on click, so refocus the container to resume arrow nav.
+  const hasNote = note !== null;
+  useEffect(() => {
+    const root = getRoot();
+    if (!root || !hasNote) return;
+    function onClick(e: MouseEvent) {
+      const el = e.target as HTMLElement | null;
+      const navEl = el?.closest<HTMLElement>("[data-nav-key]");
+      if (navEl?.dataset.navKey) setNavKey(navEl.dataset.navKey);
+      if (!isField(el)) focusTarget(root)?.focus({ preventScroll: true });
+    }
+    root.addEventListener("click", onClick);
+    return () => root.removeEventListener("click", onClick);
+  }, [getRoot, hasNote, targetKey]);
+
   // Reconfigure instead of rebuilding: a rebuild would reset the doc to the saved body.
   useEffect(() => {
     viewRef.current?.dispatch({
@@ -273,6 +343,7 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
     saving,
     saveError,
     editorFocused,
+    navKey,
     setEditorFocused,
     editorHostRef,
     leaveEdit,
@@ -287,17 +358,27 @@ export function useVaultNote({ target, variant, inScope, onOpenTab }: UseVaultNo
 
 export type VaultNoteController = ReturnType<typeof useVaultNote>;
 
-export function VaultObsidianAction({ onClick }: { onClick: () => void }) {
+export function VaultObsidianAction({ onClick, navKey }: { onClick: () => void; navKey: string | null }) {
   return (
-    <ToolbarAction label="Open in Obsidian (O)" onClick={onClick}>
+    <ToolbarAction
+      label="Open in Obsidian (O)"
+      onClick={onClick}
+      navKey="obsidian"
+      navSelected={navKey === "obsidian"}
+    >
       <ObsidianIcon size={12} />
     </ToolbarAction>
   );
 }
 
-export function VaultOpenTabAction({ onClick }: { onClick: () => void }) {
+export function VaultOpenTabAction({ onClick, navKey }: { onClick: () => void; navKey: string | null }) {
   return (
-    <ToolbarAction label="Open as tab (T)" onClick={onClick}>
+    <ToolbarAction
+      label="Open as tab (T)"
+      onClick={onClick}
+      navKey="open-tab"
+      navSelected={navKey === "open-tab"}
+    >
       <PanelRight size={12} />
     </ToolbarAction>
   );
@@ -392,6 +473,19 @@ function PropertiesRail({ note, isTab }: { note: VaultNoteView; isTab: boolean }
   );
 }
 
+function DescriptionHeader({ v, note }: { v: VaultNoteController; note: VaultNoteView }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <SectionCaps label="Description" />
+      {note.editable && v.mode === "view" && (
+        <ToolbarAction label="Edit body (M)" onClick={v.enterEdit} navKey="edit" navSelected={v.navKey === "edit"}>
+          <Pencil size={11} />
+        </ToolbarAction>
+      )}
+    </div>
+  );
+}
+
 function DescriptionEl({ v, note }: { v: VaultNoteController; note: VaultNoteView }) {
   if (v.mode === "edit") {
     return (
@@ -482,7 +576,7 @@ export function VaultNoteBody({ v, layout }: { v: VaultNoteController; layout: "
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-5 py-4">
             <PropertiesRail note={note} isTab />
             <div className="border-t border-border" />
-            <SectionCaps label="Description" />
+            <DescriptionHeader v={v} note={note} />
             <DescriptionEl v={v} note={note} />
           </div>
         </div>
@@ -499,7 +593,7 @@ export function VaultNoteBody({ v, layout }: { v: VaultNoteController; layout: "
           <PropertiesRail note={note} isTab={false} />
         </aside>
         <main className="order-1 flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2" data-scrollable>
-          <SectionCaps label="Description" />
+          <DescriptionHeader v={v} note={note} />
           <DescriptionEl v={v} note={note} />
         </main>
       </div>

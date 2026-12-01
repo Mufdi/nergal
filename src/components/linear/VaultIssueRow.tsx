@@ -1,3 +1,4 @@
+import { PanelRight } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
@@ -20,11 +21,13 @@ export function VaultIssueRow({
   row,
   onOpen,
   onOpenObsidian,
+  onOpenTab,
 }: {
   row: VaultRow;
   selected?: boolean;
   onOpen: () => void;
   onOpenObsidian: () => void;
+  onOpenTab: () => void;
 }) {
   const priority = vaultPriority(row.vault.linearPriority);
   return (
@@ -63,6 +66,25 @@ export function VaultIssueRow({
             {label}
           </span>
         ))}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label="Open as tab (T)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenTab();
+                }}
+                className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-secondary/60 hover:text-foreground"
+              />
+            }
+          >
+            <PanelRight size={10} />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-[10px]">Open as tab (T)</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger
             render={

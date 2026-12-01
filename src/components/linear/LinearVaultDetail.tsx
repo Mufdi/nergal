@@ -37,6 +37,8 @@ const MIN_HEIGHT = LINEAR_DETAIL_MIN_HEIGHT;
 
 const inCard = (el: HTMLElement | null) => !!el?.closest(`[data-floating-panel-id='${PANEL_ID}']`);
 
+const getRoot = () => document.querySelector<HTMLElement>(`[data-floating-panel-id='${PANEL_ID}']`);
+
 export function LinearVaultDetail() {
   const [target, setTarget] = useAtom(linearVaultDetailAtom);
   const linearDetailId = useAtomValue(linearDetailIssueIdAtom);
@@ -65,7 +67,7 @@ export function LinearVaultDetail() {
     [openVaultTab, setFocusZone, setTarget],
   );
 
-  const v = useVaultNote({ target, variant: "detail", inScope: inCard, onOpenTab: convertToTab });
+  const v = useVaultNote({ target, variant: "detail", inScope: inCard, getRoot, onOpenTab: convertToTab });
 
   const handleClose = () => {
     if (vaultDetailOnClose(v.mode) === "leave-edit") v.leaveEdit();
@@ -150,8 +152,8 @@ export function LinearVaultDetail() {
           <TooltipProvider delay={0}>
             {target && (
               <>
-                <VaultOpenTabAction onClick={() => convertToTab(v.note)} />
-                <VaultObsidianAction onClick={v.openNoteInObsidian} />
+                <VaultOpenTabAction onClick={() => convertToTab(v.note)} navKey={v.navKey} />
+                <VaultObsidianAction onClick={v.openNoteInObsidian} navKey={v.navKey} />
               </>
             )}
           </TooltipProvider>

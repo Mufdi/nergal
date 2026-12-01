@@ -252,19 +252,19 @@ export function FloatingPanel({
             expose the other three corners for parity. They are 12px hit
             zones, invisibly nested in the card border. */}
         <div
-          className="absolute right-0 bottom-0 size-3 cursor-se-resize"
+          className="absolute z-20 right-0 bottom-0 size-3 cursor-se-resize"
           onPointerDown={startDrag("resize-se")}
         />
         <div
-          className="absolute left-0 bottom-0 size-3 cursor-sw-resize"
+          className="absolute z-20 left-0 bottom-0 size-3 cursor-sw-resize"
           onPointerDown={startDrag("resize-sw")}
         />
         <div
-          className="absolute right-0 top-0 size-3 cursor-ne-resize"
+          className="absolute z-20 right-0 top-0 size-3 cursor-ne-resize"
           onPointerDown={startDrag("resize-ne")}
         />
         <div
-          className="absolute left-0 top-0 size-3 cursor-nw-resize"
+          className="absolute z-20 left-0 top-0 size-3 cursor-nw-resize"
           onPointerDown={startDrag("resize-nw")}
         />
       </div>

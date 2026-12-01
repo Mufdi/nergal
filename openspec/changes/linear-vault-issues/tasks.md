@@ -15,8 +15,16 @@
 - [x] 3.1 Test (Red): pure helper and store tests (node env) for the vault detail keys and atoms: `M` enters edit mode only for an editable note, `S`/`T` do nothing, "Esc leaves edit mode and keeps the detail open" (with focus in the editor and with focus on the card header), "Esc in the terminal is not taken by the detail" (focus outside the card: `Esc` and `M` not consumed), a second `Ctrl+S` during a pending save does nothing, opening the vault detail clears the Linear detail and setting the Linear detail atom closes the vault detail, a save error shows "The note changed on disk. Reopen it to edit."
 - [x] 3.2 Build `src/components/linear/LinearVaultDetail.tsx` (read-only view, `M` editor with CodeMirror markdown, `Ctrl+S` save, `Esc` cancel) and mount it where `LinearTaskDetail` is mounted
 
-## 4. Verification
+## 4. Walk fixes: tab, Obsidian, detail layout
 
-- [x] 4.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched Rust files
-- [ ] 4.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
-- [ ] 4.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
+- [x] 4.1 Test (Red): pure helper tests (node env): `resolveVaultDetailKey` gives `open-tab` for bare `T` and `open-in-obsidian` for bare `O` in view mode inside the card, `none` for both in edit mode, inside a field, with a modifier, outside the card, and `T` inside the vault tab ("T in the vault detail opens a tab", "T and O do nothing while editing"); a row verb helper in `src/stores/linearVaultRow.ts` resolves `T` and `O` on a selected vault row and nothing on a Linear row or while typing ("T opens a vault issue as a tab", "O opens the vault note in Obsidian", "O on a Linear row does nothing"); the vault tab descriptor gives one stable tab id per workspace, project dir and issue id; the existing "S/T do nothing" and "Linear verbs ignore a vault row" tests drop `T`
+- [x] 4.2 Open a vault issue as a right-panel tab (new tab type, its own component reusing the vault detail body with `M` and `O`) from `T` on a vault row and `T` in the vault detail
+- [x] 4.3 Replace the vault marker with `ObsidianIcon` as a button that opens the note in Obsidian (`openInObsidian`, `src/lib/obsidian.ts`) without opening the detail; bind `O` on a selected vault row, in the vault detail and in the vault tab; add the same Obsidian button with an `O` hint to the detail and the tab
+- [x] 4.4 Give the vault detail the Linear detail's card size, resize behavior and layout (header, properties and labels placement, body)
+
+## 5. Verification
+
+- [x] 5.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched Rust files
+- [ ] 5.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
+- [ ] 5.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
+- [ ] 5.4 Walk: `T` on a vault row and in the vault detail opens the issue in a tab; `O` and the Obsidian icon (row, detail, tab) open the note in Obsidian; the vault detail has the Linear detail's size, layout and resize handle

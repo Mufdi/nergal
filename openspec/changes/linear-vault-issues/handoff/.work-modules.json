@@ -31,6 +31,11 @@
       "ts": "2026-12-01",
       "type": "validated",
       "note": "planned after 3 iprev rounds; user decisions: no promote, V key, editor in detail"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "revalidated",
+      "note": "walk findings: T opens a vault tab, Obsidian icon + O opens the note, detail layout and size match the Linear detail"
     }
   ]
 }

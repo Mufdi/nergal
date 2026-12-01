@@ -1,4 +1,4 @@
-import { Archive } from "lucide-react";
+import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
 import { LinearStatusIcon } from "@/components/linear/LinearStatusIcon";
@@ -12,15 +12,21 @@ const PRIORITY_BY_NAME: Record<string, string> = {
   low: "low",
 };
 
+export function vaultPriority(name: string | undefined): string | null {
+  return PRIORITY_BY_NAME[(name ?? "").trim().toLowerCase()] ?? null;
+}
+
 export function VaultIssueRow({
   row,
   onOpen,
+  onOpenObsidian,
 }: {
   row: VaultRow;
   selected?: boolean;
   onOpen: () => void;
+  onOpenObsidian: () => void;
 }) {
-  const priority = PRIORITY_BY_NAME[(row.vault.linearPriority ?? "").trim().toLowerCase()] ?? null;
+  const priority = vaultPriority(row.vault.linearPriority);
   return (
     <div
       role="button"
@@ -59,11 +65,22 @@ export function VaultIssueRow({
         ))}
         <Tooltip>
           <TooltipTrigger
-            render={<span className="flex shrink-0 text-muted-foreground/60" aria-label="Vault note" />}
+            render={
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Open in Obsidian"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenObsidian();
+                }}
+                className="flex shrink-0 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-secondary/60 hover:text-foreground"
+              />
+            }
           >
-            <Archive size={10} />
+            <ObsidianIcon size={10} />
           </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">Vault note</TooltipContent>
+          <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
         </Tooltip>
       </span>
     </div>

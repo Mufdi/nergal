@@ -7,7 +7,7 @@ import { sessionScopedMapAtom } from "./sessionScope";
 import { pinnedNotesMapAtom } from "./pinnedNotes";
 import { toastsAtom } from "./toast";
 
-export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "crosssession";
+export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession";
 
 export type PanelCategory = "document" | "tool";
 
@@ -27,6 +27,7 @@ export function viewPanelLabel(view: TabType): string {
     "clickup-task": "Task",
     linear: "Linear",
     "linear-issue": "Issue",
+    "linear-vault-issue": "Issue",
     crosssession: "Cross-session",
   };
   return labels[view];
@@ -47,6 +48,7 @@ export const PANEL_CATEGORY_MAP: Record<TabType, PanelCategory> = {
   linear: "tool",
   // A single issue opened as a tab — document, mirrors clickup-task.
   "linear-issue": "document",
+  "linear-vault-issue": "document",
   crosssession: "tool",
 };
 

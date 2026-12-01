@@ -93,7 +93,7 @@ Toggle it in Settings → Keymap.
 
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
-(`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `M` edits the body in the vault detail), Conflicts (`O/T`), PrViewer
+(`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `T` opens a vault row or the vault detail as a tab, `O` opens the vault note in Obsidian from a vault row, the detail or the tab, `M` edits the body in the vault detail and tab), Conflicts (`O/T`), PrViewer
 (`A`, `M` merge, confirm-gated), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated). Bare-letter
@@ -412,7 +412,8 @@ globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `M` merge, confir
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
 pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault
 issues, linear zone) and the Linear vault detail `M` (edit the note body, only in the
-card, outside fields, editable notes in view mode). These are
+card, outside fields, editable notes in view mode); `T` and `O` act on a selected vault row,
+in the vault detail and (`O` only) in the vault tab, never in edit mode. These are
 **component-local window handlers**, not entries in `shortcuts.ts` (the binding
 only makes sense while the surface is engaged).
 

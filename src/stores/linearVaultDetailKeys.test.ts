@@ -39,7 +39,7 @@ describe("resolveVaultDetailKey", () => {
     expect(resolveVaultDetailKey({ ...base, mods: { ...NO_MODS, ctrl: true } })).toBe("none");
   });
 
-  it.each(["KeyS", "KeyT", "KeyP", "KeyB", "KeyW"])("%s does nothing", (code) => {
+  it.each(["KeyS", "KeyP", "KeyB", "KeyW"])("%s does nothing", (code) => {
     expect(resolveVaultDetailKey({ ...base, code })).toBe("none");
   });
 
@@ -79,6 +79,42 @@ describe("resolveVaultDetailKey", () => {
         resolveVaultDetailKey({ ...save, mode: "view", mods: { ...NO_MODS, ctrl: true } }),
       ).toBe("none");
     });
+  });
+});
+
+describe("T and O in the vault detail", () => {
+  const t = { ...base, code: "KeyT" };
+  const o = { ...base, code: "KeyO" };
+
+  it("T opens the issue as a tab from the card", () => {
+    expect(resolveVaultDetailKey(t)).toBe("open-tab");
+  });
+
+  it("T does nothing inside the vault tab", () => {
+    expect(resolveVaultDetailKey({ ...t, inTab: true })).toBe("none");
+  });
+
+  it("O opens the note in Obsidian from the card and from the tab", () => {
+    expect(resolveVaultDetailKey(o)).toBe("open-in-obsidian");
+    expect(resolveVaultDetailKey({ ...o, inTab: true })).toBe("open-in-obsidian");
+  });
+
+  it.each([t, o])("%j does nothing while editing", (input) => {
+    expect(resolveVaultDetailKey({ ...input, mode: "edit" })).toBe("none");
+  });
+
+  it.each([t, o])("%j does nothing inside a field", (input) => {
+    expect(resolveVaultDetailKey({ ...input, targetInField: true })).toBe("none");
+  });
+
+  it.each([t, o])("%j does nothing outside the card", (input) => {
+    expect(resolveVaultDetailKey({ ...input, targetInCard: false })).toBe("none");
+  });
+
+  it.each(["ctrl", "alt", "meta", "shift"] as const)("%s modifier blocks T and O", (mod) => {
+    const mods = { ...NO_MODS, [mod]: true };
+    expect(resolveVaultDetailKey({ ...t, mods })).toBe("none");
+    expect(resolveVaultDetailKey({ ...o, mods })).toBe("none");
   });
 });
 

@@ -1,3 +1,4 @@
+import { appStore } from "@/stores/jotaiStore";
 import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
@@ -5,6 +6,7 @@ import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
 import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, type AgentStatus } from "./workspace";
 import { taskMapAtom } from "./tasks";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
+import { codexThreadStateAtom, type CodexThreadEntry, type CodexThreadState } from "./agent";
 import { fileMapAtom, type ModifiedFile } from "./files";
 import { planStateMapAtom, planDocumentsAtom, PLAN_DOCUMENTS_MAX, registerPlanAtom, planReviewStatusMapAtom } from "./plan";
 import { withBoundedEntry } from "@/lib/boundedRecord";
@@ -30,6 +32,28 @@ import { notify } from "@/lib/notifications";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
 type Store = ReturnType<typeof getDefaultStore>;
+
+export interface CodexThreadPayload {
+  session_id: string;
+  state: CodexThreadState;
+  cwd: string | null;
+}
+
+export function applyCodexThreadEvent(
+  prev: Record<string, CodexThreadEntry>,
+  payload: CodexThreadPayload,
+): Record<string, CodexThreadEntry> {
+  return { ...prev, [payload.session_id]: { state: payload.state, cwd: payload.cwd } };
+}
+
+export function clearCodexThreadOnStatus(
+  prev: Record<string, CodexThreadEntry>,
+  payload: ProgramStatusPayload,
+): Record<string, CodexThreadEntry> {
+  if (payload.state !== null || !(payload.session_id in prev)) return prev;
+  const { [payload.session_id]: _removed, ...rest } = prev;
+  return rest;
+}
 
 function createActivity(type: ActivityEntry["type"], message: string, detail?: string): ActivityEntry {
   return {
@@ -80,7 +104,7 @@ function clearKey<T extends Record<string, unknown>>(prev: T, key: string): T {
   return next;
 }
 
-export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
+export async function setupHookListeners(store: Store = appStore): Promise<UnlistenFn[]> {
   const set = store.set;
   const get = store.get;
   const unlisteners: UnlistenFn[] = [];
@@ -239,6 +263,14 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
     await listen<ProgramStatusPayload>("session:program-status", (payload) => {
       if (!payload.session_id) return;
       set(programStatusMapAtom, (prev) => applyProgramStatus(prev, payload));
+      set(codexThreadStateAtom, (prev) => clearCodexThreadOnStatus(prev, payload));
+    }),
+  );
+
+  unlisteners.push(
+    await listen<CodexThreadPayload>("session:codex-thread", (payload) => {
+      if (!payload.session_id) return;
+      set(codexThreadStateAtom, (prev) => applyCodexThreadEvent(prev, payload));
     }),
   );
 

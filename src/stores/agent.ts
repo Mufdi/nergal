@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appStore } from "./jotaiStore";
 import { invoke } from "@/lib/tauri";
 import { activeSessionAtom } from "./workspace";
+import { sessionScopedMapAtom } from "./sessionScope";
 
 /// Capability flags emitted by the Rust adapter via custom Serialize on
 /// `AgentCapability` (see `src-tauri/src/agents/mod.rs`). Stored as a string
@@ -52,6 +53,22 @@ export const codexHookStatusAtom = atom<HookStatus | null>(null);
 export const codexHookNoticeVisibleAtom = atom<boolean>((get) => {
   const agentId = get(activeAgentMetadataAtom)?.id ?? get(activeSessionAtom)?.agent_id;
   return agentId === "codex" && get(codexHookStatusAtom) === "needs_attention";
+});
+
+export type CodexThreadState = "ok" | "other_thread" | "outside_worktree";
+
+export interface CodexThreadEntry {
+  state: CodexThreadState;
+  cwd: string | null;
+}
+
+export const codexThreadStateAtom = sessionScopedMapAtom<CodexThreadEntry>();
+
+export const codexThreadNoticeAtom = atom<CodexThreadEntry | null>((get) => {
+  const session = get(activeSessionAtom);
+  if (!session || (get(activeAgentMetadataAtom)?.id ?? session.agent_id) !== "codex") return null;
+  const entry = get(codexThreadStateAtom)[session.id];
+  return entry && entry.state !== "ok" ? entry : null;
 });
 
 export async function refreshAgents(): Promise<void> {

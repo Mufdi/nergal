@@ -1792,3 +1792,7 @@ mod tests {
 #[cfg(test)]
 #[path = "vault_notes_tests.rs"]
 mod vault_notes_tests;
+
+#[cfg(test)]
+#[path = "live_identifiers_tests.rs"]
+mod live_identifiers_tests;

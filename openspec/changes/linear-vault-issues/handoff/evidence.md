@@ -64,3 +64,15 @@ New locked file: `src/stores/linearVaultReview.test.ts` (node env, `@/lib/tauri`
 - `consumeVaultDetailCloseFocusSuppress()` in `@/stores/linear`, armed when `linearDetailIssueIdAtom` becomes non-null while the vault detail is open.
 - `refreshLinearVault` clears `linearVaultIssuesAtom` before the response, leaves it empty on failure, and sets `linearVaultErrorAtom` ("Could not read the vault issues.") until the next success.
 - Group keys (adversarial nit): no test added; unmatched vault project/assignee names cannot derive from server ids, so the main spec requirement must be modified. Matched names already resolve to `project:<id>` / `assignee:<id>`.
+
+## Review fixes
+
+- `cargo clippy --all-targets -- -D warnings`: exit 0 (only the pre-existing `unused dependency pulldown-cmark` notice).
+- `cargo test`: `2001 passed, 5 ignored (5 suites)`; the new `stale_rows_are_excluded_and_live_rows_included` passes against the in-memory DB with all migrations.
+- `npx tsc --noEmit`: `No errors found`.
+- `pnpm test`: `Test Files 87 passed (87)`, `Tests 975 passed (975)`.
+- `pnpm build`: `built in 6.72s`.
+- rustfmt `--edition 2024 --config skip_children=true --check` on the changed Rust files: exit 0.
+- `openspec validate linear-vault-issues`: valid (only the long-requirement warnings that were already there).
+- `git hash-object` on the seven locked test files matches `.red-tests`.
+- Not covered by vitest, left to the walk: FloatingPanel/CodeMirror focus wiring, the search-panel Esc path, and the focus handoff between the two details.

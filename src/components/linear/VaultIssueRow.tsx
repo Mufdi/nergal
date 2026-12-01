@@ -14,11 +14,10 @@ const PRIORITY_BY_NAME: Record<string, string> = {
 
 export function VaultIssueRow({
   row,
-  selected,
   onOpen,
 }: {
   row: VaultRow;
-  selected: boolean;
+  selected?: boolean;
   onOpen: () => void;
 }) {
   const priority = PRIORITY_BY_NAME[(row.vault.linearPriority ?? "").trim().toLowerCase()] ?? null;
@@ -26,7 +25,6 @@ export function VaultIssueRow({
     <div
       role="button"
       tabIndex={-1}
-      aria-selected={selected}
       {...vaultRowAttributes(row)}
       onClick={onOpen}
       style={{ paddingLeft: 12 }}
@@ -42,7 +40,14 @@ export function VaultIssueRow({
         title={row.stateName}
       />
       <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60">{row.id}</span>
-      <span className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80">{row.title}</span>
+      <Tooltip>
+        <TooltipTrigger
+          render={<span tabIndex={-1} className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80" />}
+        >
+          {row.title}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs text-[10px]">{row.title}</TooltipContent>
+      </Tooltip>
       <span className="flex shrink-0 items-center gap-1">
         {row.vault.labels.slice(0, 2).map((label) => (
           <span

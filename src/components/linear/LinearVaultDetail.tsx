@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { EditorState } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
@@ -11,6 +11,7 @@ import { FloatingPanel } from "@/components/floating/FloatingPanel";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { LinearStatusIcon } from "@/components/linear/LinearStatusIcon";
 import { Button } from "@/components/ui/button";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
 import * as terminalService from "@/components/terminal/terminalService";
 import { appStore } from "@/stores/jotaiStore";
@@ -19,12 +20,15 @@ import { leaderPendingAtom } from "@/stores/leader";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { clampGeometryToViewport, type FloatingGeometry } from "@/stores/scratchpad";
 import {
+  consumeVaultDetailCloseFocusSuppress,
   linearDetailIssueIdAtom,
   linearVaultDetailAtom,
+  linearVaultDetailModeAtom,
   refreshLinearVault,
   type VaultNoteView,
 } from "@/stores/linear";
 import {
+  isNestedPopupTarget,
   resolveVaultDetailKey,
   vaultDetailAfterLinearDetail,
   vaultDetailOnClose,
@@ -42,6 +46,16 @@ const editorTheme = EditorView.theme({
   ".cm-scroller": { fontFamily: "var(--font-sans)", fontSize: "13px", lineHeight: "1.55" },
   ".cm-content": { caretColor: "#f97316", padding: "10px 14px" },
   ".cm-cursor": { borderLeftColor: "#f97316" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "rgba(249, 115, 22, 0.55)",
+  },
+  ".cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "rgba(249, 115, 22, 0.45)",
+  },
+  ".cm-content ::selection": {
+    backgroundColor: "rgba(249, 115, 22, 0.55)",
+    color: "inherit",
+  },
   ".cm-activeLine": { backgroundColor: "transparent" },
   ".cm-gutters": { display: "none" },
 });
@@ -53,6 +67,12 @@ function isField(target: HTMLElement | null): boolean {
     !!target?.closest(".cm-editor") ||
     target?.getAttribute("contenteditable") === "true"
   );
+}
+
+function readOnlyReason(note: VaultNoteView): string {
+  if (note.promotedTo) return `promoted to ${note.promotedTo}`;
+  if (note.linearStatusType !== "backlog" && note.linearStatusType !== "triage") return "closed issue";
+  return "issue is live in Linear";
 }
 
 function PropertyChip({ children, title }: { children: React.ReactNode; title?: string }) {
@@ -75,15 +95,21 @@ export function LinearVaultDetail() {
 
   const [note, setNote] = useState<VaultNoteView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [mode, setMode] = useState<VaultDetailMode>("view");
+  const [mode, setModeState] = useState<VaultDetailMode>("view");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editorFocused, setEditorFocused] = useState(false);
   const [geometry, setGeometry] = useState<FloatingGeometry>(DEFAULT_GEOMETRY);
 
+  const setMode = useCallback((next: VaultDetailMode) => {
+    setModeState(next);
+    appStore.set(linearVaultDetailModeAtom, next);
+  }, []);
+
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const savingRef = useRef(false);
+  const themeCompartmentRef = useRef(new Compartment());
   const wasOpenRef = useRef(false);
   const noteRef = useRef<VaultNoteView | null>(null);
   noteRef.current = note;
@@ -115,12 +141,14 @@ export function LinearVaultDetail() {
     return () => {
       cancelled = true;
     };
-  }, [target]);
+  }, [target, setMode]);
 
+  // Dropping edit mode mid-save would discard the text if the save then fails.
   const leaveEdit = useCallback(() => {
+    if (savingRef.current) return;
     setMode("view");
     setSaveError(null);
-  }, []);
+  }, [setMode]);
 
   const save = useCallback(async () => {
     const view = viewRef.current;
@@ -152,27 +180,29 @@ export function LinearVaultDetail() {
       savingRef.current = false;
       setSaving(false);
     }
-  }, []);
-  const saveRef = useRef(save);
-  saveRef.current = save;
+  }, [setMode]);
 
   const handleClose = () => {
     if (vaultDetailOnClose(mode) === "leave-edit") leaveEdit();
     else setTarget(null);
   };
 
-  // Bubble phase: FloatingPanel's capture-phase Escape runs first and stops
-  // the event when it handles it, so this only sees Esc while the editor owns
-  // focus (data-floating-popup) and M in view mode.
+  // Capture phase so Ctrl+S is claimed before CodeMirror or any card control
+  // sees it. The editor host carries data-floating-popup while focused, so it
+  // must not count as a nested popup itself: only its panels (search) do.
   useEffect(() => {
     if (!target) return;
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
+      const host = editorHostRef.current;
       const action = resolveVaultDetailKey({
         code: e.code,
         mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
         targetInCard: !!el?.closest(`[data-floating-panel-id='${PANEL_ID}']`),
         targetInField: isField(el),
+        targetInNestedPopup: isNestedPopupTarget(
+          el && { closest: (sel: string) => (el.closest(sel) === host ? null : el.closest(sel)) },
+        ),
         mode,
         editable: note?.editable ?? false,
         saving,
@@ -182,15 +212,19 @@ export function LinearVaultDetail() {
         e.preventDefault();
         setSaveError(null);
         setMode("edit");
+      } else if (action === "save") {
+        e.preventDefault();
+        e.stopPropagation();
+        void save();
       } else if (action === "leave-edit") {
         e.preventDefault();
         e.stopPropagation();
         leaveEdit();
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [target, mode, note?.editable, saving, leaveEdit]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [target, mode, note?.editable, saving, leaveEdit, save, setMode]);
 
   useEffect(() => {
     const host = editorHostRef.current;
@@ -200,24 +234,11 @@ export function LinearVaultDetail() {
       state: EditorState.create({
         doc: noteRef.current.body,
         extensions: [
-          keymap.of([
-            {
-              key: "Mod-s",
-              run: () => {
-                void saveRef.current();
-                return true;
-              },
-            },
-          ]),
           basicSetup,
           editorTheme,
           markdown(),
-          syntaxHighlighting(currentHighlightStyle()),
+          themeCompartmentRef.current.of(syntaxHighlighting(currentHighlightStyle())),
           EditorView.lineWrapping,
-          EditorView.domEventHandlers({
-            focus: () => setEditorFocused(true),
-            blur: () => setEditorFocused(false),
-          }),
         ],
       }),
     });
@@ -229,11 +250,22 @@ export function LinearVaultDetail() {
       setEditorFocused(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, theme]);
+  }, [mode]);
+
+  // Reconfigure instead of rebuilding: a rebuild would reset the doc to the saved body.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: themeCompartmentRef.current.reconfigure(syntaxHighlighting(currentHighlightStyle())),
+    });
+  }, [theme]);
 
   useEffect(() => {
     if (target !== null) {
       wasOpenRef.current = true;
+      return;
+    }
+    if (consumeVaultDetailCloseFocusSuppress()) {
+      wasOpenRef.current = false;
       return;
     }
     if (!wasOpenRef.current) return;
@@ -308,6 +340,12 @@ export function LinearVaultDetail() {
               {loadError}
             </p>
           )}
+          {!note && !loadError && (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6">
+              <ProgressBar className="max-w-32" />
+              <span className="text-xs text-muted-foreground">Loading…</span>
+            </div>
+          )}
           {note && (
             <>
               <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 px-3 py-2">
@@ -341,6 +379,10 @@ export function LinearVaultDetail() {
                 <div
                   ref={editorHostRef}
                   data-floating-popup={editorFocused || undefined}
+                  onFocus={() => setEditorFocused(true)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEditorFocused(false);
+                  }}
                   className="min-h-0 flex-1 overflow-auto"
                 />
               ) : (
@@ -384,7 +426,7 @@ export function LinearVaultDetail() {
                       {note.editable && <Hint keys="m">Edit body</Hint>}
                       <Hint keys="esc">Close</Hint>
                     </span>
-                    {!note.editable && <span>Read-only</span>}
+                    {!note.editable && <span>{`Read-only: ${readOnlyReason(note)}`}</span>}
                   </>
                 )}
               </HintBar>

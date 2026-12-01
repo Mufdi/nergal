@@ -31,6 +31,8 @@ import {
   restoreLastClosedScratchTab,
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
+import { linearVaultDetailAtom, linearVaultDetailModeAtom } from "@/stores/linear";
+import { vaultDetailOwnsSave } from "@/stores/linearVaultDetailKeys";
 import { portsPopoverOpenAtom } from "@/stores/browser";
 import { notificationHistoryOpenAtom } from "@/stores/notifications";
 import { providerStatusOpenAtom } from "@/stores/statusFeed";
@@ -338,6 +340,13 @@ export function useKeyboardShortcuts() {
             return;
           }
           if (inEditor && action.id === "save-file") return;
+          if (
+            action.id === "save-file"
+            && vaultDetailOwnsSave({
+              vaultDetailOpen: appStore.get(linearVaultDetailAtom) !== null,
+              mode: appStore.get(linearVaultDetailModeAtom),
+            })
+          ) return;
           if (inNonTerminalField && action.id === "fullscreen-terminal") return;
           // Ship-Enter contextual shortcut: the git panel commit textarea
           // binds the same combo locally (Ship using the textarea message);

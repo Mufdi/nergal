@@ -244,7 +244,18 @@ export const linearGroupByAtom = atom<LinearGroupBy>("state");
 export const linearAssignedToMeAtom = atom(true);
 
 /// Issue currently open in the floating detail module (null = closed).
-export const linearDetailIssueIdAtom = atom<string | null>(null);
+const linearDetailIssueIdBaseAtom = atom<string | null>(null);
+
+/// Opening a Linear detail over the vault detail makes the vault detail close
+/// itself; its focus-restore must not steal focus from the new card.
+export const linearDetailIssueIdAtom = atom(
+  (get) => get(linearDetailIssueIdBaseAtom),
+  (get, set, update: string | null | ((prev: string | null) => string | null)) => {
+    const next = typeof update === "function" ? update(get(linearDetailIssueIdBaseAtom)) : update;
+    if (next !== null && get(linearVaultDetailAtom) !== null) suppressVaultDetailCloseFocus();
+    set(linearDetailIssueIdBaseAtom, next);
+  },
+);
 
 /// Active label filter: set of label ids. Empty set = no filter.
 export const linearLabelFilterAtom = atom<ReadonlySet<string>>(new Set<string>());
@@ -363,20 +374,47 @@ export interface LinearVaultDetailTarget {
 }
 
 export const linearVaultDetailAtom = atom<LinearVaultDetailTarget | null>(null);
+export const linearVaultDetailModeAtom = atom<"view" | "edit">("view");
 
-export const openLinearVaultDetailAtom = atom(null, (_get, set, target: LinearVaultDetailTarget) => {
+let _suppressVaultDetailCloseFocus = false;
+function suppressVaultDetailCloseFocus(): void {
+  _suppressVaultDetailCloseFocus = true;
+}
+export function consumeVaultDetailCloseFocusSuppress(): boolean {
+  const v = _suppressVaultDetailCloseFocus;
+  _suppressVaultDetailCloseFocus = false;
+  return v;
+}
+
+export const openLinearVaultDetailAtom = atom(null, (get, set, target: LinearVaultDetailTarget) => {
+  if (get(linearDetailIssueIdAtom) !== null) suppressLinearDetailCloseFocus();
   set(linearDetailIssueIdAtom, null);
-  set(linearVaultDetailAtom, target);
+  const current = get(linearVaultDetailAtom);
+  const same =
+    current !== null &&
+    current.workspaceId === target.workspaceId &&
+    current.projectDir === target.projectDir &&
+    current.id === target.id;
+  if (!same) set(linearVaultDetailAtom, target);
 });
 
+export const linearVaultErrorAtom = atom<string | null>(null);
+
+/// Rows are cleared first so a failed listing never leaves another workspace's
+/// rows behind, where opening one would pair the new workspace id with a stale project dir.
 export async function refreshLinearVault(store: Store, workspaceId: string): Promise<void> {
+  store.set(linearVaultIssuesAtom, []);
   try {
     const listing = await invoke<VaultListing>("linear_vault_list_issues", { workspaceId });
     if (store.get(activeWorkspaceAtom)?.id !== workspaceId) return;
     store.set(linearVaultIssuesAtom, listing.issues);
     store.set(linearVaultConfiguredAtom, listing.vaultConfigured);
+    store.set(linearVaultErrorAtom, null);
   } catch (err) {
     console.warn("[linear] vault listing failed:", err);
+    if (store.get(activeWorkspaceAtom)?.id === workspaceId) {
+      store.set(linearVaultErrorAtom, "Could not read the vault issues.");
+    }
   }
 }
 

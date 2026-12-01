@@ -67,6 +67,7 @@ import {
   linearShowVaultAtom,
   linearVaultConfiguredAtom,
   linearVaultDetailAtom,
+  linearVaultErrorAtom,
   linearVaultIssuesAtom,
   isVaultRow,
   mergeVaultRows,
@@ -311,6 +312,7 @@ export function LinearPanel() {
   const [showVault, setShowVault] = useAtom(linearShowVaultAtom);
   const vaultIssues = useAtomValue(linearVaultIssuesAtom);
   const vaultConfigured = useAtomValue(linearVaultConfiguredAtom);
+  const vaultError = useAtomValue(linearVaultErrorAtom);
   const vaultDetailOpen = useAtomValue(linearVaultDetailAtom) !== null;
   const openVaultDetail = useSetAtom(openLinearVaultDetailAtom);
   const workspaceId = useAtomValue(activeWorkspaceAtom)?.id ?? null;
@@ -1330,6 +1332,15 @@ export function LinearPanel() {
         {showVault && !vaultConfigured && (
           <div className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-[10px] text-muted-foreground">
             Set an Obsidian vault in Settings to show vault issues.
+          </div>
+        )}
+
+        {showVault && vaultConfigured && vaultError && (
+          <div
+            role="alert"
+            className="shrink-0 border-b border-border/50 bg-destructive/10 px-3 py-1 text-[10px] text-red-400"
+          >
+            {vaultError}
           </div>
         )}
 

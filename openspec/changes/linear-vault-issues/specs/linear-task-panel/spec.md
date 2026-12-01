@@ -21,6 +21,30 @@ The system SHALL provide a right-panel view registered as a singleton `linear` v
 - **THEN** the panel SHALL render the issue list normally under a session-independent panel key
 - **AND** SHALL NOT render an empty surface or depend on per-session panel state
 
+### Requirement: Folded groups persist across restarts
+
+The set of folded group and sub-group keys SHALL persist in Nergal's config (`linear_collapsed_groups`), not in browser storage, and SHALL be bounded to the 500 most recently folded keys. A config written before these fields existed SHALL load with both sets empty. Group keys SHALL derive only from server ids and state names, so a stored key keeps matching the same group after a restart. The one exception is a vault row whose project or assignee name matches no mirror entity: its group key SHALL be `vault-project:<name>` or `vault-assignee:<name>`, derived from the name in the note, because no server id exists for it.
+
+#### Scenario: Quitting right after folding keeps the fold
+- **WHEN** the user folds a group and quits the app immediately
+- **THEN** `linear_collapsed_groups` in the config file SHALL contain that group key
+
+#### Scenario: Collapsed set is bounded
+- **WHEN** 520 distinct group keys have been folded
+- **THEN** only the 500 most recently folded keys SHALL be persisted
+
+#### Scenario: Folded state group survives a restart
+- **WHEN** the user folds the "Done" group in the State view and restarts the app
+- **THEN** the "Done" group SHALL still be folded
+
+#### Scenario: Folded sub-group survives a restart
+- **WHEN** the user folds the "Todo" sub-group inside project A and restarts the app
+- **THEN** that sub-group SHALL still be folded and "Todo" inside project B SHALL stay expanded
+
+#### Scenario: Unmatched vault names get a name-based group key
+- **WHEN** a vault issue names a project that matches no mirror project and the Project view is active
+- **THEN** its group key SHALL be `vault-project:<name>`, and a vault issue naming a mirror project SHALL use `project:<id>`
+
 ## ADDED Requirements
 
 ### Requirement: Vault issues in the Linear panel

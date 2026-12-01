@@ -6,16 +6,18 @@ export interface VaultDetailKeyInput {
   mods: { ctrl: boolean; alt: boolean; meta: boolean; shift: boolean };
   targetInCard: boolean;
   targetInField: boolean;
+  targetInNestedPopup?: boolean;
   mode: VaultDetailMode;
   editable: boolean;
   saving: boolean;
 }
 
 export function resolveVaultDetailKey(input: VaultDetailKeyInput): VaultDetailKeyAction {
-  const { code, mods, targetInCard, targetInField, mode, editable, saving } = input;
+  const { code, mods, targetInCard, targetInField, targetInNestedPopup, mode, editable, saving } = input;
   if (!targetInCard) return "none";
   const bare = !mods.ctrl && !mods.alt && !mods.meta && !mods.shift;
   if (code === "Escape" && !mods.ctrl && !mods.alt && !mods.meta) {
+    if (targetInNestedPopup) return "none";
     return mode === "edit" ? "leave-edit" : "close";
   }
   if (code === "KeyS" && (mods.ctrl || mods.meta) && !mods.alt && !mods.shift) {
@@ -40,4 +42,14 @@ export function vaultSaveErrorMessage(err: unknown): string {
 
 export function vaultDetailAfterLinearDetail<T>(current: T | null, linearDetailId: string | null): T | null {
   return linearDetailId !== null ? null : current;
+}
+
+/// The global save-file shortcut would write another tab's file while the
+/// card's own editor holds unsaved text.
+export function vaultDetailOwnsSave(input: { vaultDetailOpen: boolean; mode: VaultDetailMode }): boolean {
+  return input.vaultDetailOpen && input.mode === "edit";
+}
+
+export function isNestedPopupTarget(target: { closest: (selector: string) => unknown } | null): boolean {
+  return !!target?.closest(".cm-panels, [data-floating-popup]");
 }

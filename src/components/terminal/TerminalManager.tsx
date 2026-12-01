@@ -1,90 +1,55 @@
-import { useRef, useEffect } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import {
-  workspacesAtom,
-  activeSessionIdAtom,
-  activeSessionAtom,
-  activeWorkspaceAtom,
-  sessionLaunchModeAtom,
-  freshSessionsAtom,
-} from "@/stores/workspace";
+import { useGroupRef } from "react-resizable-panels";
+import { paneLayoutAtom } from "@/stores/workspace";
 import { appStore } from "@/stores/jotaiStore";
 import { readingTerminalAtom } from "@/stores/readingMode";
 import { focusZoneAtom } from "@/stores/shortcuts";
-import { confirmAndDeleteSession, deleteSessionWithGraceAction } from "@/stores/pendingDeletes";
-import { launchAndConsume } from "@/lib/launchMode";
-import { posixQuote } from "@/lib/shellQuote";
-import { Button } from "@/components/ui/button";
-import { spawnEnvShells } from "@/stores/quake";
+import { terminalFullscreenAtom } from "@/stores/layout";
+import { focusPaneBySessionAction, setPaneSizesAction } from "@/stores/panes";
+import { clampedPaneMinPx, paneMinWidthPx } from "@/lib/paneLayout";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import * as terminalService from "./terminalService";
-import { NergalMark } from "@/components/layout/NergalLogo";
+import { TerminalPane } from "./TerminalPane";
 
 /// Thin React wrapper over the canvas terminal service. The service owns all
 /// DOM containers, PTY subscriptions, and render state outside React's
-/// lifecycle — this component only provides the host div and signals
-/// session visibility + focus intent via atoms.
+/// lifecycle — this component lays out one pane per layout entry and signals
+/// focus intent via atoms.
 export function TerminalManager() {
-  const workspaces = useAtomValue(workspacesAtom);
-  const activeSessionId = useAtomValue(activeSessionIdAtom);
-  const activeSession = useAtomValue(activeSessionAtom);
-  const activeWorkspace = useAtomValue(activeWorkspaceAtom);
-  const launchModes = useAtomValue(sessionLaunchModeAtom);
-  const freshSessions = useAtomValue(freshSessionsAtom);
+  const layout = useAtomValue(paneLayoutAtom);
   const focusZone = useAtomValue(focusZoneAtom);
-  const setFocusZone = useSetAtom(focusZoneAtom);
-  const setFreshSessions = useSetAtom(freshSessionsAtom);
-  const deleteWithGrace = useSetAtom(deleteSessionWithGraceAction);
-  const hostRef = useRef<HTMLDivElement>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const fullscreen = useAtomValue(terminalFullscreenAtom);
+  const setPaneSizes = useSetAtom(setPaneSizesAction);
+  const focusPaneBySession = useSetAtom(focusPaneBySessionAction);
+  const groupRef = useGroupRef();
+  const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+
+  const { panes, focusedIndex } = layout;
+  const multiPane = panes.length >= 2;
+  const idKey = panes.map((p) => p.id).join(",");
 
   useEffect(() => {
-    terminalService.setHost(hostRef.current);
-    return () => terminalService.setHost(null);
-  }, []);
-
-  useEffect(() => {
-    // Last tab soft-closed → show the empty state now, not after the undo TTL.
-    if (!activeSessionId) {
-      terminalService.hideAll();
-      return;
-    }
-    if (!activeSession || !activeWorkspace) return;
-    if (activeSession.status === "completed") return;
-
-    if (activeSession.worktree_pending_delete) {
-      terminalService.hideAll();
-      return;
-    }
-
-    const { mode, nextFresh } = launchAndConsume(activeSessionId, launchModes, freshSessions);
-    if (nextFresh.size !== freshSessions.size) setFreshSessions(nextFresh);
-
-    const cwd = activeSession.worktree_path ?? activeWorkspace.repo_path;
-    void terminalService.show(activeSessionId, cwd, mode);
-
-    // Re-open after restart: seed the quake tabs from the persisted defs,
-    // pre-filled (the quake spawns lazily on view; Enter re-runs). Fresh
-    // sessions were already seeded auto-run by the creation flow, which
-    // makes this a no-op for them.
-    if (activeSession.env_shells?.length) {
-      spawnEnvShells(activeSessionId, cwd, activeWorkspace.repo_path, activeSession.env_shells, false);
-    }
-  }, [activeSessionId, activeSession, activeWorkspace, launchModes, freshSessions, setFreshSessions]);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-
-    const observer = new ResizeObserver(() => {
-      requestAnimationFrame(() => terminalService.fitActive());
-    });
-    observer.observe(host);
+    if (!rowEl) return;
+    const observer = new ResizeObserver(() => setRowWidth(rowEl.getBoundingClientRect().width));
+    observer.observe(rowEl);
+    setRowWidth(rowEl.getBoundingClientRect().width);
     return () => observer.disconnect();
-  }, []);
+  }, [rowEl]);
+
+  useEffect(() => {
+    const ids = idKey.split(",");
+    groupRef.current?.setLayout(Object.fromEntries(ids.map((id) => [id, 100 / ids.length])));
+  }, [idKey, groupRef]);
+
+  useEffect(() => {
+    terminalService.setCenterFocusListener((key) => focusPaneBySession(key));
+    return () => terminalService.setCenterFocusListener(null);
+  }, [focusPaneBySession]);
 
   useEffect(
-    () => appStore.sub(readingTerminalAtom, () => requestAnimationFrame(() => terminalService.fitActive())),
+    () => appStore.sub(readingTerminalAtom, () => requestAnimationFrame(() => terminalService.fitAllPanes())),
     [],
   );
 
@@ -97,64 +62,32 @@ export function TerminalManager() {
     }
   }, [focusZone]);
 
-  const pendingSession = activeSession?.worktree_pending_delete ? activeSession : null;
-
-  const pendingSessionId = pendingSession?.id ?? null;
-  useEffect(() => {
-    if (pendingSessionId !== null && focusZone === "terminal") {
-      deleteButtonRef.current?.focus();
-    }
-  }, [pendingSessionId, focusZone]);
-
-  function finishDelete() {
-    if (!pendingSession) return Promise.resolve();
-    return confirmAndDeleteSession(pendingSession, deleteWithGrace);
-  }
-
-  const hasAnySessions = workspaces.some((ws) => ws.sessions.length > 0);
+  const minSize = multiPane
+    ? `${clampedPaneMinPx(rowWidth, panes.length, paneMinWidthPx(terminalService.cellCssWidth()))}px`
+    : undefined;
 
   return (
-    <div
-      ref={hostRef}
-      data-focus-zone="terminal"
-      className="relative h-full w-full"
-      onMouseDown={() => {
-        setFocusZone("terminal");
-        // Setting the atom is a no-op when the zone was already "terminal",
-        // so the focus-restoring effect wouldn't re-fire. Force a focus pass
-        // here so a click on a non-canvas region (padding/gap/empty state)
-        // still drags the hidden textarea back as the active element.
-        terminalService.focusActive();
-      }}
+    <ResizablePanelGroup
+      orientation="horizontal"
+      data-pane-row=""
+      groupRef={groupRef}
+      elementRef={setRowEl}
+      onLayoutChanged={(sizes) => setPaneSizes(sizes)}
     >
-      {pendingSession && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-          <TriangleAlert className="size-5 text-yellow-500" />
-          <p className="max-w-md text-[12px] text-terminal-foreground/70">
-            This worktree was partly deleted. Press Delete to finish. If it fails again, run:
-          </p>
-          <code className="max-w-md select-text break-all rounded bg-muted/50 px-2 py-1 text-[11px]">
-            sudo rm -rf {posixQuote(pendingSession.worktree_path ?? "")}
-          </code>
-          <p className="text-[12px] text-terminal-foreground/70">Then press Delete.</p>
-          <Button
-            ref={deleteButtonRef}
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={() => void finishDelete()}
-            className="focus:border-destructive/40 focus:ring-2 focus:ring-inset focus:ring-destructive/40"
-          >
-            Delete
-          </Button>
-        </div>
-      )}
-      {(!hasAnySessions || !activeSessionId) && (
-        <div className="flex h-full flex-col items-center justify-center gap-6 select-none">
-          <NergalMark className="h-[min(70%,420px)] w-auto" />
-          <span className="text-[11px] text-terminal-foreground/40">Select or create a session</span>
-        </div>
-      )}
-    </div>
+      {panes.map((pane, i) => (
+        <Fragment key={pane.id}>
+          {i > 0 && <ResizableHandle />}
+          <ResizablePanel id={pane.id} defaultSize={`${pane.size}%`} minSize={minSize}>
+            <TerminalPane
+              pane={pane}
+              index={i}
+              focused={i === focusedIndex}
+              multiPane={multiPane}
+              fullscreen={fullscreen}
+            />
+          </ResizablePanel>
+        </Fragment>
+      ))}
+    </ResizablePanelGroup>
   );
 }

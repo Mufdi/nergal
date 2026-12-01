@@ -56,7 +56,6 @@ export interface PendingSessionClose {
   /// New active session chosen at close-time (the one focused after the
   /// close). Carried so undo can revert that switch as well.
   closeActiveId: string | null;
-  /// Pane the session occupied; undo reinserts a pane at this index.
   paneIndex: number;
   wasMultiPane: boolean;
   wasFocusedPane: boolean;

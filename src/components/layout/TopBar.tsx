@@ -1,8 +1,10 @@
+import { paneTabMarker, type PaneTabMarker } from "@/lib/paneLayout";
 import { useState, useEffect, useRef, useCallback, type ComponentType } from "react";
 import { useAtomValue, useSetAtom, useAtom } from "jotai";
 import {
   activeSessionIdAtom,
   activeWorkspaceAtom,
+  paneLayoutAtom,
   workspacesAtom,
   sessionTabIdsAtom,
 } from "@/stores/workspace";
@@ -218,8 +220,15 @@ const PANEL_BUTTONS: {
 ];
 
 
+const PANE_MARKER_CLASS: Record<PaneTabMarker | "none", string> = {
+  focused: "shadow-[inset_0_-2px_0_0_var(--color-primary)]",
+  other: "shadow-[inset_0_-2px_0_0_var(--color-muted-foreground)]",
+  none: "",
+};
+
 export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps) {
   const sessionId = useAtomValue(activeSessionIdAtom);
+  const paneLayout = useAtomValue(paneLayoutAtom);
   const workspace = useAtomValue(activeWorkspaceAtom);
   const activeWorkspaceIsGit = workspace?.is_git ?? true;
   const workspaces = useAtomValue(workspacesAtom);
@@ -476,6 +485,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
           const entry = sessionMap.get(tabId);
           if (!entry) return null;
           const isActive = tabId === sessionId;
+          const paneMarker = paneTabMarker(tabId, paneLayout);
           const isAwaiting = isAwaitingSession({
             pendingAsk: !!pendingAsks[tabId],
             pendingAttention: !!pendingAttention[tabId],
@@ -495,7 +505,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                 isActive
                   ? "bg-secondary text-foreground"
                   : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground/80"
-              } ${dragOverId === tabId && dropSideRef.current === "left" ? "border-l-2 border-l-primary/60" : ""} ${dragOverId === tabId && dropSideRef.current === "right" ? "border-r-2 border-r-primary/60" : ""} ${isAwaiting ? "nergal-ask-pending" : ""}`}
+              } ${dragOverId === tabId && dropSideRef.current === "left" ? "border-l-2 border-l-primary/60" : ""} ${dragOverId === tabId && dropSideRef.current === "right" ? "border-r-2 border-r-primary/60" : ""} ${isAwaiting ? "nergal-ask-pending" : ""} ${PANE_MARKER_CLASS[paneMarker ?? "none"]}`}
             >
               {/* Status indicator */}
               <SessionIndicator sessionId={tabId} sessionStatus={entry.session.status} size="xs" />

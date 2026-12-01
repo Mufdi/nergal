@@ -70,7 +70,9 @@ Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 (`leader s` scratchpad, `leader o` ports, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
-`leader g` focus the worktree-request popup).
+`leader g` focus the worktree-request popup), and session panes
+(`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
+tab in a new pane, `leader u` close the focused pane).
 New features are **born in the leader**; promotion to `Ctrl+Shift` requires
 daily-use evidence (see `docs/shortcuts.md`).
 
@@ -108,7 +110,7 @@ Three movement granularities, consistently bound:
 
 | Tier | Keys | Mechanism |
 |------|------|-----------|
-| Between modules (sidebar ↔ terminal ↔ panel) | `Alt+←/→` | `shortcuts.ts`: `focus-left` / `focus-right` |
+| Between modules (sidebar ↔ terminal ↔ panel) | `Alt+←/→` | `shortcuts.ts`: `focus-left` / `focus-right`; inside the terminal zone with 2+ panes they walk the panes first and leave the zone only at the edge panes (`paneWalk`) |
 | Within a list (rows of the focused module) | `Alt+↑/↓` | `shortcuts.ts`: `nav-up` / `nav-down` (`scope: "app"`) |
 | Between sibling views inside a panel (chips, tabs) | `Shift+←/→` | Component-local handlers (§2) |
 

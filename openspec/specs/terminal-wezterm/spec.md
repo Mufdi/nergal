@@ -521,7 +521,7 @@ Each `GridRow` of a `GridUpdate` SHALL list the image runs it shows, read from t
 - **THEN** the next grid update includes that row with image 42's runs
 
 ### Requirement: Image bytes are fetched once per terminal
-The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file), a little-endian u32 width and a little-endian u32 height (the image's pixel size for both kinds), then the bytes. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
+The backend SHALL keep, per terminal, a registry from image hash to the image data that visible rows reference (wezterm's images and the virtual images Nergal keeps), without extending the image's lifetime. A command `terminal_image(session_id, hash)` SHALL return that image as a raw IPC response that the frontend receives as bytes (an `ArrayBuffer`, never a JSON array): a header of 1 kind byte (0 = RGBA pixels, 1 = encoded file, 2 = animated RGBA frames), a little-endian u32 width and a little-endian u32 height (the image's pixel size for all kinds), then the bytes. For kind 2 the bytes are a little-endian u32 frame count N, then N full-canvas RGBA frames of width × height × 4 bytes each, then N little-endian u32 frame delays in milliseconds. N SHALL be at most 1000, and the animation's size, (width × height × 4 + 4) × N, SHALL be at most 100,000,000 bytes. Image bytes SHALL never be part of a `GridUpdate`. It SHALL return an error for an unknown or malformed hash and for an image no longer held by the emulator or by Nergal's virtual image store. It SHALL NOT block the main thread or hold the global PTY maps while it copies or decodes bytes.
 
 #### Scenario: Fetch a sixel image
 - **GIVEN** a visible row shows a 64x48 sixel image with hash H
@@ -553,8 +553,16 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **WHEN** the app deletes image 42 with `a=d,d=I,i=42` and the frontend then calls `terminal_image(session, H)`
 - **THEN** the command returns an error and no bytes
 
+#### Scenario: Fetch an animated GIF
+- **GIVEN** a visible row shows an iTerm2 GIF of 64x48 pixels with 3 frames and delays of 100, 200 and 300 ms, with hash H
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 2, width 64 and height 48
+- **AND** the next bytes are the frame count 3
+- **AND** 3 × 12288 RGBA bytes follow
+- **AND** the delays 100, 200 and 300 follow the frames
+
 ### Requirement: The backend narrows encoded formats before WebKit
-`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
+`terminal_image` SHALL serve an encoded file as kind 1 only when its magic bytes are PNG, JPEG or GIF, except that a GIF with two or more frames SHALL be decoded in the backend and served as kind 2. It SHALL serve a GIF as kind 1 (its first frame shows, as before this change) when it has more than 1000 frames, when its decoded frames and delays, (width × height × 4 + 4) × frames, would exceed 100,000,000 bytes, and when the backend decoder fails for any reason, including a frame larger than the decoder's own memory limit. A GIF whose decoder fails after two or more complete frames SHALL be served as kind 2 with those frames when the file ends exactly between blocks (only the trailer is missing), and as kind 1 when it is cut inside a block or when fewer than two frames are complete. The backend SHALL NOT decode a GIF again after it fell back to kind 1: it SHALL remember up to 256 such content hashes and serve kind 1 for them without decoding. The backend SHALL serve kind 1 without decoding any frame when two frames of the image, 2 × (width × height × 4 + 4) bytes, would exceed 100,000,000 bytes. It SHALL stop decoding as soon as a limit is crossed. It SHALL decode a single-frame GIF no further than its first frame, and it SHALL serve it as kind 1. It SHALL decode a TIFF (which `chafa -f iterm` sends), BMP or WebP in the backend and serve it as kind 0 RGBA, refusing, before the pixels are decoded, an image whose width × height × 4 exceeds 100,000,000 bytes (wezterm's per-image cap, so nothing wezterm placed is refused), and bounding the decoder's working memory at 300,000,000 bytes. Any other encoded format, and a file it cannot decode, SHALL return an error. At most 2 backend decodes SHALL run at once across the app; a further fetch waits for a free slot.
 
 #### Scenario: Fetch an iTerm2 TIFF
 - **GIVEN** a visible row shows an iTerm2 TIFF of 64x48 pixels with hash H
@@ -567,7 +575,7 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **THEN** the command returns an error and the cells show text only
 
 #### Scenario: JPEG and GIF stay encoded
-- **GIVEN** visible rows show an iTerm2 64x48 JPEG with hash J and an iTerm2 64x48 GIF with hash G, neither downscaled
+- **GIVEN** visible rows show an iTerm2 64x48 JPEG with hash J and an iTerm2 64x48 single-frame GIF with hash G, neither downscaled
 - **WHEN** the frontend calls `terminal_image` for J and for G
 - **THEN** each response starts with kind 1, width 64 and height 48, followed by the file bytes
 
@@ -591,6 +599,40 @@ The backend SHALL keep, per terminal, a registry from image hash to the image da
 - **WHEN** a fetch of a visible TIFF starts
 - **THEN** it does not complete while both slots stay taken
 - **AND** it completes with kind 0 once a slot frees
+
+#### Scenario: An oversized animation falls back to kind 1
+- **GIVEN** a visible row shows an iTerm2 GIF of 2000x2000 pixels with 10 frames, whose decoded frames total 160,000,000 bytes
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 1, followed by the file bytes
+- **AND** the canvas shows the first frame
+
+#### Scenario: Too many frames fall back to kind 1
+- **GIVEN** a visible row shows an iTerm2 1x1 GIF with 1001 frames
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 1, followed by the file bytes
+- **AND** the backend stops decoding after frame 1001
+
+#### Scenario: A GIF the decoder rejects falls back to kind 1
+- **GIVEN** a visible row shows an iTerm2 GIF that is cut inside a block of its second or third frame, or whose frame is 3600x3600 pixels
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 1, followed by the file bytes
+- **AND** the command returns no error
+
+#### Scenario: A GIF missing only its trailer animates its frames
+- **GIVEN** a visible row shows an iTerm2 GIF of 3 frames whose final trailer byte 0x3B is removed
+- **WHEN** the frontend calls `terminal_image(session, H)`
+- **THEN** the response starts with kind 2 and the frame count 3
+
+#### Scenario: A GIF that fell back to the still is not decoded again
+- **GIVEN** a GIF cut inside its second frame was already served as kind 1
+- **WHEN** the frontend calls `terminal_image(session, H)` again for the same image
+- **THEN** the response starts with kind 1
+- **AND** the backend decodes no frame
+
+#### Scenario: Animation decodes share the decode slots
+- **GIVEN** 2 backend decodes are running
+- **WHEN** the frontend fetches an animated GIF
+- **THEN** the fetch waits for a free slot before it decodes the frames
 
 ### Requirement: The frontend bounds image fetches
 Each terminal's image cache SHALL keep at most 2 `terminal_image` fetches in flight; a further hash that a row references SHALL wait and start when a fetch settles, without a new grid update. The count SHALL include requests still running from before a release of the cache's bitmaps, so hiding and showing a terminal never stacks more than 2 requests. A queued hash that no current row references when a slot frees SHALL be dropped instead of fetched. A response that is not bytes, or an error whose message names an unsupported image format, SHALL be permanent for that hash, and the first non-bytes response of each cache SHALL be reported once on the console.
@@ -621,7 +663,7 @@ Each terminal's image cache SHALL keep at most 2 `terminal_image` fetches in fli
 - **THEN** A and B are permanent failures, their cells show text, and one console warning is written
 
 ### Requirement: The canvas draws inline images
-The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. An animated GIF SHALL show its first frame. This SHALL apply to the main terminal and to quake shells, live and scrolled into history.
+The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. A GIF with two or more frames (kind 2) SHALL animate in the main terminal and in quake shells: each frame shows for its own delay, with a delay of 10 ms or less shown for 100 ms, and the animation loops until it stops. Each frame change SHALL repaint only the rows that reference the image, and SHALL repaint the selection tint and the cursor only on those rows, so a selected row outside the image never gains tint from a frame change. The animation SHALL stop, and its timer SHALL be cleared, when no painted row references the image (it left the viewport or was deleted), when its terminal is hidden (another session or shell shown in its place, or the quake overlay closed) and when the window is hidden or minimized. It SHALL resume from the frame it stopped on when the image is painted again, as long as its bitmaps stay cached. When the cache drops or releases the animation, including a terminal hide, its frame position is forgotten and the next playback starts at frame 1. After a pause, the next frame SHALL be due one delay after the resume, with no burst of late frames. A single-frame GIF and every other format SHALL draw as before. This SHALL apply to the main terminal and to quake shells, live and scrolled into history.
 
 #### Scenario: Image appears after decode
 - **GIVEN** a grid update brings a row with an unseen hash H
@@ -639,8 +681,58 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 - **WHEN** the user scrolls up 5 rows
 - **THEN** the image is drawn in the rows it occupies
 
+#### Scenario: A GIF animates with its frame timings
+- **GIVEN** a visible row shows a 3-frame GIF with delays of 100, 200 and 300 ms
+- **WHEN** 650 ms pass after the first frame draws
+- **THEN** the canvas has drawn frames 1, 2, 3 and 1 again, with frame 2 at 100 ms, frame 3 at 300 ms and frame 1 at 600 ms
+
+#### Scenario: A quake shell animates too
+- **GIVEN** a quake shell shows the 3-frame GIF with the quake overlay open
+- **WHEN** the delays elapse
+- **THEN** the quake canvas draws the frames in order
+
+#### Scenario: A frame change repaints only the covered rows
+- **GIVEN** a GIF covers rows 4 to 7 of a 24-row terminal
+- **WHEN** the animation advances one frame
+- **THEN** rows 4 to 7 repaint
+- **AND** no other row repaints
+
+#### Scenario: The animation stops when the image leaves the viewport
+- **GIVEN** an animated GIF is playing
+- **WHEN** the user scrolls so that no visible row references its hash
+- **THEN** no further frame timer fires
+- **AND** scrolling back resumes the animation from the frame it stopped on
+
+#### Scenario: The animation stops when the terminal is hidden
+- **GIVEN** an animated GIF is playing in a session terminal
+- **WHEN** the user switches to another session, or closes the quake overlay for a quake shell
+- **THEN** its frame timer is cleared and the cache releases its frames
+- **AND** showing the terminal again fetches the image and restarts the animation at frame 1
+
+#### Scenario: The animation stops when the window is hidden
+- **GIVEN** an animated GIF is playing on frame 2
+- **WHEN** the document becomes hidden, or the Tauri window reports minimized
+- **THEN** no frame timer fires
+- **AND** when the window is shown again the animation continues from frame 2 with the next change due one delay later
+- **AND** a window focus or resize event with the window not minimized restarts the animation even when `document.hidden` still reads true
+
+#### Scenario: Selection tint does not accumulate
+- **GIVEN** rows 2 to 10 are selected and a GIF covers rows 4 to 7
+- **WHEN** 100 frame changes happen
+- **THEN** the pixels of rows 2, 3 and 8 to 10 equal their pixels before the first frame change
+
+#### Scenario: A pause does not burst frames
+- **GIVEN** a GIF with 100 ms delays is paused for 5 s
+- **WHEN** it resumes
+- **THEN** it draws one frame at once and the next frame 100 ms later
+
+#### Scenario: A still GIF keeps today's behavior
+- **GIVEN** a visible row shows a single-frame GIF
+- **WHEN** the row paints
+- **THEN** the canvas draws the image once and starts no timer
+
 ### Requirement: Each terminal caps its decoded images
-Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image data, counted as width × height × 4 bytes per bitmap from the response header, reserved when its decode starts and released if the decode fails. When an insertion exceeds the budget, the cache SHALL drop the least recently drawn images until it fits, releasing their bitmaps, but SHALL NOT drop an image that a current row references; the cache may exceed the budget while referenced images alone exceed it. A decode failure SHALL be permanent for that hash; a fetch failure SHALL be retried at most twice, at most once per grid update. With 512 MB or more held (decoded plus reserved), the cache SHALL NOT start decoding a new image even when a row references it; while another decode is in flight, it SHALL NOT start one that would take the total past 512 MB. Such an image's cells show text until the cache shrinks. A single decode started below the ceiling may cross it by at most one image (wezterm caps one image at 100 MB). A dropped image's cells SHALL show text only until a row referencing it is painted again, which fetches it again. A terminal that is hidden (another session or shell shown in its place) SHALL release its bitmaps and fetch them again when shown. Closing a terminal, including a quake shell, SHALL release all its bitmaps, and afterwards a completing fetch SHALL skip the decode and a completing decode SHALL release its bitmap, both without drawing.
+Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image data, counted as width × height × 4 bytes per bitmap, and (width × height × 4 + 4) × frame count for an animated image (frames plus delays), from the response header, reserved when its decode starts and released if the decode fails. When an insertion exceeds the budget, the cache SHALL drop the least recently drawn images until it fits, releasing their bitmaps, but SHALL NOT drop an image that a current row references; the cache may exceed the budget while referenced images alone exceed it. A decode failure SHALL be permanent for that hash; a fetch failure SHALL be retried at most twice, at most once per grid update. With 512 MB or more held (decoded plus reserved), the cache SHALL NOT start decoding a new image even when a row references it; while another decode is in flight, it SHALL NOT start one that would take the total past 512 MB. Such an image's cells show text until the cache shrinks. A single decode started below the ceiling may cross it by at most one image (wezterm caps one image at 100 MB). A dropped image's cells SHALL show text only until a row referencing it is painted again, which fetches it again. A terminal that is hidden (another session or shell shown in its place) SHALL release its bitmaps and fetch them again when shown. An animated image SHALL be one cache entry: it is evicted, released and retried as a whole, and dropping or releasing it clears its frame timer and its frame position. Closing a terminal, including a quake shell, SHALL release all its bitmaps, and afterwards a completing fetch SHALL skip the decode and a completing decode SHALL release its bitmap, both without drawing.
 
 #### Scenario: Budget evicts the least recently drawn image
 - **GIVEN** a cache with a 256 MB budget holding images A (drawn first) and B (drawn later), 100 MB each, neither referenced by a current row
@@ -668,6 +760,17 @@ Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image 
 - **GIVEN** image A was dropped by the budget
 - **WHEN** a row referencing A is painted
 - **THEN** the frontend fetches A again and draws it once decoded
+
+#### Scenario: Animation frames count toward the budget
+- **GIVEN** a cache with a 256 MB budget holding an unreferenced 100 MB image A
+- **WHEN** a referenced animated GIF of 1000x1000 pixels with 24 frames (96,000,096 bytes) is fetched, and a referenced 100 MB image B follows
+- **THEN** the cache counts the GIF as 96,000,096 bytes when its decode starts
+- **AND** A is dropped when B is inserted, because 296 MB would pass the budget
+
+#### Scenario: An evicted animation releases all its frames
+- **GIVEN** an unreferenced animated image is the least recently drawn entry
+- **WHEN** a new insertion needs its bytes
+- **THEN** the cache closes every frame bitmap of the animation and subtracts its full size
 
 ### Requirement: The emulator answers the OSC 7501 query
 
@@ -1206,3 +1309,87 @@ The images in Nergal's virtual image store SHALL count while they exist, per ter
 - **GIVEN** a terminal that has forwarded no kitty transmission to the emulator
 - **WHEN** the PTY output carries `q=2,a=d,d=A` 5000 times
 - **THEN** no delete SHALL reach the emulator and no notice SHALL be shown
+
+### Requirement: Nergal bounds the body of every APC string
+
+The system SHALL pass every PTY read through an APC guard before either parser sees it. The guard SHALL count, across reads, the APC body bytes that `vtparse` keeps (`0x00-0x17`, `0x19`, `0x1c-0x7f`). At 96 MiB (100,663,296 bytes) it SHALL replace the next kept byte with CAN (`0x18`) and drop the rest of that body. It SHALL forward unchanged the first ending byte: ESC, CAN, SUB, or `0x80-0x9f`. The cap SHALL apply to every APC, kitty or not.
+
+#### Scenario: An oversized APC is cut and memory stays bounded
+
+- **GIVEN** a terminal session with no APC open
+- **WHEN** the PTY output carries `ESC _ X` followed by 200 MiB of `A` bytes and no terminator
+- **THEN** the bytes the parsers receive SHALL hold at most 96 MiB of APC body followed by one CAN
+- **AND** neither parser SHALL hold more than 96 MiB of APC data at any point
+
+#### Scenario: The count carries across reads
+
+- **GIVEN** an APC body of cap minus 10 bytes already received in earlier reads
+- **WHEN** a later read carries 20 more body bytes
+- **THEN** the first 10 bytes SHALL pass unchanged
+- **AND** the eleventh byte SHALL become CAN, and the other 9 SHALL be dropped
+
+#### Scenario: Text after the oversized APC renders
+
+- **GIVEN** a read that carries an APC body of cap plus 1,000 bytes, then `ESC \`, then `hello`
+- **WHEN** the session processes it
+- **THEN** the grid SHALL show `hello` at the cursor
+- **AND** the lone `ESC \` SHALL leave no visible character
+
+#### Scenario: A new APC after the cut counts from zero
+
+- **GIVEN** an oversized APC that the guard cut and ended with `ESC \`
+- **WHEN** a normal APC of 100 bytes follows
+- **THEN** the guard SHALL pass the 100 bytes unchanged
+
+#### Scenario: A cut chunked kitty APC sends no reply
+
+- **GIVEN** a session cap of 74 bytes and a kitty transmission `ESC _ G a=t,f=32,s=100,v=100,i=9,q=0,m=1 ;` (34 body bytes) with a base64 body past the cap and no terminator, so the cut chunk holds 40 base64 characters
+- **WHEN** the guard cuts it and the session processes the result
+- **THEN** the session SHALL queue no kitty reply to the PTY
+- **AND** the gate SHALL hold an open transfer before the next kitty action arrives
+- **AND** a later kitty action that is not a continuation, such as `ESC _ G a=d ESC \`, SHALL drop the open transfer, so a following `m=0` chunk SHALL NOT join it
+
+#### Scenario: A cut chunked query sends no reply
+
+- **WHEN** the same cut applies to `ESC _ G a=q,i=9,q=0,m=1 ;` (18 body bytes) with a session cap of 58 bytes and a body past the cap
+- **THEN** the session SHALL queue no kitty reply to the PTY
+
+### Requirement: The APC guard recognizes an APC opening the way the parser does
+
+The guard SHALL treat `ESC _` as an APC opening even when bytes the parser's escape state ignores or executes come between `ESC` and `_`: `0x00-0x17`, `0x19`, `0x1c-0x1f`, `0x7f`, `0xa0-0xff`, and further ESC.
+
+#### Scenario: An escape sequence split by controls still opens an APC
+
+- **WHEN** the PTY output carries `ESC`, then `0x00`, then `_`, then a body past the cap
+- **THEN** the guard SHALL treat it as an APC and cut it at the cap
+
+#### Scenario: Bytes the escape state ignores still open an APC
+
+- **WHEN** the PTY output carries `ESC`, then `0xff`, then `_`, then a body past the cap
+- **THEN** the guard SHALL cut it at the cap
+- **AND** the same holds with `0x7f` or `0xa5` in place of `0xff`
+
+### Requirement: Both parsers receive the same guarded bytes
+
+The guard SHALL hand the same guarded bytes to termwiz's parser and to the second `vtparse` parser that collects kitty keys, so both end an APC at the same byte. A body under the cap SHALL pass through byte for byte.
+
+#### Scenario: A kitty image sent in one APC still works
+
+- **GIVEN** a kitty transmission `ESC _ G a=T,f=32,s=512,v=512,i=7 ; <base64 of 1 MiB of raw RGBA> ESC \` in a single APC
+- **WHEN** the PTY output carries it
+- **THEN** the guard SHALL pass every byte unchanged
+- **AND** termwiz SHALL produce one kitty action for image 7, as it does without the guard
+
+#### Scenario: A chunked kitty image still works
+
+- **GIVEN** a transmission split into APCs of 4096 payload bytes, with `m=1` on every chunk but the last
+- **WHEN** the PTY output carries all chunks, in reads split at arbitrary byte positions
+- **THEN** the guard SHALL pass every byte unchanged
+- **AND** termwiz SHALL produce one kitty action per chunk
+
+#### Scenario: The side collector stays aligned with termwiz
+
+- **GIVEN** an oversized non-kitty APC followed by `ESC _ G a=T,U=1,q=2,f=32,s=1,v=1,i=42,c=1,r=1 ; AAAAAA== ESC \`
+- **WHEN** the session processes the guarded bytes
+- **THEN** exactly one kitty action SHALL be parsed
+- **AND** it SHALL be paired with a record whose `U` is `1`

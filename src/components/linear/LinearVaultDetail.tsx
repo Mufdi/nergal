@@ -249,6 +249,8 @@ export function LinearVaultDetail() {
       viewRef.current = null;
       setEditorFocused(false);
     };
+    // The editor is built only when edit mode starts; depending on the note would
+    // rebuild it on every refresh and reset the draft to the saved body.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 

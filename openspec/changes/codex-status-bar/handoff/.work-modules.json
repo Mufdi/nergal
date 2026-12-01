@@ -1,0 +1,57 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "low",
+  "spec_target": "codex-adapter",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-634",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED",
+    "evaluator": "claude opus",
+    "issues": {
+      "round1": {
+        "medium": 2,
+        "low": 4,
+        "verdict": "REVISE"
+      },
+      "round2": {
+        "low": 2,
+        "verdict": "APPROVED"
+      }
+    },
+    "lows_fixed": true
+  },
+  "interview_answers": {
+    "data_source": "Codex rollout event_msg token_count records already tailed by src-tauri/src/agents/codex/rollout_tail.rs. No MCP statusline provider, no Codex config changes.",
+    "surface": "Context usage and the 5h and weekly rate limits for Codex sessions in the same status bar cells Claude Code uses (StatusBar.tsx context gauge and 5h/7d cells via AgentStatus -> agent:status-update).",
+    "cost": "Tokens only: no cost cell for Codex, no price table.",
+    "defects_to_fix": "Map rate-limit windows by window_minutes, not primary/secondary position; context percentage from last_token_usage against model_context_window, not cumulative totals; read info and rate_limits independently so a rate-limit-only record is not dropped; correct the module doc that claims a single 30-day limit.",
+    "update_and_config": "Values update every turn; nothing to configure; rate_limits may be null (API-key auth) -> leave cells empty, never show stale wrong data from another session.",
+    "edge_cases": "Do not hunt extreme edge cases."
+  },
+  "events": [
+    {
+      "type": "iprev_round",
+      "round": 1,
+      "verdict": "REVISE",
+      "at": "2026-12-01"
+    },
+    {
+      "type": "iprev_round",
+      "round": 2,
+      "verdict": "APPROVED",
+      "at": "2026-12-01"
+    },
+    {
+      "type": "validated",
+      "at": "2026-12-01",
+      "note": "openspec validate codex-status-bar passes; iprev APPROVED in round 2, all findings fixed"
+    }
+  ]
+}

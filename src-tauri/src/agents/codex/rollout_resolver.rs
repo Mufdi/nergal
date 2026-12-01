@@ -57,10 +57,22 @@ pub fn parse_session_meta(line: &str) -> Option<SessionMetaInfo> {
             .get("timestamp")
             .and_then(|t| t.as_str())
             .and_then(parse_utc_timestamp_secs),
-        is_root: payload
-            .get("parent_thread_id")
-            .is_none_or(serde_json::Value::is_null),
+        is_root: is_root_thread(payload),
     })
+}
+
+/// Subagent, review, compact and guardian threads may carry no `parent_thread_id` but mark
+/// themselves with an object `source` or a non-`user` `thread_source`.
+fn is_root_thread(payload: &serde_json::Value) -> bool {
+    payload
+        .get("parent_thread_id")
+        .is_none_or(serde_json::Value::is_null)
+        && payload
+            .get("source")
+            .is_none_or(serde_json::Value::is_string)
+        && payload
+            .get("thread_source")
+            .is_none_or(|s| s.as_str() == Some("user"))
 }
 
 /// `YYYY-MM-DDTHH:MM:SS[.fff]Z` to epoch seconds. The suffix must be `Z`:
@@ -115,6 +127,22 @@ fn is_held(path: &Path, held: &[PathBuf]) -> bool {
         || std::fs::canonicalize(path).is_ok_and(|canonical| held.contains(&canonical))
 }
 
+/// Selection repeats about five times a second while a launch waits for its rollout, so only
+/// the first sighting of a path is worth an info line.
+fn log_not_held(path: &Path) {
+    static SEEN: std::sync::Mutex<Option<HashSet<PathBuf>>> = std::sync::Mutex::new(None);
+    let first = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_or_insert_with(HashSet::new)
+        .insert(path.to_path_buf());
+    if first {
+        tracing::info!(path = %path.display(), "codex rollout matches the launch but its process tree does not hold it, so no thread id is bound");
+    } else {
+        tracing::debug!(path = %path.display(), "codex rollout still not held by the process tree");
+    }
+}
+
 pub fn select_rollout(
     candidates: &[(PathBuf, u64, String)],
     target: &RolloutTarget,
@@ -162,7 +190,7 @@ pub fn select_rollout(
         };
         if !allowed {
             if matches!(held, HeldFiles::Held(_)) {
-                tracing::info!(path = %path.display(), "codex rollout matches the launch but its process tree does not hold it, so no thread id is bound");
+                log_not_held(path);
             }
             continue;
         }

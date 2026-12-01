@@ -1,0 +1,9 @@
+src-tauri/src/linear/vault_notes_tests.rs 7029bdd2313aa12cba9aedfecef8c887aef16f4a
+src/stores/linearVaultKey.test.ts 5f3bb260fdf0df8fcb1ef831cb07457312286bc8
+src/stores/linearVaultAtoms.test.ts 272d963498e63eff81da6838fa6ed7e993f0efd0
+src/stores/linearVaultMerge.test.ts 8c2b1d04564da9e87c8ecf0c42367a50dfa47ef9
+src/components/linear/LinearVaultDetail.test.tsx 77fe64d9f71285e5e8cba4024530efb80facce70
+src/components/linear/LinearPanelVault.test.tsx d2a46304b54a4de781f0a847c4420346d20a9116
+src/components/linear/vaultTestSupport.ts 84a193d4207da9664c39c38f0ac68b8e9983c2d2
+vitest.config.ts 2f027e4d2d633a04ec95d1f007faf6eb2f9d4380
+src-tauri/src/linear/mod.rs 565ab1b431511ab0f612fe6406b6482ac82d0176

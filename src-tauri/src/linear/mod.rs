@@ -1702,3 +1702,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "vault_notes_tests.rs"]
+mod vault_notes_tests;

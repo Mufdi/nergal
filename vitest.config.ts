@@ -9,6 +9,6 @@ export default defineConfig({
   },
   test: {
     // scripts/*.test.mjs run on node:test via `pnpm release:test` — keep vitest scoped to src/.
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
   },
 });

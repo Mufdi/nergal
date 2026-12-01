@@ -160,7 +160,10 @@ impl StatusAcc {
             if resets_at.is_some_and(|r| r <= now) {
                 continue;
             }
-            let cell = RateCell { pct, resets_at };
+            let cell = RateCell {
+                pct: pct.clamp(0.0, 100.0),
+                resets_at,
+            };
             if is_approx_window(minutes, FIVE_HOUR_MINUTES) {
                 self.rate_5h = Some(cell);
             } else if is_approx_window(minutes, WEEK_MINUTES) {

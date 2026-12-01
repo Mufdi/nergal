@@ -174,6 +174,8 @@ pub struct AgentRuntimeState {
     /// data (`cat`, `curl`) before or after Claude Code must not become the root status.
     program_status_armed: Arc<DashMap<String, String>>,
     codex_hook_status: Arc<Mutex<Option<super::codex::hook_trust::HookStatus>>>,
+    codex_thread_state: Arc<DashMap<String, super::codex::thread_watch::ThreadState>>,
+    codex_thread_runners: Arc<DashMap<String, Arc<super::codex::hook_trust::ProbeRunner>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,6 +261,8 @@ impl AgentRuntimeState {
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
+            codex_thread_state: Arc::new(DashMap::new()),
+            codex_thread_runners: Arc::new(DashMap::new()),
         })
     }
 
@@ -289,6 +293,8 @@ impl AgentRuntimeState {
         self.live_ptys.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
         self.program_status_armed.remove(nergal_session_id);
+        self.codex_thread_state.remove(nergal_session_id);
+        self.codex_thread_runners.remove(nergal_session_id);
     }
 
     /// Overwrites any prior pty id: the newest reservation owns the entry.
@@ -401,13 +407,42 @@ impl AgentRuntimeState {
 
     pub fn mark_dead(&self, session_id: &str) {
         self.live_ptys.remove(session_id);
+        self.codex_thread_state.remove(session_id);
     }
 
     /// Clear liveness only if `pty_id` is still the session's PTY, so a late
     /// teardown of an old PTY cannot kill a newer one's entry.
     pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) {
-        self.live_ptys
-            .remove_if(session_id, |_, current| current.pty_id == pty_id);
+        if self
+            .live_ptys
+            .remove_if(session_id, |_, current| current.pty_id == pty_id)
+            .is_some()
+        {
+            self.codex_thread_state.remove(session_id);
+        }
+    }
+
+    /// True when the state differs from the stored one or none was stored, so the first result
+    /// after a relaunch always reaches the frontend.
+    pub fn set_codex_thread_state(
+        &self,
+        session_id: &str,
+        state: super::codex::thread_watch::ThreadState,
+    ) -> bool {
+        self.codex_thread_state
+            .insert(session_id.to_string(), state)
+            .is_none_or(|previous| previous != state)
+    }
+
+    pub fn codex_thread_runner(
+        &self,
+        session_id: &str,
+        make: impl FnOnce() -> Arc<super::codex::hook_trust::ProbeRunner>,
+    ) -> Arc<super::codex::hook_trust::ProbeRunner> {
+        self.codex_thread_runners
+            .entry(session_id.to_string())
+            .or_insert_with(make)
+            .clone()
     }
 
     pub fn apply_program_status(

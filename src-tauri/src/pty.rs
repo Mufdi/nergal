@@ -350,6 +350,121 @@ pub(crate) const HAS_PROCESS_GROUPS: bool = true;
 #[cfg(not(unix))]
 pub(crate) const HAS_PROCESS_GROUPS: bool = false;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThreadAction {
+    ResetOk,
+    Probe { recheck: bool },
+}
+
+/// A clear report means Codex is exiting and may still hold its files, so it resets without
+/// probing.
+fn thread_check_action(
+    agent: Option<&crate::agents::AgentId>,
+    change: &crate::agents::state::StatusChange,
+) -> Option<ThreadAction> {
+    if agent != Some(&crate::agents::AgentId::codex()) {
+        return None;
+    }
+    if change.current.is_none() {
+        return Some(ThreadAction::ResetOk);
+    }
+    Some(ThreadAction::Probe {
+        recheck: turn_ended(change),
+    })
+}
+
+fn emit_codex_thread(
+    app: &AppHandle,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    check: &crate::agents::codex::thread_watch::ThreadCheck,
+) {
+    use tauri::Emitter;
+    if agents.set_codex_thread_state(session_id, check.state) {
+        let _ = app.emit(
+            "session:codex-thread",
+            serde_json::json!({
+                "session_id": session_id,
+                "state": check.state.as_str(),
+                "cwd": check.cwd.as_ref().map(|p| p.to_string_lossy()),
+            }),
+        );
+    }
+}
+
+fn run_codex_thread_check(app: &AppHandle, session_id: &str) {
+    let Some(agents) = app.try_state::<crate::agents::state::AgentRuntimeState>() else {
+        return;
+    };
+    // A report cleared after the request was queued must not undo the reset.
+    if agents.program_status(session_id).is_none() {
+        return;
+    }
+    let (Some(db), Some(probe)) = (
+        app.try_state::<crate::db::SharedDb>(),
+        agents
+            .registry
+            .get(&crate::agents::AgentId::codex())
+            .and_then(|adapter| adapter.installed_session_probe()),
+    ) else {
+        return;
+    };
+    let Some(check) =
+        crate::agents::codex::thread_watch::check(session_id, probe.as_ref(), db.inner())
+    else {
+        return;
+    };
+    if agents.program_status(session_id).is_some() {
+        emit_codex_thread(app, agents.inner(), session_id, &check);
+    }
+}
+
+const THREAD_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+fn schedule_codex_thread_check(
+    app: &AppHandle,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    recheck: bool,
+) {
+    let runner = agents.codex_thread_runner(session_id, || {
+        let app = app.clone();
+        let session = session_id.to_string();
+        Arc::new(crate::agents::codex::hook_trust::ProbeRunner::new(
+            Arc::new(move || run_codex_thread_check(&app, &session)),
+        ))
+    });
+    let first = runner.clone();
+    tauri::async_runtime::spawn_blocking(move || first.request());
+    if recheck {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(THREAD_RECHECK_DELAY).await;
+            tauri::async_runtime::spawn_blocking(move || runner.request());
+        });
+    }
+}
+
+fn apply_codex_thread_action(
+    app: &AppHandle,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    change: &crate::agents::state::StatusChange,
+) {
+    match thread_check_action(agents.resolve(session_id).as_ref(), change) {
+        None => {}
+        Some(ThreadAction::ResetOk) => {
+            let ok = crate::agents::codex::thread_watch::ThreadCheck {
+                state: crate::agents::codex::thread_watch::ThreadState::Ok,
+                cwd: None,
+            };
+            emit_codex_thread(app, agents, session_id, &ok);
+        }
+        Some(ThreadAction::Probe { recheck }) => {
+            schedule_codex_thread_check(app, agents, session_id, recheck);
+        }
+    }
+}
+
 fn apply_program_reports(
     app: &AppHandle,
     session_id: &str,
@@ -406,6 +521,7 @@ fn apply_program_reports(
             "session:program-status",
             status_payload(session_id, &change),
         );
+        apply_codex_thread_action(app, agents.inner(), session_id, &change);
         if ready_transition(busy_before, delivery_busy(agents.inner(), session_id)) {
             schedule_ready_drain_for_app(app, session_id);
         }

@@ -22,9 +22,21 @@
 - [x] 4.3 Replace the vault marker with `ObsidianIcon` as a button that opens the note in Obsidian (`openInObsidian`, `src/lib/obsidian.ts`) without opening the detail; bind `O` on a selected vault row, in the vault detail and in the vault tab; add the same Obsidian button with an `O` hint to the detail and the tab
 - [x] 4.4 Give the vault detail the Linear detail's card size, resize behavior and layout (header, properties and labels placement, body)
 
-## 5. Verification
+## 5. Walk fixes round 2: row tab button, detail nav, resize, focus
 
-- [x] 5.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched Rust files
-- [ ] 5.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
-- [ ] 5.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
-- [ ] 5.4 Walk: `T` on a vault row and in the vault detail opens the issue in a tab; `O` and the Obsidian icon (row, detail, tab) open the note in Obsidian; the vault detail has the Linear detail's size, layout and resize handle
+- [ ] 5.1 Test (Red): `nextNavKey` in `src/stores/detailNavCursor.ts` (first key from no or missing cursor, one step down and up, clamped at both ends, empty gives `null`) and `vaultNavAction` in `src/stores/linearVaultDetailKeys.ts` (`open-tab`, `obsidian`, `edit` map to actions; `edit` only when editable; `open-tab` not in the tab; unknown key gives `none`) ("Arrow keys move a cursor over the vault detail's actions", "Enter and Space activate the selected element", "The vault tab has the same keyboard navigation")
+- [ ] 5.2 Add the "Open as tab (T)" icon button to `VaultIssueRow`, same icon, tooltip and placement as the Linear row, next to the Obsidian icon; its click opens the tab without opening the detail ("A vault row shows the open-as-tab button", "Clicking the open-as-tab button opens the tab")
+- [ ] 5.3 Make `LinearTaskView`'s cursor use `nextNavKey` without changing Linear behavior; give the vault detail and the vault tab the `data-nav-key` cursor with `data-nav-selected`, `ArrowUp`/`ArrowDown` on `e.code`, `Enter`/`Space` activation through `vaultNavAction`, click-to-move with container refocus, inactive in edit mode and in nested popups
+- [ ] 5.4 Make the vault detail's bottom resize corners reachable (the body's `HintBar` covers them) ("The vault detail resizes from all four corners")
+- [ ] 5.5 Return focus to the vault detail card when `Esc` leaves edit mode ("Esc out of edit mode keeps focus in the vault detail")
+
+## 6. Verification
+
+- [x] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched Rust files
+- [ ] 6.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
+- [ ] 6.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
+- [ ] 6.4 Walk: `T` on a vault row and in the vault detail opens the issue in a tab; `O` and the Obsidian icon (row, detail, tab) open the note in Obsidian; the vault detail has the Linear detail's size, layout and resize handle
+- [ ] 6.5 Walk: in the Linear panel list, a vault row shows the "Open as tab (T)" icon next to the Obsidian icon, like a Linear row; clicking it opens the vault tab and does not open the detail
+- [ ] 6.6 Walk: open a vault detail and press `ArrowDown` repeatedly; the highlight moves over Open as tab, Open in Obsidian and Edit body (on an editable note), stops at the ends, and `Enter`/`Space` runs the highlighted action; the same in the vault tab (without Open as tab)
+- [ ] 6.7 Walk: drag the bottom-left and bottom-right corners of the vault detail; the card resizes as the Linear detail does
+- [ ] 6.8 Walk: in the vault detail press `M`, type, press `Esc`; the body shows read-only and `ArrowDown`, `O` and `M` work immediately without clicking the card

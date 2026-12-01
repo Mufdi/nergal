@@ -133,6 +133,18 @@ The panel SHALL have a vault switch, off by default, stored in config as `linear
 - **WHEN** the user presses `O`
 - **THEN** nothing SHALL open
 
+#### Scenario: A vault row shows the open-as-tab button
+
+- **GIVEN** the switch is on and the vault row FRI-469 is listed next to a Linear row
+- **WHEN** the user looks at the row's actions
+- **THEN** the row SHALL show an "Open as tab (T)" icon button with the same icon, tooltip and placement as the Linear row's, next to the Obsidian icon
+
+#### Scenario: Clicking the open-as-tab button opens the tab
+
+- **GIVEN** the switch is on and the vault row FRI-469 is listed
+- **WHEN** the user clicks the row's "Open as tab (T)" button
+- **THEN** a right-panel tab for FRI-469 SHALL open and the vault detail SHALL NOT open
+
 ### Requirement: Vault issue detail
 
 `Enter` on a vault row SHALL open a vault detail that shows the note's id, title, status, priority, milestone, estimate, labels and body, with the body rendered by the same safe markdown renderer as Linear descriptions. The vault detail SHALL use the same card size, resize behavior and layout as the Linear issue detail: the same header, the same place for status, priority, labels and the other properties, and the body below them. The detail SHALL read the note from disk when it opens, so it never shows a stale body. While the vault detail is open, the panel's list keys (arrows, `Enter`, `V`, `A`, `H`, `E`) SHALL NOT act. In view mode, the bare key `T` SHALL turn the vault detail into a right-panel tab, and the bare key `O` or the detail's Obsidian button (labeled with its `O` shortcut) SHALL open the note in Obsidian. The vault tab SHALL offer the same `O` and `M` behavior as the vault detail. The vault detail and the vault tab SHALL NOT offer the Linear issue verbs (send, worktree, pin, bind, reinject, close-out), any state change, or promote.
@@ -161,6 +173,44 @@ The panel SHALL have a vault switch, off by default, stored in config as `linear
 - **GIVEN** the vault detail of FRI-469 is in edit mode with focus in the editor
 - **WHEN** the user types `T` or `O`
 - **THEN** the letter SHALL be inserted in the editor and no tab or Obsidian window SHALL open
+
+#### Scenario: Arrow keys move a cursor over the vault detail's actions
+
+- **GIVEN** the vault detail of an editable note FRI-469 is open in view mode with focus in the card, and its actionable elements are "Open as tab", "Open in Obsidian" and "Edit body" in that order
+- **WHEN** the user presses `ArrowDown` twice, then `ArrowUp` once
+- **THEN** the cursor SHALL sit on "Open as tab", then "Open in Obsidian" (first press selects the first element), then back on "Open as tab", marked with `data-nav-selected`
+- **AND** at the first or last element the cursor SHALL stay put instead of wrapping
+
+#### Scenario: Enter and Space activate the selected element
+
+- **GIVEN** the cursor is on "Open in Obsidian" in the vault detail
+- **WHEN** the user presses `Enter` or `Space`
+- **THEN** Nergal SHALL ask Obsidian to open the note, exactly as the button does
+- **AND** with the cursor on "Edit body" the same keys SHALL enter edit mode, and on a read-only note "Edit body" SHALL NOT be offered
+
+#### Scenario: The vault tab has the same keyboard navigation
+
+- **GIVEN** the vault tab of FRI-469 has focus in view mode
+- **WHEN** the user presses `ArrowDown` then `Enter`
+- **THEN** the first actionable element of the tab SHALL activate, and "Open as tab" SHALL NOT be offered inside the tab
+
+#### Scenario: The cursor does not act while editing
+
+- **GIVEN** the vault detail of FRI-469 is in edit mode with focus in the editor
+- **WHEN** the user presses `ArrowDown`, `ArrowUp`, `Enter` or `Space`
+- **THEN** the editor SHALL handle the key and the nav cursor SHALL NOT move or activate anything
+
+#### Scenario: Esc out of edit mode keeps focus in the vault detail
+
+- **GIVEN** the vault detail of FRI-469 is in edit mode with focus in the editor
+- **WHEN** the user presses `Esc`
+- **THEN** the detail SHALL show the body read-only and focus SHALL remain inside the detail card, so `ArrowDown`, `T`, `O`, `M` and a second `Esc` act on the detail without clicking it first
+
+#### Scenario: The vault detail resizes from all four corners
+
+- **GIVEN** the vault detail is open
+- **WHEN** the user drags any of its four corners, including the bottom-left and bottom-right
+- **THEN** the card SHALL resize, as the Linear detail does
 
 ### Requirement: Vault note body editing
 

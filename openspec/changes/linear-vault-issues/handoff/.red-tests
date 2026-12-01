@@ -7,3 +7,5 @@ e655a07e16f75679afbf14e96c07a63a3cc8dbe3 src/stores/linearVaultDetailKeys.test.t
 0770f74085f685b455ec2bc1333d0d8dc0bf9796 src/stores/linearVaultReview.test.ts
 7833d2015301ee7116e7eb6466b5154641c22222 src/stores/linearVaultTab.test.ts
 30a09a5edc6c82b5b6650b536513c3bbdccc24ca src/stores/linearVaultRowVerb.test.ts
+04b0d295a1dde0d894ced9e376c449aed5b1e412 src/stores/detailNavCursor.test.ts
+0ff0382afc022416980b6d4af23d5b5ca740e12d src/stores/linearVaultNavAction.test.ts

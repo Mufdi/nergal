@@ -6,6 +6,10 @@ use crate::models::{Session, SessionStatus};
 use std::sync::{Arc, Mutex};
 
 fn ctx_with(id: &str, agent_id: &str, marker_path: &str) -> DaemonContext {
+    ctx_with_marker(id, agent_id, Some(marker_path))
+}
+
+fn ctx_with_marker(id: &str, agent_id: &str, marker_path: Option<&str>) -> DaemonContext {
     let db = Arc::new(Mutex::new(Database::open_in_memory().unwrap()));
     let agents = AgentRuntimeState::bootstrap().unwrap();
     let s = Session {
@@ -34,8 +38,9 @@ fn ctx_with(id: &str, agent_id: &str, marker_path: &str) -> DaemonContext {
         let g = db.lock().unwrap();
         g.create_workspace("ws1", "ws", "/tmp/repo").unwrap();
         g.create_session(&s).unwrap();
-        g.set_session_transcript(id, marker_path, now_secs())
-            .unwrap();
+        if let Some(path) = marker_path {
+            g.set_session_transcript(id, path, now_secs()).unwrap();
+        }
     }
     DaemonContext {
         db,
@@ -73,16 +78,27 @@ fn a_closed_codex_session_is_returned_by_get_session() {
 }
 
 #[test]
-fn get_session_on_a_codex_session_does_not_spawn_summary_generation() {
-    let id = "codex-no-summary-trigger";
+fn get_session_on_a_dirty_codex_session_starts_summary_generation() {
+    let id = "codex-dirty-summary-trigger";
     let ctx = ctx_with(id, "codex", ROLLOUT);
 
     get_session(&ctx, id).unwrap();
 
-    assert!(
-        !was_triggered(id),
-        "the summarizer reads raw tail bytes and has no rollout-aware path"
-    );
+    assert!(was_triggered(id));
+}
+
+#[test]
+fn get_session_on_a_live_codex_session_without_a_marker_starts_no_generation() {
+    let id = "codex-live-markerless-no-trigger";
+    let ctx = ctx_with_marker(id, "codex", None);
+    ctx.agents.mark_live(id, "pty-test-codex-markerless");
+
+    let d = get_session(&ctx, id)
+        .unwrap()
+        .expect("live session resolves");
+
+    assert!(d.is_live);
+    assert!(!was_triggered(id));
 }
 
 #[test]

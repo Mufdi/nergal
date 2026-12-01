@@ -1,0 +1,16 @@
+## Red (tasks 1.1, 2.1)
+
+Tests (src-tauri/src/mcp/summary/codex_input_tests.rs): user_and_assistant_text_is_kept_in_order, custom_and_local_shell_tool_calls_keep_their_names, injected_context_is_dropped, developer_and_system_messages_are_dropped, invalid_lines_are_skipped, the_input_keeps_the_last_48000_bytes, a_last_message_longer_than_the_budget_is_not_empty, the_cut_lands_inside_a_multibyte_character, a_rollout_larger_than_the_read_bound_reads_only_the_tail, a_rollout_without_conversation_produces_no_summary, a_tail_with_only_tool_calls_produces_no_summary, codex_conversation_is_empty_for_tool_names_alone, codex_conversation_has_no_trailing_newline, claude_code_input_is_unchanged.
+
+Tests (src-tauri/src/mcp/directory_codex_tests.rs): get_session_on_a_dirty_codex_session_starts_summary_generation, get_session_on_a_live_codex_session_without_a_marker_starts_no_generation.
+
+Command: `cd src-tauri && cargo test --no-run`
+
+Result: the lib test target fails to compile (TranscriptFormat, summary_input, codex_conversation missing; summarize_transcript takes 4 args, not 5). The directory tests cannot run until the API exists, so their Red state is the same compile failure.
+
+```
+error[E0425]: cannot find function `codex_conversation` in this scope
+error[E0433]: cannot find type `TranscriptFormat` in this scope
+error[E0425]: cannot find function `summary_input` in this scope
+error: could not compile `nergal` (lib test) due to 10 previous errors
+```

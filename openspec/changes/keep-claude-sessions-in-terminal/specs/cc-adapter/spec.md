@@ -17,6 +17,35 @@ The config SHALL hold a boolean `claude_keep_sessions_in_terminal`, default true
 - **THEN** it SHALL NOT contain `CLAUDE_CODE_DISABLE_AGENT_VIEW`
 - **AND** it SHALL contain `CLAUDE_CODE_ENABLE_TODO_TOOLS = "1"` and `NERGAL_SESSION_ID = "s1"`
 
+### Requirement: Resuming a session that Claude Code holds in the background
+
+Before Nergal resumes a Claude Code conversation by its id, it SHALL read `claude agents --json` and look for an entry whose `sessionId` equals that id and whose `kind` is `background`. When the entry's `status` is not `busy`, Nergal SHALL run `claude stop <id>`, wait until the entry is gone or 5 seconds pass, and then resume the conversation in the session's tab. When the entry's `status` is `busy`, Nergal SHALL NOT stop it, SHALL NOT launch the agent, and SHALL show the error "This session is running a turn in Claude Code's background. Wait for it to finish, or run `claude stop <id>` and open it again." When `claude agents --json` fails, times out after 3 seconds, or prints output that is not a JSON array, Nergal SHALL resume as before. Fresh sessions, the `resume_pick` mode and agents other than Claude Code SHALL NOT run these commands.
+
+#### Scenario: An idle background session is stopped and resumed
+
+- **GIVEN** `claude agents --json` lists `{"sessionId": "6cce26b9-2106-4a01-a845-3799313c3675", "kind": "background", "status": "idle"}`
+- **WHEN** Nergal resumes that conversation
+- **THEN** Nergal SHALL run `claude stop 6cce26b9-2106-4a01-a845-3799313c3675` before it launches `claude --resume 6cce26b9-2106-4a01-a845-3799313c3675`
+
+#### Scenario: A busy background session is not interrupted
+
+- **GIVEN** `claude agents --json` lists the same session with `"status": "busy"`
+- **WHEN** Nergal resumes that conversation
+- **THEN** Nergal SHALL NOT run `claude stop` and SHALL NOT launch the agent
+- **AND** the user SHALL see the error naming `claude stop <id>`
+
+#### Scenario: An interactive session with the same id is left alone
+
+- **GIVEN** `claude agents --json` lists the conversation only with `"kind": "interactive"`
+- **WHEN** Nergal resumes it
+- **THEN** Nergal SHALL NOT run `claude stop`
+
+#### Scenario: A failed listing does not block the resume
+
+- **GIVEN** `claude agents --json` prints `'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.`
+- **WHEN** Nergal resumes a conversation
+- **THEN** Nergal SHALL launch `claude --resume <id>` as before
+
 ## MODIFIED Requirements
 
 ### Requirement: CC adapter spawns claude binary with current behavior

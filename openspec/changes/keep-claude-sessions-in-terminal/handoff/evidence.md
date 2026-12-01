@@ -44,3 +44,16 @@ Deviations: none. Adapters whose `spawn()` no longer builds a map had their now-
 - `cargo test`: `cargo test: 1986 passed, 5 ignored (5 suites)` (1984 + 2 new read-only loader tests); locked Red files unmodified, hashes match.
 - `openspec validate keep-claude-sessions-in-terminal`: valid (pre-existing length warning on the ADDED requirement).
 - rustfmt `--edition 2024 --config skip_children=true` on the changed Rust files: no diff left.
+
+## Walk fix Red (4.1)
+
+- New module `src-tauri/src/agents/claude_code/background.rs` (stubs) with `ResumeGate { Resume, StopThenResume, Refuse(String) }`, `resume_gate(agents_json, conversation_id)`, `busy_background_error(conversation_id)` and `background_check_target(is_claude_code, resume_id)`.
+- Tests in `src-tauri/src/agents/claude_code/background_tests.rs` (17 tests): `cargo test background` gives 7 failed in this file (idle, no-status, pid+blocked, busy refuse, busy error text, background-over-interactive, check target for a concrete id); the other 10 pass against the stubs because they assert the fallback outcome (Resume / None).
+
+## Walk fix Green (4.2)
+
+- `cargo clippy --all-targets -- -D warnings`: 0 errors (only the pre-existing unused-dependency note for `pulldown-cmark`).
+- `cargo test`: `test result: ok. 2001 passed; 0 failed; 5 ignored` (lib), the 17 `background` tests pass; no flaky failure this run.
+- rustfmt `--edition 2024 --config skip_children=true --check` on `pty.rs` and `background.rs`: clean.
+- `git hash-object` of the five files in `.red-tests` matches.
+- No `src/` change: `terminalService.ts` already toasts the `start_claude_session` Err ("Could not start the terminal" + message as description).

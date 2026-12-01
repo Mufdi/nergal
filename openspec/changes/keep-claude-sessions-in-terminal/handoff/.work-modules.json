@@ -24,6 +24,11 @@
       "ts": "2026-12-01",
       "type": "validated",
       "note": "iprev R1 REVISE (2 medium, 4 low; approach changed to launch_env) -> R2 APPROVED (5 low folded in)"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "revalidated",
+      "note": "walk finding: background session blocks resume; user chose stop-if-idle, refuse-if-busy"
     }
   ]
 }

@@ -1738,6 +1738,19 @@ pub async fn start_claude_session(
         };
         let spec = adapter.spawn(&spawn_ctx).map_err(|e| e.to_string())?;
 
+        if let Some(conversation_id) =
+            crate::agents::claude_code::background::background_check_target(
+                agent_id == crate::agents::AgentId::claude_code(),
+                resume_owned.as_deref(),
+            )
+        {
+            crate::agents::claude_code::background::release_background_copy(
+                std::path::Path::new(&spec.binary),
+                conversation_id,
+            )
+            .await?;
+        }
+
         // Force the cwd at the shell prompt before invoking the agent.
         // `cmd.cwd()` on the spawned shell only sets the *initial* cwd;
         // login shells (`zsh -l`) frequently change directory via .zprofile

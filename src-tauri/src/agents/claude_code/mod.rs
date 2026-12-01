@@ -8,6 +8,7 @@
 //! moved files at their new path.
 
 pub mod adapter;
+pub mod background;
 pub mod conversation;
 pub mod cost;
 pub mod plan;

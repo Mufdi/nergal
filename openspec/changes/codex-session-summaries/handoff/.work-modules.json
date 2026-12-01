@@ -1,0 +1,28 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "low",
+  "spec_target": "session-directory, session-summary",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-637",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "scope": "Only Codex gets the new input; Claude Code summaries are unchanged (issue acceptance criteria).",
+    "edge_cases": "User asked not to hunt extreme pathological edge cases; report only crashes, file access, unintended PTY replies, unbounded memory/CPU."
+  },
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "iprev R1 REVISE (1 high, 2 medium, 4 low) -> R2 APPROVED (2 low folded in)"
+    }
+  ]
+}

@@ -18,6 +18,7 @@ use tokio::sync::Semaphore;
 use crate::agents::state::AgentRuntimeState;
 use crate::config::{Config, SummaryBackend};
 use crate::db::SharedDb;
+use crate::mcp::summary::TranscriptFormat;
 
 /// Minimum interval between summary generations for one session.
 const DEBOUNCE: Duration = Duration::from_secs(60);
@@ -73,12 +74,20 @@ pub fn maybe_spawn(
     project: &Path,
     transcript_path: &str,
     consumed_last_stop_at: u64,
+    format: TranscriptFormat,
 ) {
     // Tests never spawn: a real backend could run from the developer's config.
     #[cfg(test)]
     {
         test_triggers().insert(session_id.to_string());
-        let _ = (db, agents, project, transcript_path, consumed_last_stop_at);
+        let _ = (
+            db,
+            agents,
+            project,
+            transcript_path,
+            consumed_last_stop_at,
+            format,
+        );
         return;
     }
     // (1) Debounce: cheap DashMap read; bail without spawning if inside window.
@@ -111,6 +120,7 @@ pub fn maybe_spawn(
             &project,
             &transcript,
             consumed_last_stop_at,
+            format,
         )
         .await;
         in_flight().remove(&sid);
@@ -124,6 +134,7 @@ async fn run_generation(
     project: &Path,
     transcript: &Path,
     consumed_last_stop_at: u64,
+    format: TranscriptFormat,
 ) {
     // (5) Prelude inside the task — none of this touches the read path.
     let cfg = Config::load();
@@ -158,9 +169,14 @@ async fn run_generation(
         return;
     };
 
-    let result =
-        crate::mcp::summary::summarize_transcript(backend, &cfg.summary, agent_cmd, transcript)
-            .await;
+    let result = crate::mcp::summary::summarize_transcript(
+        backend,
+        &cfg.summary,
+        agent_cmd,
+        transcript,
+        format,
+    )
+    .await;
     match result {
         Ok(s) => {
             if let Ok(guard) = db.lock()

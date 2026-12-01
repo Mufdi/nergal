@@ -36,6 +36,18 @@ markdown headers — just the summary prose.";
 /// tail is kept, since the most recent turns carry the session's conclusion.
 const TRANSCRIPT_BUDGET_BYTES: usize = 48_000;
 
+/// Rollouts grow to hundreds of MiB; only the tail is ever condensed, so the
+/// seek bound keeps the detached task's memory flat.
+const CODEX_ROLLOUT_WINDOW_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptFormat {
+    /// Raw-tail input used by every non-Codex agent (Claude Code, OpenCode, Pi); the
+    /// name is kept because the variant predates the other agents.
+    ClaudeCode,
+    CodexRollout,
+}
+
 /// A generated summary plus optional usage accounting.
 #[derive(Debug, Clone)]
 pub struct Summary {
@@ -60,8 +72,12 @@ pub async fn summarize_transcript(
     cfg: &SummaryConfig,
     agent_cmd: Option<HeadlessPrintCommand>,
     transcript_path: &Path,
+    format: TranscriptFormat,
 ) -> Result<Summary> {
-    let transcript = read_tail(transcript_path, TRANSCRIPT_BUDGET_BYTES)?;
+    let path = transcript_path.to_path_buf();
+    let transcript = tokio::task::spawn_blocking(move || summary_input(&path, format))
+        .await
+        .map_err(|e| anyhow!("reading transcript task failed: {e}"))??;
     if transcript.trim().is_empty() {
         bail!("transcript is empty");
     }
@@ -181,6 +197,110 @@ pub fn has_summary_api_key() -> Result<bool, String> {
     has_api_key().map_err(|e| format!("{e:#}"))
 }
 
+fn summary_input(path: &Path, format: TranscriptFormat) -> Result<String> {
+    match format {
+        TranscriptFormat::ClaudeCode => read_tail(path, TRANSCRIPT_BUDGET_BYTES),
+        TranscriptFormat::CodexRollout => condense_codex_rollout(path),
+    }
+}
+
+fn condense_codex_rollout(path: &Path) -> Result<String> {
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))?;
+    let len = file
+        .metadata()
+        .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))?
+        .len();
+    let tail = read_tail_from(&mut file, len, CODEX_ROLLOUT_WINDOW_BYTES)
+        .map_err(|e| anyhow!("reading transcript {}: {e}", path.display()))?;
+    let bytes = codex_conversation(&tail).into_bytes();
+    let bytes_len = bytes.len() as u64;
+    // Trimming through the reader avoids slicing the String by byte index,
+    // which would panic on a multibyte cut inside the detached task.
+    read_tail_from(
+        &mut std::io::Cursor::new(bytes),
+        bytes_len,
+        TRANSCRIPT_BUDGET_BYTES,
+    )
+}
+
+/// Empty when no user or assistant text was found: tool names alone are not a
+/// conversation worth summarizing.
+fn codex_conversation(tail: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut has_text = false;
+    for raw in tail.lines() {
+        if !raw.contains("\"response_item\"") {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+            continue;
+        };
+        if value.get("type").and_then(|t| t.as_str()) != Some("response_item") {
+            continue;
+        }
+        let Some(payload) = value.get("payload") else {
+            continue;
+        };
+        match payload.get("type").and_then(|t| t.as_str()) {
+            Some("message") => {
+                let (label, part_type, is_user) = match payload.get("role").and_then(|r| r.as_str())
+                {
+                    Some("user") => ("User", "input_text", true),
+                    Some("assistant") => ("Assistant", "output_text", false),
+                    _ => continue,
+                };
+                let Some(parts) = payload.get("content").and_then(|c| c.as_array()) else {
+                    continue;
+                };
+                let texts: Vec<&str> = parts
+                    .iter()
+                    .filter(|p| p.get("type").and_then(|t| t.as_str()) == Some(part_type))
+                    .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                    .filter(|t| !(is_user && is_injected_context(t)))
+                    .collect();
+                if texts.is_empty() {
+                    continue;
+                }
+                has_text = true;
+                lines.push(format!("{label}: {}", texts.join("\n")));
+            }
+            Some("function_call") | Some("custom_tool_call") => {
+                if let Some(name) = payload.get("name").and_then(|n| n.as_str()) {
+                    lines.push(format!("Tool: {name}"));
+                }
+            }
+            Some("local_shell_call") => lines.push("Tool: shell".to_string()),
+            _ => {}
+        }
+    }
+    if has_text {
+        lines.join("\n")
+    } else {
+        String::new()
+    }
+}
+
+/// Codex injects environment and AGENTS.md context as user messages, and wraps
+/// pasted images in marker parts carrying a local path; none of it describes
+/// what the session did.
+fn is_injected_context(text: &str) -> bool {
+    let t = text.trim();
+    if t.starts_with("# AGENTS.md instructions") || t.starts_with("<image") || t == "</image>" {
+        return true;
+    }
+    let Some(rest) = t.strip_prefix('<') else {
+        return false;
+    };
+    let Some(end) = rest.find('>') else {
+        return false;
+    };
+    let name = &rest[..end];
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        && t.ends_with(&format!("</{name}>"))
+}
+
 /// Keep the last `budget` bytes of the file, aligned to a line boundary so a
 /// backend never sees a half-line of JSONL. Returns the whole file when smaller.
 fn read_tail(path: &Path, budget: usize) -> Result<String> {
@@ -233,9 +353,15 @@ mod tests {
         let p = dir.path().join("t.jsonl");
         std::fs::write(&p, "some transcript\n").unwrap();
         let cfg = SummaryConfig::default();
-        let err = summarize_transcript(SummaryBackend::Off, &cfg, None, &p)
-            .await
-            .unwrap_err();
+        let err = summarize_transcript(
+            SummaryBackend::Off,
+            &cfg,
+            None,
+            &p,
+            TranscriptFormat::ClaudeCode,
+        )
+        .await
+        .unwrap_err();
         assert!(err.to_string().contains("disabled"));
     }
 
@@ -250,9 +376,15 @@ mod tests {
             backend: SummaryBackend::ApiKey,
             ..SummaryConfig::default()
         };
-        let err = summarize_transcript(SummaryBackend::ApiKey, &cfg, None, &p)
-            .await
-            .unwrap_err();
+        let err = summarize_transcript(
+            SummaryBackend::ApiKey,
+            &cfg,
+            None,
+            &p,
+            TranscriptFormat::ClaudeCode,
+        )
+        .await
+        .unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("API-key mode") || msg.contains("key"));
     }
@@ -286,3 +418,7 @@ mod tests {
 #[cfg(test)]
 #[path = "read_tail_tests.rs"]
 mod read_tail_tests;
+
+#[cfg(test)]
+#[path = "codex_input_tests.rs"]
+mod codex_input_tests;

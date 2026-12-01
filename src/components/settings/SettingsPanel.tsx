@@ -2157,7 +2157,7 @@ const CATEGORIES: { id: string; label: string; sections: SectionMeta[] }[] = [
 // to the section that owns the setting.
 const SECTION_KEYWORDS: Record<SectionId, string> = {
   paths: "binary shell transcripts directory claude path openspec plans",
-  agents: "agent codex gemini opencode default cli detect binary background agents view tab",
+  agents: "agent codex gemini opencode default cli detect binary background agents view tab keep terminal session",
   editor: "editor ide vscode open external",
   appearance: "theme color colour appearance dark light palette custom accent reading table",
   keymap: "keyboard shortcut keybinding keymap leader ownership override reset",
@@ -3524,7 +3524,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
                   />
                   <label htmlFor="setting-claude_keep_sessions_in_terminal" className="flex flex-col gap-0.5 cursor-pointer">
                     <span className="font-medium">Keep Claude Code sessions in their tab</span>
-                    <span className="text-xs text-muted-foreground">Turns off Claude Code's agents view (left arrow on an empty prompt, /background, --bg), which moves a session out of Nergal. Applies to sessions Nergal starts or resumes after the change.</span>
+                    <span className="text-xs text-muted-foreground">Turns off Claude Code's agents view (left arrow on an empty prompt, /background, --bg). That view moves a session out of Nergal. Takes effect for sessions you start or resume from now on.</span>
                   </label>
                 </div>
                 <DetectedAgentsList onRescan={rescanAgents} rescanning={rescanning} />

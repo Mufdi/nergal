@@ -530,3 +530,7 @@ mod tests {
 #[cfg(test)]
 #[path = "rollout_tail_resolve_tests.rs"]
 mod resolve_tests;
+
+#[cfg(test)]
+#[path = "rollout_tail_liveness_tests.rs"]
+mod liveness_tests;

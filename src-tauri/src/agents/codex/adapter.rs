@@ -781,3 +781,7 @@ command = "/usr/bin/foo"
 #[cfg(test)]
 #[path = "adapter_launch_tests.rs"]
 mod launch_tests;
+
+#[cfg(test)]
+#[path = "adapter_generation_tests.rs"]
+mod generation_tests;

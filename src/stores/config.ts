@@ -19,6 +19,7 @@ export const configAtom = atom<Config>({
   sidebar_dot_grid: false,
   panel_focus_pulse: false,
   panel_glow: false,
+  claude_keep_sessions_in_terminal: true,
   scratchpad_path: null,
   default_agent: null,
   agent_overrides: {},

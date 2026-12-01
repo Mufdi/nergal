@@ -247,6 +247,10 @@ pub struct Config {
     /// full-width tables.
     #[serde(default = "default_true")]
     pub reading_mode_full_width_tables: bool,
+    /// Sets `CLAUDE_CODE_DISABLE_AGENT_VIEW`; defaults on so configs written
+    /// before this field existed get the behavior.
+    #[serde(default = "default_true")]
+    pub claude_keep_sessions_in_terminal: bool,
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -448,6 +452,7 @@ impl Default for Config {
             reading_mode_terminal: false,
             reading_mode_markdown: false,
             reading_mode_full_width_tables: true,
+            claude_keep_sessions_in_terminal: true,
         }
     }
 }
@@ -494,6 +499,22 @@ impl Config {
             },
             Err(_) => Self::default(),
         };
+        cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+        cfg
+    }
+
+    /// Same result as [`Self::load`] but never writes: an unparseable file falls
+    /// back to defaults without the `.corrupt` backup. For hot paths that only
+    /// read one setting and must stay side-effect free.
+    pub fn load_read_only() -> Self {
+        Self::load_read_only_from(&Self::config_path())
+    }
+
+    fn load_read_only_from(path: &Path) -> Self {
+        let mut cfg: Self = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_default();
         cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
         cfg
     }
@@ -780,3 +801,11 @@ mod tests {
 #[cfg(test)]
 #[path = "config_reading_mode_tests.rs"]
 mod reading_mode_tests;
+
+#[cfg(test)]
+#[path = "config_keep_sessions_tests.rs"]
+mod keep_sessions_tests;
+
+#[cfg(test)]
+#[path = "config_read_only_tests.rs"]
+mod read_only_tests;

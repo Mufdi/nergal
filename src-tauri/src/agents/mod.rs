@@ -669,6 +669,12 @@ pub trait AgentAdapter: Send + Sync {
         None
     }
 
+    /// Env for the agent process. Applied to the agent shell as well as
+    /// `SpawnSpec.env`, so it must be pure: it runs before `spawn`.
+    fn launch_env(&self, session_id: &str) -> HashMap<String, String> {
+        HashMap::from([("NERGAL_SESSION_ID".to_string(), session_id.to_string())])
+    }
+
     fn spawn(&self, ctx: &SpawnContext<'_>) -> Result<SpawnSpec, AdapterError>;
 
     /// Verified headless print command for the opt-in summarizer, or `None`
@@ -1000,3 +1006,7 @@ mod tests {
 #[cfg(test)]
 #[path = "resume_traits_tests.rs"]
 mod resume_traits_tests;
+
+#[cfg(test)]
+#[path = "launch_env_agree_tests.rs"]
+mod launch_env_agree_tests;

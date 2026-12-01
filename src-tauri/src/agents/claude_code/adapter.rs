@@ -101,10 +101,32 @@ fn cc_resume_args(resume_from: Option<&str>) -> Vec<String> {
     }
 }
 
+/// Pure so it is testable without touching the user's config file.
+pub(crate) fn cc_launch_env(session_id: &str, keep_in_terminal: bool) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    env.insert("NERGAL_SESSION_ID".into(), session_id.to_string());
+    // CC v2.1.233+ drops TodoWrite and the Task* tools on newer models
+    // (Opus 5, Sonnet 5, Fable); the Tasks panel is fed by exactly those calls.
+    env.insert("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());
+    if keep_in_terminal {
+        // The agents view hands the session to a background supervisor, which
+        // leaves Nergal's PTY and its hook routing.
+        env.insert("CLAUDE_CODE_DISABLE_AGENT_VIEW".into(), "1".into());
+    }
+    env
+}
+
 #[async_trait]
 impl AgentAdapter for ClaudeCodeAdapter {
     fn id(&self) -> AgentId {
         AgentId::claude_code()
+    }
+
+    fn launch_env(&self, session_id: &str) -> HashMap<String, String> {
+        cc_launch_env(
+            session_id,
+            crate::config::Config::load_read_only().claude_keep_sessions_in_terminal,
+        )
     }
 
     fn display_name(&self) -> &str {
@@ -240,11 +262,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
                     text: text.to_string(),
                     attach: crate::agents::PromptAttach::AfterDoubleDash,
                 });
-        let mut env = HashMap::new();
-        env.insert("NERGAL_SESSION_ID".into(), ctx.session_id.to_string());
-        // CC v2.1.233+ drops TodoWrite and the Task* tools on newer models
-        // (Opus 5, Sonnet 5, Fable); the Tasks panel is fed by exactly those calls.
-        env.insert("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());
+        let env = self.launch_env(ctx.session_id);
         Ok(SpawnSpec {
             binary,
             args,
@@ -714,3 +732,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "x");
     }
 }
+
+#[cfg(test)]
+#[path = "launch_env_tests.rs"]
+mod launch_env_tests;

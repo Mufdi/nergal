@@ -241,9 +241,9 @@ For a live session that has a root status (`program-status-protocol`), the descr
 - **GIVEN** S never sent an OSC 7501 report and its hook-derived mode is `running`
 - **THEN** the descriptor SHALL report S with `mode` `running`
 
-### Requirement: A closed Codex session stays in the session directory
+### Requirement: A closed Codex session stays in the session directory and is summarized
 
-The system SHALL record the directory's transcript marker for a Codex session when a root turn ends (the reported root status moves from `working` to `done` or `idle`) and the session has a bound rollout, with the rollout path as the marker path. Claude Code sessions SHALL keep writing their marker only from the `Stop` hook. A Codex session without a bound rollout SHALL get no marker. The system SHALL NOT generate a summary for a Codex session: `get_session` SHALL return its descriptor with `summary` null and SHALL NOT start summary generation, because the summarizer reads raw transcript bytes and has no rollout-aware path.
+The system SHALL record the directory's transcript marker for a Codex session when a root turn ends (the reported root status moves from `working` to `done` or `idle`) and the session has a bound rollout, with the rollout path as the marker path. Claude Code sessions SHALL keep writing their marker only from the `Stop` hook. A Codex session without a bound rollout SHALL get no marker. A Codex session SHALL be summarized like a Claude Code session: when `get_session` resolves a dirty Codex session with a marker, it SHALL start summary generation with the Codex rollout input of the session-summary capability.
 
 #### Scenario: A Codex turn ends with a bound rollout
 
@@ -263,11 +263,18 @@ The system SHALL record the directory's transcript marker for a Codex session wh
 - **WHEN** S reports root status `working` and then `done`
 - **THEN** no marker SHALL be written for S
 
-#### Scenario: A Codex session is never summarized
+#### Scenario: A dirty Codex session starts summary generation
 
 - **GIVEN** a Codex session S with a marker and no summary
 - **WHEN** an agent calls `get_session` for S
-- **THEN** the descriptor SHALL be returned with `summary` null and no summary generation SHALL start
+- **THEN** summary generation SHALL start for S with the Codex rollout input
+- **AND** the descriptor SHALL be returned without waiting for it
+
+#### Scenario: A Codex session without a marker starts no generation
+
+- **GIVEN** a live Codex session S with no marker
+- **WHEN** an agent calls `get_session` for S
+- **THEN** no summary generation SHALL start
 
 #### Scenario: Claude Code keeps its Stop-hook marker
 

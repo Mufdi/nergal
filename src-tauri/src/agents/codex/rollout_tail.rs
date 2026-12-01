@@ -4,19 +4,16 @@
 //! a session runs. Unlike the speculative shape the legacy transcript parser
 //! assumed, the real records are `{timestamp, type, payload}` envelopes where
 //! `type` is one of `session_meta | turn_context | event_msg | response_item`.
-//! The status bar only needs two of those: `turn_context.payload.model`/`.effort`
-//! (model name + effort cell) and `event_msg` with `payload.type ==
-//! "token_count"` (`payload.info.total_token_usage.total_tokens` over
-//! `model_context_window` → context-window percentage). Tool calls/activities
-//! already arrive via Codex's shared hook socket, so this tail emits only
-//! [`HookEvent::AgentStatus`].
-//!
-//! Rate limits ARE present (`token_count.rate_limits`) but Codex's window is a
-//! single ~30-day budget — it doesn't map onto the status bar's CC-shaped
-//! 5h/7d cells, so those stay absent rather than mislabel a monthly limit.
+//! The status bar reads `turn_context.payload.model`/`.effort` (model name +
+//! effort cell) and `event_msg` with `payload.type == "token_count"`:
+//! `info.last_token_usage.total_tokens` over `model_context_window`, with
+//! Codex's own baseline, gives the context-window percentage, and the
+//! `rate_limits` windows fill the 5h and 7d cells by `window_minutes`. Tool
+//! calls/activities already arrive via Codex's shared hook socket, so this tail
+//! emits only [`HookEvent::AgentStatus`].
 
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use notify::Watcher;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -55,6 +52,21 @@ impl Drop for RolloutTailHandle {
     }
 }
 
+// Mirrors Codex's `BASELINE_TOKENS` so the percentage matches the Codex TUI.
+const CONTEXT_BASELINE_TOKENS: u64 = 12_000;
+const FIVE_HOUR_MINUTES: u64 = 300;
+const WEEK_MINUTES: u64 = 10_080;
+
+#[derive(Clone, Copy)]
+struct RateCell {
+    pct: f64,
+    resets_at: Option<u64>,
+}
+
+fn is_approx_window(minutes: u64, target: u64) -> bool {
+    minutes.abs_diff(target) * 20 <= target
+}
+
 /// Accumulates fields across rollout records (model lands in `turn_context`,
 /// tokens in `token_count`) and renders a full [`HookEvent::AgentStatus`].
 struct StatusAcc {
@@ -63,7 +75,9 @@ struct StatusAcc {
     model: Option<String>,
     effort: Option<String>,
     context_window: Option<u64>,
-    total_tokens: Option<u64>,
+    last_tokens: Option<u64>,
+    rate_5h: Option<RateCell>,
+    rate_7d: Option<RateCell>,
 }
 
 impl StatusAcc {
@@ -74,13 +88,16 @@ impl StatusAcc {
             model: None,
             effort: None,
             context_window: None,
-            total_tokens: None,
+            last_tokens: None,
+            rate_5h: None,
+            rate_7d: None,
         }
     }
 
     /// Fold one rollout line into the accumulator. Returns an updated status
-    /// event when the line carried something the status bar renders.
-    fn ingest(&mut self, line: &str) -> Option<HookEvent> {
+    /// event when the line carried something the status bar renders. `now` is
+    /// epoch seconds, used to drop rate windows that already reset.
+    fn ingest(&mut self, line: &str, now: u64) -> Option<HookEvent> {
         let v: serde_json::Value = serde_json::from_str(line).ok()?;
         let payload = v.get("payload")?;
         match v.get("type").and_then(|t| t.as_str())? {
@@ -95,26 +112,70 @@ impl StatusAcc {
                 Some(self.status())
             }
             "event_msg" if payload.get("type").and_then(|t| t.as_str()) == Some("token_count") => {
-                let info = payload.get("info")?;
-                if let Some(w) = info.get("model_context_window").and_then(|w| w.as_u64()) {
-                    self.context_window = Some(w);
+                if let Some(info) = payload.get("info").filter(|i| i.is_object()) {
+                    if let Some(w) = info.get("model_context_window").and_then(|w| w.as_u64()) {
+                        self.context_window = Some(w);
+                    }
+                    if let Some(t) = info
+                        .get("last_token_usage")
+                        .and_then(|u| u.get("total_tokens"))
+                        .and_then(|t| t.as_u64())
+                    {
+                        self.last_tokens = Some(t);
+                    }
                 }
-                if let Some(t) = info
-                    .get("total_token_usage")
-                    .and_then(|u| u.get("total_tokens"))
-                    .and_then(|t| t.as_u64())
-                {
-                    self.total_tokens = Some(t);
-                }
+                self.ingest_rate_limits(payload.get("rate_limits"), now);
                 Some(self.status())
             }
             _ => None,
         }
     }
 
+    fn ingest_rate_limits(&mut self, rate_limits: Option<&serde_json::Value>, now: u64) {
+        let Some(rl) = rate_limits.filter(|r| r.is_object()) else {
+            self.rate_5h = None;
+            self.rate_7d = None;
+            return;
+        };
+        let is_codex = match rl.get("limit_id").and_then(|l| l.as_str()) {
+            Some(id) => id.eq_ignore_ascii_case("codex"),
+            None => true,
+        };
+        if !is_codex {
+            return;
+        }
+        self.rate_5h = None;
+        self.rate_7d = None;
+        for key in ["primary", "secondary"] {
+            let Some(w) = rl.get(key).filter(|w| w.is_object()) else {
+                continue;
+            };
+            let (Some(pct), Some(minutes)) = (
+                w.get("used_percent").and_then(|p| p.as_f64()),
+                w.get("window_minutes").and_then(|m| m.as_u64()),
+            ) else {
+                continue;
+            };
+            let resets_at = w.get("resets_at").and_then(|r| r.as_u64());
+            if resets_at.is_some_and(|r| r <= now) {
+                continue;
+            }
+            let cell = RateCell { pct, resets_at };
+            if is_approx_window(minutes, FIVE_HOUR_MINUTES) {
+                self.rate_5h = Some(cell);
+            } else if is_approx_window(minutes, WEEK_MINUTES) {
+                self.rate_7d = Some(cell);
+            }
+        }
+    }
+
     fn status(&self) -> HookEvent {
-        let context_used_pct = match (self.total_tokens, self.context_window) {
-            (Some(t), Some(w)) if w > 0 => Some((t as f64 / w as f64) * 100.0),
+        let context_used_pct = match (self.last_tokens, self.context_window) {
+            (Some(l), Some(w)) if w > CONTEXT_BASELINE_TOKENS => {
+                let used = l.saturating_sub(CONTEXT_BASELINE_TOKENS) as f64;
+                let span = (w - CONTEXT_BASELINE_TOKENS) as f64;
+                Some((used / span * 100.0).clamp(0.0, 100.0))
+            }
             _ => None,
         };
         HookEvent::AgentStatus {
@@ -125,10 +186,10 @@ impl StatusAcc {
             session_started_at: Some(self.started_at),
             context_used_pct,
             context_window_size: self.context_window,
-            rate_5h_pct: None,
-            rate_5h_resets_at: None,
-            rate_7d_pct: None,
-            rate_7d_resets_at: None,
+            rate_5h_pct: self.rate_5h.map(|c| c.pct),
+            rate_5h_resets_at: self.rate_5h.and_then(|c| c.resets_at),
+            rate_7d_pct: self.rate_7d.map(|c| c.pct),
+            rate_7d_resets_at: self.rate_7d.and_then(|c| c.resets_at),
             effort_level: self.effort.clone(),
             prompt_cache: None,
             github_pr: None,
@@ -251,6 +312,9 @@ async fn read_appended(
     let Some(last_newline) = buf.iter().rposition(|&b| b == b'\n') else {
         return offset;
     };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let complete = &buf[..=last_newline];
     let new_offset = offset + complete.len() as u64;
     for line in complete.split(|&b| b == b'\n') {
@@ -261,7 +325,7 @@ async fn read_appended(
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(ev) = acc.ingest(line)
+        if let Some(ev) = acc.ingest(line, now)
             && sink.send(ev).is_err()
         {
             return new_offset;

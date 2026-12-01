@@ -246,7 +246,8 @@ impl TerminalSession {
     }
 
     /// True once after a chunk carried an OSC 7501 query: only Claude Code with the protocol
-    /// on sends one, so it is the signal that its reports can be trusted.
+    /// on sends one, so it is the signal that its reports can be trusted. Codex reports without
+    /// querying and is trusted by the foreground check in `pty.rs` instead.
     pub fn take_query_seen(&mut self) -> bool {
         std::mem::take(&mut self.query_seen)
     }

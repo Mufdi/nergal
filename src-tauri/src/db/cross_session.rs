@@ -267,3 +267,7 @@ impl Database {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+#[path = "cross_session_relay_deadline_tests.rs"]
+mod relay_deadline_tests;

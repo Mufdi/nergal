@@ -181,3 +181,7 @@ mod tests {
         assert!(extract_uuid_from_filename(Path::new("/x/.jsonl")).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "rollout_select_tests.rs"]
+mod select_tests;

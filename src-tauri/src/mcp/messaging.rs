@@ -1013,3 +1013,7 @@ mod wake_gate_tests;
 #[cfg(test)]
 #[path = "messaging_poll_review_tests.rs"]
 mod poll_review_tests;
+
+#[cfg(test)]
+#[path = "messaging_resume_tests.rs"]
+mod resume_tests;

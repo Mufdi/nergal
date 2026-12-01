@@ -3089,3 +3089,7 @@ mod tests {
 #[cfg(test)]
 #[path = "hook_reject_tests.rs"]
 mod hook_reject_tests;
+
+#[cfg(test)]
+#[path = "agent_thread_id_tests.rs"]
+mod agent_thread_id_tests;

@@ -820,3 +820,7 @@ mod tests {
 #[cfg(test)]
 #[path = "platform_proc_chain_tests.rs"]
 mod chain_tests;
+
+#[cfg(test)]
+#[path = "platform_proc_held_tests.rs"]
+mod held_tests;

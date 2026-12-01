@@ -593,3 +593,7 @@ command = "/usr/bin/foo"
         assert_eq!(a.spawn(&mk(Some("continue"))).unwrap().prompt, None);
     }
 }
+
+#[cfg(test)]
+#[path = "adapter_launch_tests.rs"]
+mod launch_tests;

@@ -488,3 +488,7 @@ mod tests {
         assert!(a.ingest("garbage").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "rollout_tail_resolve_tests.rs"]
+mod resolve_tests;

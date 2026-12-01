@@ -962,3 +962,7 @@ mod tests {
         assert_eq!(raw, "not valid json");
     }
 }
+
+#[cfg(test)]
+#[path = "resume_traits_tests.rs"]
+mod resume_traits_tests;

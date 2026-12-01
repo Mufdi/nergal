@@ -785,3 +785,7 @@ mod tests {
 #[cfg(test)]
 #[path = "owner_identity_tests.rs"]
 mod owner_identity_tests;
+
+#[cfg(test)]
+#[path = "state_probe_tests.rs"]
+mod state_probe_tests;

@@ -1346,3 +1346,7 @@ mod outcome_inflight_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_readiness_tests.rs"]
 mod worktree_sessions_readiness_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_resume_tests.rs"]
+mod worktree_sessions_resume_tests;

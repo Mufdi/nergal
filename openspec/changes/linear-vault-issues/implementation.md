@@ -49,3 +49,16 @@
 
 - `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`.
 - Walk: switch, detail, editing and refusal cases (tasks Verification group).
+
+## Anchors after implementation
+
+- `src-tauri/src/linear/vault_notes.rs`: `parse_note` :99, `is_editable` :178, `content_hash` :185, `list_notes` :210, `resolve_note_path` :254, `read_note` :281, `write_body` :297, `refuse_if_live` :318.
+- `src-tauri/src/linear/mod.rs`: `live_identifiers` :341 (non-stale mirror identifiers), `linear_vault_list_issues` :354, `linear_vault_read_note` :374, `linear_vault_write_body` :394; registered at `src-tauri/src/lib.rs:751-753`.
+- `src-tauri/src/commands/obsidian.rs:449` `resolve_vault_root_opt` (typed `Result<Option<PathBuf>>`; `commands::obsidian` is now `pub(crate)`).
+- `src-tauri/src/config.rs:243` `linear_show_vault` (default false); TS `src/lib/types.ts`, `src/stores/config.ts`.
+- `src/stores/linear.ts`: `linearShowVaultAtom` :343, `linearVaultDetailAtom` :365, `openLinearVaultDetailAtom` :367, `refreshLinearVault` :372, `mergeVaultRows` :396.
+- `src/stores/linearVaultKey.ts`, `linearVaultRow.ts`, `linearVaultDetailKeys.ts`: pure helpers the components call.
+- `src/components/linear/LinearPanel.tsx`: `V` handler :719, header toggle :1082, merge in the grouping `useMemo` :429, no-vault notice :1332, `VaultIssueRow` render :1424; `keyListenerActive` via `panelListKeysActive` :408.
+- `src/components/linear/LinearTaskDetail.tsx:81` verb listener returns early through `linearVerbsBlocked`.
+- `src/components/linear/LinearVaultDetail.tsx` mounted at `src/components/layout/Workspace.tsx:454`; `data-floating-popup` bound to editor focus, `Mod-s` CodeMirror keymap, `onClose` = `vaultDetailOnClose(mode)`.
+- Deviation from the plan text: `mergeVaultRows` takes the unfiltered mirror list and applies the label and project filters itself only to decide which mirror groups a vault row may join (the locked project-filter test requires `vault-state:Backlog` when no mirror issue survives the project filter).

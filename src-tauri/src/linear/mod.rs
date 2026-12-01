@@ -12,6 +12,7 @@ pub mod integration;
 pub mod mirror;
 pub mod model;
 pub mod poller;
+pub mod vault_notes;
 pub mod writeback;
 
 use std::time::Duration;
@@ -323,6 +324,91 @@ pub fn linear_set_active_workspace(
     note_key_set(&app);
     restart(&app);
     Ok(())
+}
+
+async fn vault_blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("join: {e}"))?
+}
+
+/// Identifiers of mirror issues still alive in Linear; stale rows (swept
+/// issues the mirror keeps) are excluded so their vault note stays editable.
+fn live_identifiers(db: &crate::db::SharedDb) -> Result<std::collections::HashSet<String>, String> {
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    let mut stmt = guard
+        .conn()
+        .prepare("SELECT identifier FROM linear_issues WHERE stale = 0 AND identifier IS NOT NULL")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn linear_vault_list_issues(
+    workspace_id: String,
+    db: tauri::State<'_, crate::db::SharedDb>,
+) -> Result<vault_notes::VaultListing, String> {
+    let db = db.inner().clone();
+    vault_blocking(move || {
+        let Some(root) = crate::commands::obsidian::resolve_vault_root_opt(&db, &workspace_id)?
+        else {
+            return Ok(vault_notes::VaultListing::no_vault(&workspace_id));
+        };
+        Ok(vault_notes::VaultListing {
+            vault_configured: true,
+            workspace_id,
+            issues: vault_notes::list_notes(&root),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn linear_vault_read_note(
+    workspace_id: String,
+    project_dir: String,
+    id: String,
+    db: tauri::State<'_, crate::db::SharedDb>,
+) -> Result<vault_notes::VaultNoteView, String> {
+    let db = db.inner().clone();
+    vault_blocking(move || {
+        let root = crate::commands::obsidian::resolve_vault_root_opt(&db, &workspace_id)?
+            .ok_or_else(|| "No Obsidian vault is configured.".to_string())?;
+        let live = live_identifiers(&db)?;
+        let mut note =
+            vault_notes::read_note(&root, &project_dir, &id).map_err(|e| e.to_string())?;
+        note.editable = note.editable && vault_notes::refuse_if_live(&id, &live).is_ok();
+        Ok(note)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn linear_vault_write_body(
+    workspace_id: String,
+    project_dir: String,
+    id: String,
+    body: String,
+    expected_hash: String,
+    db: tauri::State<'_, crate::db::SharedDb>,
+) -> Result<(), String> {
+    let db = db.inner().clone();
+    vault_blocking(move || {
+        let root = crate::commands::obsidian::resolve_vault_root_opt(&db, &workspace_id)?
+            .ok_or_else(|| "No Obsidian vault is configured.".to_string())?;
+        let live = live_identifiers(&db)?;
+        vault_notes::refuse_if_live(&id, &live).map_err(|e| e.to_string())?;
+        vault_notes::write_body(&root, &project_dir, &id, &body, &expected_hash)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]

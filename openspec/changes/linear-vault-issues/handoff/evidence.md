@@ -33,3 +33,25 @@ The repo has no jsdom or React Testing Library and the plan adds no dependency, 
 - `cd src-tauri && CARGO_TARGET_DIR=<shared target> cargo test --no-run`: `error[E0432]: unresolved import super::vault_notes ... could not find vault_notes in super` / `error: could not compile nergal (lib test) due to 1 previous error`
 - `pnpm exec vitest run src/stores/linearVaultKey.test.ts src/stores/linearVaultAtoms.test.ts src/stores/linearVaultMerge.test.ts`: `Test Files 3 failed (3), Tests 19 failed | 1 passed (20)` (`TypeError: mergeVaultRows is not a function`, missing exports and `./linearVaultKey`; the one pass is the existing `resolveLinearTabVerb` regression)
 - `pnpm test` (node env): `Test Files 5 failed | 81 passed (86)`, `Tests 19 failed | 898 passed (917)`. The 5 failing files are all vault tests: `Cannot find module './linearVaultKey'`, `'/src/stores/linearVaultRow'`, `'/src/stores/linearVaultDetailKeys'`, `TypeError: mergeVaultRows is not a function`, `refreshLinearVault is not a function`. Everything else passes.
+
+## UI brief
+
+- Scope: add feature on the existing Linear panel and floating-detail design system (`docs/design.md` §3.12 rows, §3.4 Kbd/HintBar; `docs/patterns.md` §7 `data-floating-popup`, §8 bare-letter verbs). No new tokens or primitives; product type is a dense keyboard-first desktop panel, so the density and style of the neighbouring Linear rows win over generic taste defaults.
+- Primitive map: row = `div[role=button]` with `data-nav-item` (cannot nest `RowAction` and must not be a `<button>`); header toggle = existing `data-header-action` icon button with `Tooltip` delay 0 and "(V)" in the tooltip; detail = `FloatingPanel` (accent, autoFocus) with `HintBar`/`Hint` for keys and `Button` xs for Save/Cancel; markdown view = `MarkdownView` (`gateRemoteImages`, `linearAssets`); editor = CodeMirror 6 with `markdown()` and the scratchpad theme.
+- UX laws applied: targets stay the row height of mirror rows; feedback for save is inline ("Saving…", error banner with role=alert); one primary action per mode (Edit via M in view mode, Save in edit mode); consistent styling by reusing `LinearStatusIcon`, `PriorityIcon` and chip classes.
+- Platform: WebKitGTK webview, `event.code` keys, Esc invariant via `FloatingPanel` `onClose` and `data-floating-popup` tied to editor focus. No dialogs, popovers or anchoring added, so no platform-guidance lookups were needed.
+- Not checked in a rendered browser: focus movement into the editor, Esc behavior and the save round trip are left to the walk (tasks 4.2/4.3), as the Red section states.
+
+## Green (tasks 1.2, 1.3, 2.2, 2.3, 3.2, 4.1)
+
+Commands (shared target dir) and real output tails:
+- `cd src-tauri && cargo test vault_notes`: `cargo test: 26 passed, 1979 filtered out`.
+- `cd src-tauri && cargo clippy --all-targets -- -D warnings`: exit 0 (only the pre-existing `unused dependency pulldown-cmark` notice from the rtk summary).
+- `cd src-tauri && cargo test`: `cargo test: 2000 passed, 5 ignored (5 suites)`.
+- `rustfmt --edition 2024 --config skip_children=true --check` on the changed Rust files: exit 0.
+- `npx tsc --noEmit`: `TypeScript: No errors found`.
+- `pnpm test`: `Test Files 86 passed (86)`, `Tests 956 passed (956)` (the five locked vault files included: 59 tests).
+- `pnpm build`: `built in 5.97s`.
+- `git hash-object` on the six locked test files matches `.red-tests`.
+
+Deviations: `commands::obsidian` went from private to `pub(crate)` so the linear module can call `resolve_vault_root_opt`; `linear_vault_read_note` also reports `editable: false` when the id is a live mirror identifier (extra guard, same refusal the write path applies); the header gets a vault toggle button next to show-completed so the switch is reachable by mouse (V remains the keyboard path).

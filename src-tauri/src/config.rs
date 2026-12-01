@@ -240,6 +240,9 @@ pub struct Config {
     pub linear_show_completed: bool,
     /// Frontend-owned, same reason as `linear_hidden_states`.
     #[serde(default)]
+    pub linear_show_vault: bool,
+    /// Frontend-owned, same reason as `linear_hidden_states`.
+    #[serde(default)]
     pub reading_mode_terminal: bool,
     #[serde(default)]
     pub reading_mode_markdown: bool,
@@ -445,6 +448,7 @@ impl Default for Config {
             linear_hidden_states: Vec::new(),
             linear_collapsed_groups: Vec::new(),
             linear_show_completed: true,
+            linear_show_vault: false,
             reading_mode_terminal: false,
             reading_mode_markdown: false,
             reading_mode_full_width_tables: true,

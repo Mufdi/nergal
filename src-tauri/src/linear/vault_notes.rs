@@ -1,0 +1,323 @@
+//! Vault issue notes (`<vault>/Projects/<project>/Linear/FRI-<n>.md`) written
+//! by the Linear sweep: a flat YAML frontmatter followed by the issue body.
+//! The reader is deliberately minimal (scalars and `  - item` lists) because
+//! the sweep is the only writer of the format.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, anyhow, bail};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::atomic_write::write_atomic;
+
+const CHANGED_ON_DISK: &str = "The note changed on disk. Reopen it to edit.";
+const READ_ONLY: &str = "This note is read-only.";
+const LIVE_ISSUE: &str = "This note belongs to a live Linear issue and is read-only.";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VaultNote {
+    pub id: String,
+    pub title: String,
+    pub project: Option<String>,
+    pub linear_status: Option<String>,
+    pub linear_status_type: Option<String>,
+    pub linear_priority: Option<String>,
+    pub milestone: Option<String>,
+    pub estimate: Option<f64>,
+    pub labels: Vec<String>,
+    pub assignee: Option<String>,
+    pub promoted_to: Option<String>,
+    pub body: String,
+    pub frontmatter_len: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultIssueView {
+    pub id: String,
+    pub title: String,
+    pub project_dir: String,
+    pub project: Option<String>,
+    pub linear_status: Option<String>,
+    pub linear_status_type: Option<String>,
+    pub linear_priority: Option<String>,
+    pub milestone: Option<String>,
+    pub estimate: Option<f64>,
+    pub labels: Vec<String>,
+    pub assignee: Option<String>,
+    pub promoted_to: Option<String>,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultNoteView {
+    #[serde(flatten)]
+    pub issue: VaultIssueView,
+    pub body: String,
+    pub editable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultListing {
+    pub vault_configured: bool,
+    pub workspace_id: String,
+    pub issues: Vec<VaultIssueView>,
+}
+
+impl VaultListing {
+    pub fn no_vault(workspace_id: &str) -> Self {
+        Self {
+            vault_configured: false,
+            workspace_id: workspace_id.to_string(),
+            issues: Vec::new(),
+        }
+    }
+}
+
+fn is_issue_id(s: &str) -> bool {
+    s.strip_prefix("FRI-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn unquote(raw: &str) -> String {
+    let v = raw.trim();
+    match v.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        Some(inner) => inner.replace("\\\"", "\"").replace("\\\\", "\\"),
+        None => v.to_string(),
+    }
+}
+
+fn non_empty(v: Option<String>) -> Option<String> {
+    v.filter(|s| !s.is_empty())
+}
+
+pub fn parse_note(text: &str) -> Option<VaultNote> {
+    let mut lines = text.split_inclusive('\n');
+    let first = lines.next()?;
+    if first.trim_end() != "---" {
+        return None;
+    }
+    let mut offset = first.len();
+    let mut fields: Vec<(String, String)> = Vec::new();
+    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
+    let mut last_key: Option<String> = None;
+    let mut frontmatter_len = None;
+
+    for line in lines {
+        offset += line.len();
+        let content = line.trim_end_matches(['\n', '\r']);
+        if content.trim_end() == "---" {
+            frontmatter_len = Some(offset);
+            break;
+        }
+        if content.starts_with([' ', '\t']) {
+            let item = content.trim_start();
+            if let (Some(rest), Some(key)) = (item.strip_prefix("- "), last_key.as_ref()) {
+                match lists.iter_mut().find(|(k, _)| k == key) {
+                    Some((_, items)) => items.push(unquote(rest)),
+                    None => lists.push((key.clone(), vec![unquote(rest)])),
+                }
+            }
+            continue;
+        }
+        if let Some((key, value)) = content.split_once(':') {
+            let key = key.trim().to_string();
+            fields.push((key.clone(), unquote(value)));
+            last_key = Some(key);
+        }
+    }
+    let frontmatter_len = frontmatter_len?;
+
+    let scalar = |key: &str| {
+        non_empty(
+            fields
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone()),
+        )
+    };
+    let list = |key: &str| -> Vec<String> {
+        lists
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, items)| items.clone())
+            .unwrap_or_default()
+    };
+
+    if scalar("type").as_deref() != Some("linear-issue") {
+        return None;
+    }
+    let id = scalar("id").filter(|id| is_issue_id(id))?;
+    let title = list("aliases")
+        .into_iter()
+        .find(|a| !a.is_empty())
+        .unwrap_or_else(|| id.clone());
+
+    Some(VaultNote {
+        title,
+        project: scalar("project"),
+        linear_status: scalar("linear_status"),
+        linear_status_type: scalar("linear_status_type"),
+        linear_priority: scalar("linear_priority"),
+        milestone: scalar("milestone"),
+        estimate: scalar("estimate").and_then(|e| e.parse().ok()),
+        labels: list("labels"),
+        assignee: scalar("assignee"),
+        promoted_to: scalar("promoted_to"),
+        body: text[frontmatter_len..].to_string(),
+        frontmatter_len,
+        id,
+    })
+}
+
+pub fn is_editable(note: &VaultNote) -> bool {
+    matches!(
+        note.linear_status_type.as_deref(),
+        Some("backlog") | Some("triage")
+    ) && note.promoted_to.is_none()
+}
+
+pub fn content_hash(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn issue_view(note: VaultNote, project_dir: &str, text: &str) -> VaultIssueView {
+    VaultIssueView {
+        id: note.id,
+        title: note.title,
+        project_dir: project_dir.to_string(),
+        project: note.project,
+        linear_status: note.linear_status,
+        linear_status_type: note.linear_status_type,
+        linear_priority: note.linear_priority,
+        milestone: note.milestone,
+        estimate: note.estimate,
+        labels: note.labels,
+        assignee: note.assignee,
+        promoted_to: note.promoted_to,
+        hash: content_hash(text),
+    }
+}
+
+pub fn list_notes(vault_root: &Path) -> Vec<VaultIssueView> {
+    let Ok(projects) = fs::read_dir(vault_root.join("Projects")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for project in projects.flatten() {
+        let Some(project_dir) = project.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Ok(files) = fs::read_dir(project.path().join("Linear")) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let Some(stem) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".md"))
+                .filter(|s| is_issue_id(s))
+            else {
+                continue;
+            };
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Some(note) = parse_note(&text) else {
+                continue;
+            };
+            if note.id != stem {
+                continue;
+            }
+            out.push(issue_view(note, &project_dir, &text));
+        }
+    }
+    out
+}
+
+fn valid_project_dir(dir: &str) -> bool {
+    !dir.is_empty() && dir != "." && !dir.contains(['/', '\\']) && !dir.contains("..")
+}
+
+fn resolve_note_path(vault_root: &Path, project_dir: &str, id: &str) -> Result<PathBuf> {
+    if !valid_project_dir(project_dir) || !is_issue_id(id) {
+        bail!("Invalid note reference.");
+    }
+    let candidate = vault_root
+        .join("Projects")
+        .join(project_dir)
+        .join("Linear")
+        .join(format!("{id}.md"));
+    let canon = fs::canonicalize(&candidate).map_err(|_| anyhow!("Note not found."))?;
+    let projects =
+        fs::canonicalize(vault_root.join("Projects")).map_err(|_| anyhow!("Note not found."))?;
+    let in_linear_folder = canon
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "Linear");
+    let named_like_issue = canon
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(".md"))
+        .is_some_and(is_issue_id);
+    if !canon.starts_with(&projects) || !in_linear_folder || !named_like_issue {
+        bail!("Invalid note reference.");
+    }
+    Ok(canon)
+}
+
+pub fn read_note(vault_root: &Path, project_dir: &str, id: &str) -> Result<VaultNoteView> {
+    let path = resolve_note_path(vault_root, project_dir, id)?;
+    let text = fs::read_to_string(&path).map_err(|e| anyhow!("Could not read the note: {e}"))?;
+    let note = parse_note(&text).ok_or_else(|| anyhow!("Note not found."))?;
+    if note.id != id {
+        bail!("Note not found.");
+    }
+    let editable = is_editable(&note);
+    let body = note.body.clone();
+    Ok(VaultNoteView {
+        issue: issue_view(note, project_dir, &text),
+        body,
+        editable,
+    })
+}
+
+pub fn write_body(
+    vault_root: &Path,
+    project_dir: &str,
+    id: &str,
+    new_body: &str,
+    expected_hash: &str,
+) -> Result<()> {
+    let path = resolve_note_path(vault_root, project_dir, id)?;
+    let text = fs::read_to_string(&path).map_err(|e| anyhow!("Could not read the note: {e}"))?;
+    if content_hash(&text) != expected_hash {
+        bail!(CHANGED_ON_DISK);
+    }
+    let note = parse_note(&text)
+        .filter(|n| n.id == id && is_editable(n))
+        .ok_or_else(|| anyhow!(READ_ONLY))?;
+    let mut next = String::with_capacity(note.frontmatter_len + new_body.len());
+    next.push_str(&text[..note.frontmatter_len]);
+    next.push_str(new_body);
+    write_atomic(&path, next)
+}
+
+pub fn refuse_if_live(id: &str, live_identifiers: &HashSet<String>) -> Result<()> {
+    if live_identifiers.contains(id) {
+        bail!(LIVE_ISSUE);
+    }
+    Ok(())
+}

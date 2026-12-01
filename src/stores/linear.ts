@@ -298,6 +298,183 @@ export const linearShowCompletedAtom = atom(
 /// Active project filter — null = "Todos" (group all by project); a project id = filter + group by state.
 export const linearProjectFilterAtom = atom<string | null>(null);
 
+export interface VaultIssueView {
+  id: string;
+  title: string;
+  projectDir: string;
+  project?: string;
+  linearStatus?: string;
+  linearStatusType?: string;
+  linearPriority?: string;
+  milestone?: string;
+  estimate?: number;
+  labels: string[];
+  assignee?: string;
+  promotedTo?: string;
+  hash: string;
+}
+
+export interface VaultNoteView extends VaultIssueView {
+  body: string;
+  editable: boolean;
+}
+
+export interface VaultRow {
+  source: "vault";
+  id: string;
+  title: string;
+  vault: VaultIssueView;
+  stateName?: string;
+  stateType?: string;
+  groupKey: string;
+  groupLabel: string;
+}
+
+export function isVaultRow(row: IssueView | VaultRow): row is VaultRow {
+  return "source" in row && row.source === "vault";
+}
+
+export interface VaultListing {
+  vaultConfigured: boolean;
+  workspaceId: string;
+  issues: VaultIssueView[];
+}
+
+export const linearShowVaultAtom = atom(
+  (get) => get(configAtom).linear_show_vault ?? false,
+  (get, set, update: boolean | ((prev: boolean) => boolean)) => {
+    const prev = get(configAtom).linear_show_vault ?? false;
+    const next = typeof update === "function" ? update(prev) : update;
+    set(configAtom, (cfg) => ({ ...cfg, linear_show_vault: next }));
+    invoke("save_config", { config: { linear_show_vault: next } }).catch((err) =>
+      console.error("[linear] persisting linear_show_vault failed:", err),
+    );
+  },
+);
+
+export const linearVaultIssuesAtom = atom<VaultIssueView[]>([]);
+/// Starts true so the no-vault notice never flashes before the first listing.
+export const linearVaultConfiguredAtom = atom(true);
+
+export interface LinearVaultDetailTarget {
+  workspaceId: string;
+  projectDir: string;
+  id: string;
+}
+
+export const linearVaultDetailAtom = atom<LinearVaultDetailTarget | null>(null);
+
+export const openLinearVaultDetailAtom = atom(null, (_get, set, target: LinearVaultDetailTarget) => {
+  set(linearDetailIssueIdAtom, null);
+  set(linearVaultDetailAtom, target);
+});
+
+export async function refreshLinearVault(store: Store, workspaceId: string): Promise<void> {
+  try {
+    const listing = await invoke<VaultListing>("linear_vault_list_issues", { workspaceId });
+    if (store.get(activeWorkspaceAtom)?.id !== workspaceId) return;
+    store.set(linearVaultIssuesAtom, listing.issues);
+    store.set(linearVaultConfiguredAtom, listing.vaultConfigured);
+  } catch (err) {
+    console.warn("[linear] vault listing failed:", err);
+  }
+}
+
+export interface MergeVaultRowsInput {
+  mirrorIssues: readonly IssueView[];
+  mirrorProjects: readonly { id: string; name: string }[];
+  vault: readonly VaultIssueView[];
+  groupBy: LinearGroupBy;
+  labelFilter: ReadonlySet<string>;
+  projectFilter: string | null;
+}
+
+const normalizeName = (name: string | undefined) => (name ?? "").trim().toLowerCase();
+
+/// Assigned-to-me and team never hide a vault row: backlog notes are mostly
+/// unassigned, and the sweep writes the assignee's display name, not the viewer id.
+export function mergeVaultRows(input: MergeVaultRowsInput): VaultRow[] {
+  const { mirrorIssues, mirrorProjects, vault, groupBy, labelFilter, projectFilter } = input;
+  const live = mirrorIssues.filter((i) => !i.stale);
+  const liveIdentifiers = new Set(live.flatMap((i) => (i.identifier ? [i.identifier] : [])));
+
+  const projectFilterActive = projectFilter !== null && groupBy === "project";
+  const effectiveGroupBy: LinearGroupBy = projectFilterActive ? "state" : groupBy;
+
+  const labelNames = new Set<string>();
+  for (const issue of live) {
+    for (const l of issue.labels) if (labelFilter.has(l.id)) labelNames.add(l.name);
+  }
+  const projectName = projectFilterActive
+    ? mirrorProjects.find((p) => p.id === projectFilter)?.name
+    : undefined;
+
+  // A vault row joins an existing mirror group only if that group survives
+  // the mirror filters, otherwise it would attach to a group that is not shown.
+  const visibleMirror = live.filter(
+    (i) =>
+      (labelFilter.size === 0 || i.labels.some((l) => labelFilter.has(l.id))) &&
+      (!projectFilterActive || i.projectId === projectFilter),
+  );
+  const stateKeyByName = new Map<string, string>();
+  const assigneeKeyByName = new Map<string, string>();
+  for (const i of visibleMirror) {
+    const stateName = normalizeName(i.stateName);
+    if (stateName && !stateKeyByName.has(stateName)) {
+      stateKeyByName.set(stateName, `state:${i.stateId ?? i.stateName}`);
+    }
+    const assignee = normalizeName(i.assigneeName);
+    if (assignee && i.assigneeId && !assigneeKeyByName.has(assignee)) {
+      assigneeKeyByName.set(assignee, `assignee:${i.assigneeId}`);
+    }
+  }
+  const projectIdByName = new Map(mirrorProjects.map((p) => [normalizeName(p.name), p.id]));
+
+  const rows: VaultRow[] = [];
+  for (const note of vault) {
+    if (liveIdentifiers.has(note.id)) continue;
+    if (labelFilter.size > 0 && !note.labels.some((l) => labelNames.has(l))) continue;
+    if (projectFilterActive && (projectName === undefined || note.project !== projectName)) continue;
+
+    let groupKey: string;
+    let groupLabel: string;
+    if (effectiveGroupBy === "state") {
+      groupLabel = note.linearStatus ?? "No state";
+      groupKey =
+        stateKeyByName.get(normalizeName(note.linearStatus)) ??
+        `vault-state:${note.linearStatus ?? "none"}`;
+    } else if (effectiveGroupBy === "project") {
+      groupLabel = note.project ?? "No project";
+      const mirrorId = projectIdByName.get(normalizeName(note.project));
+      groupKey = !note.project
+        ? "project:none"
+        : mirrorId
+          ? `project:${mirrorId}`
+          : `vault-project:${note.project}`;
+    } else if (effectiveGroupBy === "assignee") {
+      groupLabel = note.assignee ?? "Unassigned";
+      groupKey = !note.assignee
+        ? "assignee:none"
+        : (assigneeKeyByName.get(normalizeName(note.assignee)) ?? `vault-assignee:${note.assignee}`);
+    } else {
+      groupLabel = "Vault";
+      groupKey = "vault-cycle";
+    }
+
+    rows.push({
+      source: "vault",
+      id: note.id,
+      title: note.title,
+      vault: note,
+      stateName: note.linearStatus,
+      stateType: note.linearStatusType,
+      groupKey,
+      groupLabel,
+    });
+  }
+  return rows;
+}
+
 /// Copy an issue identifier to the OS clipboard + toast. Routes through the
 /// robust terminal_clipboard_write (Wayland plugin stalls async) matching
 /// copyTaskIdAction in clickup.ts.

@@ -40,6 +40,7 @@ import { LinearDuplicateOfPicker } from "@/components/linear/DuplicateOfPicker";
 import { ClickUpClosureDialog } from "@/components/clickup/ClickUpClosureDialog";
 import { LinearClosureDialog } from "@/components/linear/LinearClosureDialog";
 import { LinearTaskDetail } from "@/components/linear/LinearTaskDetail";
+import { LinearVaultDetail } from "@/components/linear/LinearVaultDetail";
 import { activeConflictedFilesAtom, gitChipModeAtom } from "@/stores/git";
 import { selectedConflictFileMapAtom } from "@/stores/conflict";
 import {
@@ -450,6 +451,7 @@ export function Workspace() {
       <ClickUpSendConfirmDialog />
       <ClickUpClosureDialog />
       <LinearTaskDetail />
+      <LinearVaultDetail />
       <LinearSendConfirmDialog />
       <LinearDuplicateOfPicker />
       <LinearClosureDialog />

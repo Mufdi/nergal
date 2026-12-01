@@ -13,6 +13,7 @@ import {
   consumeLinearDetailCloseFocusSuppress,
   linearClosureOfferAtom,
   linearDetailIssueIdAtom,
+  linearVaultDetailAtom,
   openLinearIssueTabAction,
   reinjectIssueAction,
   requestBindIssueAction,
@@ -22,6 +23,7 @@ import {
   togglePinIssueAction,
 } from "@/stores/linear";
 import { linearVerbZone, resolveLinearTabVerb } from "@/stores/linearTabVerb";
+import { linearVerbsBlocked } from "@/stores/linearVaultKey";
 import {
   LinearIssueBody,
   LinearIssueHistoryNav,
@@ -48,6 +50,7 @@ export function LinearTaskDetail() {
   const reinject = useSetAtom(reinjectIssueAction);
   const openIssueTab = useSetAtom(openLinearIssueTabAction);
   const [, setClosureOffer] = useAtom(linearClosureOfferAtom);
+  const vaultDetailOpen = useAtomValue(linearVaultDetailAtom) !== null;
   const [geometry, setGeometry] = useState<FloatingGeometry>(DEFAULT_GEOMETRY);
   const wasOpenRef = useRef(false);
 
@@ -75,6 +78,7 @@ export function LinearTaskDetail() {
   useEffect(() => {
     const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyT"];
     function onKey(e: KeyboardEvent) {
+      if (linearVerbsBlocked({ vaultDetailOpen })) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       if (!VERB_KEYS.includes(e.code)) return;
       const target = e.target as HTMLElement | null;
@@ -139,7 +143,7 @@ export function LinearTaskDetail() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer, convertToTab]);
+  }, [vaultDetailOpen, issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer, convertToTab]);
 
   // Restore focus when the modal closes (mirrors ClickUpTaskDetail). Skipped
   // when a worktree spawn closed it — that flow owns focus (the new session's

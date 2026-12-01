@@ -106,7 +106,8 @@ fn a_killed_session_without_a_marker_leaves_the_listing_but_still_accepts_a_resu
     assert!(listed.iter().all(|d| d.session_id != "no-marker"));
     assert!(get_session(&ctx, "no-marker").unwrap().is_none());
 
-    let resume = request_session_resume(&ctx, &worktrees_cfg(), "requester", "no-marker", None);
+    let resume =
+        request_session_resume(&ctx, &worktrees_cfg(), "requester", "no-marker", None, true);
     assert_eq!(resume["status"], "pending");
 }
 
@@ -168,7 +169,14 @@ fn a_resume_request_for_a_registered_but_not_live_session_is_pending_not_already
     ctx.agents
         .register_session("resume-target", AgentId::claude_code());
 
-    let out = request_session_resume(&ctx, &worktrees_cfg(), "requester", "resume-target", None);
+    let out = request_session_resume(
+        &ctx,
+        &worktrees_cfg(),
+        "requester",
+        "resume-target",
+        None,
+        true,
+    );
 
     assert_eq!(out["status"], "pending");
 }

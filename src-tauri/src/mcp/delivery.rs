@@ -361,7 +361,8 @@ pub fn drain_idle(
             .map(|d| d.as_secs())
             .unwrap_or(u64::MAX >> 1);
         if let Ok(g) = db_for_settle.lock() {
-            let _ = g.mark_cross_session_agent_consumed(&ids, now);
+            let deadline_secs = crate::config::Config::load().cross_session.deadline_secs;
+            let _ = g.mark_cross_session_agent_consumed(&ids, now, deadline_secs);
         }
         emit_handle(
             "crossmsg:agent-consumed",

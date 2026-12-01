@@ -372,6 +372,87 @@ fn now_secs() -> u64 {
         .unwrap_or(u64::MAX >> 1)
 }
 
+/// Fallback close time of a relay thread whose message nobody consumes; the
+/// normal window starts when the message is consumed.
+const RELAY_FALLBACK_SECS: u64 = 7 * 24 * 3600;
+
+fn new_thread(
+    cfg: &crate::config::CrossSessionConfig,
+    originator: &str,
+    participants: Vec<String>,
+    msg_count: u32,
+    deadline_at: u64,
+    now: u64,
+) -> CrossSessionThread {
+    CrossSessionThread {
+        id: Uuid::new_v4().to_string(),
+        originator_session: originator.to_string(),
+        participants,
+        status: "active".to_string(),
+        max_hops: cfg.max_hops,
+        msg_count,
+        msg_budget: Some(cfg.msg_budget),
+        deadline_at: Some(deadline_at),
+        created_at: now,
+    }
+}
+
+fn new_message(
+    thread_id: &str,
+    from: &str,
+    to: &str,
+    body: &str,
+    depth: u32,
+    dedup_key: String,
+    now: u64,
+) -> CrossSessionMessage {
+    CrossSessionMessage {
+        id: Uuid::new_v4().to_string(),
+        thread_id: thread_id.to_string(),
+        from_session: from.to_string(),
+        to_session: to.to_string(),
+        body: body.to_string(),
+        depth,
+        dedup_key,
+        agent_consumed_at: None,
+        human_seen_at: None,
+        created_at: now,
+    }
+}
+
+pub fn store_relayed_message(
+    db: &crate::db::Database,
+    cfg: &crate::config::CrossSessionConfig,
+    sender: &str,
+    to: &str,
+    body: &str,
+    now: u64,
+) -> Result<String> {
+    let thread = new_thread(
+        cfg,
+        sender,
+        vec![sender.to_string(), to.to_string()],
+        1,
+        now + RELAY_FALLBACK_SECS,
+        now,
+    );
+    let msg = new_message(
+        &thread.id,
+        sender,
+        to,
+        body,
+        1,
+        router::dedup_key(sender, to, body),
+        now,
+    );
+    db.insert_cross_session_thread(&thread)?;
+    if let Err(e) = db.insert_cross_session_message(&msg) {
+        let _ = db.delete_cross_session_thread(&thread.id);
+        return Err(e);
+    }
+    Ok(thread.id)
+}
+
 /// `send_to_session(to, message, thread_id?)`. Validates the target is active,
 /// runs the reach/dedup/budget caps, records the message, and triggers
 /// state-aware delivery. Domain outcomes (inactive target, hop cap, dedup,
@@ -401,8 +482,23 @@ pub fn send_to_session(
     // Active-only target (Decision 6): an inactive session has no agent to
     // receive — point the caller at the worktree-spawn capability instead.
     if !ctx.agents.live_session_ids().contains(to) {
+        let target = ctx.with_db(|db| db.find_session(to))?;
+        let unrevivable = target.is_some_and(|row| {
+            ctx.agents
+                .resume_traits_for(&row.agent_id)
+                .agent_revive_needs_stored_id
+                && row.agent_internal_session_id.is_none()
+        });
+        if unrevivable {
+            return Ok(json!({
+                "status": "inactive_target",
+                "revivable": false,
+                "hint": "target session is not live and has no recorded Codex thread, so it cannot be revived; start a replacement with create_worktree_session",
+            }));
+        }
         return Ok(json!({
             "status": "inactive_target",
+            "revivable": true,
             "hint": "target session is not live; revive it with request_session_resume, or start a new one with create_worktree_session",
         }));
     }
@@ -415,17 +511,14 @@ pub fn send_to_session(
             None => return Ok(json!({ "status": "thread_not_found", "thread_id": id })),
         },
         None => {
-            let t = CrossSessionThread {
-                id: Uuid::new_v4().to_string(),
-                originator_session: sender.to_string(),
-                participants: vec![sender.to_string()],
-                status: "active".to_string(),
-                max_hops: cfg.max_hops,
-                msg_count: 0,
-                msg_budget: Some(cfg.msg_budget),
-                deadline_at: Some(now + cfg.deadline_secs),
-                created_at: now,
-            };
+            let t = new_thread(
+                cfg,
+                sender,
+                vec![sender.to_string()],
+                0,
+                now + cfg.deadline_secs,
+                now,
+            );
             ctx.with_db(|db| db.insert_cross_session_thread(&t))?;
             t
         }
@@ -483,18 +576,7 @@ pub fn send_to_session(
     let new_count = thread.msg_count + 1;
     let exhausted = router::budget_exhausted(new_count, cfg.msg_budget);
 
-    let msg = CrossSessionMessage {
-        id: Uuid::new_v4().to_string(),
-        thread_id: thread.id.clone(),
-        from_session: sender.to_string(),
-        to_session: to.to_string(),
-        body: message.to_string(),
-        depth,
-        dedup_key,
-        agent_consumed_at: None,
-        human_seen_at: None,
-        created_at: now,
-    };
+    let msg = new_message(&thread.id, sender, to, message, depth, dedup_key, now);
     ctx.with_db(|db| db.insert_cross_session_message(&msg))?;
 
     if target_is_new {
@@ -608,7 +690,8 @@ pub fn read_messages(ctx: &DaemonContext, caller: &str, thread_id: Option<&str>)
     let ids: Vec<String> = pending.iter().map(|m| m.id.clone()).collect();
     if !ids.is_empty() {
         let now = now_secs();
-        ctx.with_db(|db| db.mark_cross_session_agent_consumed(&ids, now))?;
+        let deadline_secs = Config::load().cross_session.deadline_secs;
+        ctx.with_db(|db| db.mark_cross_session_agent_consumed(&ids, now, deadline_secs))?;
         ctx.delivery.emit(
             "crossmsg:agent-consumed",
             json!({ "session": caller, "count": ids.len() }),

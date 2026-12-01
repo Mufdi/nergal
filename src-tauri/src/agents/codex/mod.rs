@@ -25,3 +25,7 @@ pub mod setup;
 pub mod transcript;
 
 pub use adapter::CodexAdapter;
+
+#[cfg(test)]
+#[path = "thread_watch_tests.rs"]
+mod thread_watch_tests;

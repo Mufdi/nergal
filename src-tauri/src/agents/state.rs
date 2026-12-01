@@ -682,6 +682,10 @@ mod program_status_arming_tests;
 mod program_status_rereview_tests;
 
 #[cfg(test)]
+#[path = "state_thread_state_tests.rs"]
+mod state_thread_state_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

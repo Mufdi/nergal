@@ -1,0 +1,4 @@
+c7b2ebcdb7bc7905ee92b640d6708dc28f350b12  src-tauri/src/agents/codex/thread_watch_tests.rs
+477fa2011b2c7f32d875bfc86f24ef45f04c8d1c  src-tauri/src/agents/state_thread_state_tests.rs
+a0afb05540df3d5fbf0d890250a932259fc2307c  src-tauri/src/pty_thread_check_tests.rs
+7ba5d8f9a4c30b6c0600e12e6638d6bf94476304  src/stores/codexThreadNotice.test.ts

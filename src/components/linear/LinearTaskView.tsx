@@ -1110,8 +1110,9 @@ export function LinearIssueBody({
 
   const TSHIRT_LABELS: Record<number, string> = { 1: "XS", 2: "S", 3: "M", 4: "L", 5: "XL", 6: "XXL" };
 
-  const cardClass =
-    "flex flex-col gap-1.5 rounded-lg border border-border/40 bg-secondary/20 px-2.5 py-2";
+  const cardClass = isTab
+    ? "flex flex-col gap-1.5"
+    : "flex flex-col gap-1.5 rounded-lg border border-border/40 bg-secondary/20 px-2.5 py-2";
 
   // Linear's rail is three stacked cards: Properties (status/priority/assignee/
   // estimate/cycle + meta), Labels, Project.

@@ -12,8 +12,9 @@ The center area shows one session terminal at a time. A user who runs two or thr
 - A session is never shown in two panes at the same time.
 - Each pane fits its own terminal and sends its own `resize_session_terminal`.
 - The focused pane shows the focus halo when the terminal zone has focus. Other panes show the resting border.
-- New leader shortcuts: `leader ←` and `leader →` focus the neighbor pane. `leader i` opens the next open tab in a new pane beside the focused pane. `leader u` closes the focused pane.
-- `Alt+←/→` keeps cycling the focus zones. It does not move between panes, because inside the terminal it would shadow the agent's word jump.
+- `Alt+←` and `Alt+→` move focus between panes inside the terminal zone. At the first or last pane they leave the zone, as today.
+- New leader shortcuts: `leader ←` and `leader →` focus the neighbor pane from any zone. `leader i` opens the next open tab in a new pane beside the focused pane. `leader u` closes the focused pane.
+- With 2 or more panes, a pane focus changes the right panel's content but not the layout widths, and `Ctrl+Tab` cycles the focused pane through the tabs that are in no other pane.
 - Closing a pane does not close its session. The session stays an open TopBar tab with a live PTY.
 - A new pane gets refused with a toast when the center area has no room for one more pane of at least 60 columns.
 - Inline images and GIFs draw in every visible pane, not only in the focused one.
@@ -34,7 +35,7 @@ Out of scope:
 
 ### Modified Capabilities
 
-- `keyboard-shortcuts`: the requirement "Navigation shortcuts" changes. It adds `leader ←/→` for pane focus and states that `Alt+←/→` keeps cycling zones with any pane count.
+- `keyboard-shortcuts`: the requirement "Navigation shortcuts" changes. `Alt+←/→` walks the panes inside the terminal zone before it moves to the next zone, and `leader ←/→` focuses the neighbor pane.
 - `terminal-wezterm`: the requirement "The canvas draws inline images" changes. Images and GIFs animate in every visible pane, not only in the active terminal.
 - `quake-terminal`: the requirement "Per-region terminal rendering" changes. The `center` region holds one host per pane instead of one host.
 - `reading-mode`: the requirement "Reading mode toggle follows the focused surface" changes. A change of the terminal reading flag makes every visible pane fit again, not only the active terminal.
@@ -44,10 +45,10 @@ Out of scope:
 - Frontend only. No backend command, migration or config key changes. The backend already resizes, focuses and streams each session by session id.
 - `src/components/terminal/terminalService.ts`: per-pane hosts, per-pane fit, image gating by pane visibility.
 - `src/components/terminal/TerminalManager.tsx`: renders the pane row; a new `TerminalPane` component holds today's per-session effect.
-- `src/components/layout/Workspace.tsx`: the halo border moves from the terminal wrapper to each pane frame.
+- `src/components/layout/Workspace.tsx`: the halo border moves from the terminal wrapper to each pane frame; with 2 or more panes a pane focus applies no preset or collapse state.
 - `src/stores/workspace.ts`: `activeSessionIdAtom` becomes a read-write atom derived from a new `paneLayoutAtom`.
 - New `src/lib/paneLayout.ts` (pure helpers) and `src/stores/panes.ts` (store actions).
 - `src/stores/sessionTabs.ts`, `src/stores/pendingDeletes.ts`, `src/stores/git.ts`: closing or deleting a session also removes it from its pane.
-- `src/stores/shortcuts.ts`: four leader entries and a terminal blur that covers every pane.
+- `src/stores/shortcuts.ts`: pane-aware `Alt+←/→` and `Ctrl+Tab`, four leader entries, and a terminal blur that covers every pane.
 - `src/components/layout/TopBar.tsx`: the pane marker on tabs.
 - `docs/patterns.md`: navigation tiers and leader list.

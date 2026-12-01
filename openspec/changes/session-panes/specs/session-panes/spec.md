@@ -100,12 +100,18 @@ The pane store SHALL provide an action that opens a session in a new pane. The n
 - **AND** an info toast reads `No room for another pane`
 
 ### Requirement: Minimum pane width
-With 2 or more panes, each pane SHALL be at least as wide as 60 terminal columns plus its frame. The minimum width in pixels SHALL be `60 × cell width + 20`, where 20 px covers the frame border and padding. A row of width `W` SHALL have room for `N` panes when `N × minimum + (N − 1) × 8 <= W`, where 8 px is the width of a resize handle. A resize handle drag SHALL stop when a pane reaches the minimum width.
+With 2 or more panes, each pane SHALL be at least as wide as 60 terminal columns plus its frame. The minimum width in pixels SHALL be `60 × cell width + 20`, where 20 px covers the frame border and padding. A row of width `W` SHALL have room for `N` panes when `N × minimum + (N − 1) × 8 <= W`, where 8 px is the width of a resize handle. The px minimum given to each pane SHALL be `min(minimum, floor((W − (N − 1) × 8) / N))`, so the minimums never add up to more than the row. A resize handle drag SHALL stop when a pane reaches its minimum. When the row shrinks below room for its panes, every pane SHALL shrink with the row, no pane SHALL extend past the center panel, and each terminal SHALL fit its smaller pane.
 
 #### Scenario: Room for panes with 8 px cells
 - **GIVEN** the cell width is 8 px, so the minimum pane width is 500 px
 - **WHEN** the pane row is 1200 px wide
 - **THEN** the row has room for 2 panes (1008 px) and no room for 3 panes (1516 px)
+
+#### Scenario: A shrinking row squeezes the panes
+- **GIVEN** the minimum pane width is 500 px, three panes fill a 1600 px row, and the right panel is closed
+- **WHEN** the user presses `Ctrl+Shift+B` and the row shrinks to 1000 px
+- **THEN** each pane is about 328 px wide and no pane extends past the right edge of the row
+- **AND** each terminal sends `resize_session_terminal` with the columns that fit its pane
 
 #### Scenario: A drag stops at the minimum
 - **GIVEN** the minimum pane width is 500 px and two panes are 600 px wide each
@@ -151,7 +157,9 @@ The pane store SHALL provide an action that closes a pane by index, and the shor
 - **THEN** the layout holds `[s1]`
 
 ### Requirement: A closed or deleted session leaves its pane
-When a session leaves the TopBar tabs through a soft close or a delete, it SHALL leave its pane too. With 2 or more panes, its pane SHALL close by the rules of "Close a pane without closing its session", and no other session SHALL move into a pane. With 1 pane, the existing fallback SHALL apply: a soft close shows the rightmost remaining tab, and a delete shows the session it picks today, or the empty state. Undoing a soft close of a session that was in a pane of a layout with 2 or more panes SHALL reopen it in a new pane at its old index, clamped to the current pane count. When the session was the focused pane at close time, the reopened pane SHALL become focused.
+When a session leaves the TopBar tabs through a soft close or a delete, it SHALL leave its pane too. With 2 or more panes, its pane SHALL close by the rules of "Close a pane without closing its session", and no other session SHALL move into a pane. With 2 or more panes before the removal, the cleanup after a delete SHALL activate no session, even when the deleted session was in no pane, and its toast SHALL read `Session cleaned up` with the description `Session removed.` plus the existing archive and warning suffixes. With 1 pane, the existing fallback and copy SHALL apply: a soft close shows the rightmost remaining tab, and a delete shows the session it picks today, or the empty state.
+
+Undoing a soft close of a session that was in a pane of a layout with 2 or more panes SHALL restore it this way: when the session is already in a pane, that pane SHALL get focus if it was focused at close time and no pane SHALL be added; when the layout is one empty pane, the session SHALL fill it; otherwise it SHALL reopen in a new pane at its old index, clamped to the current pane count, and SHALL get focus if it was focused at close time.
 
 #### Scenario: Soft close of a pane session
 - **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 1, and the TopBar tabs are `[s1, s2, s3]`
@@ -169,6 +177,22 @@ When a session leaves the TopBar tabs through a soft close or a delete, it SHALL
 - **WHEN** the user presses `Ctrl+Shift+T` within 5 seconds
 - **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
 
+#### Scenario: Undo of a session that is already back in a pane
+- **GIVEN** the user soft-closed `s2` from pane 2 of `[s1, s2]` while pane 2 was focused, and then activated `s2` from the sidebar, so the layout is `[s2]`
+- **WHEN** the user presses Undo on the toast within 5 seconds
+- **THEN** the layout holds `[s2]`, one pane only
+
+#### Scenario: Undo into a single empty pane
+- **GIVEN** the user soft-closed `s2` from `[s1, s2]`, then soft-closed `s1` with no other tab, so the layout is one empty pane
+- **WHEN** the user presses Undo on the toast of `s2`
+- **THEN** the layout holds `[s2]` and no pane holds `null`
+
+#### Scenario: Cleanup with two panes does not switch sessions
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the deleted session `s5` is in no pane while its workspace also holds `s4`
+- **WHEN** the delete of `s5` finishes its cleanup
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
+- **AND** the toast description starts with `Session removed.`
+
 #### Scenario: Delete of a pane session
 - **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the workspace of `s2` also holds `s4`
 - **WHEN** the delete of `s2` finishes its cleanup
@@ -176,7 +200,7 @@ When a session leaves the TopBar tabs through a soft close or a delete, it SHALL
 - **AND** `s4` is in no pane
 
 ### Requirement: Each pane renders and fits its own terminal
-Each pane with a session SHALL show the live canvas terminal of that session. Every pane terminal SHALL keep painting its grid updates, focused or not. When a pane changes size, its terminal SHALL fit the new size and SHALL send `resize_session_terminal` with its own session id. A session that leaves a pane SHALL keep its PTY and its terminal. Showing that session again in any pane SHALL reuse the same terminal: no new PTY and no second `terminal_attach`. A pane whose session is waiting for a worktree delete SHALL show the existing delete card instead of the terminal.
+Each pane with a session SHALL show the live canvas terminal of that session. Every pane terminal SHALL keep painting its grid updates, focused or not. When a pane changes size, its terminal SHALL fit the new size and SHALL send `resize_session_terminal` with its own session id. A session that leaves a pane SHALL keep its PTY and its terminal. Showing that session again in any pane SHALL reuse the same terminal: no new PTY and no second `terminal_attach`. A pane whose session is waiting for a worktree delete SHALL show the existing delete card instead of the terminal, and the card's Delete button SHALL take keyboard focus only in the focused pane. A pane whose session is `completed` SHALL show no terminal. A terminal that is still spawning SHALL land in the pane that holds its session when the spawn ends, at the size of that pane.
 
 #### Scenario: Each pane gets its own size
 - **GIVEN** the layout holds `[s1, s2]` and each pane fits 120 columns
@@ -188,18 +212,38 @@ Each pane with a session SHALL show the live canvas terminal of that session. Ev
 - **WHEN** `s2` receives a grid update that writes `done` on row 3
 - **THEN** the canvas of `s2` shows `done` on row 3 without a focus change
 
+#### Scenario: A completed session clears its pane
+- **GIVEN** pane 1 of `[s1, s2]` shows `s1`, and session `s6` has status `completed`
+- **WHEN** `s6` replaces the session of pane 1
+- **THEN** pane 1 shows no terminal, and the container of `s1` is hidden
+
+#### Scenario: A spawn ends at its pane's size
+- **GIVEN** `s3` opens in a new pane and its terminal is still spawning when the panes reset to equal sizes
+- **WHEN** the spawn ends
+- **THEN** `resize_session_terminal` for `s3` receives the columns that fit its final pane width
+
 #### Scenario: Moving a session reuses its terminal
 - **GIVEN** `s2` is attached and shown in pane 2 of `[s1, s2]`
 - **WHEN** pane 2 closes and `s2` later opens in a new pane
 - **THEN** no `start_claude_session` spawns a new PTY for `s2` and `terminal_attach` is not called again for `s2`
 
 ### Requirement: Pane focus and halo
-A mouse down anywhere inside a pane SHALL make it the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. Keyboard focus that reaches the input of a pane terminal by any path SHALL also make that pane the focused pane. Keys that the app forwards to "the active terminal" (`Tab`, `Shift+Tab` and the `leader .` passthrough) SHALL go to the terminal of the focused pane. When the terminal zone has focus, the focused pane frame SHALL show the focus halo (`border-primary` with the panel glow and pulse settings) and every other pane frame SHALL show `border-border`. When another zone has focus, every pane frame SHALL show `border-border`. Moving focus from one pane to another SHALL report `terminal_focus` false for the old session and true for the new one.
+A mouse down anywhere inside a pane SHALL make it the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. Keyboard focus that reaches the input of a pane terminal by any path SHALL also make that pane the focused pane. Keys that the app forwards to "the active terminal" (`Tab`, `Shift+Tab` and the `leader .` passthrough) SHALL go to the terminal of the focused pane. When the terminal zone has focus, the focused pane frame SHALL show the focus halo (`border-primary` with the panel glow and pulse settings) and every other pane frame SHALL show `border-border`. When another zone has focus, every pane frame SHALL show `border-border`. Moving focus from one pane to another SHALL report `terminal_focus` false for the old session and true for the new one. A terminal that finishes spawning SHALL take keyboard focus only when its pane is the focused pane at that moment.
 
 #### Scenario: A click focuses a pane
 - **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, and the panel zone has focus
 - **WHEN** the user clicks inside pane 2
 - **THEN** `focusedIndex` is 1, `focusZoneAtom` is `"terminal"`, and the input of `s2` holds keyboard focus
+
+#### Scenario: A click on the frame padding focuses a pane
+- **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, and the input of `s1` holds keyboard focus
+- **WHEN** the user clicks the padding of the frame of pane 2, outside its canvas
+- **THEN** `focusedIndex` is 1 and the input of `s2` holds keyboard focus
+
+#### Scenario: A finished spawn does not steal the focus
+- **GIVEN** `s3` opened in pane 2 of `[s1, s3]` and is still spawning, and the user then clicked pane 1
+- **WHEN** the spawn of `s3` ends
+- **THEN** `focusedIndex` is 0 and the input of `s1` still holds keyboard focus
 
 #### Scenario: Only the focused pane shows the halo
 - **GIVEN** the layout holds `[s1, s2, s3]`, pane 2 is focused, and the terminal zone has focus
@@ -281,3 +325,41 @@ With 2 or more panes, each TopBar tab whose session is in a pane SHALL show a 2 
 - **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
 - **WHEN** the user clicks the TopBar tab `s2`
 - **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+### Requirement: A pane focus keeps the layout
+With 1 pane, a session switch SHALL apply the session's layout preset and right-panel collapse state as before. With 2 or more panes, a pane focus SHALL change the content of the right panel to the focused session, and SHALL NOT change the width of the center area or the open or closed state of the right panel. A session with a plan in review SHALL still open the right panel when its pane gets focus. While 2 or more panes are open, the right panel's open or closed state SHALL be one shared value. It SHALL take the focused session's value when the second pane opens, and SHALL pass its value to the remaining session when the layout goes back to 1 pane.
+
+#### Scenario: Focusing a pane keeps the widths
+- **GIVEN** the layout holds `[s1, s2]`, the right panel is closed, and `s2` last used the `doc-review` preset with its right panel open
+- **WHEN** the user focuses pane 2
+- **THEN** the right panel stays closed and the center width is unchanged
+- **AND** no pane terminal sends `resize_session_terminal`
+
+#### Scenario: The panel content follows the focused pane
+- **GIVEN** the layout holds `[s1, s2]`, the right panel is open on the git view of `s1`, and `s2` uses the files view
+- **WHEN** the user focuses pane 2
+- **THEN** the right panel shows the files view of `s2` at the same width
+
+#### Scenario: Back to one pane keeps the panel state
+- **GIVEN** the layout holds `[s1, s2]` with the right panel open, and `s1` was saved with its right panel closed
+- **WHEN** pane 2 closes
+- **THEN** the right panel stays open
+
+### Requirement: Session cycling with two or more panes
+With 2 or more panes and the terminal or sidebar zone focused, `Ctrl+Tab` and `Ctrl+Shift+Tab` SHALL replace the session of the focused pane with the next or previous TopBar tab, skipping tabs whose session is in another pane. When no such tab exists, they SHALL change nothing. With 1 pane, they SHALL cycle as before. `Ctrl+1..9` SHALL keep selecting session N of the target workspace and SHALL follow the activation rules: focus its pane when it is in one, else replace the session of the focused pane.
+
+#### Scenario: Ctrl+Tab skips sessions in other panes
+- **GIVEN** the TopBar tabs are `[s1, s2, s3, s4]`, the layout holds `[s1, s2]`, and `focusedIndex` is 0
+- **WHEN** the user presses `Ctrl+Tab` twice
+- **THEN** the layout holds `[s4, s2]` after the second press, with `[s3, s2]` after the first
+- **AND** pane 2 keeps `s2` the whole time
+
+#### Scenario: Ctrl+Tab with every tab in a pane
+- **GIVEN** the TopBar tabs are `[s1, s2]` and the layout holds `[s1, s2]`
+- **WHEN** the user presses `Ctrl+Tab`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is unchanged
+
+#### Scenario: Ctrl+number focuses a pane session
+- **GIVEN** the target workspace lists `s1`, `s2` and `s3`, and the layout holds `[s1, s2]` with `focusedIndex` 0
+- **WHEN** the user presses `Ctrl+2`
+- **THEN** `focusedIndex` is 1 and the layout holds `[s1, s2]`

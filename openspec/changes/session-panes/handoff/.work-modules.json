@@ -11,8 +11,8 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 1,
+    "verdict": "REVISE"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move shortcut; FRI-641 layout persistence and restore.",
@@ -23,8 +23,17 @@
     "active_session_semantics": "activeSessionIdAtom keeps meaning the focused session so its readers stay untouched.",
     "close_pane": "Closing a pane does not kill the session; it stays an open TopBar tab.",
     "single_pane": "With one pane everything behaves exactly as today.",
-    "reversible_defaults": "Architect picks and documents in design.md: equal split with resizable handles, 60-column minimum with a refusal toast, TopBar keeps all open sessions with pane tabs underlined, TopBar click on a pane session focuses that pane, leader Left/Right focuses the neighbor pane (orchestrator revision: Alt+Left/Right stays a zone cycle to avoid shadowing the agent's word jump), leader i opens the next tab in a new pane, leader u closes the focused pane.",
-    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
+    "reversible_defaults": "Architect picks and documents in design.md: equal split with resizable handles, 60-column minimum with a refusal toast, TopBar keeps all open sessions with pane tabs underlined, TopBar click on a pane session focuses that pane, leader i opens the next tab in a new pane, leader u closes the focused pane.",
+    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use.",
+    "pane_focus_keys": "User decision (2026-12-01): Alt+Left/Right walks the panes inside the terminal zone; from the edge pane it exits to the neighbor zone (sidebar / right panel); re-entering the terminal zone keeps the focused pane. Alt+Left/Right is already Nergal-owned, so no new shadow. leader Left/Right stays as an extra that works from any zone, no wrap at edges.",
+    "multi_pane_layout": "Reversible default (plan review round 1): with 2+ panes a pane focus does not apply the session's layout preset or right-panel collapse state; the right panel content still follows the focused session; 1 pane behaves as today.",
+    "multi_pane_cycling": "Reversible default (plan review round 1): with 2+ panes Ctrl+Tab / Ctrl+Shift+Tab cycle the focused pane through tabs not shown in another pane; Ctrl+1..9 focuses the session's pane if it is in one, else replaces the focused pane's session."
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R1 REVISE (1 critical, 1 high, 6 medium, 6 low); all 14 items addressed in Revision 1; Alt+Left/Right pane walk restored by user decision"
+    }
+  ]
 }

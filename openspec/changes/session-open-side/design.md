@@ -1,0 +1,161 @@
+## Context
+
+FRI-639 (`session-panes`) adds a pane layout to the center area. Its store gives this change the actions it needs: `openInNewPaneAction`, `closePaneAction`, `focusPaneBySessionAction`, the pure helpers `openPaneBeside` and `paneIndexOf`, and `measurePaneCapacity()`. A write to `activeSessionIdAtom` already means "show this session in the focused pane, or focus its pane". A session moves between pane hosts without a new PTY or a new attach, because `terminalService` keeps one entry per session and re-parents its container.
+
+Today the user opens a session in three places, all with the tab behavior:
+
+- The sidebar row: `SessionRow` `onClick` and `onKeyDown` Enter call `handleSessionClick` (`Sidebar.tsx:596-612`). The keyboard list handler clicks the selected row on `Enter` (`Sidebar.tsx:154-157`).
+- The collapsed sidebar icons (`Sidebar.tsx:278`) and the TopBar tabs (`TopBar.tsx:378-380`, `:488`).
+- The new-session modal: `AgentPickerModal` calls `onPick(agentId, launchOptions, envShells)` (`AgentPickerModal.tsx:243`), then `spawnSession` creates the session and calls `addAndActivateSessionAtom` (`Sidebar.tsx:641`).
+
+No context menu or menu primitive exists. `docs/design.md` §7.2 lists two ad-hoc dropdowns and asks to promote a shared `dropdown-menu.tsx` on `@base-ui/react/menu` when a third one is needed. The installed `@base-ui/react` (1.4.1) ships `menu` and `context-menu`, and `context-menu` reuses the `menu` parts.
+
+`Ctrl+Enter` is the global `fullscreen-terminal` entry (`shortcuts.ts:704-710`). The dispatcher runs at window capture and already yields this entry to text fields and to the worktree gate (`useKeyboardShortcuts.ts:281-287`, `:351`). It does nothing while a dialog is mounted (`useKeyboardShortcuts.ts:260-261`).
+
+Settled with the user (2026-12-01): the side-or-tab choice uses a modifier. A plain click or `Enter` keeps the tab behavior; `Ctrl+click` or `Ctrl+Enter` opens beside.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Open any session beside from the sidebar, the collapsed sidebar, the TopBar and the new-session modal.
+- A session menu with the pane actions next to today's row actions.
+- Move a session from a pane to a tab, and back, without a restart.
+- One shared menu primitive for the next menus.
+
+**Non-Goals:**
+
+- Changes to the FRI-639 pane model, its actions or its shortcuts.
+- Layout persistence (FRI-641).
+- A keyboard way to open the menu itself. Every menu action has a keyboard path already (see D6).
+- Drag and drop of a tab into a pane.
+
+## Decisions
+
+### D1. One placement value, decided by a pure helper
+
+A pure `openPlacement({ ctrlKey, shiftKey, altKey, metaKey })` in `src/lib/sessionOpenIntent.ts` returns `"beside"` when `Ctrl` is the only modifier, else `"focused"`. Every entry point calls it, so the modifier rule lives in one place and vitest covers it in the node environment.
+
+A store action `openSessionAction({ sessionId, placement, capacity })` in `src/stores/sessionPlacement.ts` applies the placement:
+
+- `focused`: `replaceFocusedPaneAction(sessionId)` (FRI-639), which writes `activeSessionIdAtom`.
+- `beside`: `openInNewPaneAction({ sessionId, capacity })` (FRI-639). It focuses the pane of a session that is already in one, fills a single empty pane, opens a new pane, or refuses with its toast.
+
+The components keep their side effects around the action: `handleSessionClick` keeps the transcript branch for a `completed` session and the `continue` launch mode (`Sidebar.tsx:597-608`), and then sets the focus zone and focuses the terminal as today (`:610-611`). With no room, the action returns `"no-room"` and the component leaves the focus where it was.
+
+Alternatives considered:
+
+- A per-session "open beside" toggle in the TopBar or the sidebar. A second state to explain, and it does not match the settled modifier rule.
+- `Shift+click` for beside. `Shift+click` reads as "select a range" in lists, and the user chose `Ctrl`.
+- Accept `Meta+click` as well. Useful only on macOS, which is frozen; it can come with the macOS work.
+
+### D2. `Ctrl+Enter` in the sidebar: the fullscreen entry yields
+
+The dispatcher handles `Ctrl+Enter` before any React handler. So the sidebar cannot claim the key by itself. A pure `ctrlEnterOwner({ inNonTerminalField, inSidebarZone, sidebarSessionSelected })` returns `"field"`, `"sidebar"` or `"fullscreen"`. The dispatcher computes the inputs from the event target and the selected sidebar row (`[data-focus-zone='sidebar'] [data-nav-selected='true'][data-session-id]`). When the owner is not `"fullscreen"`, the `fullscreen-terminal` entry returns without `preventDefault`, the same way it yields to text fields today (`useKeyboardShortcuts.ts:351`). The event then reaches the sidebar's React `onKeyDown`.
+
+`handleSidebarKeyDown` (`Sidebar.tsx:125-158`) gets a `Ctrl+Enter` branch before its modifier bail (`:126`). It matches `event.code` `Enter` or `NumpadEnter`, the same physical key the registry matched. It dispatches a synthetic `click` with `ctrlKey: true` on the selected row. `SessionRow`'s click handler reads the modifier through `openPlacement`. So mouse and keyboard share one path, as `Enter` already does with `selectedItem.click()` (`:154-157`).
+
+Shadowing analysis:
+
+- Lost: `Ctrl+Enter` as fullscreen while the sidebar zone holds focus with a session row selected. Fullscreen stays one `Alt+→` away, and it still works from the sidebar when a workspace row is selected.
+- Unchanged: `Ctrl+Enter` in the terminal, panel and quake zones, in text fields, in the worktree gate, and in dialogs. The agent never sees a key typed with the sidebar focused, so no agent binding changes. The deliberate shadow of Claude Code's send-now in the terminal (`docs/shortcuts.md`, "Deliberate shadows") is unchanged.
+- The sidebar handler only runs for a target inside the sidebar zone. A user who keeps the terminal focused and hovers a row keeps fullscreen on `Ctrl+Enter`.
+
+Alternatives considered:
+
+- A leader chord (`leader enter`). It works from any zone but needs a selected row, which exists only in the sidebar. The settled decision names `Ctrl+Enter`.
+- Make `fullscreen-terminal` a `scope: "app"` entry. That scope is about the agent dispute in the terminal zone, not about the sidebar.
+- Stop the event in a sidebar capture listener. It would run after the window-capture dispatcher, so it never sees the key.
+
+### D3. The new-session modal: `Ctrl+Enter` creates beside
+
+The modal owns its keys while it is mounted, because the dispatcher returns early under a dialog. So `Ctrl+Enter` in the modal has no collision. `commit(idx)` becomes `commit(idx, placement)`. Every `Enter` branch passes `openPlacement(e)`: the container (`AgentPickerModal.tsx:277-281`), the startup-command input (`:440-444`), the environment-shell cwd and command inputs (`:574-577`, `:620-623`). A `Ctrl+Enter` on the add-shell row commits beside instead of adding a shell, because the `Ctrl` branch runs first. The double click on a card (`:364`) and the digits (`:282-289`) stay `focused`. `onPick` gains a fourth argument `placement`. The key hints gain `Ctrl+Enter` · `create beside`.
+
+`spawnSession` passes the placement to a new store action `addAndPlaceSessionAction({ session, placement, capacity })`. It adds the session to its workspace, expands the workspace and marks the session fresh, exactly like `addAndActivateSessionAtom` (`sessionActivation.ts:10-24`), and then applies the placement. `addAndActivateSessionAtom` stays for its other callers.
+
+A new session must never end up hidden. So for `beside`, the action first asks the pure `openPaneBeside(layout, id, capacity)` (FRI-639) whether the open would be refused. On `"no-room"` it uses `focused` instead and shows its own toast: `No room for another pane`, `Opened in the focused pane. Each pane needs at least 60 columns.` This avoids the FRI-639 toast, whose text says nothing opened. Otherwise it calls `openInNewPaneAction`.
+
+The terminal of a new session starts with `resume: null` in both placements: `launchAndConsume` reads the fresh flag, as it does today.
+
+Alternatives considered:
+
+- An "Open beside" row in the modal. It adds a row to the index cursor (`optIdx` is load-bearing), and the user must reach it before every creation.
+- Keep the modal open on no room. The user would have to cancel or retry, for a session that can show in the focused pane right away.
+
+### D4. A shared menu primitive
+
+New `src/components/ui/dropdown-menu.tsx` on `@base-ui/react/menu` and `@base-ui/react/context-menu`, mirroring `src/components/ui/select.tsx`: `data-slot` names, a `Portal` + `Positioner` at `z-[60]` (`select.tsx:88`), and a `Popup`. The surface is navigational, so it uses `rounded-md border border-border bg-card shadow-lg` (`docs/design.md` §7.5). Items use the row density of the app (`text-[11px]`, `px-2 py-1`) and `data-highlighted:bg-secondary`. Exports: `MenuRoot`, `MenuTrigger`, `ContextMenuRoot`, `ContextMenuTrigger`, `MenuContent`, `MenuItem`, `MenuSeparator`. Base UI gives arrow navigation, typeahead, `Escape`, outside-click dismiss and focus return.
+
+`docs/design.md` §7.2 changes from a gap to the documented primitive. The two existing ad-hoc dropdowns stay as they are; they move when someone next touches them.
+
+Alternatives considered:
+
+- Another ad-hoc absolute `div` with a `fixed inset-0` click catcher, like the TopBar editor picker. No keyboard navigation, no positioning near the cursor for a right-click, and a third copy of the same code.
+- A Base UI `Popover` with buttons. It lacks menu roles, typeahead and roving focus.
+
+### D5. The session menu content is a pure function
+
+`sessionMenuItems({ surface, inPane, paneCount, completed, canDelete })` in `src/lib/sessionOpenIntent.ts` returns the ordered item ids from the spec table. `SessionMenu` (`src/components/session/SessionMenu.tsx`) renders them inside `MenuContent` and runs their actions. It takes callbacks for the surface items (`onRename`, `onDelete`, `onCloseTab`), so the sidebar keeps its rename and delete flows (`SessionRow.tsx:194`, `useSessionActions` at `Sidebar.tsx:214-247`) and the TopBar keeps `softCloseSessionAction`.
+
+Triggers:
+
+- Sidebar row: a `ContextMenuRoot` around the row, plus a `Session actions` button in the hover group next to `Rename` and `Delete` (`SessionRow.tsx:187-218`). The button stops click propagation so the row does not open the session.
+- TopBar tab: a `ContextMenuRoot` around the tab button (`TopBar.tsx:484-498`), rendered through `render` so the button keeps its drag and middle-click handlers.
+
+The menu popup renders in a portal, but React events still bubble through the React tree. So `Enter` on a menu item would reach `handleSidebarKeyDown` and click the selected row. That handler already guards dialogs for the same reason (BUG-16, `Sidebar.tsx:129-132`). It gains the same guard for `[role="menu"]`. The hover-letter listener (`Sidebar.tsx:80-113`) gains it too, so typeahead `d` or `r` inside the menu never deletes or renames a row.
+
+Focus on dismiss follows `docs/patterns.md` §5.1: closing the TopBar menu without an action restores the terminal focus. The sidebar menu is part of the sidebar zone, so Base UI returns the focus to its trigger and the zone stays `sidebar`. An item that opens a session moves the focus to the terminal through D1.
+
+Alternatives considered:
+
+- Only a hover button, no right-click. Right-click is the gesture users try first on a tab.
+- Pane actions in the TopBar only. The sidebar is where the user picks sessions, and it already holds the row actions.
+
+### D6. Pane to tab and back
+
+`Move to tab` calls `moveSessionToTabAction(sessionId)`: `closePaneAction(paneIndexOf(layout, sessionId))` when the session is in a pane and the layout has 2 or more panes, else nothing. FRI-639 guarantees the rest: the session stays a tab, the PTY stays alive, and a later show re-parents the same terminal.
+
+The keyboard paths reuse FRI-639 entries: `leader u` (`close-pane`) moves the focused pane session to a tab, and `leader i` opens the next tab beside. A tab picked by the user goes beside with `Ctrl+Enter` on its sidebar row. So this change adds no registry entry and no new shadow.
+
+Alternatives considered:
+
+- A separate `move-pane-to-tab` entry. It would duplicate `leader u` with another key and label.
+- `leader 1..9` to open session N beside, mirroring `Ctrl+1..9`. Reasonable later, but not needed for the asked move, and digits are a family worth a separate decision.
+
+### Flow
+
+```mermaid
+flowchart TD
+  G1["Sidebar row click / Enter"] --> P{openPlacement}
+  G2["Ctrl+Enter, sidebar zone, session row selected"] --> SC["synthetic Ctrl+click on the row"] --> P
+  G3["TopBar tab click"] --> P
+  G4["Menu: Open beside"] --> B
+  P -- focused --> F["replaceFocusedPaneAction"]
+  P -- beside --> B["openInNewPaneAction"]
+  B -- no-room --> T1["toast: No room for another pane"]
+  M["Modal Enter / Ctrl+Enter"] --> N["addAndPlaceSessionAction"]
+  N -- focused --> F
+  N -- beside, room --> B
+  N -- beside, no room --> F2["focused + toast: Opened in the focused pane"]
+  MT["Menu: Move to tab / leader u"] --> C["closePaneAction"]
+  F --> R["TerminalPane re-parents the session entry"]
+  B --> R
+  C --> R
+```
+
+## Risks / Trade-offs
+
+- [`Ctrl+Enter` in the sidebar surprises a user who expects fullscreen] → It only applies with a session row selected in the sidebar zone. Fullscreen keeps working from every other zone and from a workspace row. `docs/patterns.md` documents the rule.
+- [The synthetic click carries no real pointer data] → `SessionRow` reads only the modifier flags. `Enter` already uses `click()` the same way.
+- [A portaled menu leaks keys into the sidebar handlers] → Both sidebar key handlers guard `[role="menu"]`, like the BUG-16 dialog guard. Walk step 9.6 presses `Enter`, `d` and `r` inside the menu.
+- [Base UI menu keys in WebKitGTK] → Base UI reads `event.key` for menu navigation, the same way the Linear dropdowns do, which already work on WebKitGTK.
+- [The TopBar tab becomes a context-menu trigger and loses drag] → The trigger renders the existing button through `render`, so its `draggable` and mouse handlers stay. Walk step 9.5 drags a tab after the change.
+- [FRI-639 changes an action name during its build] → implementation.md lists the FRI-639 symbols this change uses. A rename there needs a matching edit here before this build starts.
+
+## Migration Plan
+
+Frontend only, no data migration. Build after FRI-639 lands in the batch branch. Rollback is a revert of the change; the FRI-639 shortcuts keep working without it.
+
+## Open Questions
+
+None blocking. Two reversible defaults to confirm in the walk: no new registry entry for the pane-to-tab move (D6), and the focused fallback for a new session created beside without room (D3).

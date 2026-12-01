@@ -1,0 +1,29 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "session-open-side",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-640",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 0,
+    "verdict": null
+  },
+  "interview_answers": {
+    "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move; FRI-641 layout persistence and restore.",
+    "depends_on": "FRI-639 (change session-panes, plan approved, not built). This change uses its store actions and does not modify its capability.",
+    "side_vs_tab": "User decision: the choice is by modifier. Plain click / Enter on a sidebar session opens it in the focused pane (tab behavior, as today); Ctrl+click / Ctrl+Enter opens it beside in a new pane.",
+    "modal_choice": "Architect default (reversible): in AgentPickerModal Enter creates in the focused pane, Ctrl+Enter creates beside; no extra row in the modal. A beside creation without room falls back to the focused pane with an info toast.",
+    "ctrl_enter_scope": "Ctrl+Enter is the global fullscreen-terminal entry; it yields to the sidebar only when the event target is in the sidebar zone and the selected sidebar row is a session row. Everywhere else fullscreen is unchanged.",
+    "session_menu": "Architect default (reversible): new shared dropdown-menu primitive on @base-ui/react menu + context-menu (design.md §7.2). Opens by right-click on a sidebar row or TopBar tab and by a 'Session actions' hover button on the sidebar row. Items: Open beside / Move to tab (pane-aware) + Rename/Delete (sidebar) or Close tab (TopBar).",
+    "move_shortcuts": "Architect default (reversible): no new registry entry. leader u (FRI-639 close-pane) is the pane->tab move; leader i and sidebar Ctrl+Enter are the tab->pane moves.",
+    "no_restart": "Moving never restarts the PTY nor loses scrollback: FRI-639 re-parents the single Entry per session; no second terminal_attach.",
+    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
+  },
+  "events": []
+}

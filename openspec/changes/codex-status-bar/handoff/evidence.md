@@ -38,3 +38,11 @@ Exit 0 (no diff).
 ## Not done
 
 Task 6.4 (walk against a live Codex session) stays open. `npx tsc --noEmit` not run: no frontend file changed.
+
+## Review fixes
+
+- Nit 2: rate cell percentages are clamped to 0..100 (`rollout_tail.rs` RateCell). Red: `rollout_tail_review_tests.rs` (87eb96e7, hash 577ea5d0f59fafcffda158744c060b56d8ef8047), 2 clamp tests failed before the fix.
+- Nit 3: the same file pins limit_id absent / case-insensitive, the 285-315 minute tolerance, a missing resets_at and windows missing used_percent or window_minutes.
+- Nit 5: `rustfmt --edition 2024 --config skip_children=true --check` on rollout_tail.rs, rollout_tail_status_tests.rs and rollout_tail_review_tests.rs: clean. `cargo test --lib rollout_tail`: 26 passed. Locked hashes unchanged (90e57014..., 577ea5d0...).
+- Nit 1 accepted: after an idle reset the cell keeps its value until the next turn; clearing it needs a timer in the status bar and the next turn corrects it.
+- Nit 4 unchanged: the replay on resume emits one status per historical record, as before this change; the final state is correct.

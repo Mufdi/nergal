@@ -33,10 +33,10 @@
 ## 6. Verification
 
 - [x] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched Rust files
-- [ ] 6.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
-- [ ] 6.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
-- [ ] 6.4 Walk: `T` on a vault row and in the vault detail opens the issue in a tab; `O` and the Obsidian icon (row, detail, tab) open the note in Obsidian; the vault detail has the Linear detail's size, layout and resize handle
-- [ ] 6.5 Walk: in the Linear panel list, a vault row shows the "Open as tab (T)" icon next to the Obsidian icon, like a Linear row; clicking it opens the vault tab and does not open the detail
-- [ ] 6.6 Walk: open a vault detail and press `ArrowDown` repeatedly; the highlight moves over Open as tab, Open in Obsidian and Edit body (on an editable note), stops at the ends, and `Enter`/`Space` runs the highlighted action; the same in the vault tab (without Open as tab)
-- [ ] 6.7 Walk: drag the bottom-left and bottom-right corners of the vault detail; the card resizes as the Linear detail does
-- [ ] 6.8 Walk: in the vault detail press `M`, type, press `Esc`; the body shows read-only and `ArrowDown`, `O` and `M` work immediately without clicking the card
+- [x] 6.2 Walk: `V` in the Linear panel shows the vault backlog and closed issues with a vault marker, and `V` again hides them; the choice survives a restart
+- [x] 6.3 Walk: `Enter` on a vault issue opens its detail; on a backlog note `M` edits the body and `Ctrl+S` saves it (Obsidian shows the new body with the same properties); on a closed note `M` does nothing
+- [x] 6.4 Walk: `T` on a vault row and in the vault detail opens the issue in a tab; `O` and the Obsidian icon (row, detail, tab) open the note in Obsidian; the vault detail has the Linear detail's size, layout and resize handle
+- [x] 6.5 Walk: in the Linear panel list, a vault row shows the "Open as tab (T)" icon next to the Obsidian icon, like a Linear row; clicking it opens the vault tab and does not open the detail
+- [x] 6.6 Walk: open a vault detail and press `ArrowDown` repeatedly; the highlight moves over Open as tab, Open in Obsidian and Edit body (on an editable note), stops at the ends, and `Enter`/`Space` runs the highlighted action; the same in the vault tab (without Open as tab)
+- [x] 6.7 Walk: drag the bottom-left and bottom-right corners of the vault detail; the card resizes as the Linear detail does
+- [x] 6.8 Walk: in the vault detail press `M`, type, press `Esc`; the body shows read-only and `ArrowDown`, `O` and `M` work immediately without clicking the card

@@ -27,8 +27,8 @@
 
 ## 6. Verification
 
-- [ ] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched files
-- [ ] 6.2 Walk: with the switch on (default), the left arrow on an empty prompt of a new Claude Code session does not open the agents view, and the Tasks panel fills when the agent uses its todo tools
-- [ ] 6.3 Walk: with the switch off, a new Claude Code session opens the agents view with the left arrow again
-- [ ] 6.4 Walk: a session moved to the agents view with the switch off, then closed in Nergal, opens again in its tab (Nergal stops the idle background copy first)
-- [ ] 6.5 Walk: send a session to the agent view with the switch off, return to it, turn the switch on, close and reopen it in Nergal: it opens in its tab with its history and no "No conversation found" error
+- [x] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; `npx tsc --noEmit`; `pnpm test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched files
+- [x] 6.2 Walk: with the switch on (default), the left arrow on an empty prompt of a new Claude Code session does not open the agents view, and the Tasks panel fills when the agent uses its todo tools
+- [x] 6.3 Walk: with the switch off, a new Claude Code session opens the agents view with the left arrow again
+- [x] 6.4 Walk: a session moved to the agents view with the switch off, then closed in Nergal, opens again in its tab (Nergal stops the idle background copy first)
+- [x] 6.5 Walk: send a session to the agent view with the switch off, return to it, turn the switch on, close and reopen it in Nergal: it opens in its tab with its history and no "No conversation found" error

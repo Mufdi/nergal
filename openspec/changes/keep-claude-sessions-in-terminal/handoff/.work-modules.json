@@ -2,7 +2,7 @@
   "tier": "S",
   "ceremony": "quick-fix",
   "risk_tier": "medium",
-  "spec_target": "cc-adapter, agent-adapter",
+  "spec_target": "cc-adapter, agent-adapter, session-continuity",
   "tracker": {
     "system": "linear",
     "id": "FRI-625",

@@ -13,4 +13,4 @@
 ## 3. Verification
 
 - [x] 3.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test`; rustfmt with `--edition 2024 --config skip_children=true` on the touched files
-- [ ] 3.2 Walk: in the installed `.deb`, a Codex session that finished a turn returns a summary from `get_session` shortly after the first call
+- [x] 3.2 Walk: in the installed `.deb`, a Codex session that finished a turn returns a summary from `get_session` shortly after the first call

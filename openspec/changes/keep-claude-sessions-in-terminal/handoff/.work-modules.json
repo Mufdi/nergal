@@ -1,0 +1,29 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "medium",
+  "spec_target": "cc-adapter",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-625",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "agent_view_switch": "Setting, active by default (user, 2026-12-01). Inject CLAUDE_CODE_DISABLE_AGENT_VIEW=1 at spawn of Nergal's Claude Code sessions; off restores Claude Code's normal behavior.",
+    "env_var_verified": "CLAUDE_CODE_DISABLE_AGENT_VIEW exists in Claude Code 2.1.333 (binary strings: 'Disable agent view (claude agents, --bg, /background, the on-demand daemon) ... Equivalent to CLAUDE_CODE_DISABLE_AGENT_VIEW=1').",
+    "edge_cases": "User asked not to hunt extreme pathological edge cases; report only crashes, file access, unintended PTY replies, unbounded memory/CPU."
+  },
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "iprev R1 REVISE (2 medium, 4 low; approach changed to launch_env) -> R2 APPROVED (5 low folded in)"
+    }
+  ]
+}

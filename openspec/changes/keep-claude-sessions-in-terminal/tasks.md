@@ -21,9 +21,9 @@
 
 ## 5. Resume through a background continuation (walk finding)
 
-- [ ] 5.1 Test (Red): pure tests in `src-tauri/src/agents/claude_code/conversation_chain_tests.rs` for "A stub continuation is not followed", "A stored stub resumes its predecessor", "A stored stub without a predecessor is kept", "Continued conversation resumes its continuation", and `continuation_ids` (the id first, then each forward link with a transcript, cycle-safe)
-- [ ] 5.2 Resolve the chain in `src-tauri/src/agents/claude_code/conversation.rs`: a transcript holds conversation when it has a top-level `user` or `assistant` row; `follow_continuations` skips stub links; `pick_resume_id` walks back to the predecessor of a stub stored id; add `continuation_ids`
-- [ ] 5.3 Run the background gate in `start_claude_session` (`src-tauri/src/pty.rs`) for every id of `continuation_ids(resume_id)`, keeping `background.rs` unchanged
+- [x] 5.1 Test (Red): pure tests in `src-tauri/src/agents/claude_code/conversation_chain_tests.rs` for "A stub continuation is not followed", "A stored stub resumes its predecessor", "A stored stub without a predecessor is kept", "Continued conversation resumes its continuation", and `continuation_ids` (the id first, then each forward link with a transcript, cycle-safe)
+- [x] 5.2 Resolve the chain in `src-tauri/src/agents/claude_code/conversation.rs`: a transcript holds conversation when it has a top-level `user` or `assistant` row; `follow_continuations` skips stub links; `pick_resume_id` walks back to the predecessor of a stub stored id; add `continuation_ids`
+- [x] 5.3 Run the background gate in `start_claude_session` (`src-tauri/src/pty.rs`) for every id of `continuation_ids(resume_id)`, keeping `background.rs` unchanged
 
 ## 6. Verification
 

@@ -1744,11 +1744,16 @@ pub async fn start_claude_session(
                 resume_owned.as_deref(),
             )
         {
-            crate::agents::claude_code::background::release_background_copy(
-                std::path::Path::new(&spec.binary),
-                conversation_id,
-            )
-            .await?;
+            let dirs = crate::agents::claude_code::conversation::projects_dirs(None);
+            for id in
+                crate::agents::claude_code::conversation::continuation_ids(conversation_id, &dirs)
+            {
+                crate::agents::claude_code::background::release_background_copy(
+                    std::path::Path::new(&spec.binary),
+                    &id,
+                )
+                .await?;
+            }
         }
 
         // Force the cwd at the shell prompt before invoking the agent.

@@ -9,7 +9,7 @@ fn reports_apply_only_to_an_agent_pty_that_is_armed() {
         (false, false, false),
     ] {
         assert_eq!(
-            reports_apply(agent_session, armed),
+            reports_apply(agent_session, armed, false),
             expected,
             "agent_session {agent_session} armed {armed}"
         );

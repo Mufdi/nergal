@@ -198,10 +198,33 @@ fn status_payload(
     })
 }
 
-/// The PTY is an interactive shell: plain data printed before or after Claude Code can contain
-/// an OSC 7501 report, so reports count only once this PTY's Claude Code answered the query.
-fn reports_apply(agent_session: bool, armed: bool) -> bool {
-    agent_session && armed
+/// The PTY is an interactive shell: plain data printed around the agent can contain an OSC 7501
+/// report, so a report counts only after the agent answered the query (Claude Code), or, for
+/// Codex which never queries, while the Codex binary itself leads the foreground group.
+fn reports_apply(agent_session: bool, armed: bool, unsolicited_trusted: bool) -> bool {
+    agent_session && (armed || unsolicited_trusted)
+}
+
+/// Codex prints its clear while exiting, often after the shell already took the foreground back,
+/// and a clear can only return the session to the hook mode it had before any report.
+fn clears_status(action: &crate::terminal::program_status::ReportAction) -> bool {
+    matches!(action, crate::terminal::program_status::ReportAction::Clear)
+}
+
+/// Judged per report, never remembered: once Codex exits, the shell must not be able to spoof
+/// status by printing a report.
+pub(crate) fn unsolicited_report_trusted(
+    agent: Option<&crate::agents::AgentId>,
+    foreground_group: Option<i32>,
+    shell_pid: Option<u32>,
+    leader_exe_name: Option<&str>,
+) -> bool {
+    let Some(group) = foreground_group else {
+        return false;
+    };
+    agent == Some(&crate::agents::AgentId::codex())
+        && u32::try_from(group).ok() != shell_pid
+        && leader_exe_name.is_some_and(|name| name == "codex" || name.starts_with("codex-"))
 }
 
 /// The turn owner a root-status change leaves behind: the foreground group, recorded only when
@@ -349,10 +372,23 @@ fn apply_program_reports(
         agents.arm_program_status(session_id, pty_id);
     }
     for body in bodies {
-        if !reports_apply(
-            agent_session,
-            agents.program_status_armed(session_id, pty_id),
-        ) {
+        let action = crate::terminal::program_status::parse_report(&body);
+        let armed = agents.program_status_armed(session_id, pty_id);
+        let unsolicited_trusted = !armed && !clears_status(&action) && {
+            let group = foreground
+                .map(ForegroundHandle::probe)
+                .and_then(|p| p.group);
+            unsolicited_report_trusted(
+                agents.resolve(session_id).as_ref(),
+                group,
+                agents.shell_pid(session_id),
+                group
+                    .and_then(|g| u32::try_from(g).ok())
+                    .and_then(crate::platform_proc::exe_file_name_of)
+                    .as_deref(),
+            )
+        };
+        if !clears_status(&action) && !reports_apply(agent_session, armed, unsolicited_trusted) {
             continue;
         }
         let busy_before = delivery_busy(agents.inner(), session_id);
@@ -360,7 +396,6 @@ fn apply_program_reports(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let action = crate::terminal::program_status::parse_report(&body);
         let Some(change) = agents.apply_program_status(session_id, pty_id, action, now) else {
             continue;
         };
@@ -3593,3 +3628,12 @@ mod pty_claude_images_tests;
 #[cfg(test)]
 #[path = "pty_env_tests.rs"]
 mod pty_env_tests;
+
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+#[path = "pty_unsolicited_status_tests.rs"]
+mod unsolicited_status_tests;
+
+#[cfg(test)]
+#[path = "pty_status_clear_tests.rs"]
+mod status_clear_tests;

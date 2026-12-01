@@ -54,6 +54,11 @@
 - [x] 8b.4 Verdict before the ack in `src-tauri/src/hooks/server.rs`; `src-tauri/src/hooks/cli.rs` reads it.
 - [x] 8b.5 Byte-based `/proc/<pid>/stat` parse; MCP identity unidentified without a peer pid on Linux; the Codex probe runs in its own process group, killed as a group on timeout.
 
+## 8c. Codex unsolicited root status
+
+- [x] 8c.1 Test (Red): `unsolicited_report_trusted` trusts only a Codex session whose foreground leader is not the shell and is named `codex` or `codex-*`; `reports_apply` takes armed or trusted; a Codex stream yields done and blocked without a query; a `Working` to `Done` change records the Codex group as turn owner and a first `Idle` records none (`src-tauri/src/pty_unsolicited_status_tests.rs`).
+- [x] 8c.2 `unsolicited_report_trusted` and the per-report check in `apply_program_reports` (`src-tauri/src/pty.rs:204-226`, `pty.rs:370-382`); `exe_file_name_of` with a non-Linux stub (`src-tauri/src/platform_proc.rs:616-623`).
+
 ## 9. Verification
 
 - [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`, `npx tsc --noEmit`, and `pnpm test` all green.

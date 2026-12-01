@@ -1,0 +1,30 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "medium",
+  "spec_target": "session-panes, keyboard-shortcuts, terminal-wezterm, quake-terminal, reading-mode",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-639",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 0,
+    "verdict": null
+  },
+  "interview_answers": {
+    "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move shortcut; FRI-641 layout persistence and restore.",
+    "panes_scope": "Panes are global: one layout can mix sessions from different workspaces.",
+    "right_panel": "One right panel; it mirrors the focused session.",
+    "side_vs_tab": "Side-vs-tab is chosen by a modifier (FRI-640).",
+    "restart": "Restart restores all panes and relaunches the Claude Code processes in a queue, one after another (FRI-641).",
+    "active_session_semantics": "activeSessionIdAtom keeps meaning the focused session so its readers stay untouched.",
+    "close_pane": "Closing a pane does not kill the session; it stays an open TopBar tab.",
+    "single_pane": "With one pane everything behaves exactly as today.",
+    "reversible_defaults": "Architect picks and documents in design.md: equal split with resizable handles, 60-column minimum with a refusal toast, TopBar keeps all open sessions with pane tabs underlined, TopBar click on a pane session focuses that pane, Alt+Left/Right walks panes, leader i opens the next tab in a new pane, leader u closes the focused pane.",
+    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
+  },
+  "events": []
+}

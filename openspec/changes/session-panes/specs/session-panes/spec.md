@@ -1,0 +1,269 @@
+## ADDED Requirements
+
+### Requirement: Pane layout model
+The center area SHALL hold a pane layout: an ordered list of panes, left to right, and the index of the focused pane. Each pane SHALL have an id, a session id or none, and a width. The layout SHALL have this shape:
+
+| Field | Type | Rule |
+|---|---|---|
+| `panes` | list of `Pane` | 1 or more entries, left to right |
+| `panes[].id` | string | unique in the layout, never reused while the app runs |
+| `panes[].sessionId` | string or `null` | `null` only when the layout has exactly 1 pane |
+| `panes[].size` | number | percent of the pane row; the sizes add up to 100 |
+| `focusedIndex` | integer | `0 <= focusedIndex < panes.length` |
+
+A session id SHALL appear in at most one pane. Panes SHALL accept sessions from any workspace. At app start the layout SHALL hold one pane with no session, size 100, and `focusedIndex` 0. The ordered session ids, the sizes and `focusedIndex` SHALL describe the layout completely, so a later change can save and restore it.
+
+#### Scenario: Start state
+- **WHEN** the app starts
+- **THEN** the layout holds 1 pane with `sessionId` `null` and size 100
+- **AND** `focusedIndex` is 0
+
+#### Scenario: Panes mix workspaces
+- **GIVEN** session `a1` belongs to workspace `A`, session `b1` to workspace `B`, and the layout holds `[a1]`
+- **WHEN** `b1` opens in a new pane
+- **THEN** the layout holds `[a1, b1]`
+
+### Requirement: The focused pane defines the active session
+`activeSessionIdAtom` SHALL return the session id of the focused pane. Every reader of the active session SHALL follow the focused pane: the right panel, the quake overlay, the TopBar, the status bar and the layout preset.
+
+#### Scenario: Reading the active session
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+- **WHEN** a component reads `activeSessionIdAtom`
+- **THEN** it reads `s2`
+
+#### Scenario: The right panel mirrors the focused pane
+- **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, and `s2` has a plan in review
+- **WHEN** the user focuses pane 2
+- **THEN** the right panel shows the session state of `s2`
+
+### Requirement: Activating a session keeps the tab behavior
+Writing a session id to `activeSessionIdAtom` SHALL follow these rules:
+
+- When the session is in a pane, that pane SHALL become the focused pane. No pane changes its session.
+- When the session is in no pane, it SHALL replace the session of the focused pane. The replaced session SHALL stay an open TopBar tab with a live PTY.
+- Writing `null` with 1 pane SHALL clear that pane, and the pane SHALL show the empty state `Select or create a session`.
+- Writing `null` with 2 or more panes SHALL change nothing.
+
+This SHALL apply to every path that activates a session: the TopBar tabs, the sidebar, `Ctrl+1..9`, `Ctrl+Tab`, deep links, tracker bind flows and the worktree gate.
+
+#### Scenario: A session in a pane gets focus
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
+- **WHEN** `activeSessionIdAtom` is set to `s2`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+#### Scenario: A session outside the panes replaces the focused pane
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the TopBar tabs are `[s1, s2, s3]`
+- **WHEN** `activeSessionIdAtom` is set to `s3`
+- **THEN** the layout holds `[s3, s2]` and `focusedIndex` is 0
+- **AND** the TopBar tabs still hold `s1`, and no `kill_session_pty` call is made for `s1`
+
+#### Scenario: Null clears a single pane
+- **GIVEN** the layout holds `[s1]`
+- **WHEN** `activeSessionIdAtom` is set to `null`
+- **THEN** the layout holds 1 pane with `sessionId` `null`
+- **AND** the pane shows `Select or create a session`
+
+#### Scenario: Null with two panes changes nothing
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+- **WHEN** `activeSessionIdAtom` is set to `null`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+### Requirement: Open a session in a new pane
+The pane store SHALL provide an action that opens a session in a new pane. The new pane SHALL go directly to the right of the focused pane and SHALL become the focused pane. After the open, every pane SHALL have the same size, `100 / N` percent for `N` panes. When the session is already in a pane, the action SHALL focus that pane and SHALL add no pane. When the layout holds 1 pane with no session, the action SHALL put the session in that pane. When the session has no terminal yet and is not a fresh session, its terminal SHALL start in `continue` mode, so the agent resumes its own conversation. When the pane row has no room for one more pane of the minimum width, the action SHALL add no pane and SHALL show an info toast `No room for another pane` with the description `Each pane needs at least 60 columns. Close a pane or widen the window.`
+
+#### Scenario: Open beside the focused pane
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the row has room for 3 panes
+- **WHEN** `s3` opens in a new pane
+- **THEN** the layout holds `[s1, s3, s2]` and `focusedIndex` is 1
+- **AND** each pane has size `100 / 3`
+- **AND** `activeSessionIdAtom` is `s3`
+
+#### Scenario: Open a session that is already in a pane
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
+- **WHEN** `s2` opens in a new pane
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+#### Scenario: Open into the empty single pane
+- **GIVEN** the layout holds 1 pane with `sessionId` `null`
+- **WHEN** `s1` opens in a new pane
+- **THEN** the layout holds `[s1]` with size 100
+
+#### Scenario: Open an idle session resumes it
+- **GIVEN** session `s5` is idle, has no terminal, and is not in the fresh set
+- **WHEN** `s5` opens in a new pane
+- **THEN** `start_claude_session` is called for `s5` with `resume` `"continue"`
+
+#### Scenario: No room refuses the open
+- **GIVEN** the layout holds `[s1, s2]` and the row has room for 2 panes only
+- **WHEN** `s3` opens in a new pane
+- **THEN** the layout holds `[s1, s2]`
+- **AND** an info toast reads `No room for another pane`
+
+### Requirement: Minimum pane width
+With 2 or more panes, each pane SHALL be at least as wide as 60 terminal columns plus its frame. The minimum width in pixels SHALL be `60 × cell width + 20`, where 20 px covers the frame border and padding. A row of width `W` SHALL have room for `N` panes when `N × minimum + (N − 1) × 8 <= W`, where 8 px is the width of a resize handle. A resize handle drag SHALL stop when a pane reaches the minimum width.
+
+#### Scenario: Room for panes with 8 px cells
+- **GIVEN** the cell width is 8 px, so the minimum pane width is 500 px
+- **WHEN** the pane row is 1200 px wide
+- **THEN** the row has room for 2 panes (1008 px) and no room for 3 panes (1516 px)
+
+#### Scenario: A drag stops at the minimum
+- **GIVEN** the minimum pane width is 500 px and two panes are 600 px wide each
+- **WHEN** the user drags the handle 200 px to the left
+- **THEN** pane 1 stops at 500 px and pane 2 grows to 700 px
+
+### Requirement: Pane widths follow the user
+The center area SHALL draw a resize handle between two neighbor panes. A drag SHALL store the new sizes in the pane layout. Opening or closing a pane SHALL reset every pane to the same size.
+
+#### Scenario: A drag stores the sizes
+- **GIVEN** the layout holds `[s1, s2]` with sizes `[50, 50]`
+- **WHEN** the user drags the handle until pane 1 covers 70 percent
+- **THEN** the layout sizes are `[70, 30]`
+
+#### Scenario: Closing a pane resets the sizes
+- **GIVEN** the layout holds `[s1, s2, s3]` with sizes `[50, 25, 25]`
+- **WHEN** pane 3 closes
+- **THEN** the layout sizes are `[50, 50]`
+
+### Requirement: Close a pane without closing its session
+The pane store SHALL provide an action that closes a pane by index, and the shortcut `leader u` SHALL close the focused pane. Closing a pane SHALL NOT close its session: the session SHALL stay an open TopBar tab, and its PTY and terminal SHALL stay alive. When the closed pane was focused, the pane on its left SHALL become focused; when it was the first pane, the new first pane SHALL become focused. With 1 pane, closing SHALL change nothing.
+
+#### Scenario: Close the focused middle pane
+- **GIVEN** the layout holds `[s1, s2, s3]`, `focusedIndex` is 1, and the TopBar tabs are `[s1, s2, s3]`
+- **WHEN** the user presses `leader u`
+- **THEN** the layout holds `[s1, s3]` and `focusedIndex` is 0
+- **AND** the TopBar tabs are still `[s1, s2, s3]`
+- **AND** no `kill_session_pty` call is made
+
+#### Scenario: Close the focused first pane
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
+- **WHEN** pane 1 closes
+- **THEN** the layout holds `[s2]` and `focusedIndex` is 0
+
+#### Scenario: Close a pane that is not focused
+- **GIVEN** the layout holds `[s1, s2, s3]` and `focusedIndex` is 2
+- **WHEN** pane 1 closes
+- **THEN** the layout holds `[s2, s3]` and `focusedIndex` is 1
+
+#### Scenario: One pane does not close
+- **GIVEN** the layout holds `[s1]`
+- **WHEN** the user presses `leader u`
+- **THEN** the layout holds `[s1]`
+
+### Requirement: A closed or deleted session leaves its pane
+When a session leaves the TopBar tabs through a soft close or a delete, it SHALL leave its pane too. With 2 or more panes, its pane SHALL close by the rules of "Close a pane without closing its session", and no other session SHALL move into a pane. With 1 pane, the existing fallback SHALL apply: a soft close shows the rightmost remaining tab, and a delete shows the session it picks today, or the empty state. Undoing a soft close of a session that was in a pane of a layout with 2 or more panes SHALL reopen it in a new pane at its old index, clamped to the current pane count. When the session was the focused pane at close time, the reopened pane SHALL become focused.
+
+#### Scenario: Soft close of a pane session
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 1, and the TopBar tabs are `[s1, s2, s3]`
+- **WHEN** the user soft-closes `s2`
+- **THEN** the layout holds `[s1]` and `focusedIndex` is 0
+- **AND** `activeSessionIdAtom` is `s1`, not `s3`
+
+#### Scenario: Soft close with one pane keeps today's fallback
+- **GIVEN** the layout holds `[s1]` and the TopBar tabs are `[s1, s2, s3]`
+- **WHEN** the user soft-closes `s1`
+- **THEN** the layout holds `[s3]`
+
+#### Scenario: Undo reopens the pane
+- **GIVEN** the user soft-closed `s2` from pane 2 of `[s1, s2]` while pane 2 was focused
+- **WHEN** the user presses `Ctrl+Shift+T` within 5 seconds
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+#### Scenario: Delete of a pane session
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the workspace of `s2` also holds `s4`
+- **WHEN** the delete of `s2` finishes its cleanup
+- **THEN** the layout holds `[s1]`
+- **AND** `s4` is in no pane
+
+### Requirement: Each pane renders and fits its own terminal
+Each pane with a session SHALL show the live canvas terminal of that session. Every pane terminal SHALL keep painting its grid updates, focused or not. When a pane changes size, its terminal SHALL fit the new size and SHALL send `resize_session_terminal` with its own session id. A session that leaves a pane SHALL keep its PTY and its terminal. Showing that session again in any pane SHALL reuse the same terminal: no new PTY and no second `terminal_attach`. A pane whose session is waiting for a worktree delete SHALL show the existing delete card instead of the terminal.
+
+#### Scenario: Each pane gets its own size
+- **GIVEN** the layout holds `[s1, s2]` and each pane fits 120 columns
+- **WHEN** the user drags the handle so pane 1 fits 150 columns and pane 2 fits 90 columns
+- **THEN** `resize_session_terminal` receives `cols = 150` for `s1` and `cols = 90` for `s2`
+
+#### Scenario: A pane that is not focused keeps painting
+- **GIVEN** the layout holds `[s1, s2]` and pane 1 is focused
+- **WHEN** `s2` receives a grid update that writes `done` on row 3
+- **THEN** the canvas of `s2` shows `done` on row 3 without a focus change
+
+#### Scenario: Moving a session reuses its terminal
+- **GIVEN** `s2` is attached and shown in pane 2 of `[s1, s2]`
+- **WHEN** pane 2 closes and `s2` later opens in a new pane
+- **THEN** no `start_claude_session` spawns a new PTY for `s2` and `terminal_attach` is not called again for `s2`
+
+### Requirement: Pane focus and halo
+A mouse down anywhere inside a pane SHALL make it the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. Keyboard focus that reaches the input of a pane terminal by any path SHALL also make that pane the focused pane. Keys that the app forwards to "the active terminal" (`Tab`, `Shift+Tab` and the `leader .` passthrough) SHALL go to the terminal of the focused pane. When the terminal zone has focus, the focused pane frame SHALL show the focus halo (`border-primary` with the panel glow and pulse settings) and every other pane frame SHALL show `border-border`. When another zone has focus, every pane frame SHALL show `border-border`. Moving focus from one pane to another SHALL report `terminal_focus` false for the old session and true for the new one.
+
+#### Scenario: A click focuses a pane
+- **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, and the panel zone has focus
+- **WHEN** the user clicks inside pane 2
+- **THEN** `focusedIndex` is 1, `focusZoneAtom` is `"terminal"`, and the input of `s2` holds keyboard focus
+
+#### Scenario: Only the focused pane shows the halo
+- **GIVEN** the layout holds `[s1, s2, s3]`, pane 2 is focused, and the terminal zone has focus
+- **WHEN** the center area renders
+- **THEN** the frame of pane 2 has `border-primary`
+- **AND** the frames of panes 1 and 3 have `border-border`
+
+#### Scenario: Tab goes to the focused pane
+- **GIVEN** the layout holds `[s1, s2]`, pane 2 is focused, and the terminal zone has focus
+- **WHEN** the user presses `Tab`
+- **THEN** `terminal_input` receives `Tab` for `s2`
+
+#### Scenario: Focus moves between panes
+- **GIVEN** the layout holds `[s1, s2]` and the input of `s1` holds keyboard focus
+- **WHEN** the user clicks inside pane 2
+- **THEN** `terminal_focus` receives `focused = false` for `s1` and `focused = true` for `s2`
+
+### Requirement: One pane looks and behaves as today
+With exactly 1 pane, the center area SHALL render one frame with the same border, padding, radius and halo as before this change, no resize handle, and no TopBar pane marker. In fullscreen (`Ctrl+Enter`) the pane row SHALL fill the window. With 1 pane the fullscreen frame SHALL show no border, as before. With 2 or more panes each pane SHALL keep its frame in fullscreen, so the focused pane stays visible.
+
+#### Scenario: Single pane frame
+- **GIVEN** the layout holds `[s1]` and the terminal zone has focus
+- **WHEN** the center area renders
+- **THEN** it renders 1 frame with classes `rounded-lg border-2 border-primary bg-terminal-surface p-2 nergal-panel-focus` and no resize handle
+
+#### Scenario: Fullscreen with two panes
+- **GIVEN** the layout holds `[s1, s2]` and pane 2 is focused
+- **WHEN** the user presses `Ctrl+Enter`
+- **THEN** both panes fill the window side by side and the frame of pane 2 has `border-primary`
+
+### Requirement: Pane shortcuts
+The shortcut registry SHALL hold two leader entries in the `session` which-key group:
+
+| Id | Keys | Label |
+|---|---|---|
+| `open-tab-in-pane` | `leader i` | `Open Next Tab in New Pane` |
+| `close-pane` | `leader u` | `Close Pane` |
+
+`leader i` SHALL pick the first TopBar tab after the focused session, wrapping around, whose session is in no pane, and SHALL open it in a new pane. When every open tab is already in a pane, it SHALL show an info toast `No other open tab to show in a new pane`. Both entries SHALL match on `event.code`.
+
+#### Scenario: leader i opens the next tab
+- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s1]`, and the row has room for 3 panes
+- **WHEN** the user presses `Ctrl+Space` then `i`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+
+#### Scenario: leader i wraps around the tabs
+- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s3]`, and the row has room for 2 panes
+- **WHEN** the user presses `Ctrl+Space` then `i`
+- **THEN** the layout holds `[s3, s1]`
+
+#### Scenario: leader i with every tab in a pane
+- **GIVEN** the TopBar tabs are `[s1, s2]` and the layout holds `[s1, s2]`
+- **WHEN** the user presses `Ctrl+Space` then `i`
+- **THEN** the layout is unchanged and an info toast reads `No other open tab to show in a new pane`
+
+### Requirement: TopBar marks pane sessions
+With 2 or more panes, each TopBar tab whose session is in a pane SHALL show a 2 px underline: the primary color for the focused pane, and the muted foreground color for the other panes. A tab whose session is in no pane SHALL show no underline. A click on the tab of a session that is in a pane SHALL focus that pane and SHALL NOT change any pane session.
+
+#### Scenario: Underlines with two panes
+- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s1, s2]`, and `focusedIndex` is 0
+- **WHEN** the TopBar renders
+- **THEN** the tab `s1` has the primary underline, the tab `s2` has the muted underline, and the tab `s3` has none
+
+#### Scenario: Clicking a pane tab focuses its pane
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
+- **WHEN** the user clicks the TopBar tab `s2`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1

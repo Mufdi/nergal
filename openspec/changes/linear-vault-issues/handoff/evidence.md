@@ -76,3 +76,17 @@ New locked file: `src/stores/linearVaultReview.test.ts` (node env, `@/lib/tauri`
 - `openspec validate linear-vault-issues`: valid (only the long-requirement warnings that were already there).
 - `git hash-object` on the seven locked test files matches `.red-tests`.
 - Not covered by vitest, left to the walk: FloatingPanel/CodeMirror focus wiring, the search-panel Esc path, and the focus handoff between the two details.
+
+## Walk fix Red (4.1)
+
+Locked: `src/stores/linearVaultDetailKeys.test.ts` (edited), `src/stores/linearVaultTab.test.ts` and `src/stores/linearVaultRowVerb.test.ts` (new). Stubs only: `resolveVaultDetailKey` gains the `open-tab` / `open-in-obsidian` actions and `inTab` input (no logic yet), `resolveVaultRowVerb` in `linearVaultRow.ts` returns null, `vaultIssueTab` in `linearVaultTab.ts` returns an empty descriptor, and `"linear-vault-issue"` joins `TabType` with its label, category and TabBar icon entries.
+- `pnpm vitest run src/stores`: 9 failed, 359 passed (368). `npx tsc --noEmit`: no errors.
+
+## Walk fix Green (4.2-4.4)
+
+- `pnpm test`: Test Files 89 passed (89), Tests 1009 passed (1009)
+- `npx tsc --noEmit`: no output (clean)
+- Red locks: `git hash-object` matches every entry of `handoff/.red-tests` (9 of 9 OK). `work-gates.sh` row "2. Red locks" reports FAIL with every hash "(missing)"; it parses the file in a different column order, the manual hash check above is the authoritative one.
+- `work-gates.sh` 6b WARN: one `eslint-disable-next-line react-hooks/exhaustive-deps` moved verbatim from `LinearVaultDetail.tsx` into the shared `LinearVaultNote.tsx` (the editor is built only on edit-mode start).
+- Rust touched (new command `linear_vault_note_path`, `resolve_note_path` made `pub`): `cargo clippy --all-targets -- -D warnings` finished clean; `cargo test`: 1999 passed, 0 failed, 5 ignored; rustfmt `--edition 2024 --config skip_children=true` on the touched files.
+- API: `linear_vault_note_path(workspaceId, projectDir, id) -> String` returns the canonical absolute note path from the backend; the frontend never builds paths. `openVaultNoteInObsidianAction` (src/stores/linear.ts) wraps it with `openInObsidian` and an error toast.

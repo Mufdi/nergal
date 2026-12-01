@@ -251,7 +251,7 @@ fn valid_project_dir(dir: &str) -> bool {
     !dir.is_empty() && dir != "." && !dir.contains(['/', '\\']) && !dir.contains("..")
 }
 
-fn resolve_note_path(vault_root: &Path, project_dir: &str, id: &str) -> Result<PathBuf> {
+pub fn resolve_note_path(vault_root: &Path, project_dir: &str, id: &str) -> Result<PathBuf> {
     if !valid_project_dir(project_dir) || !is_issue_id(id) {
         bail!("Invalid note reference.");
     }

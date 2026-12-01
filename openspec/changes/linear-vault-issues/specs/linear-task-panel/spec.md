@@ -49,7 +49,7 @@ The set of folded group and sub-group keys SHALL persist in Nergal's config (`li
 
 ### Requirement: Vault issues in the Linear panel
 
-The panel SHALL have a vault switch, off by default, stored in config as `linear_show_vault`. The bare key `V` (matched on `event.code`, no modifiers, not inside an input, textarea or editor, only while the panel zone is focused) SHALL toggle it. When it is on, the panel SHALL read the vault root of the active workspace's Obsidian config and list every file `<vault_root>/Projects/<project>/Linear/FRI-<n>.md` whose frontmatter has `type: linear-issue`, next to the Linear issues. A vault issue SHALL show its `id`, its title (the first `aliases` entry, else the id) and a vault marker, and SHALL be grouped by its `linear_status`. The project and label filters SHALL match vault issues by name (frontmatter `project` against the project's name, `labels` against label names), and show-completed and the state visibility popover SHALL fold vault groups exactly as they fold mirror groups (by state name and state type); vault-only states SHALL appear in the popover. The assigned-to-me filter and the team filter SHALL NOT hide vault issues. In project grouping a vault issue SHALL join the group of its project name, in assignee grouping the group of its `assignee` (or the unassigned group), and in cycle grouping a group named "Vault". A note that cannot be parsed SHALL be skipped. A vault note whose `id` equals the `identifier` of a mirror issue SHALL NOT be listed. Vault rows SHALL NOT carry the `data-issue-id` attribute that Linear verbs read, SHALL NOT show a state picker or any row action button, and no Linear verb (send, worktree, pin, bind, reinject, close-out, open as tab) SHALL act on a vault row by key or by mouse.
+The panel SHALL have a vault switch, off by default, stored in config as `linear_show_vault`. The bare key `V` (matched on `event.code`, no modifiers, not inside an input, textarea or editor, only while the panel zone is focused) SHALL toggle it. When it is on, the panel SHALL read the vault root of the active workspace's Obsidian config and list every file `<vault_root>/Projects/<project>/Linear/FRI-<n>.md` whose frontmatter has `type: linear-issue`, next to the Linear issues. A vault issue SHALL show its `id`, its title (the first `aliases` entry, else the id) and the Obsidian icon as its vault marker, and SHALL be grouped by its `linear_status`. The project and label filters SHALL match vault issues by name (frontmatter `project` against the project's name, `labels` against label names), and show-completed and the state visibility popover SHALL fold vault groups exactly as they fold mirror groups (by state name and state type); vault-only states SHALL appear in the popover. The assigned-to-me filter and the team filter SHALL NOT hide vault issues. In project grouping a vault issue SHALL join the group of its project name, in assignee grouping the group of its `assignee` (or the unassigned group), and in cycle grouping a group named "Vault". A note that cannot be parsed SHALL be skipped. A vault note whose `id` equals the `identifier` of a mirror issue SHALL NOT be listed. Vault rows SHALL NOT carry the `data-issue-id` attribute that Linear verbs read, SHALL NOT show a state picker or any Linear row action button, and no Linear verb (send, worktree, pin, bind, reinject, close-out) SHALL act on a vault row by key or by mouse. On a selected vault row, the bare key `T` SHALL open the vault issue in its own right-panel tab, and the bare key `O` or a click on the Obsidian icon SHALL open the note in Obsidian.
 
 #### Scenario: Switch off by default
 
@@ -110,19 +110,57 @@ The panel SHALL have a vault switch, off by default, stored in config as `linear
 #### Scenario: Linear verbs ignore a vault row
 
 - **GIVEN** the switch is on and the vault row FRI-469 is selected in the panel
-- **WHEN** the user presses `P`, `B`, `S`, `W` or `T`
-- **THEN** no pin, bind, send, worktree or tab action SHALL run
+- **WHEN** the user presses `P`, `B`, `S` or `W`
+- **THEN** no pin, bind, send or worktree action SHALL run
+
+#### Scenario: T opens a vault issue as a tab
+
+- **GIVEN** the switch is on and the vault row FRI-469 is selected in the panel
+- **WHEN** the user presses `T`
+- **THEN** a right-panel tab for the vault issue FRI-469 SHALL open and show the same content as its vault detail
+- **AND** pressing `T` again on the same row SHALL focus that tab instead of opening a second one
+
+#### Scenario: O opens the vault note in Obsidian
+
+- **GIVEN** the switch is on and the vault row FRI-469 is selected in the panel
+- **WHEN** the user presses `O` or clicks the row's Obsidian icon
+- **THEN** Nergal SHALL ask Obsidian to open the note `Projects/Nergal/Linear/FRI-469.md`
+- **AND** the click SHALL NOT open the vault detail
+
+#### Scenario: O on a Linear row does nothing
+
+- **GIVEN** a mirror issue row is selected in the panel
+- **WHEN** the user presses `O`
+- **THEN** nothing SHALL open
 
 ### Requirement: Vault issue detail
 
-`Enter` on a vault row SHALL open a vault detail that shows the note's id, title, status, priority, milestone, estimate, labels and body, with the body rendered by the same safe markdown renderer as Linear descriptions. The detail SHALL read the note from disk when it opens, so it never shows a stale body. While the vault detail is open, the panel's list keys (arrows, `Enter`, `V`, `A`, `H`, `E`) SHALL NOT act. The vault detail SHALL NOT offer the Linear issue verbs (send, worktree, pin, bind, reinject, close-out, open as tab), any state change, or promote.
+`Enter` on a vault row SHALL open a vault detail that shows the note's id, title, status, priority, milestone, estimate, labels and body, with the body rendered by the same safe markdown renderer as Linear descriptions. The vault detail SHALL use the same card size, resize behavior and layout as the Linear issue detail: the same header, the same place for status, priority, labels and the other properties, and the body below them. The detail SHALL read the note from disk when it opens, so it never shows a stale body. While the vault detail is open, the panel's list keys (arrows, `Enter`, `V`, `A`, `H`, `E`) SHALL NOT act. In view mode, the bare key `T` SHALL turn the vault detail into a right-panel tab, and the bare key `O` or the detail's Obsidian button (labeled with its `O` shortcut) SHALL open the note in Obsidian. The vault tab SHALL offer the same `O` and `M` behavior as the vault detail. The vault detail and the vault tab SHALL NOT offer the Linear issue verbs (send, worktree, pin, bind, reinject, close-out), any state change, or promote.
 
 #### Scenario: Opening a closed vault issue
 
 - **GIVEN** the switch is on and FRI-600 is a vault note with `linear_status: "Shipped"`
 - **WHEN** the user selects it and presses `Enter`
 - **THEN** a vault detail SHALL show FRI-600 with its body read-only
-- **AND** pressing `S` or `T` SHALL do nothing
+- **AND** pressing `S` SHALL do nothing
+
+#### Scenario: The vault detail matches the Linear detail size
+
+- **GIVEN** the Linear issue detail was resized to a width of 900 px
+- **WHEN** the user opens the vault detail of FRI-469
+- **THEN** the vault detail SHALL open at the same size and SHALL be resizable like the Linear detail
+
+#### Scenario: T in the vault detail opens a tab
+
+- **GIVEN** the vault detail of FRI-469 is open in view mode
+- **WHEN** the user presses `T`
+- **THEN** the detail SHALL close and a right-panel tab for FRI-469 SHALL open
+
+#### Scenario: T and O do nothing while editing
+
+- **GIVEN** the vault detail of FRI-469 is in edit mode with focus in the editor
+- **WHEN** the user types `T` or `O`
+- **THEN** the letter SHALL be inserted in the editor and no tab or Obsidian window SHALL open
 
 ### Requirement: Vault note body editing
 

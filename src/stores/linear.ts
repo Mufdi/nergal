@@ -17,6 +17,8 @@ import {
 } from "./workspace";
 import { sessionScopedMapAtom } from "./sessionScope";
 import { openTabAction } from "./rightPanel";
+import { vaultIssueTab, type VaultIssueTarget } from "./linearVaultTab";
+import { openInObsidian } from "@/lib/obsidian";
 
 // ── Writeback: optimistic overlay (task 6.1 / Decision 1) ──
 
@@ -377,7 +379,7 @@ export const linearVaultDetailAtom = atom<LinearVaultDetailTarget | null>(null);
 export const linearVaultDetailModeAtom = atom<"view" | "edit">("view");
 
 let _suppressVaultDetailCloseFocus = false;
-function suppressVaultDetailCloseFocus(): void {
+export function suppressVaultDetailCloseFocus(): void {
   _suppressVaultDetailCloseFocus = true;
 }
 export function consumeVaultDetailCloseFocusSuppress(): boolean {
@@ -666,6 +668,41 @@ export const openLinearIssueTabAction = atom(
     });
   },
 );
+
+export const linearVaultTabEditingAtom = atom(false);
+
+export const openVaultIssueTabAction = atom(
+  null,
+  (get, set, target: VaultIssueTarget, title: string): boolean => {
+    if (!get(activeSessionIdAtom)) {
+      set(toastsAtom, {
+        message: "Open as tab",
+        description: "Tabs are session-scoped — select a session first.",
+        type: "info",
+      });
+      return false;
+    }
+    set(openTabAction, { tab: vaultIssueTab(target, title), activate: true });
+    return true;
+  },
+);
+
+export const openVaultNoteInObsidianAction = atom(null, async (_get, set, target: VaultIssueTarget) => {
+  try {
+    const absPath = await invoke<string>("linear_vault_note_path", {
+      workspaceId: target.workspaceId,
+      projectDir: target.projectDir,
+      id: target.id,
+    });
+    await openInObsidian(target.workspaceId, absPath);
+  } catch (err) {
+    set(toastsAtom, {
+      message: "Open in Obsidian failed",
+      description: typeof err === "string" ? err : err instanceof Error ? err.message : "Could not open the note.",
+      type: "error",
+    });
+  }
+});
 
 export const requestSendIssueAction = atom(null, (get, set, issueId: string) => {
   const sessionId = get(activeSessionIdAtom);

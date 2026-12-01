@@ -1,5 +1,5 @@
 export type VaultDetailMode = "view" | "edit";
-export type VaultDetailKeyAction = "enter-edit" | "leave-edit" | "close" | "save" | "none";
+export type VaultDetailKeyAction = "enter-edit" | "leave-edit" | "close" | "save" | "open-tab" | "open-in-obsidian" | "none";
 
 export interface VaultDetailKeyInput {
   code: string;
@@ -10,10 +10,11 @@ export interface VaultDetailKeyInput {
   mode: VaultDetailMode;
   editable: boolean;
   saving: boolean;
+  inTab?: boolean;
 }
 
 export function resolveVaultDetailKey(input: VaultDetailKeyInput): VaultDetailKeyAction {
-  const { code, mods, targetInCard, targetInField, targetInNestedPopup, mode, editable, saving } = input;
+  const { code, mods, targetInCard, targetInField, targetInNestedPopup, mode, editable, saving, inTab } = input;
   if (!targetInCard) return "none";
   const bare = !mods.ctrl && !mods.alt && !mods.meta && !mods.shift;
   if (code === "Escape" && !mods.ctrl && !mods.alt && !mods.meta) {
@@ -26,6 +27,8 @@ export function resolveVaultDetailKey(input: VaultDetailKeyInput): VaultDetailKe
   if (code === "KeyM" && bare && editable && mode === "view" && !targetInField) {
     return "enter-edit";
   }
+  if (code === "KeyT" && bare && !inTab && mode === "view" && !targetInField) return "open-tab";
+  if (code === "KeyO" && bare && mode === "view" && !targetInField) return "open-in-obsidian";
   return "none";
 }
 

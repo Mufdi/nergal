@@ -751,6 +751,7 @@ pub fn run() {
             linear::linear_vault_list_issues,
             linear::linear_vault_read_note,
             linear::linear_vault_write_body,
+            linear::linear_vault_note_path,
             linear::linear_read_teams,
             linear::linear_issue_detail,
             linear::linear_fetch_image,

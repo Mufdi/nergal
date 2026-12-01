@@ -1056,7 +1056,7 @@ function friendlyRelationType(type: string): string {
 
 // ── Body (shared by modal + future tab) ──
 
-function SectionCaps({ label }: { label: string }) {
+export function SectionCaps({ label }: { label: string }) {
   return (
     <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
       {label}

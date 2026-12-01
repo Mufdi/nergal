@@ -5,7 +5,7 @@ import { FloatingPanel } from "@/components/floating/FloatingPanel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as terminalService from "@/components/terminal/terminalService";
 import { focusZoneAtom } from "@/stores/shortcuts";
-import { activeSessionIdAtom } from "@/stores/workspace";
+import { activeSessionIdAtom, activeWorkspaceAtom } from "@/stores/workspace";
 import { clampGeometryToViewport, type FloatingGeometry } from "@/stores/scratchpad";
 import {
   activeSessionLinearIssueAtom,
@@ -14,7 +14,10 @@ import {
   linearClosureOfferAtom,
   linearDetailIssueIdAtom,
   linearVaultDetailAtom,
+  linearVaultIssuesAtom,
   openLinearIssueTabAction,
+  openVaultIssueTabAction,
+  openVaultNoteInObsidianAction,
   reinjectIssueAction,
   requestBindIssueAction,
   requestSendIssueAction,
@@ -24,6 +27,7 @@ import {
 } from "@/stores/linear";
 import { linearVerbZone, resolveLinearTabVerb } from "@/stores/linearTabVerb";
 import { linearVerbsBlocked } from "@/stores/linearVaultKey";
+import { resolveVaultRowVerb } from "@/stores/linearVaultRow";
 import {
   LinearIssueBody,
   LinearIssueHistoryNav,
@@ -51,6 +55,10 @@ export function LinearTaskDetail() {
   const openIssueTab = useSetAtom(openLinearIssueTabAction);
   const [, setClosureOffer] = useAtom(linearClosureOfferAtom);
   const vaultDetailOpen = useAtomValue(linearVaultDetailAtom) !== null;
+  const vaultIssues = useAtomValue(linearVaultIssuesAtom);
+  const workspaceId = useAtomValue(activeWorkspaceAtom)?.id ?? null;
+  const openVaultTab = useSetAtom(openVaultIssueTabAction);
+  const openVaultInObsidian = useSetAtom(openVaultNoteInObsidianAction);
   const [geometry, setGeometry] = useState<FloatingGeometry>(DEFAULT_GEOMETRY);
   const wasOpenRef = useRef(false);
 
@@ -76,7 +84,7 @@ export function LinearTaskDetail() {
   // detail issue wins; otherwise the panel's data-nav-selected row (rows expose
   // data-issue-id). KeyC = close-out (free in VERB_KEYS, Decision 6).
   useEffect(() => {
-    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyT"];
+    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyT", "KeyO"];
     function onKey(e: KeyboardEvent) {
       if (linearVerbsBlocked({ vaultDetailOpen })) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -91,13 +99,36 @@ export function LinearTaskDetail() {
       const selectedRow = document.querySelector<HTMLElement>(
         "[data-focus-zone='linear'] [data-nav-selected='true'][data-issue-id]",
       );
+      const selectedVaultRow =
+        issueId === null
+          ? document.querySelector<HTMLElement>(
+              "[data-focus-zone='linear'] [data-nav-selected='true'][data-vault-issue-id]",
+            )
+          : null;
       const zone = linearVerbZone({
         targetInLinear: !!target?.closest("[data-focus-zone='linear']"),
         targetInPanel: !!target?.closest("[data-focus-zone='panel']"),
-        hasSelectedRow: !!selectedRow,
+        hasSelectedRow: !!selectedRow || !!selectedVaultRow,
       });
       if (!zone) return;
       const { inLinearZone, inPanelZone } = zone;
+      const vaultVerb = resolveVaultRowVerb({
+        code: e.code,
+        mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
+        inField,
+        zoneActive: inLinearZone,
+        selectedVaultId: selectedVaultRow?.dataset.vaultIssueId ?? null,
+      });
+      if (vaultVerb) {
+        const issue = vaultIssues.find((i) => i.id === vaultVerb.id);
+        if (!workspaceId || !issue) return;
+        e.preventDefault();
+        const vaultTarget = { workspaceId, projectDir: issue.projectDir, id: issue.id };
+        if (vaultVerb.action === "open-tab") openVaultTab(vaultTarget, issue.title);
+        else void openVaultInObsidian(vaultTarget);
+        return;
+      }
+      if (e.code === "KeyO") return;
       if (e.code === "KeyT") {
         const resolved = resolveLinearTabVerb({
           code: e.code,
@@ -143,7 +174,7 @@ export function LinearTaskDetail() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [vaultDetailOpen, issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer, convertToTab]);
+  }, [vaultDetailOpen, vaultIssues, workspaceId, openVaultTab, openVaultInObsidian, issueId, requestSend, spawnWorktree, togglePin, requestBind, reinject, boundIssueId, pinnedIssueIds, activeSessionId, setClosureOffer, convertToTab]);
 
   // Restore focus when the modal closes (mirrors ClickUpTaskDetail). Skipped
   // when a worktree spawn closed it — that flow owns focus (the new session's

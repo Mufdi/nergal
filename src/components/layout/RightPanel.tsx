@@ -33,6 +33,8 @@ import { ObsidianNoteView } from "@/components/obsidian/ObsidianNoteView";
 import { ClickUpPanel } from "@/components/clickup/ClickUpPanel";
 import { ClickUpTaskTab } from "@/components/clickup/ClickUpTaskTab";
 import { LinearIssueTab } from "@/components/linear/LinearIssueTab";
+import { LinearVaultIssueTab } from "@/components/linear/LinearVaultIssueTab";
+import type { VaultIssueTarget } from "@/stores/linearVaultTab";
 import { LinearPanel } from "@/components/linear/LinearPanel";
 import { CrossSessionPanel } from "@/components/crosssession/CrossSessionPanel";
 import { VaultNoteFinder } from "@/components/obsidian/VaultNoteFinder";
@@ -495,6 +497,12 @@ function DocumentContent({ tab }: { tab: Tab }) {
       const issueId = tab.data?.issueId as string | undefined;
       return issueId
         ? <LinearIssueTab key={tab.id} issueId={issueId} />
+        : <PlaceholderView label="Select an issue" />;
+    }
+    case "linear-vault-issue": {
+      const data = tab.data as Partial<VaultIssueTarget> | undefined;
+      return data?.workspaceId && data.projectDir && data.id
+        ? <LinearVaultIssueTab key={tab.id} target={{ workspaceId: data.workspaceId, projectDir: data.projectDir, id: data.id }} />
         : <PlaceholderView label="Select an issue" />;
     }
     case "obsidiannote": {

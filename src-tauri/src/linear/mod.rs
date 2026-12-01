@@ -391,6 +391,24 @@ pub async fn linear_vault_read_note(
 }
 
 #[tauri::command]
+pub async fn linear_vault_note_path(
+    workspace_id: String,
+    project_dir: String,
+    id: String,
+    db: tauri::State<'_, crate::db::SharedDb>,
+) -> Result<String, String> {
+    let db = db.inner().clone();
+    vault_blocking(move || {
+        let root = crate::commands::obsidian::resolve_vault_root_opt(&db, &workspace_id)?
+            .ok_or_else(|| "No Obsidian vault is configured.".to_string())?;
+        let path =
+            vault_notes::resolve_note_path(&root, &project_dir, &id).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn linear_vault_write_body(
     workspace_id: String,
     project_dir: String,

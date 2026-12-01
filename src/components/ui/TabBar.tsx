@@ -45,6 +45,7 @@ const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; classNa
   "clickup-task": ClickUpIcon,
   linear: LinearIcon,
   "linear-issue": LinearIcon,
+  "linear-vault-issue": ObsidianIcon,
   crosssession: MessagesSquare,
 };
 

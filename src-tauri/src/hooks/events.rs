@@ -270,6 +270,13 @@ pub enum HookEvent {
         #[serde(default)]
         github_pr: Option<GithubPr>,
     },
+    /// Raised by an adapter's rollout tail, never by an agent: the hook socket
+    /// must not be able to forge which thread a session is bound to.
+    #[serde(skip_deserializing)]
+    AgentThreadId {
+        session_id: String,
+        thread_id: String,
+    },
 }
 
 impl HookEvent {
@@ -299,7 +306,8 @@ impl HookEvent {
             | Self::SubagentStart { .. }
             | Self::SubagentStop { .. }
             | Self::StatusLine { .. }
-            | Self::AgentStatus { .. } => None,
+            | Self::AgentStatus { .. }
+            | Self::AgentThreadId { .. } => None,
         }
     }
 
@@ -366,7 +374,8 @@ impl HookEvent {
             | Self::FileChanged { session_id, .. }
             | Self::PermissionDenied { session_id, .. }
             | Self::StatusLine { session_id, .. }
-            | Self::AgentStatus { session_id, .. } => session_id,
+            | Self::AgentStatus { session_id, .. }
+            | Self::AgentThreadId { session_id, .. } => session_id,
         }
     }
 }

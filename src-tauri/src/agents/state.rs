@@ -22,6 +22,7 @@ use super::AgentId;
 use super::EventSink;
 use super::claude_code::ClaudeCodeAdapter;
 use super::registry::AgentRegistry;
+use super::{ResumeTraits, SessionProbe};
 use crate::hooks::events::HookEvent;
 use crate::terminal::program_status::{ProgramStatus, ReportAction, RootState};
 
@@ -195,6 +196,32 @@ struct LivePty {
     owner_identity: Option<OwnerIdentity>,
 }
 
+struct LivePtyProbe {
+    live_ptys: Arc<DashMap<String, LivePty>>,
+}
+
+impl SessionProbe for LivePtyProbe {
+    fn is_live(&self, session: &str) -> bool {
+        self.live_ptys.contains_key(session)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn held_files(&self, session: &str) -> crate::platform_proc::HeldFiles {
+        use crate::platform_proc::{HeldFiles, descendants, held_files};
+        let Some(root) = self.live_ptys.get(session).and_then(|l| l.shell_pid) else {
+            return HeldFiles::Unavailable;
+        };
+        let mut pids = vec![root];
+        pids.extend(descendants(root));
+        held_files(&pids)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn held_files(&self, _session: &str) -> crate::platform_proc::HeldFiles {
+        crate::platform_proc::HeldFiles::Unsupported
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerError {
     Unidentified,
@@ -210,6 +237,13 @@ impl AgentRuntimeState {
         registry.register(claude_code.clone())?;
         super::registry::register_supplementary_adapters(&registry)?;
         let (tx, rx) = unbounded_channel();
+        let live_ptys = Arc::new(DashMap::new());
+        let probe: Arc<dyn SessionProbe> = Arc::new(LivePtyProbe {
+            live_ptys: live_ptys.clone(),
+        });
+        for adapter in registry.list() {
+            adapter.install_session_probe(probe.clone());
+        }
         Ok(Self {
             registry,
             agent_id_cache: Arc::new(DashMap::new()),
@@ -221,7 +255,7 @@ impl AgentRuntimeState {
             session_activity: Arc::new(DashMap::new()),
             session_files: Arc::new(DashMap::new()),
             session_last_message: Arc::new(DashMap::new()),
-            live_ptys: Arc::new(DashMap::new()),
+            live_ptys,
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
@@ -328,6 +362,14 @@ impl AgentRuntimeState {
 
     pub fn set_codex_hook_status(&self, status: super::codex::hook_trust::HookStatus) {
         *self.codex_hook_status.lock() = Some(status);
+    }
+
+    pub fn resume_traits_for(&self, agent_id: &str) -> ResumeTraits {
+        AgentId::new(agent_id)
+            .ok()
+            .and_then(|id| self.registry.get(&id))
+            .map(|a| a.resume_traits())
+            .unwrap_or_default()
     }
 
     pub fn shell_pid(&self, session_id: &str) -> Option<u32> {

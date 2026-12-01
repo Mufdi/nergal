@@ -15,17 +15,20 @@
 //! single ~30-day budget — it doesn't map onto the status bar's CC-shaped
 //! 5h/7d cells, so those stay absent rather than mislabel a monthly limit.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use notify::Watcher;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use super::rollout_resolver::{find_rollout_after_spawn, find_rollout_for_cwd};
-use crate::agents::EventSink;
+use super::rollout_resolver::{RolloutTarget, load_candidates, select_rollout};
+use crate::agents::{EventSink, SessionProbe};
 use crate::hooks::events::HookEvent;
+use crate::platform_proc::HeldFiles;
 
 /// Handle to a running rollout tail. Drop to cancel.
 pub struct RolloutTailHandle {
@@ -136,49 +139,84 @@ impl StatusAcc {
     }
 }
 
-/// Start a background tail of this session's rollout, emitting `AgentStatus`
-/// events into `sink`. Resolution happens inside the task (the rollout appears
-/// a moment after spawn), so the caller never blocks. `started_at` (epoch secs,
-/// captured at spawn) seeds the duration cell and bounds the resolver scan.
+#[derive(Debug, Clone, Copy)]
+pub struct PollSchedule {
+    pub fast: Duration,
+    pub fast_for: Duration,
+    pub slow: Duration,
+}
+
+impl PollSchedule {
+    pub const PRODUCTION: Self = Self {
+        fast: Duration::from_millis(200),
+        fast_for: Duration::from_secs(20),
+        slow: Duration::from_secs(2),
+    };
+}
+
+pub type TakenIds = Arc<dyn Fn() -> HashSet<String> + Send + Sync>;
+
+/// Codex writes the rollout with the first turn, so resolution keeps polling
+/// until the file appears, `probe` says the PTY is gone, or the tail is
+/// cancelled.
+#[allow(clippy::too_many_arguments)]
 pub fn start_rollout_tail(
     sessions_root: PathBuf,
-    cwd: Option<PathBuf>,
+    target: RolloutTarget,
     session_id: String,
     started_at: u64,
     sink: EventSink,
+    taken_ids: TakenIds,
+    probe: Option<Arc<dyn SessionProbe>>,
+    schedule: PollSchedule,
 ) -> RolloutTailHandle {
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
 
     let join = tokio::spawn(async move {
-        // Prefer matching the rollout by its session_meta.cwd (robust against
-        // other live/resumed codex sessions); fall back to newest-after-spawn
-        // when the cwd is unknown.
         let resolve = async {
-            match cwd.as_deref().and_then(|p| p.to_str()) {
-                Some(cwd_str) => {
-                    find_rollout_for_cwd(&sessions_root, cwd_str, Duration::from_secs(20)).await
+            let began = Instant::now();
+            loop {
+                if probe.as_ref().is_some_and(|p| !p.is_live(&session_id)) {
+                    return None;
                 }
-                None => {
-                    let after = SystemTime::now()
-                        .checked_sub(Duration::from_secs(10))
-                        .unwrap_or(SystemTime::UNIX_EPOCH);
-                    find_rollout_after_spawn(&sessions_root, after, Duration::from_secs(20)).await
+                let attempt = {
+                    let root = sessions_root.clone();
+                    let target = target.clone();
+                    let taken = taken_ids();
+                    let held = probe.clone();
+                    let sid = session_id.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let held = held.map_or(HeldFiles::Unsupported, |p| p.held_files(&sid));
+                        let candidates = load_candidates(&root, &target);
+                        select_rollout(&candidates, &target, &taken, &held)
+                    })
+                    .await
+                };
+                if let Ok(Some(found)) = attempt {
+                    return Some(found);
                 }
+                let wait = if began.elapsed() < schedule.fast_for {
+                    schedule.fast
+                } else {
+                    schedule.slow
+                };
+                tokio::time::sleep(wait).await;
             }
         };
-        let path = tokio::select! {
+        let (path, meta) = tokio::select! {
             _ = &mut cancel_rx => return,
             r = resolve => match r {
-                Ok(p) => {
-                    tracing::info!(path = %p.display(), "codex rollout tail attached");
-                    p
+                Some(found) => {
+                    tracing::info!(path = %found.0.display(), "codex rollout tail attached");
+                    found
                 }
-                Err(e) => {
-                    tracing::warn!(error = %e, "codex rollout not found; status bar telemetry unavailable");
-                    return;
-                }
+                None => return,
             },
         };
+        let _ = sink.send(HookEvent::AgentThreadId {
+            session_id: session_id.clone(),
+            thread_id: meta.id,
+        });
         let mut file = match tokio::fs::OpenOptions::new().read(true).open(&path).await {
             Ok(f) => f,
             Err(e) => {

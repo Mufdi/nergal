@@ -122,6 +122,19 @@ impl Database {
         Ok(())
     }
 
+    pub fn session_id_for_internal_id(&self, internal_id: &str) -> Result<Option<String>> {
+        let res = self.conn.query_row(
+            "SELECT id FROM sessions WHERE agent_internal_session_id = ?1 LIMIT 1",
+            [internal_id],
+            |r| r.get(0),
+        );
+        match res {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// Persist the session's live quake tab set. The column seeds from the
     /// new-session modal defs, then evolves with use: ad-hoc tabs join,
     /// closed tabs leave, and each submitted command updates its shell —

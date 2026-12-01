@@ -117,6 +117,28 @@ impl Database {
         Ok(n > 0)
     }
 
+    /// Thread id of an undelivered message with the same sender, target and
+    /// dedup key, so a retried relay reuses it instead of queuing a duplicate.
+    pub fn cross_session_undelivered_thread_for(
+        &self,
+        from: &str,
+        to: &str,
+        dedup_key: &str,
+    ) -> Result<Option<String>> {
+        let res = self.conn.query_row(
+            "SELECT thread_id FROM cross_session_messages
+             WHERE from_session = ?1 AND to_session = ?2 AND dedup_key = ?3 AND agent_consumed_at IS NULL
+             ORDER BY created_at ASC LIMIT 1",
+            params![from, to, dedup_key],
+            |r| r.get(0),
+        );
+        match res {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn row_to_cross_session_message(row: &rusqlite::Row) -> rusqlite::Result<CrossSessionMessage> {
         Ok(CrossSessionMessage {
             id: row.get(0)?,
@@ -135,16 +157,44 @@ impl Database {
     const CROSS_MSG_COLS: &'static str = "id, thread_id, from_session, to_session, body, depth, dedup_key, agent_consumed_at, human_seen_at, created_at";
 
     /// Mark messages agent-consumed (delivery satisfied) at `now`. Take-on-read:
-    /// called by `read_messages`. Never touches `human_seen_at`.
-    pub fn mark_cross_session_agent_consumed(&self, ids: &[String], now: u64) -> Result<()> {
+    /// called by `read_messages` and the wake. Never touches `human_seen_at`.
+    /// A relay thread starts with a long fallback deadline because its target
+    /// may take hours to run a first turn; consuming its message gives it the
+    /// normal `deadline_secs` window from that moment.
+    pub fn mark_cross_session_agent_consumed(
+        &self,
+        ids: &[String],
+        now: u64,
+        deadline_secs: u64,
+    ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let window_end = now.saturating_add(deadline_secs);
         for id in ids {
-            tx.execute(
+            let changed = tx.execute(
                 "UPDATE cross_session_messages SET agent_consumed_at = ?1
                  WHERE id = ?2 AND agent_consumed_at IS NULL",
                 params![now, id],
             )?;
+            if changed > 0 {
+                tx.execute(
+                    "UPDATE cross_session_threads SET deadline_at = ?1
+                     WHERE id = (SELECT thread_id FROM cross_session_messages WHERE id = ?2)
+                       AND deadline_at IS NOT NULL AND deadline_at > ?1",
+                    params![window_end, id],
+                )?;
+            }
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_cross_session_thread(&self, id: &str) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM cross_session_messages WHERE thread_id = ?1",
+            [id],
+        )?;
+        tx.execute("DELETE FROM cross_session_threads WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
     }
@@ -267,3 +317,7 @@ impl Database {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+#[path = "cross_session_relay_deadline_tests.rs"]
+mod relay_deadline_tests;

@@ -94,7 +94,9 @@ export async function approveWorktreeRequest(
     store.set(toastsAtom, {
       message: isResume ? `Resumed: ${session.name}` : `Worktree session: ${session.name}`,
       description: isResume
-        ? "Session revived — the relayed message is queued as its next turn."
+        ? session.agent_id === "codex"
+          ? "Session revived — the relayed message arrives after its first completed turn."
+          : "Session revived — the relayed message is queued as its next turn."
         : "Approved — the agent's prompt is queued as its first turn.",
       type: "success",
     });

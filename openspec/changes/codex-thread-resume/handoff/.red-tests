@@ -1,0 +1,16 @@
+9fafccc0ddc85dc06a5ce3c7bfd98a0e74c0a9e4  src-tauri/src/platform_proc_held_tests.rs
+5b0ec7d33aa3ae057a4fafa19afa6ee9bc14f06b  src-tauri/src/agents/state_probe_tests.rs
+f06c1fc37c7a2f7d9b6d5ed1688dd43a3e7f8766  src-tauri/src/agents/resume_traits_tests.rs
+24926d19bfc2a1b35a7c0e79d8f481eef5c9a7eb  src-tauri/src/agents/codex/rollout_select_tests.rs
+9ae48e5b879e5af2c3422c3f7e8c55a4a0368b50  src-tauri/src/agents/codex/rollout_tail_resolve_tests.rs
+e33b65362be93792b57e97e4d8eb2396fcc61767  src-tauri/src/agents/codex/adapter_launch_tests.rs
+5862e9de840720da4d6a2aa195e74b8405561cac  src-tauri/src/hooks/agent_thread_id_tests.rs
+9f0f897a79a7e65aec9d21b293e2c6fe4784728b  src-tauri/src/db/cross_session_relay_deadline_tests.rs
+79e95d5a5a4603400a7be66aa783932635cf3099  src-tauri/src/mcp/messaging_resume_tests.rs
+95267945080d6fa655a7be6053a5c7254755abb7  src-tauri/src/mcp/worktree_sessions_resume_tests.rs
+140501807ff6035fea14bf63b2b6aa183ca9b697  src/stores/worktreeGateResumeToast.test.ts
+4a8208a6fd3ede210c1e19ac35a0ff349520f492  src-tauri/src/agents/codex/adapter_generation_tests.rs
+b52f8ca09f70b037610e894fa7363e67eb96827b  src-tauri/src/agents/codex/rollout_tail_liveness_tests.rs
+942ebf51608f655dd2daeec8aeee5fd2643d14be  src-tauri/src/mcp/messaging_unknown_target_tests.rs
+6cc87b89bb92a3616559c3c40ed3774976068b89  src-tauri/src/mcp/worktree_sessions_resume_review_tests.rs
+77abe1cb9f366af8dbff140e14b10e985c896db9  src-tauri/src/agents/codex/rollout_root_thread_tests.rs

@@ -201,6 +201,14 @@ impl FrontendHookEvent {
                 HookEvent::AgentStatus { session_id, .. } => {
                     (session_id.clone(), "agent_status", None, None, None, None)
                 }
+                HookEvent::AgentThreadId { session_id, .. } => (
+                    session_id.clone(),
+                    "agent_thread_id",
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
             };
         let (background_tasks, session_crons) = match event {
             HookEvent::Stop {
@@ -865,6 +873,13 @@ pub fn spawn_adapter_event_consumer(
     tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
             let csid = event.session_id().to_string();
+            if let HookEvent::AgentThreadId { thread_id, .. } = &event {
+                match db.lock() {
+                    Ok(g) => record_agent_thread_id(&g, &csid, thread_id),
+                    Err(e) => tracing::warn!("db lock poisoned recording a thread id: {e}"),
+                }
+                continue;
+            }
             process_event(
                 &app,
                 &event,
@@ -1302,6 +1317,45 @@ pub(crate) fn record_cc_conversation_id(
     }
     if let Err(e) = db.update_agent_internal_session_id(nergal_session_id, session_id) {
         tracing::warn!(session_id = %nergal_session_id, "persisting conversation id failed: {e:#}");
+    }
+}
+
+/// Binds a Codex session to the thread its rollout reported. Skips a thread
+/// another session row already stores: one thread belongs to one session.
+pub(crate) fn record_agent_thread_id(
+    db: &crate::db::Database,
+    nergal_session_id: &str,
+    thread_id: &str,
+) {
+    if uuid::Uuid::parse_str(thread_id).is_err() {
+        return;
+    }
+    let row = match db.find_session(nergal_session_id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!(session_id = %nergal_session_id, "reading session for thread id failed: {e:#}");
+            return;
+        }
+    };
+    if row.agent_id != AgentId::codex().as_str()
+        || row.agent_internal_session_id.as_deref() == Some(thread_id)
+    {
+        return;
+    }
+    match db.session_id_for_internal_id(thread_id) {
+        Ok(Some(owner)) if owner != nergal_session_id => {
+            tracing::debug!(session_id = %nergal_session_id, "thread id already stored on another session");
+            return;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(session_id = %nergal_session_id, "looking up thread id owner failed: {e:#}");
+            return;
+        }
+    }
+    if let Err(e) = db.update_agent_internal_session_id(nergal_session_id, thread_id) {
+        tracing::warn!(session_id = %nergal_session_id, "persisting thread id failed: {e:#}");
     }
 }
 
@@ -1932,6 +1986,8 @@ fn process_event(
                 },
             );
         }
+
+        HookEvent::AgentThreadId { .. } => {}
 
         HookEvent::AskUser {
             session_id,
@@ -3089,3 +3145,7 @@ mod tests {
 #[cfg(test)]
 #[path = "hook_reject_tests.rs"]
 mod hook_reject_tests;
+
+#[cfg(test)]
+#[path = "agent_thread_id_tests.rs"]
+mod agent_thread_id_tests;

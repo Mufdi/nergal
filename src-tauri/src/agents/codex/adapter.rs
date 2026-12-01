@@ -3,8 +3,9 @@
 //! as CC; the adapter primarily contributes detection, cost extraction,
 //! and the hooks.json setup helper.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -12,13 +13,15 @@ use dashmap::DashMap;
 
 use std::path::{Path, PathBuf};
 
-use super::rollout_tail::{RolloutTailHandle, start_rollout_tail};
+use super::rollout_resolver::RolloutTarget;
+use super::rollout_tail::{PollSchedule, RolloutTailHandle, start_rollout_tail};
 use super::transcript::parse_transcript_line;
 use crate::agents::{
     AdapterError, AgentAdapter, AgentCapabilities, AgentCapability, AgentId, ContextInjection,
-    DetectionResult, EventSink, PlanCapability, SpawnContext, SpawnSpec, ThemePalette,
-    TranscriptEvent, Transport, fold_prompt_preamble, write_atomic,
+    DetectionResult, EventSink, PlanCapability, ResumeTraits, SessionProbe, SpawnContext,
+    SpawnSpec, ThemePalette, TranscriptEvent, Transport, fold_prompt_preamble, write_atomic,
 };
+use crate::hooks::events::HookEvent;
 use crate::models::Session;
 
 pub struct CodexAdapter {
@@ -27,8 +30,13 @@ pub struct CodexAdapter {
     /// construction so theme writes go to a hermetic location in tests.
     config_root: PathBuf,
     /// Active rollout tails (one per live session) feeding status-bar
-    /// telemetry. Cleared on `stop_event_pump`.
-    tails: Arc<DashMap<String, RolloutTailHandle>>,
+    /// telemetry and thread binding. Cleared on `stop_event_pump`.
+    tails: Arc<DashMap<String, RunningTail>>,
+    launches: Arc<DashMap<String, Launch>>,
+    launch_counter: AtomicU64,
+    /// Lets a tail skip a rollout another session's tail already bound.
+    bound_threads: Arc<DashMap<String, String>>,
+    probe: parking_lot::Mutex<Option<Arc<dyn SessionProbe>>>,
     /// cwd captured at spawn, so the rollout tail can match the right
     /// `rollout-*.jsonl` by its `session_meta.cwd` (newest-after-spawn alone
     /// grabs the wrong file when another codex session is around or on resume).
@@ -70,9 +78,134 @@ impl CodexAdapter {
             },
             config_root,
             tails: Arc::new(DashMap::new()),
+            launches: Arc::new(DashMap::new()),
+            launch_counter: AtomicU64::new(0),
+            bound_threads: Arc::new(DashMap::new()),
+            probe: parking_lot::Mutex::new(None),
             session_cwds: Arc::new(DashMap::new()),
             version: Arc::new(parking_lot::Mutex::new(None)),
         }
+    }
+}
+
+struct RunningTail {
+    handle: RolloutTailHandle,
+    generation: u64,
+    target: RolloutTarget,
+}
+
+#[derive(Clone)]
+enum LaunchKind {
+    Fresh,
+    Modified,
+    ById(String),
+}
+
+#[derive(Clone)]
+struct Launch {
+    kind: LaunchKind,
+    spawned_at: u64,
+    generation: u64,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn threads_bound_by_others(bound: &DashMap<String, String>, session: &str) -> HashSet<String> {
+    bound
+        .iter()
+        .filter(|e| e.key() != session)
+        .map(|e| e.value().clone())
+        .collect()
+}
+
+fn is_current_launch(launches: &DashMap<String, Launch>, session: &str, generation: u64) -> bool {
+    launches
+        .get(session)
+        .is_some_and(|l| l.generation == generation)
+}
+
+fn bind_if_current(
+    tails: &DashMap<String, RunningTail>,
+    launches: &DashMap<String, Launch>,
+    bound: &DashMap<String, String>,
+    session: &str,
+    generation: u64,
+    thread_id: &str,
+) {
+    if is_current_launch(launches, session, generation)
+        && tails
+            .get(session)
+            .is_some_and(|t| t.generation == generation)
+    {
+        bound.insert(session.to_string(), thread_id.to_string());
+    }
+}
+
+impl CodexAdapter {
+    fn record_launch(&self, session: &str, resume_from: Option<&str>, now: u64) {
+        let kind = match resume_from {
+            None => LaunchKind::Fresh,
+            Some("continue" | "resume_pick") => LaunchKind::Modified,
+            Some(id) => LaunchKind::ById(id.to_string()),
+        };
+        let generation = self.launch_counter.fetch_add(1, Ordering::SeqCst) + 1;
+        self.launches.insert(
+            session.to_string(),
+            Launch {
+                kind,
+                spawned_at: now,
+                generation,
+            },
+        );
+    }
+
+    fn launch_generation(&self, session: &str) -> Option<u64> {
+        self.launches.get(session).map(|l| l.generation)
+    }
+
+    fn launch_target(&self, session: &str) -> Option<RolloutTarget> {
+        let launch = self.launches.get(session)?.clone();
+        let cwd = || self.session_cwds.get(session).map(|c| c.clone());
+        match launch.kind {
+            LaunchKind::ById(thread_id) => Some(RolloutTarget::ById { thread_id }),
+            LaunchKind::Fresh => Some(RolloutTarget::Fresh {
+                cwd: cwd()?,
+                spawned_at: launch.spawned_at,
+            }),
+            LaunchKind::Modified => Some(RolloutTarget::Modified {
+                cwd: cwd()?,
+                spawned_at: launch.spawned_at,
+            }),
+        }
+    }
+
+    #[cfg(test)]
+    fn running_tail(&self, session: &str) -> Option<(u64, RolloutTarget)> {
+        self.tails
+            .get(session)
+            .map(|t| (t.generation, t.target.clone()))
+    }
+
+    #[cfg(test)]
+    fn bind_thread(&self, session: &str, generation: u64, thread_id: &str) {
+        bind_if_current(
+            &self.tails,
+            &self.launches,
+            &self.bound_threads,
+            session,
+            generation,
+            thread_id,
+        );
+    }
+
+    #[cfg(test)]
+    fn taken_ids_for(&self, session: &str) -> HashSet<String> {
+        threads_bound_by_others(&self.bound_threads, session)
     }
 }
 
@@ -220,6 +353,7 @@ impl AgentAdapter for CodexAdapter {
     fn spawn(&self, ctx: &SpawnContext<'_>) -> Result<SpawnSpec, AdapterError> {
         self.session_cwds
             .insert(ctx.session_id.to_string(), ctx.cwd.to_path_buf());
+        self.record_launch(ctx.session_id, ctx.resume_from, now_secs());
         let binary = which::which("codex")
             .map_err(|e| AdapterError::Transport(anyhow::anyhow!("codex not on PATH: {e}")))?;
         let preset = ctx
@@ -278,31 +412,106 @@ impl AgentAdapter for CodexAdapter {
         session_id: &str,
         sink: EventSink,
     ) -> Result<(), AdapterError> {
-        // Idempotent: a second call (e.g. dev double-mount) must not start a
-        // second tail. Tool events still arrive on the shared hook socket; this
-        // tail only adds status-bar telemetry (model, context %, effort,
-        // duration) from the rollout JSONL.
-        if self.tails.contains_key(session_id) {
+        // A relaunch after a close reuses the session id, so the tail of the
+        // earlier launch must give way to one with the new launch kind.
+        if self.launch_generation(session_id).is_none() {
+            self.record_launch(session_id, None, now_secs());
+        }
+        let Some(generation) = self.launch_generation(session_id) else {
+            return Ok(());
+        };
+        if self
+            .tails
+            .get(session_id)
+            .is_some_and(|t| t.generation == generation)
+        {
             return Ok(());
         }
-        let sessions_root = self.config_root.join("sessions");
-        let started_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let cwd = self.session_cwds.get(session_id).map(|r| r.clone());
-        let handle =
-            start_rollout_tail(sessions_root, cwd, session_id.to_string(), started_at, sink);
-        self.tails.insert(session_id.to_string(), handle);
+        let Some(target) = self.launch_target(session_id) else {
+            tracing::warn!(
+                session_id,
+                "codex launch has no cwd; rollout tail not started"
+            );
+            return Ok(());
+        };
+        if let Some((_, old)) = self.tails.remove(session_id) {
+            tracing::debug!(session_id, old = ?old.target, new = ?target, "replacing codex rollout tail");
+            self.bound_threads.remove(session_id);
+            old.handle.cancel().await;
+        }
+
+        let (relay_tx, mut relay_rx) = tokio::sync::mpsc::unbounded_channel();
+        let tails = self.tails.clone();
+        let launches = self.launches.clone();
+        let bound = self.bound_threads.clone();
+        let relay_session = session_id.to_string();
+        tokio::spawn(async move {
+            while let Some(ev) = relay_rx.recv().await {
+                if !is_current_launch(&launches, &relay_session, generation) {
+                    break;
+                }
+                if let HookEvent::AgentThreadId { thread_id, .. } = &ev {
+                    bind_if_current(
+                        &tails,
+                        &launches,
+                        &bound,
+                        &relay_session,
+                        generation,
+                        thread_id,
+                    );
+                }
+                if sink.send(ev).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let bound_for_taken = self.bound_threads.clone();
+        let own = session_id.to_string();
+        let handle = start_rollout_tail(
+            self.config_root.join("sessions"),
+            target.clone(),
+            session_id.to_string(),
+            now_secs(),
+            relay_tx,
+            Arc::new(move || threads_bound_by_others(&bound_for_taken, &own)),
+            self.probe.lock().clone(),
+            PollSchedule::PRODUCTION,
+        );
+        self.tails.insert(
+            session_id.to_string(),
+            RunningTail {
+                handle,
+                generation,
+                target,
+            },
+        );
         Ok(())
     }
 
     async fn stop_event_pump(&self, session_id: &str) -> Result<(), AdapterError> {
-        if let Some((_, handle)) = self.tails.remove(session_id) {
-            handle.cancel().await;
+        if let Some((_, running)) = self.tails.remove(session_id) {
+            running.handle.cancel().await;
         }
+        self.bound_threads.remove(session_id);
+        self.launches.remove(session_id);
         self.session_cwds.remove(session_id);
         Ok(())
+    }
+
+    fn install_session_probe(&self, probe: Arc<dyn SessionProbe>) {
+        *self.probe.lock() = Some(probe);
+    }
+
+    fn installed_session_probe(&self) -> Option<Arc<dyn SessionProbe>> {
+        self.probe.lock().clone()
+    }
+
+    fn resume_traits(&self) -> ResumeTraits {
+        ResumeTraits {
+            takes_launch_prompt: false,
+            agent_revive_needs_stored_id: true,
+        }
     }
 
     async fn apply_theme(&self, palette: &ThemePalette) -> Result<(), AdapterError> {
@@ -593,3 +802,11 @@ command = "/usr/bin/foo"
         assert_eq!(a.spawn(&mk(Some("continue"))).unwrap().prompt, None);
     }
 }
+
+#[cfg(test)]
+#[path = "adapter_launch_tests.rs"]
+mod launch_tests;
+
+#[cfg(test)]
+#[path = "adapter_generation_tests.rs"]
+mod generation_tests;

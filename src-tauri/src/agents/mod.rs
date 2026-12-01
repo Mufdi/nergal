@@ -592,6 +592,26 @@ impl From<PlanCapability> for PlanCapabilityWire {
 /// event bus. The runtime owns the receiver; adapters only emit.
 pub type EventSink = tokio::sync::mpsc::UnboundedSender<crate::hooks::events::HookEvent>;
 
+pub trait SessionProbe: Send + Sync {
+    fn is_live(&self, session: &str) -> bool;
+    fn held_files(&self, session: &str) -> crate::platform_proc::HeldFiles;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResumeTraits {
+    pub takes_launch_prompt: bool,
+    pub agent_revive_needs_stored_id: bool,
+}
+
+impl Default for ResumeTraits {
+    fn default() -> Self {
+        Self {
+            takes_launch_prompt: true,
+            agent_revive_needs_stored_id: false,
+        }
+    }
+}
+
 /// A verified non-interactive print invocation for a self-contained prompt,
 /// used by the opt-in summarizer (MCP phase 6). The prompt is appended as the
 /// final argument after [`args`](Self::args); [`output`](Self::output) says
@@ -725,6 +745,16 @@ pub trait AgentAdapter: Send + Sync {
     /// adapters that don't surface a separate id.
     fn agent_internal_session_id(&self, _nergal_session_id: &str) -> Option<String> {
         None
+    }
+
+    fn install_session_probe(&self, _probe: std::sync::Arc<dyn SessionProbe>) {}
+
+    fn installed_session_probe(&self) -> Option<std::sync::Arc<dyn SessionProbe>> {
+        None
+    }
+
+    fn resume_traits(&self) -> ResumeTraits {
+        ResumeTraits::default()
     }
 
     /// Apply nergal's active theme to the agent's native theming subsystem.
@@ -962,3 +992,7 @@ mod tests {
         assert_eq!(raw, "not valid json");
     }
 }
+
+#[cfg(test)]
+#[path = "resume_traits_tests.rs"]
+mod resume_traits_tests;

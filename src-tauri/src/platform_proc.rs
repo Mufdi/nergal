@@ -93,6 +93,47 @@ pub fn descendants(root: u32) -> Vec<u32> {
     tree.into_iter().skip(1).collect()
 }
 
+/// Files open in a set of processes, three-state so a caller never mistakes
+/// "could not read" for "nothing is open".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldFiles {
+    Unsupported,
+    Unavailable,
+    Held(Vec<std::path::PathBuf>),
+}
+
+/// Regular paths open in any of `pids`. A pid that exited between listing and
+/// reading is skipped; any other read failure makes the whole answer
+/// `Unavailable`.
+#[cfg(target_os = "linux")]
+pub fn held_files(pids: &[u32]) -> HeldFiles {
+    let mut out = Vec::new();
+    for pid in pids {
+        let dir = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
+            Ok(d) => d,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return HeldFiles::Unavailable,
+        };
+        for entry in dir {
+            let Ok(entry) = entry else {
+                return HeldFiles::Unavailable;
+            };
+            match std::fs::read_link(entry.path()) {
+                Ok(target) if target.is_absolute() => out.push(target),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return HeldFiles::Unavailable,
+            }
+        }
+    }
+    HeldFiles::Held(out)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn held_files(_pids: &[u32]) -> HeldFiles {
+    HeldFiles::Unsupported
+}
+
 /// SIGTERM the shell's entire descendant tree + its process group, preserving
 /// the exact ordering from the original `kill_process_tree` in `pty.rs`:
 /// deepest descendants first (reversed BFS), then `kill(-pgid)` to catch the
@@ -820,3 +861,7 @@ mod tests {
 #[cfg(test)]
 #[path = "platform_proc_chain_tests.rs"]
 mod chain_tests;
+
+#[cfg(test)]
+#[path = "platform_proc_held_tests.rs"]
+mod held_tests;

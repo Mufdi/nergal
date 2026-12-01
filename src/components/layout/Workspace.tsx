@@ -12,6 +12,7 @@ import { QuakeTerminal } from "@/components/quake/QuakeTerminal";
 import * as terminalService from "@/components/terminal/terminalService";
 import { SettingsPanel } from "@/components/settings/SettingsPanel";
 import { CodexHookNotice } from "@/components/session/CodexHookNotice";
+import { CodexThreadNotice } from "@/components/session/CodexThreadNotice";
 import { ActivityDrawer } from "@/components/activity/ActivityDrawer";
 import { ZenMode } from "@/components/zen/ZenMode";
 import { expandRightPanelAtom, activePanelViewAtom, openTabAction, rightPanelCollapsedMapAtom, NO_SESSION_PANEL_KEY } from "@/stores/rightPanel";
@@ -388,6 +389,7 @@ export function Workspace() {
           >
             <div className="flex h-full flex-col gap-2">
               <CodexHookNotice />
+              <CodexThreadNotice />
               <div
                 className={
                   terminalFullscreen

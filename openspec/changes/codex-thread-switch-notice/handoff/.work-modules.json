@@ -1,0 +1,48 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "low",
+  "spec_target": "codex-adapter",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-636",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "no_disable": "Codex never creates a worktree on its own for the main session, and managed worktrees cannot be disabled in 0.172 (research, 2026-11-30)",
+    "user_observation": "User verified: Codex's left arrow opens its agents view listing other sessions; entering a session already open in Nergal makes Codex change directory and say it is in use by another app; Nergal's git panel keeps looking at the original worktree (user, 2026-11-30)",
+    "decision": "Detect and warn: when a Nergal Codex session switches to another thread or its working directory leaves the session's worktree, show a notice on that session (reuse the Codex hook notice pattern: yellow palette, role=alert); the notice clears when the session is back on its thread and worktree (user, 2026-11-30)",
+    "signal": "Architect chooses and justifies the detection signal; Linux-only code cfg-gated with stubs (user, 2026-11-30)",
+    "binding": "Binding is by thread id from FRI-635, not by cwd (user, 2026-11-30)",
+    "copy": "Neutral Spanish, no voseo, short (user rule)",
+    "depends_on": "codex-thread-resume (FRI-635)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "planned",
+      "note": "proposal, delta spec, implementation (brief) and tasks written via openspec instructions"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-round",
+      "note": "R1 REVISE: 2 high (notice stuck after Codex exit clear; stale notice after close/revive), 5 medium (runner layering, flush race, symlink paths, 256 KiB window, test seam), 3 low; all fixed"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-round",
+      "note": "R2 APPROVED with 5 low (recheck after ResetOk guard, EOF wording, listener location in tasks/proposal, cost risk text, frontend reducer seam); all fixed"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "iprev R2 APPROVED; openspec validate green"
+    }
+  ]
+}

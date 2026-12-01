@@ -22,6 +22,7 @@ use super::AgentId;
 use super::EventSink;
 use super::claude_code::ClaudeCodeAdapter;
 use super::registry::AgentRegistry;
+use super::{ResumeTraits, SessionProbe};
 use crate::hooks::events::HookEvent;
 use crate::terminal::program_status::{ProgramStatus, ReportAction, RootState};
 
@@ -173,6 +174,11 @@ pub struct AgentRuntimeState {
     /// data (`cat`, `curl`) before or after Claude Code must not become the root status.
     program_status_armed: Arc<DashMap<String, String>>,
     codex_hook_status: Arc<Mutex<Option<super::codex::hook_trust::HookStatus>>>,
+    codex_thread_state: Arc<DashMap<String, super::codex::thread_watch::ThreadState>>,
+    /// Separate from the state map so it survives state removal: a probe that started before a
+    /// reset or a PTY teardown must never store its result afterwards.
+    codex_thread_epoch: Arc<DashMap<String, u64>>,
+    codex_thread_runners: Arc<DashMap<String, Arc<super::codex::hook_trust::ProbeRunner>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,6 +201,32 @@ struct LivePty {
     owner_identity: Option<OwnerIdentity>,
 }
 
+struct LivePtyProbe {
+    live_ptys: Arc<DashMap<String, LivePty>>,
+}
+
+impl SessionProbe for LivePtyProbe {
+    fn is_live(&self, session: &str) -> bool {
+        self.live_ptys.contains_key(session)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn held_files(&self, session: &str) -> crate::platform_proc::HeldFiles {
+        use crate::platform_proc::{HeldFiles, descendants, held_files};
+        let Some(root) = self.live_ptys.get(session).and_then(|l| l.shell_pid) else {
+            return HeldFiles::Unavailable;
+        };
+        let mut pids = vec![root];
+        pids.extend(descendants(root));
+        held_files(&pids)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn held_files(&self, _session: &str) -> crate::platform_proc::HeldFiles {
+        crate::platform_proc::HeldFiles::Unsupported
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerError {
     Unidentified,
@@ -210,6 +242,13 @@ impl AgentRuntimeState {
         registry.register(claude_code.clone())?;
         super::registry::register_supplementary_adapters(&registry)?;
         let (tx, rx) = unbounded_channel();
+        let live_ptys = Arc::new(DashMap::new());
+        let probe: Arc<dyn SessionProbe> = Arc::new(LivePtyProbe {
+            live_ptys: live_ptys.clone(),
+        });
+        for adapter in registry.list() {
+            adapter.install_session_probe(probe.clone());
+        }
         Ok(Self {
             registry,
             agent_id_cache: Arc::new(DashMap::new()),
@@ -221,10 +260,13 @@ impl AgentRuntimeState {
             session_activity: Arc::new(DashMap::new()),
             session_files: Arc::new(DashMap::new()),
             session_last_message: Arc::new(DashMap::new()),
-            live_ptys: Arc::new(DashMap::new()),
+            live_ptys,
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
+            codex_thread_state: Arc::new(DashMap::new()),
+            codex_thread_epoch: Arc::new(DashMap::new()),
+            codex_thread_runners: Arc::new(DashMap::new()),
         })
     }
 
@@ -255,6 +297,8 @@ impl AgentRuntimeState {
         self.live_ptys.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
         self.program_status_armed.remove(nergal_session_id);
+        self.codex_thread_state.remove(nergal_session_id);
+        self.codex_thread_runners.remove(nergal_session_id);
     }
 
     /// Overwrites any prior pty id: the newest reservation owns the entry.
@@ -330,6 +374,14 @@ impl AgentRuntimeState {
         *self.codex_hook_status.lock() = Some(status);
     }
 
+    pub fn resume_traits_for(&self, agent_id: &str) -> ResumeTraits {
+        AgentId::new(agent_id)
+            .ok()
+            .and_then(|id| self.registry.get(&id))
+            .map(|a| a.resume_traits())
+            .unwrap_or_default()
+    }
+
     pub fn shell_pid(&self, session_id: &str) -> Option<u32> {
         self.live_ptys.get(session_id).and_then(|l| l.shell_pid)
     }
@@ -359,13 +411,93 @@ impl AgentRuntimeState {
 
     pub fn mark_dead(&self, session_id: &str) {
         self.live_ptys.remove(session_id);
+        self.bump_codex_thread_epoch(session_id);
+        self.codex_thread_state.remove(session_id);
     }
 
     /// Clear liveness only if `pty_id` is still the session's PTY, so a late
     /// teardown of an old PTY cannot kill a newer one's entry.
     pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) {
-        self.live_ptys
-            .remove_if(session_id, |_, current| current.pty_id == pty_id);
+        if self
+            .live_ptys
+            .remove_if(session_id, |_, current| current.pty_id == pty_id)
+            .is_some()
+        {
+            self.bump_codex_thread_epoch(session_id);
+            self.codex_thread_state.remove(session_id);
+        }
+    }
+
+    fn bump_codex_thread_epoch(&self, session_id: &str) {
+        *self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0) += 1;
+    }
+
+    pub fn codex_thread_epoch(&self, session_id: &str) -> u64 {
+        self.codex_thread_epoch
+            .get(session_id)
+            .map_or(0, |epoch| *epoch)
+    }
+
+    /// Always moves the epoch, even when the state was already `Ok`, so a probe in flight cannot
+    /// store a stale result after the reset.
+    pub fn reset_codex_thread_state(&self, session_id: &str) -> bool {
+        let mut epoch = self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0);
+        *epoch += 1;
+        self.codex_thread_state
+            .insert(
+                session_id.to_string(),
+                super::codex::thread_watch::ThreadState::Ok,
+            )
+            .is_none_or(|previous| previous != super::codex::thread_watch::ThreadState::Ok)
+    }
+
+    /// The epoch entry stays locked while the state is written, so a concurrent reset cannot
+    /// slip between the comparison and the store.
+    pub fn set_codex_thread_state_at(
+        &self,
+        session_id: &str,
+        epoch: u64,
+        state: super::codex::thread_watch::ThreadState,
+    ) -> bool {
+        let current = self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0);
+        if *current != epoch {
+            return false;
+        }
+        self.codex_thread_state
+            .insert(session_id.to_string(), state)
+            .is_none_or(|previous| previous != state)
+    }
+
+    /// True when the state differs from the stored one or none was stored, so the first result
+    /// after a relaunch always reaches the frontend.
+    pub fn set_codex_thread_state(
+        &self,
+        session_id: &str,
+        state: super::codex::thread_watch::ThreadState,
+    ) -> bool {
+        self.codex_thread_state
+            .insert(session_id.to_string(), state)
+            .is_none_or(|previous| previous != state)
+    }
+
+    pub fn codex_thread_runner(
+        &self,
+        session_id: &str,
+        make: impl FnOnce() -> Arc<super::codex::hook_trust::ProbeRunner>,
+    ) -> Arc<super::codex::hook_trust::ProbeRunner> {
+        self.codex_thread_runners
+            .entry(session_id.to_string())
+            .or_insert_with(make)
+            .clone()
     }
 
     pub fn apply_program_status(
@@ -640,6 +772,10 @@ mod program_status_arming_tests;
 mod program_status_rereview_tests;
 
 #[cfg(test)]
+#[path = "state_thread_state_tests.rs"]
+mod state_thread_state_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -785,3 +921,7 @@ mod tests {
 #[cfg(test)]
 #[path = "owner_identity_tests.rs"]
 mod owner_identity_tests;
+
+#[cfg(test)]
+#[path = "state_probe_tests.rs"]
+mod state_probe_tests;

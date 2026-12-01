@@ -48,3 +48,19 @@ locked ok src/stores/worktreeGateResumeToast.test.ts
 ## Comment audit
 
 `git diff -U0 | grep` of added comment lines reviewed: WHY-only doc comments kept; no real machine paths in the diff.
+
+## Review fixes
+
+```
+cargo clippy --all-targets -- -D warnings -> 0 errors (known unused dependency `pulldown-cmark` note)
+cargo test --no-fail-fast                  -> 1919 passed, 1 failed, 5 ignored
+  failed: mcp::messaging::resume_tests::an_unknown_target_keeps_the_resume_hint
+rustfmt --edition 2024 --config skip_children=true --check (6 changed .rs files) -> no diff
+npx tsc --noEmit                           -> no errors
+pnpm test                                  -> Test Files 81 passed (81), Tests 895 passed (895)
+git hash-object vs .red-tests              -> codex-thread-resume 15 of 15 ok, codex-thread-switch-notice 4 of 4 ok
+```
+
+The one failing test is locked (`messaging_resume_tests.rs`) and asserts the opposite of the new locked test `a_target_id_with_no_session_row_is_not_revivable`: an unknown target must keep `revivable: true` and the `request_session_resume` hint. Both cannot pass; the new behavior from review finding 2 is implemented, and the old test needs a deliberate edit by its owner.
+
+`installed_session_probe` stays on the production trait without `#[cfg(test)]`: `run_codex_thread_check` in `pty.rs` (FRI-636) calls it in production code.

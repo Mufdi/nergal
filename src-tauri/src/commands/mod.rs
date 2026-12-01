@@ -4,7 +4,7 @@ mod config_misc;
 mod conflicts;
 mod files;
 mod git;
-mod obsidian;
+pub(crate) mod obsidian;
 mod openspec;
 mod plans;
 pub(crate) mod shared;

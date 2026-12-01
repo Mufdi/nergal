@@ -1,0 +1,36 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "linear-task-panel",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-598",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE (cap)"
+  },
+  "interview_answers": {
+    "promote": "No promote from the panel; promote stays in the linear-vault CLI (user, 2026-12-01).",
+    "switch_key": "Bare V inside the Linear panel zone, persisted in config like show-completed (user, 2026-12-01).",
+    "editing": "Editor inside the vault detail: verb M opens a CodeMirror markdown editor, Ctrl+S saves, Esc cancels; frontmatter never touched (user, 2026-12-01).",
+    "mutability": "Only backlog/triage notes without promoted_to are editable; no state changes from the panel (issue body, decided by user 2026-11-22).",
+    "edge_cases": "User asked not to hunt extreme pathological edge cases; report only crashes, file access, unintended PTY writes, unbounded memory/CPU."
+  },
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-cap",
+      "note": "R1 REVISE (3 high, 5 medium, 5 low) -> R2 REVISE (2 high, 1 medium, 4 low) -> R3 REVISE (2 medium, 2 low). All R3 fixes folded in (design Revision 3, Esc invariant); adversarial review on the code checks them."
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "planned after 3 iprev rounds; user decisions: no promote, V key, editor in detail"
+    }
+  ]
+}

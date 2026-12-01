@@ -93,7 +93,7 @@ Toggle it in Settings → Keymap.
 
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
-(`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`), Conflicts (`O/T`), PrViewer
+(`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `M` edits the body in the vault detail), Conflicts (`O/T`), PrViewer
 (`A`, `M` merge, confirm-gated), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated). Bare-letter
@@ -410,7 +410,9 @@ A focused panel/surface exposes its actions as **single bare letters** (no
 modifier) that act on the current item, scoped to that zone so they don't fire
 globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `M` merge, confirm-gated),
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
-pin / bind / reinject / close-out / open / open-as-tab). These are
+pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault
+issues, linear zone) and the Linear vault detail `M` (edit the note body, only in the
+card, outside fields, editable notes in view mode). These are
 **component-local window handlers**, not entries in `shortcuts.ts` (the binding
 only makes sense while the surface is engaged).
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AlignLeft,
+  Archive,
   ArrowDown,
   ArrowUp,
   CalendarClock,
@@ -38,6 +39,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Select } from "@/components/ui/select";
 import { LinearStatusIcon } from "@/components/linear/LinearStatusIcon";
 import { StatePicker } from "@/components/linear/StatePicker";
+import { VaultIssueRow } from "@/components/linear/VaultIssueRow";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
 import { zenModeAtom } from "@/stores/zenMode";
 import { configAtom } from "@/stores/config";
@@ -62,6 +64,15 @@ import {
   linearOverlayAtom,
   linearProjectFilterAtom,
   linearShowCompletedAtom,
+  linearShowVaultAtom,
+  linearVaultConfiguredAtom,
+  linearVaultDetailAtom,
+  linearVaultErrorAtom,
+  linearVaultIssuesAtom,
+  isVaultRow,
+  mergeVaultRows,
+  openLinearVaultDetailAtom,
+  refreshLinearVault,
   linearSortAtom,
   linearSyncStatusAtom,
   linearTeamFilterAtom,
@@ -76,6 +87,7 @@ import {
   type IssueView,
   type LinearGroupBy,
   type LinearSortField,
+  type VaultRow,
   type WorkflowStateView,
 } from "@/stores/linear";
 import { invoke } from "@/lib/tauri";
@@ -90,6 +102,8 @@ import {
 } from "@/lib/linearStateOrder";
 import { foldedByStateFilter, isGroupFolded, withoutPeeks, type FoldContext } from "@/lib/linearFold";
 import { toastsAtom } from "@/stores/toast";
+import { activeWorkspaceAtom } from "@/stores/workspace";
+import { panelListKeysActive, resolveVaultToggle } from "@/stores/linearVaultKey";
 
 // ── Priority mapping: Linear int → PriorityIcon string ──
 // 0=none, 1=urgent, 2=high, 3=medium, 4=low
@@ -184,12 +198,18 @@ interface IssueGroup {
   label: string;
   stateType: string | null;
   color: string | null;
-  issues: IssueView[];
+  issues: PanelRow[];
   state?: StateLike;
-  stateSubGroups?: StateSubGroup<IssueView>[];
+  stateSubGroups?: StateSubGroup<PanelRow>[];
 }
 
-function groupIssues(issues: IssueView[], groupBy: LinearGroupBy): IssueGroup[] {
+type PanelRow = IssueView | VaultRow;
+
+function cycleNumberOf(row: PanelRow | undefined): number {
+  return row && !isVaultRow(row) ? (row.cycleNumber ?? -1) : -1;
+}
+
+function groupIssues(issues: PanelRow[], groupBy: LinearGroupBy): IssueGroup[] {
   const groups = new Map<string, IssueGroup>();
 
   const push = (
@@ -197,7 +217,7 @@ function groupIssues(issues: IssueView[], groupBy: LinearGroupBy): IssueGroup[] 
     label: string,
     stateType: string | null,
     color: string | null,
-    issue: IssueView,
+    issue: PanelRow,
     state?: StateLike,
   ) => {
     let g = groups.get(key);
@@ -209,7 +229,16 @@ function groupIssues(issues: IssueView[], groupBy: LinearGroupBy): IssueGroup[] 
   };
 
   for (const issue of issues) {
-    if (groupBy === "state") {
+    if (isVaultRow(issue)) {
+      push(
+        issue.groupKey,
+        issue.groupLabel,
+        groupBy === "state" ? (issue.stateType ?? null) : null,
+        null,
+        issue,
+        groupBy === "state" ? issue : undefined,
+      );
+    } else if (groupBy === "state") {
       const label = issue.stateName ?? "No state";
       push(`state:${issue.stateId ?? label}`, label, issue.stateType ?? null, issue.stateColor ?? null, issue, issue);
     } else if (groupBy === "project") {
@@ -254,8 +283,8 @@ function groupIssues(issues: IssueView[], groupBy: LinearGroupBy): IssueGroup[] 
       const aIsNone = a.key === "cycle:none";
       const bIsNone = b.key === "cycle:none";
       if (aIsNone !== bIsNone) return aIsNone ? 1 : -1;
-      const na = a.issues[0]?.cycleNumber ?? -1;
-      const nb = b.issues[0]?.cycleNumber ?? -1;
+      const na = cycleNumberOf(a.issues[0]);
+      const nb = cycleNumberOf(b.issues[0]);
       if (na !== nb) return nb - na;
       return a.label.localeCompare(b.label);
     });
@@ -280,6 +309,13 @@ export function LinearPanel() {
   const [labelFilter, setLabelFilter] = useAtom(linearLabelFilterAtom);
   const [projectFilter, setProjectFilter] = useAtom(linearProjectFilterAtom);
   const [hiddenStates, setHiddenStates] = useAtom(linearHiddenStatesAtom);
+  const [showVault, setShowVault] = useAtom(linearShowVaultAtom);
+  const vaultIssues = useAtomValue(linearVaultIssuesAtom);
+  const vaultConfigured = useAtomValue(linearVaultConfiguredAtom);
+  const vaultError = useAtomValue(linearVaultErrorAtom);
+  const vaultDetailOpen = useAtomValue(linearVaultDetailAtom) !== null;
+  const openVaultDetail = useSetAtom(openLinearVaultDetailAtom);
+  const workspaceId = useAtomValue(activeWorkspaceAtom)?.id ?? null;
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const setDetailIssueId = useSetAtom(linearDetailIssueIdAtom);
   const copyIssue = useSetAtom(copyLinearIssueAction);
@@ -371,7 +407,12 @@ export function LinearPanel() {
   // detailOpen gates the key listeners so the panel's bare letters don't fire
   // while the floating detail is handling its own navigation.
   const detailOpen = useAtomValue(linearDetailIssueIdAtom) !== null;
-  const keyListenerActive = !zenOpen && !detailOpen;
+  const keyListenerActive = panelListKeysActive({ zenOpen, detailOpen, vaultDetailOpen });
+
+  useEffect(() => {
+    if (!showVault || !workspaceId) return;
+    void refreshLinearVault(appStore, workspaceId);
+  }, [showVault, workspaceId]);
 
   // Latest parent-id set for the expand/collapse-all shortcut.
   const allParentIdsRef = useRef<ReadonlySet<string>>(new Set());
@@ -386,7 +427,17 @@ export function LinearPanel() {
         ? teamScoped.filter((i) => i.assigneeId === syncStatus.viewerId)
         : teamScoped;
 
-    const stateOptions = stateFilterOptions(viewerFiltered);
+    const vaultRows: VaultRow[] = showVault
+      ? mergeVaultRows({
+          mirrorIssues: issues,
+          mirrorProjects: projects,
+          vault: vaultIssues,
+          groupBy,
+          labelFilter,
+          projectFilter,
+        })
+      : [];
+    const stateOptions = stateFilterOptions([...viewerFiltered, ...vaultRows]);
 
     // Apply label filter: keep issues that have at least one selected label.
     const labelFiltered =
@@ -440,13 +491,13 @@ export function LinearPanel() {
     const allLabels = [...labelsMap.values()].sort((a, b) => a.name.localeCompare(b.name));
 
     return {
-      groups: groupIssues(topLevel, effectiveGroupBy),
-      visibleCount: topLevel.length,
+      groups: groupIssues([...topLevel, ...vaultRows], effectiveGroupBy),
+      visibleCount: topLevel.length + vaultRows.length,
       childMap,
       allLabels,
       stateOptions,
     };
-  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter]);
+  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter, showVault, vaultIssues, projects]);
 
   const foldCtx: FoldContext = { collapsed, peeked, hidden: hiddenStates, showCompleted };
   // The window keydown listener outlives renders, so toggles read the latest
@@ -619,7 +670,7 @@ export function LinearPanel() {
 
   // Plain ↑/↓ moves the data-nav-selected cursor. Enter opens. Space toggles
   // sub-issues. E expands/collapses all. A toggles assigned-to-me. H toggles
-  // show-completed. Ctrl+C copies the identifier of the cursor row.
+  // show-completed. V toggles the vault issues. Ctrl+C copies the identifier of the cursor row.
   // header-action buttons own their own ←/→ (capture handler below).
   useEffect(() => {
     if (!keyListenerActive) return;
@@ -665,6 +716,19 @@ export function LinearPanel() {
       const root = rootRef.current;
       if (!root) return;
       if (target?.closest("[data-header-action]")) return;
+
+      if (
+        resolveVaultToggle({
+          code: e.code,
+          mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
+          inField,
+          inLinearZone: !!target?.closest("[data-focus-zone='linear']"),
+        })
+      ) {
+        e.preventDefault();
+        setShowVault((prev) => !prev);
+        return;
+      }
 
       if (e.code === "KeyA" || e.code === "KeyH" || e.code === "KeyE") {
         if (!target?.closest("[data-focus-zone='linear']")) return;
@@ -742,7 +806,7 @@ export function LinearPanel() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [keyListenerActive, assignedToMe, groupBy, setAssignedToMe, setShowCompleted, copyIssue]);
+  }, [keyListenerActive, assignedToMe, groupBy, setAssignedToMe, setShowCompleted, setShowVault, copyIssue]);
 
   // ↑/↓ ladders between the filter selects and the list cursor. Rungs, top→bottom:
   // team select → project select (project view only) → list. ↓ off the bottom
@@ -1011,6 +1075,28 @@ export function LinearPanel() {
             <TooltipContent side="bottom">Expand completed / canceled (H)</TooltipContent>
           </Tooltip>
 
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-header-action
+                  onClick={() => setShowVault((prev) => !prev)}
+                  aria-label="Show vault issues"
+                  aria-pressed={showVault}
+                  className={`flex size-6 shrink-0 items-center justify-center rounded transition-colors ${
+                    showVault
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                  }`}
+                />
+              }
+            >
+              <Archive size={13} />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Show vault issues (V)</TooltipContent>
+          </Tooltip>
+
           <div className="relative" ref={statePopoverRef}>
             <Tooltip>
               <TooltipTrigger
@@ -1243,6 +1329,21 @@ export function LinearPanel() {
           </div>
         )}
 
+        {showVault && !vaultConfigured && (
+          <div className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-[10px] text-muted-foreground">
+            Set an Obsidian vault in Settings to show vault issues.
+          </div>
+        )}
+
+        {showVault && vaultConfigured && vaultError && (
+          <div
+            role="alert"
+            className="shrink-0 border-b border-border/50 bg-destructive/10 px-3 py-1 text-[10px] text-red-400"
+          >
+            {vaultError}
+          </div>
+        )}
+
         {syncStatus?.state === "error" && syncStatus.error && (
           <Tooltip>
             <TooltipTrigger
@@ -1279,6 +1380,10 @@ export function LinearPanel() {
                 onToggleIssue={toggleIssueExpand}
                 childMap={childMap}
                 onOpen={(id) => setDetailIssueId(id)}
+                onOpenVault={(row) =>
+                  workspaceId &&
+                  openVaultDetail({ workspaceId, projectDir: row.vault.projectDir, id: row.id })
+                }
                 copyIssue={copyIssue}
                 allIssues={issues}
               />
@@ -1304,6 +1409,7 @@ function LinearGroupSection({
   onToggleIssue,
   childMap,
   onOpen,
+  onOpenVault,
   copyIssue,
   allIssues,
 }: {
@@ -1316,13 +1422,24 @@ function LinearGroupSection({
   onToggleIssue: (issueId: string) => void;
   childMap: ReadonlyMap<string, IssueView[]>;
   onOpen: (issueId: string) => void;
+  onOpenVault: (row: VaultRow) => void;
   copyIssue: (identifier: string) => void;
   allIssues: readonly IssueView[];
 }) {
 
   // Render an issue and (when expanded) its full sub-issue tree, recursively.
   // `seen` guards malformed parent cycles (§9 canon).
-  function renderNode(issue: IssueView, depth: number, seen: ReadonlySet<string>): React.ReactNode {
+  function renderNode(issue: PanelRow, depth: number, seen: ReadonlySet<string>): React.ReactNode {
+    if (isVaultRow(issue)) {
+      return (
+        <VaultIssueRow
+          key={`vault:${issue.id}`}
+          row={issue}
+          selected={false}
+          onOpen={() => onOpenVault(issue)}
+        />
+      );
+    }
     const children = seen.has(issue.id) ? [] : (childMap.get(issue.id) ?? []);
     const hasChildren = children.length > 0;
     const issueExpanded = expandedIssueIds.has(issue.id);

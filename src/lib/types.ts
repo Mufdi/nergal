@@ -75,6 +75,7 @@ export interface Config {
   linear_hidden_states?: string[];
   linear_collapsed_groups?: string[];
   linear_show_completed?: boolean;
+  linear_show_vault?: boolean;
   reading_mode_terminal?: boolean;
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;

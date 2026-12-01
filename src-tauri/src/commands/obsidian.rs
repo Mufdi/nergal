@@ -443,14 +443,24 @@ pub fn list_workspace_default_pins(
 
 // ── Vault note reading (#P Obsidian panel) ──
 
-fn resolve_vault_root(db: &SharedDb, workspace_id: &str) -> Result<PathBuf, String> {
+/// `Ok(None)` means no vault is configured; DB and lock failures stay errors so
+/// callers never show the "no vault" notice for a real fault. The DB lock is
+/// released before this returns.
+pub fn resolve_vault_root_opt(
+    db: &SharedDb,
+    workspace_id: &str,
+) -> Result<Option<PathBuf>, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
     let cfg = crate::obsidian::config::resolve(workspace_id, |w| db.get_obsidian_config(w))
         .map_err(|e| e.to_string())?;
-    cfg.vault_root
+    Ok(cfg
+        .vault_root
         .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| "no vault configured".to_string())
+        .map(PathBuf::from))
+}
+
+fn resolve_vault_root(db: &SharedDb, workspace_id: &str) -> Result<PathBuf, String> {
+    resolve_vault_root_opt(db, workspace_id)?.ok_or_else(|| "no vault configured".to_string())
 }
 
 /// Read a note body, rejecting any path that escapes `vault_root` after

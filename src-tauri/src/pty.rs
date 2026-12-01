@@ -362,11 +362,12 @@ fn thread_check_action(
     agent: Option<&crate::agents::AgentId>,
     change: &crate::agents::state::StatusChange,
 ) -> Option<ThreadAction> {
-    if agent != Some(&crate::agents::AgentId::codex()) {
-        return None;
-    }
+    let is_codex = agent == Some(&crate::agents::AgentId::codex());
     if change.current.is_none() {
-        return Some(ThreadAction::ResetOk);
+        return (agent.is_none() || is_codex).then_some(ThreadAction::ResetOk);
+    }
+    if !is_codex {
+        return None;
     }
     Some(ThreadAction::Probe {
         recheck: turn_ended(change),
@@ -375,12 +376,12 @@ fn thread_check_action(
 
 fn emit_codex_thread(
     app: &AppHandle,
-    agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
     check: &crate::agents::codex::thread_watch::ThreadCheck,
+    changed: bool,
 ) {
     use tauri::Emitter;
-    if agents.set_codex_thread_state(session_id, check.state) {
+    if changed {
         let _ = app.emit(
             "session:codex-thread",
             serde_json::json!({
@@ -409,13 +410,15 @@ fn run_codex_thread_check(app: &AppHandle, session_id: &str) {
     ) else {
         return;
     };
+    let epoch = agents.codex_thread_epoch(session_id);
     let Some(check) =
         crate::agents::codex::thread_watch::check(session_id, probe.as_ref(), db.inner())
     else {
         return;
     };
     if agents.program_status(session_id).is_some() {
-        emit_codex_thread(app, agents.inner(), session_id, &check);
+        let changed = agents.set_codex_thread_state_at(session_id, epoch, check.state);
+        emit_codex_thread(app, session_id, &check, changed);
     }
 }
 
@@ -457,7 +460,8 @@ fn apply_codex_thread_action(
                 state: crate::agents::codex::thread_watch::ThreadState::Ok,
                 cwd: None,
             };
-            emit_codex_thread(app, agents, session_id, &ok);
+            let changed = agents.reset_codex_thread_state(session_id);
+            emit_codex_thread(app, session_id, &ok, changed);
         }
         Some(ThreadAction::Probe { recheck }) => {
             schedule_codex_thread_check(app, agents, session_id, recheck);

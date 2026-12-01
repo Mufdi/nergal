@@ -1,4 +1,3 @@
-import { appStore } from "@/stores/jotaiStore";
 import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
@@ -104,7 +103,7 @@ function clearKey<T extends Record<string, unknown>>(prev: T, key: string): T {
   return next;
 }
 
-export async function setupHookListeners(store: Store = appStore): Promise<UnlistenFn[]> {
+export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
   const set = store.set;
   const get = store.get;
   const unlisteners: UnlistenFn[] = [];

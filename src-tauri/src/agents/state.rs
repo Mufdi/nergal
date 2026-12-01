@@ -175,6 +175,9 @@ pub struct AgentRuntimeState {
     program_status_armed: Arc<DashMap<String, String>>,
     codex_hook_status: Arc<Mutex<Option<super::codex::hook_trust::HookStatus>>>,
     codex_thread_state: Arc<DashMap<String, super::codex::thread_watch::ThreadState>>,
+    /// Separate from the state map so it survives state removal: a probe that started before a
+    /// reset or a PTY teardown must never store its result afterwards.
+    codex_thread_epoch: Arc<DashMap<String, u64>>,
     codex_thread_runners: Arc<DashMap<String, Arc<super::codex::hook_trust::ProbeRunner>>>,
 }
 
@@ -262,6 +265,7 @@ impl AgentRuntimeState {
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
             codex_thread_state: Arc::new(DashMap::new()),
+            codex_thread_epoch: Arc::new(DashMap::new()),
             codex_thread_runners: Arc::new(DashMap::new()),
         })
     }
@@ -407,6 +411,7 @@ impl AgentRuntimeState {
 
     pub fn mark_dead(&self, session_id: &str) {
         self.live_ptys.remove(session_id);
+        self.bump_codex_thread_epoch(session_id);
         self.codex_thread_state.remove(session_id);
     }
 
@@ -418,8 +423,58 @@ impl AgentRuntimeState {
             .remove_if(session_id, |_, current| current.pty_id == pty_id)
             .is_some()
         {
+            self.bump_codex_thread_epoch(session_id);
             self.codex_thread_state.remove(session_id);
         }
+    }
+
+    fn bump_codex_thread_epoch(&self, session_id: &str) {
+        *self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0) += 1;
+    }
+
+    pub fn codex_thread_epoch(&self, session_id: &str) -> u64 {
+        self.codex_thread_epoch
+            .get(session_id)
+            .map_or(0, |epoch| *epoch)
+    }
+
+    /// Always moves the epoch, even when the state was already `Ok`, so a probe in flight cannot
+    /// store a stale result after the reset.
+    pub fn reset_codex_thread_state(&self, session_id: &str) -> bool {
+        let mut epoch = self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0);
+        *epoch += 1;
+        self.codex_thread_state
+            .insert(
+                session_id.to_string(),
+                super::codex::thread_watch::ThreadState::Ok,
+            )
+            .is_none_or(|previous| previous != super::codex::thread_watch::ThreadState::Ok)
+    }
+
+    /// The epoch entry stays locked while the state is written, so a concurrent reset cannot
+    /// slip between the comparison and the store.
+    pub fn set_codex_thread_state_at(
+        &self,
+        session_id: &str,
+        epoch: u64,
+        state: super::codex::thread_watch::ThreadState,
+    ) -> bool {
+        let current = self
+            .codex_thread_epoch
+            .entry(session_id.to_string())
+            .or_insert(0);
+        if *current != epoch {
+            return false;
+        }
+        self.codex_thread_state
+            .insert(session_id.to_string(), state)
+            .is_none_or(|previous| previous != state)
     }
 
     /// True when the state differs from the stored one or none was stored, so the first result

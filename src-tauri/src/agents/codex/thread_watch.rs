@@ -95,7 +95,6 @@ fn scan_back_for_turn_cwd(file: &mut std::fs::File) -> Option<PathBuf> {
     let len = file.metadata().ok()?.len();
     let floor = len.saturating_sub(MAX_SCAN_BYTES);
     let mut pos = len;
-    // The unfinished first line of everything read so far, completed by the next chunk back.
     let mut carry: Vec<u8> = Vec::new();
     while pos > floor {
         let start = pos.saturating_sub(CHUNK_BYTES).max(floor);
@@ -118,7 +117,6 @@ fn scan_back_for_turn_cwd(file: &mut std::fs::File) -> Option<PathBuf> {
     None
 }
 
-/// Last `turn_context.cwd` of a rollout, falling back to the `session_meta` cwd.
 pub fn last_turn_cwd(path: &Path) -> Option<PathBuf> {
     if let Ok(mut file) = std::fs::File::open(path)
         && let Some(cwd) = scan_back_for_turn_cwd(&mut file)

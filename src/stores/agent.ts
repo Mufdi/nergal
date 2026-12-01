@@ -50,9 +50,12 @@ export type HookStatus = "ok" | "needs_attention" | "unknown";
 export const codexHookStatusAtom = atom<HookStatus | null>(null);
 
 // `activeAgentMetadataAtom` has no production writer, so the session row is the fallback source.
+const activeAgentIdAtom = atom<string | undefined>(
+  (get) => get(activeAgentMetadataAtom)?.id ?? get(activeSessionAtom)?.agent_id,
+);
+
 export const codexHookNoticeVisibleAtom = atom<boolean>((get) => {
-  const agentId = get(activeAgentMetadataAtom)?.id ?? get(activeSessionAtom)?.agent_id;
-  return agentId === "codex" && get(codexHookStatusAtom) === "needs_attention";
+  return get(activeAgentIdAtom) === "codex" && get(codexHookStatusAtom) === "needs_attention";
 });
 
 export type CodexThreadState = "ok" | "other_thread" | "outside_worktree";
@@ -66,7 +69,7 @@ export const codexThreadStateAtom = sessionScopedMapAtom<CodexThreadEntry>();
 
 export const codexThreadNoticeAtom = atom<CodexThreadEntry | null>((get) => {
   const session = get(activeSessionAtom);
-  if (!session || (get(activeAgentMetadataAtom)?.id ?? session.agent_id) !== "codex") return null;
+  if (!session || get(activeAgentIdAtom) !== "codex") return null;
   const entry = get(codexThreadStateAtom)[session.id];
   return entry && entry.state !== "ok" ? entry : null;
 });

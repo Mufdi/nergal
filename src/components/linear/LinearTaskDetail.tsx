@@ -84,17 +84,23 @@ export function LinearTaskDetail() {
         !!target?.closest(".cm-editor") ||
         target?.getAttribute("contenteditable") === "true";
       if (inField) return;
-      if (!target?.closest("[data-focus-zone='linear']")) return;
+      const inPanelZone = !!target?.closest("[data-focus-zone='panel']");
       const selectedRow = document.querySelector<HTMLElement>(
         "[data-focus-zone='linear'] [data-nav-selected='true'][data-issue-id]",
       );
+      // The list keeps DOM focus on the panel wrapper (an ancestor of the linear
+      // zone); a selected row only exists while the list is the mounted tab, so
+      // keys typed inside an issue tab never resolve here.
+      const inLinearZone =
+        !!target?.closest("[data-focus-zone='linear']") || (inPanelZone && !!selectedRow);
+      if (!inLinearZone) return;
       if (e.code === "KeyT") {
         const resolved = resolveLinearTabVerb({
           code: e.code,
           mods: { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey },
           inField,
-          inLinearZone: true,
-          inPanelZone: !!target?.closest("[data-focus-zone='panel']"),
+          inLinearZone,
+          inPanelZone,
           detailIssueId: issueId,
           selectedRowId: selectedRow?.dataset.issueId ?? null,
         });

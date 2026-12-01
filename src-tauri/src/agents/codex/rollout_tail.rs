@@ -339,6 +339,10 @@ async fn read_appended(
 mod status_tests;
 
 #[cfg(test)]
+#[path = "rollout_tail_review_tests.rs"]
+mod review_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;

@@ -25,5 +25,9 @@ mod conversation_tests;
 #[path = "conversation_continuation_tests.rs"]
 mod conversation_continuation_tests;
 
+#[cfg(test)]
+#[path = "conversation_chain_tests.rs"]
+mod conversation_chain_tests;
+
 pub use adapter::ClaudeCodeAdapter;
 pub use plans_path::resolve_cc_plans_directory;

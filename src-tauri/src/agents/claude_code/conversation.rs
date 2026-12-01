@@ -92,6 +92,25 @@ fn continued_in(path: &Path) -> Option<String> {
         .next_back()
 }
 
+// Agent view leaves the copy as a metadata-only stub until it runs a turn; `claude --resume` rejects such an id.
+fn holds_conversation(path: &Path) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    std::io::BufReader::new(file)
+        .lines()
+        .map_while(Result::ok)
+        .filter(|line| line.contains("\"user\"") || line.contains("\"assistant\""))
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(&line).ok())
+        .any(|v| {
+            matches!(
+                v.get("type").and_then(|t| t.as_str()),
+                Some("user" | "assistant")
+            )
+        })
+}
+
 fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
     let mut visited = vec![start.clone()];
     let mut current = start;
@@ -99,7 +118,9 @@ fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
         let Some(next) = find_transcript(&current, projects_dirs)
             .and_then(|path| continued_in(&path))
             .filter(|id| is_valid_conversation_id(id) && !visited.contains(id))
-            .filter(|id| transcript_exists(id, projects_dirs))
+            .filter(|id| {
+                find_transcript(id, projects_dirs).is_some_and(|path| holds_conversation(&path))
+            })
         else {
             break;
         };
@@ -109,10 +130,59 @@ fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
     current
 }
 
+// The background copy keeps the session's cwd, so its predecessor shares its project dir.
+fn find_predecessor(id: &str, current: &Path) -> Option<String> {
+    std::fs::read_dir(current.parent()?)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .filter(|path| continued_in(path).as_deref() == Some(id))
+        .find_map(|path| file_stem(&path))
+        .filter(|stem| is_valid_conversation_id(stem))
+}
+
+fn resolve_resume_id(id: String, projects_dirs: &[PathBuf]) -> String {
+    let mut visited = vec![id.clone()];
+    let mut current = id;
+    for _ in 0..MAX_CONTINUATION_HOPS {
+        let Some(path) = find_transcript(&current, projects_dirs) else {
+            break;
+        };
+        if holds_conversation(&path) {
+            break;
+        }
+        let Some(prev) = find_predecessor(&current, &path).filter(|prev| !visited.contains(prev))
+        else {
+            break;
+        };
+        visited.push(prev.clone());
+        current = prev;
+    }
+    follow_continuations(current, projects_dirs)
+}
+
+pub fn continuation_ids(id: &str, projects_dirs: &[PathBuf]) -> Vec<String> {
+    let mut ids = vec![id.to_string()];
+    let mut current = id.to_string();
+    for _ in 0..MAX_CONTINUATION_HOPS {
+        let Some(next) = find_transcript(&current, projects_dirs)
+            .and_then(|path| continued_in(&path))
+            .filter(|next| is_valid_conversation_id(next) && !ids.contains(next))
+            .filter(|next| transcript_exists(next, projects_dirs))
+        else {
+            break;
+        };
+        ids.push(next.clone());
+        current = next;
+    }
+    ids
+}
+
 pub fn pick_resume_id(c: &ResumeCandidates, projects_dirs: &[PathBuf]) -> Option<String> {
     if let Some(id) = &c.stored_id {
         return (is_valid_conversation_id(id) && transcript_exists(id, projects_dirs))
-            .then(|| follow_continuations(id.clone(), projects_dirs));
+            .then(|| resolve_resume_id(id.clone(), projects_dirs));
     }
 
     let transcript = c.transcript_path.as_deref()?;
@@ -127,7 +197,7 @@ pub fn pick_resume_id(c: &ResumeCandidates, projects_dirs: &[PathBuf]) -> Option
     if in_repo_root_project && !c.is_oldest_in_workspace {
         return None;
     }
-    transcript_exists(&stem, projects_dirs).then(|| follow_continuations(stem, projects_dirs))
+    transcript_exists(&stem, projects_dirs).then(|| resolve_resume_id(stem, projects_dirs))
 }
 
 pub fn projects_dirs(transcript_path: Option<&Path>) -> Vec<PathBuf> {

@@ -57,3 +57,11 @@ Deviations: none. Adapters whose `spawn()` no longer builds a map had their now-
 - rustfmt `--edition 2024 --config skip_children=true --check` on `pty.rs` and `background.rs`: clean.
 - `git hash-object` of the five files in `.red-tests` matches.
 - No `src/` change: `terminalService.ts` already toasts the `start_claude_session` Err ("Could not start the terminal" + message as description).
+
+## Walk fix Green (5.2, 5.3)
+
+- `conversation.rs`: `holds_conversation`, stub-aware `follow_continuations`, `find_predecessor` + `resolve_resume_id` (backward walk, cycle-safe, hop-capped) used by both `pick_resume_id` paths, and a real `continuation_ids`. `pty.rs` releases the background copy for every id of `continuation_ids(resume_id)`; `background.rs` untouched.
+- `cargo clippy --all-targets -- -D warnings`: 0 errors (only the pre-existing unused-dependency note for `pulldown-cmark`).
+- `cargo test`: `test result: ok. 2012 passed; 0 failed; 5 ignored`; the 11 `conversation_chain_tests` pass.
+- rustfmt `--edition 2024 --config skip_children=true --check` on `conversation.rs` and `pty.rs`: clean.
+- `work-gates.sh`: placeholders, bar weakening, secrets, local paths, red locks all PASS.

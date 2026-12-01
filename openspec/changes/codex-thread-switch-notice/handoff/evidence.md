@@ -49,3 +49,15 @@ no matches
 codex-thread-switch-notice .red-tests: 4 of 4 match (thread_watch_tests.rs, state_thread_state_tests.rs, pty_thread_check_tests.rs, codexThreadNotice.test.ts).
 
 codex-thread-resume .red-tests: 11 of 11 match.
+
+## Review fixes (root-thread rule, epoch, notice copy)
+
+```
+cargo clippy --all-targets -- -D warnings -> 0 errors (known unused dependency `pulldown-cmark` note)
+cargo test                                 -> 1943 passed, 5 ignored (5 suites)
+rustfmt --edition 2024 --config skip_children=true --check src/pty.rs src/agents/state.rs src/agents/codex/rollout_resolver.rs src/agents/codex/thread_watch.rs -> clean
+npx tsc --noEmit                           -> No errors found
+pnpm test                                  -> Test Files 81 passed (81), Tests 897 passed (897)
+voseo grep on src/components/session/CodexThreadNotice.tsx -> no matches
+.red-tests hashes (git hash-object or sha1sum, per entry): codex-thread-resume 16 of 16 match, codex-thread-switch-notice 4 of 4 match
+```

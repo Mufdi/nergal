@@ -2,7 +2,7 @@
 
 ### Requirement: Nergal finds the thread a Codex session is working in
 
-On Linux, after each Codex root-status change of a session, Nergal SHALL determine the session's working thread. It SHALL list the rollout files held open by the processes of the session's agent PTY tree and keep root threads (no `parent_thread_id` in `session_meta`). The working thread SHALL be the one whose file was modified last. The working directory SHALL be the `cwd` of the last `turn_context` record of that file, or its `session_meta.cwd` when it has none. At most one check SHALL run per session at a time; changes that arrive meanwhile SHALL fold into one rerun.
+On Linux, after each Codex root-status change of a session, Nergal SHALL determine the session's working thread. It SHALL list the rollout files held open by the processes of the session's agent PTY tree and keep root threads (a user thread: no `parent_thread_id`, `source` absent or a string, `thread_source` absent or `user`, in `session_meta`). The working thread SHALL be the one whose file was modified last. The working directory SHALL be the `cwd` of the last `turn_context` record of that file, or its `session_meta.cwd` when it has none. At most one check SHALL run per session at a time; changes that arrive meanwhile SHALL fold into one rerun.
 
 #### Scenario: The most recently written root thread is the working thread
 

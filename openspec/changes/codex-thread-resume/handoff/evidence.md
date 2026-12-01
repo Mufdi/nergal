@@ -64,3 +64,15 @@ git hash-object vs .red-tests              -> codex-thread-resume 15 of 15 ok, c
 The one failing test is locked (`messaging_resume_tests.rs`) and asserts the opposite of the new locked test `a_target_id_with_no_session_row_is_not_revivable`: an unknown target must keep `revivable: true` and the `request_session_resume` hint. Both cannot pass; the new behavior from review finding 2 is implemented, and the old test needs a deliberate edit by its owner.
 
 `installed_session_probe` stays on the production trait without `#[cfg(test)]`: `run_codex_thread_check` in `pty.rs` (FRI-636) calls it in production code.
+
+## Review fixes (root-thread rule, epoch, notice copy)
+
+```
+cargo clippy --all-targets -- -D warnings -> 0 errors (known unused dependency `pulldown-cmark` note)
+cargo test                                 -> 1943 passed, 5 ignored (5 suites)
+rustfmt --edition 2024 --config skip_children=true --check src/pty.rs src/agents/state.rs src/agents/codex/rollout_resolver.rs src/agents/codex/thread_watch.rs -> clean
+npx tsc --noEmit                           -> No errors found
+pnpm test                                  -> Test Files 81 passed (81), Tests 897 passed (897)
+voseo grep on src/components/session/CodexThreadNotice.tsx -> no matches
+.red-tests hashes (git hash-object or sha1sum, per entry): codex-thread-resume 16 of 16 match, codex-thread-switch-notice 4 of 4 match
+```

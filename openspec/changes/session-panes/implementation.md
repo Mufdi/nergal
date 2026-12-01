@@ -28,13 +28,14 @@ React hosts:
 Stores:
 
 - `src/stores/workspace.ts` imports only `jotai`, types and `./sessionScope` (`:1-5`), so `terminalService` can import `paneLayoutAtom` from it without a cycle.
-- `activePanelViewAtom` is already a derived read-write facade over a session-keyed map (`src/stores/rightPanel.ts:103-112`), the same pattern as the new `activeSessionIdAtom`. `NO_SESSION_PANEL_KEY` is at `rightPanel.ts:99`.
+- `activePanelViewAtom` is already a derived read-write facade over a session-keyed map (`src/stores/rightPanel.ts:103-112`), the same pattern as the new `activeSessionIdAtom`. `NO_SESSION_PANEL_KEY` is at `rightPanel.ts:99`. `rightPanelCollapsedMapAtom = sessionScopedMapAtom<boolean>()` is at `rightPanel.ts:94`; a missing entry means "no gesture yet", and `Workspace.tsx:93` reads it as collapsed (`?? true`). Only `onResize` writes it (`Workspace.tsx:423-425`). `rightPanel.ts` imports `./shortcuts` (`:3`), and `shortcuts.ts` imports `./sessionTabs` (`:30`), so `panes.ts` must not import `rightPanel.ts` (cycle back through `sessionTabs.ts`).
+- The plan-review auto-open guards read `rightCollapsedMap[activeSessionId]` at `Workspace.tsx:139` and `:287`.
 - `activeSessionIdAtom = atom<string | null>(null)` (`src/stores/workspace.ts:84`). `activeSessionAtom` (`:87`) and `activeWorkspaceAtom` (`:99`) derive from it. `sessionTabIdsAtom` is at `:151`.
 - No writer uses a functional update on `activeSessionIdAtom` (grep for `activeSessionIdAtom, (` is empty). No component uses `useAtom(activeSessionIdAtom)`.
 - `src/stores/layout.ts:3` imports `activeSessionIdAtom` from `./workspace`, so the new base atom must live in `workspace.ts` to avoid a cycle.
 - `addAndActivateSessionAtom` (`src/stores/sessionActivation.ts:10`) adds the session to its workspace, marks it fresh, and sets it active.
 - Soft close: `softCloseSessionAction` (`src/stores/sessionTabs.ts:91`) removes the tab (`:99-100`) and, when the session was active, activates the rightmost remaining tab (`:103-108`). `PendingSessionClose` (`:43`) stores `tabIndex`, `wasActive`, `prevActiveId`, `closeActiveId`. `undoSessionCloseAction` (`:148`) re-inserts the tab and re-activates when `wasActive` (`:168-170`). `finalizeSessionCloseAction` destroys the terminal.
-- Delete: `pendingDeletes.ts` removes the tab (`:120`) and sets null when active (`:121`); undo re-activates (`:148`, `:179`). Workspace delete removes the tabs (`:222`) and sets null (`:223`); undo re-activates (`:249`, `:288`). Its tests mock `terminalService` with only `destroy` (`pendingDeletes.test.ts:13`, `pendingDeletesWorkspace.test.ts:13`, `pendingDeletesNotices.test.ts:13`).
+- Delete: `pendingDeletes.ts` captures `wasActive` before the removal (`:114`), removes the tab (`:120`) and sets null when active (`:121`); undo re-activates (`:148`, `:179`). Workspace delete captures `activeInWs` (`:218-219`), removes the tabs (`:222`) and sets null (`:223`); undo re-activates (`:249`, `:288`). Its tests mock `terminalService` with only `destroy` (`pendingDeletes.test.ts:13`, `pendingDeletesWorkspace.test.ts:13`, `pendingDeletesNotices.test.ts:13`).
 - Cleanup after delete: `transitionAfterCleanupAction` (`src/stores/git.ts:321-370`) removes the tab (`:326`), then activates the most recent non-completed session of the workspace even when the deleted session was not active (`:351-357`, toast `Switched to "…"`), or sets null when the deleted session was active (`:359-361`). `archiveSuffix` starts with a space (`:346`).
 - `launchAndConsume(id, launchModes, fresh)` (`src/lib/launchMode.ts`) returns `"continue"` for a non-fresh session with no explicit mode. `handleSessionClick` (`Sidebar.tsx:596-612`) sets the launch mode to `"continue"` when the session has no terminal and is not fresh.
 - TopBar: the effect that appends the active session to the tabs (`TopBar.tsx:292-297`), `handleSelectTab` sets the active session (`:378-380`), the tab strip render (`:475`), `isActive` (`:478`).
@@ -89,6 +90,7 @@ Types from design D9: `Pane`, `PaneLayout`. All functions are pure and return a 
 - `clampedPaneMinPx(rowWidthPx, paneCount, minPanePx)`: `min(minPanePx, floor((row - (N - 1) * 8) / N))`.
 - `nextTabForPane(tabIds, layout)`: the first tab after the focused session, wrapping, that is in no pane, or `null`.
 - `paneTabMarker(tabId, layout)`: `"focused"`, `"other"` or `null`; always `null` with 1 pane.
+- `collapseCarry(prev, next, map, keys)`: returns the collapse-map entries to write when the pane count crosses 1 ↔ 2, or `null`. `keys` carries `panes` (`"__panes__"`) and `noSession` (`"__no-session__"`). 1 → 2: `{ [keys.panes]: map[focusedSessionId(prev) ?? keys.noSession] ?? true }`. 2 → 1: `{ [focusedSessionId(next) ?? keys.noSession]: map[keys.panes] ?? true }`.
 
 ### 2. `src/stores/workspace.ts`
 
@@ -96,7 +98,13 @@ Replace `:84` with a primitive `paneLayoutAtom = atom<PaneLayout>(initialPaneLay
 
 ### 3. Store actions — `src/stores/panes.ts`
 
-Jotai write atoms over `paneLayoutAtom`. None of them calls `terminalService`, so the `pendingDeletes` tests keep their `destroy`-only mock:
+Jotai write atoms over `paneLayoutAtom`. None of them calls `terminalService`, so the `pendingDeletes` tests keep their `destroy`-only mock.
+
+Every action that changes the pane count goes through one internal `commitLayout(get, set, next)`. It reads the previous layout, applies `collapseCarry` to `rightPanelCollapsedMapAtom` when it returns entries, and then sets `paneLayoutAtom`. Both writes happen in the same Jotai write, so subscribers see them in one update. The open, close, remove and reopen actions use it.
+
+`src/stores/panelCollapse.ts` (new) holds `rightPanelCollapsedMapAtom`, `NO_SESSION_PANEL_KEY` and `PANES_PANEL_KEY = "__panes__"`, and imports only `./sessionScope`. `rightPanel.ts` re-exports the first two from it, so its importers do not change. `panes.ts` imports `panelCollapse.ts`, never `rightPanel.ts`.
+
+Actions:
 
 - `openInNewPaneAction({ sessionId, capacity })`: applies `openPaneBeside`; on `"no-room"` pushes the info toast from the spec through `toastsAtom`; returns the result. It sets no launch mode: `launchAndConsume` already resolves `continue` for a non-fresh session.
 - `replaceFocusedPaneAction(sessionId)`: `set(activeSessionIdAtom, sessionId)`; it exists so FRI-640 names the tab gesture explicitly.
@@ -111,13 +119,14 @@ Jotai write atoms over `paneLayoutAtom`. None of them calls `terminalService`, s
 ### 4. Removal hooks
 
 - `sessionTabs.ts` `softCloseSessionAction`: record `paneIndex` (`paneIndexOf`), `wasMultiPane` (pane count >= 2) and `wasFocusedPane` in `PendingSessionClose`, then call `removeSessionsFromPanesAction([sessionId])`. Run the rightmost-tab fallback (`:103-108`) only when `closedPane` is false. `undoSessionCloseAction`: when `wasMultiPane` and `paneIndex >= 0`, call `reopenPaneAction({ sessionId, index: paneIndex, focus: wasFocusedPane })` instead of the `wasActive` activation.
-- `pendingDeletes.ts:120-121` and `:222-223`: call `removeSessionsFromPanesAction` with the removed ids. Keep the `set(activeSessionIdAtom, null)` calls: with 2 or more panes they are no-ops by the D1 rule.
+- `pendingDeletes.ts:120-121` and `:222-223`: call `removeSessionsFromPanesAction` with the removed ids, then run `set(activeSessionIdAtom, null)` only when `wasActive` (or `activeInWs`) is true and `closedPane` is false. After a pane closes, the layout may hold 1 pane, and a `null` write would clear the surviving session.
 - `git.ts` `transitionAfterCleanupAction`: read the pane count before the removal, then call `removeSessionsFromPanesAction([deletedSessionId])` at `:326`. When the count was 2 or more, skip both activations (`:351-361`) and show `Session cleaned up` with the description `` `Session removed.${archiveSuffix}${warningSuffix}` ``. With 1 pane, keep today's branches and copy.
 
 ### 5. `terminalService.ts`
 
 - Add `paneHosts: Map<string, HTMLDivElement>` and `paneKeys: Map<string, string>` (pane id to entry key) for the `center` region.
 - `focusedCenterKey()`: `focusedSessionId(appStore.get(paneLayoutAtom))`, returned only when that key is assigned to a pane. `focusActive`, `fitActive`, `sendSpecialKeyToActive` and `reportRegionUnfocused` use it for `center`; `quake` keeps `activeIds`. Drop `activeIds["center"]` writes.
+- `focusActive("center")` with no live entry for `focusedCenterKey()` (no key, or the key is still `pending`): blur the textarea of every `center` entry and report each one unfocused. So keys typed while the new pane spawns never reach the old pane.
 - `setPaneHost(paneId, el | null)`: on register, append the assigned entry container when it sits elsewhere. On unregister, report unfocused and hide the entry only when `paneKeys` still maps this pane to it and no other pane holds the key; then drop the pane from `paneKeys`.
 - `showInPane(paneId, sessionId, cwd, mode)`:
   1. Remove `sessionId` from any other pane assignment and record `paneKeys.set(paneId, sessionId)`, also while the key is `pending`.
@@ -149,11 +158,11 @@ Jotai write atoms over `paneLayoutAtom`. None of them calls `terminalService`, s
 
 ### 7. `Workspace.tsx`
 
-- The wrapper (`:394-407`) keeps `data-focus-zone="terminal"`, the fullscreen classes and its `mousedown`. Its non-fullscreen classes become `flex-1 overflow-visible` (no border, no padding, no clipping), so the frame glow shows as today. `TerminalManager.tsx` drops its own `data-focus-zone`.
+- The wrapper (`:394-407`) keeps `data-focus-zone="terminal"`, the fullscreen classes and its `mousedown`. Its non-fullscreen classes become `flex-1 min-h-0 overflow-visible` (no border, no padding, no clipping), so the frame glow shows as today and the row can still shrink. `TerminalManager.tsx` drops its own `data-focus-zone`.
 - The halo computation (`:69-74`) moves into `TerminalPane`. In fullscreen a single frame has no border; with 2 or more panes the frames keep theirs.
 - D12, multi-pane layout rule:
-  - `collapseKey` (`:92`) becomes `paneCount >= 2 ? PANES_PANEL_KEY : (activeSessionId ?? NO_SESSION_PANEL_KEY)`. Add `PANES_PANEL_KEY = "__panes__"` next to `NO_SESSION_PANEL_KEY` in `rightPanel.ts`.
-  - An effect on `paneCount` copies the collapsed value from the focused session's key to `PANES_PANEL_KEY` on 1 → 2, and back to the remaining session's key on 2 → 1.
+  - `collapseKey` (`:92`) becomes `paneCount >= 2 ? PANES_PANEL_KEY : (activeSessionId ?? NO_SESSION_PANEL_KEY)`. No effect copies values; the store actions do it (step 3).
+  - The plan-review guards at `:139` and `:287` read `rightCollapsedMap[collapseKey]` instead of `rightCollapsedMap[activeSessionId]`.
   - The layout-preset effect (`:173-231`): when `sessionChanged` and `paneCount >= 2`, update `prevSessionRef` / `prevPresetRef` and return before any resize. A preset change within the same session still applies.
   - The plan-review auto-open (`:136-153`) stays.
 
@@ -187,7 +196,8 @@ One Builder group. The work is frontend only and sequential: the store model (st
 - [Step 6: the group remounts and re-parents every terminal] → Always render the group; reset sizes through `setLayout` instead of a `key` change.
 - [Step 6: impossible minimums overflow the center] → `clampedPaneMinPx` keeps the minimums within the measured row. Walk 9.8 covers 3 panes plus `Ctrl+Shift+B`.
 - [Step 7: one pane looks different from today] → The single frame keeps today's class string, and the wrapper no longer clips its glow. Task 5.5 compares screenshots with main.
-- [Step 7: the shared panel key drifts from the physical panel] → The paneCount effect copies the value on both transitions. Walk 9.12 checks both.
+- [Step 3/7: the shared panel key drifts from the physical panel] → `commitLayout` copies the value in the same write as the layout, seeded from the key in use before the change. Action tests cover both transitions; walk 9.12 covers `leader i` with the panel open and `leader u` on the focused pane.
+- [Step 3: an import cycle through `rightPanel.ts`] → `panes.ts` imports only `panelCollapse.ts`.
 - [Step 8: a leader arrow continuation is not recognized] → `KEY_TO_CODE` maps `arrowleft`/`arrowright` (`src/lib/keymap.ts:23`) and `resolveContinuation` (`src/stores/leader.ts:89-117`) matches by `event.code` and Shift. A `leader.test.ts` case covers it.
 - [Step 8: `Alt+←/→` with the zen overlay open] → The existing zen guard (`useKeyboardShortcuts.ts:263-274`) returns before the registry, so the pane walk never runs under zen.
 

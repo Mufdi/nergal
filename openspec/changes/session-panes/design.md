@@ -82,6 +82,8 @@ Two paths keep the focused pane in sync with the DOM:
 - A `mousedown` on a pane frame calls the focus-pane action, sets the zone to `terminal`, and calls `focusActive()`.
 - `terminalService` calls a listener when the input of a `center` entry gets DOM focus. `TerminalManager` registers that listener and focuses the matching pane. The listener ignores a key that is not assigned to a pane. This covers a click on the canvas itself, which focuses its textarea before React sees the event.
 
+When the focused pane has no live terminal yet (it is still spawning, it is empty, or its session is `completed`), `focusActive("center")` blurs every `center` textarea. Each blur reports `terminal_focus` false. So keys never reach a pane that is not focused, even while the new pane is spawning and the old pane is still visible.
+
 A deferred focus checks the focused key again before it acts. The spawn path focuses at its end only when its key is still the focused key, and the existing-entry rAF does the same. So a spawn that ends seconds later never pulls the keyboard out of the pane the user is typing in.
 
 Three places blur the first terminal textarea with `[data-focus-zone='terminal'] textarea` (`shortcuts.ts:228`, `Workspace.tsx:298`, `Workspace.tsx:339`). With N panes the focused input can be in pane 2. These places blur every textarea in the zone instead.
@@ -96,7 +98,7 @@ Alternatives considered:
 
 The border, padding and halo move from the wrapper in `Workspace.tsx:394-407` to each pane frame. The wrapper keeps `data-focus-zone="terminal"`, its fullscreen classes and the `mousedown` focus. Each pane frame uses the classes of today's wrapper: `rounded-lg border-2 bg-terminal-surface p-2 nergal-panel-focus`. It adds `border-primary` when it is the focused pane and the terminal zone has focus, and `border-border` otherwise. The pulse setting (`useFocusPulse`, `config.panel_focus_pulse`) and the glow CSS (`globals.css:785`) apply per frame. So a pane focus change pulses the new frame, the same way a zone change does today.
 
-The glow is a `box-shadow` up to about 34 px outside the border (`globals.css:785-791`). Today it sits on the wrapper itself, so the wrapper's `overflow-hidden` does not clip it. After the move, the wrapper must not clip: in non-fullscreen it uses `overflow-visible`, and each frame clips its own content with `overflow-hidden` (an element's own `overflow` never clips its own `box-shadow`). `resizable.tsx:7-13` documents the same clipping problem for the panel groups.
+The glow is a `box-shadow` up to about 34 px outside the border (`globals.css:785-791`). Today it sits on the wrapper itself, so the wrapper's `overflow-hidden` does not clip it. After the move, the wrapper must not clip: in non-fullscreen it uses `flex-1 min-h-0 overflow-visible`, and each frame clips its own content with `overflow-hidden` (an element's own `overflow` never clips its own `box-shadow`). `min-h-0` keeps the implicit `min-height: 0` that `overflow-hidden` gave the flex item, so the pane row can still shrink in a short window or under an open activity drawer. `resizable.tsx:7-13` documents the same clipping problem for the panel groups.
 
 With 1 pane, the DOM has one frame with today's classes, and the halo shows unclipped as today. In fullscreen, a single frame drops its border as today. With 2 or more panes, frames keep their borders in fullscreen so the focused pane stays visible.
 
@@ -159,7 +161,7 @@ Alternatives considered:
 
 ### D8. Removing a session from the panes
 
-A session leaves its pane when it leaves the TopBar tabs. Four sites remove a session from the tabs: soft close (`sessionTabs.ts:100`), delete with grace (`pendingDeletes.ts:120`), workspace delete (`pendingDeletes.ts:222`), and cleanup after delete (`git.ts:326`). Each calls a store action that removes the session from the panes. The action returns `closedPane`: true only when a pane was removed and the layout had 2 or more panes before. With `closedPane` true, the caller skips its fallback activation. Otherwise that fallback would pull another session into the focused pane. With 1 pane, the pane is cleared and today's fallback fills it.
+A session leaves its pane when it leaves the TopBar tabs. Four sites remove a session from the tabs: soft close (`sessionTabs.ts:100`), delete with grace (`pendingDeletes.ts:120`), workspace delete (`pendingDeletes.ts:222`), and cleanup after delete (`git.ts:326`). Each calls a store action that removes the session from the panes. The action returns `closedPane`: true only when a pane was removed and the layout had 2 or more panes before. With `closedPane` true, the caller skips its fallback activation. Otherwise that fallback would pull another session into the focused pane. The delete paths in `pendingDeletes.ts` (`:121`, `:223`) also skip their `set(activeSessionIdAtom, null)` when `closedPane` is true. After the removal the layout may hold 1 pane, and a `null` write would then clear the surviving session. With 1 pane, the pane is cleared and today's fallback fills it.
 
 The cleanup after a delete (`git.ts:321-370`) activates the most recent sibling session even when the deleted session was not the active one. With 2 or more panes before the removal, the cleanup never activates a session, whether or not the deleted session was in a pane. Its success toast then reads `Session cleaned up` with the description `Session removed.` plus the existing archive and warning suffixes, because `Switched to "…"` would be false. With 1 pane, the cleanup keeps today's activation and copy.
 
@@ -205,8 +207,13 @@ With 1 pane, a session switch applies the session's layout preset and its right-
 With 2 or more panes, a pane focus changes the right panel's content only. The content follows the focused session: plan, files, git, tabs. The center width and the right panel's open or closed state stay as they are, so no pane gets a resize on a focus click.
 
 - The layout-preset effect skips a run that a session change caused when the layout has 2 or more panes. A preset change inside the same session (the user opens a panel of another category) still applies.
-- The right panel's collapse state uses one shared key, `__panes__`, while 2 or more panes are open, instead of the per-session key (`Workspace.tsx:92-93`). When the layout goes from 1 to 2 panes, the shared key takes the value of the focused session. When it goes back to 1 pane, the remaining session's key takes the shared value. So the physical panel never jumps on these transitions.
-- The plan-review auto-open (`Workspace.tsx:136-153`) stays: a session with a plan in review still opens the right panel when its pane gets focus. That is an explicit attention signal.
+- The right panel's collapse state uses one shared key, `__panes__`, while 2 or more panes are open, instead of the per-session key (`Workspace.tsx:92-93`).
+- The copy into and out of `__panes__` happens inside the store actions that change the pane count, in the same write as `paneLayoutAtom`. A React effect would leave one commit where `collapseKey` already points at a stale slot. That commit would unmount the panel content, and the preset effect would read the old per-session value from its closure.
+  - 1 → 2 panes: `__panes__` takes the value of the key that was in use before the change, that is the previously focused session (or `__no-session__`). It is not the value of the new session, which may never have touched the panel.
+  - 2 → 1 pane: the remaining session's key takes the value of `__panes__` before the layout changes. When the preset effect then runs on that session switch, it already reads the carried value.
+  - The actions that can cross the boundary are open, close, remove and reopen. `activeSessionIdAtom` writes never change the pane count.
+- `rightPanelCollapsedMapAtom`, `NO_SESSION_PANEL_KEY` and the new `PANES_PANEL_KEY` move to a small module `src/stores/panelCollapse.ts` that imports only `sessionScope`. `rightPanel.ts` re-exports them, so its importers do not change. `panes.ts` imports the small module, which avoids a cycle through `rightPanel.ts → shortcuts.ts → sessionTabs.ts → panes.ts`.
+- The plan-review auto-open (`Workspace.tsx:136-153` and `:280-292`) stays: a session with a plan in review still opens the right panel when its pane gets focus. That is an explicit attention signal. Both guards read `rightCollapsedMap[collapseKey]`, so with 2 or more panes a hide gesture stored in `__panes__` still wins, as BUG-06 requires today for one pane.
 
 This is a reversible UI default.
 
@@ -251,7 +258,7 @@ flowchart TD
 ## Risks / Trade-offs
 
 - [A writer relies on the old "set equals show" rule] → With 1 pane the rules are identical. With 2 or more panes the only new case is "session already in a pane", which focuses instead of duplicating. Store tests cover each writer family through the pure helper.
-- [The shared right-panel key (D12) gets out of sync with the physical panel] → The 1-to-2 and 2-to-1 transitions copy the value both ways. The walk checks both transitions with the right panel open and closed.
+- [The shared right-panel key (D12) gets out of sync with the physical panel] → The store actions copy the value in the same write as the layout, both ways. Action tests cover both transitions, and walk 9.12 covers `leader i` with the panel open and `leader u` on the focused pane.
 - [Impossible pane minimums overflow the center (D6)] → The px minimum is clamped to the fair share of the measured row. The walk checks 3 panes at the minimum plus `Ctrl+Shift+B`.
 - [A spawn ends at an intermediate width] → The spawn path always fits the entry right after it registers it. `nextResize` deduplicates the resize.
 - [A missed blur site keeps the focus in a pane] → The three `textarea` selectors are listed in implementation.md. A grep in the review confirms no other site.
@@ -281,3 +288,13 @@ Changes after the first plan review (verdict REVISE) and the user's shortcut dec
 - D12: replaced. A pane focus no longer applies the preset or the collapse state with 2 or more panes.
 - D13: new. `Ctrl+Tab` with 2 or more panes skips sessions in other panes.
 - Implementation: always fit after registering a spawned entry, a completed session clears its pane, the pending-delete card focuses only in the focused pane, `setFreshSessions` becomes functional, and `openInNewPaneAction` no longer sets the launch mode (`launchAndConsume` already defaults to `continue`).
+
+## Revision 2: plan review round 2
+
+Changes after the second plan review (verdict REVISE; all round-1 items confirmed):
+
+- D12: the `__panes__` copy moves from a React effect into the store actions that cross 1 ↔ 2 panes, in the same write as `paneLayoutAtom`. 1 → 2 seeds from the key in use before the change. The collapse map moves to `src/stores/panelCollapse.ts` to avoid an import cycle.
+- D12: both plan-review auto-open guards read `rightCollapsedMap[collapseKey]`.
+- D8: the delete paths set the active session to `null` only when no pane closed.
+- D3: `focusActive("center")` blurs the center inputs when the focused pane has no live terminal.
+- D4: the wrapper is `flex-1 min-h-0 overflow-visible`.

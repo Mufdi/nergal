@@ -11,7 +11,7 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 1,
+    "rounds": 2,
     "verdict": "REVISE"
   },
   "interview_answers": {
@@ -34,6 +34,11 @@
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R1 REVISE (1 critical, 1 high, 6 medium, 6 low); all 14 items addressed in Revision 1; Alt+Left/Right pane walk restored by user decision"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R2 REVISE (1 high, 2 medium, 2 low; round-1 items confirmed); all 5 addressed in Revision 2"
     }
   ]
 }

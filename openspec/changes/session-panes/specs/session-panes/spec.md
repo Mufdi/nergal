@@ -193,6 +193,16 @@ Undoing a soft close of a session that was in a pane of a layout with 2 or more 
 - **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
 - **AND** the toast description starts with `Session removed.`
 
+#### Scenario: Delete of the focused pane session keeps the other pane
+- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+- **WHEN** the user deletes `s2`
+- **THEN** the layout holds `[s1]` and `activeSessionIdAtom` is `s1`
+
+#### Scenario: Workspace delete keeps the panes of other workspaces
+- **GIVEN** the layout holds `[a1, b1]`, `a1` belongs to workspace `A`, `b1` to workspace `B`, and `focusedIndex` is 0
+- **WHEN** the user deletes workspace `A`
+- **THEN** the layout holds `[b1]` and `activeSessionIdAtom` is `b1`
+
 #### Scenario: Delete of a pane session
 - **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the workspace of `s2` also holds `s4`
 - **WHEN** the delete of `s2` finishes its cleanup
@@ -228,7 +238,7 @@ Each pane with a session SHALL show the live canvas terminal of that session. Ev
 - **THEN** no `start_claude_session` spawns a new PTY for `s2` and `terminal_attach` is not called again for `s2`
 
 ### Requirement: Pane focus and halo
-A mouse down anywhere inside a pane SHALL make it the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. Keyboard focus that reaches the input of a pane terminal by any path SHALL also make that pane the focused pane. Keys that the app forwards to "the active terminal" (`Tab`, `Shift+Tab` and the `leader .` passthrough) SHALL go to the terminal of the focused pane. When the terminal zone has focus, the focused pane frame SHALL show the focus halo (`border-primary` with the panel glow and pulse settings) and every other pane frame SHALL show `border-border`. When another zone has focus, every pane frame SHALL show `border-border`. Moving focus from one pane to another SHALL report `terminal_focus` false for the old session and true for the new one. A terminal that finishes spawning SHALL take keyboard focus only when its pane is the focused pane at that moment.
+A mouse down anywhere inside a pane SHALL make it the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. Keyboard focus that reaches the input of a pane terminal by any path SHALL also make that pane the focused pane. Keys that the app forwards to "the active terminal" (`Tab`, `Shift+Tab` and the `leader .` passthrough) SHALL go to the terminal of the focused pane. When the terminal zone has focus, the focused pane frame SHALL show the focus halo (`border-primary` with the panel glow and pulse settings) and every other pane frame SHALL show `border-border`. When another zone has focus, every pane frame SHALL show `border-border`. Moving focus from one pane to another SHALL report `terminal_focus` false for the old session and true for the new one. A terminal that finishes spawning SHALL take keyboard focus only when its pane is the focused pane at that moment. When the focused pane has no live terminal (spawning, empty or `completed`), no pane terminal SHALL hold keyboard focus, and every pane terminal SHALL report `terminal_focus` false.
 
 #### Scenario: A click focuses a pane
 - **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, and the panel zone has focus
@@ -244,6 +254,12 @@ A mouse down anywhere inside a pane SHALL make it the focused pane, set the focu
 - **GIVEN** `s3` opened in pane 2 of `[s1, s3]` and is still spawning, and the user then clicked pane 1
 - **WHEN** the spawn of `s3` ends
 - **THEN** `focusedIndex` is 0 and the input of `s1` still holds keyboard focus
+
+#### Scenario: Keys never reach a pane that is not focused
+- **GIVEN** the layout holds `[s1]`, the input of `s1` holds keyboard focus, and `s3` has no terminal yet
+- **WHEN** `s3` opens in a new pane and the user types `ls` while `s3` is still spawning
+- **THEN** `terminal_input` receives no key for `s1`
+- **AND** `terminal_focus` receives `focused = false` for `s1`
 
 #### Scenario: Only the focused pane shows the halo
 - **GIVEN** the layout holds `[s1, s2, s3]`, pane 2 is focused, and the terminal zone has focus
@@ -327,7 +343,7 @@ With 2 or more panes, each TopBar tab whose session is in a pane SHALL show a 2 
 - **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
 
 ### Requirement: A pane focus keeps the layout
-With 1 pane, a session switch SHALL apply the session's layout preset and right-panel collapse state as before. With 2 or more panes, a pane focus SHALL change the content of the right panel to the focused session, and SHALL NOT change the width of the center area or the open or closed state of the right panel. A session with a plan in review SHALL still open the right panel when its pane gets focus. While 2 or more panes are open, the right panel's open or closed state SHALL be one shared value. It SHALL take the focused session's value when the second pane opens, and SHALL pass its value to the remaining session when the layout goes back to 1 pane.
+With 1 pane, a session switch SHALL apply the session's layout preset and right-panel collapse state as before. With 2 or more panes, a pane focus SHALL change the content of the right panel to the focused session, and SHALL NOT change the width of the center area or the open or closed state of the right panel. A session with a plan in review SHALL still open the right panel when its pane gets focus. While 2 or more panes are open, the right panel's open or closed state SHALL be one shared value. When the second pane opens, the shared value SHALL take the value in use just before the open, that is the value of the previously focused session. When the layout goes back to 1 pane, the remaining session SHALL take the shared value. Both copies SHALL happen in the same state update as the pane change, so the right panel never renders a stale state. A hide gesture stored in the shared value SHALL stop the plan-review auto-open, as a per-session hide gesture does with 1 pane.
 
 #### Scenario: Focusing a pane keeps the widths
 - **GIVEN** the layout holds `[s1, s2]`, the right panel is closed, and `s2` last used the `doc-review` preset with its right panel open
@@ -340,9 +356,20 @@ With 1 pane, a session switch SHALL apply the session's layout preset and right-
 - **WHEN** the user focuses pane 2
 - **THEN** the right panel shows the files view of `s2` at the same width
 
+#### Scenario: A new pane keeps the open panel
+- **GIVEN** the layout holds `[s1]`, the right panel is open on the git view of `s1`, and `s2` never used the right panel
+- **WHEN** `s2` opens in a new pane
+- **THEN** the right panel stays open and keeps its content area, showing the panel state of `s2`
+- **AND** `Ctrl+Shift+B` then closes the right panel
+
+#### Scenario: A hidden panel stays hidden on a plan review
+- **GIVEN** the layout holds `[s1, s2]` and the user closed the right panel
+- **WHEN** `s2` enters plan review while pane 1 is focused, and the user then focuses pane 2
+- **THEN** the right panel stays closed
+
 #### Scenario: Back to one pane keeps the panel state
-- **GIVEN** the layout holds `[s1, s2]` with the right panel open, and `s1` was saved with its right panel closed
-- **WHEN** pane 2 closes
+- **GIVEN** the layout holds `[s1, s2]` with pane 2 focused and the right panel open, and `s1` was saved with its right panel closed
+- **WHEN** the user presses `leader u`
 - **THEN** the right panel stays open
 
 ### Requirement: Session cycling with two or more panes

@@ -11,8 +11,8 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 1,
+    "verdict": "REVISE"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move; FRI-641 layout persistence and restore.",
@@ -25,5 +25,11 @@
     "no_restart": "Moving never restarts the PTY nor loses scrollback: FRI-639 re-parents the single Entry per session; no second terminal_attach.",
     "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R1 REVISE (3 high, 3 medium, 2 low): menu event containment, hover trigger visibility, finalFocus/actions after close, one Ctrl+Enter selection source, no row Enter handler, modal chip/remove-shell Ctrl+Enter, walk gaps, NumpadEnter justification; all 8 addressed in Revision 1"
+    }
+  ]
 }

@@ -42,9 +42,10 @@ The `beside` placement SHALL use the open rules of `session-panes`. A session al
 - **WHEN** the user presses `Ctrl` and clicks the sidebar row of `s3`
 - **THEN** the layout holds `[s1, s2]`
 - **AND** an info toast reads `No room for another pane`
+- **AND** `focusZoneAtom` keeps the value it had before the click
 
 ### Requirement: Ctrl+Enter opens the selected sidebar session beside
-When the event target is inside the sidebar zone and the selected sidebar row is a session row, `Ctrl+Enter` SHALL open that session beside and SHALL NOT toggle the fullscreen terminal. In every other case `Ctrl+Enter` SHALL keep its current behavior. The key SHALL match on `event.code` `Enter` or `NumpadEnter`.
+When the event target is inside the sidebar zone and the selected sidebar row is a session row, `Ctrl+Enter` SHALL open that session beside and SHALL NOT toggle the fullscreen terminal. The selected row SHALL be the row that shows the selection highlight, the same row for the fullscreen check and for the open. In every other case `Ctrl+Enter` SHALL keep its current behavior. One `Ctrl+Enter` SHALL open at most one session.
 
 #### Scenario: Ctrl+Enter on a selected session row
 - **GIVEN** the sidebar zone has focus, the selected row is session `s2`, the layout holds `[s1]` with room for 2 panes, and `terminalFullscreenAtom` is false
@@ -62,8 +63,18 @@ When the event target is inside the sidebar zone and the selected sidebar row is
 - **WHEN** the user presses `Ctrl+Enter`
 - **THEN** `terminalFullscreenAtom` is true and the layout is unchanged
 
+#### Scenario: The highlighted row opens, not a stale index
+- **GIVEN** the user moved into the sidebar zone with `Alt+←`, so the first row is highlighted, and that row is session `s4`
+- **WHEN** the user presses `Ctrl+Enter`
+- **THEN** `s4` opens beside and no other session opens
+
+#### Scenario: A row with DOM focus does not open a second session
+- **GIVEN** the sidebar row of `s3` holds DOM focus after a right-click, and the highlighted row is `s2`
+- **WHEN** the user presses `Ctrl+Enter`
+- **THEN** exactly one new pane opens, and it shows `s2`
+
 ### Requirement: The new-session modal offers both placements
-The new-session modal SHALL create the session in the focused pane on `Enter`, a double click on an agent card, or a digit key. It SHALL create the session beside on `Ctrl+Enter` from any row or input of the modal. The key hints SHALL list `Enter` · `create` and `Ctrl+Enter` · `create beside`. A new session SHALL start fresh in both placements.
+The new-session modal SHALL create the session in the focused pane on `Enter`, a double click on an agent card, or a digit key. It SHALL create the session beside on `Ctrl+Enter` from any row, input, chip or button of the modal; `Ctrl+Enter` SHALL never add or remove an environment shell. The key hints SHALL list `Enter` · `create` and `Ctrl+Enter` · `create beside`. A new session SHALL start fresh in both placements.
 
 #### Scenario: Enter creates in the focused pane
 - **GIVEN** the layout holds `[s1, s2]` with `focusedIndex` 0
@@ -82,6 +93,11 @@ The new-session modal SHALL create the session in the focused pane on `Enter`, a
 - **WHEN** the user presses `Ctrl+Enter`
 - **THEN** the new session opens beside `s1`
 
+#### Scenario: Ctrl+Enter on the remove-shell button keeps the shell
+- **GIVEN** the modal lists 2 environment shells, the remove button of shell 1 holds focus, and the layout holds `[s1]` with room for 2 panes
+- **WHEN** the user presses `Ctrl+Enter`
+- **THEN** the new session opens beside `s1` with 2 environment shells
+
 ### Requirement: A new session created beside without room stays visible
 When a `beside` creation finds no room for another pane, the new session SHALL open in the focused pane. An info toast SHALL read `No room for another pane` with the description `Opened in the focused pane. Each pane needs at least 60 columns.`
 
@@ -92,12 +108,17 @@ When a `beside` creation finds no room for another pane, the new session SHALL o
 - **AND** exactly one toast shows, with the description `Opened in the focused pane. Each pane needs at least 60 columns.`
 
 ### Requirement: Session menu triggers
-A session menu SHALL open on a right-click of a sidebar session row and on a right-click of a TopBar session tab. The sidebar row SHALL also show a hover button with the `aria-label` and tooltip `Session actions` that opens the same menu. A click on that button SHALL NOT open the session.
+A session menu SHALL open on a right-click of a sidebar session row and on a right-click of a TopBar session tab. The sidebar row SHALL also show a hover button with the `aria-label` and tooltip `Session actions` that opens the same menu. A click on that button SHALL NOT open the session. The button SHALL stay visible while its menu is open, and the menu SHALL stay next to it.
 
 #### Scenario: The hover button opens only the menu
 - **GIVEN** the layout holds `[s1]` and the user hovers the sidebar row of `s3`
 - **WHEN** the user clicks `Session actions` on that row
 - **THEN** the session menu of `s3` is open and the layout holds `[s1]`
+
+#### Scenario: The hover button stays while its menu is open
+- **GIVEN** the user opened the menu of `s3` with `Session actions`
+- **WHEN** the pointer moves from the row onto the menu
+- **THEN** the `Session actions` button is still displayed and the menu keeps its position
 
 ### Requirement: Session menu items
 The menu SHALL list these items in this order and SHALL leave out an item whose condition is false:
@@ -126,7 +147,7 @@ The menu SHALL list these items in this order and SHALL leave out an item whose 
 - **THEN** the menu lists `Rename` only
 
 ### Requirement: Keys inside the menu stay in the menu
-A key pressed inside the open menu SHALL act only on the menu. `Enter` SHALL NOT also activate the selected sidebar row. The sidebar letters `d` and `r` SHALL NOT start a delete or a rename. Closing the TopBar menu without an action SHALL return keyboard focus to the terminal. Closing the sidebar menu without an action SHALL keep the focus zone `sidebar`.
+A click or key inside the open menu SHALL act only on the menu. It SHALL NOT also open the row's session or activate the selected sidebar row, for a menu opened by right-click or by `Session actions`. The sidebar letters `d` and `r` SHALL NOT start a delete or a rename.
 
 #### Scenario: Enter on a menu item runs only that item
 - **GIVEN** the sidebar zone has focus, the selected row is `s2`, the layout holds `[s1]` with room for 2 panes, and the menu of `s3` is open
@@ -134,10 +155,36 @@ A key pressed inside the open menu SHALL act only on the menu. `Enter` SHALL NOT
 - **THEN** the layout holds `[s1, s3]`
 - **AND** `s2` is in no pane
 
+#### Scenario: Move to tab from the hover menu stays moved
+- **GIVEN** the layout holds `[s1, s2]` and the user opened the menu of `s2` with `Session actions`
+- **WHEN** the user clicks `Move to tab`
+- **THEN** the layout holds `[s1]` and `s2` is in no pane
+
+### Requirement: Focus after the sidebar menu closes
+An item's action SHALL run after the menu has closed, so the menu never moves focus after it. With no item picked, focus SHALL return to the menu's trigger in zone `sidebar`. `Open beside` SHALL focus the new pane's terminal, or the sidebar zone when there is no room. `Rename` SHALL leave focus in the row's rename input. `Delete` SHALL leave focus in the delete confirm dialog.
+
+#### Scenario: Rename from the context menu keeps the input
+- **GIVEN** the user right-clicked the sidebar row of `s3`
+- **WHEN** the user picks `Rename`, types `api`, and presses `Enter`
+- **THEN** `rename_session` is called for `s3` with the name `api`
+
+#### Scenario: Rename from the hover menu keeps the input
+- **GIVEN** the user opened the menu of `s3` with `Session actions`
+- **WHEN** the user picks `Rename`, types `api`, and presses `Enter`
+- **THEN** `rename_session` is called for `s3` with the name `api`
+
+### Requirement: Focus after the TopBar menu closes
+The TopBar menu SHALL run its item's action after it has closed. On any close, picked item or not, the focus zone SHALL be `terminal` and the focused pane's terminal SHALL hold keyboard focus.
+
 #### Scenario: Escape on the TopBar menu returns to the terminal
 - **GIVEN** the terminal zone had focus and the user opened the TopBar menu of `s2`
 - **WHEN** the user presses `Escape`
 - **THEN** the menu closes, `focusZoneAtom` is `"terminal"`, and the focused pane's terminal holds keyboard focus
+
+#### Scenario: Typing works after Close tab from the TopBar
+- **GIVEN** the TopBar tabs are `[s1, s2]`, the layout holds `[s1]`, and the user opened the TopBar menu of `s2`
+- **WHEN** the user picks `Close tab` and types `ls`
+- **THEN** `terminal_input` receives `l` and `s` for `s1`
 
 ### Requirement: Move a session from a pane to a tab
 `Move to tab` SHALL close the pane that shows the session, by the close rules of `session-panes`. The session SHALL stay an open TopBar tab, and its PTY and terminal SHALL stay alive with their scrollback. Showing the session in a pane again SHALL reuse the same terminal.

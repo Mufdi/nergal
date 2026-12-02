@@ -33,8 +33,8 @@ function TooltipContent({
   children,
   ...props
 }: TooltipPrimitive.Popup.Props & {
-    positionerClassName?: string
-  } &
+  positionerClassName?: string
+} &
   Pick<
     TooltipPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"

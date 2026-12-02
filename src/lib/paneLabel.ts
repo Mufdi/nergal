@@ -9,9 +9,10 @@ export function paneLabel(args: {
   frameDrawn: boolean;
   accent: boolean;
 }): PaneLabel {
+  const visible = args.frameDrawn && !!args.text;
   return {
-    visible: args.frameDrawn && !!args.text,
-    text: args.text ?? "",
+    visible,
+    text: visible ? args.text ?? "" : "",
     tone: args.accent ? "primary" : "muted",
   };
 }

@@ -18,3 +18,8 @@ Deviation: the inner terminal host div bodies keep their old indentation inside 
 ## Orchestrator gates (2026-12-02)
 
 work-gates.sh 1836a7be: 5 SKIP, 6a/6b/6c/6d PASS, 2 Red locks PASS (2 files). Orchestrator re-indented the host block inside the new frame div (Builder deviation removed); tsc clean after it.
+
+## Review fixes
+- Glow top rule scoped to [data-pane-label][data-accent]; tooltip opens only when truncated (onOpenChange cancel on scrollWidth <= clientWidth); paneLabel text "" when hidden; session guard removed (dot only with session); tooltip.tsx indentation fixed.
+- pnpm exec tsc --noEmit: clean
+- pnpm test: 126 files, 1354 tests passed

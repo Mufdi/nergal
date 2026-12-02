@@ -125,6 +125,7 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
     return confirmAndDeleteSession(pendingSession, deleteWithGrace);
   }
 
+  const labelTextRef = useRef<HTMLSpanElement>(null);
   const label = paneLabel({
     text: session?.name ?? null,
     frameDrawn: paneFrameDrawn(multiPane, fullscreen),
@@ -147,17 +148,23 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
         terminalService.focusActive();
       }}
     >
-      {label.visible && session && (
+      {label.visible && (
         <div
           data-pane-label
+          data-accent={label.tone === "primary" ? "" : undefined}
           className={cn(
             "absolute top-0 left-3 z-10 flex h-4 max-w-[calc(100%-1.5rem)] select-none items-center gap-1.5 bg-terminal-surface px-1.5 text-[11px] leading-4 transition-colors duration-200",
             label.tone === "primary" ? "text-primary" : "text-muted-foreground",
           )}
         >
-          <SessionIndicator sessionId={session.id} sessionStatus={session.status} size="xs" />
-          <Tooltip>
-            <TooltipTrigger render={<span className="min-w-0 truncate" />}>{label.text}</TooltipTrigger>
+          {session && <SessionIndicator sessionId={session.id} sessionStatus={session.status} size="xs" />}
+          <Tooltip
+            onOpenChange={(open, details) => {
+              const el = labelTextRef.current;
+              if (open && el && el.scrollWidth <= el.clientWidth) details.cancel();
+            }}
+          >
+            <TooltipTrigger render={<span ref={labelTextRef} className="min-w-0 truncate" />}>{label.text}</TooltipTrigger>
             <TooltipContent side="bottom" positionerClassName="z-[70]">
               {label.text}
             </TooltipContent>

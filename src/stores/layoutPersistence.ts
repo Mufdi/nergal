@@ -1,6 +1,7 @@
 import { atom } from "jotai";
 import { hasOpenDialog } from "@/lib/dialogOpen";
 import { invoke } from "@/lib/tauri";
+import { isShellPane } from "@/lib/paneLayout";
 import {
   isStartState,
   planRestore,
@@ -140,7 +141,7 @@ export const restoreSessionLayoutAction = atom(
     const plan = planRestore(args.saved, args.workspaces);
     if (plan.panes.length === 0 && plan.tabs.length === 0) return { focusTerminal: false };
 
-    const next = plan.panes.length > 0 ? restoredLayout(plan, layout.nextPaneId) : null;
+    const next = plan.panes.length > 0 ? restoredLayout(plan, layout.nextPaneId, layout.panes.filter(isShellPane)) : null;
     const modes = { ...get(sessionLaunchModeAtom) };
     for (const id of plan.panes) modes[id] = "continue";
     const expanded = new Set(get(expandedWorkspaceIdsAtom) ?? []);

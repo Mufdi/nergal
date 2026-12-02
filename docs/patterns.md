@@ -52,6 +52,7 @@ reference.
 | **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, files, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
 | **Leader** | `Ctrl+Space` then `{key}` | **ACTION verb** / secondary surface (the long tail) | two discrete presses, 2 s timeout, which-key popover after a 150 ms hesitation; flat namespace in v1 (`leader p`, `leader m`, …) — see §1.3 |
 | **App-scope** | a subset of Core/Surfaces keys | yields to the agent CLI when disputed | `Ctrl+B/W/S/L`, `Alt+↑/↓` — gated by `keyboard_ownership`, §1.4 |
+| **Shell pane** | `Alt+}` | Open a plain shell in `~` as a pane beside the focused one | real Alt only (AltGr never matches); `leader u`, `leader w` and `Ctrl+W` in the terminal zone close a focused shell pane and kill its shell (no undo, so `Ctrl+W` is not readline's delete-word there; `leader .` still passes a key through to the shell) |
 
 **Palette-only** entries (`keys: ""`, e.g. provider-status) have no keyboard
 binding at all — reachable only from the command palette. The keymap editor
@@ -166,8 +167,8 @@ command palette renders it. Add a new shortcut consumer the same way.
   global keyboard consumers (the dispatcher + the Settings dialog nav handlers)
   bail so the keystroke reaches only the recorder. Set it the same way for any
   future press-to-record surface.
-- **Special-cased shortcuts** keep working: `Ctrl+}` (quake) keeps its
-  layout-dependent dual key/code match **only at its default** — once overridden,
+- **Special-cased shortcuts** keep working: `Ctrl+}` (quake) and `Alt+}` (shell
+  pane) keep their layout-dependent dual key/code match **only at their default** — once overridden,
   the dual-match is skipped and the registry loop resolves the new combo. The
   context-local terminal-emulator overrides (scratchpad/quake `Ctrl+Tab/W/T`,
   Tab routing) are **not** registry entries and are out of remap scope.

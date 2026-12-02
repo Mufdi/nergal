@@ -7,6 +7,7 @@ import {
   activateSession,
   focusedSessionId,
   initialPaneLayout,
+  sessionPaneCount,
   type PaneLayout,
 } from "@/lib/paneLayout";
 
@@ -96,6 +97,7 @@ export const activeSessionIdAtom = atom(
   (get, set, id: string | null) => set(paneLayoutAtom, activateSession(get(paneLayoutAtom), id)),
 );
 export const paneCountAtom = atom((get) => get(paneLayoutAtom).panes.length);
+export const sessionPaneCountAtom = atom((get) => sessionPaneCount(get(paneLayoutAtom)));
 
 // Derived atoms
 export const activeSessionAtom = atom<Session | null>((get) => {

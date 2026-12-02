@@ -8,9 +8,11 @@ import {
   keymapCaptureActiveAtom,
   commandPaletteOpenAtom,
   toggleQuake,
+  openShellPane,
   focusZoneAtom,
 } from "@/stores/shortcuts";
 import { parseKeys, isChord } from "@/lib/keymap";
+import { isOpenShellPaneKey } from "@/lib/shellPane";
 import {
   leaderPendingAtom,
   startLeaderPending,
@@ -313,6 +315,13 @@ export function useKeyboardShortcuts() {
         e.preventDefault();
         e.stopPropagation();
         toggleQuake();
+        return;
+      }
+
+      if (!overrides["open-shell-pane"] && isOpenShellPaneKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openShellPane();
         return;
       }
 

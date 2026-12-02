@@ -1,9 +1,18 @@
-let disposer: ((shellId: string) => void) | null = null;
+import { listen } from "@/lib/tauri";
+import { focusedShellId } from "@/lib/paneLayout";
+import { parseFreeShellKey } from "@/lib/shellPane";
+import * as terminalService from "@/components/terminal/terminalService";
+import { appStore } from "./jotaiStore";
+import { closeShellPaneAction } from "./panes";
+import { focusZoneAtom } from "./shortcuts";
+import { paneLayoutAtom } from "./workspace";
 
-export function setShellDisposer(fn: ((shellId: string) => void) | null): void {
-  disposer = fn;
-}
+export { disposeShells, setShellDisposer } from "./shellDisposal";
 
-export function disposeShells(_shellIds: string[]): void {
-  void disposer;
-}
+void listen<string>("shell:exited", (termId) => {
+  const shellId = parseFreeShellKey(termId);
+  if (shellId === null) return;
+  const wasFocused = focusedShellId(appStore.get(paneLayoutAtom)) === shellId;
+  appStore.set(closeShellPaneAction, shellId);
+  if (wasFocused && appStore.get(focusZoneAtom) === "terminal") terminalService.focusActive();
+});

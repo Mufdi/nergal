@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useAtomValue } from "jotai";
 import { MenuContent, MenuItem } from "@/components/ui/dropdown-menu";
-import { paneIndexOf } from "@/lib/paneLayout";
+import { paneIndexOf, sessionPaneCount } from "@/lib/paneLayout";
 import { MENU_LABELS, sessionMenuItems, type SessionMenuItemId } from "@/lib/sessionOpenIntent";
 import { paneLayoutAtom, type Session } from "@/stores/workspace";
 
@@ -34,7 +34,7 @@ export function useSessionMenu(options: UseSessionMenuOptions) {
   const items = sessionMenuItems({
     surface: options.surface,
     inPane: paneIndexOf(layout, options.session.id) >= 0,
-    paneCount: layout.panes.length,
+    paneCount: sessionPaneCount(layout),
     completed: options.session.status === "completed",
     canDelete: options.canDelete,
   });

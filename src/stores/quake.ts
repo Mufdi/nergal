@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { invoke, listen, generateId } from "@/lib/tauri";
+import { parseFreeShellKey } from "@/lib/shellPane";
 import { appStore } from "./jotaiStore";
 import { activeSessionIdAtom, workspacesAtom } from "./workspace";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -163,6 +164,7 @@ function splitTermId(termId: string): { sessionId: string; shellId: string } | n
 /// frontend retires the tab and asks it to clean its maps so a later shell
 /// with the same id can respawn.
 void listen<string>("shell:exited", (termId) => {
+  if (parseFreeShellKey(termId) !== null) return;
   const ids = splitTermId(termId);
   if (ids) removeShell(ids.sessionId, ids.shellId, true);
 });

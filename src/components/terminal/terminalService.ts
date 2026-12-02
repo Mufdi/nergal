@@ -21,6 +21,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
 import { toastsAtom } from "@/stores/toast";
+import { FREE_SHELL_OWNER, freeShellKey, freeShellSpawnArgs, isShellAssigned } from "@/lib/shellPane";
 import { imageLayers } from "./imageLayers";
 
 import { FontAtlas, isWideCell, measureFont, type FontMetrics } from "./fontAtlas";
@@ -43,7 +44,7 @@ import { restoreLaunchQueue } from "@/stores/restoreQueue";
 import { cssColorToRgb } from "./cssColor";
 import { shouldPassThrough } from "./passThrough";
 import { isOnScreen } from "./paneVisibility";
-import { focusedSessionId } from "@/lib/paneLayout";
+import { focusedPaneKey } from "@/lib/paneLayout";
 import { paneLayoutAtom } from "@/stores/workspace";
 
 const ATTACH_ATTEMPTS = 20;
@@ -339,7 +340,7 @@ function assignedPaneOf(key: string): string | undefined {
 /// handler that focuses a pane and then calls `focusActive()` in the same tick
 /// must already see the new focused pane.
 function focusedCenterKey(): string | null {
-  const key = focusedSessionId(appStore.get(paneLayoutAtom));
+  const key = focusedPaneKey(appStore.get(paneLayoutAtom));
   return key && isAssigned(key) ? key : null;
 }
 
@@ -418,6 +419,38 @@ export async function showInPane(
         resume: mode === "new" ? null : mode,
       }),
   });
+}
+
+export async function showShellInPane(paneId: string, shellId: string): Promise<void> {
+  const key = freeShellKey(shellId);
+  const previous = paneKeys.get(paneId);
+  paneKeys.set(paneId, key);
+  if (previous && previous !== key && !isAssigned(previous)) {
+    const entry = entries.get(previous);
+    if (entry) hideEntry(entry);
+  }
+  await showTerminal({
+    key,
+    region: "center",
+    ownerSessionId: FREE_SHELL_OWNER,
+    paneId,
+    spawn: (cols, rows, geometry) =>
+      invoke("spawn_aux_shell", {
+        ...freeShellSpawnArgs(shellId, { cols, rows }),
+        pixelWidth: geometry.pixelWidth,
+        pixelHeight: geometry.pixelHeight,
+      }),
+  });
+  if (!isShellAssigned(paneKeys.values(), shellId)) {
+    invoke("kill_aux_shell", { sessionId: FREE_SHELL_OWNER, shellId }).catch(() => {});
+    dropShellEntry(FREE_SHELL_OWNER, shellId);
+  }
+}
+
+export function disposeShellPane(shellId: string): void {
+  const key = freeShellKey(shellId);
+  for (const [paneId, assigned] of [...paneKeys]) if (assigned === key) paneKeys.delete(paneId);
+  dropShellEntry(FREE_SHELL_OWNER, shellId);
 }
 
 export function fitPane(paneId: string): void {

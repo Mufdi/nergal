@@ -7,25 +7,44 @@ export interface ShellKeyEvent {
   shiftKey: boolean;
 }
 
-export function freeShellKey(_shellId: string): string {
-  return "";
+export const FREE_SHELL_OWNER = "free";
+const KEY_SEPARATOR = "::";
+
+export function freeShellKey(shellId: string): string {
+  return `${FREE_SHELL_OWNER}${KEY_SEPARATOR}${shellId}`;
 }
 
-export function parseFreeShellKey(_termId: string): string | null {
-  return null;
+export function parseFreeShellKey(termId: string): string | null {
+  const prefix = `${FREE_SHELL_OWNER}${KEY_SEPARATOR}`;
+  return termId.startsWith(prefix) ? termId.slice(prefix.length) : null;
 }
 
 export function freeShellSpawnArgs(
-  _shellId: string,
-  _grid: { cols: number; rows: number },
+  shellId: string,
+  grid: { cols: number; rows: number },
 ): Record<string, unknown> {
-  return {};
+  return {
+    sessionId: FREE_SHELL_OWNER,
+    shellId,
+    cwd: null,
+    shellCwd: "~",
+    baseDir: null,
+    command: null,
+    autorun: false,
+    cols: grid.cols,
+    rows: grid.rows,
+  };
 }
 
-export function isShellAssigned(_assignedKeys: Iterable<string>, _shellId: string): boolean {
+export function isShellAssigned(assignedKeys: Iterable<string>, shellId: string): boolean {
+  const key = freeShellKey(shellId);
+  for (const assigned of assignedKeys) if (assigned === key) return true;
   return false;
 }
 
-export function isOpenShellPaneKey(_e: ShellKeyEvent): boolean {
-  return false;
+/// AltGr reports as neither altKey nor ctrlKey on Linux (or as Ctrl+Alt on
+/// some layouts), so requiring a real Alt without Ctrl keeps a typed `}` out.
+export function isOpenShellPaneKey(e: ShellKeyEvent): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+  return e.key === "}" || (e.shiftKey && e.code === "BracketRight");
 }

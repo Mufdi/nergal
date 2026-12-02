@@ -6,7 +6,8 @@ import { appStore } from "@/stores/jotaiStore";
 import { readingTerminalAtom } from "@/stores/readingMode";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { terminalFullscreenAtom } from "@/stores/layout";
-import { focusPaneBySessionAction, setPaneSizesAction } from "@/stores/panes";
+import { focusPaneByKeyAction, setPaneSizesAction } from "@/stores/panes";
+import { setShellDisposer } from "@/stores/shellPanes";
 import { hasOpenDialog } from "@/lib/dialogOpen";
 import { restoreFocusTerminalReady, setRestoreFocusHandler } from "@/stores/layoutPersistence";
 import { clampedPaneMinPx, paneMinWidthPx } from "@/lib/paneLayout";
@@ -26,7 +27,7 @@ export function TerminalManager() {
   const focusZone = useAtomValue(focusZoneAtom);
   const fullscreen = useAtomValue(terminalFullscreenAtom);
   const setPaneSizes = useSetAtom(setPaneSizesAction);
-  const focusPaneBySession = useSetAtom(focusPaneBySessionAction);
+  const focusPaneByKey = useSetAtom(focusPaneByKeyAction);
   const groupRef = useGroupRef();
   const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
   const [rowWidth, setRowWidth] = useState(0);
@@ -68,9 +69,14 @@ export function TerminalManager() {
   }, [modeKey]);
 
   useEffect(() => {
-    terminalService.setCenterFocusListener((key) => focusPaneBySession(key));
+    terminalService.setCenterFocusListener((key) => focusPaneByKey(key));
     return () => terminalService.setCenterFocusListener(null);
-  }, [focusPaneBySession]);
+  }, [focusPaneByKey]);
+
+  useEffect(() => {
+    setShellDisposer(terminalService.disposeShellPane);
+    return () => setShellDisposer(null);
+  }, []);
 
   useEffect(() => {
     setRestoreFocusHandler(() => terminalService.focusActive());

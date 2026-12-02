@@ -17,7 +17,7 @@ import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-menu";
-import { paneIndexOf } from "@/lib/paneLayout";
+import { paneIndexOf, sessionPaneCount } from "@/lib/paneLayout";
 import { paneLayoutAtom, type Session, type Workspace } from "@/stores/workspace";
 import { openPlacement, sessionQuickAction } from "@/lib/sessionOpenIntent";
 import { SessionMenu, useSessionMenu } from "./SessionMenu";
@@ -102,7 +102,7 @@ export function SessionRow({
   const layout = useAtomValue(paneLayoutAtom);
   const quickAction = sessionQuickAction({
     inPane: paneIndexOf(layout, session.id) >= 0,
-    paneCount: layout.panes.length,
+    paneCount: sessionPaneCount(layout),
     completed: session.status === "completed",
   });
   // Mirrors the menu's close path: focus lands on the row before a move so it never falls to body; open-beside hands focus to the new pane.

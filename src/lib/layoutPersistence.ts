@@ -1,4 +1,4 @@
-import type { Pane, PaneLayout } from "./paneLayout";
+import { isShellPane, lastSessionPaneIndex, type Pane, type PaneLayout } from "./paneLayout";
 import type { Workspace } from "@/stores/workspace";
 
 export interface SavedLayout {
@@ -18,9 +18,10 @@ export interface RestorePlan {
 export function serializeLayout(layout: PaneLayout, tabs: string[]): SavedLayout {
   const panes: string[] = [];
   let focused = 0;
+  const focusedAt = lastSessionPaneIndex(layout);
   layout.panes.forEach((pane, i) => {
-    if (pane.sessionId === null) return;
-    if (i === layout.focusedIndex) focused = panes.length;
+    if (isShellPane(pane) || pane.sessionId === null) return;
+    if (i === focusedAt) focused = panes.length;
     panes.push(pane.sessionId);
   });
   return { version: 1, panes, focused_index: focused, tabs };
@@ -66,15 +67,19 @@ export function planRestore(saved: SavedLayout | null, workspaces: Workspace[]):
   return { tabs, panes, focusedIndex, launchOrder };
 }
 
-export function restoredLayout(plan: RestorePlan, nextPaneId: number, _shellPanes: Pane[] = []): PaneLayout {
-  const size = 100 / plan.panes.length;
-  return {
-    panes: plan.panes.map((sessionId, i) => ({ id: `pane-${nextPaneId + i}`, sessionId, size })),
+export function restoredLayout(plan: RestorePlan, nextPaneId: number, shellPanes: Pane[] = []): PaneLayout {
+  const size = 100 / (plan.panes.length + shellPanes.length);
+  const sessionPanes = plan.panes.map((sessionId, i) => ({ id: `pane-${nextPaneId + i}`, sessionId, size }));
+  const layout: PaneLayout = {
+    panes: [...sessionPanes, ...shellPanes.map((p) => ({ ...p, size }))],
     focusedIndex: plan.focusedIndex,
     nextPaneId: nextPaneId + plan.panes.length,
   };
+  if (shellPanes.length > 0) layout.lastSessionPaneId = sessionPanes[plan.focusedIndex]?.id;
+  return layout;
 }
 
 export function isStartState(layout: PaneLayout, tabs: string[]): boolean {
-  return layout.panes.length === 1 && layout.panes[0].sessionId === null && tabs.length === 0;
+  const sessionPanes = layout.panes.filter((p) => !isShellPane(p));
+  return sessionPanes.length === 1 && sessionPanes[0].sessionId === null && tabs.length === 0;
 }

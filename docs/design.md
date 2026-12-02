@@ -689,15 +689,17 @@ next time the relevant component is added or revised. Don't add ad-hoc fixes.
 Surface should use the popover pattern (§3.9): `rounded-md border border-border
 bg-card shadow-lg`. Item active state: `bg-secondary text-foreground`.
 
-### 7.2 No shared `DropdownMenu`
+### 7.2 `DropdownMenu` primitive
 
-Two ad-hoc dropdowns exist:
-- TopBar editor picker (`absolute right-0 top-full mt-1 w-44 rounded border bg-card py-1 shadow-lg`)
-- TabBar overflow menu (`w-48 rounded-md border bg-card py-1 shadow-lg`)
-
-Both use a `<div className="fixed inset-0 z-40">` to capture outside clicks.
-Promote to `src/components/ui/dropdown-menu.tsx` on `@base-ui/react/menu` next
-time a third dropdown is needed.
+`src/components/ui/dropdown-menu.tsx` wraps `@base-ui/react/menu` and
+`@base-ui/react/context-menu` (`MenuRoot`, `MenuTrigger`, `ContextMenuRoot`,
+`ContextMenuTrigger`, `MenuContent`, `MenuItem`, `MenuSeparator`). Surface:
+`rounded-md border border-border bg-card py-1 shadow-lg` at `z-[60]`; item:
+`text-[11px] px-2 py-1`, highlight `bg-secondary text-foreground`, a
+`destructive` variant in `text-red-400`. The session menu
+(`src/components/session/SessionMenu.tsx`) is its first user. Two ad-hoc
+dropdowns remain (TopBar editor picker, TabBar overflow menu) and move to the
+primitive when next touched.
 
 ### 7.3 No shared `Toast` system
 

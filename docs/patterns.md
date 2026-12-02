@@ -72,7 +72,8 @@ lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
 `leader g` focus the worktree-request popup), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
-tab in a new pane, `leader u` close the focused pane).
+tab in a new pane, `leader u` close the focused pane, which is also how a pane
+session goes back to a tab).
 New features are **born in the leader**; promotion to `Ctrl+Shift` requires
 daily-use evidence (see `docs/shortcuts.md`).
 
@@ -118,6 +119,14 @@ Three movement granularities, consistently bound:
 sidebar holds focus, else the active session's project — `numericTargetWorkspace`);
 `Ctrl+Shift+1..9` jumps to indexed projects. Number keys `1–9` also jump to
 indexed items inside decision modals and pickers.
+
+Opening a session follows one placement rule (`openPlacement` in
+`src/lib/sessionOpenIntent.ts`): a plain click or `Enter` opens it in the
+focused pane, `Ctrl+click` or `Ctrl+Enter` opens it beside. It applies to
+sidebar rows, collapsed-sidebar icons, TopBar tabs and the new-session modal.
+`Ctrl+Enter` in the sidebar zone with a session row selected opens beside
+instead of toggling fullscreen (`ctrlEnterOwner`); with a workspace row
+selected or in any other zone it still toggles fullscreen.
 
 ### 1.7 Candidates for bare-letter migration
 

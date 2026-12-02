@@ -16,3 +16,15 @@ Test files (no existing test file edited; the cases live in new files):
 Full run: 1191 tests, 18 failed (all assertions on missing behavior against neutral stubs), 1173 passed. `tsc --noEmit` clean.
 The 9 green new tests pass against the stubs by construction (neutral values equal the expected ones: plain placement, fullscreen owner, no-op move on a session in no pane or on the only pane).
 Walk-only: menu focus order, DOM wiring, modal keys, TopBar trigger (tasks 9.3 to 9.6, 9.8).
+
+## UI brief
+
+Surface: a small navigational menu (session actions) on sidebar rows and TopBar tabs, following the existing house surface (`border-border bg-card`, `text-[11px]` rows, `bg-secondary` highlight), no new tokens or typography. Primitive built on Base UI menu and context-menu, same file structure as `select.tsx`. Platform: keyboard nav and focus return come from Base UI; the focus order after close is explicit (sidebar: row first, then the action; TopBar: terminal). Anti-slop: no decoration, a muted `Ctrl+click` hint on `Open beside` only. Visual check against `docs/design.md` §7.5 stays a walk item (task 3.1).
+
+## Build
+
+- `rtk proxy npx vitest run`: 107 files, 1191 tests passed (the 18 red tests are green).
+- `npx tsc --noEmit`: clean. `pnpm build`: built.
+- `work-gates.sh main session-open-side`: 5 SKIP (no manifest change), 6a-6d PASS, 2 PASS (2 locked files unchanged).
+- Comment audit on the diff: no added comments in tracked-file diff; the two in `SessionMenu.tsx` (new file) state a WHY.
+- Rust untouched; clippy and cargo test not run (task 9.1 left open).

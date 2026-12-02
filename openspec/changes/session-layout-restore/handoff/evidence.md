@@ -16,3 +16,12 @@ Test-writer run, with minimal neutral stubs so every test compiles and fails on 
   - `src/stores/layoutPersistence.test.ts`: 15 tests, 13 red
   - `src/stores/layoutPersistenceThrow.test.ts`: 1 test, 1 red
   - `src/stores/panesReplaceLayout.test.ts`: 2 tests, 2 red
+
+## Build
+
+- `cargo clippy --all-targets -- -D warnings`: clean (only the pre-existing `pulldown-cmark` unused-dependency manifest warning). `cargo test`: 2063 passed, 0 failed.
+- `rustfmt --edition 2024 --check --config skip_children=true` on the 5 touched `.rs` files: clean.
+- `vitest run`: 115 files, 1270 tests passed. `npx tsc --noEmit`: clean. `pnpm build`: built.
+- `work-gates.sh main session-layout-restore`: 5 SKIP (no manifest change), 6a/6b/6c/6d PASS, 2 PASS (7 red locks unchanged).
+- Gate 4 (insecure-defaults, risk critical): no env fallbacks or secrets in the diff; `save_session_layout` input is a typed struct re-validated in `SessionLayout::validate` (version 1, at most 16 panes, no duplicate pane session, focus in range, at most 500 tabs); the write is a parameterized upsert (`params!`); a corrupt or invalid stored row reads as no layout (fail-safe). No findings.
+- Comment audit: every added comment states a WHY.

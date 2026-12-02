@@ -8,20 +8,20 @@
     "id": "FRI-641",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 2,
-    "verdict": "REVISE"
+    "rounds": 3,
+    "verdict": "APPROVED"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 open beside / pane<->tab; FRI-641 layout persistence and restore with a queued relaunch.",
-    "depends_on": "FRI-639 (change session-panes, plan approved, not built). Uses paneLayoutAtom, commitLayout, showInPane, TerminalPane/TerminalManager; adds replaceLayoutAction to panes.ts and changes the pane-list size reset to apply the render's pane sizes.",
-    "restore_scope": "User decision: restore panes (order and widths), TopBar tabs (sessionTabIdsAtom) and the focused pane. Every pane resumes its session with launch mode continue.",
+    "depends_on": "FRI-639 (change session-panes) is built and merged. Uses paneLayoutAtom, commitLayout, showInPane, TerminalPane/TerminalManager; adds replaceLayoutAction to panes.ts. Does not change the TerminalManager size reset or onLayoutChanged (FRI-639 D11 untouched); TerminalManager only registers the deferred focus guard.",
+    "restore_scope": "User decision: restore panes (order), TopBar tabs (sessionTabIdsAtom) and the focused pane; all restored panes get equal widths (see widths). Every pane resumes its session with launch mode continue.",
     "queued_relaunch": "User decision: agent processes start in a queue, one after another, never together. Architect default (reversible): focused pane first, then left to right; next start after the previous terminal shows its first non-blank cell, a start failure, or 8 s after start_claude_session returns. Sessions the user opens during the queue are not queued.",
     "skip_gone": "User decision: sessions deleted / archived (completed) / missing while closed are skipped; architect adds pending worktree delete to the skip list.",
     "storage": "Architect recommendation (material, schema): SQLite table session_layout via migration 034 (one row, JSON column) with get_session_layout/save_session_layout. Reason: config.json has no write lock (load-modify-save in save_config and every setter), so a high-rate layout writer races settings saves. Alternative with no migration (risk medium): backend-owned config key + dedicated command + BACKEND_OWNED_CONFIG_KEYS.",
-    "save_triggers": "Architect default (reversible): save 500 ms after a change to panes or tabs, skip unchanged JSON, flush on window close after the pending deletes flush; no save until the restore has run.",
+    "save_triggers": "Architect default (reversible): save 500 ms after a change to panes or tabs, skip unchanged JSON, no save until the restore has run (doSave also gated); on window close the save flush runs in parallel with the pending-deletes flush (Promise.all) inside the 5 s cap, and it never rejects.",
     "restore_trigger": "Restore once per app run after the first get_workspaces (Sidebar.tsx ~432), only over the start state (one empty pane, no tabs).",
     "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use.",
     "persistence": "User chose the SQLite table (migration 034, single-row session_layout with layout JSON, dedicated get/save commands) over a backend-owned config key (2026-12-01).",
@@ -37,6 +37,11 @@
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R2 REVISE (1 high, 1 medium, 3 low; round-1 items 1, 3-13 confirmed, 14 with a remainder). High and medium hit the saved-widths mechanism for the second round in a row; convergence question to the user (keep exact widths or equal widths?) answered: equal widths. Revision 2 removes the width mechanism, gates doSave on the restore and makes flushLayoutSave never reject, wraps the whole restore action call in try/catch, and adds report.checkLive() before the spawn"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "iprev 3 rounds, APPROVED; widths convergence resolved by user decision"
     }
   ]
 }

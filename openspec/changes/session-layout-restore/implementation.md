@@ -1,6 +1,6 @@
 # Implementation Plan: session-layout-restore
 
-> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-641-restore` 5a861344. FRI-639 (`session-panes`) is built and merged in that HEAD: its symbols below are real code with line refs. FRI-640 (`session-open-side`) code is not in this branch; this change does not depend on it. Behaviour (not just symbol existence) verified for the load-bearing claims below. Revision 2 (user decision): pane widths are not saved; every restored pane gets `100 / N`, and `TerminalManager` sizing is untouched.
+> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-641-restore` 111c5311 (Revision 2; anchors re-checked in round 3). FRI-639 (`session-panes`) is built and merged in that HEAD: its symbols below are real code with line refs. FRI-640 (`session-open-side`) code is not in this branch; this change does not depend on it. Behaviour (not just symbol existence) verified for the load-bearing claims below. Revision 2 (user decision): pane widths are not saved; every restored pane gets `100 / N`, and `TerminalManager` sizing is untouched.
 
 ## Verified codebase facts (do not re-assume)
 
@@ -68,7 +68,7 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 
 ### 1. Migration and DB layer
 
-- `src-tauri/migrations/034_session_layout.sql`: one header comment (why a single row and JSON), then the `CREATE TABLE session_layout` of design D1. No `BEGIN`/`COMMIT`.
+- `src-tauri/migrations/034_session_layout.sql`: one header comment (why a single row and JSON), then the `CREATE TABLE IF NOT EXISTS session_layout` of design D1. No `BEGIN`/`COMMIT`.
 - `db/mod.rs`: append `include_str!("../../migrations/034_session_layout.sql")` to the array after `:298`; declare `mod session_layout;` with the others (`:382-390`); move the version assertion to 34 (`:864`, and its comment if it names 33).
 - `src-tauri/src/db/session_layout.rs`:
   - `#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)] pub struct SessionLayout { pub version: u32, pub panes: Vec<String>, pub focused_index: usize, pub tabs: Vec<String> }` (snake_case JSON, like `Session`). `panes` holds the pane session ids, left to right; no sizes (design D4).
@@ -98,14 +98,14 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 - `export class LaunchDroppedError extends Error`.
 - `export function gridHasText(update: GridUpdate): boolean`: some `rows[].cells[].ch` with a non-space character.
 - `export async function runGatedSpawn(opts: { key: string; gated: boolean; queue: Pick<LaunchQueue, "isQueued" | "turn" | "started" | "settled" | "drop">; pending: Set<string>; body: (report: SpawnReport) => Promise<void>; onFailure: (err: unknown) => void }): Promise<void>` with `SpawnReport = { queued: boolean; checkLive(): void; started(): void; output(update: GridUpdate): void }`. Steps by design D5: pending guard; `queued = gated && queue.isQueued(key)`; `turn` when gated, `LaunchDroppedError` on `false`; `body(report)`; `report.checkLive` throws `LaunchDroppedError` when `queued` and `!queue.isQueued(key)` (the queue dropped the id after its turn; before `started` nothing else removes an in-flight id), else does nothing; `report.started` calls `queue.started(key)` when gated; `report.output` settles once on the first `gridHasText` update when gated, then stops checking; catch: `queue.drop(key)` when gated, `onFailure(err)` unless it is a `LaunchDroppedError`; finally `pending.delete(key)`.
-- Imports only types from `@/lib/types` and `@/lib/launchQueue`.
+- Imports only types from `@/lib/types` and `@/lib/launchQueue`. Its tests build a fresh `createLaunchQueue` per test and never use the `restoreQueue.ts` singleton.
 
 ### 6. Stores
 
-- `src/stores/restoreQueue.ts`: `RESTORE_LAUNCH_TIMEOUT_MS = 8000`; `queuedLaunchIdsAtom = atom<ReadonlySet<string>>(new Set())`; the singleton `restoreLaunchQueue = createLaunchQueue({ timeoutMs, setTimer: setTimeout, clearTimer: clearTimeout, onChange: (ids) => appStore.set(queuedLaunchIdsAtom, new Set(ids)) })`. Imports only `jotai`, `./jotaiStore` and the lib.
+- `src/stores/restoreQueue.ts`: `RESTORE_LAUNCH_TIMEOUT_MS = 8000`; `queuedLaunchIdsAtom = atom<ReadonlySet<string>>(new Set())`; the singleton `restoreLaunchQueue = createLaunchQueue({ timeoutMs, setTimer: setTimeout, clearTimer: clearTimeout, onChange: (ids) => appStore.set(queuedLaunchIdsAtom, new Set(ids)) })`. Imports only `jotai`, `./jotaiStore` and the lib. Export `resetRestoreQueueForTests()`: drops every `restoreLaunchQueue.queued()` id and sets `queuedLaunchIdsAtom` to an empty set.
 - `src/stores/panes.ts`: add `replaceLayoutAction = atom(null, (get, set, next: PaneLayout) => commitLayout(get, set, next))`.
 - `src/stores/layoutPersistence.ts`:
-  - `layoutRestoredAtom = atom(false)`; module state `lastSaved: string | null`, `timer`, `inFlight: Promise<void> | null`, `restoreStarted`.
+  - `layoutRestoredAtom = atom(false)`; module state `lastSaved: string | null`, `timer`, `inFlight: Promise<void> | null`, `restoreStarted`. Export `resetLayoutPersistenceForTests()`: clears the timer and sets `lastSaved`, `timer`, `inFlight` to `null` and `restoreStarted` to `false`. Store tests call it and `resetRestoreQueueForTests()` in `beforeEach`; the app never calls them.
   - `restoreSessionLayoutAction` (write atom, args `{ saved, workspaces }`, returns `{ focusTerminal: boolean }`):
     1. When `layoutRestoredAtom` is true, return `{ focusTerminal: false }`. Set it true.
     2. Read `layout` and `tabs`. When `isStartState(layout, tabs)` is false, call `scheduleSave()` and return (design D3: the current layout replaces the saved one).

@@ -32,14 +32,14 @@ Settled with the user (2026-12-01): restore the panes in order, the TopBar tabs 
 A new table, created by migration `034_session_layout.sql`:
 
 ```sql
-CREATE TABLE session_layout (
+CREATE TABLE IF NOT EXISTS session_layout (
     id         INTEGER PRIMARY KEY CHECK (id = 1),
     layout     TEXT    NOT NULL,
     updated_at INTEGER NOT NULL
 );
 ```
 
-The `layout` column holds the saved layout as JSON (`version`, `panes` as a list of session ids, `focused_index`, `tabs`). Two commands own it: `get_session_layout` and `save_session_layout`. The backend checks the shape on save and treats an unparsable row as "no layout" on read, so a bad row never blocks the start. The shape check rejects a pane session id that appears twice.
+The `layout` column holds the saved layout as JSON (`version`, `panes` as a list of session ids, `focused_index`, `tabs`). Two commands own it: `get_session_layout` and `save_session_layout`. The backend checks the shape on save and treats an unparsable row as "no layout" on read, so a bad row never blocks the start. The migration uses `IF NOT EXISTS`, like the other table migrations (e.g. `021_session_summaries.sql`): a failed migration panics at start (`lib.rs:386`), and a later re-add after a no-op rollback must not fail on an existing table. The shape check rejects a pane session id that appears twice.
 
 Why the database and not `config.json`:
 

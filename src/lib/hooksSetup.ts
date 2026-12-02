@@ -24,25 +24,65 @@ export interface HooksTarget {
 export type TargetResult = { status: "idle" } | { status: "ok" } | { status: "error"; message: string };
 export type TargetResults = Record<HooksTargetId, TargetResult>;
 
+const TARGET_ORDER: HooksTargetId[] = ["claude", "codex"];
+
 export function hooksDialogTargets(
-  _claude: HooksStatus | null,
-  _codex: CodexHooksStatus | null,
+  claude: HooksStatus | null,
+  codex: CodexHooksStatus | null,
 ): HooksTarget[] {
-  return [];
+  const targets: HooksTarget[] = [];
+  if (claude && !claude.registered) {
+    targets.push({
+      id: "claude",
+      title: "Claude Code",
+      path: claude.settings_path,
+      backupName: "settings.json.bak",
+      command: "setup_hooks",
+      runnable: canConfigure(claude),
+      error: null,
+    });
+  }
+  if (codex && codex.codex_installed && (!codex.registered || codex.error !== null)) {
+    targets.push({
+      id: "codex",
+      title: "Codex",
+      path: codex.hooks_path,
+      backupName: "hooks.json.bak",
+      command: "setup_codex_hooks",
+      runnable: codex.binary_on_path && codex.error === null,
+      error: codex.error,
+    });
+  }
+  return targets;
 }
 
-export function canConfigureTargets(_targets: HooksTarget[], _results: TargetResults): boolean {
-  return false;
+export function canConfigureTargets(targets: HooksTarget[], results: TargetResults): boolean {
+  return targets.some((t) => t.runnable && results[t.id].status !== "ok");
 }
 
 export async function runHooksConfigure(
-  _targets: HooksTarget[],
+  targets: HooksTarget[],
   prior: TargetResults,
-  _invoke: (command: HooksCommand) => Promise<unknown>,
+  invoke: (command: HooksCommand) => Promise<unknown>,
 ): Promise<{ results: TargetResults; done: boolean }> {
-  return { results: prior, done: false };
+  const results: TargetResults = { ...prior };
+  for (const id of TARGET_ORDER) {
+    const target = targets.find((t) => t.id === id);
+    if (!target || !target.runnable || results[id].status === "ok") continue;
+    try {
+      await invoke(target.command);
+      results[id] = { status: "ok" };
+    } catch (err) {
+      results[id] = { status: "error", message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  const done = targets.every((t) => t.runnable && results[t.id].status === "ok");
+  return { results, done };
 }
 
-export function setupSuccessDescription(_succeeded: HooksTargetId[]): string {
-  return "";
+export function setupSuccessDescription(succeeded: HooksTargetId[]): string {
+  if (succeeded.includes("codex")) {
+    return "New sessions will report to Nergal. In Codex, approve the new hooks with /hooks.";
+  }
+  return "New Claude Code sessions will report to Nergal.";
 }

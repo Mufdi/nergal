@@ -724,8 +724,30 @@ fn line_is_accepted(
     )
 }
 
-pub(crate) fn is_foreign_agent_event(_tag: Option<&str>, _session_agent: Option<&str>) -> bool {
-    false
+/// A global hook of one agent can fire inside a session of another (a nested
+/// `codex exec` inherits the host session id); such events must not touch the
+/// host session's state.
+pub(crate) fn is_foreign_agent_event(tag: Option<&str>, session_agent: Option<&str>) -> bool {
+    matches!((tag, session_agent), (Some(tag), Some(agent)) if tag != agent)
+}
+
+fn foreign_to_session(
+    db: &SharedDb,
+    parsed: Option<&serde_json::Value>,
+    nergal_sid: Option<&str>,
+) -> bool {
+    let tag = parsed
+        .and_then(|v| v.get("nergal_agent"))
+        .and_then(|v| v.as_str());
+    let (Some(tag), Some(sid)) = (tag, nergal_sid) else {
+        return false;
+    };
+    let session_agent = db
+        .lock()
+        .ok()
+        .and_then(|g| g.find_session(sid).ok().flatten())
+        .map(|row| row.agent_id);
+    is_foreign_agent_event(Some(tag), session_agent.as_deref())
 }
 
 fn handle_hook_line(
@@ -764,6 +786,11 @@ fn handle_hook_line(
     let nergal_sid = nergal_sid_of(parsed.as_ref());
 
     if !accepted {
+        return;
+    }
+
+    if foreign_to_session(db, parsed.as_ref(), nergal_sid.as_deref()) {
+        tracing::debug!("dropping hook event tagged for a different agent than its session");
         return;
     }
 

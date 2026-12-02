@@ -333,9 +333,7 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn transport(&self) -> Transport {
-        let settings_path = dirs::home_dir()
-            .unwrap_or_default()
-            .join(".codex/hooks.json");
+        let settings_path = super::setup::codex_hooks_path().unwrap_or_default();
         Transport::FileHooks {
             settings_path,
             hook_event_names: vec![
@@ -343,9 +341,8 @@ impl AgentAdapter for CodexAdapter {
                 "SessionEnd",
                 "PreToolUse",
                 "PostToolUse",
-                "PermissionRequest",
-                "Stop",
                 "UserPromptSubmit",
+                "Stop",
             ],
         }
     }
@@ -623,10 +620,6 @@ async fn read_trust_for_cwd() -> Option<bool> {
     let cwd = std::env::current_dir().ok()?.display().to_string();
     trust.get(&cwd).and_then(|v| v.as_bool()).or(Some(false))
 }
-
-/// Re-export of [`super::setup::run_codex_setup`] for use by the
-/// `nergal setup` flow when the Codex adapter is selected.
-pub use super::setup::run_codex_setup;
 
 #[cfg(test)]
 mod tests {

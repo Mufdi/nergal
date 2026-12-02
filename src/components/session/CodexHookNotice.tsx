@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { codexHookNoticeVisibleAtom, codexRescanBusyAtom, rescanCodexHooks } from "@/stores/agent";
 import { toastsAtom } from "@/stores/toast";
+import { CODEX_HOOK_NOTICE_TEXT } from "@/lib/codexHookNoticeCopy";
 
 export function CodexHookNotice() {
   const visible = useAtomValue(codexHookNoticeVisibleAtom);
@@ -32,9 +33,7 @@ export function CodexHookNotice() {
     >
       <AlertTriangle size={12} className="mt-0.5 shrink-0" />
       <span className="flex-1">
-        Codex is not running Nergal's hooks. Approve and enable them with{" "}
-        <code className="rounded bg-yellow-500/20 px-1 font-mono text-[10px]">/hooks</code> in Codex,
-        then click Rescan.
+        {CODEX_HOOK_NOTICE_TEXT}
       </span>
       <Button
         type="button"

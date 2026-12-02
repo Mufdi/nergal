@@ -33,8 +33,8 @@ enum HookAction {
     /// Forward a hook event from stdin JSON to the Unix socket
     Send {
         /// Event label (informational only, actual data comes from stdin)
-        #[arg(trailing_var_arg = true)]
-        _args: Vec<String>,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Inject plan edits into the UserPromptSubmit hook (deprecated)
     InjectEdits,
@@ -82,10 +82,16 @@ fn main() {
             });
 
             match action {
-                HookAction::Send { .. } => {
-                    if let Err(e) = nergal::hooks::cli::send_hook_event(&socket_path) {
-                        eprintln!("nergal hook send: {e:#}");
-                        std::process::exit(1);
+                HookAction::Send { args } => {
+                    let agent = nergal::hooks::cli::agent_tag_from_args(&args);
+                    match nergal::hooks::cli::send_hook_event(&socket_path, agent.as_deref()) {
+                        Ok(
+                            nergal::hooks::cli::Outcome::Sent | nergal::hooks::cli::Outcome::Quiet,
+                        ) => {}
+                        Err(e) => {
+                            eprintln!("nergal hook send: {e:#}");
+                            std::process::exit(1);
+                        }
                     }
                 }
                 HookAction::InjectEdits => {

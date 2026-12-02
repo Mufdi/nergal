@@ -295,7 +295,7 @@ fn binary_usable(resolved: Option<&Path>, appdir: Option<&Path>) -> bool {
 }
 
 #[cfg(not(windows))]
-fn binary_on_path() -> bool {
+pub(crate) fn binary_on_path() -> bool {
     binary_usable(
         which::which("nergal").ok().as_deref(),
         std::env::var_os("APPDIR").map(PathBuf::from).as_deref(),
@@ -303,7 +303,7 @@ fn binary_on_path() -> bool {
 }
 
 #[cfg(windows)]
-fn binary_on_path() -> bool {
+pub(crate) fn binary_on_path() -> bool {
     true
 }
 
@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn matcher_accepts_wrapper_form() {
         assert!(matches_hook_command(
-            "/home/felipe/.claude/hooks/nergal-conditional.sh send tool-done",
+            "/home/u/.claude/hooks/nergal-conditional.sh send tool-done",
             "nergal hook send tool-done",
         ));
     }
@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn matcher_rejects_wrong_args_via_wrapper() {
         assert!(!matches_hook_command(
-            "/home/felipe/.claude/hooks/nergal-conditional.sh send cwd-changed",
+            "/home/u/.claude/hooks/nergal-conditional.sh send cwd-changed",
             "nergal hook send tool-done",
         ));
     }
@@ -683,7 +683,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send cwd-changed",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send cwd-changed",
                     "async": true,
                 }]
             }]),
@@ -707,7 +707,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send tool-done",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send tool-done",
                     "async": true,
                 }],
                 "matcher": "Write|Edit"
@@ -780,7 +780,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh notification",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh notification",
                     "async": true,
                 }],
                 "matcher": "permission_prompt"
@@ -838,7 +838,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send session-start",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send session-start",
                     "async": true,
                 }]
             }]),
@@ -885,7 +885,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send stop",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send stop",
                     "async": true,
                 }]
             }]),
@@ -894,7 +894,7 @@ mod tests {
         let prefix = detect_wrapper_prefix(&hooks_map);
         assert_eq!(
             prefix.as_deref(),
-            Some("/home/felipe/.claude/hooks/nergal-conditional.sh ")
+            Some("/home/u/.claude/hooks/nergal-conditional.sh ")
         );
 
         let def = send_user_prompt_def();
@@ -903,7 +903,7 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(
             arr[0]["hooks"][0]["command"].as_str().unwrap(),
-            "/home/felipe/.claude/hooks/nergal-conditional.sh send user-prompt",
+            "/home/u/.claude/hooks/nergal-conditional.sh send user-prompt",
         );
         assert_eq!(arr[0]["hooks"][0]["async"], Value::Bool(true));
     }
@@ -928,7 +928,7 @@ mod tests {
             json!([{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send stop",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send stop",
                     "async": true,
                 }]
             }]),
@@ -941,7 +941,7 @@ mod tests {
             hooks_map["UserPromptSubmit"][0]["hooks"][0]["command"]
                 .as_str()
                 .unwrap(),
-            "/home/felipe/.claude/hooks/nergal-conditional.sh send user-prompt",
+            "/home/u/.claude/hooks/nergal-conditional.sh send user-prompt",
         );
     }
 

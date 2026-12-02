@@ -5,7 +5,8 @@ import { settleOnAgentReady } from "@/lib/agentReady";
 import { settleOnAgentStatus } from "@/lib/agentStatusReady";
 import { restoreLaunchQueue } from "./restoreQueue";
 import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
-import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, type AgentStatus } from "./workspace";
+import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, type AgentStatus } from "./workspace";
+import { stopNotificationTitle } from "@/lib/stopNotification";
 import { taskMapAtom } from "./tasks";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
 import { codexThreadStateAtom, type CodexThreadEntry, type CodexThreadState } from "./agent";
@@ -194,7 +195,10 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
             }
           }
           set(refreshGitInfoAtom, sid);
-          notify("Claude stopped", stop_reason ?? "completed");
+          const stoppedAgentId = get(workspacesAtom)
+            .flatMap((w) => w.sessions)
+            .find((session) => session.id === sid)?.agent_id;
+          notify(stopNotificationTitle(stoppedAgentId), stop_reason ?? "completed");
           break;
         }
         case "task_completed": {

@@ -1,3 +1,3 @@
-export function stopNotificationTitle(_agentId: string | undefined): string {
-  return "";
+export function stopNotificationTitle(agentId: string | undefined): string {
+  return agentId === "codex" ? "Codex stopped" : "Claude stopped";
 }

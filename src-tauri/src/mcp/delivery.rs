@@ -46,6 +46,9 @@ pub trait SessionDelivery: Send + Sync {
     fn emit_handle(&self) -> EmitHandle;
     /// Starts the readiness poll for a session whose wake was withheld. A no-op without a live app.
     fn schedule_readiness_poll(&self, _session_id: &str) {}
+    fn draft_clean(&self, _session_id: &str) -> bool {
+        true
+    }
 }
 
 /// Guarantees `on_settled` fires exactly once even if the spawned settle task
@@ -304,6 +307,24 @@ pub(crate) fn clear_in_flight(session_id: &str) {
     }
 }
 
+pub fn deliver_rename(
+    _db: &SharedDb,
+    _delivery: &dyn SessionDelivery,
+    _agents: &crate::agents::state::AgentRuntimeState,
+    _session_id: &str,
+) -> bool {
+    false
+}
+
+pub fn drain_launch_rename(
+    _db: &SharedDb,
+    _delivery: &dyn SessionDelivery,
+    _agents: &crate::agents::state::AgentRuntimeState,
+    _session_id: &str,
+) -> usize {
+    0
+}
+
 /// Deliver any pending messages to a now-idle session by waking its PTY with the
 /// message bodies embedded, then mark them agent-consumed only once the wake's
 /// deferred submit is confirmed (delivery == consume for the wake path;
@@ -397,6 +418,8 @@ pub(crate) mod test_support {
         fail_paste: bool,
         ready: AtomicBool,
         ready_checks: AtomicUsize,
+        draft_clean: AtomicBool,
+        last_note: Mutex<Option<String>>,
     }
 
     impl MockDelivery {
@@ -409,7 +432,17 @@ pub(crate) mod test_support {
                 fail_paste,
                 ready: AtomicBool::new(true),
                 ready_checks: AtomicUsize::new(0),
+                draft_clean: AtomicBool::new(true),
+                last_note: Mutex::new(None),
             }
+        }
+
+        pub(crate) fn set_draft_clean(&self, clean: bool) {
+            self.draft_clean.store(clean, Ordering::SeqCst);
+        }
+
+        pub(crate) fn last_note(&self) -> Option<String> {
+            self.last_note.lock().unwrap().clone()
         }
 
         pub(crate) fn set_ready(&self, ready: bool) {
@@ -449,10 +482,11 @@ pub(crate) mod test_support {
         fn wake_idle(
             &self,
             _session_id: &str,
-            _note: &str,
+            note: &str,
             on_settled: SettleCallback,
         ) -> Result<()> {
             self.wake_calls.fetch_add(1, Ordering::SeqCst);
+            *self.last_note.lock().unwrap() = Some(note.to_string());
             if self.fail_paste {
                 return Err(anyhow::anyhow!("mock paste failure"));
             }
@@ -464,6 +498,10 @@ pub(crate) mod test_support {
         fn ready_for_wake(&self, _session_id: &str) -> bool {
             self.ready_checks.fetch_add(1, Ordering::SeqCst);
             self.ready.load(Ordering::SeqCst)
+        }
+
+        fn draft_clean(&self, _session_id: &str) -> bool {
+            self.draft_clean.load(Ordering::SeqCst)
         }
 
         fn emit(&self, event: &str, payload: Value) {
@@ -694,3 +732,7 @@ mod wake_ready_tests;
 #[cfg(test)]
 #[path = "delivery_foreign_reader_tests.rs"]
 mod foreign_reader_tests;
+
+#[cfg(test)]
+#[path = "delivery_launch_rename_tests.rs"]
+mod launch_rename_tests;

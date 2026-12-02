@@ -762,6 +762,17 @@ pub fn rename_session(
         .map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
+pub fn rename_session_inner(
+    _db: &SharedDb,
+    _delivery: &dyn crate::mcp::delivery::SessionDelivery,
+    _agents: &crate::agents::state::AgentRuntimeState,
+    _session_id: &str,
+    _name: &str,
+) -> Result<(), String> {
+    Ok(())
+}
+
 #[derive(Clone, serde::Serialize)]
 pub struct MergeResult {
     pub success: bool,
@@ -1171,3 +1182,7 @@ mod partial_tests;
 #[cfg(test)]
 #[path = "workspaces_sessions_notices_tests.rs"]
 mod notices_tests;
+
+#[cfg(test)]
+#[path = "workspaces_sessions_rename_tests.rs"]
+mod rename_tests;

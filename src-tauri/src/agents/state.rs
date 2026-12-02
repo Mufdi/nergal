@@ -165,6 +165,7 @@ pub struct AgentRuntimeState {
     /// Written only by the PTY lifecycle; the pty id lets a stale teardown
     /// (older PTY) avoid clearing a newer PTY's entry.
     live_ptys: Arc<DashMap<String, LivePty>>,
+    pub launch_renames: Arc<DashMap<String, super::codex::launch_rename::LaunchRename>>,
     /// `nergal_session_id → root status` reported over OSC 7501. Kept apart from
     /// `session_activity`: writing the status there would reset the `just_idled`
     /// window and invent a hook mode.
@@ -261,6 +262,7 @@ impl AgentRuntimeState {
             session_files: Arc::new(DashMap::new()),
             session_last_message: Arc::new(DashMap::new()),
             live_ptys,
+            launch_renames: Arc::new(DashMap::new()),
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
@@ -312,6 +314,16 @@ impl AgentRuntimeState {
                 owner_identity: None,
             },
         );
+    }
+
+    pub fn arm_launch_rename(&self, _session_id: &str, _pty_id: &str) {}
+
+    pub fn disarm_launch_rename(&self, _session_id: &str) {}
+
+    pub fn note_launch_stop(&self, _session_id: &str) {}
+
+    pub fn launch_rename_eligible(&self, _session_id: &str) -> bool {
+        false
     }
 
     pub fn live_pty(&self, session_id: &str) -> Option<String> {

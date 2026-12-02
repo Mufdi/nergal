@@ -19,6 +19,7 @@
 
 pub mod adapter;
 pub mod hook_trust;
+pub mod launch_rename;
 pub mod rollout_resolver;
 pub mod rollout_tail;
 pub mod setup;
@@ -30,3 +31,7 @@ pub use adapter::CodexAdapter;
 #[cfg(test)]
 #[path = "thread_watch_tests.rs"]
 mod thread_watch_tests;
+
+#[cfg(test)]
+#[path = "launch_rename_tests.rs"]
+mod launch_rename_tests;

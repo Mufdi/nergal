@@ -3048,9 +3048,79 @@ pub(crate) fn cc_resume_arg(resume: Option<&str>, picked: Option<String>) -> Opt
     }
 }
 
+impl PtyManager {
+    #[allow(dead_code)]
+    pub fn draft_clean(&self, _session_id: &str) -> bool {
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn note_input(
+        &self,
+        _session_id: &str,
+        _kind: crate::agents::codex::launch_rename::InputKind,
+    ) {
+    }
+}
+
+#[allow(dead_code)]
+pub fn should_arm_rename(
+    _is_codex: bool,
+    _resume_requested: Option<&str>,
+    _resume_resolved: Option<&str>,
+) -> bool {
+    false
+}
+
+#[allow(dead_code)]
+pub fn terminal_paste_inner(
+    _state: &PtyManager,
+    _session_id: &str,
+    _text: &str,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn terminal_scroll_inner(
+    _state: &PtyManager,
+    _session_id: &str,
+    _delta: i32,
+    _col: u16,
+    _row: u16,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn terminal_mouse_button_inner(
+    _state: &PtyManager,
+    _session_id: &str,
+    _button: &str,
+    _kind: &str,
+    _col: u16,
+    _row: u16,
+    _mods: &MouseModsWire,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn terminal_input_inner(
+    _state: &PtyManager,
+    _session_id: &str,
+    _event: &TerminalKeyEvent,
+) -> Result<(), String> {
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "pty_resume_tests.rs"]
 mod resume_tests;
+
+#[cfg(test)]
+#[path = "pty_launch_rename_input_tests.rs"]
+mod launch_rename_input_tests;
 
 #[cfg(test)]
 #[path = "pty_launch_quote_tests.rs"]

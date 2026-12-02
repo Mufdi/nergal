@@ -1,2 +1,7 @@
 988808093731944681f457fc77892bfb516b3486  src-tauri/src/agents/claude_code/adapter_args_tests.rs
 3be9eb2e87329b7bdefc935874f7d570ef195d69  src-tauri/src/pty_launch_quote_tests.rs
+132fdee1f2f345e58abb5deb3bdae8170b4f4f81  src-tauri/src/agents/codex/launch_rename_tests.rs
+fd09e3df5e0a977794dacb156e9f10fe4e469abc  src-tauri/src/mcp/delivery_launch_rename_tests.rs
+9f0d73d00e061164f517a5697f9d83bef963e29e  src-tauri/src/commands/workspaces_sessions_rename_tests.rs
+41d97e1b77cd1ee393807b3d83b844d1b93ace45  src-tauri/src/pty_launch_rename_input_tests.rs
+05a91d59b581d066afdd65777fd5eddd8770edc4  src/lib/renameCommand.test.ts

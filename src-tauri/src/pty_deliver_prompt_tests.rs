@@ -2,7 +2,7 @@ use super::*;
 use std::time::Duration;
 
 #[derive(Clone, Default)]
-struct CapturedWriter(Arc<Mutex<Vec<Vec<u8>>>>);
+pub(super) struct CapturedWriter(Arc<Mutex<Vec<Vec<u8>>>>);
 
 impl Write for CapturedWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -15,17 +15,17 @@ impl Write for CapturedWriter {
 }
 
 impl CapturedWriter {
-    fn chunks(&self) -> Vec<Vec<u8>> {
+    pub(super) fn chunks(&self) -> Vec<Vec<u8>> {
         self.0.lock().unwrap().clone()
     }
 
-    fn bytes(&self) -> Vec<u8> {
+    pub(super) fn bytes(&self) -> Vec<u8> {
         self.chunks().concat()
     }
 }
 
 // The writer is a capture sink instead of the PTY master so the test reads exactly what the agent would receive.
-fn instance_with_captured_writer() -> (PtyInstance, CapturedWriter) {
+pub(super) fn instance_with_captured_writer() -> (PtyInstance, CapturedWriter) {
     let size = PtySize {
         rows: 24,
         cols: 80,
@@ -53,7 +53,7 @@ fn instance_with_captured_writer() -> (PtyInstance, CapturedWriter) {
     (instance, captured)
 }
 
-fn register(mgr: &PtyManager, session_id: &str, pty_id: &str, instance: PtyInstance) {
+pub(super) fn register(mgr: &PtyManager, session_id: &str, pty_id: &str, instance: PtyInstance) {
     mgr.instances
         .lock()
         .unwrap()
@@ -64,7 +64,7 @@ fn register(mgr: &PtyManager, session_id: &str, pty_id: &str, instance: PtyInsta
         .insert(session_id.to_string(), pty_id.to_string());
 }
 
-fn reap(mgr: &PtyManager, pty_id: &str) {
+pub(super) fn reap(mgr: &PtyManager, pty_id: &str) {
     let mut instance = mgr.instances.lock().unwrap().remove(pty_id).unwrap();
     if let Some(mut child) = instance.child.take() {
         let _ = child.kill();

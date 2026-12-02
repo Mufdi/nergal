@@ -104,6 +104,6 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [ ] 9.13 Walk, keys during a spawn: press `leader i` on a tab with no terminal and type right away; nothing reaches the previous pane, and typing works in the new pane once it has spawned
 - [ ] 9.14 Walk, spawn size: press `leader i` on a tab with no terminal in a 2-pane layout and, while it spawns, drag the handle; when the spawn ends the new session redraws at its pane's width, with no wrapped or clipped lines
 - [ ] 9.15 Walk, Tab: with two panes, press `Tab` in the Claude Code prompt of the focused pane; the completion or tab key reaches that session and no other
-- [ ] 9.16 Check, completed session: no backend path sets `completed` today, so this has no walk; the rule is covered by reading `TerminalPane.tsx` (`clearPane` for `completed`) and is re-walked when a producer lands
+- [x] 9.16 Check, completed session: no backend path sets `completed` today, so this has no walk; the rule is covered by reading `TerminalPane.tsx` (`clearPane` for `completed`) and is re-walked when a producer lands (verified 2026-12-02 by reading `TerminalPane.tsx`; still no producer of `completed`)
 - [ ] 9.17 Walk, GIF on close: play an animated GIF in pane 2, close the pane with `leader u`, reopen the session with `leader i`; the GIF restarts at frame 1
 - [ ] 9.18 Walk, pending delete: delete a session with a worktree so its pane shows the delete card while the other pane is focused; the Delete button does not take focus until its pane is focused

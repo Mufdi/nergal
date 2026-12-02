@@ -65,8 +65,8 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 ## 8d. Walk 3 fixes
 
-- [ ] 8d.1 Test (Red): `src/lib/sessionQuickAction.test.ts` (`sessionQuickAction` in `src/lib/sessionOpenIntent.ts` returns `{id, label}` for `Open beside` (in no pane, not completed) or `Move to tab` (in a pane of 2 or more), null otherwise, and agrees with `sessionMenuItems`)
-- [ ] 8d.2 Remove the `Session actions` hover button and its `MenuRoot` from `src/components/session/SessionRow.tsx`; add the quick-action hover button (Tooltip, `aria-label` and tooltip from `sessionQuickAction`, runs `onOpenBeside` or `onMoveToTab` directly, stops propagation) beside Rename and Delete; the right-click context menu stays; drop the now-dead `menuOpen` hover-state wiring and the `Enter` guard for `[aria-haspopup]` only if nothing else needs it (`src/components/layout/Sidebar.tsx:145`)
+- [x] 8d.1 Test (Red): `src/lib/sessionQuickAction.test.ts` (`sessionQuickAction` in `src/lib/sessionOpenIntent.ts` returns `{id, label}` for `Open beside` (in no pane, not completed) or `Move to tab` (in a pane of 2 or more), null otherwise, and agrees with `sessionMenuItems`)
+- [x] 8d.2 Remove the `Session actions` hover button and its `MenuRoot` from `src/components/session/SessionRow.tsx`; add the quick-action hover button (Tooltip, `aria-label` and tooltip from `sessionQuickAction`, runs `onOpenBeside` or `onMoveToTab` directly, stops propagation) beside Rename and Delete; the right-click context menu stays; drop the now-dead `menuOpen` hover-state wiring and the `Enter` guard for `[aria-haspopup]` only if nothing else needs it (`src/components/layout/Sidebar.tsx:145`)
 - [ ] 8d.3 Walk, quick-action button: hover a row in no pane; `Open beside` opens it beside and focuses the new pane; hover a pane session of 2; `Move to tab` closes its pane; Tab onto the button on a non-highlighted row and press `Enter`; only that action runs; the right-click menu is unchanged
 
 ## 9. Verification

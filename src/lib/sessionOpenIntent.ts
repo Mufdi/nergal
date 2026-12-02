@@ -63,8 +63,10 @@ export function sessionQuickAction(state: {
   paneCount: number;
   completed: boolean;
 }): SessionQuickAction | null {
-  void state;
-  return null;
+  const action = sessionMenuItems({ ...state, surface: "sidebar", canDelete: false }).find(
+    (id): id is SessionQuickAction["id"] => id === "open-beside" || id === "move-to-tab",
+  );
+  return action ? { id: action, label: MENU_LABELS[action] } : null;
 }
 
 export function isCtrlEnterChord(event: {

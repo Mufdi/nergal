@@ -53,3 +53,12 @@ AssertionError: expected null to be 'move-to-tab' // Object.is equality
 ```
 
 `tsc --noEmit` clean with the stub `sessionQuickAction` (returns null).
+
+## Walk 3 Build
+
+```
+pnpm test: Test Files 125 passed (125), Tests 1340 passed (1340)
+tsc --noEmit: No errors found
+pnpm build: built in 7.74s
+work-gates (6a placeholders, 6b bar weakening, 6c secrets, 6d local paths, 2 red locks): all PASS, 5 locked files unchanged
+```

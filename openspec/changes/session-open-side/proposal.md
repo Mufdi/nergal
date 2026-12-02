@@ -13,7 +13,7 @@ FRI-639 shows several session terminals side by side, but the only way to open a
 - `Ctrl+Enter` on the selected sidebar session opens it beside. In the sidebar zone, with a session row selected, `Ctrl+Enter` no longer toggles the fullscreen terminal. Everywhere else `Ctrl+Enter` keeps toggling fullscreen.
 - The new-session modal (`AgentPickerModal`) creates the session in the focused pane on `Enter`, as today, and beside on `Ctrl+Enter`. Its key hints list both.
 - A new session created beside with no room for another pane opens in the focused pane, with an info toast.
-- A new session menu opens by right-click on a sidebar session row or a TopBar tab, and from a new "Session actions" hover button on the sidebar row. It shows `Open beside` for a session in no pane and `Move to tab` for a session in one of 2 or more panes. The sidebar menu also holds `Rename` and `Delete`. The TopBar menu also holds `Close tab`.
+- A new session menu opens by right-click on a sidebar session row or a TopBar tab, and, on the sidebar row, a hover button that runs the same first action directly. The menu shows `Open beside` for a session in no pane and `Move to tab` for a session in one of 2 or more panes. The sidebar menu also holds `Rename` and `Delete`. The TopBar menu also holds `Close tab`.
 - `Move to tab` closes the session's pane. The session stays an open TopBar tab with its live terminal.
 - Keyboard moves reuse the FRI-639 shortcuts: `leader u` moves the focused pane session to a tab, and `leader i` opens the next tab beside. No new registry entry is added.
 - A move between pane and tab never restarts the agent and keeps the scrollback. The terminal is the same one, moved to another host.
@@ -34,7 +34,7 @@ None. The keyboard change (`Ctrl+Enter` in the sidebar zone) is an added require
 - Frontend only. No backend command, migration or config key changes.
 - New `src/lib/sessionOpenIntent.ts` (pure helpers) and `src/stores/sessionPlacement.ts` (store actions).
 - New `src/components/ui/dropdown-menu.tsx` and `src/components/session/SessionMenu.tsx`.
-- `src/components/session/SessionRow.tsx`: modifier click, `data-session-id`, context menu, hover menu button.
+- `src/components/session/SessionRow.tsx`: modifier click, `data-session-id`, context menu, quick-action hover button.
 - `src/components/layout/Sidebar.tsx`: click and `Ctrl+Enter` routing, the menu guard in the two sidebar key handlers, the new-session placement, the collapsed-sidebar modifier click.
 - `src/components/session/AgentPickerModal.tsx`: `onPick` gains a placement argument; `Ctrl+Enter` commits beside.
 - `src/components/layout/TopBar.tsx`: modifier click and context menu on session tabs.

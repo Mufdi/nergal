@@ -105,10 +105,10 @@ Alternatives considered:
 
 Triggers:
 
-- Sidebar row: a `ContextMenuRoot` around the row, plus a `Session actions` button in the hover group next to `Rename` and `Delete` (`SessionRow.tsx:187-218`). The button stops click propagation so the row does not open the session.
+- Sidebar row: a `ContextMenuRoot` around the row, plus a quick-action button in the hover group next to `Rename` and `Delete`. It shows `Open beside` or `Move to tab` (`sessionQuickAction`, consistent with the menu) and runs that action directly, with no menu. The button stops click propagation so the row does not open the session.
 - TopBar tab: a `ContextMenuRoot` around the tab button (`TopBar.tsx:495-510`), rendered through `render` so the button keeps its drag and middle-click handlers, its `aria-current` and its FRI-639 pane marker class (`PANE_MARKER_CLASS`, `:509`).
 
-Event containment. The popup renders in a portal, but React events bubble through the React tree. The hover button's `MenuRoot` sits inside the row `div`, so a click or `Enter` on one of its items reaches the row's `onClick`, and the row would open the session after the action (`Move to tab` undone, `Rename` input blurred, `Delete` plus an open). Three guards close this:
+Event containment. The popup renders in a portal, but React events bubble through the React tree. The row's context menu portal is a React descendant of the row `div`, so a click or `Enter` on one of its items reaches the row's `onClick`, and the row would open the session after the action (`Move to tab` undone, `Rename` input blurred, `Delete` plus an open). Three guards close this:
 
 - The row's `onClick` ignores an event whose target is outside the row's DOM: `if (!e.currentTarget.contains(e.target as Node)) return;`. A portaled menu item is never inside the row's DOM, while every real click on the row is. The TopBar tab button gets the same guard.
 - `handleSidebarKeyDown` already guards dialogs for the same reason (BUG-16, `Sidebar.tsx:129-132`). It gains the same guard for `[role="menu"]`.
@@ -116,7 +116,7 @@ Event containment. The popup renders in a portal, but React events bubble throug
 
 The row no longer handles keys itself (D2), so no row key handler needs a guard.
 
-Hover button visibility. The hover group is `hidden group-hover:flex`. Once the pointer enters the portaled popup, or the internal backdrop of a modal menu, the row loses `:hover` and the trigger would get `display:none`; the positioner tracks its anchor and the popup would jump. `SessionRow` keeps a `menuOpen` state: `true` from `onOpenChange(true)`, `false` only from `onOpenChangeComplete(false)`, after any exit animation, so the anchor keeps its box until the popup is gone. While it is true, the hover group renders `flex` and the row meta stays hidden, so the trigger keeps its box.
+Hover group visibility (right-click menu). The hover group is `hidden group-hover:flex`. Once the pointer enters the portaled popup, or the internal backdrop of a modal menu, the row loses `:hover` and the trigger would get `display:none`; the positioner tracks its anchor and the popup would jump. `SessionRow` keeps a `menuOpen` state: `true` from `onOpenChange(true)`, `false` only from `onOpenChangeComplete(false)`, after any exit animation, so the anchor keeps its box until the popup is gone. While it is true, the hover group renders `flex` and the row meta stays hidden, so the trigger keeps its box.
 
 Focus after close. Invariant: after any menu closes, focus lands on one visible, deterministic target: the picked action's own target, else the row (sidebar) or the focused terminal (TopBar); never `body`.
 
@@ -127,7 +127,7 @@ Base UI 1.4.1 runs the close in this order (verified in the main checkout's `nod
 
 So an action that runs in `onOpenChangeComplete` runs before the focus return, and a ref `finalFocus` would then steal the focus from the action's target (the rename input would blur and close itself). The plan follows that order instead of fighting it. `SessionMenu` stores the picked item id in `pickedRef` on item click and clears it in `onOpenChange(true)`, never in `onOpenChangeComplete`, so `finalFocus` can still read it during the cleanup. Per surface:
 
-- Sidebar: in `onOpenChangeComplete(false)`, first `rowRef.current?.focus()` synchronously (the popup is still in the DOM, so the focus leaves it for the row), then the picked action. `finalFocus` is a function: it returns `false` when the picked item owns its focus target (`rename`, `delete`, `open-beside`), and the row ref otherwise (`move-to-tab`, or no item). The row is always displayed and sits in the sidebar zone, so the zone root's `onKeyDown` gets the arrows and `Enter` again. The hover button is a bad target: once `menuOpen` turns false it can be `display:none`.
+- Sidebar: in `onOpenChangeComplete(false)`, first `rowRef.current?.focus()` synchronously (the popup is still in the DOM, so the focus leaves it for the row), then the picked action. `finalFocus` is a function: it returns `false` when the picked item owns its focus target (`rename`, `delete`, `open-beside`), and the row ref otherwise (`move-to-tab`, or no item). The row is always displayed and sits in the sidebar zone, so the zone root's `onKeyDown` gets the arrows and `Enter` again. The hover group is a bad target: once `menuOpen` turns false it can be `display:none`. The quick-action button follows the same rule: `Move to tab` focuses the row first, and `Open beside` hands focus to the new pane.
   - `Open beside` with room: the new pane's terminal, through D1 (its `focusActive()` runs in a rAF, after the microtask). With no room the row keeps the focus it got in the first step.
   - `Rename`: the Pencil steps (`setEditName`, `setEditing(true)`) run after the row took the focus; the `autoFocus` input mounts in that commit and keeps the focus, because `finalFocus` is `false`.
   - `Delete`: the confirm dialog opens synchronously (`swalConfirm`, `pendingDeletes.ts:233`) while the row holds the focus, so the dialog records the row and returns the focus there on Cancel.
@@ -175,7 +175,7 @@ flowchart TD
 
 - [`Ctrl+Enter` in the sidebar surprises a user who expects fullscreen] → It only applies with a session row selected in the sidebar zone. Fullscreen keeps working from every other zone and from a workspace row. `docs/patterns.md` documents the rule.
 - [The synthetic click carries no real pointer data] → `SessionRow` reads only the modifier flags. `Enter` already uses `click()` the same way.
-- [A portaled menu leaks clicks and keys into the row and the sidebar handlers] → The row and tab click handlers ignore targets outside their DOM, and both sidebar key handlers guard `[role="menu"]`, like the BUG-16 dialog guard. Walk steps 9.5 and 9.6 use both the right-click and the hover-button menu.
+- [A portaled menu leaks clicks and keys into the row and the sidebar handlers] → The row and tab click handlers ignore targets outside their DOM, and both sidebar key handlers guard `[role="menu"]`, like the BUG-16 dialog guard. Walk steps 9.5 and 9.6 use the right-click menu.
 - [The menu's focus return fights an item's focus move] → The order follows Base UI's real close sequence: row focus first, then the action, with `finalFocus` `false` for items that own their target. Walk 9.5 renames from both sidebar menus and types after `Close tab` and `Move to tab` from the TopBar.
 - [Base UI menu keys in WebKitGTK] → Base UI reads `event.key` for menu navigation, the same way the Linear dropdowns do, which already work on WebKitGTK.
 - [The TopBar tab becomes a context-menu trigger and loses drag] → The trigger renders the existing button through `render`, so its `draggable` and mouse handlers stay. Walk step 9.5 drags a tab after the change.
@@ -193,8 +193,8 @@ None blocking. Two reversible defaults to confirm in the walk: no new registry e
 
 Changes after the first plan review (verdict REVISE, 3 high, 3 medium, 2 low):
 
-- D5, event containment (high): the hover button's menu is a React descendant of the row, so its item clicks reached the row's `onClick`. The row and tab click handlers now ignore targets outside their DOM, and walk 9.5/9.6 cover the hover-button path.
-- D5, hover button visibility (high): a `menuOpen` state keeps the hover group displayed while its menu is open, so the anchor keeps its box.
+- D5, event containment (high): the hover button's menu is a React descendant of the row, so its item clicks reached the row's `onClick`. The row and tab click handlers now ignore targets outside their DOM, and walk 9.5/9.6 cover the right-click path.
+- D5, hover group visibility (high): a `menuOpen` state keeps the hover group displayed while the right-click menu is open, so the anchor keeps its box.
 - D5, focus after close (high): actions run in `onOpenChangeComplete(false)`; `finalFocus` per surface; `Rename` mounts its input after the menu is gone; every TopBar close ends in the terminal. Two new spec requirements state the focus targets.
 - D2, one selection source (medium): the `Ctrl+Enter` branch uses the dispatcher's DOM selector, not `sidebarSelectedIdx`.
 - D2, double activation (medium): `SessionRow` no longer handles `Enter`; the sidebar handler is the only key path.

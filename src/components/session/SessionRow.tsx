@@ -4,8 +4,9 @@ import {
   CircleDot,
   GitBranch,
   MessagesSquare,
-  MoreHorizontal,
+  Columns2,
   Pencil,
+  PanelTop,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -15,14 +16,10 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
-import {
-  ContextMenuRoot,
-  ContextMenuTrigger,
-  MenuRoot,
-  MenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import type { Session, Workspace } from "@/stores/workspace";
-import { openPlacement } from "@/lib/sessionOpenIntent";
+import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-menu";
+import { paneIndexOf } from "@/lib/paneLayout";
+import { paneLayoutAtom, type Session, type Workspace } from "@/stores/workspace";
+import { openPlacement, sessionQuickAction } from "@/lib/sessionOpenIntent";
 import { SessionMenu, useSessionMenu } from "./SessionMenu";
 import { canDeleteSession } from "@/lib/sessionDelete";
 import { sidebarSelectedIdxAtom } from "@/stores/shortcuts";
@@ -102,6 +99,22 @@ export function SessionRow({
     },
     onClosed: () => setMenuOpen(false),
   });
+  const layout = useAtomValue(paneLayoutAtom);
+  const quickAction = sessionQuickAction({
+    inPane: paneIndexOf(layout, session.id) >= 0,
+    paneCount: layout.panes.length,
+    completed: session.status === "completed",
+  });
+  // Mirrors the menu's close path: focus lands on the row before a move so it never falls to body; open-beside hands focus to the new pane.
+  function runQuickAction() {
+    if (quickAction?.id === "open-beside") {
+      onOpenBeside();
+      return;
+    }
+    selectRow();
+    rowRef.current?.focus();
+    onMoveToTab();
+  }
   const gitInfoMap = useAtomValue(gitInfoMapAtom);
   const gitInfo = gitInfoMap[session.id];
   const linesAdded = gitInfo?.lines_added ?? 0;
@@ -242,23 +255,22 @@ export function SessionRow({
       </span>
 
       <span className={`shrink-0 items-center gap-0.5 ${menuOpen ? "flex" : "hidden group-hover:flex"}`}>
-        <MenuRoot {...menu.rootProps}>
+        {quickAction && (
           <Tooltip>
-            <TooltipTrigger
-              render={
-                <MenuTrigger
-                  aria-label="Session actions"
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex size-4 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
-                />
-              }
-            >
-              <MoreHorizontal className="size-2.5" />
+            <TooltipTrigger>
+              <span
+                role="button"
+                tabIndex={0}
+                aria-label={quickAction.label}
+                onClick={(e) => { e.stopPropagation(); runQuickAction(); }}
+                className="flex size-4 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {quickAction.id === "open-beside" ? <Columns2 className="size-2.5" /> : <PanelTop className="size-2.5" />}
+              </span>
             </TooltipTrigger>
-            <TooltipContent side="top" className="text-[10px]">Session actions</TooltipContent>
+            <TooltipContent side="top" className="text-[10px]">{quickAction.label}</TooltipContent>
           </Tooltip>
-          <SessionMenu menu={menu} />
-        </MenuRoot>
+        )}
         <Tooltip>
           <TooltipTrigger>
             <span

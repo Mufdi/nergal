@@ -48,6 +48,15 @@ export function TerminalManager() {
     return () => terminalService.setCenterFocusListener(null);
   }, [focusPaneBySession]);
 
+  useEffect(() => {
+    terminalService.setDeferredFocusGuard(
+      () =>
+        appStore.get(focusZoneAtom) === "terminal" &&
+        !document.querySelector('[data-slot="dialog-content"], [role="dialog"]'),
+    );
+    return () => terminalService.setDeferredFocusGuard(null);
+  }, []);
+
   useEffect(
     () => appStore.sub(readingTerminalAtom, () => requestAnimationFrame(() => terminalService.fitAllPanes())),
     [],

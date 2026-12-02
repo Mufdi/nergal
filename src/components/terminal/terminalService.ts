@@ -38,6 +38,8 @@ import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } f
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
 import { waitUntil } from "./waitUntil";
+import { LaunchDroppedError, runGatedSpawn } from "./gatedSpawn";
+import { restoreLaunchQueue } from "@/stores/restoreQueue";
 import { cssColorToRgb } from "./cssColor";
 import { shouldPassThrough } from "./passThrough";
 import { isOnScreen } from "./paneVisibility";
@@ -186,6 +188,7 @@ const paneHosts = new Map<string, HTMLDivElement>();
 /// moved on lands in the pane that holds the key at that moment.
 const paneKeys = new Map<string, string>();
 let centerFocusListener: ((key: string) => void) | null = null;
+let deferredFocusGuard: (() => boolean) | null = null;
 
 // Prime TERM_THEME from CSS tokens before the first session can paint.
 // The atlas keys glyphs by `(ch, fg, …)` so a later color flip lazily
@@ -362,6 +365,10 @@ export function setPaneHost(paneId: string, el: HTMLDivElement | null): void {
   }
 }
 
+export function setDeferredFocusGuard(fn: (() => boolean) | null): void {
+  deferredFocusGuard = fn;
+}
+
 export function setCenterFocusListener(fn: ((key: string) => void) | null): void {
   centerFocusListener = fn;
 }
@@ -394,6 +401,7 @@ export async function showInPane(
     region: "center",
     ownerSessionId: sessionId,
     paneId,
+    gated: true,
     spawn: (cols, rows, geometry) =>
       invoke("start_claude_session", {
         sessionId,
@@ -473,13 +481,14 @@ async function showTerminal(opts: {
   ownerSessionId: string;
   paneId?: string;
   focus?: boolean;
+  gated?: boolean;
   spawn: (
     cols: number,
     rows: number,
     geometry: { pixelWidth: number; pixelHeight: number },
   ) => Promise<unknown>;
 }): Promise<void> {
-  const { key, region, ownerSessionId, paneId, spawn, focus = true } = opts;
+  const { key, region, ownerSessionId, paneId, spawn, focus = true, gated = false } = opts;
   const mayFocus = () => focus && (region !== "center" || focusedCenterKey() === key);
 
   if (region === "quake") {
@@ -509,217 +518,238 @@ async function showTerminal(opts: {
   if (pending.has(key)) return;
   const hostElement = region === "center" ? (paneId ? paneHosts.get(paneId) : undefined) ?? null : hosts.get(region) ?? null;
   if (!hostElement) return;
+  const currentHost = () => {
+    if (region !== "center") return hosts.get(region) ?? null;
+    const assigned = assignedPaneOf(key);
+    return (assigned ? paneHosts.get(assigned) : undefined) ?? null;
+  };
 
-  pending.add(key);
-
-  let container: HTMLDivElement | null = null;
-  try {
-    container = document.createElement("div");
-    container.style.cssText =
-      "position:absolute;inset:0;display:flex;overflow:hidden;background:" +
-      TERM_THEME.background +
-      ";";
-    hostElement.appendChild(container);
-
-    await waitForLayout(container);
-    if (region === "center") await waitForConfig();
-
-    const canvas = document.createElement("canvas");
-    canvas.style.cssText = "outline:none;display:block;";
-    container.appendChild(canvas);
-
-    // Hidden focus target. 1×1 px positioned at origin keeps it unobtrusive
-    // but still a first-class input surface so IME popovers (if the OS
-    // shows them) appear near the top-left instead of floating offscreen.
-    const textarea = document.createElement("textarea");
-    textarea.setAttribute("aria-label", "Terminal input");
-    textarea.autocapitalize = "off";
-    textarea.autocomplete = "off";
-    textarea.spellcheck = false;
-    textarea.style.cssText = [
-      "position:absolute",
-      "top:0",
-      "left:0",
-      "width:1px",
-      "height:1px",
-      "opacity:0",
-      "resize:none",
-      "border:0",
-      "padding:0",
-      "margin:0",
-      "outline:none",
-      "overflow:hidden",
-      "z-index:1",
-      "pointer-events:none",
-    ].join(";") + ";";
-    container.appendChild(textarea);
-
-    const scrollIndicator = document.createElement("div");
-    scrollIndicator.textContent = "Scrolled — type or press End to return";
-    scrollIndicator.style.cssText = [
-      "position:absolute",
-      "top:8px",
-      "right:12px",
-      "padding:4px 10px",
-      "border-radius:9999px",
-      "font-family:" + TERM_FONT.family,
-      "font-size:11px",
-      "color:#fff",
-      "background:rgba(20,20,20,0.85)",
-      "border:1px solid rgba(255,255,255,0.15)",
-      "pointer-events:none",
-      "z-index:2",
-      "display:none",
-      "user-select:none",
-    ].join(";") + ";";
-    container.appendChild(scrollIndicator);
-
-    const dpr = window.devicePixelRatio || 1;
-    const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
-    const atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
-
-    const { cols, rows, centered } = computeLayout(container, metrics, region);
-    container.style.justifyContent = centered ? "center" : "";
-    sizeCanvas(canvas, cols, rows, metrics);
-
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error("terminal canvas 2d context unavailable");
-
-    const animations = createGifPlayer({
-      now: () => performance.now(),
-      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
-      clearTimeout: (handle) => window.clearTimeout(handle),
-      shouldRun: (hash) => isAnimationVisible(entry, hash),
-      onFrame: (hash) => repaintImageRows(entry, hash),
-    });
-    const entry: Entry = {
-      animations,
-      images: createImageCache<DrawableBitmap>({
-        key,
-        fetch: (imageKey, hash) => invoke<ArrayBuffer>("terminal_image", { sessionId: imageKey, hash }),
-        decode: (header) => {
-          if (header.kind === 2) {
-            return decodeAnimated(header, (pixels, width, height) =>
-              createImageBitmap(new ImageData(pixels, width, height)),
-            );
-          }
-          if (header.kind === 0) {
-            return createImageBitmap(new ImageData(headerPixels(header), header.width, header.height));
-          }
-          return createImageBitmap(headerBlob(header), { imageOrientation: "none" });
-        },
-        onReady: (hash) => repaintImageRows(entry, hash),
-        onDrop: (hash) => animations.forget(hash),
-      }),
-      rowImages: [],
-      rowsByHash: new Map(),
-      sessionId: key,
-      region,
-      ownerSessionId,
-      container,
-      canvas,
-      textarea,
-      scrollIndicator,
-      ctx,
-      atlas,
-      metrics,
-      cols,
-      rows,
-      lastRequested: null,
-      totalRows: rows,
-      grid: emptyGrid(cols, rows),
-      cursor: { x: 0, y: 0, visible: true },
-      title: null,
-      scrollOffset: 0,
-      isAltScreen: false,
-      mouseTracking: false,
-      unlisten: () => {},
-      selection: null,
-      selectionScrollOffset: 0,
-      selectionAnchorText: null,
-      selectionVisible: true,
-      isDragging: false,
-      hoveredHyperlink: null,
-      composing: false,
-      lastComposed: null,
-      wheelAccum: 0,
-      auxHeld: null,
-      pendingKeyboardMenu: null,
-    };
-
-    wireInput(entry);
-
-    await spawn(cols, rows, pixelGeometry(cols, rows, metrics));
-
-    // spawn is idempotent for a live PTY (re-attach, headless autorun at a placeholder grid), so
-    // it never applied this geometry; the backend treats an unchanged size as a no-op.
-    await sendResize(entry);
-
-    const channel = new Channel<GridUpdate>((update) => applyUpdate(entry, update));
-    entry.unlisten = () => {
-      channel.onmessage = () => {};
-    };
-
-    // Attaching also seeds the shadow grid with whatever state the backend
-    // already holds (resumed sessions, reopened windows). Updates only flow
-    // through an attached channel, so retry while a concurrent spawn of the
-    // same session is still between reserving its slot and registering it.
-    for (let attempt = 0; attempt < ATTACH_ATTEMPTS; attempt++) {
+  await runGatedSpawn({
+    key,
+    gated,
+    queue: restoreLaunchQueue,
+    pending,
+    body: async (report) => {
+      const target = gated ? currentHost() : hostElement;
+      if (!target) throw new LaunchDroppedError();
+      let container: HTMLDivElement | null = null;
       try {
-        const initial = await invoke<GridUpdate>("terminal_attach", { sessionId: key, onUpdate: channel });
-        applyUpdate(entry, initial);
-        break;
+        container = document.createElement("div");
+        container.style.cssText =
+          "position:absolute;inset:0;display:flex;overflow:hidden;background:" +
+          TERM_THEME.background +
+          ";";
+        target.appendChild(container);
+
+        await waitForLayout(container);
+        if (region === "center") await waitForConfig();
+
+        const canvas = document.createElement("canvas");
+        canvas.style.cssText = "outline:none;display:block;";
+        container.appendChild(canvas);
+
+        // Hidden focus target. 1×1 px positioned at origin keeps it unobtrusive
+        // but still a first-class input surface so IME popovers (if the OS
+        // shows them) appear near the top-left instead of floating offscreen.
+        const textarea = document.createElement("textarea");
+        textarea.setAttribute("aria-label", "Terminal input");
+        textarea.autocapitalize = "off";
+        textarea.autocomplete = "off";
+        textarea.spellcheck = false;
+        textarea.style.cssText = [
+          "position:absolute",
+          "top:0",
+          "left:0",
+          "width:1px",
+          "height:1px",
+          "opacity:0",
+          "resize:none",
+          "border:0",
+          "padding:0",
+          "margin:0",
+          "outline:none",
+          "overflow:hidden",
+          "z-index:1",
+          "pointer-events:none",
+        ].join(";") + ";";
+        container.appendChild(textarea);
+
+        const scrollIndicator = document.createElement("div");
+        scrollIndicator.textContent = "Scrolled — type or press End to return";
+        scrollIndicator.style.cssText = [
+          "position:absolute",
+          "top:8px",
+          "right:12px",
+          "padding:4px 10px",
+          "border-radius:9999px",
+          "font-family:" + TERM_FONT.family,
+          "font-size:11px",
+          "color:#fff",
+          "background:rgba(20,20,20,0.85)",
+          "border:1px solid rgba(255,255,255,0.15)",
+          "pointer-events:none",
+          "z-index:2",
+          "display:none",
+          "user-select:none",
+        ].join(";") + ";";
+        container.appendChild(scrollIndicator);
+
+        const dpr = window.devicePixelRatio || 1;
+        const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
+        const atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
+
+        const { cols, rows, centered } = computeLayout(container, metrics, region);
+        container.style.justifyContent = centered ? "center" : "";
+        sizeCanvas(canvas, cols, rows, metrics);
+
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (!ctx) throw new Error("terminal canvas 2d context unavailable");
+
+        const animations = createGifPlayer({
+          now: () => performance.now(),
+          setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+          clearTimeout: (handle) => window.clearTimeout(handle),
+          shouldRun: (hash) => isAnimationVisible(entry, hash),
+          onFrame: (hash) => repaintImageRows(entry, hash),
+        });
+        const entry: Entry = {
+          animations,
+          images: createImageCache<DrawableBitmap>({
+            key,
+            fetch: (imageKey, hash) => invoke<ArrayBuffer>("terminal_image", { sessionId: imageKey, hash }),
+            decode: (header) => {
+              if (header.kind === 2) {
+                return decodeAnimated(header, (pixels, width, height) =>
+                  createImageBitmap(new ImageData(pixels, width, height)),
+                );
+              }
+              if (header.kind === 0) {
+                return createImageBitmap(new ImageData(headerPixels(header), header.width, header.height));
+              }
+              return createImageBitmap(headerBlob(header), { imageOrientation: "none" });
+            },
+            onReady: (hash) => repaintImageRows(entry, hash),
+            onDrop: (hash) => animations.forget(hash),
+          }),
+          rowImages: [],
+          rowsByHash: new Map(),
+          sessionId: key,
+          region,
+          ownerSessionId,
+          container,
+          canvas,
+          textarea,
+          scrollIndicator,
+          ctx,
+          atlas,
+          metrics,
+          cols,
+          rows,
+          lastRequested: null,
+          totalRows: rows,
+          grid: emptyGrid(cols, rows),
+          cursor: { x: 0, y: 0, visible: true },
+          title: null,
+          scrollOffset: 0,
+          isAltScreen: false,
+          mouseTracking: false,
+          unlisten: () => {},
+          selection: null,
+          selectionScrollOffset: 0,
+          selectionAnchorText: null,
+          selectionVisible: true,
+          isDragging: false,
+          hoveredHyperlink: null,
+          composing: false,
+          lastComposed: null,
+          wheelAccum: 0,
+          auxHeld: null,
+          pendingKeyboardMenu: null,
+        };
+
+        wireInput(entry);
+
+        report.checkLive();
+        await spawn(cols, rows, pixelGeometry(cols, rows, metrics));
+        report.started();
+
+        // spawn is idempotent for a live PTY (re-attach, headless autorun at a placeholder grid), so
+        // it never applied this geometry; the backend treats an unchanged size as a no-op.
+        await sendResize(entry);
+
+        const channel = new Channel<GridUpdate>((update) => {
+          applyUpdate(entry, update);
+          report.output(update);
+        });
+        entry.unlisten = () => {
+          channel.onmessage = () => {};
+        };
+
+        // Attaching also seeds the shadow grid with whatever state the backend
+        // already holds (resumed sessions, reopened windows). Updates only flow
+        // through an attached channel, so retry while a concurrent spawn of the
+        // same session is still between reserving its slot and registering it.
+        for (let attempt = 0; attempt < ATTACH_ATTEMPTS; attempt++) {
+          try {
+            const initial = await invoke<GridUpdate>("terminal_attach", { sessionId: key, onUpdate: channel });
+            applyUpdate(entry, initial);
+            report.output(initial);
+            break;
+          } catch (err) {
+            if (attempt === ATTACH_ATTEMPTS - 1) console.error("terminal: attach failed", key, err);
+            else await new Promise((resolve) => setTimeout(resolve, ATTACH_RETRY_MS));
+          }
+        }
+
+        paintAll(entry);
+        entries.set(key, entry);
+        let hiddenAtEnd = false;
+        if (region === "center") {
+          const assigned = assignedPaneOf(key);
+          const host = assigned ? paneHosts.get(assigned) : undefined;
+          if (host) {
+            if (container.parentElement !== host) host.appendChild(container);
+            container.style.display = "flex";
+          } else {
+            container.style.display = "none";
+            hiddenAtEnd = true;
+          }
+        }
+        // The pane may differ in size from the one the spawn measured; the resize
+        // dedups when nothing changed.
+        fit(entry);
+        failureToasted.delete(key);
+        if (!hiddenAtEnd && mayFocus() && (!report.queued || (deferredFocusGuard?.() ?? false))) focusCanvas(entry);
+        // wezterm starts out "focused"; align it so an app enabling DECSET 1004
+        // later in an unfocused terminal gets `CSI I` on the first real focus.
+        sendFocus(entry, hasInputFocus(entry));
+
+        if (region === "quake" && activeIds.get(region) !== key) {
+          container.style.display = "none";
+        }
       } catch (err) {
-        if (attempt === ATTACH_ATTEMPTS - 1) console.error("terminal: attach failed", key, err);
-        else await new Promise((resolve) => setTimeout(resolve, ATTACH_RETRY_MS));
+        container?.remove();
+        throw err;
       }
-    }
-
-    paintAll(entry);
-    entries.set(key, entry);
-    let hiddenAtEnd = false;
-    if (region === "center") {
-      const assigned = assignedPaneOf(key);
-      const host = assigned ? paneHosts.get(assigned) : undefined;
-      if (host) {
-        if (container.parentElement !== host) host.appendChild(container);
-        container.style.display = "flex";
-      } else {
-        container.style.display = "none";
-        hiddenAtEnd = true;
+    },
+    onFailure: (err) => {
+      console.error("wezterm: failed to create terminal", key, err);
+      if (!failureToasted.has(key)) {
+        failureToasted.add(key);
+        appStore.set(toastsAtom, {
+          message: "Could not start the terminal",
+          description: err instanceof Error ? err.message : String(err),
+          type: "error",
+        });
       }
-    }
-    // The pane may differ in size from the one the spawn measured; the resize
-    // dedups when nothing changed.
-    fit(entry);
-    failureToasted.delete(key);
-    if (!hiddenAtEnd && mayFocus()) focusCanvas(entry);
-    // wezterm starts out "focused"; align it so an app enabling DECSET 1004
-    // later in an unfocused terminal gets `CSI I` on the first real focus.
-    sendFocus(entry, hasInputFocus(entry));
-
-    if (region === "quake" && activeIds.get(region) !== key) {
-      container.style.display = "none";
-    }
-  } catch (err) {
-    console.error("wezterm: failed to create terminal", key, err);
-    container?.remove();
-    if (!failureToasted.has(key)) {
-      failureToasted.add(key);
-      appStore.set(toastsAtom, {
-        message: "Could not start the terminal",
-        description: err instanceof Error ? err.message : String(err),
-        type: "error",
-      });
-    }
-  } finally {
-    pending.delete(key);
-  }
+    },
+  });
 }
 
 /// Destroy a session's terminals: the agent terminal AND its aux shells.
 /// kill_session_pty tears down both backend-side.
 export function destroy(sessionId: string): void {
+  restoreLaunchQueue.drop(sessionId);
   for (const [paneId, key] of [...paneKeys]) if (key === sessionId) paneKeys.delete(paneId);
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;

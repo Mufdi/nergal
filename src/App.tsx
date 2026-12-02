@@ -18,6 +18,7 @@ import { initKeyboardLayoutLabels } from "./lib/keymap";
 import { invoke, listen } from "./lib/tauri";
 import { dispatchDeepLink } from "./lib/deepLinkRouter";
 import { hasPendingDeletes, flushPendingDeletes } from "./stores/pendingDeletes";
+import { flushLayoutSave, hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
 import { applyTheme, extractPaletteFromComputedStyle } from "./lib/themes";
 import type { Config, ThemePalette } from "./lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -85,19 +86,21 @@ export function App() {
     void initKeyboardLayoutLabels();
   }, []);
 
+  useEffect(() => startLayoutPersistence(), []);
+
   // Flush in-flight grace-window deletions before the window closes, so a
   // close inside the 7s undo window still finalizes the delete + cleanup
-  // (BUG-28). No pending deletes → close normally. The race caps the wait so
+  // (BUG-28). The layout save rides the same race. Nothing pending → close normally. The race caps the wait so
   // a stuck backend delete can't wedge the close.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
     getCurrentWindow()
       .onCloseRequested(async (event) => {
-        if (!hasPendingDeletes()) return;
+        if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
         event.preventDefault();
         await Promise.race([
-          flushPendingDeletes(),
+          Promise.all([flushPendingDeletes(), flushLayoutSave()]),
           new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
         ]);
         // flushPendingDeletes() emptied the pending map, so a re-issued close

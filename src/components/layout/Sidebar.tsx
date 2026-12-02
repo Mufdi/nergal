@@ -43,6 +43,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { consumeCounterSignal, consumeJumpSignal } from "@/stores/shortcutSignals";
 import { toastsAtom } from "@/stores/toast";
 import { bootstrapPromptAtom } from "@/stores/obsidian";
+import { restoreLayoutOnce } from "@/stores/layoutPersistence";
 import { SessionRow } from "@/components/session/SessionRow";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { ProjectPickerModal } from "@/components/session/ProjectPickerModal";
@@ -484,6 +485,7 @@ function WorkspacesView() {
         if (ws.length > 0 && expandedFromAtom === null) {
           setExpandedAtom(new Set([ws[0].id]));
         }
+        void restoreLayoutOnce(ws);
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps

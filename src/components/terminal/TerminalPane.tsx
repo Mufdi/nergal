@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { Button } from "@/components/ui/button";
 import { spawnEnvShells } from "@/stores/quake";
+import { queuedLaunchIdsAtom } from "@/stores/restoreQueue";
 import { NergalMark } from "@/components/layout/NergalLogo";
 import * as terminalService from "./terminalService";
 import { paneFrameClass } from "./paneFrameClass";
@@ -28,6 +29,7 @@ interface TerminalPaneProps {
 export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: TerminalPaneProps) {
   const workspaces = useAtomValue(workspacesAtom);
   const launchModes = useAtomValue(sessionLaunchModeAtom);
+  const waiting = useAtomValue(queuedLaunchIdsAtom).has(pane.sessionId ?? "");
   const freshSessions = useAtomValue(freshSessionsAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const pulseEnabled = useAtomValue(configAtom).panel_focus_pulse;
@@ -159,6 +161,11 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
             >
               Delete
             </Button>
+          </div>
+        )}
+        {waiting && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-xs text-muted-foreground">Waiting to resume</span>
           </div>
         )}
         {(!hasAnySessions || !sessionId) && (

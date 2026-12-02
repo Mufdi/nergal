@@ -98,4 +98,4 @@ export const setPaneSizesAction = atom(null, (get, set, sizes: Record<string, nu
   commitLayout(get, set, setPaneSizes(get(paneLayoutAtom), sizes));
 });
 
-export const replaceLayoutAction = atom(null, (_get, _set, _next: PaneLayout) => {});
+export const replaceLayoutAction = atom(null, (get, set, next: PaneLayout) => commitLayout(get, set, next));

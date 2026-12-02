@@ -482,6 +482,8 @@ session attention.
 Always wrap inside `SessionIndicator` rather than recreating animations inline.
 The three animations above respect `prefers-reduced-motion`; the static `done` and `error` states have no motion to reduce.
 
+**Pane legend** (`TerminalPane`): when the pane frame is drawn, the session's `SessionIndicator` (`xs`) plus its name sit on the top border like a fieldset legend, primary tone while the pane shows the accent border and muted otherwise. The frame reserves 16px of top padding (`pt-4`) for it and lives in an outer `relative` wrapper because the frame is `overflow-hidden`. The name is a render-prop `TooltipTrigger` span with a `z-[70]` positioner so the tooltip clears the fullscreen container.
+
 **Progress bar** (StatusBar context window):
 `h-2 w-12 rounded-full bg-muted` track + `h-full rounded-full transition-all`
 fill. Color is **threshold-encoded**: ≥90% red, ≥70% yellow, else primary.

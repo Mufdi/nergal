@@ -17,7 +17,10 @@ import { queuedLaunchIdsAtom } from "@/stores/restoreQueue";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { NergalMark } from "@/components/layout/NergalLogo";
 import * as terminalService from "./terminalService";
-import { paneFrameClass } from "./paneFrameClass";
+import { paneFrameClass, paneFrameDrawn, paneShowsAccent } from "./paneFrameClass";
+import { paneLabel } from "@/lib/paneLabel";
+import { SessionIndicator } from "@/components/session/SessionIndicator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface TerminalPaneProps {
   pane: Pane;
@@ -122,14 +125,18 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
     return confirmAndDeleteSession(pendingSession, deleteWithGrace);
   }
 
+  const labelTextRef = useRef<HTMLSpanElement>(null);
+  const label = paneLabel({
+    text: session?.name ?? null,
+    frameDrawn: paneFrameDrawn(multiPane, fullscreen),
+    accent: paneShowsAccent({ focused, zoneFocused, pulseEnabled, pulsing }),
+  });
+
   const hasAnySessions = workspaces.some((ws) => ws.sessions.length > 0);
 
   return (
     <div
-      className={cn(
-        paneFrameClass({ focused, zoneFocused, pulseEnabled, pulsing, multiPane, fullscreen }),
-        "h-full w-full",
-      )}
+      className="relative h-full w-full"
       data-pane-id={pane.id}
       onMouseDown={() => {
         focusPane(index);
@@ -141,41 +148,71 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
         terminalService.focusActive();
       }}
     >
-      <div ref={hostRef} className="relative h-full w-full">
-        {pendingSession && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <TriangleAlert className="size-5 text-yellow-500" />
-            <p className="max-w-md text-[12px] text-terminal-foreground/70">
-              This worktree was partly deleted. Press Delete to finish. If it fails again, run:
-            </p>
-            <code className="max-w-md select-text break-all rounded bg-muted/50 px-2 py-1 text-[11px]">
-              sudo rm -rf {posixQuote(pendingSession.worktree_path ?? "")}
-            </code>
-            <p className="text-[12px] text-terminal-foreground/70">Then press Delete.</p>
-            <Button
-              ref={deleteButtonRef}
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => void finishDelete()}
-              className="focus:border-destructive/40 focus:ring-2 focus:ring-inset focus:ring-destructive/40"
-            >
-              Delete
-            </Button>
-          </div>
+      {label.visible && (
+        <div
+          data-pane-label
+          data-accent={label.tone === "primary" ? "" : undefined}
+          className={cn(
+            "absolute top-0 left-3 z-10 flex h-4 max-w-[calc(100%-1.5rem)] select-none items-center gap-1.5 bg-terminal-surface px-1.5 text-[11px] leading-4 transition-colors duration-200",
+            label.tone === "primary" ? "text-primary" : "text-muted-foreground",
+          )}
+        >
+          {session && <SessionIndicator sessionId={session.id} sessionStatus={session.status} size="xs" />}
+          <Tooltip
+            onOpenChange={(open, details) => {
+              const el = labelTextRef.current;
+              if (open && el && el.scrollWidth <= el.clientWidth) details.cancel();
+            }}
+          >
+            <TooltipTrigger render={<span ref={labelTextRef} className="min-w-0 truncate" />}>{label.text}</TooltipTrigger>
+            <TooltipContent side="bottom" positionerClassName="z-[70]">
+              {label.text}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+      <div
+        className={cn(
+          paneFrameClass({ focused, zoneFocused, pulseEnabled, pulsing, multiPane, fullscreen }),
+          "h-full w-full",
         )}
-        {waiting && (
-          <div role="status" className="absolute inset-0 flex items-center justify-center gap-2">
-            <span className="text-xs text-terminal-foreground/70">Waiting to resume</span>
-            <PulseDots count={3} className="text-terminal-foreground/70" />
-          </div>
-        )}
-        {(!hasAnySessions || !sessionId) && (
-          <div className="flex h-full flex-col items-center justify-center gap-6 select-none">
-            <NergalMark className="h-[min(70%,420px)] w-auto" />
-            <span className="text-[11px] text-terminal-foreground/40">Select or create a session</span>
-          </div>
-        )}
+      >
+        <div ref={hostRef} className="relative h-full w-full">
+          {pendingSession && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+              <TriangleAlert className="size-5 text-yellow-500" />
+              <p className="max-w-md text-[12px] text-terminal-foreground/70">
+                This worktree was partly deleted. Press Delete to finish. If it fails again, run:
+              </p>
+              <code className="max-w-md select-text break-all rounded bg-muted/50 px-2 py-1 text-[11px]">
+                sudo rm -rf {posixQuote(pendingSession.worktree_path ?? "")}
+              </code>
+              <p className="text-[12px] text-terminal-foreground/70">Then press Delete.</p>
+              <Button
+                ref={deleteButtonRef}
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => void finishDelete()}
+                className="focus:border-destructive/40 focus:ring-2 focus:ring-inset focus:ring-destructive/40"
+              >
+                Delete
+              </Button>
+            </div>
+          )}
+          {waiting && (
+            <div role="status" className="absolute inset-0 flex items-center justify-center gap-2">
+              <span className="text-xs text-terminal-foreground/70">Waiting to resume</span>
+              <PulseDots count={3} className="text-terminal-foreground/70" />
+            </div>
+          )}
+          {(!hasAnySessions || !sessionId) && (
+            <div className="flex h-full flex-col items-center justify-center gap-6 select-none">
+              <NergalMark className="h-[min(70%,420px)] w-auto" />
+              <span className="text-[11px] text-terminal-foreground/40">Select or create a session</span>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

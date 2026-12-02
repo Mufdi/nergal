@@ -1,0 +1,29 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "session-layout-restore",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-641",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 0,
+    "verdict": null
+  },
+  "interview_answers": {
+    "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 open beside / pane<->tab; FRI-641 layout persistence and restore with a queued relaunch.",
+    "depends_on": "FRI-639 (change session-panes, plan approved, not built). Uses paneLayoutAtom, commitLayout, showInPane, TerminalPane/TerminalManager; adds replaceLayoutAction to panes.ts and changes the pane-list size reset to apply the render's pane sizes.",
+    "restore_scope": "User decision: restore panes (order and widths), TopBar tabs (sessionTabIdsAtom) and the focused pane. Every pane resumes its session with launch mode continue.",
+    "queued_relaunch": "User decision: agent processes start in a queue, one after another, never together. Architect default (reversible): focused pane first, then left to right; next start after the previous terminal shows its first non-blank cell, a start failure, or 8 s after start_claude_session returns. Sessions the user opens during the queue are not queued.",
+    "skip_gone": "User decision: sessions deleted / archived (completed) / missing while closed are skipped; architect adds pending worktree delete to the skip list.",
+    "storage": "Architect recommendation (material, schema): SQLite table session_layout via migration 034 (one row, JSON column) with get_session_layout/save_session_layout. Reason: config.json has no write lock (load-modify-save in save_config and every setter), so a high-rate layout writer races settings saves. Alternative with no migration (risk medium): backend-owned config key + dedicated command + BACKEND_OWNED_CONFIG_KEYS.",
+    "save_triggers": "Architect default (reversible): save 500 ms after a change to panes or tabs, skip unchanged JSON, flush on window close after the pending deletes flush; no save until the restore has run.",
+    "restore_trigger": "Restore once per app run after the first get_workspaces (Sidebar.tsx ~432), only over the start state (one empty pane, no tabs).",
+    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
+  },
+  "events": []
+}

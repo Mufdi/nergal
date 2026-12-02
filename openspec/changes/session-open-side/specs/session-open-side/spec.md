@@ -166,7 +166,7 @@ A click or key inside the open menu SHALL act only on the menu. It SHALL NOT als
 - **THEN** the layout holds `[s1]` and `s2` is in no pane
 
 ### Requirement: Focus after the sidebar menu closes
-When the menu closes, focus SHALL return to the session's row in zone `sidebar`, never to the hover button. The item's action SHALL run after that. `Open beside` with room SHALL then move focus to the new pane's terminal. `Rename` SHALL move it to the rename input, and `Delete` to the confirm dialog. `Move to tab`, a refused `Open beside`, a dismiss, and a canceled delete SHALL leave it on the row.
+When the menu closes, focus SHALL move to the session's row in zone `sidebar` first, never to the hover button, and the item's action SHALL run after that. The menu SHALL NOT move focus after the action. `Open beside` with room SHALL move focus to the new pane's terminal. `Rename` SHALL move it to the rename input, and `Delete` to the confirm dialog. Every other close SHALL leave it on the row.
 
 #### Scenario: Arrows work after Move to tab from the sidebar
 - **GIVEN** the layout holds `[s1, s2]` and the user opened the sidebar menu of `s2`

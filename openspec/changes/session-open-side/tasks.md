@@ -15,12 +15,12 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 - [ ] 3.1 Screenshot check: the session menu on a sidebar row and on a TopBar tab vs the surface rules of `docs/design.md` §7.5 (`border border-border bg-card`, `text-[11px]` rows, `bg-secondary` highlight), in a dark and a light theme
 - [ ] 3.2 Create `src/components/ui/dropdown-menu.tsx` on `@base-ui/react/menu` and `@base-ui/react/context-menu`, following `src/components/ui/select.tsx` (implementation.md step 3)
-- [ ] 3.3 Create `src/components/session/SessionMenu.tsx`: items from `sessionMenuItems`, labels from `MENU_LABELS`, the `Ctrl+click` hint on `Open beside`, the picked-item ref, actions in `onOpenChangeComplete(false)`, `finalFocus` per surface, `onClosed`
+- [ ] 3.3 Create `src/components/session/SessionMenu.tsx`: items from `sessionMenuItems`, labels from `MENU_LABELS`, the `Ctrl+click` hint on `Open beside`, the picked-item ref (cleared in `onOpenChange(true)`), in `onOpenChangeComplete(false)` the sidebar row focus first and then the action, `finalFocus` per surface (sidebar: `false` for `rename`, `delete`, `open-beside`, else the row ref; TopBar: `false`), `onClosed`
 
 ## 4. Sidebar entries
 
 - [ ] 4.1 Test (Red): covered by 1.1 (`openPlacement`) and 2.1 (`openSessionAction`, `moveSessionToTabAction`); the DOM wiring ("Enter on a menu item runs only that item", "Move to tab from the hover menu stays moved", "The hover button stays while its menu is open", the focus after close ("Arrows work after Move to tab from the sidebar", "A canceled delete returns to the row", "Escape on the hover menu with the pointer away"), "The highlighted row opens, not a stale index", "Enter opens the highlighted row", "A row with DOM focus does not open a second session") is covered by walk 9.3, 9.5 and 9.6
-- [ ] 4.2 `src/components/session/SessionRow.tsx`: `data-session-id`, placement-aware click that ignores targets outside the row's DOM, no row `onKeyDown`, `onOpenBeside` / `onMoveToTab` props, context-menu trigger on the row, `Session actions` hover button (`aria-label`, Tooltip, stops propagation), `menuOpen` keeping the hover group displayed, `menuOpen` turning false only in `onOpenChangeComplete(false)`, menu `Rename` and `Delete` run from `onOpenChangeComplete(false)`, `rowRef` as the sidebar `finalFocus`
+- [ ] 4.2 `src/components/session/SessionRow.tsx`: `data-session-id`, placement-aware click that ignores targets outside the row's DOM, no row `onKeyDown`, `onOpenBeside` / `onMoveToTab` props, context-menu trigger on the row, `Session actions` hover button (`aria-label`, Tooltip, stops propagation), `menuOpen` keeping the hover group displayed, `menuOpen` turning false only in `onOpenChangeComplete(false)`, menu `Rename` and `Delete` run from `onOpenChangeComplete(false)` after `rowRef.current?.focus()`, `rowRef` passed to `SessionMenu`
 - [ ] 4.3 `src/components/layout/Sidebar.tsx`: `handleSessionClick(session, placement)` through `openSessionAction` (no focus move on `no-room`), the new `SessionRow` props, the collapsed-icon modifier click, the `[role="menu"]` guard in `handleSidebarKeyDown` and in the hover-letter listener, the guard order and the `Ctrl+Enter` branch (`event.code` `Enter` / `NumpadEnter`, row from `SIDEBAR_SELECTED_SESSION_SELECTOR`, synthetic `click` with `ctrlKey`), the plain `Enter` branch resolving its row through `[data-nav-selected='true']`
 
 ## 5. Ctrl+Enter yield
@@ -37,7 +37,7 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 ## 7. TopBar entries
 
 - [ ] 7.1 Test (Red): covered by 1.1 and 2.1; the trigger and the focus ("Escape on the TopBar menu returns to the terminal", "Typing works after Close tab from the TopBar") are covered by walk 9.5
-- [ ] 7.2 `src/components/layout/TopBar.tsx`: placement-aware tab click with the outside-target guard, context-menu trigger rendered through the existing tab button (keeping `aria-current` and `PANE_MARKER_CLASS`), `SessionMenu` with `Close tab`, `finalFocus={false}`, terminal focus after every close
+- [ ] 7.2 `src/components/layout/TopBar.tsx`: placement-aware tab click with the outside-target guard, `key={tabId}` on `ContextMenuRoot`, context-menu trigger rendered through the existing tab button (keeping `aria-current` and `PANE_MARKER_CLASS`), `SessionMenu` with `Close tab`, `finalFocus={false}`, terminal focus after every close
 
 ## 8. Docs
 

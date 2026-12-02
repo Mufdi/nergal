@@ -8,11 +8,11 @@
     "id": "FRI-640",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 2,
-    "verdict": "REVISE"
+    "rounds": 3,
+    "verdict": "REVISE-cap, round-3 fixes applied"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 sidebar Ctrl+click/Ctrl+Enter, new-session modal side-or-tab choice, session menu, pane<->tab move; FRI-641 layout persistence and restore.",
@@ -35,6 +35,16 @@
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R2 REVISE (1 high, 1 medium, 3 low; round-1 items confirmed against merged FRI-639): sidebar finalFocus to the row root, no-room click zone sidebar, Enter via data-nav-selected, menuOpen off on open-change-complete, implementation refs refreshed; all 5 addressed in Revision 2"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev-cap",
+      "note": "3 rounds; round-3 high (menu focus order) fixed from evaluator's verified Base UI analysis; walk 9.5 covers it"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "validated",
+      "note": "plan review capped at 3 rounds, final fixes applied"
     }
   ]
 }

@@ -118,14 +118,21 @@ The row no longer handles keys itself (D2), so no row key handler needs a guard.
 
 Hover button visibility. The hover group is `hidden group-hover:flex`. Once the pointer enters the portaled popup, or the internal backdrop of a modal menu, the row loses `:hover` and the trigger would get `display:none`; the positioner tracks its anchor and the popup would jump. `SessionRow` keeps a `menuOpen` state: `true` from `onOpenChange(true)`, `false` only from `onOpenChangeComplete(false)`, after any exit animation, so the anchor keeps its box until the popup is gone. While it is true, the hover group renders `flex` and the row meta stays hidden, so the trigger keeps its box.
 
-Focus after close. Base UI `Menu.Popup` takes `finalFocus` (`boolean | RefObject | (closeType) => …`, `MenuPopup.d.ts:28`), and `Menu.Root` takes `onOpenChangeComplete(open)` (`MenuRoot.d.ts:52`). `SessionMenu` records the picked item in a ref when an item is clicked and runs its action in `onOpenChangeComplete(false)`, after the popup is gone. So the menu's focus return never competes with the action's own focus move. Per surface:
+Focus after close. Invariant: after any menu closes, focus lands on one visible, deterministic target: the picked action's own target, else the row (sidebar) or the focused terminal (TopBar); never `body`.
 
-- Sidebar: `finalFocus` is always a ref to the row's root element, never the trigger and never `false`. The row is always displayed and sits in the sidebar zone, so the zone root's `onKeyDown` gets the arrows and `Enter` again. The hover button is a bad target: once `menuOpen` turns false it can be `display:none`. The action runs after this focus return, and moves the focus only when it has a destination of its own:
-  - `Open beside` with room: the new pane's terminal, through D1. With no room it does nothing more, and the row keeps the focus.
-  - `Rename`: the Pencil steps (`setEditName`, `setEditing(true)`), so the `autoFocus` input mounts after the menu is gone and keeps the focus.
-  - `Delete`: the confirm dialog, which returns the focus to the row on Cancel, because the row held it when the dialog opened.
-  - `Move to tab`: stays on the row in zone `sidebar`. The user acted from the sidebar and keeps working there; the session they moved stays highlighted under the cursor. The TopBar sends the focus to the terminal instead, because its trigger is outside every zone.
-- TopBar: `finalFocus` is always `false`. After the action, or with no item picked, the zone becomes `terminal` and `focusActive()` runs in a rAF (`docs/patterns.md` §5.1). `Close tab` unmounts the trigger and `Move to tab` leaves the focus on a TopBar button outside every zone, so a return to the trigger would leave the keyboard dead.
+Base UI 1.4.1 runs the close in this order (verified in the main checkout's `node_modules/@base-ui/react/esm`):
+
+1. `forceUnmount` calls `onOpenChangeComplete(false)` synchronously, next to `setMounted(false)` (`utils/popups/popupStoreUtils.js:136-145`). Both updates land in the same React commit, so the popup is still in the DOM while the callback runs.
+2. In that commit, the cleanup of a `useIsoLayoutEffect` in `FloatingFocusManager` (`floating-ui-react/components/FloatingFocusManager.js:376`) resolves `finalFocus` (`getReturnElement`, `:416-433`) and queues a microtask that focuses the return element. With an explicit element it focuses it whatever holds the focus at that moment (`:434-457`, the check at `:451`).
+
+So an action that runs in `onOpenChangeComplete` runs before the focus return, and a ref `finalFocus` would then steal the focus from the action's target (the rename input would blur and close itself). The plan follows that order instead of fighting it. `SessionMenu` stores the picked item id in `pickedRef` on item click and clears it in `onOpenChange(true)`, never in `onOpenChangeComplete`, so `finalFocus` can still read it during the cleanup. Per surface:
+
+- Sidebar: in `onOpenChangeComplete(false)`, first `rowRef.current?.focus()` synchronously (the popup is still in the DOM, so the focus leaves it for the row), then the picked action. `finalFocus` is a function: it returns `false` when the picked item owns its focus target (`rename`, `delete`, `open-beside`), and the row ref otherwise (`move-to-tab`, or no item). The row is always displayed and sits in the sidebar zone, so the zone root's `onKeyDown` gets the arrows and `Enter` again. The hover button is a bad target: once `menuOpen` turns false it can be `display:none`.
+  - `Open beside` with room: the new pane's terminal, through D1 (its `focusActive()` runs in a rAF, after the microtask). With no room the row keeps the focus it got in the first step.
+  - `Rename`: the Pencil steps (`setEditName`, `setEditing(true)`) run after the row took the focus; the `autoFocus` input mounts in that commit and keeps the focus, because `finalFocus` is `false`.
+  - `Delete`: the confirm dialog opens synchronously (`swalConfirm`, `pendingDeletes.ts:233`) while the row holds the focus, so the dialog records the row and returns the focus there on Cancel.
+  - `Move to tab`: stays on the row in zone `sidebar`; the row is focused in the first step and again by `finalFocus`. The user acted from the sidebar and keeps working there; the session they moved stays highlighted under the cursor. The TopBar sends the focus to the terminal instead, because its trigger is outside every zone.
+- TopBar: `finalFocus` is always `false`. In `onOpenChangeComplete(false)`, after the action, or with no item picked, the zone becomes `terminal` and `focusActive()` runs in a rAF (`docs/patterns.md` §5.1). `Close tab` unmounts the trigger and `Move to tab` leaves the focus on a TopBar button outside every zone, so a return to the trigger would leave the keyboard dead.
 
 Alternatives considered:
 
@@ -169,7 +176,7 @@ flowchart TD
 - [`Ctrl+Enter` in the sidebar surprises a user who expects fullscreen] → It only applies with a session row selected in the sidebar zone. Fullscreen keeps working from every other zone and from a workspace row. `docs/patterns.md` documents the rule.
 - [The synthetic click carries no real pointer data] → `SessionRow` reads only the modifier flags. `Enter` already uses `click()` the same way.
 - [A portaled menu leaks clicks and keys into the row and the sidebar handlers] → The row and tab click handlers ignore targets outside their DOM, and both sidebar key handlers guard `[role="menu"]`, like the BUG-16 dialog guard. Walk steps 9.5 and 9.6 use both the right-click and the hover-button menu.
-- [The menu's focus return fights an item's focus move] → Actions run in `onOpenChangeComplete(false)` and `finalFocus` is `false` when an item was picked. Walk 9.5 renames from both sidebar menus and types after `Close tab` and `Move to tab` from the TopBar.
+- [The menu's focus return fights an item's focus move] → The order follows Base UI's real close sequence: row focus first, then the action, with `finalFocus` `false` for items that own their target. Walk 9.5 renames from both sidebar menus and types after `Close tab` and `Move to tab` from the TopBar.
 - [Base UI menu keys in WebKitGTK] → Base UI reads `event.key` for menu navigation, the same way the Linear dropdowns do, which already work on WebKitGTK.
 - [The TopBar tab becomes a context-menu trigger and loses drag] → The trigger renders the existing button through `render`, so its `draggable` and mouse handlers stay. Walk step 9.5 drags a tab after the change.
 - [FRI-639 changes an action name during its build] → implementation.md lists the FRI-639 symbols this change uses. A rename there needs a matching edit here before this build starts.
@@ -204,3 +211,10 @@ Changes after the second plan review (verdict REVISE; round-1 items confirmed; c
 - D2, `Enter` source (low): plain `Enter` resolves its row through `[data-nav-selected='true']`, like `Ctrl+Enter`.
 - D5, `menuOpen` (low): it turns false in `onOpenChangeComplete(false)`, after the exit animation.
 - implementation.md (low): refreshed against the merged FRI-639 code; the TopBar trigger keeps `aria-current` and `PANE_MARKER_CLASS`.
+
+## Revision 3: plan review round 3
+
+Changes after the third plan review (verdict REVISE; round-2 items 2-5 confirmed; the last round allowed for this risk tier):
+
+- D5, focus order (high): Base UI 1.4.1 calls `onOpenChangeComplete(false)` before its focus return (`popupStoreUtils.js:136-145`, `FloatingFocusManager.js:376`, `:416-457`), the inverse of what Revision 2 assumed. The sidebar now focuses the row synchronously first, then runs the action; `finalFocus` returns `false` for `rename`, `delete` and `open-beside`, and the row otherwise; the picked id is cleared in `onOpenChange(true)`. The focus invariant is stated at the top of "Focus after close".
+- TopBar key (low): `key={tabId}` moves to the `ContextMenuRoot`, the new top element of the map; every other prop stays on the button passed through `render`.

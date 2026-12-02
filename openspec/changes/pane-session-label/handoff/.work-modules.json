@@ -1,0 +1,39 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "low",
+  "spec_target": [
+    "session-panes"
+  ],
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-643",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "label_style": "legend on the top border, top-left: SessionIndicator xs plus session name, inside the pane bounds (top-0; -top-px only with glow on)",
+    "clipping": "outer relative wrapper in TerminalPane holds the label; the frame keeps overflow-hidden",
+    "visibility": "shown whenever the frame border is drawn, also with a single pane; no label for single-pane fullscreen",
+    "color": "primary when the pane shows the accent border (showAccent rule), muted foreground otherwise",
+    "truncation": "ellipsis within the pane width; delay-0 Tooltip with the full name",
+    "rename": "live from session.name in workspacesAtom",
+    "terminal_rows": "frame top padding 8px -> 16px (px-2 pb-2 pt-4); no other host change",
+    "empty_pane": "no label; paneLabel helper stays generic (text, tone, visible) for the FRI-644 Shell pane",
+    "rejected": [
+      "thin header band inside the pane (costs about one terminal row)",
+      "translucent floating chip at top-right (covers terminal text)"
+    ]
+  },
+  "events": [
+    {
+      "type": "validated",
+      "date": "2026-12-02"
+    }
+  ]
+}

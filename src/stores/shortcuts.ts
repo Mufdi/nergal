@@ -46,6 +46,7 @@ import { LOCKED_SHORTCUT_IDS } from "@/lib/keymap";
 import { isZenCovering } from "@/lib/zenCover";
 import { zenModeAtom, prZenAtom } from "./zenMode";
 import type { FocusZone } from "@/lib/focusZoneSync";
+import { nextSidebarCursor } from "@/lib/sidebarCursor";
 
 export type { FocusZone };
 
@@ -79,7 +80,6 @@ export const triggerNewSessionAtom = atom(0);
 export const triggerAddWorkspaceAtom = atom(0);
 export const triggerMergeAtom = atom(0);
 export const triggerJumpToProjectAtom = atom<{ tick: number; index: number }>({ tick: 0, index: -1 });
-export const sidebarSelectedIdxAtom = atom<number>(-1);
 export const triggerResumeSessionAtom = atom<string | null>(null);
 /// Workspace that owns the session-numbers (1..9) currently displayed in the
 /// sidebar. Set by Ctrl+Shift+N to the jumped-to workspace; cleared when focus
@@ -299,6 +299,14 @@ function navigateItems(direction: "up" | "down") {
 
   const items = Array.from(container.querySelectorAll<HTMLElement>("[data-nav-item]"));
   if (items.length === 0) return;
+
+  if (zone === "sidebar") {
+    const next = nextSidebarCursor(items.map((item) => item.dataset.navSelected === "true"), direction);
+    for (const item of items) item.removeAttribute("data-nav-selected");
+    items[next].setAttribute("data-nav-selected", "true");
+    items[next].scrollIntoView({ block: "nearest" });
+    return;
+  }
 
   const active = document.activeElement as HTMLElement;
   const currentItem = active?.closest("[data-nav-item]") as HTMLElement | null;

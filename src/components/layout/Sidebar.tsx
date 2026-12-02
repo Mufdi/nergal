@@ -11,46 +11,26 @@ import {
   deleteSessionWithGraceAction,
   deleteWorkspaceWithGraceAction,
 } from "@/stores/pendingDeletes";
-import { workspaceDefaultPinsMapAtom, loadWorkspaceDefaultPinsAtom } from "@/stores/pinnedNotes";
-import {
-  addAndPlaceSessionAction,
-  moveSessionToTabAction,
-  openSessionAction,
-} from "@/stores/sessionPlacement";
-import {
-  openPlacement,
-  SIDEBAR_SELECTED_SESSION_SELECTOR,
-  type SessionPlacement,
-} from "@/lib/sessionOpenIntent";
-import { measurePaneCapacity } from "@/components/terminal/paneRoom";
-import { focusZoneAtom, previousNonTerminalZoneAtom, triggerResumeSessionAtom, triggerNewSessionAtom, triggerAddWorkspaceAtom, triggerMergeAtom, triggerJumpToProjectAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
+import { workspaceDefaultPinsMapAtom } from "@/stores/pinnedNotes";
+import { moveSessionToTabAction } from "@/stores/sessionPlacement";
+import { openPlacement, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
+import { focusZoneAtom, previousNonTerminalZoneAtom, triggerMergeAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
 import {
   workspacesAtom,
   activeSessionIdAtom,
-  sessionLaunchModeAtom,
-  freshSessionsAtom,
-  activeSessionAtom,
-  expandedWorkspaceIdsAtom,
   selectedWorkspaceIdAtom,
   type Workspace,
   type Session,
-  type LaunchOptions,
-  type EnvShellDef,
 } from "@/stores/workspace";
-import { spawnEnvShells } from "@/stores/quake";
-import { openTabAction } from "@/stores/rightPanel";
 import { appStore } from "@/stores/jotaiStore";
-import { consumeCounterSignal, consumeJumpSignal } from "@/stores/shortcutSignals";
 import { toastsAtom } from "@/stores/toast";
-import { bootstrapPromptAtom } from "@/stores/obsidian";
-import { restoreLayoutOnce } from "@/stores/layoutPersistence";
+import { buildCollapsedLayout, currentIndex, moveCursor } from "@/lib/collapsedSidebar";
+import { useOpenSession, useSidebarController, type SidebarController } from "@/components/layout/useSidebarController";
 import { SessionRow } from "@/components/session/SessionRow";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { ProjectPickerModal } from "@/components/session/ProjectPickerModal";
 import { AgentPickerModal } from "@/components/session/AgentPickerModal";
-import type { AvailableAgent } from "@/lib/types";
 import { invoke } from "@/lib/tauri";
-import { open } from "@tauri-apps/plugin-dialog";
 import * as terminalService from "@/components/terminal/terminalService";
 import { TasksIsland } from "@/components/tasks/TasksIsland";
 import { NergalLogo, NergalN } from "@/components/layout/NergalLogo";
@@ -69,8 +49,6 @@ interface SidebarProps {
 export function Sidebar({ collapsed }: SidebarProps) {
   const setFocusZone = useSetAtom(focusZoneAtom);
   const setPreviousZone = useSetAtom(previousNonTerminalZoneAtom);
-  const sidebarSelectedIdx = useAtomValue(sidebarSelectedIdxAtom);
-  const setSidebarSelectedIdx = useSetAtom(sidebarSelectedIdxAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
@@ -78,11 +56,12 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const showAccent = config.panel_focus_pulse ? isPulsing : isActive;
   const borderClass = showAccent ? "border-primary" : "border-border";
   const dotGridClass = config.sidebar_dot_grid ? "nergal-dot-grid" : "";
+  const controller = useSidebarController(collapsed);
+  const { workspaces, activeSession } = controller;
 
   function handleSidebarFocus() {
     setFocusZone("sidebar");
     setPreviousZone("sidebar");
-    if (sidebarSelectedIdx < 0) setSidebarSelectedIdx(0);
   }
 
   // Hover-driven shortcuts need a global listener: the user keeps focus in
@@ -131,7 +110,6 @@ export function Sidebar({ collapsed }: SidebarProps) {
       items[idx].setAttribute("data-nav-selected", "true");
       items[idx].scrollIntoView({ block: "nearest" });
     }
-    setSidebarSelectedIdx(idx);
   }
 
   function handleSidebarKeyDown(e: React.KeyboardEvent) {
@@ -167,15 +145,12 @@ export function Sidebar({ collapsed }: SidebarProps) {
     const items = Array.from(container.querySelectorAll<HTMLElement>("[data-nav-item]"));
     if (items.length === 0) return;
 
-    const idx = sidebarSelectedIdx;
-    const selectedItem = idx >= 0 && idx < items.length ? items[idx] : null;
+    const idx = currentIndex(items.map((item) => item.dataset.navSelected === "true"));
+    const selectedItem = idx >= 0 ? items[idx] : null;
 
-    if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      updateSidebarSelection(container, idx === -1 ? 0 : Math.min(idx + 1, items.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      updateSidebarSelection(container, idx === -1 ? items.length - 1 : Math.max(idx - 1, 0));
+      updateSidebarSelection(container, moveCursor(idx, items.length, e.key));
     } else if (e.key === "ArrowRight" && selectedItem?.dataset.navExpanded === "false") {
       e.preventDefault();
       selectedItem.click();
@@ -207,7 +182,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              <WorkspacesView />
+              <WorkspacesView controller={controller} />
             </div>
           </div>
 
@@ -215,11 +190,36 @@ export function Sidebar({ collapsed }: SidebarProps) {
         </div>
       )}
 
-      {/* Always render WorkspacesView hidden when collapsed so the AgentPickerModal still mounts */}
-      {collapsed && (
-        <div className="hidden">
-          <WorkspacesView />
-        </div>
+      <ProjectPickerModal
+        open={controller.projectPickerOpen}
+        onOpenChange={controller.setProjectPickerOpen}
+        workspaces={workspaces}
+        preselectedId={activeSession?.workspace_id ?? null}
+        onPick={(wsId) => {
+          controller.revealNewSessionInput(wsId);
+          // Dialog unmount steals focus — re-focus the new-session input after the next paint.
+          setTimeout(() => {
+            const input = document.querySelector(`input[placeholder="Session name..."]`) as HTMLInputElement | null;
+            input?.focus();
+          }, 50);
+        }}
+      />
+      {controller.agentPicker && (
+        <AgentPickerModal
+          open={true}
+          onOpenChange={(o) => { if (!o) controller.setAgentPicker(null); }}
+          agents={controller.agentPicker.agents}
+          sessionName={controller.agentPicker.sessionName}
+          workspaceId={controller.agentPicker.workspaceId}
+          repoPath={workspaces.find((w) => w.id === controller.agentPicker?.workspaceId)?.repo_path ?? null}
+          preselectedId={controller.agentPicker.defaultId}
+          onPick={(agentId, launchOptions, envShells, placement) => {
+            const picker = controller.agentPicker;
+            if (!picker) return;
+            controller.setAgentPicker(null);
+            void controller.spawnSession(picker.workspaceId, picker.sessionName, agentId, launchOptions, envShells, placement);
+          }}
+        />
       )}
     </div>
   );
@@ -283,9 +283,6 @@ function useSessionActions() {
 function CollapsedSidebar() {
   const workspaces = useAtomValue(workspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
-  const setActiveSessionId = useSetAtom(activeSessionIdAtom);
-  const openSession = useSetAtom(openSessionAction);
-  const setFocusZone = useSetAtom(focusZoneAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
@@ -294,13 +291,10 @@ function CollapsedSidebar() {
   const borderClass = showAccent ? "border-primary" : "border-border";
   const dotGridClass = config.sidebar_dot_grid ? "nergal-dot-grid" : "";
   const { renameSession, deleteSession } = useSessionActions();
+  const openFromSidebar = useOpenSession();
   const [renameTarget, setRenameTarget] = useState<Session | null>(null);
 
-  const sessionsWithWs = workspaces.flatMap((w) =>
-    w.sessions
-      .filter((s) => s.status !== "completed")
-      .map((s) => ({ session: s, workspace: w }))
-  );
+  const layout = buildCollapsedLayout(workspaces);
 
   return (
     <TooltipProvider delay={0}>
@@ -308,20 +302,35 @@ function CollapsedSidebar() {
       <div className="mb-2 mt-1 flex shrink-0 items-center justify-center px-1.5">
         <NergalN size={20} />
       </div>
-      {sessionsWithWs.map(({ session: s, workspace }) => (
+      {layout.map((entry) => {
+        if (entry.kind === "separator") {
+          return (
+            <Tooltip key={`sep-${entry.workspaceId}`}>
+              <TooltipTrigger
+                render={
+                  <div role="separator" className="flex h-2 w-full shrink-0 items-center px-1" />
+                }
+              >
+                <div className="h-px w-full bg-border" />
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={4}>
+                <span className="text-[11px] font-medium">{entry.workspaceName}</span>
+              </TooltipContent>
+            </Tooltip>
+          );
+        }
+        const { session: s, workspace } = entry;
+        return (
         <Tooltip key={s.id}>
           <TooltipTrigger
-            onClick={(e) => {
-              if (openPlacement(e) !== "beside") {
-                setActiveSessionId(s.id);
-                return;
-              }
-              const result = openSession({ sessionId: s.id, placement: "beside", capacity: measurePaneCapacity() });
-              if (result === "no-room") return;
-              setFocusZone("terminal");
-              requestAnimationFrame(() => terminalService.focusActive());
-            }}
-            className={`flex size-4 items-center justify-center rounded transition-colors ${
+            render={<div role="button" tabIndex={-1} />}
+            data-nav-item
+            data-collapsed-icon
+            data-session-id={s.id}
+            data-icon-workspace-id={workspace.id}
+            data-cursor-label={`${workspace.name} · ${s.name}`}
+            onClick={(e: React.MouseEvent) => openFromSidebar(s, openPlacement(e))}
+            className={`relative flex size-4 cursor-pointer items-center justify-center rounded transition-colors ${
               s.id === activeSessionId ? "bg-secondary" : "hover:bg-secondary/50"
             }`}
           >
@@ -354,7 +363,8 @@ function CollapsedSidebar() {
             </div>
           </TooltipContent>
         </Tooltip>
-      ))}
+        );
+      })}
     </div>
     <TextInputDialog
       open={renameTarget !== null}
@@ -370,10 +380,21 @@ function CollapsedSidebar() {
   );
 }
 
-function WorkspacesView() {
+function WorkspacesView({ controller }: { controller: SidebarController }) {
+  const {
+    workspaces,
+    expandedIds,
+    setExpandedIds,
+    addingSessionFor,
+    setAddingSessionFor,
+    newSessionName,
+    setNewSessionName,
+    handleAddWorkspace,
+    handleCreateSession,
+  } = controller;
   const { renameSession, deleteSession } = useSessionActions();
+  const openFromSidebar = useOpenSession();
   const deleteWorkspaceWithGrace = useSetAtom(deleteWorkspaceWithGraceAction);
-  const workspaces = useAtomValue(workspacesAtom);
   const setWorkspaces = useSetAtom(workspacesAtom);
   const addToast = useSetAtom(toastsAtom);
   // Reorder mode is an explicit toggle (button next to "+"): only then do rows
@@ -387,138 +408,16 @@ function WorkspacesView() {
   const dragSrcRef = useRef<number | null>(null);
   const dropSlotRef = useRef<number | null>(null);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
-  const setActiveSessionId = useSetAtom(activeSessionIdAtom);
-  const setLaunchMode = useSetAtom(sessionLaunchModeAtom);
-  const freshSessions = useAtomValue(freshSessionsAtom);
-  const addAndPlaceSession = useSetAtom(addAndPlaceSessionAction);
-  const openSession = useSetAtom(openSessionAction);
   const moveSessionToTab = useSetAtom(moveSessionToTabAction);
-  const expandedFromAtom = useAtomValue(expandedWorkspaceIdsAtom);
-  const setExpandedAtom = useSetAtom(expandedWorkspaceIdsAtom);
-  const openTab = useSetAtom(openTabAction);
-  const setBootstrapPrompt = useSetAtom(bootstrapPromptAtom);
   const triggerMergeSignal = useAtomValue(triggerMergeAtom);
-  const expandedIds = expandedFromAtom ?? new Set<string>();
-  const setExpandedIds = (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
-    setExpandedAtom((prev) => {
-      const current = prev ?? new Set<string>();
-      return typeof updater === "function" ? updater(current) : updater;
-    });
-  };
-  const [addingSessionFor, setAddingSessionFor] = useState<string | null>(null);
-  const [newSessionName, setNewSessionName] = useState("");
-
-  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const [agentPicker, setAgentPicker] = useState<
-    | { workspaceId: string; sessionName: string; agents: AvailableAgent[]; defaultId: string | null }
-    | null
-  >(null);
-  const triggerResumeId = useAtomValue(triggerResumeSessionAtom);
-  const setTriggerResume = useSetAtom(triggerResumeSessionAtom);
-  const triggerNewSession = useAtomValue(triggerNewSessionAtom);
-  const triggerAddWorkspace = useAtomValue(triggerAddWorkspaceAtom);
-  const jumpToProject = useAtomValue(triggerJumpToProjectAtom);
-  const setFocusZoneDirect = useSetAtom(focusZoneAtom);
-  const setSidebarIdxDirect = useSetAtom(sidebarSelectedIdxAtom);
   const focusedWorkspaceId = useAtomValue(focusedWorkspaceIdAtom);
-  const setFocusedWorkspaceId = useSetAtom(focusedWorkspaceIdAtom);
   const workspaceDefaultPins = useAtomValue(workspaceDefaultPinsMapAtom);
-  const loadWorkspaceDefaultPins = useSetAtom(loadWorkspaceDefaultPinsAtom);
   const setSelectedWorkspaceId = useSetAtom(selectedWorkspaceIdAtom);
   const focusZone = useAtomValue(focusZoneAtom);
-
-  // Numbers follow focus: clear the focused-workspace override as soon as the
-  // user leaves the sidebar without picking anything.
-  useEffect(() => {
-    if (focusZone !== "sidebar" && focusedWorkspaceId) {
-      setFocusedWorkspaceId(null);
-    }
-  }, [focusZone, focusedWorkspaceId, setFocusedWorkspaceId]);
-
-  // Load per-workspace default pinned notes for the sidebar pin badge; re-load
-  // when the workspace set changes (new/removed workspace).
-  useEffect(() => {
-    void loadWorkspaceDefaultPins();
-  }, [loadWorkspaceDefaultPins, workspaces.length]);
-
-  useEffect(() => {
-    if (!triggerResumeId) return;
-    for (const ws of workspaces) {
-      const session = ws.sessions.find((s) => s.id === triggerResumeId);
-      if (session) {
-        setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
-        setActiveSessionId(session.id);
-        setFocusZoneDirect("terminal");
-        setTriggerResume(null);
-        return;
-      }
-    }
-    setTriggerResume(null);
-  }, [triggerResumeId]);
-
-  useEffect(() => {
-    if (!consumeCounterSignal(appStore, triggerNewSessionAtom, workspaces.length > 0)) return;
-    if (workspaces.length === 1) {
-      setAddingSessionFor(workspaces[0].id);
-    } else {
-      setProjectPickerOpen(true);
-    }
-  }, [triggerNewSession, workspaces.length]);
-
-  useEffect(() => {
-    if (consumeCounterSignal(appStore, triggerAddWorkspaceAtom)) void handleAddWorkspace();
-  }, [triggerAddWorkspace]);
 
   // Merge entry point moved to GitPanel — it owns both the visible button
   // and the leader m shortcut handler.
   void triggerMergeSignal;
-
-  const activeSession = useAtomValue(activeSessionAtom);
-  void activeSession;
-
-  useEffect(() => {
-    invoke<Workspace[]>("get_workspaces")
-      .then((ws) => {
-        setWorkspaces(ws);
-        // Initialize only on first hydration — a subsequent re-mount (e.g.
-        // sidebar re-expand) keeps whatever the user toggled.
-        if (ws.length > 0 && expandedFromAtom === null) {
-          setExpandedAtom(new Set([ws[0].id]));
-        }
-        void restoreLayoutOnce(ws);
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const index = consumeJumpSignal(appStore, workspaces.length);
-    if (index === null) return;
-    const ws = workspaces[index];
-    if (!ws) return;
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      next.add(ws.id);
-      return next;
-    });
-    setFocusZoneDirect("sidebar");
-    // Move shortcut numbers onto this workspace until the user picks a session
-    // or leaves the sidebar (handled by the focus-zone effect above).
-    setFocusedWorkspaceId(ws.id);
-    setSelectedWorkspaceId(ws.id);
-    requestAnimationFrame(() => {
-      const zone = document.querySelector("[data-focus-zone='sidebar']") as HTMLElement | null;
-      const el = document.querySelector(`[data-workspace-id="${ws.id}"]`) as HTMLElement | null;
-      if (!zone || !el) return;
-      const items = Array.from(zone.querySelectorAll<HTMLElement>("[data-nav-item]"));
-      for (const item of items) item.removeAttribute("data-nav-selected");
-      el.setAttribute("data-nav-selected", "true");
-      el.scrollIntoView({ block: "nearest" });
-      setSidebarIdxDirect(items.indexOf(el));
-      // Focus the sidebar zone (not the button) so arrow keys are handled by handleSidebarKeyDown
-      zone.focus();
-    });
-  }, [jumpToProject.tick, workspaces.length]);
 
   function toggleWorkspace(id: string) {
     setSelectedWorkspaceId(id);
@@ -580,45 +479,6 @@ function WorkspacesView() {
     window.addEventListener("pointerup", onUp);
   }
 
-  async function handleAddWorkspace() {
-    const selected = await open({ directory: true, title: "Select workspace folder" });
-    if (!selected) return;
-    invoke<Workspace>("create_workspace", { repoPath: selected })
-      .then(async (ws) => {
-        setWorkspaces((prev) => [...prev, ws]);
-        setExpandedIds((prev) => new Set([...prev, ws.id]));
-        setSelectedWorkspaceId(ws.id);
-        try {
-          const probe = await invoke<{
-            vault_root: string;
-            expected_path: string;
-            inherited: boolean;
-          } | null>("obsidian_pre_bootstrap", { workspaceId: ws.id });
-          if (probe) {
-            setBootstrapPrompt({
-              workspaceId: ws.id,
-              workspaceName: ws.name,
-              expectedPath: probe.expected_path,
-              inheritedVault: probe.inherited,
-            });
-          }
-        } catch (err) {
-          console.warn("[sidebar] obsidian_pre_bootstrap failed:", err);
-        }
-      })
-      .catch((err) => {
-        // The backend returns plain strings (e.g. "Not a git repository").
-        // Surfacing the error keeps fresh users from staring at a no-op (the
-        // dialog closed, the workspace didn't appear, and previously the catch
-        // swallowed the reason).
-        const message = typeof err === "string" ? err : (err?.message ?? "Failed to add workspace");
-        const description = message === "Not a git repository"
-          ? `${selected} is not a git repository. Run "git init" inside it first or pick a different folder.`
-          : undefined;
-        addToast({ type: "error", message: "Could not add workspace", description: description ?? message });
-      });
-  }
-
   async function handleDeleteWorkspace(ws: Workspace) {
     const sessionCount = ws.sessions.length;
     const sessionsLine = sessionCount > 0
@@ -641,102 +501,6 @@ function WorkspacesView() {
     deleteWorkspaceWithGrace(ws);
   }
 
-  function handleSessionClick(session: Session, placement: SessionPlacement = "focused") {
-    if (session.status === "completed") {
-      openTab({ tab: { id: `transcript-${session.id}`, type: "transcript", label: `Transcript: ${session.name}`, data: { sessionId: session.id } }, isPinned: true });
-      return;
-    }
-    // Reopening an idle session always resumes that session's own
-    // conversation. The backend (pty.rs) swaps the "continue" sentinel for
-    // the stored agent_internal_session_id when one is on the session row,
-    // so this resolves to `claude --resume <uuid>` / `pi --session <uuid>` /
-    // `codex resume <id>` / `opencode --session <id>`.
-    const needsContinue = !freshSessions.has(session.id) && !terminalService.hasTerminal(session.id);
-    const result = openSession({ sessionId: session.id, placement, capacity: measurePaneCapacity() });
-    if (result === "no-room") return;
-    if (needsContinue) setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
-    setFocusZoneDirect("terminal");
-    requestAnimationFrame(() => terminalService.focusActive());
-  }
-
-  async function spawnSession(
-    workspaceId: string,
-    sessionName: string,
-    agentId: string | null,
-    launchOptions: LaunchOptions | null,
-    envShells: EnvShellDef[] = [],
-    placement: SessionPlacement = "focused",
-  ) {
-    try {
-      const session = await invoke<Session>("create_session", {
-        workspaceId,
-        name: sessionName,
-        agentId,
-        launchOptions,
-        envShells,
-      });
-
-      // Auto-run on creation (the re-open path pre-fills instead). Seeding
-      // here, before activation, lets TerminalManager's prefill pass skip
-      // this session.
-      if (session.env_shells?.length) {
-        const ws = workspaces.find((w) => w.id === workspaceId);
-        const cwd = session.worktree_path ?? ws?.repo_path;
-        if (cwd && ws) {
-          spawnEnvShells(session.id, cwd, ws.repo_path, session.env_shells, true);
-        }
-      }
-
-      addAndPlaceSession({ session, placement, capacity: measurePaneCapacity() });
-      setAddingSessionFor(null);
-      setNewSessionName("");
-      setFocusZoneDirect("terminal");
-      requestAnimationFrame(() => terminalService.focusActive());
-    } catch {
-    }
-  }
-
-  async function handleCreateSession(workspaceId: string) {
-    const sessionName = newSessionName.trim();
-    if (!sessionName) return;
-
-    // The picker now opens even with a single installed agent: it's also the
-    // launch-options surface (permission mode, skip, startup command), so
-    // skipping it would make those unreachable. Enter passes straight
-    // through, so the single-agent cost is one keypress.
-    let agents: AvailableAgent[] = [];
-    try {
-      agents = await invoke<AvailableAgent[]>("list_available_agents");
-    } catch {
-      agents = [];
-    }
-    const installed = agents.filter((a) => a.installed);
-    if (installed.length === 0) {
-      // Nothing detected — fall back to the backend's CC default rather than
-      // showing an empty modal.
-      await spawnSession(workspaceId, sessionName, null, null);
-      return;
-    }
-
-    const ws = workspaces.find((w) => w.id === workspaceId);
-    let defaultId: string | null = null;
-    try {
-      if (ws?.repo_path) {
-        defaultId = await invoke<string>("resolve_default_agent", {
-          projectPath: ws.repo_path,
-        });
-      }
-    } catch {
-      defaultId = null;
-    }
-
-    setAgentPicker({
-      workspaceId,
-      sessionName,
-      agents: installed,
-      defaultId,
-    });
-  }
 
   return (
     <div className="py-1">
@@ -929,8 +693,8 @@ function WorkspacesView() {
                     workspace={ws}
                     isActive={activeSessionId === s.id}
                     shortcutNumber={shortcutNumber}
-                    onSelect={() => handleSessionClick(s)}
-                    onOpenBeside={() => handleSessionClick(s, "beside")}
+                    onSelect={() => openFromSidebar(s)}
+                    onOpenBeside={() => openFromSidebar(s, "beside")}
                     onMoveToTab={() => moveSessionToTab(s.id)}
                     onRename={(newName) => renameSession(s, newName)}
                     onDelete={() => void deleteSession(s)}
@@ -984,41 +748,6 @@ function WorkspacesView() {
         <div className="flex items-center justify-center py-8">
           <span className="text-[11px] text-muted-foreground">No workspaces</span>
         </div>
-      )}
-
-      {/* MergeModal is now hosted in GitPanel (single entry point). The
-          leader m shortcut still triggers it via triggerMergeAtom which
-          GitPanel listens to. */}
-      <ProjectPickerModal
-        open={projectPickerOpen}
-        onOpenChange={setProjectPickerOpen}
-        workspaces={workspaces}
-        preselectedId={activeSession?.workspace_id ?? null}
-        onPick={(wsId) => {
-          setExpandedIds((prev) => { const next = new Set(prev); next.add(wsId); return next; });
-          setAddingSessionFor(wsId);
-          // Dialog unmount steals focus — re-focus the new-session input after the next paint.
-          setTimeout(() => {
-            const input = document.querySelector(`input[placeholder="Session name..."]`) as HTMLInputElement | null;
-            input?.focus();
-          }, 50);
-        }}
-      />
-      {agentPicker && (
-        <AgentPickerModal
-          open={true}
-          onOpenChange={(o) => { if (!o) setAgentPicker(null); }}
-          agents={agentPicker.agents}
-          sessionName={agentPicker.sessionName}
-          workspaceId={agentPicker.workspaceId}
-          repoPath={workspaces.find((w) => w.id === agentPicker.workspaceId)?.repo_path ?? null}
-          preselectedId={agentPicker.defaultId}
-          onPick={(agentId, launchOptions, envShells, placement) => {
-            const { workspaceId, sessionName } = agentPicker;
-            setAgentPicker(null);
-            void spawnSession(workspaceId, sessionName, agentId, launchOptions, envShells, placement);
-          }}
-        />
       )}
     </div>
   );

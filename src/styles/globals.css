@@ -1037,7 +1037,7 @@ mark[data-ws-hidden] {
 
 /* Same bg as :hover so keyboard nav and mouse hover read identically —
    active row stays distinct via its accent strip, not its bg. */
-[data-focus-zone] [data-nav-selected="true"] {
+[data-focus-zone] [data-nav-selected="true"]:not([data-collapsed-icon]) {
   background-color: color-mix(in srgb, var(--secondary) 60%, transparent);
   color: var(--foreground);
 }
@@ -1049,6 +1049,32 @@ mark[data-ws-hidden] {
   display: none;
 }
 
+/* Collapsed icons are excluded from the global tint above: it would stay on
+   after focus leaves and read as hover. The cursor is a stronger background
+   plus a name label, both scoped to the sidebar owning focus because
+   data-nav-selected persists and DOM focus stays on the zone container. The
+   label is absolute with a z-index so it paints over the terminal panel, which
+   comes later in the DOM, and hides under the mouse so it never overlaps the
+   hover tooltip. */
+[data-focus-zone='sidebar']:focus-within [data-collapsed-icon][data-nav-selected="true"] {
+  background-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+[data-focus-zone='sidebar']:focus-within [data-collapsed-icon][data-nav-selected="true"]:not(:hover)::after {
+  content: attr(data-cursor-label);
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 50;
+  white-space: nowrap;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  font-size: 11px;
+}
 
 /* Quake terminal slide. Keyframes instead of class-toggled transitions:
    the animation starts on the class swap without rAF choreography, which

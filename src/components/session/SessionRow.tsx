@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import {
   CircleDot,
   GitBranch,
@@ -22,7 +22,6 @@ import { paneLayoutAtom, type Session, type Workspace } from "@/stores/workspace
 import { openPlacement, sessionQuickAction } from "@/lib/sessionOpenIntent";
 import { SessionMenu, useSessionMenu } from "./SessionMenu";
 import { canDeleteSession } from "@/lib/sessionDelete";
-import { sidebarSelectedIdxAtom } from "@/stores/shortcuts";
 import { gitInfoMapAtom } from "@/stores/git";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
@@ -68,7 +67,6 @@ export function SessionRow({
   const [editName, setEditName] = useState(session.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
-  const setSidebarSelectedIdx = useSetAtom(sidebarSelectedIdxAtom);
   // Focus returns to this row after the menu closes; the highlight must agree or Enter acts on another row.
   function selectRow() {
     const row = rowRef.current;
@@ -78,7 +76,6 @@ export function SessionRow({
     if (idx < 0) return;
     for (const item of items) item.removeAttribute("data-nav-selected");
     row.setAttribute("data-nav-selected", "true");
-    setSidebarSelectedIdx(idx);
   }
   const menu = useSessionMenu({
     session,

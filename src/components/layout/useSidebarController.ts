@@ -13,6 +13,7 @@ import {
   triggerJumpToProjectAtom,
   toggleSidebarAtom,
   focusedWorkspaceIdAtom,
+  sidebarKeyboardEntryAtom,
 } from "@/stores/shortcuts";
 import {
   workspacesAtom,
@@ -172,6 +173,7 @@ export function useSidebarController(collapsed: boolean) {
       next.add(ws.id);
       return next;
     });
+    if (appStore.get(focusZoneAtom) !== "sidebar") appStore.set(sidebarKeyboardEntryAtom, true);
     setFocusZoneDirect("sidebar");
     // Move shortcut numbers onto this workspace until the user picks a session
     // or leaves the sidebar (handled by the focus-zone effect above).

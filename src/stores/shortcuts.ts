@@ -68,6 +68,11 @@ export interface ShortcutAction {
 export { type Tab };
 
 export const focusZoneAtom = atom<FocusZone>("terminal");
+
+/// One-shot: keyboard entry points raise it just before moving focus into the
+/// sidebar so the key-hint strip can tell a keyboard entry from a click or the
+/// launch focus.
+export const sidebarKeyboardEntryAtom = atom(false);
 export const previousNonTerminalZoneAtom = atom<FocusZone>("panel");
 export const commandPaletteOpenAtom = atom(false);
 export const closedTabsStackAtom = atom<Tab[]>([]);
@@ -216,6 +221,9 @@ function detectCurrentZone(): FocusZone {
 }
 
 function focusZone(zone: FocusZone) {
+  if (zone === "sidebar" && store().get(focusZoneAtom) !== "sidebar") {
+    store().set(sidebarKeyboardEntryAtom, true);
+  }
   store().set(focusZoneAtom, zone);
 
   const el = document.querySelector(`[data-focus-zone='${zone}']`) as HTMLElement | null;

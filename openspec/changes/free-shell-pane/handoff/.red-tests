@@ -7,3 +7,4 @@ f818d320599924818c972630bbfa7949930e4b07  src/stores/quakeShellPane.test.ts
 cfb4735e7acae6201c81b8f9bb1bd5a235c3a83f  src/stores/gitCleanupPanes.test.ts
 e0e6d1bbdb76a08ce12ae1515af5fb3002c4be00  src/stores/sessionTabs.test.ts
 1143bb3fe33a5a079165b57db057a95d27ffb51d  src/stores/pendingDeletesPanes.test.ts
+3074967e702a6e8b26332e5e40ab1a312bc4364f  src/lib/paneLabelText.test.ts

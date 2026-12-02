@@ -237,7 +237,9 @@ cancel`). Rules:
 - Hint **bars** (a standing key legend at the bottom of a view: git chips, PR
   viewer, Conflicts, their file pickers) use `HintBar` + `Hint`
   (`@/components/ui/hint-bar`): sticky bottom, 10px labels, 10px `Kbd` chips,
-  wraps when narrow. Placeholders keep the plain glyph text above.
+  wraps when narrow. Placeholders keep the plain glyph text above. The sidebar
+  workspaces card has a keyboard-armed variant (mounted only after keyboard use
+  in the sidebar zone, hidden below 120 px): see `docs/design.md` § HintBar.
 
 ## 5. Keyboard navigation primitives
 

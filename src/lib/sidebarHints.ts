@@ -40,6 +40,12 @@ export function classifySidebarEntry(args: {
   return "none";
 }
 
+export function hintWidthBand(widthPx: number): SidebarHintMode {
+  if (widthPx >= FULL_MIN_WIDTH) return "full";
+  if (widthPx >= KEYS_MIN_WIDTH) return "keys";
+  return "hidden";
+}
+
 export function sidebarHintMode(
   collapsed: boolean,
   focusZone: string,
@@ -47,16 +53,15 @@ export function sidebarHintMode(
   widthPx: number,
 ): SidebarHintMode {
   if (collapsed || focusZone !== "sidebar" || !armed) return "hidden";
-  if (widthPx >= FULL_MIN_WIDTH) return "full";
-  if (widthPx >= KEYS_MIN_WIDTH) return "keys";
-  return "hidden";
+  return hintWidthBand(widthPx);
 }
 
 export function chordHintKeys(registry: { id: string; keys: string }[], id: string): string[] {
   const keys = registry.find((s) => s.id === id)?.keys;
   if (!keys) return [];
   if (!isChord(keys)) return [keys];
-  const leader = registry.find((s) => s.id === "leader")?.keys || DEFAULT_LEADER;
+  const leader = registry.find((s) => s.id === "leader")?.keys ?? DEFAULT_LEADER;
+  if (!leader) return [];
   const continuation = chordContinuation(keys);
   return continuation ? [leader, continuation] : [];
 }

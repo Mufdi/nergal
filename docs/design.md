@@ -304,7 +304,7 @@ hint bars. Always pair with the actual keybinding string from
 `stores/shortcuts.ts` so the registry is the single source of truth.
 
 **`HintBar` / `Hint`** (`@/components/ui/hint-bar.tsx`): the shared key-hint
-strip for git panel views. `HintBar` wraps (`flex-wrap`), `text-[10px]`
+strip for git panel views and the keyboard-armed sidebar workspaces card. `HintBar` wraps (`flex-wrap`), `text-[10px]`
 labels at full `text-muted-foreground` with `border-t border-border/40
 bg-card/95`; `Hint keys={...}` renders one `Kbd size="md"` per key plus its
 label. Placement rule: a `shrink-0` sibling placed after the scroll container

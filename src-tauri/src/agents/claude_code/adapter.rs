@@ -101,8 +101,19 @@ fn cc_resume_args(resume_from: Option<&str>) -> Vec<String> {
     }
 }
 
-fn cc_name_args(_name: Option<&str>) -> Vec<String> {
-    Vec::new()
+/// A single `--name=<name>` element, so a name starting with `-` cannot be read as another flag.
+fn cc_name_args(name: Option<&str>) -> Vec<String> {
+    let cleaned: String = name
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("--name={cleaned}")]
+    }
 }
 
 /// Pure so it is testable without touching the user's config file.
@@ -210,6 +221,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
         let binary = which::which("claude")
             .map_err(|e| AdapterError::Transport(anyhow::anyhow!("claude not on PATH: {e}")))?;
         let mut args = cc_resume_args(ctx.resume_from);
+        args.extend(cc_name_args(ctx.session_name));
         // Permission preset → native CC flags. One mode per session:
         // `--dangerously-skip-permissions` is the documented equivalent of
         // `--permission-mode bypassPermissions`, so it is NOT combinable

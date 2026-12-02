@@ -45,6 +45,8 @@ fn cc_name_args_cleans_the_name_into_one_flag() {
     }
 }
 
+type SpawnCase<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Vec<&'a str>);
+
 #[test]
 fn spawn_appends_the_name_after_the_resume_args() {
     let a = ClaudeCodeAdapter::new();
@@ -57,7 +59,7 @@ fn spawn_appends_the_name_after_the_resume_args() {
         launch_options: None,
         session_name: name,
     };
-    let cases: [(&str, Option<&str>, Option<&str>, Vec<&str>); 4] = [
+    let cases: [SpawnCase; 4] = [
         (
             "fresh named",
             None,

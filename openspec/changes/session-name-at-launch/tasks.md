@@ -11,14 +11,14 @@
 
 ## 2. Claude Code name args
 
-- [ ] 2.1 Test (Red): in `agents/claude_code/adapter_args_tests.rs`, `cc_name_args(None)` is empty; `Some("fix login")` gives `["--name=fix login"]`; `Some("  a\r\nb\tc  ")` gives `["--name=abc"]`; `Some("")` and `Some("  \r\n ")` are empty; `Some("-x")` gives `["--name=-x"]`.
-- [ ] 2.2 Test (Red): in `adapter.rs` tests, `spawn` with `session_name: Some("fix login")` gives args `["--name=fix login"]` fresh and `["--resume", "aaaa-1111", "--name=fix login"]` on resume; `session_name: None` keeps fresh `args` empty. `resume_from == Some("resume_pick")` with `Some("x")` gives `["--resume", "--name=x"]`. Follow the `if let Ok(spec) = a.spawn(...)` guard of neighbouring tests.
-- [ ] 2.3 Add `session_name: Option<&'a str>` to `SpawnContext` (`agents/mod.rs`) and set it at all 16 literal sites (`None` except the PTY layer). Add `cc_name_args` and append it after `cc_resume_args` in `spawn`.
+- [x] 2.1 Test (Red): in `agents/claude_code/adapter_args_tests.rs`, `cc_name_args(None)` is empty; `Some("fix login")` gives `["--name=fix login"]`; `Some("  a\r\nb\tc  ")` gives `["--name=abc"]`; `Some("")` and `Some("  \r\n ")` are empty; `Some("-x")` gives `["--name=-x"]`.
+- [x] 2.2 Test (Red): in `adapter.rs` tests, `spawn` with `session_name: Some("fix login")` gives args `["--name=fix login"]` fresh and `["--resume", "aaaa-1111", "--name=fix login"]` on resume; `session_name: None` keeps fresh `args` empty. `resume_from == Some("resume_pick")` with `Some("x")` gives `["--resume", "--name=x"]`. Follow the `if let Ok(spec) = a.spawn(...)` guard of neighbouring tests.
+- [x] 2.3 Add `session_name: Option<&'a str>` to `SpawnContext` (`agents/mod.rs`) and set it at all 16 literal sites (`None` except the PTY layer). Add `cc_name_args` and append it after `cc_resume_args` in `spawn`.
 
 ## 3. Launch-command quoting (whitelist)
 
-- [ ] 3.1 Test (Red): in the `pty.rs` test module, `posix_maybe_quote` leaves `--resume`, `aaaa-1111`, `--permission-mode`, `workspace-write`, `--name=abc`, `/usr/bin/claude` and `a.b_c:d@e%f+g,h=i-j` unquoted. It single-quotes `fix*bug`, `a?b`, `a[1]`, `~x`, `#1`, `a{b,c}`, `hi!`, `fix^bug`, `=foo`, `a b`, `a\nb` and the empty string. `build_launch_command` for `ShellKind::Posix` with args `["--name=fix*bug #1 ~x {a,b} !! $(id) 'q'"]` renders one single-quoted word with `'\''` for each `'`.
-- [ ] 3.2 Invert `posix_maybe_quote` to the whitelist `[A-Za-z0-9_./:@%+,=-]` with first char not `=` or `~`; fix its doc comment. Run the existing launch-command tests and fix only expectations that held characters outside the whitelist.
+- [x] 3.1 Test (Red): in the `pty.rs` test module, `posix_maybe_quote` leaves `--resume`, `aaaa-1111`, `--permission-mode`, `workspace-write`, `--name=abc`, `/usr/bin/claude` and `a.b_c:d@e%f+g,h=i-j` unquoted. It single-quotes `fix*bug`, `a?b`, `a[1]`, `~x`, `#1`, `a{b,c}`, `hi!`, `fix^bug`, `=foo`, `a b`, `a\nb` and the empty string. `build_launch_command` for `ShellKind::Posix` with args `["--name=fix*bug #1 ~x {a,b} !! $(id) 'q'"]` renders one single-quoted word with `'\''` for each `'`.
+- [x] 3.2 Invert `posix_maybe_quote` to the whitelist `[A-Za-z0-9_./:@%+,=-]` with first char not `=` or `~`; fix its doc comment. Run the existing launch-command tests and fix only expectations that held characters outside the whitelist.
 
 ## 4. Delivery path: `drain_launch_rename`
 

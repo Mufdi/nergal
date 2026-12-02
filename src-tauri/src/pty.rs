@@ -1114,19 +1114,17 @@ fn posix_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Quote only when the value carries whitespace or POSIX shell metacharacters;
-/// the args we emit today (`--continue`, `--resume`, UUIDs) pass through.
+/// Whitelist: an argument passes unquoted only when every char is in
+/// `[A-Za-z0-9_./:@%+,=-]` and the first is not `=` (zsh expansion) or `~`
+/// (tilde expansion). Session names reach here, so anything else, including
+/// glob, history and brace characters, must be quoted.
 fn posix_maybe_quote(s: &str) -> String {
-    if s.chars().any(|c| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '"' | '\'' | '$' | '`' | '\\' | '&' | ';' | '|' | '(' | ')' | '<' | '>'
-            )
-    }) {
-        posix_quote(s)
-    } else {
+    let safe_char = |c: char| c.is_ascii_alphanumeric() || "_./:@%+,=-".contains(c);
+    let safe_start = !s.starts_with(['=', '~']);
+    if !s.is_empty() && safe_start && s.chars().all(safe_char) {
         s.to_string()
+    } else {
+        posix_quote(s)
     }
 }
 
@@ -1723,11 +1721,13 @@ pub async fn start_claude_session(
             .and_then(|g| assemble_injected_context(&g, &session_id));
         // Launch options persist on the session row, so resume re-applies
         // them through this same path (preset flags + startup prelude).
-        let launch_options: Option<crate::models::LaunchOptions> = db
+        let session_row = db
             .lock()
             .ok()
-            .and_then(|g| g.find_session(&session_id).ok().flatten())
-            .and_then(|s| s.launch_options);
+            .and_then(|g| g.find_session(&session_id).ok().flatten());
+        let session_name: Option<String> = session_row.as_ref().map(|s| s.name.clone());
+        let launch_options: Option<crate::models::LaunchOptions> =
+            session_row.and_then(|s| s.launch_options);
         let spawn_ctx = crate::agents::SpawnContext {
             session_id: &session_id,
             cwd: &cwd_path,
@@ -1735,7 +1735,7 @@ pub async fn start_claude_session(
             initial_prompt: initial_prompt.as_deref(),
             injected_context: injected_context.as_deref(),
             launch_options: launch_options.as_ref(),
-            session_name: None,
+            session_name: session_name.as_deref(),
         };
         let spec = adapter.spawn(&spawn_ctx).map_err(|e| e.to_string())?;
 

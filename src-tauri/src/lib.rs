@@ -595,6 +595,8 @@ pub fn run() {
             commands::get_workspaces,
             commands::delete_workspace,
             commands::reorder_workspaces,
+            commands::get_session_layout,
+            commands::save_session_layout,
             // Session commands
             commands::create_session,
             commands::delete_session,

@@ -296,6 +296,7 @@ impl Database {
             include_str!("../../migrations/031_session_child_fk_cascade.sql"),
             include_str!("../../migrations/032_clickup_subdata_indexes.sql"),
             include_str!("../../migrations/033_obsidian_default_pinned_notes.sql"),
+            include_str!("../../migrations/034_session_layout.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -385,6 +386,7 @@ mod obsidian;
 mod panels_misc;
 mod scratchpad;
 mod session_layout;
+pub use session_layout::SessionLayout;
 mod sessions;
 mod tasks_costs;
 mod transcripts;

@@ -91,13 +91,13 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 
 ### 4. Queue — `src/lib/launchQueue.ts`
 
-`createLaunchQueue({ timeoutMs, setTimer, clearTimer, onChange })` with `enqueue`, `isQueued`, `queued`, `turn`, `started`, `settled`, `drop`, by design D5. `queued()` lists the waiting ids and the in-flight id. `onChange(waitingIds)` fires when the waiting set changes (an id moves to in flight, is dropped, or is enqueued). No Jotai, no DOM.
+`createLaunchQueue({ timeoutMs, setTimer, clearTimer, onChange })` with `enqueue`, `isQueued`, `queued`, `claimNow`, `turn`, `started`, `settled`, `drop`, by design D5 and Revision 3. `claimNow(id)` claims the in-flight slot in the same tick for an id that is not queued or is the head with nothing in flight, else returns `false`. A `drop` of the in-flight id after the body passed `checkLive` holds the release until that start resolves. `queued()` lists the waiting ids and the in-flight id. `onChange(waitingIds)` fires when the waiting set changes (an id moves to in flight, is dropped, or is enqueued). No Jotai, no DOM.
 
 ### 5. Gated spawn — `src/components/terminal/gatedSpawn.ts`
 
 - `export class LaunchDroppedError extends Error`.
 - `export function gridHasText(update: GridUpdate): boolean`: some `rows[].cells[].ch` with a non-space character.
-- `export async function runGatedSpawn(opts: { key: string; gated: boolean; queue: Pick<LaunchQueue, "isQueued" | "turn" | "started" | "settled" | "drop">; pending: Set<string>; body: (report: SpawnReport) => Promise<void>; onFailure: (err: unknown) => void }): Promise<void>` with `SpawnReport = { queued: boolean; checkLive(): void; started(): void; output(update: GridUpdate): void }`. Steps by design D5: pending guard; `queued = gated && queue.isQueued(key)`; `turn` when gated, `LaunchDroppedError` on `false`; `body(report)`; `report.checkLive` throws `LaunchDroppedError` when `queued` and `!queue.isQueued(key)` (the queue dropped the id after its turn; before `started` nothing else removes an in-flight id), else does nothing; `report.started` calls `queue.started(key)` when gated; `report.output` settles once on the first `gridHasText` update when gated, then stops checking; catch: `queue.drop(key)` when gated, `onFailure(err)` unless it is a `LaunchDroppedError`; finally `pending.delete(key)`.
+- `export async function runGatedSpawn(opts: { key: string; gated: boolean; queue: Pick<LaunchQueue, "isQueued" | "turn" | "started" | "settled" | "drop">; pending: Set<string>; body: (report: SpawnReport) => Promise<void>; onFailure: (err: unknown) => void }): Promise<void>` with `SpawnReport = { queued: boolean; checkLive(): void; started(): void; output(update: GridUpdate): void }`. Steps by design D5: pending guard; `queued = gated && queue.isQueued(key)`; `turn` when gated, `LaunchDroppedError` on `false`; `body(report)`; `report.checkLive` throws `LaunchDroppedError` when `queued` and `!queue.isQueued(key)` (the queue dropped the id after its turn; before `started` nothing else removes an in-flight id), else does nothing; `report.started` calls `queue.started(key)` when gated; `report.output` never settles (Revision 3; `gridHasText` stays exported); a `false` turn for an id that is still queued stops silently with no `drop` and no `onFailure`; a `checkLive` that passes marks the start in progress so a later `drop` holds the queue until the start resolves; catch: `queue.drop(key)` when gated, `onFailure(err)` unless it is a `LaunchDroppedError`; finally `pending.delete(key)`.
 - Imports only types from `@/lib/types` and `@/lib/launchQueue`. Its tests build a fresh `createLaunchQueue` per test and never use the `restoreQueue.ts` singleton.
 
 ### 6. Stores
@@ -131,9 +131,18 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 - `destroy(sessionId)` (`:722`): `restoreLaunchQueue.drop(sessionId)` first.
 - Quake shells (`showShell`) never pass `gated`.
 
+### 7b. Review fixes (Revision 3)
+
+- `src/lib/agentReady.ts`: `settleOnAgentReady(queue: Pick<LaunchQueue, "settled">, event: { event_type: string; nergal_session_id?: string | null })` calls `queue.settled(event.nergal_session_id)` only for `event_type === "session_start"` with a session id. The `hook:event` listener (`src/stores/hooks.ts:112`) calls it with `restoreLaunchQueue`; the helper ignores an event with no Nergal session id.
+- `gatedSpawn.ts`: `output` no longer settles; the `claimNow` stale case and the drop-during-start hold as in step 5.
+- `src/lib/dialogOpen.ts`: `hasOpenDialog()`; used by the `TerminalManager` focus guard and by the restore frame callback in `layoutPersistence.ts`.
+- `TerminalPane.tsx`: placeholder wrapper `role="status"`, text `text-terminal-foreground/70`, `PulseDots` after the label.
+- `App.tsx`: second close entry skips the prevent (module flag); comments rewritten as WHY.
+- Anchor each change with `path:line` in `tasks.md` 8b.
+
 ### 8. Pane components
 
-- `TerminalPane.tsx`: `const waiting = useAtomValue(queuedLaunchIdsAtom).has(pane.sessionId ?? "")`; when `waiting`, render inside the host (`:141`) a `div` `absolute inset-0 flex items-center justify-center` with a `span` `text-xs text-muted-foreground` reading `Waiting to resume`. No terminal container exists while the id waits (design D5), so nothing covers it.
+- `TerminalPane.tsx` (placeholder reworked in 7b: `role="status"`, `text-terminal-foreground/70`, `PulseDots`): `const waiting = useAtomValue(queuedLaunchIdsAtom).has(pane.sessionId ?? "")`; when `waiting`, render inside the host (`:141`) a `div` `absolute inset-0 flex items-center justify-center` with a `span` `text-xs text-muted-foreground` reading `Waiting to resume`. No terminal container exists while the id waits (design D5), so nothing covers it.
 - `TerminalManager.tsx`: only one addition. Register `terminalService.setDeferredFocusGuard(() => appStore.get(focusZoneAtom) === "terminal" && !document.querySelector('[data-slot="dialog-content"], [role="dialog"]'))` in an effect next to `setCenterFocusListener` (`:46-49`), and unregister on unmount.
 
 ### 9. Wiring
@@ -151,7 +160,8 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 - [Step 6: the restore runs twice on a sidebar re-mount] → `restoreLayoutOnce` sets its module flag before its first `await`, and the action also checks `layoutRestoredAtom`; a test covers "The restore runs once".
 - [Step 6: a failed restore leaves partial state or throws] → The action computes before writing and rolls back in its `catch`; a rejected read counts as no layout; `restoreLayoutOnce` catches a throw of the whole action. Tests cover the rejected read and a throwing `planRestore`.
 - [Step 7: a dropped spawn shows an error toast] → `LaunchDroppedError` skips `onFailure` and the body still removes its container.
-- [Step 7: the release check slows the hot update path] → After the first release, `report.output` returns at once.
+- [Step 7: the queue releases on the shell prompt] → Revision 3: only the agent's first hook event or the 8 s timeout releases; tests inject the signal through `settleOnAgentReady`.
+- [Step 7: a drop during the start releases the next id early] → The queue holds the release until the start resolves.
 - [Step 7: a deferred spawn steals the focus] → The deferred focus guard; walk 8.5.
 - [Step 7: a drop between the turn and the start boots two agents] → `report.checkLive()` right before `spawn`; a `gatedSpawn` test covers it.
 - [Step 9: the close waits too long or stays open] → Both flushes run in parallel inside the existing 5 s cap, and neither rejects.

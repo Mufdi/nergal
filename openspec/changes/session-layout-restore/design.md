@@ -126,8 +126,8 @@ The spawn side is a pure helper, `runGatedSpawn` in `src/components/terminal/gat
 
 1. Return when `pending` has the key, so a second show of the same session never starts a second spawn. Else add the key.
 2. When the spawn is gated, await `turn(key)`. On `false`, stop with a `LaunchDroppedError`.
-3. Run the start body. It reports `started()` after `start_claude_session` resolves and `output(update)` for the attach snapshot and every channel update.
-4. Settle the key once, on the first `output` whose grid has a non-blank cell (`gridHasText`). Later updates skip the check.
+3. Run the start body. It reports `started()` after `start_claude_session` resolves and `output(update)` for the attach snapshot and every channel update. `output` is informational only after Revision 3 and never settles.
+4. The key settles on the agent's own signal: the first hook event Nergal receives for that Nergal session (`settleOnAgentReady`, Revision 3), or the 8-second timeout armed by `started()`.
 5. On any failure, `drop(key)`. That covers a failure before `started` and a failure in flight, so a failure never leaves the queue stuck. Call the failure callback, except for a `LaunchDroppedError`.
 6. Remove the key from `pending` at the end.
 
@@ -137,7 +137,7 @@ A spawn that went through the queue focuses its terminal only when the focus zon
 
 The restore store drops a queued id when it leaves the panes. That covers a closed tab (`softCloseSessionAction` removes it from the panes, `sessionTabs.ts:111`), a delete, a plain click that replaces the session of the focused pane (`activateSession`, `paneLayout.ts:58-66`) and `leader u`. A session that leaves its pane never starts hidden later. When the user shows it again, a normal spawn starts it at once. `destroy` drops it too.
 
-"First text" is the release signal because it is cheap, agent-neutral, and close to "the agent has booted": the Claude Code and Codex TUIs draw their frame once the process is up. A startup prelude that prints first releases the next one early, which only weakens the spacing. The 8-second timeout covers a silent agent; a failure releases at once.
+~~"First text" is the release signal~~ Superseded by Revision 3: the attach snapshot already holds the shell prompt and the echoed launch line, so first text releases the next pane while the agent still boots. The release signal is the agent's first hook event; the 8-second timeout covers an agent or setup without hooks; a failure releases at once.
 
 A pane that waits shows `Waiting to resume`, centered, `text-xs text-muted-foreground` (the empty-state standard of `docs/design.md` §7.4), instead of a blank terminal.
 
@@ -145,7 +145,8 @@ Alternatives considered:
 
 - Release when `start_claude_session` returns. The PTY exists then, but the agent is still booting, so N boots would still overlap.
 - Release on the agent's `SessionStart` hook. A stronger signal, but it ties the queue to the hook pipeline and to each agent's hook support.
-- A fixed delay between starts. It waits too long on a fast machine and too little on a slow one.
+- A fixed delay between starts. It waits too long on a fast machine and too little on a slow one. Rejected again in Revision 3.
+- Release on terminal output (the original choice, Revision 3 rejects it). `start_claude_session` returns after the shell printed its first output and the launch line was typed, so output is always present at once.
 - Queue every spawn in the app. A session the user opens during the restore would wait behind the restored panes.
 - Wait inside the spawn closure, after the container exists. The opaque container would cover the placeholder, and the grid size would be measured before a long wait.
 
@@ -189,7 +190,7 @@ flowchart TD
 - [A failed spawn blocks the queue] → `runGatedSpawn` drops the key on any failure, and `planRestore` and the backend shape check remove duplicate pane sessions.
 - [A queued spawn starts after its session left its pane] → The restore store drops an id that leaves the panes, and `destroy` drops it too. The dropped spawn stops with no toast.
 - [A queued spawn steals the focus seconds later] → It focuses only when the zone is `terminal` and no dialog is open.
-- [A session never shows text] → The 8-second timeout releases the queue.
+- [A session never sends a hook event] → The 8-second timeout after `started()` releases the queue (Codex and setups without hooks).
 - [The restore fights a user who clicks fast at start] → The restore applies only over the start state.
 - [Migration 034 collides with another branch] → No other open change adds a migration today. The builder re-checks the last file in `src-tauri/migrations/` before naming it.
 - [Many restored panes in a small window] → The FRI-639 shrink rule squeezes them without overflow; `leader u` closes extra panes.
@@ -236,3 +237,17 @@ For items 1 and 2: D4 now records the user decision: no sizes in the saved layou
 3. A close during the restore could save the start state. A save now does nothing while the restore has not run, and the save flush never rejects (D2).
 4. A throw in `planRestore` or `restoredLayout` escaped. `restoreLayoutOnce` wraps the whole action call in a `try/catch`; a store test uses a throwing `planRestore` (D3).
 5. A drop between the turn and the start let two agents boot. The body calls `report.checkLive()` right before `start_claude_session`; a `gatedSpawn` test covers it (D5).
+
+## Revision 3: review fixes
+
+The frontend and adversarial reviewers found one Important each and eight nits. All are addressed:
+
+1. The queue released on the shell prompt (adversarial, Important). `start_claude_session` spawns the login shell, waits for its first PTY output and types the agent command, then returns. The attach snapshot therefore already holds the prompt and the echoed launch line, `gridHasText` was true at once, and the next agent booted while the previous one still started. The unit tests only passed on synthetic blank grids. Decision (orchestrator): the queue settles on a signal the agent itself makes: the first hook event Nergal receives for that Nergal session. For Claude Code that is `SessionStart`: the backend emits `hook:event` with `event_type` `session_start` and the `nergal_session_id` (`src-tauri/src/hooks/server.rs:1556`, built at `:49`), and `setupHookListeners` listens to it (`src/stores/hooks.ts:112`). A new pure helper `settleOnAgentReady(queue, event)` in `src/lib/agentReady.ts` calls `queue.settled(id)` for `session_start` events that carry a Nergal session id; the hook listener calls it. The 8-second timeout after `started()` stays as the fallback for agents or setups without hooks (Codex). Terminal output no longer settles. Rejected: settling on shell output (the finding itself), a fixed delay (wrong on both fast and slow machines), and ignoring the attach snapshot while settling on the first later grid change (still fires on the echoed line and shell redraws).
+2. `claimNow` was not recorded (adversarial, nit). `claimNow(id): boolean` claims the in-flight slot in the same tick: it returns `true` for an id that is not queued, and for the head id when nothing is in flight (the id moves to in flight); otherwise `false` and the caller awaits `turn`. `runGatedSpawn` uses it so the first body does not lag a microtask. A stale same-id request resolved with `false` by `claimNow` used to make its catch call `drop(key)`, which released the id that `claimNow` had just put in flight. Now `runGatedSpawn` treats a `false` turn for an id that is still queued as a silent stop: no `onFailure`, no `drop`; the claimer owns the id.
+3. A drop between `checkLive` and the end of `start_claude_session` released the next id while the dropped agent still booted (adversarial, nit). Decision: wait, not kill. Once `checkLive` has passed, a drop of the in-flight id holds the queue until that start resolves (`started()` or the body ending, by success or failure); then the id releases. The window is the shell start time (at least 200 ms). Rejected: killing the PTY of a session that left all panes during its start, because the spawn then registers a hidden entry and the kill races the registration. A drop before `checkLive` still releases at once.
+4. The restore changed the focus zone without the dialog check (adversarial, nit). One helper `hasOpenDialog()` (`src/lib/dialogOpen.ts`) holds the probe `[data-slot="dialog-content"], [role="dialog"]`; the deferred focus guard in `TerminalManager` and the restore frame callback in `layoutPersistence.ts` both use it.
+5. The `App.tsx` close comment was false for the 5 s race (adversarial, nit; frontend nit on the comments). When the race beats a stuck layout save, `inFlight` stays set and `hasPendingLayoutSave()` stays true, so a fallback `close()` prevents again. The handler skips the prevent on a second entry (a module flag), and its comments say only the WHY: a close inside the 500 ms debounce would lose the layout, and the 5 s race caps a stuck flush.
+6. The placeholder had no `role="status"` (frontend, Important). The wrapper gets `role="status"` (polite; the placeholder mounts once per waiting pane, so no live-region churn).
+7. A plain-text placeholder reads as a dead pane over a long queue (frontend, nit). Decision: add `PulseDots` after the label (patterns.md §14), consistent with "a waiting pane must not look dead".
+8. Placeholder contrast (frontend, nit). The text uses `text-terminal-foreground/70`, like the sibling states in `TerminalPane.tsx`, instead of `text-muted-foreground`.
+9. The dialog probe is tied to shadcn markup (frontend, nit). Not changed; walk 8.5 also verifies that the command palette and the Quake overlay move the zone away from `terminal`, because the guard checks the zone first.

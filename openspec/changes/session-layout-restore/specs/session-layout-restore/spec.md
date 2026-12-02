@@ -170,21 +170,31 @@ The restore SHALL skip a saved session that is missing from the workspaces, has 
 - **THEN** the pane layout holds `[s1, s2]` with sizes `[50, 50]`, and the TopBar tabs are `[s1, s2]`
 
 ### Requirement: Restored panes start in a queue
-The restore SHALL queue the pane sessions: the focused pane first, then the others from left to right. A queued pane SHALL call `start_claude_session` only after the previous queued session has settled. A session SHALL settle when its terminal first shows a non-blank cell, when its start fails at any step, or 8 seconds after `start_claude_session` returns. A session that is not queued SHALL start at once.
+The restore SHALL queue the pane sessions: the focused pane first, then the others from left to right. A queued pane SHALL call `start_claude_session` only after the previous queued session has settled. A session SHALL settle when the agent of that Nergal session sends its first hook event (Claude Code `SessionStart`), when its start fails at any step, or 8 seconds after `start_claude_session` returns, whichever comes first. Terminal output, including the shell prompt and the echoed launch line, SHALL NOT settle a session. A queued session that is dropped while its start is in progress SHALL keep the queue held until that start resolves. A session that is not queued SHALL start at once.
 
 #### Scenario: Start order
 - **GIVEN** the saved layout has panes `[s1, s2, s3]` and `focused_index` 1
 - **WHEN** the layout is restored
 - **THEN** `start_claude_session` is called first for `s2`, then for `s1`, then for `s3`
 
-#### Scenario: The next start waits for output
+#### Scenario: The next start waits for the agent
 - **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
-- **WHEN** 3 seconds pass with only blank cells in the terminal of `s2`
+- **WHEN** 3 seconds pass with no hook event for `s2`
 - **THEN** `start_claude_session` has not been called for `s1`
-- **AND** it is called for `s1` right after the terminal of `s2` shows a non-blank cell
+- **AND** it is called for `s1` right after the first hook event of `s2` (`session_start`)
 
-#### Scenario: A silent session times out
-- **GIVEN** the restore queued `[s2, s1]` and the terminal of `s2` stays blank
+#### Scenario: Terminal output does not settle a session
+- **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
+- **WHEN** the terminal of `s2` shows the shell prompt and the echoed launch line
+- **THEN** `start_claude_session` has not been called for `s1`
+
+#### Scenario: A hook event of another session or another type does not settle
+- **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
+- **WHEN** a `session_start` event arrives for `s1`, or a `pre_tool_use` event arrives for `s2`
+- **THEN** `start_claude_session` has not been called for `s1`
+
+#### Scenario: A session without hooks times out
+- **GIVEN** the restore queued `[s2, s1]` and `s2` sends no hook event
 - **WHEN** 8 seconds pass after `start_claude_session` returned for `s2`
 - **THEN** `start_claude_session` is called for `s1`
 
@@ -203,6 +213,17 @@ The restore SHALL queue the pane sessions: the focused pane first, then the othe
 - **WHEN** the user closes the pane of `s2` before `start_claude_session` is called for it
 - **THEN** `start_claude_session` is never called for `s2` from this spawn, and it is called for `s1`
 
+#### Scenario: A drop during the start holds the queue
+- **GIVEN** the restore queued `[s2, s1]`, `s2` got its turn, and `checkLive` passed so `start_claude_session` is in progress for `s2`
+- **WHEN** the user closes the pane of `s2` before `start_claude_session` returns
+- **THEN** `start_claude_session` has not been called for `s1`
+- **AND** it is called for `s1` once the start of `s2` has resolved
+
+#### Scenario: A stale request for a claimed id keeps the id
+- **GIVEN** a spawn of `s1` is waiting for its turn and another caller claims `s1` through `claimNow`
+- **WHEN** the waiting spawn resolves with `false` while `s1` is still queued
+- **THEN** it stops with no toast and does not drop `s1`, so the claimed `s1` stays in flight and the next id waits
+
 #### Scenario: A session opened by the user skips the queue
 - **GIVEN** the restore queued `[s1, s2]`, `s1` is still starting, and tab `s3` is in no pane
 - **WHEN** the user opens `s3` beside
@@ -216,8 +237,13 @@ A restored pane session that starts from the queue SHALL take the keyboard focus
 - **WHEN** `s1` gets its turn and its terminal starts
 - **THEN** the keyboard focus stays in the command palette
 
+#### Scenario: A slow restore does not move the zone under an open dialog
+- **GIVEN** a saved layout with a pane session and a dialog (`[data-slot="dialog-content"]` or `[role="dialog"]`) opened before `get_session_layout` resolves
+- **WHEN** the restore applies the layout
+- **THEN** the layout is restored and the focus zone does not change to `terminal`
+
 ### Requirement: A waiting pane shows its state
-A pane whose session waits in the queue SHALL show the text `Waiting to resume` instead of a blank terminal. The text SHALL go away when the session gets its turn. A queued session that leaves its pane before its turn SHALL leave the queue and SHALL never start from the queue.
+A pane whose session waits in the queue SHALL show the text `Waiting to resume`, with a pulse indicator, instead of a blank terminal. The placeholder SHALL be announced to assistive technology as a polite status (`role="status"`) and SHALL use the terminal foreground color family. The text SHALL go away when the session gets its turn. A queued session that leaves its pane before its turn SHALL leave the queue and SHALL never start from the queue.
 
 #### Scenario: The placeholder while waiting
 - **GIVEN** the restore queued `[s2, s1]` and `s2` is still starting

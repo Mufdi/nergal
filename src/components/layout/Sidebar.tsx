@@ -746,34 +746,50 @@ function WorkspacesView() {
         <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
           Workspaces
         </span>
+        <TooltipProvider delay={0}>
         <div className="flex items-center gap-1">
           {workspaces.length > 1 && (
-            <button
-              onClick={() => setReorderMode((v) => !v)}
-              aria-label={reorderMode ? "Done reordering" : "Reorder workspaces"}
-              aria-pressed={reorderMode}
-              className={`flex size-5 items-center justify-center rounded transition-colors ${
-                reorderMode
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    onClick={() => setReorderMode((v) => !v)}
+                    aria-label={reorderMode ? "Done reordering" : "Reorder workspaces"}
+                    aria-pressed={reorderMode}
+                    className={`flex size-5 items-center justify-center rounded transition-colors ${
+                      reorderMode
+                        ? "bg-primary/15 text-primary"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  />
+                }
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="7 8 4 11 7 14" /><polyline points="17 8 20 11 17 14" />
+                  <line x1="4" y1="11" x2="20" y2="11" /><line x1="12" y1="4" x2="12" y2="20" />
+                </svg>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{reorderMode ? "Done reordering" : "Reorder workspaces"}</TooltipContent>
+            </Tooltip>
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  onClick={handleAddWorkspace}
+                  className="flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label="Add workspace"
+                />
+              }
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="7 8 4 11 7 14" /><polyline points="17 8 20 11 17 14" />
-                <line x1="4" y1="11" x2="20" y2="11" /><line x1="12" y1="4" x2="12" y2="20" />
+                <path d="M12 5v14" /><path d="M5 12h14" />
               </svg>
-            </button>
-          )}
-          <button
-            onClick={handleAddWorkspace}
-            className="flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground transition-colors"
-            aria-label="Add workspace"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 5v14" /><path d="M5 12h14" />
-            </svg>
-          </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Add workspace</TooltipContent>
+          </Tooltip>
         </div>
+        </TooltipProvider>
       </div>
 
       {(() => {

@@ -18,6 +18,7 @@ import { expandRightPanelAtom, activePanelViewAtom, openTabAction, rightPanelCol
 import { panesCollapseKey, planReviewMayOpen, shouldApplyPreset } from "@/stores/panesLayoutRule";
 import { activeSessionIdAtom, paneCountAtom } from "@/stores/workspace";
 import { planReviewStatusMapAtom, planStateMapAtom } from "@/stores/plan";
+import { defaultRightPanelSizes } from "@/lib/rightPanelWidth";
 import { toggleSidebarAtom, toggleRightPanelAtom, focusZoneAtom } from "@/stores/shortcuts";
 
 import { layoutPresetAtom, PRESET_SIZES, sessionLayoutPresetAtom, terminalFullscreenAtom, type LayoutPreset } from "@/stores/layout";
@@ -51,6 +52,8 @@ import {
 import { usePanelRef } from "react-resizable-panels";
 
 const COLLAPSED_SIZE_PX = 0;
+const INITIAL_SIDEBAR_PCT = 15;
+const INITIAL_SIZES = defaultRightPanelSizes(INITIAL_SIDEBAR_PCT);
 
 export function Workspace() {
   useKeyboardShortcuts();
@@ -93,6 +96,22 @@ export function Workspace() {
     );
   }
 
+  function resizeRightToDefault() {
+    const sidebarPct = sidebarPanelRef.current?.getSize().asPercentage ?? INITIAL_SIDEBAR_PCT;
+    const sizes = defaultRightPanelSizes(sidebarPct);
+    centerPanelRef.current?.resize(`${sizes.center}%`);
+    rightPanelRef.current?.resize(`${sizes.right}%`);
+  }
+
+  function expandRight() {
+    const right = rightPanelRef.current;
+    if (!right) return;
+    if (right.isCollapsed()) {
+      right.expand();
+      resizeRightToDefault();
+    }
+  }
+
   // Redistribute space when sidebar collapses/expands manually
   const prevSidebarCollapsed = useRef(sidebarCollapsed);
   useEffect(() => {
@@ -104,14 +123,7 @@ export function Workspace() {
     if (!center || !right || right.isCollapsed()) return;
 
     requestAnimationFrame(() => {
-      if (sidebarCollapsed) {
-        center.resize("50%");
-        right.resize("50%");
-      } else {
-        const sizes = PRESET_SIZES[layoutPreset];
-        center.resize(`${sizes.center}%`);
-        right.resize(`${sizes.right}%`);
-      }
+      resizeRightToDefault();
     });
   }, [sidebarCollapsed, layoutPreset]);
 
@@ -138,8 +150,7 @@ export function Workspace() {
         openTab({ tab: { id: `plan-${planState.path}`, type: "plan", label: planName, data: { path: planState.path } }, isPinned: true });
         setActivePanelView("plan");
         requestAnimationFrame(() => {
-          const panel = rightPanelRef.current;
-          if (panel) panel.expand();
+          expandRight();
         });
         return;
       }
@@ -186,7 +197,6 @@ export function Workspace() {
 
     requestAnimationFrame(() => {
       const sidebar = sidebarPanelRef.current;
-      const center = centerPanelRef.current;
       const right = rightPanelRef.current;
 
       if (sizes.sidebarAutoCollapse) {
@@ -208,9 +218,8 @@ export function Workspace() {
       if (userOverride === false) {
         if (right) {
           if (right.isCollapsed()) right.expand();
-          if (sizes.right > 0) right.resize(`${sizes.right}%`);
+          if (sizes.right > 0) resizeRightToDefault();
         }
-        if (center && sizes.center > 0) center.resize(`${sizes.center}%`);
         return;
       }
       if (sizes.right === 0) {
@@ -218,9 +227,8 @@ export function Workspace() {
       } else {
         if (right) {
           if (right.isCollapsed()) right.expand();
-          right.resize(`${sizes.right}%`);
+          resizeRightToDefault();
         }
-        if (center) center.resize(`${sizes.center}%`);
       }
     });
   }, [layoutPreset, sidebarCollapsed, activeSessionId, rightCollapsedMap, setSessionPreset, paneCount]);
@@ -244,8 +252,7 @@ export function Workspace() {
   // Expand right panel when expandSignal changes
   useEffect(() => {
     if (expandSignal > 0) {
-      const panel = rightPanelRef.current;
-      if (panel) panel.expand();
+      expandRight();
     }
   }, [expandSignal]);
 
@@ -261,8 +268,7 @@ export function Workspace() {
       setChipModeMap((prev) => ({ ...prev, [activeSessionId]: "conflicts" }));
       setActivePanelView("git");
       requestAnimationFrame(() => {
-        const panel = rightPanelRef.current;
-        if (panel) panel.expand();
+        expandRight();
       });
     }
     prevConflictCountRef.current = count;
@@ -286,8 +292,7 @@ export function Workspace() {
         openTab({ tab: { id: `plan-${planState.path}`, type: "plan", label: planName, data: { path: planState.path } }, isPinned: true });
         setActivePanelView("plan");
         requestAnimationFrame(() => {
-          const panel = rightPanelRef.current;
-          if (panel) panel.expand();
+          expandRight();
           setFocusZone("panel");
           document
             .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
@@ -326,7 +331,7 @@ export function Workspace() {
     const panel = rightPanelRef.current;
     if (!panel) return;
     if (rightCollapsed) {
-      panel.expand();
+      expandRight();
       requestAnimationFrame(() => {
         setFocusZone("panel");
         document
@@ -378,7 +383,7 @@ export function Workspace() {
           <ResizablePanel
             id="center"
             panelRef={centerPanelRef}
-            defaultSize="42%"
+            defaultSize={`${INITIAL_SIZES.center}%`}
             minSize="25%"
           >
             <div className="flex h-full flex-col gap-2">
@@ -408,7 +413,7 @@ export function Workspace() {
           <ResizablePanel
             id="right"
             panelRef={rightPanelRef}
-            defaultSize="43%"
+            defaultSize={`${INITIAL_SIZES.right}%`}
             minSize="15%"
             maxSize="65%"
             collapsible

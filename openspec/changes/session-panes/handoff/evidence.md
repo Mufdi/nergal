@@ -66,3 +66,16 @@ Error: Invalid 1 panel layout: 33.333333333333336%, 33.333333333333336%, 33.3333
 
 Failing: `equalPaneLayout.test.ts` 7, `paneFullscreen.test.ts` 3, `rightPanelWidth.test.ts` 6, `panesToastCopy.test.ts` 1 ("also offers hiding the right panel when it is open"). Not component-rendered: vitest here has no jsdom, so W2 and W1 are tested through pure helpers.
 
+
+## Walk 1 Build
+
+W1 `equalPaneLayout.ts` applies only when the registered panel set matches (never throws), retried from the Group layout callbacks in `TerminalManager.tsx`. W2 `paneFullscreen.ts` drives `data-pane-fullscreen` on each panel (hidden panels stay mounted, `display: none`; `fit` already skips zero-size hosts) and refits all panes when the modes change. W3 `rightPanelWidth.ts` feeds `PRESET_SIZES`, `Workspace.tsx` and the no-room toast.
+
+```
+pnpm test: 123 files, 1316 tests passed
+npx tsc --noEmit: clean
+pnpm build: built
+cargo clippy -- -D warnings: exit 0
+cargo test: 2065 passed, 5 ignored
+work-gates session-panes: 6a PASS, 6b PASS, 6c PASS, 6d PASS, 2. Red locks PASS (17 locked files unchanged)
+```

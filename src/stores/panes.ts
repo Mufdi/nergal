@@ -15,6 +15,7 @@ import {
   type PaneLayout,
 } from "@/lib/paneLayout";
 import { NO_SESSION_PANEL_KEY, PANES_PANEL_KEY, rightPanelCollapsedMapAtom } from "./panelCollapse";
+import { panesCollapseKey } from "./panesLayoutRule";
 import { toastsAtom } from "./toast";
 import { activeSessionIdAtom, paneLayoutAtom } from "./workspace";
 
@@ -36,9 +37,11 @@ export const openInNewPaneAction = atom(
   (get, set, args: { sessionId: string; capacity: number }): OpenPaneResult => {
     const { layout, result } = openPaneBeside(get(paneLayoutAtom), args.sessionId, args.capacity);
     if (result === "no-room") {
+      const rightOpen = get(rightPanelCollapsedMapAtom)[panesCollapseKey(get(paneLayoutAtom).panes.length, get(activeSessionIdAtom))] === false;
+      const advice = rightOpen ? "Close a pane, hide the right panel, or widen the window." : "Close a pane or widen the window.";
       set(toastsAtom, {
         message: "No room for another pane",
-        description: `Each pane needs at least ${MIN_PANE_COLS} columns. Close a pane or widen the window.`,
+        description: `Each pane needs at least ${MIN_PANE_COLS} columns. ${advice}`,
         type: "info",
       });
       return result;

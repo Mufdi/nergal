@@ -78,9 +78,9 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 
 ## 8c. Walk 1 fixes
 
-- [ ] 8c.1 Test (Red): `src/lib/equalPaneLayout.test.ts` (W1, opening or closing a pane never throws and the equal layout applies once the panel set matches)
-- [ ] 8c.2 Test (Red): `src/components/terminal/paneFullscreen.test.ts` (W2, fullscreen shows only the focused pane and keeps the others mounted)
-- [ ] 8c.3 Test (Red): `src/lib/rightPanelWidth.test.ts` (W3, right panel default is a third of the useful width, presets included) and `src/stores/panesToastCopy.test.ts` (W3, the no-room toast names the right panel when it is open; copy change of a locked test, ruling in `handoff/evidence.md`)
+- [x] 8c.1 Test (Red): `src/lib/equalPaneLayout.test.ts` (W1, opening or closing a pane never throws and the equal layout applies once the panel set matches)
+- [x] 8c.2 Test (Red): `src/components/terminal/paneFullscreen.test.ts` (W2, fullscreen shows only the focused pane and keeps the others mounted)
+- [x] 8c.3 Test (Red): `src/lib/rightPanelWidth.test.ts` (W3, right panel default is a third of the useful width, presets included) and `src/stores/panesToastCopy.test.ts` (W3, the no-room toast names the right panel when it is open; copy change of a locked test, ruling in `handoff/evidence.md`)
 
 ## 9. Verification
 

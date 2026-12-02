@@ -1,3 +1,4 @@
-export function defaultRightPanelSizes(_sidebarPct: number): { center: number; right: number } {
-  return { center: 50, right: 50 };
+export function defaultRightPanelSizes(sidebarPct: number): { center: number; right: number } {
+  const useful = 100 - sidebarPct;
+  return { center: (useful * 2) / 3, right: useful / 3 };
 }

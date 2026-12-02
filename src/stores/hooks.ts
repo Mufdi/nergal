@@ -2,6 +2,7 @@ import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planRe
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import { settleOnAgentReady } from "@/lib/agentReady";
+import { settleOnAgentStatus } from "@/lib/agentStatusReady";
 import { restoreLaunchQueue } from "./restoreQueue";
 import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
 import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, type AgentStatus } from "./workspace";
@@ -410,6 +411,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
     await listen<AgentStatus & { session_id: string }>("agent:status-update", (payload) => {
       const sid = payload.session_id;
       if (!sid) return;
+      settleOnAgentStatus(restoreLaunchQueue, payload);
       const { session_id: _, ...data } = payload;
       set(agentStatusMapAtom, (prev) => ({ ...prev, [sid]: data }));
       const signature = prSignature(payload.github_pr);

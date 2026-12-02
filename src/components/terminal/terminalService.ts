@@ -189,6 +189,7 @@ const paneHosts = new Map<string, HTMLDivElement>();
 const paneKeys = new Map<string, string>();
 let centerFocusListener: ((key: string) => void) | null = null;
 let deferredFocusGuard: (() => boolean) | null = null;
+let terminalReadyListener: ((key: string) => void) | null = null;
 
 // Prime TERM_THEME from CSS tokens before the first session can paint.
 // The atlas keys glyphs by `(ch, fg, …)` so a later color flip lazily
@@ -367,6 +368,10 @@ export function setPaneHost(paneId: string, el: HTMLDivElement | null): void {
 
 export function setDeferredFocusGuard(fn: (() => boolean) | null): void {
   deferredFocusGuard = fn;
+}
+
+export function setTerminalReadyListener(fn: ((key: string) => void) | null): void {
+  terminalReadyListener = fn;
 }
 
 export function setCenterFocusListener(fn: ((key: string) => void) | null): void {
@@ -723,6 +728,7 @@ async function showTerminal(opts: {
         // wezterm starts out "focused"; align it so an app enabling DECSET 1004
         // later in an unfocused terminal gets `CSI I` on the first real focus.
         sendFocus(entry, hasInputFocus(entry));
+        if (region === "center" && !hiddenAtEnd) terminalReadyListener?.(key);
 
         if (region === "quake" && activeIds.get(region) !== key) {
           container.style.display = "none";

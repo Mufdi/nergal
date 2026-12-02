@@ -1140,3 +1140,11 @@ body {
   0%, 100% { opacity: 0.3; }
   50% { opacity: 1; }
 }
+
+/* Hidden panes stay mounted so their terminals and PTYs keep running; the library sets flex-grow inline, hence !important. */
+[data-panel][data-pane-fullscreen="hidden"] {
+  display: none !important;
+}
+[data-panel][data-pane-fullscreen="shown"] {
+  flex-grow: 1 !important;
+}

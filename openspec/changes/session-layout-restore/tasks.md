@@ -58,8 +58,8 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 ## 8c. Walk 1 fixes
 
-- [ ] 8c.1 Test (Red): `src/stores/restoreFocusClaim.test.ts` (W4, the focused restored pane gets the focus when its terminal is ready, user input cancels the claim, an open dialog drops it)
-- [ ] 8c.2 Test (Red): `src/lib/agentStatusReady.test.ts` (W5, the first `agent:status-update` of the in-flight session settles the queue, another session does not, the `session_start` rule still holds)
+- [x] 8c.1 Test (Red): `src/stores/restoreFocusClaim.test.ts` (W4, the focused restored pane gets the focus when its terminal is ready, user input cancels the claim, an open dialog drops it)
+- [x] 8c.2 Test (Red): `src/lib/agentStatusReady.test.ts` (W5, the first `agent:status-update` of the in-flight session settles the queue, another session does not, the `session_start` rule still holds)
 
 ## 8. Verification
 

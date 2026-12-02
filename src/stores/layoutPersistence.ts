@@ -11,6 +11,7 @@ import {
 import { appStore } from "./jotaiStore";
 import { replaceLayoutAction } from "./panes";
 import { restoreLaunchQueue } from "./restoreQueue";
+import { createRestoreFocusClaim } from "./restoreFocusClaim";
 import { focusZoneAtom } from "./shortcuts";
 import {
   expandedWorkspaceIdsAtom,
@@ -29,7 +30,48 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: Promise<void> | null = null;
 let restoreStarted = false;
 
+let focusSessionHandler: ((sessionId: string) => void) | null = null;
+let removeInputListeners: (() => void) | null = null;
+
+const focusClaim = createRestoreFocusClaim({
+  setZone: (zone) => appStore.set(focusZoneAtom, zone),
+  focusSession: (sessionId) => focusSessionHandler?.(sessionId),
+  dialogOpen: hasOpenDialog,
+});
+
+function disarmInputListeners() {
+  removeInputListeners?.();
+  removeInputListeners = null;
+}
+
+export function setRestoreFocusHandler(fn: ((sessionId: string) => void) | null) {
+  focusSessionHandler = fn;
+}
+
+export function restoreFocusTerminalReady(sessionId: string) {
+  focusClaim.terminalReady(sessionId);
+  if (!focusClaim.isArmed()) disarmInputListeners();
+}
+
+function armRestoreFocus(sessionId: string) {
+  disarmInputListeners();
+  focusClaim.arm(sessionId);
+  if (typeof window === "undefined") return;
+  const cancel = () => {
+    focusClaim.cancel();
+    disarmInputListeners();
+  };
+  window.addEventListener("pointerdown", cancel, true);
+  window.addEventListener("keydown", cancel, true);
+  removeInputListeners = () => {
+    window.removeEventListener("pointerdown", cancel, true);
+    window.removeEventListener("keydown", cancel, true);
+  };
+}
+
 export function resetLayoutPersistenceForTests() {
+  focusClaim.cancel();
+  disarmInputListeners();
   if (timer !== null) clearTimeout(timer);
   timer = null;
   lastSaved = null;
@@ -139,6 +181,9 @@ export async function restoreLayoutOnce(
     const { focusTerminal } = appStore.set(restoreSessionLayoutAction, { saved, workspaces });
     // Workspace's mount effect hands the zone to the sidebar in an animation frame; set it after that.
     if (focusTerminal) {
+      const { panes, focusedIndex } = appStore.get(paneLayoutAtom);
+      const focusedSession = panes[focusedIndex]?.sessionId;
+      if (focusedSession) armRestoreFocus(focusedSession);
       nextFrame(() => {
         if (!hasOpenDialog()) appStore.set(focusZoneAtom, "terminal");
       });

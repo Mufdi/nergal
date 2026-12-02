@@ -49,3 +49,16 @@ Stubs (no-op) added so the tests fail on assertions: `src/stores/restoreFocusCla
 
 Failing: `restoreFocusClaim.test.ts` 5 (honoring and replacing the claim), `agentStatusReady.test.ts` 1 ("releases the in-flight id on the first status update of that session, without waiting for the timeout"). The cancel, other-session and timeout cases pass against the stubs by design. Full run: Test Files 6 failed | 117 passed; Tests 23 failed | 1293 passed.
 
+
+## Walk 1 Build
+
+W4 `restoreFocusClaim.ts` is armed by `restoreLayoutOnce` for the focused restored session, cancelled by a capture-phase pointerdown or keydown, and honored from `terminalService`'s ready listener (set in `TerminalManager.tsx`). W5 `agentStatusReady.ts` is called from the `agent:status-update` listener in `hooks.ts`.
+
+```
+pnpm test: 123 files, 1316 tests passed
+npx tsc --noEmit: clean
+pnpm build: built
+cargo clippy -- -D warnings: exit 0
+cargo test: 2065 passed, 5 ignored
+work-gates session-layout-restore: 6a PASS, 6b PASS, 6c PASS, 6d PASS, 2. Red locks PASS (12 locked files unchanged)
+```

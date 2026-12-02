@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import { activePanelCategoryAtom, type PanelCategory } from "./rightPanel";
 import { activeSessionIdAtom } from "./workspace";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { defaultRightPanelSizes } from "@/lib/rightPanelWidth";
 
 export type LayoutPreset = "terminal-focus" | "doc-review" | "tool-workspace";
 
@@ -21,14 +22,12 @@ export const PRESET_SIZES: Record<LayoutPreset, PresetSizes> = {
   },
   "doc-review": {
     sidebar: 15,
-    center: 42,
-    right: 43,
+    ...defaultRightPanelSizes(15),
     sidebarAutoCollapse: false,
   },
   "tool-workspace": {
     sidebar: 15,
-    center: 42,
-    right: 43,
+    ...defaultRightPanelSizes(15),
     sidebarAutoCollapse: false,
   },
 };

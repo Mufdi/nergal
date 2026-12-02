@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useGroupRef } from "react-resizable-panels";
 import { paneLayoutAtom } from "@/stores/workspace";
@@ -8,10 +8,14 @@ import { focusZoneAtom } from "@/stores/shortcuts";
 import { terminalFullscreenAtom } from "@/stores/layout";
 import { focusPaneBySessionAction, setPaneSizesAction } from "@/stores/panes";
 import { hasOpenDialog } from "@/lib/dialogOpen";
+import { restoreFocusTerminalReady, setRestoreFocusHandler } from "@/stores/layoutPersistence";
 import { clampedPaneMinPx, paneMinWidthPx } from "@/lib/paneLayout";
+import { applyEqualPaneLayout } from "@/lib/equalPaneLayout";
+import { cn } from "@/lib/utils";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import * as terminalService from "./terminalService";
 import { TerminalPane } from "./TerminalPane";
+import { fullscreenPaneModes } from "./paneFullscreen";
 
 /// Thin React wrapper over the canvas terminal service. The service owns all
 /// DOM containers, PTY subscriptions, and render state outside React's
@@ -39,15 +43,43 @@ export function TerminalManager() {
     return () => observer.disconnect();
   }, [rowEl]);
 
+  const pendingIdsRef = useRef<string[] | null>(null);
+
+  const flushPendingLayout = useCallback(() => {
+    const ids = pendingIdsRef.current;
+    const group = groupRef.current;
+    if (!ids || !group) return;
+    if (applyEqualPaneLayout(group, ids)) pendingIdsRef.current = null;
+  }, [groupRef]);
+
   useEffect(() => {
-    const ids = idKey.split(",");
-    groupRef.current?.setLayout(Object.fromEntries(ids.map((id) => [id, 100 / ids.length])));
-  }, [idKey, groupRef]);
+    pendingIdsRef.current = idKey.split(",");
+    flushPendingLayout();
+  }, [idKey, flushPendingLayout]);
+
+  const modes = useMemo(
+    () => fullscreenPaneModes(panes, focusedIndex, fullscreen),
+    [panes, focusedIndex, fullscreen],
+  );
+  const modeKey = modes.map((m) => m.mode).join(",");
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => terminalService.fitAllPanes());
+    return () => cancelAnimationFrame(frame);
+  }, [modeKey]);
 
   useEffect(() => {
     terminalService.setCenterFocusListener((key) => focusPaneBySession(key));
     return () => terminalService.setCenterFocusListener(null);
   }, [focusPaneBySession]);
+
+  useEffect(() => {
+    setRestoreFocusHandler(() => terminalService.focusActive());
+    terminalService.setTerminalReadyListener(restoreFocusTerminalReady);
+    return () => {
+      setRestoreFocusHandler(null);
+      terminalService.setTerminalReadyListener(null);
+    };
+  }, []);
 
   useEffect(() => {
     terminalService.setDeferredFocusGuard(
@@ -80,12 +112,23 @@ export function TerminalManager() {
       data-pane-row=""
       groupRef={groupRef}
       elementRef={setRowEl}
-      onLayoutChanged={(sizes) => setPaneSizes(sizes)}
+      onLayoutChange={flushPendingLayout}
+      onLayoutChanged={(sizes) => {
+        flushPendingLayout();
+        // Hidden panels report a collapsed width that would overwrite the saved split.
+        if (modeKey.includes("hidden")) return;
+        setPaneSizes(sizes);
+      }}
     >
       {panes.map((pane, i) => (
         <Fragment key={pane.id}>
-          {i > 0 && <ResizableHandle />}
-          <ResizablePanel id={pane.id} defaultSize={`${pane.size}%`} minSize={minSize}>
+          {i > 0 && <ResizableHandle className={cn(modes[i].mode !== "normal" && "hidden")} />}
+          <ResizablePanel
+            id={pane.id}
+            defaultSize={`${pane.size}%`}
+            minSize={minSize}
+            data-pane-fullscreen={modes[i].mode}
+          >
             <TerminalPane
               pane={pane}
               index={i}

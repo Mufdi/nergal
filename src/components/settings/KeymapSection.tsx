@@ -371,6 +371,11 @@ export function KeymapSection() {
                         {LEADER_OS_HINT}
                       </p>
                     )}
+                    {action.id === "focus-panel" && (
+                      <p className="px-3 pb-1.5 text-[10px] text-muted-foreground/50">
+                        Bound to the physical key two keys right of L ({"{"} on Spanish/LatAm layouts, ' elsewhere).
+                      </p>
+                    )}
                     {action.id === "focus-terminal" && (
                       <p className="px-3 pb-1.5 text-[10px] text-muted-foreground/50">
                         Bound to the physical key right of L (Ñ on Spanish layouts, ; elsewhere) — rebind it

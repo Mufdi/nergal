@@ -48,7 +48,7 @@ reference.
 
 | Layer | Keys | Meaning | Rule |
 |-------|------|---------|------|
-| **Core** | `Ctrl+{key}` | Global + OS-mirroring | if the OS / a browser / an editor already binds it, match them (`Ctrl+1..9` sessions, `Ctrl+B` sidebar, `Ctrl+K` palette, `Ctrl+,` settings, `Ctrl+S` save, `Ctrl+W` close, `Ctrl+Enter` fullscreen, `Ctrl+Tab` cycle, `Ctrl+Space` leader) |
+| **Core** | `Ctrl+{key}` | Global + OS-mirroring | if the OS / a browser / an editor already binds it, match them (`Ctrl+1..9` sessions, `Ctrl+B` sidebar, `Ctrl+K` palette, `Ctrl+,` settings, `Ctrl+S` save, `Ctrl+W` close, `Ctrl+Enter` fullscreen, `Ctrl+Tab` cycle, `Ctrl+Space` leader; deliberate exceptions: `Ctrl+Ñ` focus terminal and its sibling `Ctrl+{` focus right panel, the key right of Ñ, `code: Quote`) |
 | **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, files, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
 | **Leader** | `Ctrl+Space` then `{key}` | **ACTION verb** / secondary surface (the long tail) | two discrete presses, 2 s timeout, which-key popover after a 150 ms hesitation; flat namespace in v1 (`leader p`, `leader m`, …) — see §1.3 |
 | **App-scope** | a subset of Core/Surfaces keys | yields to the agent CLI when disputed | `Ctrl+B/W/S/L`, `Alt+↑/↓` — gated by `keyboard_ownership`, §1.4 |
@@ -112,6 +112,7 @@ Three movement granularities, consistently bound:
 | Tier | Keys | Mechanism |
 |------|------|-----------|
 | Between modules (sidebar ↔ terminal ↔ panel) | `Alt+←/→` | `shortcuts.ts`: `focus-left` / `focus-right`; inside the terminal zone with 2+ panes they walk the panes first and leave the zone only at the edge panes (`paneWalk`) |
+| Between modules, straight to the panel | `Ctrl+{` | `shortcuts.ts`: `focus-panel`; acts only when the right panel is open and visible and DOM focus is not already inside it |
 | Within a list (rows of the focused module) | `Alt+↑/↓` | `shortcuts.ts`: `nav-up` / `nav-down` (`scope: "app"`) |
 | Between sibling views inside a panel (chips, tabs) | `Shift+←/→` | Component-local handlers (§2) |
 

@@ -22,6 +22,7 @@ import {
 } from "@/stores/leader";
 import { zenModeAtom, prZenAtom } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
+import { isZenCovering } from "@/lib/zenCover";
 import {
   scratchpadOpenAtom,
   scratchpadActiveTabIdAtom,
@@ -50,7 +51,7 @@ export function useKeyboardShortcuts() {
   const zenState = useAtomValue(zenModeAtom);
   const conflictsZen = useAtomValue(conflictsZenOpenAtom);
   const prZen = useAtomValue(prZenAtom);
-  const zenOpen = zenState.open || conflictsZen || prZen !== null;
+  const zenOpen = isZenCovering(zenState, conflictsZen, prZen);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {

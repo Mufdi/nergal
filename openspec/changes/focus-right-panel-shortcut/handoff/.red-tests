@@ -1,0 +1,3 @@
+7a49e295cecdabd71f1a9d7000e18e07325c2d38  src/lib/keymap.test.ts
+d97c8aa26ad9324d749b45eeb704e77c947e010b  src/stores/paneShortcuts.test.ts
+661e1aac16df7cc07f94f3339f2fa77bb357b00a  src/stores/shortcuts.test.ts

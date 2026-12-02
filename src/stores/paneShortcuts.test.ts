@@ -32,6 +32,11 @@ import type { PaneLayout } from "@/lib/paneLayout";
 import { appStore } from "./jotaiStore";
 import { focusZoneAtom, shortcutRegistryAtom, type FocusZone } from "./shortcuts";
 import { paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { terminalFullscreenAtom } from "./layout";
+import { conflictsZenOpenAtom } from "./conflict";
+import { zenModeAtom, prZenAtom, type PrZenTarget } from "./zenMode";
+import { activePanelViewAtom, expandRightPanelAtom } from "./rightPanel";
+import { toggleRightPanelAtom } from "./shortcuts";
 
 function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -55,6 +60,7 @@ function stubDocument(visibleZones: FocusZone[]) {
   const element = {
     focus: vi.fn(),
     blur: vi.fn(),
+    contains: vi.fn((_node: unknown) => false),
     querySelector: () => null,
     querySelectorAll: () => [],
     removeAttribute: vi.fn(),
@@ -67,6 +73,7 @@ function stubDocument(visibleZones: FocusZone[]) {
       visibleZones.some((z) => selector === `[data-focus-zone='${z}']`) ? element : null,
     querySelectorAll: () => [],
   });
+  return element;
 }
 
 const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.sessionId);
@@ -294,5 +301,91 @@ describe("Ctrl+Tab with two or more panes", () => {
     press("prev-tab");
 
     expect(sessionsOf()).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("focus-panel (Ctrl+{)", () => {
+  const initialZen = appStore.get(zenModeAtom);
+
+  afterEach(() => {
+    appStore.set(terminalFullscreenAtom, false);
+    appStore.set(zenModeAtom, initialZen);
+    appStore.set(conflictsZenOpenAtom, false);
+    appStore.set(prZenAtom, null);
+  });
+
+  it.each<FocusZone>(["terminal", "sidebar"])(
+    "focuses the open panel from the %s zone and keeps the focused pane",
+    (zone) => {
+      appStore.set(paneLayoutAtom, layout(["s1", "s2", "s3"], 1));
+      appStore.set(focusZoneAtom, zone);
+      const panel = stubDocument(["sidebar", "terminal", "panel"]);
+
+      press("focus-panel");
+
+      expect(appStore.get(focusZoneAtom)).toBe("panel");
+      expect(panel.focus).toHaveBeenCalledTimes(1);
+      expect(focusedIndex()).toBe(1);
+    },
+  );
+
+  it("does not open a closed panel", () => {
+    const panel = stubDocument(["sidebar", "terminal"]);
+    const expand = appStore.get(expandRightPanelAtom);
+    const toggle = appStore.get(toggleRightPanelAtom);
+    const view = appStore.get(activePanelViewAtom);
+
+    press("focus-panel");
+
+    expect(appStore.get(focusZoneAtom)).toBe("terminal");
+    expect(panel.focus).not.toHaveBeenCalled();
+    expect(terminalMock.focusActive).not.toHaveBeenCalled();
+    expect(appStore.get(expandRightPanelAtom)).toBe(expand);
+    expect(appStore.get(toggleRightPanelAtom)).toBe(toggle);
+    expect(appStore.get(activePanelViewAtom)).toBe(view);
+  });
+
+  const covered: { name: string; cover: () => void }[] = [
+    { name: "terminal fullscreen", cover: () => appStore.set(terminalFullscreenAtom, true) },
+    { name: "zen mode", cover: () => appStore.set(zenModeAtom, { ...initialZen, open: true }) },
+    { name: "conflicts zen", cover: () => appStore.set(conflictsZenOpenAtom, true) },
+    {
+      name: "pr zen",
+      cover: () => appStore.set(prZenAtom, { number: 1 } as unknown as PrZenTarget),
+    },
+  ];
+
+  it.each(covered)("changes nothing while $name covers the panel", ({ cover }) => {
+    const panel = stubDocument(["sidebar", "terminal", "panel"]);
+    cover();
+
+    press("focus-panel");
+
+    expect(appStore.get(focusZoneAtom)).toBe("terminal");
+    expect(panel.focus).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when DOM focus is already inside the panel", () => {
+    const panel = stubDocument(["sidebar", "terminal", "panel"]);
+    const inside = { closest: (sel: string) => (sel.includes("'panel'") ? panel : null) };
+    vi.stubGlobal("document", { ...document, activeElement: inside });
+    panel.contains.mockImplementation((node: unknown) => node === inside);
+    appStore.set(focusZoneAtom, "panel");
+
+    press("focus-panel");
+
+    expect(panel.focus).not.toHaveBeenCalled();
+    expect(panel.setAttribute).not.toHaveBeenCalled();
+    expect(panel.removeAttribute).not.toHaveBeenCalled();
+  });
+
+  it("refocuses the panel when the stored zone is panel but DOM focus is outside every zone", () => {
+    const panel = stubDocument(["sidebar", "terminal", "panel"]);
+    vi.stubGlobal("document", { ...document, activeElement: { closest: () => null } });
+    appStore.set(focusZoneAtom, "panel");
+
+    press("focus-panel");
+
+    expect(panel.focus).toHaveBeenCalledTimes(1);
   });
 });

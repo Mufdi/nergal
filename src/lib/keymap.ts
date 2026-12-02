@@ -28,6 +28,8 @@ export const KEY_TO_CODE: Record<string, string> = {
   // `ñ` resolves to the Semicolon physical key (Spanish layout) — the same
   // mapping focus-terminal (Ctrl+Ñ) already relies on.
   ñ: "Semicolon",
+  // Names the key right of Ñ: `{` with AltGr on es-ES, unmodified on LatAm layouts.
+  "{": "Quote",
   ",": "Comma", ".": "Period", "/": "Slash",
 };
 

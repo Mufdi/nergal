@@ -43,6 +43,8 @@ import { quakeOpenMapAtom, quakeShellsAtom, addAdHocShell, cycleQuakeShell } fro
 import { clickupSyncStatusAtom } from "./clickup";
 import { linearSyncStatusAtom } from "./linear";
 import { LOCKED_SHORTCUT_IDS } from "@/lib/keymap";
+import { isZenCovering } from "@/lib/zenCover";
+import { zenModeAtom, prZenAtom } from "./zenMode";
 import type { FocusZone } from "@/lib/focusZoneSync";
 
 export type { FocusZone };
@@ -242,6 +244,20 @@ function focusZone(zone: FocusZone) {
       if (items[0]) items[0].setAttribute("data-nav-selected", "true");
     }
   }
+}
+
+function focusPanelIfOpen() {
+  const s = store();
+  const panelEl = document.querySelector("[data-focus-zone='panel']");
+  if (!panelEl) return;
+  if (s.get(terminalFullscreenAtom)) return;
+  if (isZenCovering(s.get(zenModeAtom), s.get(conflictsZenOpenAtom), s.get(prZenAtom))) return;
+  // DOM truth, not focusZoneAtom: the atom goes stale when focus sits outside every zone.
+  const active = document.activeElement;
+  if (panelEl.contains(active)) return;
+  // The plan/spec drawer is a sibling of the panel card, so it sits outside the zone element.
+  if (active?.closest("[data-annotations-drawer]")) return;
+  focusZone("panel");
 }
 
 /// Ctrl+} cycle: hidden→open+focus; visible+unfocused→focus;
@@ -476,6 +492,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   { id: "focus-left", label: "Focus Left", keys: "alt+arrowleft", category: "navigation", keywords: ["move", "focus", "left"], handler: () => walkFocus(-1) },
   { id: "focus-right", label: "Focus Right", keys: "alt+arrowright", category: "navigation", keywords: ["move", "focus", "right"], handler: () => walkFocus(1) },
   { id: "focus-terminal", label: "Focus Terminal", keys: "ctrl+ñ", category: "navigation", keywords: ["terminal", "pty", "cli"], handler: () => focusZone("terminal") },
+  { id: "focus-panel", label: "Focus Right Panel", keys: "ctrl+{", category: "navigation", keywords: ["panel", "right", "focus"], handler: focusPanelIfOpen },
   // Matched by a dedicated handler in useKeyboardShortcuts (the `}` glyph is
   // layout-dependent, so it needs key+code dual matching that parseKeys
   // can't express). Listed here for the command palette.

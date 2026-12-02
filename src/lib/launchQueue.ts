@@ -58,8 +58,9 @@ export function createLaunchQueue(opts: LaunchQueueOptions): LaunchQueue {
   };
 
   // Once the start call is under way a dropped agent still boots, so a hold
-  // keeps the next id waiting for that start instead of overlapping it. A
-  // failed start has nothing left to wait for and passes hold = false.
+  // keeps the next id waiting until that start call resolves. The agent can
+  // still be booting afterwards and overlap the next id; that rare window is
+  // accepted. A failed start has nothing left to wait for and passes hold = false.
   const remove = (id: string, hold: boolean) => {
     if (inFlight === id) {
       if (hold && checkedId === id) dropRequested = true;
@@ -108,6 +109,8 @@ export function createLaunchQueue(opts: LaunchQueueOptions): LaunchQueue {
     started(id) {
       if (inFlight !== id) return;
       if (dropRequested) {
+        // The start call resolved, which ends the hold; the dropped agent may
+        // still be booting, so this does not guarantee no overlap.
         release(id);
         return;
       }

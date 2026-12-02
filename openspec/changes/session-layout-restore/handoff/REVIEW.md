@@ -123,3 +123,47 @@ Scope: `git diff 0bafc701..HEAD` (FRI-641 only), the change artifacts, the domai
 ### Verdict
 
 PASS — 0 Important, 0 Nit. The new commands take a typed, validated struct and use parameterized SQL. Restored ids pass through the live-session filter on the frontend and the `find_session` check on the backend, and no row value reaches a spawn argument. The exposure of the commands equals that of the existing app commands, and no remote content can reach them.
+
+## Adversarial re-review
+
+---
+type: review
+feature: session-layout-restore
+reviewer: adversarial
+reviewed_at: 2026-12-01
+verdict: PASS_WITH_NOTES
+---
+
+Scope: `git diff 72c0929d..HEAD` (test commit `3f3276b1`, fix commit `6e3a8481`) against the Adversarial section above and design Revision 3. Files changed in code: 10. Queue tests run: `agentReady`, `gatedSpawn`, `gatedSpawnReview`, `launchQueue`, `layoutPersistence`, `layoutPersistenceDialog` (6 files, 51 tests, all pass).
+
+### Earlier Important: resolved
+
+- The queue no longer settles on terminal output. `report.output` is a no-op (`src/components/terminal/gatedSpawn.ts:50`). The in-flight id settles only on `settleOnAgentReady` (`src/lib/agentReady.ts:10-13`), called for every `hook:event` that carries a Nergal session id (`src/stores/hooks.ts:116-117`), or on the 8 s timer that `started()` arms (`src/lib/launchQueue.ts:114-115`). `settled` for an id that is not in flight is a no-op (`launchQueue.ts:52`), so `session_start` of other sessions, `/clear` and compaction do not move the queue.
+- The hook reaches Nergal for a resumed session. Claude Code fires `SessionStart` for `--continue` and `--resume` (source `resume`). Nergal installs it globally as `nergal hook send session-start` (`src-tauri/src/setup.rs:8-15`). The restore spawn uses the same `start_claude_session` path as any launch, so the PTY carries `NERGAL_SESSION_ID`, and the agent entry exists before the spawn (`src-tauri/src/commands/workspaces_sessions.rs:491`), so `bind_hook_event` accepts the event (`src-tauri/src/hooks/server.rs:415-429`). `process_event` has no early return before the emit for `SessionStart` (`server.rs:1390-1556`); the event goes out with `event_type` `session_start` (`server.rs:49-50`) and the Nergal id (`server.rs:1555`).
+- A `session_start` that arrives before `started()` releases the id; the later `started()` is a no-op because the id is no longer in flight (`launchQueue.ts:109`). No stale timer stays armed.
+- Codex: when no hook reaches Nergal, the 8 s timer after `started()` releases the id. See the Nit on the design wording.
+
+### Earlier nits: resolved
+
+- `claimNow` superseding a stale request: a `false` turn for an id that is still queued now returns without `abandon` and without `onFailure` (`gatedSpawn.ts:34-39`). A `false` turn from a drop of a waiting id sees `isQueued` false, throws `LaunchDroppedError`, and `abandon` is a no-op because the id is neither in flight nor waiting (`launchQueue.ts:63-69`).
+- Drop after `checkLive`: `drop` keeps the in-flight slot when `checked` ran (`launchQueue.ts:65`). The slot releases at `started()` (`launchQueue.ts:110-113`) or at `abandon` when the start fails (`gatedSpawn.ts:53`). `checkLive` sits right before `spawn` (`terminalService.ts:672-674`) and `start_claude_session` is bounded (5 s shell wait plus 200 ms, `src-tauri/src/pty.rs:1659-1662`), so the hold cannot wedge the queue. A drop before `checkLive` still releases at once. Two agents never start together: `pump` and `claimNow` grant only when nothing is in flight (`launchQueue.ts:40`, `:89`), and the held id stays in flight until it releases.
+- `hasOpenDialog()` (`src/lib/dialogOpen.ts:1-4`) returns false without `document`; only tests hit that branch. In the webview it is the same probe as before. The restore frame now checks it before the zone write (`src/stores/layoutPersistence.ts:141-145`). No `[role="dialog"]` element in `src` stays mounted when closed: `ZenMode` and `VaultSearchModal` render it only when open. `VaultNoteFinder` also renders as the right-panel picker view (`src/components/layout/RightPanel.tsx:272`); while that view shows, the probe is true and the late terminal does not take focus, which is the intended result for a user in the finder.
+- App close: a fallback `close()` after a failed `destroy()` now passes through (`src/App.tsx:104-105`). Comments state the WHY. See the Nit below for the double-close case.
+- Frontend items: `role="status"` and `PulseDots` on the placeholder (`src/components/terminal/TerminalPane.tsx:168-170`).
+
+### Nits
+
+- Nit `src/App.tsx:104-105` — `flushStarted` also passes through a second close that arrives during the 5 s race, not only the fallback `close()` after it. A user who presses close twice while a layout save is in flight gets `destroy()` at once, before the save ends. Before this fix, `hasPendingLayoutSave()` was still true and the second close was prevented. (Pending deletes already behave like this since `0bafc701`, because `flushPendingDeletes` clears the map before it awaits.) The window is short, because the save is one local command. Fix: set a second flag after the race. While the flush runs, prevent and return. After the race, pass through.
+- Nit `src/lib/launchQueue.ts:60-62`, `:110-113` — The hold ends at `started()`, which is the moment the dropped agent's command was typed. The dropped agent then boots in the same time span as the next id, so the comment "instead of overlapping it" claims more than the code does. This matches the spec ("until that start resolves", `specs/session-layout-restore/spec.md:173`) and the window is rare (a pane closed during its own start). Fix: in `started()` with `dropRequested`, arm the normal timer instead of a release, so the dropped session settles on its `session_start` or on the timeout. Or correct the comment.
+- Nit `design.md:193`, `:245` — The design says Codex has no hooks and depends on the timeout. Nergal registers `SessionStart` for Codex too (`src-tauri/src/agents/codex/setup.rs:98`). When Codex hooks are on and the event carries the Nergal id, a Codex pane settles on its hook. Otherwise it settles on the timeout. Both are correct behavior; change the wording to "agents or setups whose hook does not reach Nergal".
+
+### Checked, no finding
+
+- `checkedId` and `dropRequested` reset on every release (`launchQueue.ts:55-56`), so a held state cannot leak to the next id.
+- A drop after `started()` (timer armed) keeps the slot until the hook or the timer, which is the intended settle.
+- `abandon` of an in-flight id releases at once, whether held or not (`launchQueue.ts:66`). A failed start has no agent to wait for.
+- The locked test change in `gatedSpawn.test.ts` is recorded as an orchestrator ruling (`handoff/evidence.md`). The new case asserts no settle on output and one settle on the signal.
+
+### Verdict
+
+PASS_WITH_NOTES — 0 Important, 3 Nits. The queue now waits for the agent's own `SessionStart` or the 8 s timeout, the hook path reaches Nergal for resumed Claude Code sessions, and the new `checked`/`abandon`/hold logic grants one id at a time and always releases.

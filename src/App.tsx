@@ -97,20 +97,28 @@ export function App() {
     let unlisten: (() => void) | undefined;
     let disposed = false;
     let flushStarted = false;
+    let raceSettled = false;
     getCurrentWindow()
       .onCloseRequested(async (event) => {
-        // After the 5s race beats a stuck save, the pending state may never
-        // clear, so the fallback close() must not wait through another race.
-        if (flushStarted || (!hasPendingDeletes() && !hasPendingLayoutSave())) return;
+        // Pending state may never clear after the 5s race beats a stuck save,
+        // so the fallback close() must pass without another race. Until the
+        // race settles, a repeated close stays blocked so it cannot destroy
+        // the window mid-save.
+        if (flushStarted) {
+          if (!raceSettled) event.preventDefault();
+          return;
+        }
+        if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
         flushStarted = true;
         event.preventDefault();
         await Promise.race([
           Promise.all([flushPendingDeletes(), flushLayoutSave()]),
           new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
         ]);
+        raceSettled = true;
         // destroy() force-closes (needs allow-destroy); if it ever fails, the
         // fallback close() re-enters the handler and passes through via
-        // flushStarted — never leave the window stuck open.
+        // raceSettled — never leave the window stuck open.
         try {
           await getCurrentWindow().destroy();
         } catch {

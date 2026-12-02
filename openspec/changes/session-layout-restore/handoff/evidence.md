@@ -36,3 +36,9 @@ Test-writer run, with minimal neutral stubs so every test compiles and fails on 
 - `cargo clippy --all-targets -- -D warnings`: clean (only the pre-existing `pulldown-cmark` manifest warning). `cargo test`: 2063 passed, 0 failed.
 - Comment audit of `git diff -U0 3f3276b1`: every added comment states a WHY.
 - work-gates: 5 SKIP, 6a/6b/6c/6d PASS, 2 PASS (10 locked files unchanged). `openspec validate`: valid.
+
+## Re-review nits
+
+- `rtk proxy npx vitest run`: 118 files, 1280 tests passed. `npx tsc --noEmit`: clean. `pnpm build`: built.
+- `work-gates.sh main session-layout-restore`: 5 SKIP, 6a/6b/6c/6d PASS, 2 PASS (10 locked files unchanged). `openspec validate`: valid.
+- Comment audit of `git diff -U0`: every added comment states a WHY.

@@ -285,7 +285,7 @@ export function RightPanel({ collapsed }: RightPanelProps) {
   }
 
   return (
-    <div className={`flex h-full flex-col rounded-lg border-2 ${borderClass} bg-card nergal-panel-focus`}>
+    <div className={`flex h-full flex-col rounded-lg border-2 ${borderClass} bg-card nergal-panel-focus`} data-focus-zone="panel" tabIndex={-1} onMouseDown={handlePanelFocus}>
       {tabs.length > 0 && (
         <div className="flex shrink-0 items-center border-b border-border/50">
           <div className="flex-1 overflow-hidden">

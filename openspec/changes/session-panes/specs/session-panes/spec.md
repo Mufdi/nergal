@@ -161,6 +161,8 @@ When a session leaves the TopBar tabs through a soft close or a delete, it SHALL
 
 Undoing a soft close of a session that was in a pane of a layout with 2 or more panes SHALL restore it this way: when the session is already in a pane, that pane SHALL get focus if it was focused at close time and no pane SHALL be added; when the layout is one empty pane, the session SHALL fill it; otherwise it SHALL reopen in a new pane at its old index, clamped to the current pane count, and SHALL get focus if it was focused at close time.
 
+Undoing a delete with grace of a session that was in a pane of a layout with 2 or more panes SHALL restore it by the same rules, so the session returns to its pane and the session of another pane keeps its pane. The workspace delete undo SHALL restore each of its pane sessions this way.
+
 #### Scenario: Soft close of a pane session
 - **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 1, and the TopBar tabs are `[s1, s2, s3]`
 - **WHEN** the user soft-closes `s2`
@@ -198,6 +200,12 @@ Undoing a soft close of a session that was in a pane of a layout with 2 or more 
 - **WHEN** the user deletes `s2`
 - **THEN** the layout holds `[s1]` and `activeSessionIdAtom` is `s1`
 
+#### Scenario: Undo of a delete restores its pane
+- **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 1, and the user deleted `s2` with grace, so the layout holds `[s1]`
+- **WHEN** the user presses Undo on the toast within the grace window
+- **THEN** the layout holds `[s1, s2]` with `s2` at index 1 and focused
+- **AND** pane 1 still shows `s1`
+
 #### Scenario: Workspace delete keeps the panes of other workspaces
 - **GIVEN** the layout holds `[a1, b1]`, `a1` belongs to workspace `A`, `b1` to workspace `B`, and `focusedIndex` is 0
 - **WHEN** the user deletes workspace `A`
@@ -231,6 +239,12 @@ Each pane with a session SHALL show the live canvas terminal of that session. Ev
 - **GIVEN** `s3` opens in a new pane and its terminal is still spawning when the panes reset to equal sizes
 - **WHEN** the spawn ends
 - **THEN** `resize_session_terminal` for `s3` receives the columns that fit its final pane width
+
+#### Scenario: The pending-delete button takes focus only in the focused pane
+- **GIVEN** the layout holds `[s1, s2]` with pane 1 focused, and `s2` waits for a worktree delete
+- **WHEN** the delete card of `s2` appears in pane 2
+- **THEN** its Delete button does not take keyboard focus
+- **AND** when pane 2 gets focus, the Delete button takes keyboard focus
 
 #### Scenario: Moving a session reuses its terminal
 - **GIVEN** `s2` is attached and shown in pane 2 of `[s1, s2]`

@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { configAtom, settingsOpenAtom } from "@/stores/config";
-import { useFocusPulse } from "@/hooks/useFocusPulse";
+import { settingsOpenAtom } from "@/stores/config";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
@@ -15,8 +14,9 @@ import { CodexHookNotice } from "@/components/session/CodexHookNotice";
 import { CodexThreadNotice } from "@/components/session/CodexThreadNotice";
 import { ActivityDrawer } from "@/components/activity/ActivityDrawer";
 import { ZenMode } from "@/components/zen/ZenMode";
-import { expandRightPanelAtom, activePanelViewAtom, openTabAction, rightPanelCollapsedMapAtom, NO_SESSION_PANEL_KEY } from "@/stores/rightPanel";
-import { activeSessionIdAtom } from "@/stores/workspace";
+import { expandRightPanelAtom, activePanelViewAtom, openTabAction, rightPanelCollapsedMapAtom } from "@/stores/rightPanel";
+import { panesCollapseKey, planReviewMayOpen, shouldApplyPreset } from "@/stores/panesLayoutRule";
+import { activeSessionIdAtom, paneCountAtom } from "@/stores/workspace";
 import { planReviewStatusMapAtom, planStateMapAtom } from "@/stores/plan";
 import { toggleSidebarAtom, toggleRightPanelAtom, focusZoneAtom } from "@/stores/shortcuts";
 
@@ -66,12 +66,7 @@ export function Workspace() {
   const setSessionPreset = useSetAtom(sessionLayoutPresetAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
-  const focusZone = useAtomValue(focusZoneAtom);
-  const focusPulseEnabled = useAtomValue(configAtom).panel_focus_pulse;
-  const isTerminalFocused = focusZone === "terminal";
-  const terminalPulsing = useFocusPulse(isTerminalFocused);
-  const terminalShowAccent = focusPulseEnabled ? terminalPulsing : isTerminalFocused;
-  const terminalBorderClass = terminalShowAccent ? "border-primary" : "border-border";
+  const paneCount = useAtomValue(paneCountAtom);
 
   const sidebarPanelRef = usePanelRef();
   const centerPanelRef = usePanelRef();
@@ -90,7 +85,7 @@ export function Workspace() {
 
   // Session-less panel state (global views like ClickUp) keys under the
   // sentinel so the right panel can expand before any session exists.
-  const collapseKey = activeSessionId ?? NO_SESSION_PANEL_KEY;
+  const collapseKey = panesCollapseKey(paneCount, activeSessionId);
   const rightCollapsed = rightCollapsedMap[collapseKey] ?? true;
   function setRightCollapsed(next: boolean) {
     setRightCollapsedMap((prev) =>
@@ -136,7 +131,7 @@ export function Workspace() {
     // explicitly hid the right panel in this session (saved gesture in
     // rightCollapsedMap). Re-expanding over that gesture was the one switch
     // path that ignored the override (BUG-06 v0.2.0).
-    if (planReviewMap[activeSessionId] === "pending_review" && rightCollapsedMap[activeSessionId] !== true) {
+    if (planReviewMap[activeSessionId] === "pending_review" && planReviewMayOpen(rightCollapsedMap, collapseKey)) {
       const planState = planStateMap[activeSessionId];
       if (planState) {
         const planName = planState.path.split("/").pop()?.replace(".md", "") ?? "Plan";
@@ -175,8 +170,8 @@ export function Workspace() {
     prevSessionRef.current = activeSessionId ?? null;
     const presetChanged = prevPresetRef.current !== layoutPreset;
 
-    if (!sessionChanged && !presetChanged) return;
     prevPresetRef.current = layoutPreset;
+    if (!shouldApplyPreset({ sessionChanged, presetChanged, paneCount })) return;
 
     const sizes = PRESET_SIZES[layoutPreset];
     setSessionPreset(layoutPreset);
@@ -228,7 +223,7 @@ export function Workspace() {
         if (center) center.resize(`${sizes.center}%`);
       }
     });
-  }, [layoutPreset, sidebarCollapsed, activeSessionId, rightCollapsedMap, setSessionPreset]);
+  }, [layoutPreset, sidebarCollapsed, activeSessionId, rightCollapsedMap, setSessionPreset, paneCount]);
 
   // Collapse right panel on mount and send focus to sidebar
   useEffect(() => {
@@ -284,7 +279,7 @@ export function Workspace() {
     const status = planReviewMap[activeSessionId];
     const prev = prevPlanReviewRef.current[activeSessionId];
     prevPlanReviewRef.current[activeSessionId] = status;
-    if (status === "pending_review" && prev !== "pending_review" && rightCollapsedMap[activeSessionId] !== true) {
+    if (status === "pending_review" && prev !== "pending_review" && planReviewMayOpen(rightCollapsedMap, collapseKey)) {
       const planState = planStateMap[activeSessionId];
       if (planState) {
         const planName = planState.path.split("/").pop()?.replace(".md", "") ?? "Plan";
@@ -294,10 +289,9 @@ export function Workspace() {
           const panel = rightPanelRef.current;
           if (panel) panel.expand();
           setFocusZone("panel");
-          const terminalInput = document.querySelector(
-            "[data-focus-zone='terminal'] textarea",
-          ) as HTMLElement | null;
-          terminalInput?.blur();
+          document
+            .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
+            .forEach((input) => input.blur());
           const panelEl = document.querySelector(
             "[data-focus-zone='panel']",
           ) as HTMLElement | null;
@@ -305,7 +299,7 @@ export function Workspace() {
         });
       }
     }
-  }, [activeSessionId, planReviewMap, planStateMap, rightCollapsedMap]);
+  }, [activeSessionId, planReviewMap, planStateMap, rightCollapsedMap, collapseKey]);
 
   useEffect(() => {
     if (sidebarToggle > 0) handleToggleSidebar();
@@ -335,10 +329,9 @@ export function Workspace() {
       panel.expand();
       requestAnimationFrame(() => {
         setFocusZone("panel");
-        const terminalInput = document.querySelector(
-          "[data-focus-zone='terminal'] textarea",
-        ) as HTMLElement | null;
-        terminalInput?.blur();
+        document
+          .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
+          .forEach((input) => input.blur());
         const panelEl = document.querySelector(
           "[data-focus-zone='panel']",
         ) as HTMLElement | null;
@@ -395,7 +388,7 @@ export function Workspace() {
                 className={
                   terminalFullscreen
                     ? "fixed inset-0 z-[60] overflow-hidden bg-terminal-surface p-2"
-                    : `flex-1 overflow-hidden rounded-lg border-2 ${terminalBorderClass} bg-terminal-surface p-2 nergal-panel-focus`
+                    : "flex-1 min-h-0 overflow-visible"
                 }
                 data-focus-zone="terminal"
                 onMouseDown={() => {

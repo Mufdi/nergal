@@ -1,7 +1,7 @@
 /// Canvas-based terminal renderer backed by the `wezterm-term` VT emulator
 /// running in the Rust backend. State lives outside React's lifecycle: a
-/// single host `<div>` is swapped via `show/destroy` and each session owns
-/// a canvas entry.
+/// host `<div>` per pane receives the entry container via `showInPane` and each
+/// session owns a canvas entry.
 ///
 /// Flow per frame:
 ///   1. Backend's emitter task coalesces PTY bytes and sends deltas over this
@@ -37,9 +37,12 @@ import { orderSelection, paintSelection, paintSelectionRows } from "./imageSelec
 import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
-import { refitNeeded, waitUntil } from "./waitUntil";
+import { waitUntil } from "./waitUntil";
 import { cssColorToRgb } from "./cssColor";
 import { shouldPassThrough } from "./passThrough";
+import { isOnScreen } from "./paneVisibility";
+import { focusedSessionId } from "@/lib/paneLayout";
+import { paneLayoutAtom } from "@/stores/workspace";
 
 const ATTACH_ATTEMPTS = 20;
 const ATTACH_RETRY_MS = 100;
@@ -178,6 +181,11 @@ const failureToasted = new Set<string>();
 const hosts = new Map<Region, HTMLDivElement | null>();
 const activeIds = new Map<Region, string | null>();
 const hiddenRegions = new Set<Region>();
+const paneHosts = new Map<string, HTMLDivElement>();
+/// Recorded while a key is still spawning, so a spawn that ends after the user
+/// moved on lands in the pane that holds the key at that moment.
+const paneKeys = new Map<string, string>();
+let centerFocusListener: ((key: string) => void) | null = null;
 
 // Prime TERM_THEME from CSS tokens before the first session can paint.
 // The atlas keys glyphs by `(ch, fg, …)` so a later color flip lazily
@@ -263,7 +271,7 @@ if (typeof document !== "undefined") {
 
 // ── Public API ──
 
-export function setHost(el: HTMLDivElement | null, region: Region = "center"): void {
+export function setHost(el: HTMLDivElement | null, region: Region): void {
   hosts.set(region, el);
   if (!el) {
     for (const entry of entries.values()) {
@@ -284,7 +292,7 @@ export function setHost(el: HTMLDivElement | null, region: Region = "center"): v
 
 /// Containers stay alive so a soft-close undo re-shows them instantly; only
 /// finalize destroys them.
-export function hideAll(region: Region = "center"): void {
+export function hideAll(region: Region): void {
   activeIds.set(region, null);
   for (const [, entry] of entries) {
     if (entry.region !== region) continue;
@@ -313,15 +321,79 @@ function hideEntry(entry: Entry): void {
   hideResources(entry);
 }
 
-export async function show(
+function isAssigned(key: string): boolean {
+  for (const assigned of paneKeys.values()) if (assigned === key) return true;
+  return false;
+}
+
+function assignedPaneOf(key: string): string | undefined {
+  for (const [paneId, assigned] of paneKeys) if (assigned === key) return paneId;
+  return undefined;
+}
+
+/// Resolved from the layout at call time, never from a pushed copy: a click
+/// handler that focuses a pane and then calls `focusActive()` in the same tick
+/// must already see the new focused pane.
+function focusedCenterKey(): string | null {
+  const key = focusedSessionId(appStore.get(paneLayoutAtom));
+  return key && isAssigned(key) ? key : null;
+}
+
+function activeEntry(region: Region): Entry | undefined {
+  const key = region === "center" ? focusedCenterKey() : activeIds.get(region);
+  return key ? entries.get(key) : undefined;
+}
+
+export function setPaneHost(paneId: string, el: HTMLDivElement | null): void {
+  const key = paneKeys.get(paneId);
+  const entry = key ? entries.get(key) : undefined;
+  if (el) {
+    paneHosts.set(paneId, el);
+    if (entry && entry.container.parentElement !== el) el.appendChild(entry.container);
+    return;
+  }
+  paneHosts.delete(paneId);
+  if (key) {
+    paneKeys.delete(paneId);
+    if (entry) {
+      reportUnfocused(entry);
+      if (!isAssigned(key)) hideEntry(entry);
+    }
+  }
+}
+
+export function setCenterFocusListener(fn: ((key: string) => void) | null): void {
+  centerFocusListener = fn;
+}
+
+export function clearPane(paneId: string): void {
+  const key = paneKeys.get(paneId);
+  if (!key) return;
+  paneKeys.delete(paneId);
+  const entry = entries.get(key);
+  if (entry && !isAssigned(key)) hideEntry(entry);
+}
+
+export async function showInPane(
+  paneId: string,
   sessionId: string,
   cwd: string,
   mode: "new" | "continue" = "new",
 ): Promise<void> {
+  const previous = paneKeys.get(paneId);
+  for (const [other, key] of paneKeys) {
+    if (other !== paneId && key === sessionId) paneKeys.delete(other);
+  }
+  paneKeys.set(paneId, sessionId);
+  if (previous && previous !== sessionId && !isAssigned(previous)) {
+    const entry = entries.get(previous);
+    if (entry) hideEntry(entry);
+  }
   await showTerminal({
     key: sessionId,
     region: "center",
     ownerSessionId: sessionId,
+    paneId,
     spawn: (cols, rows, geometry) =>
       invoke("start_claude_session", {
         sessionId,
@@ -333,6 +405,29 @@ export async function show(
         resume: mode === "new" ? null : mode,
       }),
   });
+}
+
+export function fitPane(paneId: string): void {
+  const key = paneKeys.get(paneId);
+  const entry = key ? entries.get(key) : undefined;
+  if (!entry) return;
+  fit(entry);
+  paintAll(entry);
+}
+
+export function fitAllPanes(): void {
+  for (const paneId of paneKeys.keys()) fitPane(paneId);
+}
+
+let cellWidthCache: { dpr: number; width: number } | null = null;
+
+export function cellCssWidth(): number {
+  const dpr = window.devicePixelRatio || 1;
+  if (cellWidthCache?.dpr !== dpr) {
+    const width = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr).cssWidth;
+    cellWidthCache = { dpr, width };
+  }
+  return cellWidthCache.width;
 }
 
 /// Show (spawning on first call) an auxiliary shell in the quake region.
@@ -376,6 +471,7 @@ async function showTerminal(opts: {
   key: string;
   region: Region;
   ownerSessionId: string;
+  paneId?: string;
   focus?: boolean;
   spawn: (
     cols: number,
@@ -383,27 +479,35 @@ async function showTerminal(opts: {
     geometry: { pixelWidth: number; pixelHeight: number },
   ) => Promise<unknown>;
 }): Promise<void> {
-  const { key, region, ownerSessionId, spawn, focus = true } = opts;
-  activeIds.set(region, key);
+  const { key, region, ownerSessionId, paneId, spawn, focus = true } = opts;
+  const mayFocus = () => focus && (region !== "center" || focusedCenterKey() === key);
 
-  for (const [id, entry] of entries) {
-    if (entry.region !== region) continue;
-    if (id === key) entry.container.style.display = "flex";
-    else hideEntry(entry);
+  if (region === "quake") {
+    activeIds.set(region, key);
+    for (const [id, entry] of entries) {
+      if (entry.region !== region) continue;
+      if (id === key) entry.container.style.display = "flex";
+      else hideEntry(entry);
+    }
   }
 
   if (entries.has(key)) {
     const entry = entries.get(key)!;
+    if (region === "center") {
+      const host = paneId ? paneHosts.get(paneId) : undefined;
+      if (host && entry.container.parentElement !== host) host.appendChild(entry.container);
+      entry.container.style.display = "flex";
+    }
     requestAnimationFrame(() => {
       fit(entry);
       paintAll(entry);
-      if (focus) focusCanvas(entry);
+      if (mayFocus()) focusCanvas(entry);
     });
     return;
   }
 
   if (pending.has(key)) return;
-  const hostElement = hosts.get(region) ?? null;
+  const hostElement = region === "center" ? (paneId ? paneHosts.get(paneId) : undefined) ?? null : hosts.get(region) ?? null;
   if (!hostElement) return;
 
   pending.add(key);
@@ -474,7 +578,6 @@ async function showTerminal(opts: {
     const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
     const atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
 
-    const readingUsed = appStore.get(readingTerminalAtom);
     const { cols, rows, centered } = computeLayout(container, metrics, region);
     container.style.justifyContent = centered ? "center" : "";
     sizeCanvas(canvas, cols, rows, metrics);
@@ -574,15 +677,28 @@ async function showTerminal(opts: {
 
     paintAll(entry);
     entries.set(key, entry);
-    // fitActive only sees registered entries, so a flag flip during the spawn is applied here.
-    if (refitNeeded(readingUsed, appStore.get(readingTerminalAtom))) fit(entry);
+    let hiddenAtEnd = false;
+    if (region === "center") {
+      const assigned = assignedPaneOf(key);
+      const host = assigned ? paneHosts.get(assigned) : undefined;
+      if (host) {
+        if (container.parentElement !== host) host.appendChild(container);
+        container.style.display = "flex";
+      } else {
+        container.style.display = "none";
+        hiddenAtEnd = true;
+      }
+    }
+    // The pane may differ in size from the one the spawn measured; the resize
+    // dedups when nothing changed.
+    fit(entry);
     failureToasted.delete(key);
-    if (focus) focusCanvas(entry);
+    if (!hiddenAtEnd && mayFocus()) focusCanvas(entry);
     // wezterm starts out "focused"; align it so an app enabling DECSET 1004
     // later in an unfocused terminal gets `CSI I` on the first real focus.
     sendFocus(entry, hasInputFocus(entry));
 
-    if (activeIds.get(region) !== key) {
+    if (region === "quake" && activeIds.get(region) !== key) {
       container.style.display = "none";
     }
   } catch (err) {
@@ -604,6 +720,7 @@ async function showTerminal(opts: {
 /// Destroy a session's terminals: the agent terminal AND its aux shells.
 /// kill_session_pty tears down both backend-side.
 export function destroy(sessionId: string): void {
+  for (const [paneId, key] of [...paneKeys]) if (key === sessionId) paneKeys.delete(paneId);
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;
     entry.unlisten();
@@ -630,20 +747,28 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   if (activeIds.get("quake") === key) activeIds.set("quake", null);
 }
 
-export function fitActive(region: Region = "center"): void {
-  const activeId = activeIds.get(region);
-  if (!activeId) return;
-  const entry = entries.get(activeId);
+export function fitActive(region: Region): void {
+  const entry = activeEntry(region);
   if (!entry) return;
   fit(entry);
   paintAll(entry);
 }
 
+/// With no live terminal in the focused pane (empty, still spawning, or a
+/// completed session) the other panes' inputs are blurred, so keys typed in
+/// that window never reach a pane that is not focused.
 export function focusActive(region: Region = "center"): void {
-  const activeId = activeIds.get(region);
-  if (!activeId) return;
-  const entry = entries.get(activeId);
-  if (entry) focusCanvas(entry);
+  const entry = activeEntry(region);
+  if (entry) {
+    focusCanvas(entry);
+    return;
+  }
+  if (region !== "center") return;
+  for (const other of entries.values()) {
+    if (other.region !== "center" || other.container.style.display === "none") continue;
+    other.textarea.blur();
+    reportUnfocused(other);
+  }
 }
 
 export function isActiveShell(sessionId: string, shellId: string): boolean {
@@ -664,9 +789,7 @@ export function hasTerminal(sessionId: string): boolean {
 /// shortcut dispatcher when a terminal-reserved key fires while focus lives
 /// in a different zone.
 export function sendSpecialKeyToActive(code: string, key: string, modifiers: { ctrl?: boolean; shift?: boolean; alt?: boolean } = {}, region: Region = "center"): void {
-  const activeId = activeIds.get(region);
-  if (!activeId) return;
-  const entry = entries.get(activeId);
+  const entry = activeEntry(region);
   if (!entry) return;
   const payload: TerminalKeyEvent = {
     code,
@@ -730,8 +853,7 @@ function reportUnfocused(entry: Entry): void {
 // The quake overlay stays mounted, so closing it no longer goes through
 // setHost(null) and the textarea blur alone is not reliable under WebKitGTK.
 export function reportRegionUnfocused(region: Region): void {
-  const id = activeIds.get(region);
-  const entry = id ? entries.get(id) : undefined;
+  const entry = activeEntry(region);
   if (entry && !hasInputFocus(entry)) reportUnfocused(entry);
 }
 
@@ -835,7 +957,10 @@ function wireInput(entry: Entry): void {
   // them otherwise. The blur is re-checked after a beat because the auto-copy
   // toast steals focus for a frame and the textarea takes it back, which
   // would otherwise flap `CSI O`/`CSI I` to the app on every copy.
-  entry.textarea.addEventListener("focus", () => sendFocus(entry, true));
+  entry.textarea.addEventListener("focus", () => {
+    sendFocus(entry, true);
+    if (entry.region === "center" && isAssigned(entry.sessionId)) centerFocusListener?.(entry.sessionId);
+  });
   entry.textarea.addEventListener("blur", () => {
     setTimeout(() => {
       if (entries.get(entry.sessionId) !== entry) return;
@@ -1532,9 +1657,18 @@ function indexRowsByHash(rowImages: ImageRun[][]): Map<string, number[]> {
   return byHash;
 }
 
+function entryOnScreen(entry: Entry): boolean {
+  return isOnScreen({
+    regionHidden: hiddenRegions.has(entry.region),
+    displayed: entry.container.style.display !== "none",
+    region: entry.region,
+    isActiveQuakeKey: activeIds.get("quake") === entry.sessionId,
+    assignedToPane: isAssigned(entry.sessionId),
+  });
+}
+
 function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
-  if (runs.length === 0 || entry.container.style.display === "none") return;
-  if (hiddenRegions.has(entry.region) || activeIds.get(entry.region) !== entry.sessionId) return;
+  if (runs.length === 0 || !entryOnScreen(entry)) return;
   const { ctx, metrics, images } = entry;
   const smoothingBefore = ctx.imageSmoothingEnabled;
   for (const run of runs) {
@@ -1577,12 +1711,7 @@ function isAnimationVisible(entry: Entry, hash: string): boolean {
     shown.recheck();
     return false;
   }
-  return (
-    entry.rowsByHash.has(hash) &&
-    entry.container.style.display !== "none" &&
-    !hiddenRegions.has(entry.region) &&
-    activeIds.get(entry.region) === entry.sessionId
-  );
+  return entry.rowsByHash.has(hash) && entryOnScreen(entry);
 }
 
 function repaintAnimatedImages(): void {

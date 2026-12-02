@@ -1,0 +1,14 @@
+85d612f252bcc5dd42d9fe5ce84cbc506227ce9d src/lib/paneLayout.test.ts
+8762239f731d536f39e9919a4fe5edda52f95462 src/stores/panes.test.ts
+e27b4967dfe66103eaa3dbc960cdc396a299c21a src/stores/sessionTabs.test.ts
+4180ffdb49b8bc1bb2b77b132a8d9405fcc802db src/stores/pendingDeletesPanes.test.ts
+1432cf6f634d63d2d663b5541a08a3efa1a1e3a8 src/stores/gitCleanupPanes.test.ts
+f76e3c28bb476b76b0b97376cb613fd66a8f1cb1 src/components/terminal/paneVisibility.test.ts
+9e701164fd2adf348e97bc9f8af7da3c90ecf2c1 src/components/terminal/paneFrameClass.test.ts
+9eb49c5748b1ea82c851962c5c1742b47bdc1a22 src/stores/panesLayoutRule.test.ts
+a6eb426cbcdc34c0b75f6bc8df5677cef0aaeede src/stores/leaderPanes.test.ts
+7996b56aa2b8ceada0da8b10b15d26a0e91e73ee src/stores/paneShortcuts.test.ts
+9859cffcdec96c20b29a6739adb7dd37af1c64b1 src/stores/panesLayoutRuleReview.test.ts
+05b0bd6c5301cf408d45662593ecc547bdd2f8d5 src/lib/paneLayoutReview.test.ts
+209f697a8bfc79da174e3ed3d308e1e136ae1ae9 src/stores/panesToastCopy.test.ts
+7bd0cade4fd958408926bd13a738637acb6609e5 src/stores/pendingDeletesUndoPanes.test.ts

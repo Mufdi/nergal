@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refitNeeded, waitUntil } from "./waitUntil";
+import { waitUntil } from "./waitUntil";
 
 function fakeClock(frameMs: number) {
   let t = 0;
@@ -33,16 +33,5 @@ describe("waitUntil", () => {
     await waitUntil(() => false, 1000, clock.deps);
     expect(clock.elapsed()).toBeGreaterThanOrEqual(1000);
     expect(clock.elapsed()).toBeLessThan(1000 + frameMs);
-  });
-});
-
-describe("refitNeeded", () => {
-  it.each([
-    [false, true, true],
-    [true, false, true],
-    [true, true, false],
-    [false, false, false],
-  ])("used %s, current %s -> %s", (used, current, expected) => {
-    expect(refitNeeded(used, current)).toBe(expected);
   });
 });

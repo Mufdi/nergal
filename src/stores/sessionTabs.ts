@@ -1,7 +1,9 @@
 import { atom } from "jotai";
 import { createElement, useEffect, useState } from "react";
 import { sileo } from "sileo";
-import { activeSessionIdAtom, sessionTabIdsAtom, workspacesAtom } from "./workspace";
+import { activeSessionIdAtom, paneLayoutAtom, sessionTabIdsAtom, workspacesAtom } from "./workspace";
+import { paneIndexOf } from "@/lib/paneLayout";
+import { removeSessionsFromPanesAction, reopenPaneAction } from "./panes";
 import { appStore } from "./jotaiStore";
 import { pushNotificationAction } from "./notifications";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -54,6 +56,9 @@ export interface PendingSessionClose {
   /// New active session chosen at close-time (the one focused after the
   /// close). Carried so undo can revert that switch as well.
   closeActiveId: string | null;
+  paneIndex: number;
+  wasMultiPane: boolean;
+  wasFocusedPane: boolean;
   closedAt: number;
   toastId: string;
 }
@@ -95,12 +100,18 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
 
   const prevActiveId = get(activeSessionIdAtom);
   const wasActive = prevActiveId === sessionId;
+  const layoutBefore = get(paneLayoutAtom);
+  const paneIndex = paneIndexOf(layoutBefore, sessionId);
+  const wasMultiPane = layoutBefore.panes.length >= 2;
+  const wasFocusedPane = paneIndex >= 0 && paneIndex === layoutBefore.focusedIndex;
 
   const remaining = tabIds.filter((id) => id !== sessionId);
   set(sessionTabIdsAtom, remaining);
 
-  let closeActiveId: string | null = prevActiveId;
-  if (wasActive) {
+  const closedPane = set(removeSessionsFromPanesAction, [sessionId]);
+
+  let closeActiveId: string | null = get(activeSessionIdAtom);
+  if (wasActive && !closedPane) {
     /// Mirror TopBar's prior behaviour: focus the now-rightmost tab, or null
     /// if no tabs remain. The right panel's empty-state covers the null case.
     closeActiveId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
@@ -131,7 +142,18 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
 
   set(pendingSessionClosesAtom, (prev) => [
     ...prev,
-    { sessionId, tabIndex, wasActive, prevActiveId, closeActiveId, closedAt: Date.now(), toastId },
+    {
+      sessionId,
+      tabIndex,
+      wasActive,
+      prevActiveId,
+      closeActiveId,
+      paneIndex,
+      wasMultiPane,
+      wasFocusedPane,
+      closedAt: Date.now(),
+      toastId,
+    },
   ]);
 
   clearTimerFor(sessionId);
@@ -165,7 +187,13 @@ export const undoSessionCloseAction = atom(null, (get, set, sessionId?: string) 
     return next;
   });
 
-  if (target.wasActive) {
+  if (target.wasMultiPane && target.paneIndex >= 0) {
+    set(reopenPaneAction, {
+      sessionId: target.sessionId,
+      index: target.paneIndex,
+      focus: target.wasFocusedPane,
+    });
+  } else if (target.wasActive) {
     set(activeSessionIdAtom, target.sessionId);
   }
 

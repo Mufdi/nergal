@@ -1,5 +1,12 @@
 import { atom } from "jotai";
-import { activeSessionIdAtom, sessionTabIdsAtom, workspacesAtom, type Workspace } from "./workspace";
+import {
+  activeSessionIdAtom,
+  paneCountAtom,
+  sessionTabIdsAtom,
+  workspacesAtom,
+  type Workspace,
+} from "./workspace";
+import { removeSessionsFromPanesAction } from "./panes";
 import { toastsAtom } from "./toast";
 import { invoke } from "@/lib/tauri";
 import { sessionScopedMapAtom } from "./sessionScope";
@@ -324,6 +331,8 @@ export const transitionAfterCleanupAction = atom(
     const { deletedSessionId, workspaceId, warnings, archivedPlansPath } = params;
 
     set(sessionTabIdsAtom, (prev) => prev.filter((id) => id !== deletedSessionId));
+    const hadMultiplePanes = get(paneCountAtom) >= 2;
+    set(removeSessionsFromPanesAction, [deletedSessionId]);
 
     let workspaces: Workspace[];
     try {
@@ -348,7 +357,13 @@ export const transitionAfterCleanupAction = atom(
       ? ` (${warnings.length} warning${warnings.length === 1 ? "" : "s"})`
       : "";
 
-    if (next) {
+    if (hadMultiplePanes) {
+      set(toastsAtom, {
+        message: "Session cleaned up",
+        description: `Session removed.${archiveSuffix}${warningSuffix}`,
+        type: "success",
+      });
+    } else if (next) {
       set(activeSessionIdAtom, next.id);
       set(toastsAtom, {
         message: "Session cleaned up",

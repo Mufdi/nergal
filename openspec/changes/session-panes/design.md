@@ -175,7 +175,7 @@ These rules keep the invariants "one session in at most one pane" and "`null` on
 
 Alternative considered: make `sessionTabIdsAtom` a derived atom that prunes panes on every write. It hides a side effect in a setter that TopBar drag-reorder also uses, and the fallback activation of the callers would still need a guard.
 
-Known limitation: the undo of a session delete (`pendingDeletes.ts:148,179`) activates the session, so it replaces the focused pane. A delete undo is rare, and the session stays reachable.
+Revision (review round): the undo of a delete with grace restores the session into its pane like the soft-close undo, through `reopenPaneAt` with the pane index and focus recorded at delete time. The earlier limitation, where the undo activated the session and replaced the focused pane, is superseded: with 2 panes it left the other session without a pane while the soft-close undo kept it. The workspace delete undo restores each of its pane sessions the same way. With 1 pane, the undo keeps writing `activeSessionIdAtom`.
 
 ### D9. Pane state shape for FRI-641
 
@@ -188,7 +188,7 @@ interface PaneLayout { panes: Pane[]; focusedIndex: number; nextPaneId: number }
 
 ### D10. TopBar pane marker
 
-With 2 or more panes, a tab whose session is in a pane gets a 2 px inset underline: `var(--color-primary)` for the focused pane and `var(--color-muted-foreground)` for the others. The focused tab keeps today's `bg-secondary text-foreground`. Every open session stays in the strip, so the strip still lists all open sessions in one place. The underline follows the inset-shadow marker the sidebar uses for the active session (`SessionRow.tsx`).
+With 2 or more panes, a tab whose session is in a pane gets an inset underline: 3 px in `var(--color-primary)` for the focused pane and 1 px in `var(--color-muted-foreground)` for the others, so the two states also differ by thickness and not only by color (WCAG 1.4.1). The focused pane tab also carries `aria-current="true"`. The focused tab keeps today's `bg-secondary text-foreground`. Every open session stays in the strip, so the strip still lists all open sessions in one place. The underline follows the inset-shadow marker the sidebar uses for the active session (`SessionRow.tsx`).
 
 Alternatives considered: a pane icon on the tab, which crowds a strip that already holds status, conflict, pin and tracker chips. A separate strip for pane sessions splits one list in two.
 

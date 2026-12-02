@@ -13,7 +13,3 @@ export async function waitUntil(
     await deps.nextFrame();
   }
 }
-
-export function refitNeeded(used: boolean, current: boolean): boolean {
-  return used !== current;
-}

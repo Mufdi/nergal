@@ -586,6 +586,8 @@ pub fn run() {
             commands::send_notification,
             commands::setup_hooks,
             commands::setup_hooks_status,
+            commands::setup_codex_hooks_status,
+            commands::setup_codex_hooks,
             // Cost command
             commands::get_cost,
             // Workspace commands

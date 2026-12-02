@@ -334,9 +334,7 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn transport(&self) -> Transport {
-        let settings_path = dirs::home_dir()
-            .unwrap_or_default()
-            .join(".codex/hooks.json");
+        let settings_path = super::setup::codex_hooks_path().unwrap_or_default();
         Transport::FileHooks {
             settings_path,
             hook_event_names: vec![
@@ -344,9 +342,8 @@ impl AgentAdapter for CodexAdapter {
                 "SessionEnd",
                 "PreToolUse",
                 "PostToolUse",
-                "PermissionRequest",
-                "Stop",
                 "UserPromptSubmit",
+                "Stop",
             ],
         }
     }
@@ -625,10 +622,6 @@ async fn read_trust_for_cwd() -> Option<bool> {
     trust.get(&cwd).and_then(|v| v.as_bool()).or(Some(false))
 }
 
-/// Re-export of [`super::setup::run_codex_setup`] for use by the
-/// `nergal setup` flow when the Codex adapter is selected.
-pub use super::setup::run_codex_setup;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,7 +662,6 @@ mod tests {
             } => {
                 assert!(settings_path.ends_with(".codex/hooks.json"));
                 assert!(hook_event_names.contains(&"PreToolUse"));
-                assert!(hook_event_names.contains(&"PermissionRequest"));
             }
             other => panic!("expected FileHooks, got {other:?}"),
         }
@@ -864,6 +856,10 @@ command = "/usr/bin/foo"
 #[cfg(test)]
 #[path = "adapter_launch_tests.rs"]
 mod launch_tests;
+
+#[cfg(test)]
+#[path = "adapter_transport_tests.rs"]
+mod transport_tests;
 
 #[cfg(test)]
 #[path = "adapter_generation_tests.rs"]

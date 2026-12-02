@@ -15,22 +15,72 @@ pub fn send_rescan_agents(socket_path: &Path) -> Result<()> {
 }
 
 /// Reads stdin JSON, validates it, sends to the hook socket as a single line.
-pub fn send_hook_event(socket_path: &Path) -> Result<()> {
+pub fn send_hook_event(socket_path: &Path, agent: Option<&str>) -> Result<Outcome> {
     let mut input = String::new();
     std::io::stdin()
         .read_to_string(&mut input)
         .context("reading stdin")?;
 
+    send_hook_event_with(
+        socket_path,
+        &input,
+        agent,
+        std::env::var("NERGAL_SESSION_ID").ok(),
+        |key| crate::platform_proc::ancestor_env(&[key], 8),
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Sent,
+    Quiet,
+}
+
+pub fn agent_tag_from_args(args: &[String]) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == "--agent")
+        .map(|pair| pair[1].clone())
+        .filter(|tag| !tag.is_empty())
+}
+
+/// Global agent hooks fire in every run of the agent, so a missing socket or
+/// session id means "not a Nergal session" and must not surface as a hook error.
+pub fn send_hook_event_with(
+    socket_path: &Path,
+    input: &str,
+    agent: Option<&str>,
+    env_sid: Option<String>,
+    ancestor_lookup: impl FnOnce(&str) -> Option<String>,
+) -> Result<Outcome> {
     let mut json: serde_json::Value =
         serde_json::from_str(input.trim()).context("stdin is not valid JSON")?;
 
-    if let Some(obj) = json.as_object_mut()
-        && let Ok(nergal_id) = std::env::var("NERGAL_SESSION_ID")
-    {
+    // The ancestor walk refreshes every process, so only pay for it when a
+    // listener exists.
+    if cfg!(unix) && !socket_path.exists() {
+        return Ok(Outcome::Quiet);
+    }
+
+    let session_id = env_sid.filter(|sid| !sid.is_empty()).or_else(|| {
+        // Codex may sanitize the hook environment; Claude Code always
+        // keeps it, so an untagged call skips the costly process walk.
+        agent.and_then(|_| ancestor_lookup("NERGAL_SESSION_ID").filter(|sid| !sid.is_empty()))
+    });
+    let Some(session_id) = session_id else {
+        return Ok(Outcome::Quiet);
+    };
+
+    if let Some(obj) = json.as_object_mut() {
         obj.insert(
             "nergal_session_id".to_string(),
-            serde_json::Value::String(nergal_id),
+            serde_json::Value::String(session_id),
         );
+        if let Some(agent) = agent {
+            obj.insert(
+                "nergal_agent".to_string(),
+                serde_json::Value::String(agent.to_string()),
+            );
+        }
     }
 
     if wants_agent_chain(&json) {
@@ -39,7 +89,22 @@ pub fn send_hook_event(socket_path: &Path) -> Result<()> {
 
     let payload = serde_json::to_string(&json).context("serializing JSON")?;
 
-    write_event_and_wait_ack(socket_path, &payload)
+    match write_event_and_wait_ack(socket_path, &payload) {
+        Ok(()) => Ok(Outcome::Sent),
+        Err(e) if is_listener_gone(&e) => Ok(Outcome::Quiet),
+        Err(e) => Err(e),
+    }
+}
+
+fn is_listener_gone(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+            )
+        })
+    })
 }
 
 const ACK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
@@ -1152,3 +1217,7 @@ mod cli_ack_tests;
 #[cfg(all(test, unix))]
 #[path = "cli_reject_tests.rs"]
 mod cli_reject_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_send_tests.rs"]
+mod cli_send_tests;

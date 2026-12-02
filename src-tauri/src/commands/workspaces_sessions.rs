@@ -95,6 +95,29 @@ pub fn setup_hooks_status() -> Result<crate::setup::HooksStatus, String> {
     crate::setup::hooks_status().map_err(|e| format!("{e:#}"))
 }
 
+#[tauri::command]
+pub fn setup_codex_hooks_status() -> Result<crate::agents::codex::setup::CodexHooksStatus, String> {
+    use crate::agents::codex::setup;
+    let path = setup::codex_hooks_path().ok_or("home directory not found")?;
+    Ok(setup::codex_hooks_status_at(
+        &path,
+        which::which("codex").is_ok(),
+        crate::setup::binary_on_path(),
+    ))
+}
+
+#[tauri::command]
+pub fn setup_codex_hooks(
+    app: tauri::AppHandle,
+    agents: State<'_, AgentRuntimeState>,
+) -> Result<String, String> {
+    use crate::agents::codex::{hook_trust, setup};
+    let path = setup::codex_hooks_path().ok_or("home directory not found")?;
+    setup::install_then(&path, || hook_trust::request_refresh(&app, &agents))
+        .map_err(|e| format!("{e:#}"))?;
+    Ok("Codex hooks configured successfully".into())
+}
+
 // -- Workspace commands --
 
 #[tauri::command]

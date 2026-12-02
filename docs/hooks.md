@@ -60,3 +60,9 @@ The registered entries are the `HOOKS` table in `src-tauri/src/setup.rs` (plus `
 - **From a terminal**: `nergal hook setup`.
 
 Re-run setup after editing `HOOKS` in `src-tauri/src/setup.rs` and reinstalling the binary via `pnpm tauri build && sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb` — NOT `cargo install --path src-tauri --force`, which puts a binary in `~/.cargo/bin/` that shadows `/usr/bin/nergal` for the GNOME launcher and skips the Tauri frontend bundling step.
+
+### Codex target
+
+The launch dialog also installs Codex's hooks (`setup_codex_hooks`). They go to `$CODEX_HOME/hooks.json`, or the Codex home directory's `hooks.json` when `CODEX_HOME` is unset; Nergal reads its own environment, so a `CODEX_HOME` set only in a shell is not seen when the app is launched from the desktop. The merge keeps the user's own entries, backs up to `hooks.json.bak` and refuses to replace invalid JSON. Every Codex entry runs `nergal hook send <event> --agent codex`.
+
+Codex hooks are global, so they fire in every Codex run. `nergal hook send` exits 0 silently when the hook socket is missing or no `NERGAL_SESSION_ID` is found (environment first, then the ancestor processes), so Codex shows no hook error with Nergal closed. The server drops an event whose `--agent` tag differs from its session's agent (for example a nested `codex exec` inside a Claude Code session), before it touches any session state. Claude Code hooks carry no tag, so a nested `claude -p` inside a Codex session is not filtered.

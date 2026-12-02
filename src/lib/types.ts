@@ -298,3 +298,11 @@ export interface HooksStatus {
   settings_path: string;
   binary_on_path: boolean;
 }
+
+export interface CodexHooksStatus {
+  registered: boolean;
+  hooks_path: string;
+  binary_on_path: boolean;
+  codex_installed: boolean;
+  error: string | null;
+}

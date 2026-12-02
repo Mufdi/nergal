@@ -1,0 +1,38 @@
+## 1. Codex merge hardening and install (Rust)
+
+- [ ] 1.1 Test (Red): specs `codex-adapter` scenarios "Setup on fresh Codex install", "Setup with existing user hooks", "Re-running the install changes nothing", "Invalid JSON is never replaced", "Malformed top-level hooks value is normalized" (kept title; the body rejects with an error), "Malformed Nergal event value fails the install", "Unrelated malformed event does not block the install", "Each event runs its pinned command", "Existing Nergal entries keep their position", "The path resolver picks CODEX_HOME" and the transport scenarios (resolved path, six events, no PermissionRequest) (temp directory, no real home), written by a separate test-writer
+- [ ] 1.2 Add `codex_hooks_path()` and change the `UserPromptSubmit` command to `nergal hook send user-prompt`; make the merge in `src-tauri/src/agents/codex/setup.rs` return `Result`, fail on the malformed cases, and remove `unwrap`/`expect`
+- [ ] 1.3 Add `run_codex_setup_at(path)`: load, merge, skip when unchanged, back up to `hooks.json.bak`, write with `crate::atomic_write::write_atomic`
+- [ ] 1.4 Remove the old own `write_atomic` and the async home-bound runner, or keep one thin wrapper with a caller; drop the unused re-export at `adapter.rs:629` if nothing uses it
+
+## 2. nergal hook send in global hooks
+
+- [ ] 2.1 Test (Red): specs `codex-adapter` "nergal hook send is quiet outside a Nergal session" scenarios (`send_hook_event_with` with injected env and ancestor lookup, a non-existent temporary socket, the `--agent` tag; `main` only maps the outcome) and the "Events of another agent are dropped before processing" scenarios (pure helper truth table plus handler tests for no `hook:event`, no finalize or disarm, no log entry) and "The Stop notification names the agent"
+- [ ] 2.2 Add `send_hook_event_with` in `hooks/cli.rs` (socket check before the walk, `NERGAL_SESSION_ID` only, `--agent` tag) and map its outcome in `main.rs`
+- [ ] 2.3 Add `is_foreign_agent_event` and drop foreign events in `handle_hook_line` before `process_event`; add `stopNotificationTitle` in `src/lib/` and use it at `hooks.ts:197`
+- [ ] 2.4 Add `resolve_codex_hooks_path`, use it in the transport and the install, and drop `PermissionRequest` from the declared events in `agents/codex/adapter.rs`
+
+## 3. Codex probe and commands
+
+- [ ] 3.1 Test (Red): specs `codex-adapter` "Codex hooks status probe" scenarios (including the `error` field) and "A successful Codex install refreshes the hook-trust status" through `install_then(path, on_success)` with a counting closure
+- [ ] 3.2 Add `codex_hooks_status_at(path, codex_installed, binary_on_path)` returning `registered`, `hooks_path`, `binary_on_path`, `codex_installed`, `error`, read-only
+- [ ] 3.3 Make `setup::binary_on_path` `pub(crate)`
+- [ ] 3.4 Add `setup_codex_hooks_status` and `setup_codex_hooks` in `commands/workspaces_sessions.rs`; pass `request_refresh` as the `on_success` of `install_then`; register both in `lib.rs`
+
+## 4. Launch dialog covers Codex (frontend)
+
+- [ ] 4.1 Test (Red): specs `setup-wizard` scenarios (modified dialog requirements, "Codex target of the launch dialog", "Configure runs the targets in order and reports each") against pure helpers in `src/lib/hooksSetup.ts` (wait for both probes, no runnable target disables Configure, rejected Codex probe shown with its error): open decision, targets, Configure gate, per-target title/path/backup, order, continue-after-failure, no rerun of succeeded targets, Codex probe `error`
+- [ ] 4.2 Add `CodexHooksStatus` to `src/lib/types.ts` and the helpers to `src/lib/hooksSetup.ts`
+- [ ] 4.3 Update `HooksSetupDialog.tsx` to probe both agents, use per-target copy, run Claude Code then Codex with per-target results, keep the dialog open with the messages on failure, and show the `/hooks` hint in the toast after Codex setup (English copy)
+- [ ] 4.4 Test (Red): the notice copy constant in `src/lib/codexHookNoticeCopy.ts` contains `/hooks`, `relaunch Nergal` and `[features]`; then extract the copy there and render it from `CodexHookNotice.tsx`
+
+## 5. Verification
+
+- [ ] 5.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
+- [ ] 5.2 `rustfmt --edition 2024 --config skip_children=true` on each changed Rust file (never bare `cargo fmt`)
+- [ ] 5.3 `npx tsc --noEmit` and `pnpm test`
+- [ ] 5.4 Audit added comments (WHY only) and grep the diff and change folder for real machine paths
+- [ ] 5.5 Walk (user, built app): with Codex installed and no Nergal hooks, launch Nergal; the dialog names the Codex hooks file; "Configure" installs them and a `.bak` appears if a file existed
+- [ ] 5.6 Walk: open a Codex session; the notice asks to approve the hooks; after `/hooks` approval the notice disappears and Stop and PostToolUse events arrive (they carry the session id even if Codex sanitizes the hook environment); sending a prompt in Codex clears a pending attention marker and adds an activity (new for Codex, expected); a `codex exec` run from a Claude Code session in Nergal does not change that session's resume id, turn state, log or idle state; a Codex session's stop notification reads "Codex stopped"
+- [ ] 5.7 Walk: relaunch Nergal; the dialog does not open and the file is unchanged; a user's own hook entry in the same file is still there
+- [ ] 5.8 Walk: with the Codex hooks feature turned off, open a Codex session and note whether the notice shows (settles whether the `[features]` hint can display); with Nergal closed, run Codex and confirm no hook error appears

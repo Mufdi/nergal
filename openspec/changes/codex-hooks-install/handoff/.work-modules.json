@@ -1,0 +1,38 @@
+{
+ "tier": "M",
+ "ceremony": "standard",
+ "risk_tier": "medium",
+ "spec_target": [
+  "codex-adapter",
+  "setup-wizard"
+ ],
+ "tracker": {
+  "system": "linear",
+  "id": "FRI-652",
+  "pending": []
+ },
+ "validation": "validated",
+ "planning_only": false,
+ "iprev": {
+  "rounds": 3,
+  "verdict": "REVISE-capped, round-3 fixes applied"
+ },
+ "interview_answers": {
+  "consent": "explicit user action only, no auto-write",
+  "ux": "mirror the Claude Code flow: launch dialog with probe, Configure, Skip, backup",
+  "uninstall": "none, the Claude Code flow has none",
+  "feature_flag": "Codex hooks are on by default; Nergal never edits config.toml, the notice explains how to enable",
+  "strictness": "malformed hooks files fail the install instead of being replaced",
+  "user_prompt_submit": "nergal hook send user-prompt, never inject-edits",
+  "send_quiet": "nergal hook send exits 0 without socket/session id, with ancestor-env fallback",
+  "codex_home": "resolve CODEX_HOME, fallback ~/.codex",
+  "agent_tag": "Codex commands carry --agent codex; server degrades mismatching agents; codex counted in chain",
+  "permission_request": "dropped from declared transport list (no blocking ask-user hook installed for Codex)"
+ },
+ "events": [
+  {
+   "type": "validated",
+   "date": "2026-12-02"
+  }
+ ]
+}

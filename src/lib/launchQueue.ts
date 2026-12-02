@@ -11,15 +11,19 @@ export interface LaunchQueue {
   queued(): string[];
   claimNow(id: string): boolean;
   turn(id: string): Promise<boolean>;
+  checked(id: string): void;
   started(id: string): void;
   settled(id: string): void;
   drop(id: string): void;
+  abandon(id: string): void;
 }
 
 export function createLaunchQueue(opts: LaunchQueueOptions): LaunchQueue {
   let waiting: string[] = [];
   let inFlight: string | null = null;
   let timer: unknown = null;
+  let checkedId: string | null = null;
+  let dropRequested = false;
   const requests = new Map<string, (granted: boolean) => void>();
 
   const notify = () => opts.onChange([...waiting]);
@@ -48,6 +52,25 @@ export function createLaunchQueue(opts: LaunchQueueOptions): LaunchQueue {
     if (inFlight !== id) return;
     clearTimeoutIfSet();
     inFlight = null;
+    checkedId = null;
+    dropRequested = false;
+    pump();
+  };
+
+  // Once the start call is under way a dropped agent still boots, so a hold
+  // keeps the next id waiting for that start instead of overlapping it. A
+  // failed start has nothing left to wait for and passes hold = false.
+  const remove = (id: string, hold: boolean) => {
+    if (inFlight === id) {
+      if (hold && checkedId === id) dropRequested = true;
+      else release(id);
+      return;
+    }
+    if (!waiting.includes(id)) return;
+    waiting = waiting.filter((w) => w !== id);
+    requests.get(id)?.(false);
+    requests.delete(id);
+    notify();
     pump();
   };
 
@@ -79,23 +102,20 @@ export function createLaunchQueue(opts: LaunchQueueOptions): LaunchQueue {
         pump();
       });
     },
+    checked(id) {
+      if (inFlight === id) checkedId = id;
+    },
     started(id) {
       if (inFlight !== id) return;
+      if (dropRequested) {
+        release(id);
+        return;
+      }
       clearTimeoutIfSet();
       timer = opts.setTimer(() => release(id), opts.timeoutMs);
     },
     settled: release,
-    drop(id) {
-      if (inFlight === id) {
-        release(id);
-        return;
-      }
-      if (!waiting.includes(id)) return;
-      waiting = waiting.filter((w) => w !== id);
-      requests.get(id)?.(false);
-      requests.delete(id);
-      notify();
-      pump();
-    },
+    drop: (id) => remove(id, true),
+    abandon: (id) => remove(id, false),
   };
 }

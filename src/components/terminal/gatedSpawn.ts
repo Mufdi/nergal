@@ -13,7 +13,7 @@ export interface SpawnReport {
 export interface GatedSpawnOptions {
   key: string;
   gated: boolean;
-  queue: Pick<LaunchQueue, "isQueued" | "claimNow" | "turn" | "started" | "settled" | "drop">;
+  queue: Pick<LaunchQueue, "isQueued" | "claimNow" | "turn" | "checked" | "started" | "settled" | "drop" | "abandon">;
   pending: Set<string>;
   body: (report: SpawnReport) => Promise<void>;
   onFailure: (err: unknown) => void;
@@ -28,27 +28,29 @@ export async function runGatedSpawn(opts: GatedSpawnOptions): Promise<void> {
   if (pending.has(key)) return;
   pending.add(key);
   const queued = gated && queue.isQueued(key);
-  let released = !gated;
   try {
     // Starting in the same tick when the turn is free keeps the first body
     // from lagging a microtask behind the caller.
-    if (gated && !queue.claimNow(key) && !(await queue.turn(key))) throw new LaunchDroppedError();
+    if (gated && !queue.claimNow(key) && !(await queue.turn(key))) {
+      // A false turn for an id that is still queued was superseded by claimNow,
+      // which owns the id now; abandoning it would release the claimed slot.
+      if (queue.isQueued(key)) return;
+      throw new LaunchDroppedError();
+    }
     await body({
       queued,
       checkLive() {
         if (queued && !queue.isQueued(key)) throw new LaunchDroppedError();
+        if (gated) queue.checked(key);
       },
       started() {
         if (gated) queue.started(key);
       },
-      output(update) {
-        if (released || !gridHasText(update)) return;
-        released = true;
-        queue.settled(key);
-      },
+      // Kept for the report contract: output never settles the queue.
+      output() {},
     });
   } catch (err) {
-    if (gated) queue.drop(key);
+    if (gated) queue.abandon(key);
     if (!(err instanceof LaunchDroppedError)) onFailure(err);
   } finally {
     pending.delete(key);

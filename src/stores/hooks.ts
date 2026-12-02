@@ -1,6 +1,8 @@
 import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
+import { settleOnAgentReady } from "@/lib/agentReady";
+import { restoreLaunchQueue } from "./restoreQueue";
 import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
 import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, type AgentStatus } from "./workspace";
 import { taskMapAtom } from "./tasks";
@@ -112,6 +114,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
     await listen<HookEvent>("hook:event", (event) => {
       const { event_type, tool_name, stop_reason } = event;
       if (!event.nergal_session_id) return;
+      settleOnAgentReady(restoreLaunchQueue, event);
       const sid = event.nergal_session_id;
 
       switch (event_type) {

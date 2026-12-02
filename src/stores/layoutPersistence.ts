@@ -1,4 +1,5 @@
 import { atom } from "jotai";
+import { hasOpenDialog } from "@/lib/dialogOpen";
 import { invoke } from "@/lib/tauri";
 import {
   isStartState,
@@ -137,7 +138,11 @@ export async function restoreLayoutOnce(
   try {
     const { focusTerminal } = appStore.set(restoreSessionLayoutAction, { saved, workspaces });
     // Workspace's mount effect hands the zone to the sidebar in an animation frame; set it after that.
-    if (focusTerminal) nextFrame(() => appStore.set(focusZoneAtom, "terminal"));
+    if (focusTerminal) {
+      nextFrame(() => {
+        if (!hasOpenDialog()) appStore.set(focusZoneAtom, "terminal");
+      });
+    }
   } catch (err) {
     console.warn("restoring the session layout failed", err);
   }

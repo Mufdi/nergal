@@ -90,23 +90,27 @@ export function App() {
 
   // Flush in-flight grace-window deletions before the window closes, so a
   // close inside the 7s undo window still finalizes the delete + cleanup
-  // (BUG-28). The layout save rides the same race. Nothing pending → close normally. The race caps the wait so
-  // a stuck backend delete can't wedge the close.
+  // (BUG-28). A close inside the 500ms layout debounce would lose the layout,
+  // so that save is flushed too. The race caps the wait so a stuck backend
+  // delete or save can't wedge the close.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
+    let flushStarted = false;
     getCurrentWindow()
       .onCloseRequested(async (event) => {
-        if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
+        // After the 5s race beats a stuck save, the pending state may never
+        // clear, so the fallback close() must not wait through another race.
+        if (flushStarted || (!hasPendingDeletes() && !hasPendingLayoutSave())) return;
+        flushStarted = true;
         event.preventDefault();
         await Promise.race([
           Promise.all([flushPendingDeletes(), flushLayoutSave()]),
           new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
         ]);
-        // flushPendingDeletes() emptied the pending map, so a re-issued close
-        // no longer prevents. destroy() force-closes (needs allow-destroy); if
-        // it ever fails, fall back to close() which now sails through — never
-        // leave the window stuck open.
+        // destroy() force-closes (needs allow-destroy); if it ever fails, the
+        // fallback close() re-enters the handler and passes through via
+        // flushStarted — never leave the window stuck open.
         try {
           await getCurrentWindow().destroy();
         } catch {

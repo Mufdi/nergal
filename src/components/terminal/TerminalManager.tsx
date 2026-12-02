@@ -7,6 +7,7 @@ import { readingTerminalAtom } from "@/stores/readingMode";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { terminalFullscreenAtom } from "@/stores/layout";
 import { focusPaneBySessionAction, setPaneSizesAction } from "@/stores/panes";
+import { hasOpenDialog } from "@/lib/dialogOpen";
 import { clampedPaneMinPx, paneMinWidthPx } from "@/lib/paneLayout";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import * as terminalService from "./terminalService";
@@ -50,9 +51,7 @@ export function TerminalManager() {
 
   useEffect(() => {
     terminalService.setDeferredFocusGuard(
-      () =>
-        appStore.get(focusZoneAtom) === "terminal" &&
-        !document.querySelector('[data-slot="dialog-content"], [role="dialog"]'),
+      () => appStore.get(focusZoneAtom) === "terminal" && !hasOpenDialog(),
     );
     return () => terminalService.setDeferredFocusGuard(null);
   }, []);

@@ -14,6 +14,7 @@ import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { Button } from "@/components/ui/button";
 import { spawnEnvShells } from "@/stores/quake";
 import { queuedLaunchIdsAtom } from "@/stores/restoreQueue";
+import { PulseDots } from "@/components/ui/PulseDots";
 import { NergalMark } from "@/components/layout/NergalLogo";
 import * as terminalService from "./terminalService";
 import { paneFrameClass } from "./paneFrameClass";
@@ -164,8 +165,9 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
           </div>
         )}
         {waiting && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-xs text-muted-foreground">Waiting to resume</span>
+          <div role="status" className="absolute inset-0 flex items-center justify-center gap-2">
+            <span className="text-xs text-terminal-foreground/70">Waiting to resume</span>
+            <PulseDots count={3} className="text-terminal-foreground/70" />
           </div>
         )}
         {(!hasAnySessions || !sessionId) && (

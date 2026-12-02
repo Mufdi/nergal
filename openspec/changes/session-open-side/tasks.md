@@ -44,6 +44,25 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 - [x] 8.1 `docs/patterns.md` §1.6 and §1.3: the open placement rule, the sidebar `Ctrl+Enter` rule, `leader u` as the pane-to-tab move; do not touch `docs/shortcuts.md`
 - [x] 8.2 `docs/design.md` §7.2: the `dropdown-menu.tsx` primitive replaces the gap note
 
+## 8b. Review fixes
+
+- [ ] 8b.1 Test (Red): `src/lib/sessionOpenIntentReview.test.ts` ("A rebound fullscreen key still toggles fullscreen in the sidebar": `isCtrlEnterChord` true only for `Ctrl+Enter` and `Ctrl+NumpadEnter`, false for a rebound key and for `Ctrl+Shift/Alt/Meta+Enter`; `ctrlEnterOwner` with `ctrlEnterPressed: false` gives `fullscreen`) and `src/stores/sessionPlacementReview.test.ts` (a replace returns `replaced`, not `focused`; a session created in the focused pane and one created beside without room both start in the fresh set); the DOM findings below are covered by walk 9.3, 9.5, 9.6, 9.11 and 9.12
+- [ ] 8b.2 Frontend Important: the global dispatcher steps aside while a menu is open: add `document.querySelector('[role="menu"]')` next to the dialog check so `Ctrl+Enter`, `Alt+arrows` and leader chords do nothing under an open menu (`src/hooks/useKeyboardShortcuts.ts:261`; walk 9.6)
+- [ ] 8b.3 Frontend Important: after a menu opens on a row, `sidebarSelectedIdxAtom` follows that row so `data-nav-selected` and DOM focus agree after dismiss, `Move to tab` and a canceled `Delete` (`src/components/session/SessionRow.tsx:236`, `src/components/session/SessionMenu.tsx:55`, `src/components/layout/Sidebar.tsx:71`; walk 9.5)
+- [ ] 8b.4 Frontend Important: `Enter` on the focused `Session actions` button does not reach the sidebar activation: add `button` / `[aria-haspopup]` to the guard of `handleSidebarKeyDown` (`src/components/layout/Sidebar.tsx:137`; walk 9.11)
+- [ ] 8b.5 Frontend nit: move `TabMenuShell` below the doc comment of `pinnedChipTooltip` so the comment documents the right function (`src/components/layout/TopBar.tsx:144`)
+- [ ] 8b.6 Frontend nit: extract the `render` trigger elements to consts or re-indent them so the diff reads as a wrap, not a rewrite (`src/components/session/SessionRow.tsx:115`, `src/components/layout/TopBar.tsx:546`)
+- [ ] 8b.7 Frontend nit: assign `optionsRef.current` in a layout effect instead of during render (`src/components/session/SessionMenu.tsx:30`)
+- [ ] 8b.8 Frontend nit: drop the second `focusTerminalAfterMenu()` call from `handleOpenBeside`, `onClosed` already runs it (`src/components/layout/TopBar.tsx:432`, `:550`)
+- [ ] 8b.9 Frontend nit: add `select-none` to `MenuItem` (`src/components/ui/dropdown-menu.tsx:40`)
+- [ ] 8b.10 Adversarial Important: the fullscreen yield applies only to the actual `Ctrl+Enter` key: compute `ctrlEnterPressed` with `isCtrlEnterChord(event)` and pass it to `ctrlEnterOwner`, so a rebound `fullscreen-terminal` key still toggles fullscreen from the sidebar (`src/hooks/useKeyboardShortcuts.ts:355`, `src/lib/sessionOpenIntent.ts:27`; walk 9.12; spec scenario "A rebound fullscreen key still toggles fullscreen in the sidebar")
+- [ ] 8b.11 Adversarial Important: a right-click inside the open hover menu does not open the row's context menu: stop `onContextMenu` propagation on the menu popup or render the hover `MenuRoot` outside the `ContextMenuTrigger` element (`src/components/session/SessionRow.tsx:229`, `src/components/ui/dropdown-menu.tsx`; walk 9.6)
+- [ ] 8b.12 Adversarial nit: `docs/design.md` drift: the menu row padding rule says `px-3 py-1.5` while §7.2 and `dropdown-menu.tsx:42` use `px-2 py-1`, so align the rule with the primitive, and move §7.2 out of "Open decisions & gaps" as a resolved primitive (`docs/design.md:672`, `:676`, `:697`)
+- [ ] 8b.13 Adversarial nit: a `Ctrl+click` on a collapsed-sidebar icon sets zone `terminal` and runs `focusActive()` after a non-refused open, as `handleSessionClick` does (design D1; `src/components/layout/Sidebar.tsx:310`; walk 9.3)
+- [ ] 8b.14 Adversarial nit: the "starts fresh in both placements" test asserts the fresh set in the focused case too (done in `sessionPlacementReview.test.ts`; the locked `sessionPlacement.test.ts` stays untouched)
+- [ ] 8b.15 Adversarial nit: `openSessionAction` returns `replaced` after a replace, so `focused` keeps meaning "focused an existing pane"; the return type becomes `OpenPaneResult | "replaced"` (`src/stores/sessionPlacement.ts:16`)
+- [ ] 8b.16 Adversarial nit: write the `continue` launch mode after the no-room check so a refused open leaves no entry (`src/components/layout/Sidebar.tsx:644`; no seam without the DOM, covered by walk 9.3 and the code read)
+
 ## 9. Verification
 
 - [ ] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; must stay green)
@@ -51,7 +70,7 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 - [ ] 9.3 Walk, sidebar and TopBar entries:
   - With one pane, click a session (it replaces the pane), then `Ctrl+click` another (it opens beside and takes the keyboard). `Ctrl+click` a session that is already in a pane (its pane gets focus).
   - `Ctrl+click` an idle session that has no terminal; it opens beside and Claude Code resumes its own conversation (earlier messages show).
-  - `Ctrl+click` a TopBar tab that is in no pane, and a collapsed-sidebar icon (`Ctrl+B` first); each opens beside.
+  - `Ctrl+click` a TopBar tab that is in no pane, and a collapsed-sidebar icon (`Ctrl+B` first); each opens beside, and after the icon the keys reach the new pane's terminal.
   - With the terminal focused and no room, `Ctrl+click` a session in the sidebar; the toast `No room for another pane` shows, the layout does not change, the zone is `sidebar` with the clicked row focused, and `ArrowDown` moves the sidebar highlight.
   - With the sidebar zone focused and a session row selected by arrows, `Ctrl+Enter` opens it beside and fullscreen does not toggle. Enter the sidebar with `Alt+←` and press `Ctrl+Enter` right away; the highlighted first row opens beside. Enter it again with `Alt+←` and press `Enter`; the highlighted first row opens in the focused pane. With a workspace row selected, `Ctrl+Enter` toggles fullscreen. After selecting a row and moving to the terminal, `Ctrl+Enter` toggles fullscreen.
   - Right-click row `s3`, press `Escape`, then with row `s2` highlighted press `Ctrl+Enter`; exactly one pane opens, with `s2`.
@@ -63,7 +82,11 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
   - From the TopBar menu run `Close tab`, then type: the keys reach the focused pane. Repeat with `Move to tab` and with `Escape`.
   - A TopBar tab still drags to reorder, closes on middle-click, and keeps its pane marker underline (focused and other) with 2 panes.
 - [ ] 9.6 Walk, menu keys: with a sidebar row selected, open the menu of another row by right-click and then by the hover button, and press `Enter` on an item each time; only that item runs. Type `d` and `r` inside the open menu; no delete or rename starts
+  - Right-click an item inside the open hover menu; no second menu opens and the first stays.
+  - With any menu open, press `Ctrl+Enter`, `Alt+←` and a leader chord; nothing happens under the menu (no fullscreen toggle, no pane walk).
 - [x] 9.7 "The registry gains no entry": the diff of `src/stores/shortcuts.ts` against the FRI-639 build adds no registry entry
 - [ ] 9.8 Walk, no restart: give a pane session long scrollback, `Move to tab`, then `Open beside` it again; the scrollback is intact and the agent did not restart; `leader u` on the focused pane does the same move
 - [x] 9.9 Comment audit: `git diff -U0 <FRI-639 build base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY
 - [x] 9.10 Path check: no real machine path in the change directory or the diff
+- [ ] 9.11 Walk, hover trigger and highlight: Tab or arrow onto the `Session actions` button of a row that is not highlighted and press `Enter`; only its menu opens and the highlighted row does not open. Open a menu on row B while row A is highlighted, dismiss it, and press `Enter`; B opens (the highlight followed the focus)
+- [ ] 9.12 Walk, rebound fullscreen: rebind `fullscreen-terminal` to another key, focus the sidebar on a session row, and press it; fullscreen toggles

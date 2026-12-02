@@ -27,6 +27,7 @@ export function ctrlEnterOwner(state: {
   inNonTerminalField: boolean;
   inSidebarZone: boolean;
   sidebarSessionSelected: boolean;
+  ctrlEnterPressed?: boolean;
 }): CtrlEnterOwner {
   if (state.inNonTerminalField) return "field";
   if (state.inSidebarZone && state.sidebarSessionSelected) return "sidebar";
@@ -50,4 +51,14 @@ export function sessionMenuItems(state: {
     items.push("close-tab");
   }
   return items;
+}
+
+export function isCtrlEnterChord(_event: {
+  code: string;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}): boolean {
+  return false;
 }

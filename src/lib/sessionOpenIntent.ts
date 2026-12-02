@@ -53,6 +53,20 @@ export function sessionMenuItems(state: {
   return items;
 }
 
+export interface SessionQuickAction {
+  id: "open-beside" | "move-to-tab";
+  label: string;
+}
+
+export function sessionQuickAction(state: {
+  inPane: boolean;
+  paneCount: number;
+  completed: boolean;
+}): SessionQuickAction | null {
+  void state;
+  return null;
+}
+
 export function isCtrlEnterChord(event: {
   code: string;
   ctrlKey: boolean;

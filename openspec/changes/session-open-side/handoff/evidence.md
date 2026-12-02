@@ -36,3 +36,20 @@ Surface: a small navigational menu (session actions) on sidebar rows and TopBar 
 - `work-gates.sh main session-open-side`: 5 SKIP, 6a-6d PASS, 2 PASS (4 locked files unchanged).
 - Rust (task 9.1): `cargo clippy --all-targets -- -D warnings` finished clean; `cargo test`: 2055 passed, 0 failed.
 - Comment audit on `git diff -U0 250dbf69`: added comments are WHY-only (menu guard in `useKeyboardShortcuts.ts`, Enter guard and `selectRow` in the sidebar, contextmenu stop in `dropdown-menu.tsx`); the `TabMenuShell` doc comment moved with its function, text unchanged.
+
+## Rulings
+
+- 2026-12-02 (walk 3, user decision): the hover `Session actions` button is removed and replaced by a direct `Open beside` / `Move to tab` hover button. No locked test encoded the removed button (no test references `Session actions`), so none was updated. Task 9.11 is closed as superseded by 8d.3. Only `SessionRow.tsx` carried the button; the TopBar tab has the right-click menu only.
+
+## Walk 3 Red
+
+`src/lib/sessionQuickAction.test.ts` (new, locked in `.red-tests`): 19 tests, 12 failed, 7 passed (the 7 expect null and pass against the signature-only stub). Tail:
+
+```
+ FAIL  ... > agrees with the sidebar context menu for { inPane: true, paneCount: 3, completed: true }
+AssertionError: expected null to be 'move-to-tab' // Object.is equality
+ Test Files  1 failed (1)
+      Tests  12 failed | 7 passed (19)
+```
+
+`tsc --noEmit` clean with the stub `sessionQuickAction` (returns null).

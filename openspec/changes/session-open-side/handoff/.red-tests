@@ -2,3 +2,4 @@ fa4606e18a7b2de3c1138685d91fb755fc94bb52 src/lib/sessionOpenIntent.test.ts
 ed95d59a6181a1906baac492ada6136e6f18f542 src/stores/sessionPlacement.test.ts
 893fee88bb4b97377c89dea4079a6e3f4ebe1085 src/lib/sessionOpenIntentReview.test.ts
 e40fc6e9792b2c80fc383178859bd5bd06538bcc src/stores/sessionPlacementReview.test.ts
+659d18b122bcec77ff12fe971e0aa0b39fee4781 src/lib/sessionQuickAction.test.ts

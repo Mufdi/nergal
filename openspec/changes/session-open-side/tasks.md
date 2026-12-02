@@ -63,6 +63,12 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 - [x] 8b.15 Adversarial nit: `openSessionAction` returns `replaced` after a replace, so `focused` keeps meaning "focused an existing pane"; the return type becomes `OpenPaneResult | "replaced"` (`src/stores/sessionPlacement.ts:16`) (done: `src/stores/sessionPlacement.ts:15-18`)
 - [x] 8b.16 Adversarial nit: write the `continue` launch mode after the no-room check so a refused open leaves no entry (`src/components/layout/Sidebar.tsx:644`; no seam without the DOM, covered by walk 9.3 and the code read) (done: `src/components/layout/Sidebar.tsx:652-654`)
 
+## 8d. Walk 3 fixes
+
+- [ ] 8d.1 Test (Red): `src/lib/sessionQuickAction.test.ts` (`sessionQuickAction` in `src/lib/sessionOpenIntent.ts` returns `{id, label}` for `Open beside` (in no pane, not completed) or `Move to tab` (in a pane of 2 or more), null otherwise, and agrees with `sessionMenuItems`)
+- [ ] 8d.2 Remove the `Session actions` hover button and its `MenuRoot` from `src/components/session/SessionRow.tsx`; add the quick-action hover button (Tooltip, `aria-label` and tooltip from `sessionQuickAction`, runs `onOpenBeside` or `onMoveToTab` directly, stops propagation) beside Rename and Delete; the right-click context menu stays; drop the now-dead `menuOpen` hover-state wiring and the `Enter` guard for `[aria-haspopup]` only if nothing else needs it (`src/components/layout/Sidebar.tsx:145`)
+- [ ] 8d.3 Walk, quick-action button: hover a row in no pane; `Open beside` opens it beside and focuses the new pane; hover a pane session of 2; `Move to tab` closes its pane; Tab onto the button on a non-highlighted row and press `Enter`; only that action runs; the right-click menu is unchanged
+
 ## 9. Verification
 
 - [x] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; must stay green)
@@ -88,5 +94,5 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 - [x] 9.8 Walk, no restart: give a pane session long scrollback, `Move to tab`, then `Open beside` it again; the scrollback is intact and the agent did not restart; `leader u` on the focused pane does the same move (user walk 2026-12-02: rows A5, B4)
 - [x] 9.9 Comment audit: `git diff -U0 <FRI-639 build base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY
 - [x] 9.10 Path check: no real machine path in the change directory or the diff
-- [ ] 9.11 Walk, hover trigger and highlight: Tab or arrow onto the `Session actions` button of a row that is not highlighted and press `Enter`; only its menu opens and the highlighted row does not open. Open a menu on row B while row A is highlighted, dismiss it, and press `Enter`; B opens (the highlight followed the focus)
+- [x] 9.11 Superseded by walk 3 (2026-12-02): the `Session actions` hover button is removed, so the walk of its focus and highlight is replaced by 8d.3 and the automated spec scenario "Enter on the focused hover button does not open the highlighted row"
 - [x] 9.12 Walk, rebound fullscreen: rebind `fullscreen-terminal` to another key, focus the sidebar on a session row, and press it; fullscreen toggles (covered by automated test 2026-12-02: `src/lib/sessionOpenIntentReview.test.ts` "a rebound fullscreen key in the sidebar still toggles fullscreen")

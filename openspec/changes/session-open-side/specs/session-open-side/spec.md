@@ -124,17 +124,22 @@ When a `beside` creation finds no room for another pane, the new session SHALL o
 - **AND** exactly one toast shows, with the description `Opened in the focused pane. Each pane needs at least 60 columns.`
 
 ### Requirement: Session menu triggers
-A session menu SHALL open on a right-click of a sidebar session row and on a right-click of a TopBar session tab. The sidebar row SHALL also show a hover button with the `aria-label` and tooltip `Session actions` that opens the same menu. A click on that button SHALL NOT open the session. The button SHALL stay visible while its menu is open, and the menu SHALL stay next to it.
+A session menu SHALL open on a right-click of a sidebar session row and on a right-click of a TopBar session tab. The sidebar row SHALL NOT show a hover button that opens the menu. It SHALL show, beside the `Rename` and `Delete` hover buttons, one hover quick-action button for the session's `Open beside` or `Move to tab` item (the first of those two the menu would list, none when the menu lists neither). The button SHALL have the `aria-label` and tooltip of that item, SHALL run the action directly without opening a menu, and a click on it SHALL NOT open the session.
 
-#### Scenario: The hover button opens only the menu
-- **GIVEN** the layout holds `[s1]` and the user hovers the sidebar row of `s3`
-- **WHEN** the user clicks `Session actions` on that row
-- **THEN** the session menu of `s3` is open and the layout holds `[s1]`
+#### Scenario: The hover button opens beside
+- **GIVEN** the layout holds `[s1]` with room for 2 panes, `s3` is in no pane, and the user hovers the sidebar row of `s3`
+- **WHEN** the user clicks the `Open beside` button on that row
+- **THEN** the layout holds `[s1, s3]` and no menu opens
 
-#### Scenario: The hover button stays while its menu is open
-- **GIVEN** the user opened the menu of `s3` with `Session actions`
-- **WHEN** the pointer moves from the row onto the menu
-- **THEN** the `Session actions` button is still displayed and the menu keeps its position
+#### Scenario: The hover button moves a pane session to a tab
+- **GIVEN** the layout holds `[s1, s2]` and the user hovers the sidebar row of `s2`
+- **WHEN** the user clicks the `Move to tab` button on that row
+- **THEN** the layout holds `[s1]` and `s2` is in no pane
+
+#### Scenario: No quick action when the menu lists neither item
+- **GIVEN** the layout holds `[s1]` and the user hovers the sidebar row of `s1`, or the row of a `completed` session in no pane
+- **WHEN** the row shows its hover buttons
+- **THEN** it shows `Rename` and `Delete` only, and no `Session actions`, `Open beside` or `Move to tab` button
 
 ### Requirement: Session menu items
 The menu SHALL list these items in this order and SHALL leave out an item whose condition is false:
@@ -163,7 +168,7 @@ The menu SHALL list these items in this order and SHALL leave out an item whose 
 - **THEN** the menu lists `Rename` only
 
 ### Requirement: Keys inside the menu stay in the menu
-A click or key inside the open menu SHALL act only on the menu. It SHALL NOT also open the row's session or activate the selected sidebar row, for a menu opened by right-click or by `Session actions`. The sidebar letters `d` and `r` SHALL NOT start a delete or a rename.
+A click or key inside the open menu SHALL act only on the menu. It SHALL NOT also open the row's session or activate the selected sidebar row, for a menu opened by right-click. The sidebar letters `d` and `r` SHALL NOT start a delete or a rename.
 
 #### Scenario: Enter on a menu item runs only that item
 - **GIVEN** the sidebar zone has focus, the selected row is `s2`, the layout holds `[s1]` with room for 2 panes, and the menu of `s3` is open
@@ -171,8 +176,8 @@ A click or key inside the open menu SHALL act only on the menu. It SHALL NOT als
 - **THEN** the layout holds `[s1, s3]`
 - **AND** `s2` is in no pane
 
-#### Scenario: Move to tab from the hover menu stays moved
-- **GIVEN** the layout holds `[s1, s2]` and the user opened the menu of `s2` with `Session actions`
+#### Scenario: Move to tab from the context menu stays moved
+- **GIVEN** the layout holds `[s1, s2]` and the user right-clicked the sidebar row of `s2`
 - **WHEN** the user clicks `Move to tab`
 - **THEN** the layout holds `[s1]` and `s2` is in no pane
 
@@ -181,15 +186,10 @@ A click or key inside the open menu SHALL act only on the menu. It SHALL NOT als
 - **WHEN** the user presses `Ctrl+Enter`, an `Alt+←` or `Alt+→` pane walk, or a leader chord
 - **THEN** the global dispatcher runs no entry, and `terminalFullscreenAtom` is false
 
-#### Scenario: A right-click inside the hover menu does not open the row's context menu
-- **GIVEN** the menu of the sidebar row `s3` is open from `Session actions`
-- **WHEN** the user right-clicks an item of that menu
-- **THEN** no second menu opens, and the open menu stays the only one
-
 #### Scenario: Enter on the focused hover button does not open the highlighted row
-- **GIVEN** the `Session actions` button of row `s3` holds DOM focus, and the highlighted row is `s2`
+- **GIVEN** the `Open beside` button of row `s3` holds DOM focus, the layout has room, and the highlighted row is `s2`
 - **WHEN** the user presses `Enter`
-- **THEN** the menu of `s3` opens and `s2` is in no new pane
+- **THEN** the layout holds `s3` in a new pane and `s2` is in no pane
 
 ### Requirement: Focus after the sidebar menu closes
 When the menu closes, focus SHALL move to the session's row in zone `sidebar` first, never to the hover button, and the item's action SHALL run after that. The menu SHALL NOT move focus after the action. `Open beside` with room SHALL move focus to the new pane's terminal. `Rename` SHALL move it to the rename input, and `Delete` to the confirm dialog. Every other close SHALL leave it on the row.
@@ -210,18 +210,8 @@ When the menu closes, focus SHALL move to the session's row in zone `sidebar` fi
 - **THEN** the row of `s3` holds DOM focus and shows the selection highlight, and `s2` does not
 - **AND** `Enter` then acts on `s3`
 
-#### Scenario: Escape on the hover menu with the pointer away
-- **GIVEN** the user opened the menu of `s3` with `Session actions` and moved the pointer outside the row
-- **WHEN** the user presses `Escape`
-- **THEN** the row of `s3` holds DOM focus and `focusZoneAtom` is `"sidebar"`
-
 #### Scenario: Rename from the context menu keeps the input
 - **GIVEN** the user right-clicked the sidebar row of `s3`
-- **WHEN** the user picks `Rename`, types `api`, and presses `Enter`
-- **THEN** `rename_session` is called for `s3` with the name `api`
-
-#### Scenario: Rename from the hover menu keeps the input
-- **GIVEN** the user opened the menu of `s3` with `Session actions`
 - **WHEN** the user picks `Rename`, types `api`, and presses `Enter`
 - **THEN** `rename_session` is called for `s3` with the name `api`
 

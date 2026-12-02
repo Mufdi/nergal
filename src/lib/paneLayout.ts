@@ -243,6 +243,7 @@ export function collapseCarry(
   return null;
 }
 
-export function paneCapacity(rowWidthPx: number, _rightPanelPx: number, minPanePx: number): number {
-  return maxPaneCount(rowWidthPx, minPanePx);
+export function paneCapacity(rowWidthPx: number, rightPanelPx: number, minPanePx: number): number {
+  const room = rightPanelPx > 0 ? rowWidthPx + rightPanelPx + PANE_HANDLE_PX : rowWidthPx;
+  return maxPaneCount(room, minPanePx);
 }

@@ -94,3 +94,11 @@ FAIL src/stores/panesToastCopy.test.ts > no-room toast > uses the same copy when
 -   "description": "Each pane needs at least 72 columns. Close a pane or widen the window.",
 +   "description": "Each pane needs at least 72 columns. Close a pane, hide the right panel, or widen the window.",
 ```
+
+## Walk 2 Build
+
+- `pnpm test`: 124 files, 1321 tests passed
+- `npx tsc --noEmit`: clean
+- `pnpm build`: built in 8.81s
+- `openspec validate session-panes`: valid (only pre-existing long-requirement warnings)
+- work-gates: 5 SKIP, 6a/6b/6c/6d PASS, 2 Red locks PASS (18 locked files unchanged)

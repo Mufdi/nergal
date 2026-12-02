@@ -1,4 +1,3 @@
-import { paneTabMarker, type PaneTabMarker } from "@/lib/paneLayout";
 import { useState, useEffect, useRef, useCallback, type ComponentType } from "react";
 import { useAtomValue, useSetAtom, useAtom } from "jotai";
 import {
@@ -27,6 +26,7 @@ import { gitChipModeAtom } from "@/stores/git";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
 import { isAwaitingSession } from "@/lib/sessionIndicatorState";
+import { paneTabMarker, type PaneTabMarker } from "@/lib/paneLayout";
 import {
   pinnedNotesMapAtom,
   injectionTierMapAtom,
@@ -221,8 +221,8 @@ const PANEL_BUTTONS: {
 
 
 const PANE_MARKER_CLASS: Record<PaneTabMarker | "none", string> = {
-  focused: "shadow-[inset_0_-2px_0_0_var(--color-primary)]",
-  other: "shadow-[inset_0_-2px_0_0_var(--color-muted-foreground)]",
+  focused: "shadow-[inset_0_-3px_0_0_var(--color-primary)]",
+  other: "shadow-[inset_0_-1px_0_0_var(--color-muted-foreground)]",
   none: "",
 };
 
@@ -495,6 +495,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             <button
               key={tabId}
               draggable
+              aria-current={paneMarker === "focused" ? "true" : undefined}
               onClick={() => handleSelectTab(tabId)}
               onMouseDown={(e) => handleMiddleClick(tabId, e)}
               onDragStart={(e) => handleDragStart(tabId, e)}

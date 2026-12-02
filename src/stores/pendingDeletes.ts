@@ -4,13 +4,15 @@ import { sileo } from "sileo";
 import {
   workspacesAtom,
   activeSessionIdAtom,
+  paneLayoutAtom,
   sessionTabIdsAtom,
   type Session,
   type Workspace,
 } from "./workspace";
 import { appStore } from "./jotaiStore";
 import { CountdownLabel } from "./sessionTabs";
-import { removeSessionsFromPanesAction } from "./panes";
+import { reopenPaneAction, removeSessionsFromPanesAction } from "./panes";
+import { paneIndexOf, type PaneLayout } from "@/lib/paneLayout";
 import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction } from "./sessionScope";
@@ -96,6 +98,35 @@ function tooLateToast(): void {
   sileo.error({ title: "Too late", description: "Already deleted.", fill: "#171717" });
 }
 
+interface PaneSlot {
+  sessionId: string;
+  index: number;
+  focused: boolean;
+}
+
+function paneSlotOf(layout: PaneLayout, sessionId: string): PaneSlot | null {
+  if (layout.panes.length < 2) return null;
+  const index = paneIndexOf(layout, sessionId);
+  return index < 0 ? null : { sessionId, index, focused: index === layout.focusedIndex };
+}
+
+/// A multi-pane delete closed the pane, so undo reopens it at its old slot
+/// instead of writing the id into whichever pane is focused now. With one pane
+/// the plain activation is today's behavior.
+function restorePanes(slots: PaneSlot[], fallbackActivate: string | null): void {
+  if (slots.length === 0) {
+    if (fallbackActivate) appStore.set(activeSessionIdAtom, fallbackActivate);
+    return;
+  }
+  for (const slot of [...slots].sort((a, b) => a.index - b.index)) {
+    appStore.set(reopenPaneAction, {
+      sessionId: slot.sessionId,
+      index: slot.index,
+      focus: slot.focused,
+    });
+  }
+}
+
 function insertAt<T>(list: T[], item: T, index: number): T[] {
   const next = [...list];
   next.splice(Math.min(index, next.length), 0, item);
@@ -113,6 +144,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   const sessionIndex = ws.sessions.findIndex((s) => s.id === session.id);
   const tabIndex = get(sessionTabIdsAtom).indexOf(session.id);
   const wasActive = get(activeSessionIdAtom) === session.id;
+  const paneSlot = paneSlotOf(get(paneLayoutAtom), session.id);
   const wsId = ws.id;
 
   set(workspacesAtom, (prev) =>
@@ -147,7 +179,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
             prev.includes(session.id) ? prev : insertAt(prev, session.id, tabIndex),
           );
         }
-        if (wasActive) appStore.set(activeSessionIdAtom, session.id);
+        restorePanes(paneSlot ? [paneSlot] : [], wasActive ? session.id : null);
       },
     },
   });
@@ -178,7 +210,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
           prev.includes(session.id) ? prev : insertAt(prev, session.id, tabIndex),
         );
       }
-      if (wasActive) appStore.set(activeSessionIdAtom, session.id);
+      restorePanes(paneSlot ? [paneSlot] : [], wasActive ? session.id : null);
       appStore.set(toastsAtom, {
         message: "Could not delete session",
         description: e instanceof Error ? e.message : String(e),
@@ -219,6 +251,8 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
   const prevTabIds = get(sessionTabIdsAtom);
   const activeId = get(activeSessionIdAtom);
   const activeInWs = activeId !== null && sessionIds.has(activeId);
+  const layoutBefore = get(paneLayoutAtom);
+  const paneSlots = [...sessionIds].flatMap((id) => paneSlotOf(layoutBefore, id) ?? []);
 
   set(workspacesAtom, (prev) => prev.filter((w) => w.id !== workspace.id));
   set(sessionTabIdsAtom, (prev) => prev.filter((id) => !sessionIds.has(id)));
@@ -249,7 +283,7 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
           }
           return next;
         });
-        if (activeInWs && activeId) appStore.set(activeSessionIdAtom, activeId);
+        restorePanes(paneSlots, activeInWs ? activeId : null);
       },
     },
   });
@@ -287,9 +321,10 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
         }
         return next;
       });
-      if (activeInWs && activeId && cameBack.has(activeId)) {
-        appStore.set(activeSessionIdAtom, activeId);
-      }
+      restorePanes(
+        paneSlots.filter((slot) => cameBack.has(slot.sessionId)),
+        activeInWs && activeId && cameBack.has(activeId) ? activeId : null,
+      );
       appStore.set(toastsAtom, {
         message: "Could not delete workspace",
         description: e instanceof Error ? e.message : String(e),

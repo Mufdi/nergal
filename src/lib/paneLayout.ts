@@ -1,3 +1,5 @@
+import type { FocusZone } from "./focusZoneSync";
+
 export interface Pane {
   id: string;
   sessionId: string | null;
@@ -11,7 +13,6 @@ export interface PaneLayout {
 }
 
 export type PaneDir = 1 | -1;
-export type PaneZone = "sidebar" | "terminal" | "panel" | "quake";
 export type OpenPaneResult = "focused" | "filled" | "opened" | "no-room";
 export type PaneWalk = { kind: "pane"; index: number } | { kind: "zone" };
 export type PaneTabMarker = "focused" | "other";
@@ -157,7 +158,7 @@ export function neighborPaneIndex(layout: PaneLayout, dir: PaneDir): number | nu
   return next >= 0 && next < layout.panes.length ? next : null;
 }
 
-export function paneWalk(layout: PaneLayout, zone: PaneZone, dir: PaneDir): PaneWalk {
+export function paneWalk(layout: PaneLayout, zone: FocusZone, dir: PaneDir): PaneWalk {
   if (zone !== "terminal") return { kind: "zone" };
   const index = neighborPaneIndex(layout, dir);
   return index === null ? { kind: "zone" } : { kind: "pane", index };
@@ -200,6 +201,7 @@ export function setPaneSizes(layout: PaneLayout, sizes: Record<string, number>):
   if (keys.length !== layout.panes.length || !layout.panes.every((p) => p.id in sizes)) {
     return layout;
   }
+  if (layout.panes.every((p) => p.size === sizes[p.id])) return layout;
   return { ...layout, panes: layout.panes.map((p) => ({ ...p, size: sizes[p.id] })) };
 }
 

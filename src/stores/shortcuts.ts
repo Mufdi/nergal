@@ -43,10 +43,9 @@ import { quakeOpenMapAtom, quakeShellsAtom, addAdHocShell, cycleQuakeShell } fro
 import { clickupSyncStatusAtom } from "./clickup";
 import { linearSyncStatusAtom } from "./linear";
 import { LOCKED_SHORTCUT_IDS } from "@/lib/keymap";
+import type { FocusZone } from "@/lib/focusZoneSync";
 
-/// `quake` is deliberately NOT in the alt+left/right cycle (getVisibleZones)
-/// — it's an overlay, reached only via Ctrl+}.
-export type FocusZone = "sidebar" | "terminal" | "panel" | "quake";
+export type { FocusZone };
 
 export interface ShortcutAction {
   id: string;

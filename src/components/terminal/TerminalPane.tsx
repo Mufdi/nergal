@@ -51,18 +51,31 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
     return () => terminalService.setPaneHost(pane.id, null);
   }, [pane.id]);
 
+  const launchModesRef = useRef(launchModes);
+  launchModesRef.current = launchModes;
+  const freshSessionsRef = useRef(freshSessions);
+  freshSessionsRef.current = freshSessions;
+  const envShellsRef = useRef(session?.env_shells);
+  envShellsRef.current = session?.env_shells;
+
+  const repoPath = workspace?.repo_path ?? null;
+  const cwd = session ? (session.worktree_path ?? repoPath) : null;
+  const sessionStatus = session?.status ?? null;
+  const sessionPendingDelete = session?.worktree_pending_delete ?? false;
+
   useEffect(() => {
-    if (!sessionId || !session || !workspace) {
+    if (!sessionId || cwd === null || repoPath === null) {
       terminalService.clearPane(pane.id);
       return;
     }
-    if (session.status === "completed" || session.worktree_pending_delete) {
+    if (sessionStatus === "completed" || sessionPendingDelete) {
       terminalService.clearPane(pane.id);
       return;
     }
 
-    const { mode, nextFresh } = launchAndConsume(sessionId, launchModes, freshSessions);
-    if (nextFresh.size !== freshSessions.size) {
+    const fresh = freshSessionsRef.current;
+    const { mode, nextFresh } = launchAndConsume(sessionId, launchModesRef.current, fresh);
+    if (nextFresh.size !== fresh.size) {
       setFreshSessions((prev) => {
         if (!prev.has(sessionId)) return prev;
         const next = new Set(prev);
@@ -71,17 +84,17 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
       });
     }
 
-    const cwd = session.worktree_path ?? workspace.repo_path;
     void terminalService.showInPane(pane.id, sessionId, cwd, mode);
 
     // Re-open after restart: seed the quake tabs from the persisted defs,
     // pre-filled (the quake spawns lazily on view; Enter re-runs). Fresh
     // sessions were already seeded auto-run by the creation flow, which
     // makes this a no-op for them.
-    if (session.env_shells?.length) {
-      spawnEnvShells(sessionId, cwd, workspace.repo_path, session.env_shells, false);
+    const envShells = envShellsRef.current;
+    if (envShells?.length) {
+      spawnEnvShells(sessionId, cwd, repoPath, envShells, false);
     }
-  }, [pane.id, sessionId, session, workspace, launchModes, freshSessions, setFreshSessions]);
+  }, [pane.id, sessionId, cwd, repoPath, sessionStatus, sessionPendingDelete, setFreshSessions]);
 
   useEffect(() => {
     const host = hostRef.current;

@@ -170,12 +170,8 @@ export function Workspace() {
     prevSessionRef.current = activeSessionId ?? null;
     const presetChanged = prevPresetRef.current !== layoutPreset;
 
-    if (sessionChanged && paneCount >= 2) {
-      prevPresetRef.current = layoutPreset;
-      return;
-    }
-    if (!shouldApplyPreset({ sessionChanged, presetChanged, paneCount })) return;
     prevPresetRef.current = layoutPreset;
+    if (!shouldApplyPreset({ sessionChanged, presetChanged, paneCount })) return;
 
     const sizes = PRESET_SIZES[layoutPreset];
     setSessionPreset(layoutPreset);

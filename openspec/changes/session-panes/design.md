@@ -188,7 +188,7 @@ interface PaneLayout { panes: Pane[]; focusedIndex: number; nextPaneId: number }
 
 ### D10. TopBar pane marker
 
-With 2 or more panes, a tab whose session is in a pane gets a 2 px inset underline: `var(--color-primary)` for the focused pane and `var(--color-muted-foreground)` for the others. The focused tab keeps today's `bg-secondary text-foreground`. Every open session stays in the strip, so the strip still lists all open sessions in one place. The underline follows the inset-shadow marker the sidebar uses for the active session (`SessionRow.tsx`).
+With 2 or more panes, a tab whose session is in a pane gets an inset underline: 3 px in `var(--color-primary)` for the focused pane and 1 px in `var(--color-muted-foreground)` for the others, so the two states also differ by thickness and not only by color (WCAG 1.4.1). The focused pane tab also carries `aria-current="true"`. The focused tab keeps today's `bg-secondary text-foreground`. Every open session stays in the strip, so the strip still lists all open sessions in one place. The underline follows the inset-shadow marker the sidebar uses for the active session (`SessionRow.tsx`).
 
 Alternatives considered: a pane icon on the tab, which crowds a strip that already holds status, conflict, pin and tracker chips. A separate strip for pane sessions splits one list in two.
 

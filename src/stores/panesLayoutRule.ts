@@ -10,8 +10,8 @@ export function shouldApplyPreset(args: {
   presetChanged: boolean;
   paneCount: number;
 }): boolean {
-  if (args.presetChanged) return true;
-  return args.sessionChanged && args.paneCount < 2;
+  if (args.sessionChanged && args.paneCount >= 2) return false;
+  return args.presetChanged || args.sessionChanged;
 }
 
 export function planReviewMayOpen(

@@ -1,3 +1,5 @@
+/// `quake` is deliberately NOT in the alt+left/right cycle (getVisibleZones)
+/// — it's an overlay, reached only via Ctrl+}.
 export type FocusZone = "sidebar" | "terminal" | "panel" | "quake";
 
 // Same precedence as `detectCurrentZone` in stores/shortcuts.ts: the quake

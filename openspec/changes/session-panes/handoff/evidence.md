@@ -37,3 +37,14 @@ Scope: add-feature inside the existing Nergal design system (`docs/design.md`); 
 - Comment audit: added comments are WHY-only (invariants of the write rule, collapse carry, focus resolution at call time, pending-key assignment).
 - Rust untouched; cargo gates not rerun.
 - `openspec validate session-panes`: valid; 3 length warnings on spec requirements inherited from the approved plan.
+
+## Review fixes
+
+- `pnpm vitest run`: Test Files 105 passed, Tests 1164 passed (14 locked files unchanged).
+- `npx tsc --noEmit`: no errors.
+- `pnpm build`: built in 8.24s (chunk-size warning is pre-existing).
+- `work-gates.sh main session-panes`: 6a PASS, 6b PASS, 6c PASS, 6d PASS, 2 Red locks PASS (14 files unchanged), 5 SKIP.
+- Comment audit: the added comments state a WHY (`restorePanes` reopen rule); the `FocusZone` quake note moved with its type.
+- `cargo clippy --all-targets -- -D warnings`: Finished, no errors (one pre-existing manifest warning about `pulldown-cmark`).
+- `cargo test`: 2055 passed; 0 failed; 5 ignored.
+- `openspec validate session-panes`: valid; length warnings on spec requirements inherited from the approved plan.

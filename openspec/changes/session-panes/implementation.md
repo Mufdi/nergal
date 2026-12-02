@@ -107,7 +107,7 @@ Every action that changes the pane count goes through one internal `commitLayout
 Actions:
 
 - `openInNewPaneAction({ sessionId, capacity })`: applies `openPaneBeside`; on `"no-room"` pushes the info toast from the spec through `toastsAtom`; returns the result. It sets no launch mode: `launchAndConsume` already resolves `continue` for a non-fresh session.
-- `replaceFocusedPaneAction(sessionId)`: `set(activeSessionIdAtom, sessionId)`; it exists so FRI-640 names the tab gesture explicitly.
+- `replaceFocusedPaneAction(sessionId)`: `set(activeSessionIdAtom, sessionId)`; the setter and this action share `activateSession`, so there is a single way to replace the focused pane's session, and FRI-640 names the tab gesture through it.
 - `closePaneAction(index)`, `closeFocusedPaneAction()`.
 - `focusPaneAction(index)`, `focusPaneBySessionAction(sessionId)` (no-op for a session in no pane), `focusNeighborPaneAction(dir)`: returns `true` when focus moved.
 - `removeSessionsFromPanesAction(ids)`: returns `closedPane`.

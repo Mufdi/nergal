@@ -3,6 +3,7 @@ import {
   closePane,
   collapseCarry,
   focusPaneAt,
+  MIN_PANE_COLS,
   neighborPaneIndex,
   openPaneBeside,
   paneIndexOf,
@@ -37,7 +38,7 @@ export const openInNewPaneAction = atom(
     if (result === "no-room") {
       set(toastsAtom, {
         message: "No room for another pane",
-        description: "Each pane needs at least 60 columns. Close a pane or widen the window.",
+        description: `Each pane needs at least ${MIN_PANE_COLS} columns. Close a pane or widen the window.`,
         type: "info",
       });
       return result;

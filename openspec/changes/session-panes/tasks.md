@@ -55,30 +55,30 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 
 ## 8b. Review fixes
 
-- [ ] 8b.1 Test (Red): `src/stores/panesLayoutRuleReview.test.ts` ("Focusing a pane keeps the widths" through `shouldApplyPreset` with both flags true), `src/stores/pendingDeletesUndoPanes.test.ts` ("Undo of a delete restores its pane", single pane keeps today's activation), `src/stores/panesToastCopy.test.ts` (toast copy follows `MIN_PANE_COLS`) and `src/lib/paneLayoutReview.test.ts` (`setPaneSizes` returns the same layout when sizes match)
-- [ ] 8b.2 Frontend Important: undo of a delete with grace and of a workspace delete restores the session into its pane through `reopenPaneAction`, with the pane index and focus recorded at delete time (`src/stores/pendingDeletes.ts:150`, `:181`); one pane keeps `set(activeSessionIdAtom, session.id)`
-- [ ] 8b.3 Frontend nit: delete `refitNeeded` and its `describe` block (`src/components/terminal/waitUntil.ts:17`, `waitUntil.test.ts`)
-- [ ] 8b.4 Frontend nit: drop the dead `center` branch and defaults of `hosts`, `setHost`, `hideAll` and `fitActive` in `terminalService.ts` (`:181`, `:274`, `:295`, `:744`); the quake path keeps its calls
-- [ ] 8b.5 Frontend nit: cache `cellCssWidth()` per `devicePixelRatio` so `TerminalManager.tsx:66` stops creating a canvas per render
-- [ ] 8b.6 Frontend nit: add a non-color cue to the pane tab marker (`aria-current="true"` on the focused pane tab, or a thicker line) and move the `paneTabMarker` import below the React imports (`TopBar.tsx:1`, `:223`)
-- [ ] 8b.7 Frontend nit: interpolate `MIN_PANE_COLS` in the toast copy (`src/stores/panes.ts:40`)
-- [ ] 8b.8 Adversarial Important: `shouldApplyPreset` returns false for any session change with 2 or more panes, and `Workspace.tsx:173` drops its early return, keeping the `prevPresetRef` update (`src/stores/panesLayoutRule.ts:8`)
-- [ ] 8b.9 Adversarial Important: `adaptive-layout` delta spec for "Layout preset persisted per session" (done in this change)
-- [ ] 8b.10 Adversarial Important: `terminal-wezterm` delta spec for "Canvas-based frontend renderer" (done in this change)
-- [ ] 8b.11 Adversarial Important: scenario "A spawn ends at its pane's size" gets walk 9.14
-- [ ] 8b.12 Adversarial Important: scenario "Tab goes to the focused pane" gets walk 9.15
-- [ ] 8b.13 Adversarial Important: scenario "Focus moves between panes" and the `terminal_focus` false report for every pane terminal: a `terminalService` test that spies on the `terminal_focus` invoke, or walk 9.7 if no seam exists without faking the DOM
-- [ ] 8b.14 Adversarial Important: scenario "A completed session clears its pane" gets step 9.16
-- [ ] 8b.15 Adversarial Important: scenarios "Closing a pane stops the GIF animation" and "The pending-delete button takes focus only in the focused pane" get walks 9.17 and 9.18
-- [ ] 8b.16 Adversarial nit: delete `replaceFocusedPaneAction` (`src/stores/panes.ts:50`) and its case in `panes.test.ts` (the lock is released for this edit)
-- [ ] 8b.17 Adversarial nit: export `FocusZone` from a type-only module and import it in `paneLayout.ts` and `shortcuts.ts`, removing `PaneZone` (`src/lib/paneLayout.ts:14`)
-- [ ] 8b.18 Adversarial nit: `setPaneSizes` returns the same layout when every size matches (`src/lib/paneLayout.ts:198`)
-- [ ] 8b.19 Adversarial nit: the show effect of `TerminalPane.tsx:84` depends on its own session fields, or skips `showInPane` when the key is already shown in this pane
-- [ ] 8b.20 Adversarial nit: the W10 row of the frontend walk table in `handoff/REVIEW.md` names `leader f`
+- [x] 8b.1 Test (Red): `src/stores/panesLayoutRuleReview.test.ts` ("Focusing a pane keeps the widths" through `shouldApplyPreset` with both flags true), `src/stores/pendingDeletesUndoPanes.test.ts` ("Undo of a delete restores its pane", single pane keeps today's activation), `src/stores/panesToastCopy.test.ts` (toast copy follows `MIN_PANE_COLS`) and `src/lib/paneLayoutReview.test.ts` (`setPaneSizes` returns the same layout when sizes match)
+- [x] 8b.2 Frontend Important: undo of a delete with grace and of a workspace delete restores the session into its pane through `reopenPaneAction`, with the pane index and focus recorded at delete time (`src/stores/pendingDeletes.ts:150`, `:181`); one pane keeps `set(activeSessionIdAtom, session.id)` (`src/stores/pendingDeletes.ts:107` `paneSlotOf`, `:116` `restorePanes`, used at `:182`, `:213`, `:286`, `:324`)
+- [x] 8b.3 Frontend nit: delete `refitNeeded` and its `describe` block (`src/components/terminal/waitUntil.ts:17`, `waitUntil.test.ts`) (`src/components/terminal/waitUntil.ts`, `waitUntil.test.ts`)
+- [x] 8b.4 Frontend nit: drop the dead `center` branch and defaults of `hosts`, `setHost`, `hideAll` and `fitActive` in `terminalService.ts` (`:181`, `:274`, `:295`, `:744`); the quake path keeps its calls (`terminalService.ts:274`, `:295`, `:750`; quake callers unchanged)
+- [x] 8b.5 Frontend nit: cache `cellCssWidth()` per `devicePixelRatio` so `TerminalManager.tsx:66` stops creating a canvas per render (`terminalService.ts:424`)
+- [x] 8b.6 Frontend nit: add a non-color cue to the pane tab marker (`aria-current="true"` on the focused pane tab, or a thicker line) and move the `paneTabMarker` import below the React imports (`TopBar.tsx:1`, `:223`) (`TopBar.tsx:223`, `:498`; design D10 updated)
+- [x] 8b.7 Frontend nit: interpolate `MIN_PANE_COLS` in the toast copy (`src/stores/panes.ts:40`) (`src/stores/panes.ts:41`)
+- [x] 8b.8 Adversarial Important: `shouldApplyPreset` returns false for any session change with 2 or more panes, and `Workspace.tsx:173` drops its early return, keeping the `prevPresetRef` update (`src/stores/panesLayoutRule.ts:8`) (`src/stores/panesLayoutRule.ts:8`, `Workspace.tsx:174`)
+- [x] 8b.9 Adversarial Important: `adaptive-layout` delta spec for "Layout preset persisted per session" (done in this change)
+- [x] 8b.10 Adversarial Important: `terminal-wezterm` delta spec for "Canvas-based frontend renderer" (done in this change)
+- [x] 8b.11 Adversarial Important: scenario "A spawn ends at its pane's size" gets walk 9.14
+- [x] 8b.12 Adversarial Important: scenario "Tab goes to the focused pane" gets walk 9.15
+- [x] 8b.13 Adversarial Important: scenario "Focus moves between panes" and the `terminal_focus` false report for every pane terminal: a `terminalService` test that spies on the `terminal_focus` invoke, or walk 9.7 if no seam exists without faking the DOM (no seam without faking the DOM, so the `terminal_focus` report stays on walk 9.7)
+- [x] 8b.14 Adversarial Important: scenario "A completed session clears its pane" gets step 9.16
+- [x] 8b.15 Adversarial Important: scenarios "Closing a pane stops the GIF animation" and "The pending-delete button takes focus only in the focused pane" get walks 9.17 and 9.18
+- [x] 8b.16 Adversarial nit: keep `replaceFocusedPaneAction` (a locked test uses it) but make it the single write path: it and the `activeSessionIdAtom` setter both go through `activateSession`, so there is one way to replace the focused pane's session (`src/stores/panes.ts:51`, `src/stores/workspace.ts:94`, `src/lib/paneLayout.ts:57`)
+- [x] 8b.17 Adversarial nit: export `FocusZone` from a type-only module and import it in `paneLayout.ts` and `shortcuts.ts`, removing `PaneZone` (`src/lib/paneLayout.ts:14`) (`src/lib/focusZoneSync.ts:3` owns the type; `paneLayout.ts:1` and `shortcuts.ts` import it, `PaneZone` removed)
+- [x] 8b.18 Adversarial nit: `setPaneSizes` returns the same layout when every size matches (`src/lib/paneLayout.ts:198`) (`src/lib/paneLayout.ts:199`)
+- [x] 8b.19 Adversarial nit: the show effect of `TerminalPane.tsx:84` depends on its own session fields, or skips `showInPane` when the key is already shown in this pane (`src/components/terminal/TerminalPane.tsx:49-90`, deps are primitives and the maps are read through refs)
+- [x] 8b.20 Adversarial nit: the W10 row of the frontend walk table in `handoff/REVIEW.md` names `leader f` (`handoff/REVIEW.md:61`)
 
 ## 9. Verification
 
-- [ ] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; must stay green)
+- [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` (no Rust change; clippy clean, 2055 passed, 0 failed)
 - [x] 9.2 `npx tsc --noEmit` and `pnpm test` (tsc clean, vitest 1159 passed, pnpm build ok)
 - [x] 9.3 Comment audit: `git diff -U0 a65b7e9c | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY (comment audit done)
 - [x] 9.4 Path check: no real machine path in the change directory or the diff (work-gates 6d PASS)

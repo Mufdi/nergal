@@ -271,7 +271,7 @@ if (typeof document !== "undefined") {
 
 // ── Public API ──
 
-export function setHost(el: HTMLDivElement | null, region: Region = "center"): void {
+export function setHost(el: HTMLDivElement | null, region: Region): void {
   hosts.set(region, el);
   if (!el) {
     for (const entry of entries.values()) {
@@ -292,7 +292,7 @@ export function setHost(el: HTMLDivElement | null, region: Region = "center"): v
 
 /// Containers stay alive so a soft-close undo re-shows them instantly; only
 /// finalize destroys them.
-export function hideAll(region: Region = "center"): void {
+export function hideAll(region: Region): void {
   activeIds.set(region, null);
   for (const [, entry] of entries) {
     if (entry.region !== region) continue;
@@ -419,9 +419,15 @@ export function fitAllPanes(): void {
   for (const paneId of paneKeys.keys()) fitPane(paneId);
 }
 
+let cellWidthCache: { dpr: number; width: number } | null = null;
+
 export function cellCssWidth(): number {
   const dpr = window.devicePixelRatio || 1;
-  return measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr).cssWidth;
+  if (cellWidthCache?.dpr !== dpr) {
+    const width = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr).cssWidth;
+    cellWidthCache = { dpr, width };
+  }
+  return cellWidthCache.width;
 }
 
 /// Show (spawning on first call) an auxiliary shell in the quake region.
@@ -741,7 +747,7 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   if (activeIds.get("quake") === key) activeIds.set("quake", null);
 }
 
-export function fitActive(region: Region = "center"): void {
+export function fitActive(region: Region): void {
   const entry = activeEntry(region);
   if (!entry) return;
   fit(entry);

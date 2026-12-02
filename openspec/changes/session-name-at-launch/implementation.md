@@ -65,7 +65,8 @@
 - Extract `terminal_paste_inner`, `terminal_scroll_inner`, `terminal_mouse_button_inner`, and a `terminal_input_inner` for the non-aux part, each `(&PtyManager, ...)`. The commands become thin wrappers. If an extraction is more than a mechanical move, test the `note_input` call through the smaller entry point instead.
 - `start_claude_session`: after a successful spawn, when Codex and `should_arm_rename(...)`, call `arm_launch_rename(sid, pty_id.clone())`; otherwise disarm any stale entry.
 - `kill_session_pty_inner`: disarm and drop the `draft_clean` entry (the agents state is already passed in).
-- `rename_session` calls `rename_session_inner(&Database, &AgentRuntimeState, sid, name)`: DB write, then disarm.
+- `rename_session` calls `rename_session_inner(&Database, &AgentRuntimeState, sid, name)`: DB write, then disarm. For a live Codex session it then calls `delivery::deliver_rename` (shared with `drain_launch_rename`) through an `AppBridge`; the command gains `AppHandle`. When `deliver_rename` returns false (a guard failed), it calls `arm_launch_rename(sid, live_pty)` with `turn_completed = true`, replacing any entry. Keep the logic in a function taking `&dyn SessionDelivery` so tests use `MockDelivery`.
+- `src/components/layout/Sidebar.tsx`: `renameCommandFor` (`:233-245`) returns `null` for `codex`, so `renameSession` (`:253-260`) stops writing the raw text. Extract `renameCommandFor` to `src/lib` (pure, exported) so a vitest can pin it: codex `null`, claude-code `/rename`, pi `/name`, opencode `null`.
 
 ### `Stop` handling in `hooks/server.rs`
 

@@ -79,7 +79,7 @@ Testability: no test needs `tauri::test`. Each command whose body needs only `&P
 
 #### Disarm on manual rename
 
-The backend `rename_session` command calls `launch_renames.disarm(session_id)`. The frontend flow stays unchanged. Without it the manual `/rename` would leave the rename armed, and the first `Stop` would send a duplicate.
+The backend `rename_session` command calls `launch_renames.disarm(session_id)`. Without it the manual `/rename` would leave the rename armed, and the first `Stop` would send a duplicate.
 
 ```mermaid
 stateDiagram-v2
@@ -99,6 +99,14 @@ stateDiagram-v2
 
 The arm happens in `start_claude_session` when the agent is Codex, the frontend sent `resume: None`, and the resolved `resume_owned` is also `None`. A resume request that falls back to a fresh launch does not arm. `arm` stores the launch's `pty_id` and replaces any older entry, so a relaunch re-arms. Closing the PTY removes the entry and the draft flag.
 
+#### Manual rename for Codex uses the same path
+
+User spike (2026-12-02): in Codex, `/rename prueba` that lands in the composer and is then submitted with a separate Enter renames the thread. The sidebar's raw write of `/rename <name>\r` does not: Codex treats the fast write as a paste and leaves the text in the composer. So the manual rename for Codex cannot stay a raw write.
+
+Decision: a shared helper `deliver_rename(db, delivery, agents, session_id)` does steps 2 to 6 of the launch rename (ready, draft clean, in-flight marker, name from DB, `wake_idle`). `drain_launch_rename` calls it after its eligibility check. The backend `rename_session` calls it for a live Codex session after the DB write and the disarm. When a guard fails, the manual rename is not dropped: `rename_session` re-arms the entry (`arm` with the live `pty_id`, `turn_completed = true`), which replaces any pending launch rename. The next `Stop` makes it eligible and `drain_launch_rename` delivers it with the current DB name. The frontend `renameCommandFor` returns `null` for `codex` so it no longer writes the raw text. Claude Code (`/rename`) and Pi (`/name`) keep their raw write; Claude Code accepts it.
+
+Alternative: keep the raw write and add a separate `\r` from the frontend after a delay. Rejected: it duplicates the settle logic in the frontend and skips the readiness and in-flight guards.
+
 ## Risks / Trade-offs
 
 - A `Stop` may also fire for an aborted turn (Esc). The rename can then land after an interrupted first turn. The draft and readiness guards still hold. Unverified; the walk checks it.
@@ -115,6 +123,10 @@ The arm happens in `start_claude_session` when the agent is Codex, the frontend 
 - Claude Code releases without `--name` would die on the unknown option. The adapter probes `claude --help` once per app run (in `detect`) and passes the flag only when the probe found it; unknown means no flag.
 - The name is not passed for `resume_pick` (the picked conversation may belong to another session) nor when it equals the generic default `New session` (it would hide Claude Code's own generated title).
 - If Codex does not trust Nergal's hooks, no `Stop` arrives and nothing happens. Walk-only.
+
+## Spike result (task 0.1, done 2026-12-02)
+
+The user ran the spike. A pasted `/rename prueba` followed by a SEPARATE Enter renames the Codex thread, so the paste plus settled submit of `wake_idle` is valid. The same spike showed that one raw write of `/rename <name>\r` does not submit. FRI-652 (codex-hooks-install) will install the Codex hooks, so the `Stop` hook will arrive for the launch rename.
 
 ## Revision 1: redesign through the existing delivery machinery
 

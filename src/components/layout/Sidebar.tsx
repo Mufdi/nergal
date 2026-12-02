@@ -14,7 +14,7 @@ import {
 import { workspaceDefaultPinsMapAtom } from "@/stores/pinnedNotes";
 import { moveSessionToTabAction } from "@/stores/sessionPlacement";
 import { openPlacement, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
-import { focusZoneAtom, previousNonTerminalZoneAtom, triggerMergeAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
+import { focusZoneAtom, previousNonTerminalZoneAtom, triggerMergeAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
 import {
   workspacesAtom,
   activeSessionIdAtom,
@@ -49,8 +49,6 @@ interface SidebarProps {
 export function Sidebar({ collapsed }: SidebarProps) {
   const setFocusZone = useSetAtom(focusZoneAtom);
   const setPreviousZone = useSetAtom(previousNonTerminalZoneAtom);
-  const sidebarSelectedIdx = useAtomValue(sidebarSelectedIdxAtom);
-  const setSidebarSelectedIdx = useSetAtom(sidebarSelectedIdxAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
@@ -61,14 +59,9 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const controller = useSidebarController(collapsed);
   const { workspaces, activeSession } = controller;
 
-  useEffect(() => {
-    setSidebarSelectedIdx(-1);
-  }, [collapsed, setSidebarSelectedIdx]);
-
   function handleSidebarFocus() {
     setFocusZone("sidebar");
     setPreviousZone("sidebar");
-    if (sidebarSelectedIdx < 0) setSidebarSelectedIdx(0);
   }
 
   // Hover-driven shortcuts need a global listener: the user keeps focus in
@@ -117,7 +110,6 @@ export function Sidebar({ collapsed }: SidebarProps) {
       items[idx].setAttribute("data-nav-selected", "true");
       items[idx].scrollIntoView({ block: "nearest" });
     }
-    setSidebarSelectedIdx(idx);
   }
 
   function handleSidebarKeyDown(e: React.KeyboardEvent) {
@@ -198,15 +190,13 @@ export function Sidebar({ collapsed }: SidebarProps) {
         </div>
       )}
 
-
       <ProjectPickerModal
         open={controller.projectPickerOpen}
         onOpenChange={controller.setProjectPickerOpen}
         workspaces={workspaces}
         preselectedId={activeSession?.workspace_id ?? null}
         onPick={(wsId) => {
-          controller.setExpandedIds((prev) => { const next = new Set(prev); next.add(wsId); return next; });
-          controller.setAddingSessionFor(wsId);
+          controller.revealNewSessionInput(wsId);
           // Dialog unmount steals focus — re-focus the new-session input after the next paint.
           setTimeout(() => {
             const input = document.querySelector(`input[placeholder="Session name..."]`) as HTMLInputElement | null;

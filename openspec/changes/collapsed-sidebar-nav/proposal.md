@@ -9,7 +9,7 @@ The collapsed sidebar shows session icons in one flat column. With 2 or more wor
 - Draw a thin separator between workspace groups in the collapsed sidebar. No separator comes before the first group.
 - Show the workspace name in an immediate tooltip when the user hovers a separator.
 - Let ArrowUp and ArrowDown move a cursor over the session icons, with the same cursor mechanics as the expanded sidebar.
-- Give the cursor icon a visible ring and a name label, because the 16px icons carry no text.
+- Give the cursor icon a visible background highlight and a name label, because the 16px icons carry no text.
 - Open the highlighted icon with Enter (focused pane) or Ctrl+Enter (beside), with the same result as the expanded sidebar.
 - Make a plain click and Enter on a collapsed icon use the expanded open path. A non-live session now resumes its own conversation and moves the keyboard to the terminal.
 - Stop rendering the hidden `WorkspacesView` copy while collapsed. The signal effects, hydration and modals that lived in it move into a controller hook mounted by `Sidebar`.

@@ -68,22 +68,30 @@ With the sidebar zone focused and the sidebar collapsed, `ArrowDown` and `ArrowU
 - **THEN** every match is a collapsed session icon
 
 ### Requirement: The collapsed cursor is visible and named
-The icon that holds `data-nav-selected` in the collapsed sidebar SHALL show a ring and SHALL show a label with its workspace name and session name. The ring and the label SHALL show only while the sidebar zone holds focus, and only on the icon that holds the cursor. The label SHALL NOT change the column width and SHALL draw above the terminal panel.
+The icon that holds `data-nav-selected` in the collapsed sidebar SHALL show a background highlight (not a ring) distinct from the hover tint and SHALL show a label with its workspace name and session name. The label SHALL be hidden while the mouse is over that icon. The highlight and the label SHALL show only while the sidebar zone holds focus, and only on the icon that holds the cursor. The label SHALL NOT change the column width and SHALL draw above the terminal panel.
 
-#### Scenario: The cursor icon shows ring and label
+#### Scenario: The cursor icon shows highlight and label
 - **GIVEN** the sidebar is collapsed and the cursor is on the icon of session `fix login` in workspace `alpha`
 - **WHEN** the user looks at the icon
-- **THEN** the icon shows a ring and a label `alpha · fix login`
+- **THEN** the icon shows a background highlight and a label `alpha · fix login`
 
-#### Scenario: Leaving the sidebar hides ring and label
+#### Scenario: Leaving the sidebar hides highlight and label
 - **GIVEN** the sidebar is collapsed and the cursor is on the icon of `s2`
 - **WHEN** the user presses `Enter` and the terminal takes focus
-- **THEN** the icon of `s2` shows no ring and no label, although it still holds `data-nav-selected`
+- **THEN** the icon of `s2` shows no highlight and no label, although it still holds `data-nav-selected`
 
 #### Scenario: The label follows the cursor
 - **GIVEN** the cursor is on `a1`
 - **WHEN** the user presses `ArrowDown`
 - **THEN** only the next icon shows a label
+
+### Requirement: Alt+Arrow moves the sidebar cursor
+In the sidebar zone, `Alt+ArrowUp` and `Alt+ArrowDown` SHALL move the `data-nav-selected` cursor exactly like the arrow keys and SHALL NOT move DOM focus.
+
+#### Scenario: Alt+ArrowDown moves the cursor like ArrowDown
+- **GIVEN** the sidebar zone holds focus and the cursor is on `a1`, followed by `a2` and `b1`
+- **WHEN** the user presses `Alt+ArrowDown` twice and then `Enter`
+- **THEN** `b1` opens, and DOM focus stayed on the zone container throughout
 
 ### Requirement: Project jump works in the collapsed sidebar
 `Ctrl+Shift+N` SHALL set the sidebar zone, the focused workspace and the selected workspace. While collapsed, it SHALL put the cursor on the first icon of the target workspace's group, found by a query scoped to the sidebar zone. If that workspace has no icon, no icon SHALL take the cursor. It SHALL NOT expand the sidebar.

@@ -28,9 +28,11 @@
 ## Files to touch
 
 - New `src/lib/collapsedSidebar.ts` and `src/lib/collapsedSidebar.test.ts`.
-- `src/components/layout/Sidebar.tsx`.
-- `src/styles/globals.css` (label rule).
-- `src/lib/sessionOpenIntent.test.ts` (one added case).
+- New `src/lib/sidebarCursor.ts` and `src/lib/sidebarCursor.test.ts` (pure helper behind `Alt+↑/↓` in the sidebar zone).
+- `src/components/layout/Sidebar.tsx` and new `src/components/layout/useSidebarController.ts` (`useOpenSession`, `useSidebarController`, `revealNewSessionInput`).
+- `src/components/session/SessionRow.tsx` and `src/stores/shortcuts.ts` (`navigateItems` sidebar branch; `sidebarSelectedIdxAtom` deleted).
+- `src/styles/globals.css` (collapsed cursor background and label rules, exclusion from the global tint).
+- `docs/patterns.md` §5.2 (collapsed-icon attributes).
 
 ## Pure helpers (`src/lib/collapsedSidebar.ts`)
 
@@ -47,7 +49,7 @@
 4. Delete the hidden `WorkspacesView` wrapper (218-223).
 5. Rebuild `CollapsedSidebar` from `buildCollapsedLayout`: icons render as `render={<div role="button" tabIndex={-1} .../>}` (as `SessionRow.tsx:144-147`) with `data-nav-item`, `data-collapsed-icon`, `data-session-id`, `data-icon-workspace-id`, `data-cursor-label` and `position: relative`. `onClick` calls `openFromSidebar(s, openPlacement(e))`. Separators use the markup from design Decision 7.
 6. In `handleSidebarKeyDown`, derive the index with `currentIndex` and move with `moveCursor`. Add the `collapsed` effect that resets the atom to -1.
-7. Add the ring and label rules in `globals.css`, both scoped with `[data-focus-zone='sidebar']:focus-within`, the label `position: absolute` with an explicit `z-index`.
+7. Add the cursor-background and label rules in `globals.css`, both scoped with `[data-focus-zone='sidebar']:focus-within`, the label `position: absolute` with an explicit `z-index`.
 8. Run the full check, then the walk.
 
 ## Per-phase risk

@@ -2,7 +2,7 @@
 
 `CollapsedSidebar` renders one icon per live session in a flat column (`src/components/layout/Sidebar.tsx:299-357`). The sidebar zone container owns the key handler (`Sidebar.tsx:195`). While collapsed, that container also holds a hidden `<WorkspacesView/>` (`Sidebar.tsx:218-223`). That copy runs effects and owns modals the collapsed app still needs.
 
-Today `handleSidebarKeyDown` collects `[data-nav-item]` from the whole container (`Sidebar.tsx:167`). The collapsed icons have no `data-nav-item`, so arrows and Enter act on the invisible rows of the hidden copy. The jump effect even writes `data-nav-selected` onto a hidden row (`Sidebar.tsx:511-515`). `sidebarSelectedIdxAtom` is one index shared by both views (`src/stores/shortcuts.ts:80`).
+Today `handleSidebarKeyDown` collects `[data-nav-item]` from the whole container (`Sidebar.tsx:167`). The collapsed icons have no `data-nav-item`, so arrows and Enter act on the invisible rows of the hidden copy. The jump effect even writes `data-nav-selected` onto a hidden row (`Sidebar.tsx:511-515`). `sidebarSelectedIdxAtom` was one index shared by both views (`src/stores/shortcuts.ts:80`).
 
 The open placement rules live in `session-open-side`. Layout specs (`adaptive-layout`, `panel-categories`) do not change. The collapsed width stays 32px (`session-state-indicators`).
 
@@ -42,9 +42,9 @@ Alternatives:
 
 ### 2. The cursor derives from the DOM, and the index resets on toggle
 
-`handleSidebarKeyDown` reads the icon that holds `data-nav-selected` among the zone's nav items and computes the next index with the pure `moveCursor(currentIdx, count, key)`. It no longer reads `sidebarSelectedIdxAtom` as the source of truth. This fixes the desync from iprev round 1: `focusZone()` marks the first item without touching the atom (`shortcuts.ts:228-238`), and `handleSidebarFocus` sets the atom to 0 without marking (`Sidebar.tsx:77-81`). The atom is still written after each move, but nothing reads it after this change except `handleSidebarFocus`'s own check, so its reset to -1 has no observable effect. The reset stays as cheap hygiene; the spec checks only the DOM mark.
+`handleSidebarKeyDown` reads the icon that holds `data-nav-selected` among the zone's nav items and computes the next index with the pure `moveCursor(currentIdx, count, key)`. `sidebarSelectedIdxAtom` is deleted: after this change nothing read it as a source of truth, so keeping it would leave two cursor states. This fixes the desync from iprev round 1, where `focusZone()` marked the first item without touching the atom and `handleSidebarFocus` set the atom to 0 without marking. The DOM mark disappears by itself on a toggle because the other list remounts.
 
-An effect on `collapsed` sets the atom to -1. The DOM mark disappears by itself because the other list remounts.
+`Alt+↑/↓` (`navigateItems` in `src/stores/shortcuts.ts`) moves the same `data-nav-selected` cursor in the sidebar zone, through the pure `nextSidebarCursor` (arrow-key clamping), and never moves DOM focus. Before, it called `.focus()` on the item, which left the cursor on the old row so Enter opened a different one than the focused icon. Other zones keep their behavior.
 
 Alternative: keep the atom as the source and sync it in `focusZone()`. Rejected: it fixes one writer but not the next.
 
@@ -78,11 +78,11 @@ A separator is a `role="separator"` wrapper with `w-full` width (the column is 3
 
 ### 8. Cursor indicator and name label
 
-The global selection rule (`src/styles/globals.css:1037`) sets a 60% `--secondary` background on `[data-nav-selected]`. It lies outside any `@layer`, so it beats utility classes. On an inactive icon it looks like hover. On the active icon it dims `bg-secondary`. The rule's comment says rows stay distinct through an accent strip, and icons have none.
+The global selection rule (`src/styles/globals.css`) sets a 60% `--secondary` background on `[data-nav-selected]`. It lies outside any `@layer`, so it beats utility classes. On an inactive icon it looks like hover. On the active icon it dims `bg-secondary`. The rule's comment says rows stay distinct through an accent strip, and icons have none.
 
-`data-nav-selected` persists after focus leaves the sidebar (`globals.css:1042-1047` documents this), and opening a session does not clear it. So the ring and the label follow the same scope as that CSS: `[data-focus-zone='sidebar']:focus-within [data-nav-selected="true"]`. Both live in `globals.css` and key off a `data-collapsed-icon` marker on the icon; the ring uses `box-shadow: inset` with `--primary`. They do not rely on `:focus` of the icon, because DOM focus stays on the zone container.
+`data-nav-selected` persists after focus leaves the sidebar (`globals.css` documents this), and opening a session does not clear it. So the global rule excludes `[data-collapsed-icon]` (`:not([data-collapsed-icon])`), and the icon cursor follows the scope `[data-focus-zone='sidebar']:focus-within [data-collapsed-icon][data-nav-selected="true"]`. The cursor is a background, not a ring, as `docs/patterns.md` §5.5 requires ("Highlight = background, not a ring; never an accent ring per element"): a 22% `--foreground` mix, stronger than the hover-like tint and distinct from the active icon's `bg-secondary`. It does not rely on `:focus` of the icon, because DOM focus stays on the zone container.
 
-The name label is a CSS pseudo-element, not React state. The icon carries `data-cursor-label="<workspace> · <session>"`. One rule in `globals.css` shows it as `::after` to the right of the icon, with `position: absolute` and an explicit `z-index`, only under the scoped selector above. The icon is `position: relative`. It is always in sync with the attribute, so it needs no atom and no effect. Alternatives:
+The name label is a CSS pseudo-element, not React state. The icon carries `data-cursor-label="<workspace> · <session>"`. One rule in `globals.css` shows it as `::after` to the right of the icon, with `position: absolute` and an explicit `z-index`, only under the scoped selector above. The icon is `position: relative`. It is hidden while the icon is hovered (`:not(:hover)`), so it never overlaps the Base UI tooltip. It is always in sync with the attribute, so it needs no atom and no effect. Alternatives:
 - **Open the Radix tooltip from state.** Rejected: it needs a cursor atom, and `focusZone()` and `handleSidebarFocus` mark items without telling React.
 - **Portaled transient label.** Rejected: same sync problem, more code.
 
@@ -106,7 +106,7 @@ flowchart TD
 - Lifting the controller moves a lot of state out of `WorkspacesView` → move code verbatim, keep behavior, and let `tsc` and the existing tests catch wiring errors. Walk the expanded add-session flow.
 - The label could paint under a positioned descendant of the terminal → absolute position plus explicit `z-index`; verify in the walk. Fallback: portal the label through a tooltip fed by a cursor atom.
 - Removing the hidden copy drops the implicit `get_workspaces` refetch that every sidebar toggle triggered (`Sidebar.tsx:479-492`). The controller keeps fetching: hydration runs on mount as today, and the walk checks that an externally created session appears without a toggle. If it does not, add an explicit refresh trigger instead of relying on remounts.
-- `addingSessionFor` and `newSessionName` now live in the controller and survive a collapse and expand. Today they reset, because the two lists remount. This is deliberate and matches `keyboard-shortcuts` "One-shot shortcut signals": a new-session press while collapsed acts once, when the sidebar expands. The input appears then, with `autoFocus` and no blur handler, and `Escape` closes it as today. The `keyboard-shortcuts` delta records it. The `ProjectPickerModal` `onPick` focus timer finds no input while collapsed, so the input takes focus on expand through `autoFocus`.
+- `addingSessionFor` and `newSessionName` now live in the controller and survive a collapse and expand. Today they reset, because the two lists remount. A new-session press while collapsed (one workspace) and the `ProjectPickerModal` pick (2+ workspaces) act at the press: they expand the sidebar, mark the workspace expanded, set `addingSessionFor` and set `focusZoneAtom` to `"sidebar"` in the same step (`revealNewSessionInput`). The input then mounts with `autoFocus`, so DOM focus and the zone agree from the start; nothing is deferred to a later expand that could steal focus. `Escape` closes it as today. The `keyboard-shortcuts` delta records it.
 - Plain collapsed click now moves focus to the terminal → intended, matches the expanded row.
 
 ## Open Questions

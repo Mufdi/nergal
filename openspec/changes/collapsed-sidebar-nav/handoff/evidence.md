@@ -23,3 +23,12 @@ Open: 3.1 screenshot, 4.1, 4.2, 4.4-4.8 (walk).
 ## Orchestrator gates (2026-12-02)
 
 work-gates.sh 1836a7be: 6a/6c/6d PASS, Red lock PASS (1 file). 6b flagged one eslint-disable in useSidebarController.ts: moved verbatim from Sidebar.tsx:491 on main (pre-existing), not a new suppression.
+
+## Review fixes
+
+- Alt+Up/Down in the sidebar zone now moves the `data-nav-selected` cursor (new pure `src/lib/sidebarCursor.ts`, test `src/lib/sidebarCursor.test.ts`, 6 cases); other zones unchanged.
+- Collapsed cursor is a background (22% foreground mix), excluded from the global tint and scoped to `[data-focus-zone='sidebar']:focus-within`; label hidden under the mouse. `docs/patterns.md` §5.2 lists the three collapsed-icon attributes.
+- `revealNewSessionInput` (controller): new-session press and the picker's pick expand a collapsed sidebar (toggleSidebarAtom), mark the workspace expanded, set `addingSessionFor` and `focusZoneAtom = "sidebar"` at the press.
+- `sidebarSelectedIdxAtom` deleted (no reader left). Stale comment, double blank lines, specs (keyboard-shortcuts MODIFIED block, session-open-side), design Decisions 2 and 8 and Risks, implementation "Files to touch" updated.
+- `pnpm exec tsc --noEmit`: no errors. `pnpm test`: Test Files 127 passed, Tests 1371 passed. `openspec validate collapsed-sidebar-nav`: valid (2 pre-existing length warnings).
+- Locked `src/lib/collapsedSidebar.test.ts` untouched. Open: 3.1, 4.1, 4.2, 4.4-4.8 (walk).

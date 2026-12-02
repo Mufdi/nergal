@@ -271,6 +271,9 @@ Inside any zone, list items participate in arrow-key navigation by setting:
 | `data-nav-selected` | runtime | Set/cleared by handler; styles via CSS rule in `globals.css` |
 | `data-nav-expanded` | tree only | `"true"` / `"false"` for arrow-left/right collapse |
 | `data-nav-chevron` | tree only | If present, arrow-left/right delegates to this child |
+| `data-collapsed-icon` | collapsed sidebar icons | Opts out of the global selection tint; its cursor (a stronger background) is scoped to `[data-focus-zone='sidebar']:focus-within` so nothing stays tinted after focus leaves |
+| `data-cursor-label` | collapsed sidebar icons | Text shown as a `::after` label beside the marked icon while the sidebar owns focus; hidden under the mouse so it never overlaps the tooltip |
+| `data-icon-workspace-id` | collapsed sidebar icons | Workspace owning the icon; the project-jump shortcut marks the first icon of that workspace |
 
 **The CSS rule that visualizes selection** is in `globals.css` (search for
 `[data-nav-selected]`):

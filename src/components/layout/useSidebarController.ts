@@ -11,7 +11,7 @@ import {
   triggerNewSessionAtom,
   triggerAddWorkspaceAtom,
   triggerJumpToProjectAtom,
-  sidebarSelectedIdxAtom,
+  toggleSidebarAtom,
   focusedWorkspaceIdAtom,
 } from "@/stores/shortcuts";
 import {
@@ -97,7 +97,7 @@ export function useSidebarController(collapsed: boolean) {
   const triggerAddWorkspace = useAtomValue(triggerAddWorkspaceAtom);
   const jumpToProject = useAtomValue(triggerJumpToProjectAtom);
   const setFocusZoneDirect = useSetAtom(focusZoneAtom);
-  const setSidebarIdxDirect = useSetAtom(sidebarSelectedIdxAtom);
+  const setToggleSidebar = useSetAtom(toggleSidebarAtom);
   const focusedWorkspaceId = useAtomValue(focusedWorkspaceIdAtom);
   const setFocusedWorkspaceId = useSetAtom(focusedWorkspaceIdAtom);
   const loadWorkspaceDefaultPins = useSetAtom(loadWorkspaceDefaultPinsAtom);
@@ -137,7 +137,7 @@ export function useSidebarController(collapsed: boolean) {
   useEffect(() => {
     if (!consumeCounterSignal(appStore, triggerNewSessionAtom, workspaces.length > 0)) return;
     if (workspaces.length === 1) {
-      setAddingSessionFor(workspaces[0].id);
+      revealNewSessionInput(workspaces[0].id);
     } else {
       setProjectPickerOpen(true);
     }
@@ -151,8 +151,8 @@ export function useSidebarController(collapsed: boolean) {
     invoke<Workspace[]>("get_workspaces")
       .then((ws) => {
         setWorkspaces(ws);
-        // Initialize only on first hydration — a subsequent re-mount (e.g.
-        // sidebar re-expand) keeps whatever the user toggled.
+        // Initialize only on first hydration; later mounts keep whatever the
+        // user toggled.
         if (ws.length > 0 && expandedFromAtom === null) {
           setExpandedAtom(new Set([ws[0].id]));
         }
@@ -190,11 +190,19 @@ export function useSidebarController(collapsed: boolean) {
         el.setAttribute("data-nav-selected", "true");
         el.scrollIntoView({ block: "nearest" });
       }
-      setSidebarIdxDirect(el ? items.indexOf(el) : -1);
       // Focus the sidebar zone (not the button) so arrow keys are handled by handleSidebarKeyDown
       zone.focus();
     });
   }, [jumpToProject.tick, workspaces.length]);
+
+  // Acts at the press: expands a collapsed sidebar and hands the keyboard
+  // to it, so the autoFocus input never takes focus while the zone says "terminal".
+  function revealNewSessionInput(workspaceId: string) {
+    if (collapsed) setToggleSidebar((n) => n + 1);
+    setExpandedIds((prev) => new Set(prev).add(workspaceId));
+    setAddingSessionFor(workspaceId);
+    setFocusZoneDirect("sidebar");
+  }
 
   async function handleAddWorkspace() {
     const selected = await open({ directory: true, title: "Select workspace folder" });
@@ -327,6 +335,7 @@ export function useSidebarController(collapsed: boolean) {
     setProjectPickerOpen,
     agentPicker,
     setAgentPicker,
+    revealNewSessionInput,
     handleAddWorkspace,
     handleCreateSession,
     spawnSession,

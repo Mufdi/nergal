@@ -1,0 +1,35 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": [
+    "session-panes"
+  ],
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-644",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE-capped, round-3 fixes applied"
+  },
+  "interview_answers": {
+    "right_panel_with_shell_focused": "Keeps showing the last focused session pane. activeSessionIdAtom returns that session; writers target the last session pane.",
+    "pane_model": "Optional shellId on Pane (sessionId stays null) plus optional lastSessionPaneId on PaneLayout; layout always keeps at least one session pane.",
+    "shell_spawn": "Reuse spawn_aux_shell / kill_aux_shell / shell:exited with key free::<uuid> and shellCwd ~. No Rust change.",
+    "key_match": "Alt+} needs real Alt (altKey, no ctrl, no meta); AltGr does not match. Rebindable action open-shell-pane. docs/shortcuts.md is never edited.",
+    "close_shortcuts_on_shell": "Ctrl+W and leader w close the focused shell pane (kill its shell), mirroring quake; last-session-pane invariant holds. Spawn failure keeps the pane with the error toast.",
+    "label": "Shell pane label reads Shell with no status dot; applies only after FRI-643 label helper is merged.",
+    "iprev_round1": "Applied 9 findings: sessionPaneCount helper and consumer table (D10), 3 more MODIFIED requirements, lastSessionPaneId preserved by rebuilding helpers, removeSessions rule only when a shell survives, store-level close-shortcut tests, freeShellSpawnArgs helper, quake listener test, Ctrl+W risk walk and docs line, writers walk step.",
+    "iprev_round2": "Applied 9: refocus after shell close, focus rule for reopen, Ctrl+W/leader w gated to terminal zone, collapse key by sessionPaneCount, orphan-spawn guard, consumer tests and kill invoke in shellPanes disposer, spec wording, isStartState ignores shells, nits."
+  },
+  "events": [
+    {
+      "type": "validated",
+      "date": "2026-12-02"
+    }
+  ]
+}

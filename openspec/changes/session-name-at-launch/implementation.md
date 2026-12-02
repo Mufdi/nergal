@@ -21,7 +21,22 @@
 - `process_event` is at `hooks/server.rs:1379` with `app: &AppHandle`, `event`, `db`, `nergal_session_id: Option<&str>` and `top_level: bool`. The `Stop` branch that captures background tasks is at `hooks/server.rs:1401-1420`. The cross-session drain on `Stop` is at `hooks/server.rs:1519-1535`. `app.try_state::<crate::pty::PtyManager>()` is the established way to reach the manager (`hooks/server.rs:539`).
 - Codex `Stop` reaches `process_event` as `HookEvent::Stop` through the installed hook `nergal hook send stop` (`agents/codex/setup.rs:102`). Without hook trust no event arrives.
 - `rename_session` (`commands/workspaces_sessions.rs:755`) writes only the database row. Spawn re-reads the row, so a resume sees the current name.
+- Pending-rename revision (FRI-642 walk fix, verified 2026-12-02 in the batch worktree):
+  - `rename_session_inner` is at `commands/workspaces_sessions.rs:791`: DB write, `disarm_launch_rename`, then for Codex a live check and `deliver_rename`, re-arming on failure. For a non-live session it returns before any delivery.
+  - `deliver_rename` is at `mcp/delivery.rs:316`; its `on_settled` disarms by nonce (`agents/state.rs:336`) on a confirmed submit and clears the in-flight marker.
+  - `should_arm_rename` is at `pty.rs:3176` and used at `pty.rs:1825`; its existing tests (`pty_launch_rename_input_tests.rs:37-40`) stay valid. A new function `should_arm_rename_pending` (stub exists) adds the DB flag.
+  - `Database::rename_session` is at `db/sessions.rs:98`, `find_session` at `:47`. `Session` has no field for the flag and gets none (it is built literally in many tests); the flag has its own accessors.
+  - Migrations are registered by hand in the array in `Database::migrate` (`db/mod.rs:265-300`); the latest is `034_session_layout.sql` at `:299`. The version test at `db/mod.rs:861-867` asserts 34 and must become 35.
+  - Claude Code passes `--name=<name>` on every launch, resume included: `cc_launch_args` (`agents/claude_code/adapter.rs:124-132`), called from `spawn` at `:249`. It has no pending state, so Claude Code sessions never set `codex_rename_pending`.
 - Existing test homes: pure CC arg tests in `agents/claude_code/adapter_args_tests.rs` (imports `super::cc_resume_args`; mounted by a `#[path]` mod at `adapter.rs:351`); `pty.rs` has an inline test module with launch-command and quoting tests (find with a grep for `posix_maybe_quote`).
+
+## Execution order (pending-rename revision runs after steps 1 to 8)
+
+R1. Migration `src-tauri/migrations/035_codex_rename_pending.sql`: `ALTER TABLE sessions ADD COLUMN codex_rename_pending INTEGER NOT NULL DEFAULT 0;`. Register it at the end of the `migrate()` array and update the version test to 35.
+R2. `Database::set_codex_rename_pending(id, bool)` and `codex_rename_pending(id) -> Result<bool>` in `db/sessions.rs` (stubs exist; the unknown-id read returns `false`).
+R3. `rename_session_inner`: for a Codex session, set the flag when it is not live, and when the live delivery is blocked (beside the existing re-arm). Never for other agents.
+R4. `deliver_rename` settle: on a confirmed submit, after the nonce-gated disarm, clear the DB flag when no pending entry remains. Needs a `SharedDb` clone in the closure; take the DB lock only inside the callback.
+R5. `start_claude_session`: read the flag from the same `find_session` read neighbourhood (use `codex_rename_pending`), call `should_arm_rename_pending` at `pty.rs:1825` instead of `should_arm_rename`.
 
 ## Execution order
 

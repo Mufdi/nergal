@@ -14,14 +14,20 @@
 - [x] 3.2 Add the `update_plan` branch to `process_task_event` in `src-tauri/src/hooks/server.rs`: gate by session agent and payload `agent_id` (pass it from the PostToolUse arm; log ignored sub-agent events), map, remove dropped rows, upsert non-tombstoned tasks, emit `tasks:update` in plan order
 - [x] 3.3 Confirm by diff that the TodoWrite, TaskCreate and TaskUpdate branches are unchanged
 
-## 4. Verification
+## 4. Launch flag (FRI-651 walk fix)
 
-- [x] 4.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
-- [x] 4.2 `rustfmt --edition 2024 --config skip_children=true` on each touched Rust file
-- [x] 4.3 `npx tsc --noEmit` and `pnpm test`
-- [x] 4.4 Audit added comments: WHY only; no `unwrap()` or `expect()` outside tests; no machine paths in repo files
-- [ ] 4.5 Walk W1 (built app, Codex session): first confirm Codex actually calls `update_plan`: ask it for a multi-step plan using its plan tool. If it never calls it, record that the tool is off and that enabling it is the user's Codex setting (Nergal does not edit Codex config); stop there. Otherwise its steps appear in the Tasks panel in plan order. If nothing appears, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name=update_plan` line, the parser debug line and the sub-agent gate debug line; record the `tool_input` shape and whether the main-thread payload carries `agent_id`. Precondition: FRI-652 installed and the Codex hooks trusted. A rollout fallback (design decision 6) follows only if other hooks fire but `update_plan` does not reach PostToolUse
-- [ ] 4.6 Walk W2 (Codex session): as Codex works, step statuses advance from pending to in_progress to completed in the panel without duplicate rows
-- [ ] 4.7 Walk W3 (Claude Code session): TodoWrite and TaskCreate tasks still appear and update as before
-- [ ] 4.8 Walk W4 (Codex session with a sub-agent): a sub-agent plan call does not overwrite the main plan; note whether the payload `agent_id` is set for sub-agents (debug log)
-- [ ] 4.9 Walk W5 (Codex session in Plan mode): ask for a plan in Plan mode; no spurious tasks appear from a rejected `update_plan`
+- [ ] 4.1 Test (Red): scenarios "A fresh launch enables update_plan", "A resume enables update_plan", "An explicit opt-out is respected", "A missing or malformed config enables update_plan" as unit tests of `update_plan_args`, `resolve_codex_config_path` and `codex_launch_args` in `src-tauri/src/agents/codex/update_plan_flag_tests.rs` (written by a separate test-writer; the file is locked)
+- [ ] 4.2 Implement `update_plan_args` (TOML parse, only boolean `false` at `tools.update_plan.enabled` opts out) and `resolve_codex_config_path` in `src-tauri/src/agents/codex/update_plan_flag.rs`
+- [ ] 4.3 Implement `codex_launch_args` (flag before the subcommand, `codex_args` unchanged) and wire `CodexAdapter::spawn` to read `$CODEX_HOME/config.toml` or `~/.codex/config.toml` and use it; no logging of the file content
+
+## 5. Verification
+
+- [ ] 5.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
+- [ ] 5.2 `rustfmt --edition 2024 --config skip_children=true` on each touched Rust file
+- [ ] 5.3 `npx tsc --noEmit` and `pnpm test`
+- [ ] 5.4 Audit added comments: WHY only; no `unwrap()` or `expect()` outside tests; no machine paths in repo files
+- [ ] 5.5 Walk W1 (built app, Codex session, no manual Codex config): start a Codex session; its argv carries `-c tools.update_plan.enabled=true`. Ask for a multi-step plan using its plan tool; its steps appear in the Tasks panel in plan order. Repeat after resuming the session. If nothing appears, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name=update_plan` line, the parser debug line and the sub-agent gate debug line; record the `tool_input` shape and whether the main-thread payload carries `agent_id`. Precondition: FRI-652 installed and the Codex hooks trusted. Also check once that a config with `[tools.update_plan]` `enabled = false` launches with no `-c` pair. A rollout fallback (design decision 6) follows only if other hooks fire but `update_plan` does not reach PostToolUse
+- [ ] 5.6 Walk W2 (Codex session): as Codex works, step statuses advance from pending to in_progress to completed in the panel without duplicate rows
+- [ ] 5.7 Walk W3 (Claude Code session): TodoWrite and TaskCreate tasks still appear and update as before
+- [ ] 5.8 Walk W4 (Codex session with a sub-agent): a sub-agent plan call does not overwrite the main plan; note whether the payload `agent_id` is set for sub-agents (debug log)
+- [ ] 5.9 Walk W5 (Codex session in Plan mode): ask for a plan in Plan mode; no spurious tasks appear from a rejected `update_plan`

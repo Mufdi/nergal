@@ -25,6 +25,7 @@ pub mod rollout_resolver;
 pub mod rollout_tail;
 pub mod setup;
 pub mod thread_watch;
+pub mod update_plan_flag;
 pub mod transcript;
 
 pub use adapter::CodexAdapter;

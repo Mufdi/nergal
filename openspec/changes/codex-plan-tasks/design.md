@@ -42,7 +42,7 @@ Alternatives:
 
 Payload shape: Codex hooks send `tool_name` and `tool_input`. The input is expected to be the raw arguments object. This is not verified against a live session. The parser therefore accepts `tool_input.plan` as an array, or `tool_input` as a JSON string, or `tool_input.arguments` as a JSON string. The unknowns become walk checks.
 
-Precondition outside Nergal: third-party guides report that recent Codex versions ship `update_plan` disabled (`tools.update_plan.enabled = false`). This is unverified against the official docs. If the tool is off, Codex never calls it and no hook fires. Enabling it is the user's Codex setting; Nergal does not edit Codex configuration. Walk W1 confirms first that Codex calls `update_plan`.
+Precondition: since Codex CLI 0.152 the planning tool is opt-in (`tools.update_plan.enabled`, default false). The first walk (Codex 0.173) showed the model saying it does not know `update_plan`, so no hook fired. Decision 9 makes Nergal enable it per launch.
 
 ### 2. Step ids: session id plus a hash of the step text plus an occurrence index
 
@@ -88,10 +88,25 @@ Events whose payload `agent_id` is `Some` come from a sub-agent, per the existin
 
 `apply_codex_plan(db: &Database, session_id, Vec<Task>) -> Vec<Task>` holds the database work: remove dropped rows, forget dropped tombstones, upsert non-tombstoned tasks, return the visible list in plan order. It is tested with `Database::open_in_memory`. The server branch only gates, parses, calls it and emits. The parser logs a debug line with a truncated `tool_input` when it returns `None`. `plan_tasks_from_input` returns `None` when `plan` is non-empty but yields no valid step; only a literal empty array clears the list. Occurrence counting uses the trimmed text.
 
+### 9. Enable `update_plan` per launch with `-c`, respecting an explicit opt-out
+
+Nergal adds `-c tools.update_plan.enabled=true` to every Codex launch: fresh, `resume <id>`, `resume --last` and the `resume` picker. `-c key=value` (TOML-parsed value) is accepted by `codex` and `codex resume`; it goes before the subcommand. The flag is not written to `config.toml`: the user's file stays theirs and the setting lasts one launch.
+
+Opt-out: when the user's Codex config explicitly sets the key to boolean `false` (`[tools.update_plan]` with `enabled = false`, dotted keys, or an inline table), Nergal passes no flag. A missing, unreadable or malformed file, an absent key, or a non-boolean value gives the flag. The config path is `$CODEX_HOME/config.toml`, else `~/.codex/config.toml`, the same resolution as `resolve_codex_hooks_path`. Only that one key is read and no file content is logged.
+
+The decision is a pure function of `Option<&str>` config text, so tests need no filesystem; a thin wrapper reads the file at spawn.
+
+Alternatives:
+- Edit `config.toml` to set the key: rejected, it changes the user's file and persists past Nergal.
+- Always pass the flag: rejected, it overrides an explicit user choice.
+- Leave it to the user (previous design): rejected, the walk showed the panel stays empty by default.
+
 ## Risks / Trade-offs
 
-- `update_plan` may be disabled by default in recent Codex versions (unverified). The panel then stays empty and the debug log shows no `update_plan` event, which looks like a hook problem. W1 first checks that Codex calls the tool; if it never does, record that the tool is off and that enabling it is the user's Codex setting.
-- The hook path stays unverified until walk W1 on the built app, with FRI-652 installed and the hooks trusted. If the Tasks panel stays empty, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name` line. The rollout fallback becomes a follow-up change only if other hooks fire but `update_plan` does not reach PostToolUse; FRI-651 then stays In Review. The change does not edit the user's Codex configuration to probe this.
+- A Codex release that renames or drops `tools.update_plan.enabled`: `-c` with an unknown key is ignored by the config layer or rejected at startup (unverified for 0.173+). Walk W1 launches a session and checks it starts and calls `update_plan`.
+
+- If the user's config sets `tools.update_plan.enabled = false`, Nergal respects it and the panel stays empty by design. W1 uses a config without that key.
+- The hook path stays unverified until walk W1 on the built app, with FRI-652 installed and the hooks trusted. If the model still does not know `update_plan`, check the launch argv for the `-c` pair. If the Tasks panel stays empty, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name` line. The rollout fallback becomes a follow-up change only if other hooks fire but `update_plan` does not reach PostToolUse; FRI-651 then stays In Review. The change does not edit the user's Codex configuration.
 - After `/new` or `/resume` inside the Codex TUI, the panel follows whichever thread emits `update_plan`.
 - Ordering: the live `tasks:update` is in plan order. `get_visible_tasks` orders by `created_at` in seconds, so after a reload, steps created in the same second have no defined order, and a reordered plan shows in creation order. Accepted.
 - Hook shape differs from the assumption → tolerant parser plus a debug log line naming the tool; walk check W1 confirms it.

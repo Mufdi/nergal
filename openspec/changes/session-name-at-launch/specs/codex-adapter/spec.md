@@ -6,7 +6,7 @@ Codex has no launch flag for the session name. After a FRESH Codex launch, Nerga
 
 Nergal SHALL send only when the user's input box is empty, approximated as: the last input Nergal forwarded to that PTY ended with Enter (`\r`), or nothing was forwarded since launch. A keystroke other than a bare Enter counts as an edit, a lone modifier key changes nothing, a paste counts as an edit, and a raw write counts as Enter only when its last byte is `\r`. Alt-screen scroll counts as an edit. A mouse button press counts as an edit when the terminal has mouse reporting on. Enter that accepts a completion popup counts as Enter; this is an accepted limit.
 
-When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. For a live Codex session the backend `rename_session` also delivers `/rename <name>` through the same path (paste, then a separate settled submit, same readiness, draft and in-flight guards); when a guard fails, the manual rename becomes the pending rename, replaces any pending launch rename, and the next eligible `Stop` delivers it. A resume never arms the rename. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
+When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. For a live Codex session the backend `rename_session` also delivers `/rename <name>` through the same path (paste, then a separate settled submit, same readiness, draft and in-flight guards); when a guard fails, the manual rename becomes the pending rename, replaces any pending launch rename, and the next eligible `Stop` delivers it. A resume arms the rename only when `codex_rename_pending` is set; the flag is stored in the database, set by a manual rename of a Codex session that is not live or whose live delivery is blocked, cleared by a confirmed submit, and kept by a failed submit, a blocked drain and a teardown. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
 
 #### Scenario: Rename after the first Stop with an empty draft
 
@@ -34,10 +34,61 @@ When the rename is not eligible at a `Stop` (draft not empty, session not ready,
 - **WHEN** the rename drain runs from a source other than a `Stop` of this launch, such as a readiness poll
 - **THEN** Nergal SHALL NOT write a rename to the PTY
 
-#### Scenario: Not sent on resume
+#### Scenario: Not sent on resume unless a rename is pending
 
-- **WHEN** a Codex session launches with `resume_from` set, and a `Stop` arrives
+- **GIVEN** a Codex session whose `codex_rename_pending` flag is not set
+- **WHEN** it launches with `resume_from` set, and a `Stop` arrives
 - **THEN** Nergal SHALL NOT write a rename to the PTY
+
+#### Scenario: A resume with a pending rename arms it
+
+- **GIVEN** a Codex session whose `codex_rename_pending` flag is set and whose stored name is `later`
+- **WHEN** it launches with a resume of its own thread, and the first `Stop` arrives with an empty draft
+- **THEN** Nergal SHALL paste `/rename later` and submit it through the idle-delivery path, with the same guards as a fresh launch
+
+#### Scenario: Renaming a Codex session that is not live marks the rename pending
+
+- **GIVEN** a Codex session with no live PTY
+- **WHEN** the user renames it to `new name`
+- **THEN** the stored name SHALL change and `codex_rename_pending` SHALL be set
+- **AND** Nergal SHALL NOT paste anything
+
+#### Scenario: A blocked rename of a live Codex session is also pending in the database
+
+- **GIVEN** a live Codex session whose draft is not empty
+- **WHEN** the user renames it to `later`
+- **THEN** the in-memory pending rename SHALL exist and `codex_rename_pending` SHALL be set, so a Nergal restart keeps it
+
+#### Scenario: A confirmed delivery clears the pending flag
+
+- **GIVEN** `codex_rename_pending` is set and the rename was pasted
+- **WHEN** the submit is confirmed and no newer rename was armed during the settle
+- **THEN** `codex_rename_pending` SHALL be cleared
+
+#### Scenario: A failed submit, a blocked drain or a teardown keeps the pending flag
+
+- **GIVEN** `codex_rename_pending` is set
+- **WHEN** the submit fails, or the drain is blocked by a dirty draft, or the session's PTY is closed
+- **THEN** `codex_rename_pending` SHALL stay set
+
+#### Scenario: A later manual rename while pending keeps it pending with the latest name
+
+- **GIVEN** a Codex session that is not live and was renamed to `first`
+- **WHEN** the user renames it to `second`, then resumes it and the first `Stop` arrives
+- **THEN** `codex_rename_pending` SHALL be set after the second rename
+- **AND** Nergal SHALL paste `/rename second`
+
+#### Scenario: A resume that fell back to a fresh launch with a pending rename
+
+- **GIVEN** `codex_rename_pending` is set and a resume request resolved to no thread id
+- **WHEN** the launch is decided
+- **THEN** the arm decision for a resume SHALL be false
+
+#### Scenario: Claude Code sessions never set the flag
+
+- **GIVEN** a Claude Code session that is not live
+- **WHEN** the user renames it
+- **THEN** `codex_rename_pending` SHALL stay unset
 
 #### Scenario: Sent at most once
 

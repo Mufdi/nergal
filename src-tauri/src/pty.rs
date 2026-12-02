@@ -3181,6 +3181,19 @@ pub fn should_arm_rename(
     is_codex && resume_requested.is_none() && resume_resolved.is_none()
 }
 
+pub fn should_arm_rename_pending(
+    is_codex: bool,
+    resume_requested: Option<&str>,
+    resume_resolved: Option<&str>,
+    _rename_pending: bool,
+) -> bool {
+    should_arm_rename(is_codex, resume_requested, resume_resolved)
+}
+
+#[cfg(test)]
+#[path = "pty_launch_rename_pending_tests.rs"]
+mod launch_rename_pending_tests;
+
 #[cfg(test)]
 #[path = "pty_resume_tests.rs"]
 mod resume_tests;

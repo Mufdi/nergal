@@ -132,3 +132,37 @@ Task ids SHALL be derived from the session id, the step text and the occurrence 
 - **WHEN** PostToolUse arrives with `tool_name` `update_plan`
 - **THEN** C's task list SHALL stay unchanged
 - **AND** TodoWrite, TaskCreate and TaskUpdate for C SHALL behave as before
+
+### Requirement: Codex launches enable the update_plan tool
+
+Codex CLI 0.152 and later ship the `update_plan` tool disabled; the config key `tools.update_plan.enabled` turns it on. Nergal SHALL launch every Codex session (fresh, `resume <id>`, `resume --last` and the `resume` picker) with the argument pair `-c tools.update_plan.enabled=true`, placed before the `resume` subcommand. Nergal SHALL NOT pass the pair when the user's Codex config explicitly sets `tools.update_plan.enabled` to the boolean `false`, whether as a `[tools.update_plan]` table, as dotted keys, or as an inline table. The config file is `$CODEX_HOME/config.toml` when `CODEX_HOME` is set and non-empty, else `~/.codex/config.toml`. A missing, unreadable or malformed file, an absent key, or a non-boolean value SHALL give the pair. Nergal SHALL read only that key, SHALL NOT log the file content, and SHALL NOT edit the file.
+
+#### Scenario: A fresh launch enables update_plan
+
+- **GIVEN** no Codex config file
+- **WHEN** a fresh Codex session launches
+- **THEN** the argv SHALL contain `-c` followed by `tools.update_plan.enabled=true` exactly once
+
+#### Scenario: A resume enables update_plan
+
+- **GIVEN** no Codex config file
+- **WHEN** a Codex session launches with `resume <id>`, `resume --last` or the `resume` picker
+- **THEN** the argv SHALL contain the pair exactly once, before `resume`
+
+#### Scenario: An explicit opt-out is respected
+
+- **GIVEN** the Codex config contains `[tools.update_plan]` with `enabled = false`, or `tools.update_plan.enabled = false`, or `update_plan = { enabled = false }` under `[tools]`
+- **WHEN** a Codex session launches in any mode
+- **THEN** the argv SHALL NOT contain `-c`
+
+#### Scenario: A missing or malformed config enables update_plan
+
+- **GIVEN** the config file is missing, empty, malformed TOML, lacks the key, or sets it to `"false"` as a string
+- **WHEN** a Codex session launches
+- **THEN** the argv SHALL contain the pair
+
+#### Scenario: CODEX_HOME decides the config path
+
+- **GIVEN** `CODEX_HOME` is `/cx` and the home directory is `/u`
+- **WHEN** the config path is resolved
+- **THEN** it SHALL be `/cx/config.toml`; with an empty `CODEX_HOME` it SHALL be `/u/.codex/config.toml`

@@ -16,13 +16,18 @@
 - Frontend: `tasks:update` listener at `src/stores/hooks.ts:290-296` sets `taskMapAtom[sid]`. No change needed.
 - `sha2 = "0.10"` is a dependency at `src-tauri/Cargo.toml:43`.
 - Codex hooks register for every tool with matcher `*` (`src-tauri/src/agents/codex/setup.rs`, `nergal_event_commands`).
+- Codex argv: `codex_args(resume_from, preset, version)` at `src-tauri/src/agents/codex/adapter.rs:265` (now `pub(super)`); `--no-daemon` first, then `resume`/`--last`/`<id>`, then preset flags. `spawn` calls it at `adapter.rs:397`. Its existing tests assert exact argv (`adapter.rs` tests from `:735`), so the flag is added by a wrapper, not inside `codex_args`.
+- CODEX_HOME resolution: `resolve_codex_hooks_path(codex_home, home)` at `src-tauri/src/agents/codex/setup.rs:48-56` (empty `CODEX_HOME` falls back to `~/.codex`); `codex_hooks_path()` at `:58`. The config path uses the same rule with `config.toml`.
+- `toml = "0.8"` is a dependency (`src-tauri/Cargo.toml:92`).
+- Since Codex 0.152 `update_plan` is opt-in (`tools.update_plan.enabled`, default false); `codex` and `codex resume` accept `-c key=value`.
 
 ## Execution order
 
 1. Create `src-tauri/src/agents/codex/plan_tasks.rs` with the pure mapping and its tests; declare it in `src-tauri/src/agents/codex/mod.rs`.
 2. Add the DB method that removes dropped plan steps in `src-tauri/src/db/tasks_costs.rs`, with a test using the existing in-memory database helper.
 3. Add the Codex branch to `process_task_event`.
-4. Run the project checks.
+4. Launch flag: new `src-tauri/src/agents/codex/update_plan_flag.rs` (declared in `mod.rs`) with `update_plan_args(config_text: Option<&str>) -> Vec<String>`, `resolve_codex_config_path(codex_home, home)` and `codex_launch_args(resume_from, preset, version, config_text)`; then wire `spawn` to read the config file and call `codex_launch_args`.
+5. Run the project checks.
 
 ## Plan
 
@@ -47,12 +52,20 @@
 - The branch emits `tasks:update` with the returned list.
 - Extract the shared "emit tasks:update" struct only if it removes duplication without touching the TodoWrite behavior; otherwise reuse the same local struct shape.
 
+**update_plan_flag.rs** (a signature-only stub exists, with tests in `update_plan_flag_tests.rs` via `#[path]`)
+- `update_plan_args(None)` and any text where the key is not boolean `false` return `["-c", "tools.update_plan.enabled=true"]`; boolean `false` (table, dotted keys, or inline table) returns an empty vec. Parse with `toml::Table`; a parse error returns the flag. Read only `tools.update_plan.enabled`.
+- `resolve_codex_config_path(codex_home, home)`: `CODEX_HOME/config.toml` when non-empty, else `<home>/.codex/config.toml`, else `None`.
+- `codex_launch_args(...)`: `update_plan_args(config_text)` placed before the `resume` subcommand, followed by `codex_args(...)` unchanged (the flag pair may sit before or after `--no-daemon`, both are global options).
+- `spawn` (`adapter.rs:397`): read the file at the resolved path with `std::fs::read_to_string(..).ok()`, no logging of its content, and call `codex_launch_args`. Missing or unreadable file gives `None`.
+
 ## Per-phase risk
 
 - Hook payload shape differs → tolerant parser, covered by unit tests for object and string forms; walk check W1.
 - Lock held across `find_session` and the writes → take the db lock once, as the TodoWrite branch does.
 - Changing the TodoWrite block by accident → do not edit it; add the new branch beside it. Existing behavior stays covered by the manual Claude check.
 - Hard delete of a tombstone whose step is still in the plan → the caller only passes ids missing from the plan; test covers it.
+- Unknown `-c` key on a future Codex → walk W1 launches a session; the pair is a single constant in one place.
+- Config opt-out misread (e.g. string `"false"`) → only boolean `false` disables; covered by tests.
 - Sub-agent events overwrite the main plan → ignore events with a payload `agent_id`; if Codex leaves it unset, accepted risk observed in walk W4.
 
 ## Verification

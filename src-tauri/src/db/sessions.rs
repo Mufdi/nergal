@@ -103,6 +103,14 @@ impl Database {
         Ok(())
     }
 
+    pub fn set_codex_rename_pending(&self, _id: &str, _pending: bool) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn codex_rename_pending(&self, _id: &str) -> Result<bool> {
+        Ok(false)
+    }
+
     pub fn update_worktree_branch(&self, id: &str, branch: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE sessions SET worktree_branch = ?1, updated_at = ?2 WHERE id = ?3",
@@ -290,3 +298,7 @@ mod root_tests;
 #[cfg(test)]
 #[path = "branch_owners_tests.rs"]
 mod branch_owners_tests;
+
+#[cfg(test)]
+#[path = "codex_rename_pending_tests.rs"]
+mod codex_rename_pending_tests;

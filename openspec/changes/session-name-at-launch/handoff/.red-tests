@@ -5,3 +5,7 @@ fd09e3df5e0a977794dacb156e9f10fe4e469abc  src-tauri/src/mcp/delivery_launch_rena
 9f0d73d00e061164f517a5697f9d83bef963e29e  src-tauri/src/commands/workspaces_sessions_rename_tests.rs
 41d97e1b77cd1ee393807b3d83b844d1b93ace45  src-tauri/src/pty_launch_rename_input_tests.rs
 05a91d59b581d066afdd65777fd5eddd8770edc4  src/lib/renameCommand.test.ts
+dd1c6d175144b9396ee770266a5b49ff832580d4  src-tauri/src/db/codex_rename_pending_tests.rs
+89ee5e38a7297a2fc208e9dc7ed0096995bb8967  src-tauri/src/pty_launch_rename_pending_tests.rs
+57072e23f26198b3818e833702bbc10f12afb79c  src-tauri/src/mcp/delivery_rename_pending_tests.rs
+cac586c2ece21cb98f686d99d686067e8eb992c9  src-tauri/src/commands/workspaces_sessions_rename_pending_tests.rs

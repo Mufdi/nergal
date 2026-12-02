@@ -1230,3 +1230,7 @@ mod notices_tests;
 #[cfg(test)]
 #[path = "workspaces_sessions_rename_tests.rs"]
 mod rename_tests;
+
+#[cfg(test)]
+#[path = "workspaces_sessions_rename_pending_tests.rs"]
+mod rename_pending_tests;

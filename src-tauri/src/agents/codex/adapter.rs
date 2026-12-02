@@ -262,7 +262,7 @@ fn supports_no_daemon(version: Option<&str>) -> bool {
 
 /// Argv for `codex`, without the launch prompt (it travels out of band). The
 /// preset only applies to a fresh launch: `resume` reuses the stored session's.
-fn codex_args(
+pub(super) fn codex_args(
     resume_from: Option<&str>,
     preset: crate::models::PermissionPreset,
     version: Option<&str>,

@@ -775,3 +775,7 @@ mod foreign_reader_tests;
 #[cfg(test)]
 #[path = "delivery_launch_rename_tests.rs"]
 mod launch_rename_tests;
+
+#[cfg(test)]
+#[path = "delivery_rename_pending_tests.rs"]
+mod rename_pending_tests;

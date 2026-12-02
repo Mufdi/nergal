@@ -13,6 +13,7 @@ Codex plans multi-step work with its `update_plan` tool. Nergal shows none of it
 - The mapping only runs for sessions whose agent is Codex.
 - Claude Code task handling stays as it is.
 - No frontend change: the existing `tasks:update` event feeds the Tasks panel.
+- Codex 0.152 and later ship `update_plan` disabled. Nergal launches every Codex session with `-c tools.update_plan.enabled=true`, unless the user's Codex config explicitly sets `tools.update_plan.enabled = false`. It never edits the user's config file.
 
 ## Capabilities
 
@@ -29,4 +30,5 @@ None.
 - `src-tauri/src/hooks/server.rs`: `process_task_event` gets a Codex branch.
 - `src-tauri/src/agents/codex/`: new pure module for the plan-to-tasks mapping, with unit tests.
 - `src-tauri/src/db/tasks_costs.rs`: one new method to remove dropped plan steps.
+- `src-tauri/src/agents/codex/update_plan_flag.rs`: pure helpers for the launch flag and the config path; `adapter.rs` `spawn` prepends the flag.
 - No schema migration, no new dependency, no frontend change.

@@ -1,0 +1,41 @@
+Linear: FRI-642
+
+## Why
+
+A new Claude Code or Codex session starts without the name Nergal shows in the sidebar. The user must run `/rename` by hand to make the agent's own title match. Claude Code 2.1.334 has a `--name` flag, so Nergal can set the name at launch. Codex (0.172, and the installed 0.173) has no such flag.
+
+## What Changes
+
+- Claude Code: every launch, fresh and resume, passes one arg `--name=<session name>` before the `--` prompt separator. Nergal reads the name from the database at spawn time, so a rename made while the session was dead applies on resume.
+- Claude Code: the name loses control characters and surrounding whitespace. An empty result adds no flag.
+- Launch command: the POSIX quoter becomes a whitelist: only `[A-Za-z0-9_./:@%+,=-]` passes unquoted, so a name cannot glob, expand or comment out the command line.
+- Codex: a fresh launch sends `/rename <name>` after the session's first completed turn (the Codex `Stop` hook). It goes through the existing idle-delivery path used for cross-session messages: bracketed paste, settled submit, per-session in-flight marker, retry at the next `Stop`. Nergal never pastes into a session that has not completed a turn.
+- Codex: Nergal sends the rename only when the input box is empty, approximated as "the last input Nergal forwarded to that PTY was Enter". Otherwise it keeps the rename pending and retries at the next `Stop`.
+- Codex: the rename waits while the input box is not empty, while another paste is in flight, or while the session is not ready. It then retries at the next `Stop`.
+- Codex: a manual rename through the backend disarms the pending rename.
+- Codex: a resume never sends the rename. A launch sends it at most once.
+- Accepted limit: when Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens. The user renames by hand, as today.
+- The manual rename in the sidebar (`renameSession`) does not change.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `cc-adapter`: the requirement "CC adapter spawns claude binary with current behavior" gains `--name=<session name>` on every launch. The fresh-start scenario no longer asserts `args: []` when a name exists.
+- `codex-adapter`: adds a requirement for the rename after the first completed turn, with the empty-draft guard.
+
+## Impact
+
+- Rust only. No frontend change, no database migration.
+- `src-tauri/src/agents/mod.rs`: `SpawnContext` gains `session_name`. 16 literal constructions update.
+- `src-tauri/src/agents/claude_code/adapter.rs`: new pure helper for the name args.
+- `src-tauri/src/pty.rs`: reads the name at spawn, extends the POSIX quoter, tracks draft state at the input choke points, arms the Codex rename, and adds `*_inner` seams for tests.
+- `src-tauri/src/mcp/delivery.rs`: new `drain_launch_rename` and a defaulted `draft_clean` on `SessionDelivery`.
+- `src-tauri/src/agents/state.rs`: a lock-free `launch_renames` map.
+- `src-tauri/src/hooks/server.rs`: the `Stop` handler notes the `Stop` and calls `drain_launch_rename` after the existing drains.
+- New pure module for the rename state and input classifiers, with unit tests.
+- Tier S, ceremony standard, risk low.

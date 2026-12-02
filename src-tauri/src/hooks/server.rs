@@ -1668,6 +1668,7 @@ fn process_event(
             tool_name,
             tool_input,
             session_id,
+            agent_id,
             ..
         } => {
             tracing::debug!("PostToolUse: tool_name={tool_name}");
@@ -1684,7 +1685,7 @@ fn process_event(
                     },
                 );
             }
-            process_task_event(app, tool_name, tool_input, csid, db);
+            process_task_event(app, tool_name, tool_input, csid, agent_id.as_deref(), db);
             process_file_event(app, tool_name, tool_input, csid);
         }
 
@@ -1754,7 +1755,7 @@ fn process_event(
             ..
         } => {
             let csid = nergal_session_id.unwrap_or(session_id);
-            process_task_event(app, "TaskCreate", tool_input, csid, db);
+            process_task_event(app, "TaskCreate", tool_input, csid, None, db);
         }
 
         // Tolerated no-op: the send-gate was removed (2026-06-11), but a
@@ -2183,14 +2184,66 @@ fn process_file_event(
     }
 }
 
+fn apply_codex_update_plan(
+    app: &AppHandle,
+    tool_input: &serde_json::Value,
+    session_id: &str,
+    payload_agent_id: Option<&str>,
+    db: &SharedDb,
+) {
+    use crate::agents::codex::plan_tasks::{
+        apply_codex_plan, codex_plan_applies, plan_tasks_from_input,
+    };
+
+    let Ok(db_guard) = db.lock() else {
+        return;
+    };
+    let Ok(Some(session)) = db_guard.find_session(session_id) else {
+        return;
+    };
+    if !codex_plan_applies(&session.agent_id, payload_agent_id, "update_plan") {
+        if session.agent_id == crate::agents::AgentId::codex().as_str() {
+            tracing::debug!("update_plan ignored: sub-agent event ({payload_agent_id:?})");
+        }
+        return;
+    }
+    let Some(tasks) = plan_tasks_from_input(session_id, tool_input) else {
+        let raw = tool_input.to_string();
+        let shown: String = raw.chars().take(500).collect();
+        tracing::debug!("update_plan parser returned None, tool_input={shown}");
+        return;
+    };
+    let visible = apply_codex_plan(&db_guard, session_id, tasks);
+    drop(db_guard);
+
+    #[derive(Clone, serde::Serialize)]
+    struct TasksUpdate {
+        session_id: String,
+        tasks: Vec<crate::tasks::Task>,
+    }
+    let _ = app.emit(
+        "tasks:update",
+        TasksUpdate {
+            session_id: session_id.to_string(),
+            tasks: visible,
+        },
+    );
+}
+
 /// Routes task-related tool events to SQLite.
 fn process_task_event(
     app: &AppHandle,
     tool_name: &str,
     tool_input: &serde_json::Value,
     session_id: &str,
+    payload_agent_id: Option<&str>,
     db: &SharedDb,
 ) {
+    if tool_name == "update_plan" {
+        apply_codex_update_plan(app, tool_input, session_id, payload_agent_id, db);
+        return;
+    }
+
     // TodoWrite is a full-replacement operation: the `todos` array is CC's
     // authoritative state for the session. There is no `command` field — the
     // old branch that checked for one silently dropped every TodoWrite event,

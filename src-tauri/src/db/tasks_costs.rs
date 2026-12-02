@@ -90,7 +90,15 @@ impl Database {
         Ok(ids)
     }
 
-    pub fn delete_task_rows(&self, _session_id: &str, _ids: &[String]) -> Result<()> {
+    /// Hard delete, unlike the tombstones above: a tombstone would block the
+    /// same id from returning in a later plan.
+    pub fn delete_task_rows(&self, session_id: &str, ids: &[String]) -> Result<()> {
+        for id in ids {
+            self.conn.execute(
+                "DELETE FROM tasks WHERE session_id = ?1 AND id = ?2",
+                params![session_id, id],
+            )?;
+        }
         Ok(())
     }
 

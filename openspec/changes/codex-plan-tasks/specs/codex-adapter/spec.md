@@ -26,7 +26,7 @@ Task ids SHALL be derived from the session id, the step text and the occurrence 
 - **GIVEN** S has tasks "Read code", "Write test", "Fix bug"
 - **WHEN** `update_plan` arrives with only "Read code" and "Write test"
 - **THEN** S SHALL show two tasks
-- **AND** "Fix bug" SHALL NOT appear in `get_tasks` for S
+- **AND** "Fix bug" SHALL NOT appear in `get_visible_tasks` for S
 
 #### Scenario: A reworded step becomes a new task
 

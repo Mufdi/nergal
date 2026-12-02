@@ -24,7 +24,13 @@ import {
 } from "@/lib/sessionOpenIntent";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import { focusZoneAtom, previousNonTerminalZoneAtom, triggerResumeSessionAtom, triggerNewSessionAtom, triggerAddWorkspaceAtom, triggerMergeAtom, triggerJumpToProjectAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom, sidebarKeyboardEntryAtom } from "@/stores/shortcuts";
-import { classifySidebarEntry, nextHintsArmed, sidebarHintMode, sidebarRowHints } from "@/lib/sidebarHints";
+import {
+  classifySidebarEntry,
+  hintWidthBand,
+  nextHintsArmed,
+  sidebarRowHints,
+  type SidebarHintMode,
+} from "@/lib/sidebarHints";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
 import {
   workspacesAtom,
@@ -82,7 +88,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const dotGridClass = config.sidebar_dot_grid ? "nergal-dot-grid" : "";
 
   const [hintsArmed, setHintsArmed] = useState(false);
-  const [cardWidth, setCardWidth] = useState(0);
+  const [widthBand, setWidthBand] = useState<SidebarHintMode>("hidden");
   const prevZoneRef = useRef(focusZone);
 
   useEffect(() => {
@@ -103,15 +109,16 @@ export function Sidebar({ collapsed }: SidebarProps) {
     observerRef.current?.disconnect();
     observerRef.current = null;
     if (!node) return;
-    setCardWidth(node.getBoundingClientRect().width);
+    setWidthBand(hintWidthBand(node.getBoundingClientRect().width));
     const observer = new ResizeObserver((entries) => {
-      setCardWidth(entries[0]?.contentRect.width ?? 0);
+      setWidthBand(hintWidthBand(entries[0]?.contentRect.width ?? 0));
     });
     observer.observe(node);
     observerRef.current = observer;
   }, []);
 
-  const hintMode = sidebarHintMode(collapsed, focusZone, hintsArmed, cardWidth);
+  const hintMode: SidebarHintMode =
+    collapsed || focusZone !== "sidebar" || !hintsArmed ? "hidden" : widthBand;
   const stripVisible = hintMode !== "hidden";
 
   useLayoutEffect(() => {
@@ -190,7 +197,13 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
     const container = e.currentTarget as HTMLElement;
 
-    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter") {
+    if (
+      e.key === "ArrowUp" ||
+      e.key === "ArrowDown" ||
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowRight" ||
+      e.key === "Enter"
+    ) {
       setHintsArmed((prev) => nextHintsArmed(prev, "key-in-zone"));
     }
 

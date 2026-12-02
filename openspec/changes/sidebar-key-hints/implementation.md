@@ -19,7 +19,7 @@ Tier S, quick-fix ceremony, risk low. Two issues, one change: FRI-649 and FRI-65
 
 The pointer never changes `armed` directly. Only a keyboard-originated event arms the strip: a key press inside the zone, or a zone entry that a keyboard shortcut signaled. Programmatic entries (the launch focus in `Workspace.tsx:237-249`) and pointer entries never arm it. A zone change caused by a click disarms it, because it is a zone leave. Armed starts false at launch.
 
-Keyboard entry points (the `Alt+←`/`Alt+→` walk, the focus-sidebar shortcut, the keyboard jump to a workspace) set a one-shot atom before they switch the zone, only when the previous zone is not the sidebar. The pure helper `classifySidebarEntry({prevZone, nextZone, keyboardSignal})` turns a zone change into `keyboard-entry`, `zone-left` or `none`. `nextHintsArmed(prev, event)` applies the event. The atom is cleared after each zone change and on every mousedown in the sidebar, so a stale signal never arms a later pointer entry. `r` and `d` go through a global capture listener (`Sidebar.tsx:91-125`) that stops propagation, so they do not arm the strip.
+Keyboard entry points (the `Alt+←`/`Alt+→` walk, the keyboard jump to a workspace) set a one-shot atom before they switch the zone, only when the previous zone is not the sidebar. The pure helper `classifySidebarEntry({prevZone, nextZone, keyboardSignal})` turns a zone change into `keyboard-entry`, `zone-left` or `none`. `nextHintsArmed(prev, event)` applies the event. The atom is cleared after each zone change and on every mousedown in the sidebar, so a stale signal never arms a later pointer entry. `r` and `d` go through a global capture listener (`Sidebar.tsx:91-125`) that stops propagation, so they do not arm the strip.
 
 ## Decision: strip placement and height
 
@@ -38,7 +38,7 @@ The chips sit before the clear-completed icon and only while `hasCompleted`. The
 - New `src/lib/sidebarHints.ts`: `sidebarRowHints(): {keys: string[]; label: string}[]`, `classifySidebarEntry`, `nextHintsArmed(prev, event)`, `sidebarHintMode(collapsed, focusZone, armed, widthPx): "full" | "keys" | "hidden"`, `chordHintKeys(registry, id): string[]`.
 - New `src/lib/sidebarHints.test.ts`.
 - `src/components/layout/Sidebar.tsx`: render the strip and apply the classification on zone changes.
-- The keyboard entry points (walk focus handler, focus-sidebar shortcut, keyboard jump) and `src/stores/shortcuts.ts` for the one-shot atom: locate them with a search for `focusZoneAtom` sets before editing.
+- The keyboard entry points (walk focus handler, keyboard jump) and `src/stores/shortcuts.ts` for the one-shot atom: locate them with a search for `focusZoneAtom` sets before editing.
 - `src/components/tasks/TasksIsland.tsx`: render the chips. The island is an `@container` and the chips show only from `@[240px]`, because the header buttons have no `min-w-0` and would clip.
 - `docs/design.md` §3.4: document the keyboard-gated sidebar variant of `HintBar` (the existing text covers only data-driven git views).
 - Chip text: `Kbd` renders `enter` as `↵`, so walks expect `↵` and `Ctrl+↵`.

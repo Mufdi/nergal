@@ -23,7 +23,8 @@
     "storage": "Architect recommendation (material, schema): SQLite table session_layout via migration 034 (one row, JSON column) with get_session_layout/save_session_layout. Reason: config.json has no write lock (load-modify-save in save_config and every setter), so a high-rate layout writer races settings saves. Alternative with no migration (risk medium): backend-owned config key + dedicated command + BACKEND_OWNED_CONFIG_KEYS.",
     "save_triggers": "Architect default (reversible): save 500 ms after a change to panes or tabs, skip unchanged JSON, flush on window close after the pending deletes flush; no save until the restore has run.",
     "restore_trigger": "Restore once per app run after the first get_workspaces (Sidebar.tsx ~432), only over the start state (one empty pane, no tabs).",
-    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use."
+    "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use.",
+    "persistence": "User chose the SQLite table (migration 034, single-row session_layout with layout JSON, dedicated get/save commands) over a backend-owned config key (2026-12-01)."
   },
   "events": []
 }

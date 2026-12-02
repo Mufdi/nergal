@@ -12,10 +12,10 @@ export const openSessionAction = atom(
     _get,
     set,
     args: { sessionId: string; placement: SessionPlacement; capacity: number },
-  ): OpenPaneResult => {
+  ): OpenPaneResult | "replaced" => {
     if (args.placement === "focused") {
       set(replaceFocusedPaneAction, args.sessionId);
-      return "focused";
+      return "replaced";
     }
     return set(openInNewPaneAction, { sessionId: args.sessionId, capacity: args.capacity });
   },

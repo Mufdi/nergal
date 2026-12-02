@@ -141,6 +141,8 @@ export function Sidebar({ collapsed }: SidebarProps) {
     // would click the hovered sidebar row (BUG-16).
     if (target?.closest('[role="dialog"]')) return;
     if (target?.closest('[role="menu"]')) return;
+    // The button's own Enter opens its menu; the highlighted-row click below would open that row too.
+    if (e.key === "Enter" && target?.closest('button, [aria-haspopup]')) return;
 
     const container = e.currentTarget as HTMLElement;
 
@@ -282,6 +284,7 @@ function CollapsedSidebar() {
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const openSession = useSetAtom(openSessionAction);
+  const setFocusZone = useSetAtom(focusZoneAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
@@ -307,11 +310,16 @@ function CollapsedSidebar() {
       {sessionsWithWs.map(({ session: s, workspace }) => (
         <Tooltip key={s.id}>
           <TooltipTrigger
-            onClick={(e) =>
-              openPlacement(e) === "beside"
-                ? openSession({ sessionId: s.id, placement: "beside", capacity: measurePaneCapacity() })
-                : setActiveSessionId(s.id)
-            }
+            onClick={(e) => {
+              if (openPlacement(e) !== "beside") {
+                setActiveSessionId(s.id);
+                return;
+              }
+              const result = openSession({ sessionId: s.id, placement: "beside", capacity: measurePaneCapacity() });
+              if (result === "no-room") return;
+              setFocusZone("terminal");
+              requestAnimationFrame(() => terminalService.focusActive());
+            }}
             className={`flex size-4 items-center justify-center rounded transition-colors ${
               s.id === activeSessionId ? "bg-secondary" : "hover:bg-secondary/50"
             }`}
@@ -641,11 +649,10 @@ function WorkspacesView() {
     // the stored agent_internal_session_id when one is on the session row,
     // so this resolves to `claude --resume <uuid>` / `pi --session <uuid>` /
     // `codex resume <id>` / `opencode --session <id>`.
-    if (!freshSessions.has(session.id) && !terminalService.hasTerminal(session.id)) {
-      setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
-    }
+    const needsContinue = !freshSessions.has(session.id) && !terminalService.hasTerminal(session.id);
     const result = openSession({ sessionId: session.id, placement, capacity: measurePaneCapacity() });
     if (result === "no-room") return;
+    if (needsContinue) setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
     setFocusZoneDirect("terminal");
     requestAnimationFrame(() => terminalService.focusActive());
   }

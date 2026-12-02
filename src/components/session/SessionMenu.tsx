@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useAtomValue } from "jotai";
 import { MenuContent, MenuItem } from "@/components/ui/dropdown-menu";
 import { paneIndexOf } from "@/lib/paneLayout";
@@ -27,7 +27,9 @@ export function useSessionMenu(options: UseSessionMenuOptions) {
   const layout = useAtomValue(paneLayoutAtom);
   const pickedRef = useRef<SessionMenuItemId | null>(null);
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+  useLayoutEffect(() => {
+    optionsRef.current = options;
+  });
 
   const items = sessionMenuItems({
     surface: options.surface,

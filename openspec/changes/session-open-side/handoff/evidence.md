@@ -28,3 +28,11 @@ Surface: a small navigational menu (session actions) on sidebar rows and TopBar 
 - `work-gates.sh main session-open-side`: 5 SKIP (no manifest change), 6a-6d PASS, 2 PASS (2 locked files unchanged).
 - Comment audit on the diff: no added comments in tracked-file diff; the two in `SessionMenu.tsx` (new file) state a WHY.
 - Rust untouched; clippy and cargo test not run (task 9.1 left open).
+
+## Review fixes
+
+- `rtk proxy npx vitest run`: 109 files, 1206 tests passed (locked review tests green).
+- `npx tsc --noEmit`: clean. `pnpm build`: built.
+- `work-gates.sh main session-open-side`: 5 SKIP, 6a-6d PASS, 2 PASS (4 locked files unchanged).
+- Rust (task 9.1): `cargo clippy --all-targets -- -D warnings` finished clean; `cargo test`: 2055 passed, 0 failed.
+- Comment audit on `git diff -U0 250dbf69`: added comments are WHY-only (menu guard in `useKeyboardShortcuts.ts`, Enter guard and `selectRow` in the sidebar, contextmenu stop in `dropdown-menu.tsx`); the `TabMenuShell` doc comment moved with its function, text unchanged.

@@ -37,7 +37,7 @@ import { portsPopoverOpenAtom } from "@/stores/browser";
 import { notificationHistoryOpenAtom } from "@/stores/notifications";
 import { providerStatusOpenAtom } from "@/stores/statusFeed";
 import { configAtom } from "@/stores/config";
-import { ctrlEnterOwner, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
+import { ctrlEnterOwner, isCtrlEnterChord, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -261,6 +261,13 @@ export function useKeyboardShortcuts() {
       const dialogOpen = !!document.querySelector('[data-slot="dialog-content"]');
       if (dialogOpen) return;
 
+      // The session menu is a modal popup in a portal, outside every focus zone;
+      // without this its keys reach zone handlers and global chords underneath.
+      const menuOwnsKeys =
+        (e.target as HTMLElement | null)?.closest?.('[role="menu"]') != null ||
+        document.activeElement?.closest('[role="menu"]') != null;
+      if (menuOwnsKeys) return;
+
       // Zen-open guard for alt+arrow: ZenMode's own listener also runs at
       // window capture, but mount order means this hook is registered first
       // and stopImmediatePropagation in Zen can't help. Bail here so the
@@ -354,7 +361,7 @@ export function useKeyboardShortcuts() {
           if (action.id === "save-file" && appStore.get(linearVaultTabEditingAtom)) return;
           if (
             action.id === "fullscreen-terminal" &&
-            ctrlEnterOwner({ inNonTerminalField, inSidebarZone, sidebarSessionSelected }) !== "fullscreen"
+            ctrlEnterOwner({ inNonTerminalField, inSidebarZone, sidebarSessionSelected, ctrlEnterPressed: isCtrlEnterChord(e) }) !== "fullscreen"
           ) return;
           // Ship-Enter contextual shortcut: the git panel commit textarea
           // binds the same combo locally (Ship using the textarea message);

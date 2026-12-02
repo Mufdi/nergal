@@ -669,7 +669,20 @@ CSS rule in `globals.css`.
   content genuinely needs columns.
 - A new **button in a dense bar** is `size-7` icon, `text-muted-foreground`
   default, `text-foreground` active.
-- A new **list row** is `px-3 py-1` (sidebar) or `px-3 py-1.5` (palette/menu).
+- A new **list row** is `px-3 py-1` (sidebar), `px-3 py-1.5` (palette) or
+  `px-2 py-1` (menu, §6.5).
+
+### 6.5 `DropdownMenu` primitive
+
+`src/components/ui/dropdown-menu.tsx` wraps `@base-ui/react/menu` and
+`@base-ui/react/context-menu` (`MenuRoot`, `MenuTrigger`, `ContextMenuRoot`,
+`ContextMenuTrigger`, `MenuContent`, `MenuItem`, `MenuSeparator`). Surface:
+`rounded-md border border-border bg-card py-1 shadow-lg` at `z-[60]`; item:
+`text-[11px] px-2 py-1`, highlight `bg-secondary text-foreground`, a
+`destructive` variant in `text-red-400`. The session menu
+(`src/components/session/SessionMenu.tsx`) is its first user. Two ad-hoc
+dropdowns still use their own markup (TopBar editor picker, TabBar overflow
+menu); move them to the primitive when next touched.
 
 ---
 
@@ -688,18 +701,6 @@ next time the relevant component is added or revised. Don't add ad-hoc fixes.
 `dialog.tsx` structure (`data-slot`, base-ui primitive + Tailwind tokens).
 Surface should use the popover pattern (§3.9): `rounded-md border border-border
 bg-card shadow-lg`. Item active state: `bg-secondary text-foreground`.
-
-### 7.2 `DropdownMenu` primitive
-
-`src/components/ui/dropdown-menu.tsx` wraps `@base-ui/react/menu` and
-`@base-ui/react/context-menu` (`MenuRoot`, `MenuTrigger`, `ContextMenuRoot`,
-`ContextMenuTrigger`, `MenuContent`, `MenuItem`, `MenuSeparator`). Surface:
-`rounded-md border border-border bg-card py-1 shadow-lg` at `z-[60]`; item:
-`text-[11px] px-2 py-1`, highlight `bg-secondary text-foreground`, a
-`destructive` variant in `text-red-400`. The session menu
-(`src/components/session/SessionMenu.tsx`) is its first user. Two ad-hoc
-dropdowns remain (TopBar editor picker, TabBar overflow menu) and move to the
-primitive when next touched.
 
 ### 7.3 No shared `Toast` system
 

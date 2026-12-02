@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import {
   CircleDot,
   GitBranch,
@@ -25,6 +25,7 @@ import type { Session, Workspace } from "@/stores/workspace";
 import { openPlacement } from "@/lib/sessionOpenIntent";
 import { SessionMenu, useSessionMenu } from "./SessionMenu";
 import { canDeleteSession } from "@/lib/sessionDelete";
+import { sidebarSelectedIdxAtom } from "@/stores/shortcuts";
 import { gitInfoMapAtom } from "@/stores/git";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
@@ -70,6 +71,18 @@ export function SessionRow({
   const [editName, setEditName] = useState(session.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
+  const setSidebarSelectedIdx = useSetAtom(sidebarSelectedIdxAtom);
+  // Focus returns to this row after the menu closes; the highlight must agree or Enter acts on another row.
+  function selectRow() {
+    const row = rowRef.current;
+    if (!row) return;
+    const items = Array.from(document.querySelectorAll<HTMLElement>("[data-focus-zone='sidebar'] [data-nav-item]"));
+    const idx = items.indexOf(row);
+    if (idx < 0) return;
+    for (const item of items) item.removeAttribute("data-nav-selected");
+    row.setAttribute("data-nav-selected", "true");
+    setSidebarSelectedIdx(idx);
+  }
   const menu = useSessionMenu({
     session,
     surface: "sidebar",
@@ -83,7 +96,9 @@ export function SessionRow({
     },
     onDelete,
     onOpenChange: (open) => {
-      if (open) setMenuOpen(true);
+      if (!open) return;
+      setMenuOpen(true);
+      selectRow();
     },
     onClosed: () => setMenuOpen(false),
   });
@@ -112,10 +127,7 @@ export function SessionRow({
     setEditing(false);
   }
 
-  return (
-    <ContextMenuRoot {...menu.rootProps}>
-    <ContextMenuTrigger
-      render={
+  const rowElement = (
     <div
       ref={rowRef}
       role="button"
@@ -133,8 +145,11 @@ export function SessionRow({
           : "hover:bg-secondary/60 hover:text-foreground text-foreground/70"
       } ${isCompleted ? "opacity-50" : ""} ${isAwaiting ? "nergal-ask-pending" : ""}`}
     />
-      }
-    >
+  );
+
+  return (
+    <ContextMenuRoot {...menu.rootProps}>
+    <ContextMenuTrigger render={rowElement}>
       {shortcutNumber != null && (
         <Tooltip>
           <TooltipTrigger render={<span className="flex size-4 shrink-0 items-center justify-center rounded-sm bg-muted/50 text-[9px] font-medium tabular-nums text-muted-foreground" />}>

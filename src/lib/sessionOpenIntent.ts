@@ -30,7 +30,7 @@ export function ctrlEnterOwner(state: {
   ctrlEnterPressed?: boolean;
 }): CtrlEnterOwner {
   if (state.inNonTerminalField) return "field";
-  if (state.inSidebarZone && state.sidebarSessionSelected) return "sidebar";
+  if (state.inSidebarZone && state.sidebarSessionSelected && state.ctrlEnterPressed !== false) return "sidebar";
   return "fullscreen";
 }
 
@@ -53,12 +53,18 @@ export function sessionMenuItems(state: {
   return items;
 }
 
-export function isCtrlEnterChord(_event: {
+export function isCtrlEnterChord(event: {
   code: string;
   ctrlKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
   metaKey: boolean;
 }): boolean {
-  return false;
+  return (
+    (event.code === "Enter" || event.code === "NumpadEnter") &&
+    event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
 }

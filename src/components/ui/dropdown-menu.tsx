@@ -13,7 +13,7 @@ export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
 type MenuContentProps = ComponentProps<typeof MenuPrimitive.Popup>;
 
-export function MenuContent({ className, ...props }: MenuContentProps) {
+export function MenuContent({ className, onContextMenu, ...props }: MenuContentProps) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner sideOffset={4} className="z-[60] outline-none">
@@ -25,6 +25,11 @@ export function MenuContent({ className, ...props }: MenuContentProps) {
             "data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
+          onContextMenu={(e) => {
+            // React events bubble through the portal into a row's ContextMenuTrigger and would open a second menu.
+            e.stopPropagation();
+            onContextMenu?.(e);
+          }}
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -39,7 +44,7 @@ export function MenuItem({ className, destructive, ...props }: MenuItemProps) {
     <MenuPrimitive.Item
       data-slot="menu-item"
       className={cn(
-        "flex cursor-pointer items-center gap-2 px-2 py-1 text-[11px] outline-none",
+        "flex cursor-pointer select-none items-center gap-2 px-2 py-1 text-[11px] outline-none",
         "data-highlighted:bg-secondary data-highlighted:text-foreground",
         destructive ? "text-red-400" : "text-foreground/80",
         className,

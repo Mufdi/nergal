@@ -141,9 +141,6 @@ function EditorIcon({ editorId, size = 14 }: { editorId: string; size?: number }
   return <ExternalLink size={size} className="shrink-0" />;
 }
 
-/// Honest per-session tooltip for the pinned-notes chip. The tier governs
-/// whether (and how) the pins actually reach the agent, so a non-CC session
-/// never silently implies its pins are injected.
 function TabMenuShell({
   session,
   onOpenBeside,
@@ -176,6 +173,9 @@ function TabMenuShell({
   );
 }
 
+/// Honest per-session tooltip for the pinned-notes chip. The tier governs
+/// whether (and how) the pins actually reach the agent, so a non-CC session
+/// never silently implies its pins are injected.
 function pinnedChipTooltip(
   count: number,
   tier: ContextInjectionTier | undefined,
@@ -434,9 +434,12 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
     requestAnimationFrame(() => terminalService.focusActive());
   }
 
+  function openBeside(id: string) {
+    return openSession({ sessionId: id, placement: "beside", capacity: measurePaneCapacity() });
+  }
+
   function handleOpenBeside(id: string) {
-    const result = openSession({ sessionId: id, placement: "beside", capacity: measurePaneCapacity() });
-    if (result !== "no-room") focusTerminalAfterMenu();
+    if (openBeside(id) !== "no-room") focusTerminalAfterMenu();
   }
 
   /// Active-task chip click: open only the floating detail (mounted at the
@@ -542,17 +545,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             pendingAttention: !!pendingAttention[tabId],
             root: programStatus[tabId],
           });
-          return (
-            <TabMenuShell
-              key={tabId}
-              session={entry.session}
-              onOpenBeside={() => handleOpenBeside(tabId)}
-              onMoveToTab={() => moveSessionToTab(tabId)}
-              onCloseTab={() => softCloseSession(tabId)}
-              onClosed={focusTerminalAfterMenu}
-            >
-            <ContextMenuTrigger
-              render={
+          const tabButton = (
             <button
               draggable
               aria-current={paneMarker === "focused" ? "true" : undefined}
@@ -572,8 +565,17 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                   : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground/80"
               } ${dragOverId === tabId && dropSideRef.current === "left" ? "border-l-2 border-l-primary/60" : ""} ${dragOverId === tabId && dropSideRef.current === "right" ? "border-r-2 border-r-primary/60" : ""} ${isAwaiting ? "nergal-ask-pending" : ""} ${PANE_MARKER_CLASS[paneMarker ?? "none"]}`}
             />
-              }
+          );
+          return (
+            <TabMenuShell
+              key={tabId}
+              session={entry.session}
+              onOpenBeside={() => openBeside(tabId)}
+              onMoveToTab={() => moveSessionToTab(tabId)}
+              onCloseTab={() => softCloseSession(tabId)}
+              onClosed={focusTerminalAfterMenu}
             >
+            <ContextMenuTrigger render={tabButton}>
               {/* Status indicator */}
               <SessionIndicator sessionId={tabId} sessionStatus={entry.session.status} size="xs" />
 

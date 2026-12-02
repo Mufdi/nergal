@@ -1,6 +1,6 @@
 # Implementation Plan: session-layout-restore
 
-> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-641-restore` 5a861344. FRI-639 (`session-panes`) is built and merged in that HEAD: its symbols below are real code with line refs. FRI-640 (`session-open-side`) code is not in this branch; this change does not depend on it. Behaviour (not just symbol existence) verified for the load-bearing claims below.
+> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-641-restore` 5a861344. FRI-639 (`session-panes`) is built and merged in that HEAD: its symbols below are real code with line refs. FRI-640 (`session-open-side`) code is not in this branch; this change does not depend on it. Behaviour (not just symbol existence) verified for the load-bearing claims below. Revision 2 (user decision): pane widths are not saved; every restored pane gets `100 / N`, and `TerminalManager` sizing is untouched.
 
 ## Verified codebase facts (do not re-assume)
 
@@ -25,15 +25,8 @@ Pane layout (FRI-639, built):
 - `paneLayoutAtom = atom<PaneLayout>(initialPaneLayout())` (`src/stores/workspace.ts:90`); `initialPaneLayout()` is `{ panes: [{ id: "pane-0", sessionId: null, size: 100 }], focusedIndex: 0, nextPaneId: 1 }` (`src/lib/paneLayout.ts:29-31`). `activeSessionIdAtom` writes through `activateSession` (`workspace.ts:94-96`), which replaces the session of the focused pane when the id is in no pane (`paneLayout.ts:58-66`).
 - `setPaneSizes(layout, sizes)` returns the same layout when the ids differ from the panes or nothing changed (`paneLayout.ts:199-206`).
 - `commitLayout(get, set, next)` (`src/stores/panes.ts:23-32`, module-private) returns on `next === prev`, applies the right-panel collapse carry, and sets `paneLayoutAtom`. `setPaneSizesAction` (`:97-99`), `closePaneAction` (`:55-57`), `removeSessionsFromPanesAction` (`:81-88`) all go through it.
-- `TerminalManager.tsx`: `onLayoutChanged={(sizes) => setPaneSizes(sizes)}` (`:75`); the reset effect `groupRef.current?.setLayout(... 100 / ids.length)` keyed on `[idKey, groupRef]` (`:41-44`), with `idKey` the joined pane ids (`:31`); `minSize` from `clampedPaneMinPx(rowWidth, panes.length, paneMinWidthPx(cellCssWidth()))` for 2 or more panes (`:65-67`); `rowWidth` follows a `ResizeObserver` (`:33-39`); `setCenterFocusListener` registration (`:46-49`); the zone effect calls `focusActive()` when the zone becomes `terminal` (`:59-63`). Each `ResizablePanel` gets `defaultSize={`${pane.size}%`}` (`:80`).
-- `ResizableHandle` spreads its props onto the library `Separator` (`src/components/ui/resizable.tsx`), and the `Separator` spreads them onto its `div` (library `Separator`, `...a`).
+- `TerminalManager.tsx`: `onLayoutChanged={(sizes) => setPaneSizes(sizes)}` (`:75`); the reset effect `groupRef.current?.setLayout(... 100 / ids.length)` keyed on `[idKey, groupRef]` (`:41-44`), with `idKey` the joined pane ids (`:31`); `minSize` from `clampedPaneMinPx(rowWidth, panes.length, paneMinWidthPx(cellCssWidth()))` for 2 or more panes (`:65-67`); `rowWidth` follows a `ResizeObserver` (`:33-39`); `setCenterFocusListener` registration (`:46-49`); the zone effect calls `focusActive()` when the zone becomes `terminal` (`:59-63`). Each `ResizablePanel` gets `defaultSize={`${pane.size}%`}` (`:80`). This change does not touch the reset, `minSize` or `onLayoutChanged`: a restored layout has new pane ids, so the reset gives it equal widths, matching the `100 / N` that `restoredLayout` stores.
 - `TerminalPane.tsx`: the host is `<div ref={hostRef} className="relative h-full w-full">` (`:141`) with React children for the pending-delete notice and the empty state (`:142-169`); the spawn effect calls `void terminalService.showInPane(pane.id, sessionId, cwd, mode)` (`:87`).
-
-`react-resizable-panels` 4.11.0 (installed; `package.json` asks `^4.7.2`), verified in `node_modules/react-resizable-panels/dist/react-resizable-panels.js`:
-
-- `Group` subscribes to its layout state and calls `onLayoutChanged` for every new layout while no pointer drag is active, deduped against the last value. It also calls it once at mount.
-- The group `ResizeObserver` recomputes the layout on a group size change, validates it against the panel constraints (`minSize`), and stores it. That fires `onLayoutChanged` with the clamped sizes. So the library reports constraint adjustments, not only drags.
-- A drag commits through the document `pointerup` capture listener, which fires `onLayoutChanged` once. A separator arrow key commits through a `keydown` listener on the separator element.
 
 Frontend state and boot:
 
@@ -66,11 +59,10 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 3. `src/lib/layoutPersistence.ts` + tests (`serializeLayout`, `planRestore`, `restoredLayout`, `isStartState`).
 4. `src/lib/launchQueue.ts` + tests.
 5. `src/components/terminal/gatedSpawn.ts` + tests (`runGatedSpawn`, `gridHasText`, `LaunchDroppedError`).
-6. `src/components/terminal/userResize.ts` + tests (`createUserResizeGate`).
-7. `src/stores/restoreQueue.ts`, `src/stores/panes.ts` (`replaceLayoutAction`), `src/stores/layoutPersistence.ts` + tests.
-8. `terminalService.ts` wiring.
-9. `TerminalPane.tsx` placeholder, `TerminalManager.tsx` size gate and size reset.
-10. `Sidebar.tsx` restore call, `App.tsx` close flush and persistence start.
+6. `src/stores/restoreQueue.ts`, `src/stores/panes.ts` (`replaceLayoutAction`), `src/stores/layoutPersistence.ts` + tests.
+7. `terminalService.ts` wiring.
+8. `TerminalPane.tsx` placeholder, `TerminalManager.tsx` deferred focus guard.
+9. `Sidebar.tsx` restore call, `App.tsx` close flush and persistence start.
 
 ## Plan
 
@@ -79,8 +71,8 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 - `src-tauri/migrations/034_session_layout.sql`: one header comment (why a single row and JSON), then the `CREATE TABLE session_layout` of design D1. No `BEGIN`/`COMMIT`.
 - `db/mod.rs`: append `include_str!("../../migrations/034_session_layout.sql")` to the array after `:298`; declare `mod session_layout;` with the others (`:382-390`); move the version assertion to 34 (`:864`, and its comment if it names 33).
 - `src-tauri/src/db/session_layout.rs`:
-  - `#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)] pub struct SavedPane { pub session_id: String, pub size: f64 }` and `pub struct SessionLayout { pub version: u32, pub panes: Vec<SavedPane>, pub focused_index: usize, pub tabs: Vec<String> }` (snake_case JSON, like `Session`).
-  - `impl SessionLayout { pub fn validate(&self) -> Result<()> }`: `version == 1`; `panes.len() <= 16`; every `size` finite and `> 0`; no `session_id` twice in `panes` (a `HashSet` insert that returns false is an error); `focused_index < panes.len()`, or `0` when empty; `tabs.len() <= 500`. Use `anyhow::bail!`, no `unwrap`.
+  - `#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)] pub struct SessionLayout { pub version: u32, pub panes: Vec<String>, pub focused_index: usize, pub tabs: Vec<String> }` (snake_case JSON, like `Session`). `panes` holds the pane session ids, left to right; no sizes (design D4).
+  - `impl SessionLayout { pub fn validate(&self) -> Result<()> }`: `version == 1`; `panes.len() <= 16`; no session id twice in `panes` (a `HashSet` insert that returns false is an error); `focused_index < panes.len()`, or `0` when empty; `tabs.len() <= 500`. Use `anyhow::bail!`, no `unwrap`.
   - `impl Database { pub fn get_session_layout(&self) -> Result<Option<SessionLayout>>; pub fn set_session_layout(&self, layout: &SessionLayout) -> Result<()> }`. Read: `SELECT layout FROM session_layout WHERE id = 1` with `.optional()`; a JSON or validation error logs `tracing::warn!` and returns `Ok(None)`. Write: validate, then `INSERT INTO session_layout (id, layout, updated_at) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout, updated_at = excluded.updated_at` with `now_secs()`.
   - `#[cfg(test)]` tests with `Database::open_in_memory()`: none on a fresh DB, round trip, second save replaces (row count 1), corrupt text reads as none, version 2 rejected and the stored row kept, 17 panes rejected, a duplicate pane session rejected and the stored row kept.
 
@@ -91,10 +83,10 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 
 ### 3. Pure helpers — `src/lib/layoutPersistence.ts`
 
-- Types `SavedPane`, `SavedLayout` (snake_case, mirroring Rust).
-- `serializeLayout(layout: PaneLayout, tabs: string[]): SavedLayout`: panes with a session, `focused_index` mapped to the index among them (0 when none or when the focused pane is empty), `tabs` as given.
-- `planRestore(saved: SavedLayout | null, workspaces: Workspace[])`: returns `{ tabs, panes: { sessionId, size }[], focusedIndex, launchOrder }` by design D3: keep filter; first copy of a duplicate in panes and in tabs; pane sessions appended to tabs; sizes scaled to 100; focus fallback to the nearest kept pane on the left, else 0; `launchOrder` = focused, then left to right. `null` gives empty tabs and no panes.
-- `restoredLayout(plan, nextPaneId): PaneLayout`: ids `pane-${nextPaneId + i}`, sizes from the plan, `focusedIndex` from the plan, `nextPaneId + n`. Called only when the plan has panes.
+- Type `SavedLayout = { version: 1; panes: string[]; focused_index: number; tabs: string[] }` (snake_case, mirroring Rust).
+- `serializeLayout(layout: PaneLayout, tabs: string[]): SavedLayout`: the session ids of the panes with a session, with no sizes, `focused_index` mapped to the index among them (0 when none or when the focused pane is empty), `tabs` as given.
+- `planRestore(saved: SavedLayout | null, workspaces: Workspace[])`: returns `{ tabs, panes: string[], focusedIndex, launchOrder }` by design D3: keep filter; first copy of a duplicate in panes and in tabs; pane sessions appended to tabs; focus fallback to the nearest kept pane on the left, else 0; `launchOrder` = focused, then left to right. `null` gives empty tabs and no panes.
+- `restoredLayout(plan, nextPaneId): PaneLayout`: ids `pane-${nextPaneId + i}`, each `size` `100 / n`, `focusedIndex` from the plan, `nextPaneId + n`. Called only when the plan has panes.
 - `isStartState(layout, tabs)`: one pane, `sessionId` null, `tabs` empty.
 
 ### 4. Queue — `src/lib/launchQueue.ts`
@@ -105,14 +97,10 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 
 - `export class LaunchDroppedError extends Error`.
 - `export function gridHasText(update: GridUpdate): boolean`: some `rows[].cells[].ch` with a non-space character.
-- `export async function runGatedSpawn(opts: { key: string; gated: boolean; queue: Pick<LaunchQueue, "isQueued" | "turn" | "started" | "settled" | "drop">; pending: Set<string>; body: (report: SpawnReport) => Promise<void>; onFailure: (err: unknown) => void }): Promise<void>` with `SpawnReport = { queued: boolean; started(): void; output(update: GridUpdate): void }`. Steps by design D5: pending guard; `queued = gated && queue.isQueued(key)`; `turn` when gated, `LaunchDroppedError` on `false`; `body(report)`; `report.started` calls `queue.started(key)` when gated; `report.output` settles once on the first `gridHasText` update when gated, then stops checking; catch: `queue.drop(key)` when gated, `onFailure(err)` unless it is a `LaunchDroppedError`; finally `pending.delete(key)`.
+- `export async function runGatedSpawn(opts: { key: string; gated: boolean; queue: Pick<LaunchQueue, "isQueued" | "turn" | "started" | "settled" | "drop">; pending: Set<string>; body: (report: SpawnReport) => Promise<void>; onFailure: (err: unknown) => void }): Promise<void>` with `SpawnReport = { queued: boolean; checkLive(): void; started(): void; output(update: GridUpdate): void }`. Steps by design D5: pending guard; `queued = gated && queue.isQueued(key)`; `turn` when gated, `LaunchDroppedError` on `false`; `body(report)`; `report.checkLive` throws `LaunchDroppedError` when `queued` and `!queue.isQueued(key)` (the queue dropped the id after its turn; before `started` nothing else removes an in-flight id), else does nothing; `report.started` calls `queue.started(key)` when gated; `report.output` settles once on the first `gridHasText` update when gated, then stops checking; catch: `queue.drop(key)` when gated, `onFailure(err)` unless it is a `LaunchDroppedError`; finally `pending.delete(key)`.
 - Imports only types from `@/lib/types` and `@/lib/launchQueue`.
 
-### 6. User resize gate — `src/components/terminal/userResize.ts`
-
-`createUserResizeGate({ nextFrame })` with `mark()`, `isMarked()`, `release()`. `release()` clears the mark in the next frame (injected `nextFrame`, `requestAnimationFrame` in the app). Pure; no DOM.
-
-### 7. Stores
+### 6. Stores
 
 - `src/stores/restoreQueue.ts`: `RESTORE_LAUNCH_TIMEOUT_MS = 8000`; `queuedLaunchIdsAtom = atom<ReadonlySet<string>>(new Set())`; the singleton `restoreLaunchQueue = createLaunchQueue({ timeoutMs, setTimer: setTimeout, clearTimer: clearTimeout, onChange: (ids) => appStore.set(queuedLaunchIdsAtom, new Set(ids)) })`. Imports only `jotai`, `./jotaiStore` and the lib.
 - `src/stores/panes.ts`: add `replaceLayoutAction = atom(null, (get, set, next: PaneLayout) => commitLayout(get, set, next))`.
@@ -126,33 +114,29 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
     5. In a `try`: set `sessionLaunchModeAtom` to `continue` for the pane sessions; set `sessionTabIdsAtom`; when `next`, `set(replaceLayoutAction, next)`; `restoreLaunchQueue.enqueue(plan.launchOrder)`; add the pane workspaces to `expandedWorkspaceIdsAtom`.
     6. In the `catch`: `drop` every id of `plan.launchOrder`, set the read `tabs` back, `set(replaceLayoutAction, layout)`, `console.warn`, return `{ focusTerminal: false }`.
     7. Return `{ focusTerminal: plan.panes.length > 0 }`.
-  - `restoreLayoutOnce(workspaces, nextFrame = requestAnimationFrame)`: return when `restoreStarted` is true; set it synchronously before any `await`, so a sidebar re-mount during the read starts nothing. `try { saved = await invoke<SavedLayout | null>("get_session_layout") } catch { saved = null }`. Then `const { focusTerminal } = appStore.set(restoreSessionLayoutAction, { saved, workspaces })`; when `focusTerminal`, `nextFrame(() => appStore.set(focusZoneAtom, "terminal"))`. Never throws.
+  - `restoreLayoutOnce(workspaces, nextFrame = requestAnimationFrame)`: return when `restoreStarted` is true; set it synchronously before any `await`, so a sidebar re-mount during the read starts nothing. `try { saved = await invoke<SavedLayout | null>("get_session_layout") } catch { saved = null }`. Then, inside a second `try`, `const { focusTerminal } = appStore.set(restoreSessionLayoutAction, { saved, workspaces })`; when `focusTerminal`, `nextFrame(() => appStore.set(focusZoneAtom, "terminal"))`. Its `catch` logs `console.warn` and does nothing else; a throw in `planRestore` or `restoredLayout` lands there, with `layoutRestoredAtom` already true, so saving stays enabled (design D3). Never throws.
   - `startLayoutPersistence(store = appStore)`: `store.sub` on `paneLayoutAtom` and `sessionTabIdsAtom`; on change, when `layoutRestoredAtom` is true, `scheduleSave()`. The pane subscriber also drops every id of `restoreLaunchQueue.queued()` that is in no pane. Returns an unsubscribe.
   - `scheduleSave()`: (re)arm a 500 ms timer that calls `saveNow()`.
-  - `saveNow()`: `inFlight = (inFlight ?? Promise.resolve()).then(doSave).finally(...)` so saves run in order. `doSave` serializes, skips when equal to `lastSaved`, invokes `save_session_layout`, updates `lastSaved` on success, and logs a failure with `console.warn` (no toast: a failed save must not interrupt work). Clear `inFlight` when the chain it set settles.
+  - `saveNow()`: `inFlight = (inFlight ?? Promise.resolve()).then(doSave).finally(...)` so saves run in order. `doSave` returns at once while `layoutRestoredAtom` is false (a close during the restore must not save the start state). It serializes, skips when equal to `lastSaved`, invokes `save_session_layout`, updates `lastSaved` on success, and logs a failure with `console.warn` (no toast: a failed save must not interrupt work). Clear `inFlight` when the chain it set settles.
   - `hasPendingLayoutSave()`: `timer !== null || inFlight !== null`.
-  - `flushLayoutSave()`: clear the timer, `await saveNow()`, which also waits for a save already in flight.
+  - `flushLayoutSave()`: clear the timer, `await saveNow()`, which also waits for a save already in flight. It never rejects: `doSave` catches the `invoke` error, and the chain ends in a `catch` that logs. Like `flushPendingDeletes`, it must not end the close handler before `destroy()`.
 
-### 8. `terminalService.ts`
+### 7. `terminalService.ts`
 
 - Add `export function setDeferredFocusGuard(fn: (() => boolean) | null)` next to `setCenterFocusListener` (`:365`), stored in a module variable.
 - `showTerminal` gets an option `gated?: boolean`; only `showInPane` passes `true`. Keep the steps up to the host check (`:509-511`). Replace `pending.add(key)` (`:513`) and the `try/catch/finally` (`:516-717`) with one `runGatedSpawn({ key, gated, queue: restoreLaunchQueue, pending, body, onFailure })` call:
-  - `body(report)` first reads the host again: for `center`, `paneHosts.get(assignedPaneOf(key))`; when none, throw `LaunchDroppedError`. Then it runs today's steps from the container creation (`:517`) to the end of the try (`:703`), with three additions: `report.started()` after `await spawn(...)` (`:652`); `report.output(update)` inside the `Channel` callback after `applyUpdate` (`:658`); `report.output(initial)` after the attach snapshot (`:670`). The focus at `:696` also needs `!report.queued || (deferredFocusGuard?.() ?? false)`.
+  - `body(report)` first reads the host again: for `center`, `paneHosts.get(assignedPaneOf(key))`; when none, throw `LaunchDroppedError`. Then it runs today's steps from the container creation (`:517`) to the end of the try (`:703`), with four additions: `report.checkLive()` right before `await spawn(...)` (`:652`), after `waitForLayout` and `waitForConfig` (`:524-525`); `report.started()` after `await spawn(...)`; `report.output(update)` inside the `Channel` callback after `applyUpdate` (`:658`); `report.output(initial)` after the attach snapshot (`:670`). The focus at `:696` also needs `!report.queued || (deferredFocusGuard?.() ?? false)`.
   - The container removal of today's catch (`:706`) moves into `body`: a `try/catch` around the steps that removes the container and rethrows.
   - `onFailure(err)` keeps today's log and the one-toast-per-key rule (`:705-713`).
 - `destroy(sessionId)` (`:722`): `restoreLaunchQueue.drop(sessionId)` first.
 - Quake shells (`showShell`) never pass `gated`.
 
-### 9. Pane components
+### 8. Pane components
 
 - `TerminalPane.tsx`: `const waiting = useAtomValue(queuedLaunchIdsAtom).has(pane.sessionId ?? "")`; when `waiting`, render inside the host (`:141`) a `div` `absolute inset-0 flex items-center justify-center` with a `span` `text-xs text-muted-foreground` reading `Waiting to resume`. No terminal container exists while the id waits (design D5), so nothing covers it.
-- `TerminalManager.tsx`:
-  - `const resizeGate = useMemo(() => createUserResizeGate({ nextFrame: requestAnimationFrame }), [])`. `ResizableHandle` gets `onPointerDownCapture={resizeGate.mark}` and `onKeyDownCapture={resizeGate.mark}`. A window `pointerup` and `keyup` listener (one effect, removed on unmount) calls `resizeGate.release()`.
-  - `onLayoutChanged={(sizes) => { if (resizeGate.isMarked()) setPaneSizes(sizes); }}` (`:75`).
-  - `const panesRef = useRef(panes); panesRef.current = panes;`. The reset effect (`:41-44`) becomes `setLayout(Object.fromEntries(panesRef.current.map((p) => [p.id, p.size])))` with deps `[idKey, minSize, groupRef]`. The open and close helpers store equal sizes, so a pane open or close still shows equal sizes.
-  - Register `terminalService.setDeferredFocusGuard(() => appStore.get(focusZoneAtom) === "terminal" && !document.querySelector('[data-slot="dialog-content"], [role="dialog"]'))` in an effect next to `setCenterFocusListener` (`:46-49`), and unregister on unmount.
+- `TerminalManager.tsx`: only one addition. Register `terminalService.setDeferredFocusGuard(() => appStore.get(focusZoneAtom) === "terminal" && !document.querySelector('[data-slot="dialog-content"], [role="dialog"]'))` in an effect next to `setCenterFocusListener` (`:46-49`), and unregister on unmount.
 
-### 10. Wiring
+### 9. Wiring
 
 - `Sidebar.tsx` (`:435`): after `setWorkspaces(ws)`, call `void restoreLayoutOnce(ws)`.
 - `App.tsx`: call `startLayoutPersistence()` in a mount effect and unsubscribe on unmount. In the close handler (`:97`), return only when `!hasPendingDeletes() && !hasPendingLayoutSave()`. Inside the existing 5 s race (`:99-102`), replace `flushPendingDeletes()` with `Promise.all([flushPendingDeletes(), flushLayoutSave()])`.
@@ -163,15 +147,14 @@ Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts
 - [Step 1: a rollback frees slot 34] → Design Migration Plan: a rollback keeps the array entry (or a no-op in that slot), and the next migration is `035`.
 - [Step 1: a corrupt row blocks the start] → The read returns `None` on any parse or validation error; a test covers `{not json`.
 - [Step 5: a failure leaves the queue stuck] → `runGatedSpawn` drops the key on every failure; a test fails the body before `started` and checks that the next id gets its turn.
-- [Step 6: a constraint clamp overwrites the saved widths] → Only a marked user resize writes sizes; gate tests and walk 8.5.
-- [Step 7: the start state is saved over the saved layout] → `layoutRestoredAtom` gates every save; a test covers "No save before the restore".
-- [Step 7: the restore runs twice on a sidebar re-mount] → `restoreLayoutOnce` sets its module flag before its first `await`, and the action also checks `layoutRestoredAtom`; a test covers "The restore runs once".
-- [Step 7: a failed restore leaves partial state] → The action computes before writing and rolls back in its `catch`; a rejected read counts as no layout. A test covers the rejected read.
-- [Step 8: a dropped spawn shows an error toast] → `LaunchDroppedError` skips `onFailure` and the body still removes its container.
-- [Step 8: the release check slows the hot update path] → After the first release, `report.output` returns at once.
-- [Step 8: a deferred spawn steals the focus] → The deferred focus guard; walk 8.6.
-- [Step 9: restored widths reset to equal] → The reset applies the intended sizes through a ref; walk 8.5.
-- [Step 10: the close waits too long] → Both flushes run in parallel inside the existing 5 s cap.
+- [Step 6: the start state is saved over the saved layout] → `layoutRestoredAtom` gates the scheduling and `doSave`; tests cover "No save before the restore" and "A close during the restore saves nothing".
+- [Step 6: the restore runs twice on a sidebar re-mount] → `restoreLayoutOnce` sets its module flag before its first `await`, and the action also checks `layoutRestoredAtom`; a test covers "The restore runs once".
+- [Step 6: a failed restore leaves partial state or throws] → The action computes before writing and rolls back in its `catch`; a rejected read counts as no layout; `restoreLayoutOnce` catches a throw of the whole action. Tests cover the rejected read and a throwing `planRestore`.
+- [Step 7: a dropped spawn shows an error toast] → `LaunchDroppedError` skips `onFailure` and the body still removes its container.
+- [Step 7: the release check slows the hot update path] → After the first release, `report.output` returns at once.
+- [Step 7: a deferred spawn steals the focus] → The deferred focus guard; walk 8.5.
+- [Step 7: a drop between the turn and the start boots two agents] → `report.checkLive()` right before `spawn`; a `gatedSpawn` test covers it.
+- [Step 9: the close waits too long or stays open] → Both flushes run in parallel inside the existing 5 s cap, and neither rejects.
 
 ## Verification
 

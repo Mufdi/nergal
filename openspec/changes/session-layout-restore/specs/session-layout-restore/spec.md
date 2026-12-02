@@ -32,7 +32,7 @@ The saved layout SHALL be a JSON object with these fields:
 | Field | Type | Rule |
 |---|---|---|
 | `version` | integer | `1` |
-| `panes` | list of `{ session_id: string, size: number }` | left to right; 0 to 16; `size` finite, above 0; unique `session_id` |
+| `panes` | list of string | pane session ids, left to right; 0 to 16; no id twice; no sizes |
 | `focused_index` | integer | index into `panes`; `0` when `panes` is empty |
 | `tabs` | list of string | TopBar tab order; at most 500 entries |
 
@@ -41,7 +41,7 @@ The saved layout SHALL be a JSON object with these fields:
 #### Scenario: Serialize two panes and three tabs
 - **GIVEN** the pane layout holds `[s1, s2]` with sizes `[60, 40]`, `focusedIndex` 1, and the TopBar tabs are `[s1, s2, s3]`
 - **WHEN** the layout is serialized
-- **THEN** it equals `{ "version": 1, "panes": [{ "session_id": "s1", "size": 60 }, { "session_id": "s2", "size": 40 }], "focused_index": 1, "tabs": ["s1", "s2", "s3"] }`
+- **THEN** it equals `{ "version": 1, "panes": ["s1", "s2"], "focused_index": 1, "tabs": ["s1", "s2", "s3"] }`
 
 #### Scenario: Serialize a single empty pane
 - **GIVEN** the pane layout holds 1 pane with no session and the TopBar tabs are `[s4]`
@@ -55,11 +55,11 @@ The saved layout SHALL be a JSON object with these fields:
 
 #### Scenario: A duplicate pane session is rejected
 - **GIVEN** the stored row holds `tabs` `["s1"]`
-- **WHEN** the frontend calls `save_session_layout` with `panes` `[{ "session_id": "s2", "size": 50 }, { "session_id": "s2", "size": 50 }]`
+- **WHEN** the frontend calls `save_session_layout` with `panes` `["s2", "s2"]`
 - **THEN** the command returns an error and the stored `tabs` are still `["s1"]`
 
-### Requirement: Save on change and on close
-After the restore has run, every change to the pane layout or the TopBar tabs SHALL schedule a save 500 ms later. A newer change SHALL replace a scheduled save. A save SHALL be skipped when the serialized layout equals the last saved one. Saves SHALL run one after another. Closing the window SHALL finish a scheduled save and a save in flight before the window closes, in parallel with the pending deletes flush.
+### Requirement: Save on change
+After the restore has run, every change to the pane layout or the TopBar tabs SHALL schedule a save 500 ms later. A newer change SHALL replace a scheduled save. A save SHALL be skipped when the serialized layout equals the last saved one. Saves SHALL run one after another.
 
 #### Scenario: Two quick changes save once
 - **GIVEN** the restore has run
@@ -76,42 +76,44 @@ After the restore has run, every change to the pane layout or the TopBar tabs SH
 - **WHEN** a change leaves the serialized layout equal to `L`
 - **THEN** `save_session_layout` is not called
 
+### Requirement: Save on window close
+Closing the window SHALL finish a scheduled save and a save in flight before the window closes, in parallel with the pending deletes flush. A save SHALL do nothing before the restore has run, also when a window close flushes it.
+
 #### Scenario: Close saves a pending change
-- **GIVEN** the user resized a pane 100 ms ago and the save is still scheduled
+- **GIVEN** the user reordered two TopBar tabs 100 ms ago and the save is still scheduled
 - **WHEN** the user closes the window
-- **THEN** `save_session_layout` runs with the new sizes before the window closes
+- **THEN** `save_session_layout` runs with the new tab order before the window closes
 
 #### Scenario: Close waits for a save in flight
 - **GIVEN** a `save_session_layout` call started and has not returned
 - **WHEN** the user closes the window
 - **THEN** the window closes only after that call returns
 
-### Requirement: Saved widths are the user's widths
-The saved pane sizes SHALL change only when the user resizes a pane, opens or closes a pane, or the restore sets them. A size change made by the layout library to respect the minimum pane width SHALL NOT change the saved sizes. The center area SHALL show the saved sizes again when the window has room for them.
+#### Scenario: A close during the restore saves nothing
+- **GIVEN** a session delete is pending and `get_session_layout` has not returned
+- **WHEN** the user closes the window
+- **THEN** `save_session_layout` is not called and the window closes
 
-#### Scenario: A small window keeps the saved widths
-- **GIVEN** the saved layout has panes `[s1 70, s2 30]` and the window is too narrow for a 30 percent pane at the minimum pane width
-- **WHEN** the layout is restored and the library shows the panes at `[55, 45]`
-- **THEN** `save_session_layout` is not called with `[55, 45]`
-- **AND** when the user then reorders a TopBar tab, the save stores sizes `[70, 30]`
+### Requirement: Restored panes get equal widths
+The saved layout SHALL hold no pane sizes. Every restored pane SHALL get the width `100 / N` for `N` restored panes. A pane drag SHALL NOT change the saved layout.
 
-#### Scenario: The saved widths come back when the window grows
-- **GIVEN** the restored panes `[s1 70, s2 30]` show at `[55, 45]` in a narrow window
-- **WHEN** the user maximizes the window
-- **THEN** the panes show at `[70, 30]`
+#### Scenario: Three panes restore at equal widths
+- **GIVEN** the saved layout has panes `[s1, s2, s3]`, and the user had dragged them to about `[50, 25, 25]` before the last quit
+- **WHEN** the layout is restored
+- **THEN** each pane has size `100 / 3`
 
-#### Scenario: A drag saves its sizes
-- **GIVEN** the restore has run and the panes `[s1, s2]` show at `[50, 50]`
-- **WHEN** the user drags the separator to `[65, 35]` and releases it
-- **THEN** `save_session_layout` is called 500 ms later with sizes `[65, 35]`
+#### Scenario: A drag is not saved
+- **GIVEN** the restore has run, the last save stored panes `[s1, s2]`, and the panes show at `[50, 50]`
+- **WHEN** the user drags the separator to `[65, 35]`
+- **THEN** `save_session_layout` is not called
 
 ### Requirement: Restore after the workspaces load
-When `get_workspaces` resolves for the first time in an app run, the app SHALL read the saved layout and restore it. The restore SHALL set the TopBar tabs, the panes in order with their sizes, and the focused pane. It SHALL set the launch mode `continue` for every pane session and the focus zone `terminal` when a pane holds a session. When there is nothing to restore, the restore SHALL change nothing. When the read fails, the app SHALL start as if no layout was saved.
+When `get_workspaces` resolves for the first time in an app run, the app SHALL read the saved layout and restore it. The restore SHALL set the TopBar tabs, the panes in order at equal widths, and the focused pane. It SHALL set the launch mode `continue` for every pane session and the focus zone `terminal` when a pane holds a session. When there is nothing to restore, the restore SHALL change nothing. When the read or the restore fails, the app SHALL start as if no layout was saved.
 
 #### Scenario: A full restore
-- **GIVEN** the saved layout has panes `[s1 60, s2 40]`, `focused_index` 1, tabs `[s1, s2, s3]`, and all three sessions exist and are idle
+- **GIVEN** the saved layout has panes `[s1, s2]`, `focused_index` 1, tabs `[s1, s2, s3]`, and all three sessions exist and are idle
 - **WHEN** the app starts and the workspaces load
-- **THEN** the pane layout holds `[s1, s2]` with sizes `[60, 40]` and `focusedIndex` 1
+- **THEN** the pane layout holds `[s1, s2]` with sizes `[50, 50]` and `focusedIndex` 1
 - **AND** the TopBar tabs are `[s1, s2, s3]`
 - **AND** the focus zone is `terminal`
 - **AND** `start_claude_session` is called for `s1` and `s2` with `resume` `"continue"`, and never for `s3`
@@ -139,11 +141,16 @@ When `get_workspaces` resolves for the first time in an app run, the app SHALL r
 - **THEN** the pane layout is still the start layout, the TopBar tabs are empty, and no error reaches the caller
 - **AND** a later change to the tabs is saved
 
+#### Scenario: A restore error restores nothing
+- **GIVEN** a saved layout whose restore throws an error while the plan is computed
+- **WHEN** the app starts and the workspaces load
+- **THEN** the pane layout is still the start layout, the TopBar tabs are empty, no queued start exists, and no error reaches the caller
+
 ### Requirement: The restore skips gone sessions
-The restore SHALL skip a saved session that is missing from the workspaces, has status `completed`, or is pending a worktree delete. It SHALL skip it in the panes and in the tabs. It SHALL keep only the first copy of a session that appears twice. The remaining pane sizes SHALL be scaled to add up to 100. When the focused session is skipped, the nearest remaining pane on its left SHALL get focus, else the first pane. When no pane remains, the layout SHALL be one empty pane.
+The restore SHALL skip a saved session that is missing from the workspaces, has status `completed`, or is pending a worktree delete. It SHALL skip it in the panes and in the tabs. It SHALL keep only the first copy of a session that appears twice. When the focused session is skipped, the nearest remaining pane on its left SHALL get focus, else the first pane. When no pane remains, the layout SHALL be one empty pane.
 
 #### Scenario: A deleted pane session is skipped
-- **GIVEN** the saved layout has panes `[s1 30, s2 30, s3 40]`, `focused_index` 2, and `s3` was deleted while the app was closed
+- **GIVEN** the saved layout has panes `[s1, s2, s3]`, `focused_index` 2, and `s3` was deleted while the app was closed
 - **WHEN** the layout is restored
 - **THEN** the pane layout holds `[s1, s2]` with sizes `[50, 50]` and `focusedIndex` 1
 
@@ -158,9 +165,9 @@ The restore SHALL skip a saved session that is missing from the workspaces, has 
 - **THEN** the pane layout holds 1 pane with no session and the TopBar tabs are empty
 
 #### Scenario: A duplicate session is restored once
-- **GIVEN** a saved layout with panes `[s1 40, s2 30, s1 30]` and tabs `[s1, s2, s1]`
+- **GIVEN** a saved layout with panes `[s1, s2, s1]` and tabs `[s1, s2, s1]`
 - **WHEN** the layout is restored
-- **THEN** the pane layout holds `[s1, s2]` with sizes about `[57.14, 42.86]`, and the TopBar tabs are `[s1, s2]`
+- **THEN** the pane layout holds `[s1, s2]` with sizes `[50, 50]`, and the TopBar tabs are `[s1, s2]`
 
 ### Requirement: Restored panes start in a queue
 The restore SHALL queue the pane sessions: the focused pane first, then the others from left to right. A queued pane SHALL call `start_claude_session` only after the previous queued session has settled. A session SHALL settle when its terminal first shows a non-blank cell, when its start fails at any step, or 8 seconds after `start_claude_session` returns. A session that is not queued SHALL start at once.
@@ -190,6 +197,11 @@ The restore SHALL queue the pane sessions: the focused pane first, then the othe
 - **GIVEN** the restore queued `[s2, s1]` and `s2` got its turn
 - **WHEN** the terminal of `s2` fails to build before `start_claude_session` is called
 - **THEN** `start_claude_session` is called for `s1` right away
+
+#### Scenario: A drop after the turn does not start the session
+- **GIVEN** the restore queued `[s2, s1]`, `s2` got its turn, and its terminal is still being built
+- **WHEN** the user closes the pane of `s2` before `start_claude_session` is called for it
+- **THEN** `start_claude_session` is never called for `s2` from this spawn, and it is called for `s1`
 
 #### Scenario: A session opened by the user skips the queue
 - **GIVEN** the restore queued `[s1, s2]`, `s1` is still starting, and tab `s3` is in no pane

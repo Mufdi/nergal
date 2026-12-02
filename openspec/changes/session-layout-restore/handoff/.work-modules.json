@@ -11,7 +11,7 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 1,
+    "rounds": 2,
     "verdict": "REVISE"
   },
   "interview_answers": {
@@ -24,13 +24,19 @@
     "save_triggers": "Architect default (reversible): save 500 ms after a change to panes or tabs, skip unchanged JSON, flush on window close after the pending deletes flush; no save until the restore has run.",
     "restore_trigger": "Restore once per app run after the first get_workspaces (Sidebar.tsx ~432), only over the start state (one empty pane, no tabs).",
     "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use.",
-    "persistence": "User chose the SQLite table (migration 034, single-row session_layout with layout JSON, dedicated get/save commands) over a backend-owned config key (2026-12-01)."
+    "persistence": "User chose the SQLite table (migration 034, single-row session_layout with layout JSON, dedicated get/save commands) over a backend-owned config key (2026-12-01).",
+    "widths": "User decision (2026-12-01, round-2 convergence question): restore panes, their order, the TopBar tabs and the focus, but all panes with equal widths. No sizes persisted; no user-resize gate; no intended-size re-apply; FRI-639 D11 equal-size reset untouched."
   },
   "events": [
     {
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R1 REVISE (3 high, 5 medium, 6 low); all 14 items addressed in Revision 1: gated spawn helper drops on any failure, user-resize gate keeps intended widths, migration slot 34 kept on rollback, gate before the container, pane-based queue drop, deferred focus guard, refreshed anchors, parallel close flush, in-flight save tracking, restore zone after a frame, no-op first start, skipped restore saves current layout, restore try/catch"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R2 REVISE (1 high, 1 medium, 3 low; round-1 items 1, 3-13 confirmed, 14 with a remainder). High and medium hit the saved-widths mechanism for the second round in a row; convergence question to the user (keep exact widths or equal widths?) answered: equal widths. Revision 2 removes the width mechanism, gates doSave on the restore and makes flushLayoutSave never reject, wraps the whole restore action call in try/catch, and adds report.checkLive() before the spawn"
     }
   ]
 }

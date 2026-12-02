@@ -4,14 +4,14 @@ Parent: FRI-589. Depends on FRI-639 (change `session-panes`), which adds the pan
 
 ## Why
 
-Today a restart loses every open session tab, and the user rebuilds the view by hand. With panes (FRI-639) that cost grows: the user loses the panes, their order and widths, and which pane had focus. This change saves that layout and restores it at the next start. It is the third part of FRI-589.
+Today a restart loses every open session tab, and the user rebuilds the view by hand. With panes (FRI-639) that cost grows: the user loses the panes, their order and widths, and which pane had focus. This change saves the panes, their order, the tabs and the focused pane, and restores them at the next start. It is the third part of FRI-589.
 
 ## What Changes
 
-- The app saves the pane layout and the TopBar tabs: the pane sessions in order, the pane widths, the focused pane, and the tab order. It saves after each change, debounced, and once more when the window closes.
-- The saved widths are the widths the user chose. A small window can squeeze the panes on screen, but it does not change the saved widths.
+- The app saves the pane layout and the TopBar tabs: the pane sessions in order, the focused pane, and the tab order. It saves after each change, debounced, and once more when the window closes.
+- The pane widths are not saved. Every restored pane gets an equal width (user decision, 2026-12-01).
 - At start, after the workspaces load, the app restores the saved layout. Every pane gets its session back, and every saved tab comes back.
-- A session that was deleted, completed, or left pending delete while the app was closed is skipped. The remaining panes keep their relative widths.
+- A session that was deleted, completed, or left pending delete while the app was closed is skipped. The remaining panes share the width equally.
 - Every restored pane resumes its own conversation (launch mode `continue`).
 - The agent processes of the restored panes start in a queue, one after another, never together. The focused pane starts first, then the others from left to right. The next start waits until the previous terminal shows its first text, or 8 seconds, or a start failure.
 - A pane that waits for its turn shows `Waiting to resume`. A session that leaves its pane while it waits never starts from the queue.
@@ -35,9 +35,9 @@ None. `session-continuity` "Claude Code sessions resume their own conversation" 
 
 - Backend: migration `src-tauri/migrations/034_session_layout.sql`, registered in the `migrate()` array of `src-tauri/src/db/mod.rs`; the schema version test moves from 33 to 34. New `src-tauri/src/db/session_layout.rs`, new commands `get_session_layout` and `save_session_layout`, registered in `src-tauri/src/lib.rs`.
 - Frontend: new `src/lib/layoutPersistence.ts` (pure helpers), `src/lib/launchQueue.ts` (the queue), `src/stores/layoutPersistence.ts` (save and restore).
-- `src/components/terminal/gatedSpawn.ts` (new, pure): the gated spawn order. `src/components/terminal/userResize.ts` (new, pure): marks a user resize.
+- `src/components/terminal/gatedSpawn.ts` (new, pure): the gated spawn order.
 - `src/components/terminal/terminalService.ts`: the pane spawn waits for its turn before it builds the terminal, and reports start, first text and failure to the queue; `destroy` drops a waiting session.
-- `src/components/terminal/TerminalPane.tsx` (FRI-639): the `Waiting to resume` placeholder. `src/components/terminal/TerminalManager.tsx` (FRI-639): only a user resize writes the pane sizes, and the size reset applies the stored sizes.
+- `src/components/terminal/TerminalPane.tsx` (FRI-639): the `Waiting to resume` placeholder. `src/components/terminal/TerminalManager.tsx` (FRI-639): registers the focus guard for late restored starts. Its size logic is unchanged.
 - `src/stores/panes.ts` (FRI-639): one new action that replaces the whole layout.
 - `src/components/layout/Sidebar.tsx`: the restore runs after `get_workspaces`. `src/App.tsx`: the close handler flushes a pending save.
 - Risk tier critical: this change adds a schema migration. A rollback keeps migration slot `034` registered; the next migration is `035`.

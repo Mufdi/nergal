@@ -1,27 +1,27 @@
 ## Context
 
-FRI-639 (`session-panes`) is built and merged. It holds the center layout in `paneLayoutAtom = { panes: [{ id, sessionId, size }], focusedIndex, nextPaneId }` (`src/stores/workspace.ts:90`). Its design D9 shapes the layout so this change can save `panes[].sessionId`, `panes[].size` and `focusedIndex`, and rebuild the pane ids on load. The TopBar tabs live in `sessionTabIdsAtom` (`src/stores/workspace.ts:165`). Both are in-memory atoms today. After a restart the tabs are empty, the layout is one empty pane, and the sidebar holds focus (`Workspace.tsx:229-242`).
+FRI-639 (`session-panes`) is built and merged. It holds the center layout in `paneLayoutAtom = { panes: [{ id, sessionId, size }], focusedIndex, nextPaneId }` (`src/stores/workspace.ts:90`). Its design D9 shapes the layout so this change can save `panes[].sessionId` and `focusedIndex`, and rebuild the pane ids on load. The TopBar tabs live in `sessionTabIdsAtom` (`src/stores/workspace.ts:165`). Both are in-memory atoms today. After a restart the tabs are empty, the layout is one empty pane, and the sidebar holds focus (`Workspace.tsx:229-242`).
 
 Boot order today: `WorkspacesView` runs `get_workspaces` once on mount and fills `workspacesAtom` (`Sidebar.tsx:432-444`). `WorkspacesView` also mounts while the sidebar is collapsed, and it can mount again when the sidebar expands; the effect comments on that re-mount (`:436-437`).
 
 PTYs die with the app. Reopening a session with launch mode `continue` resumes its own conversation (`session-continuity`, "Claude Code sessions resume their own conversation"; `start_claude_session`, `pty.rs:1557`). A pane spawns its terminal when it shows a session: `showInPane` (`terminalService.ts:377-408`) calls `showTerminal` (`:470-718`). `showTerminal` reserves the key, creates the container, measures the grid, awaits `start_claude_session`, attaches a `Channel` and registers the entry.
 
-The pane widths come from `react-resizable-panels` 4.11. Its `Group` fires `onLayoutChanged` for every committed layout, not only for a drag (`node_modules/react-resizable-panels/dist/react-resizable-panels.js`, the `Group` subscription and the `ResizeObserver` in the group mount). A window resize revalidates the layout against the panel `minSize` and fires `onLayoutChanged` with the clamped sizes. FRI-639 writes every `onLayoutChanged` to `paneLayoutAtom` (`TerminalManager.tsx:75`, `panes.ts:97-99`).
+The pane widths come from `react-resizable-panels` 4.11. FRI-639 sets equal widths on every pane open and close (its D11, `TerminalManager.tsx:41-44`). Its `Group` fires `onLayoutChanged` for every committed layout, not only for a drag, including a window resize that clamps the panes to their `minSize`. FRI-639 writes every `onLayoutChanged` to `paneLayoutAtom` (`TerminalManager.tsx:75`, `panes.ts:97-99`).
 
-Settled with the user (2026-12-01): restore the panes (order and widths), the TopBar tabs and the focused pane. Every pane resumes its session. The agent processes start in a queue, one after another, never together. Sessions gone while the app was closed are skipped.
+Settled with the user (2026-12-01): restore the panes in order, the TopBar tabs and the focused pane. All restored panes get equal widths (D4). Every pane resumes its session. The agent processes start in a queue, one after another, never together. Sessions gone while the app was closed are skipped.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- The user finds the same panes, widths, focused pane and tabs after a restart.
+- The user finds the same panes, in the same order, with the same focused pane and tabs after a restart.
 - Restored panes resume their own conversations without N agent boots at once.
 - Gone sessions never break the restore.
 - Saving never costs the user a settings change, and a quit right after a change keeps it.
 
 **Non-Goals:**
 
-- Restoring the right panel state, the sidebar expansion, the quake shells or the window size.
+- Restoring the pane widths (D4), the right panel state, the sidebar expansion, the quake shells or the window size.
 - Starting the restored tabs that are in no pane. They start when the user opens them, as today.
 - Several saved layouts or named layouts.
 
@@ -39,11 +39,11 @@ CREATE TABLE session_layout (
 );
 ```
 
-The `layout` column holds the saved layout as JSON (`version`, `panes`, `focused_index`, `tabs`). Two commands own it: `get_session_layout` and `save_session_layout`. The backend checks the shape on save and treats an unparsable row as "no layout" on read, so a bad row never blocks the start. The shape check rejects a pane session id that appears twice.
+The `layout` column holds the saved layout as JSON (`version`, `panes` as a list of session ids, `focused_index`, `tabs`). Two commands own it: `get_session_layout` and `save_session_layout`. The backend checks the shape on save and treats an unparsable row as "no layout" on read, so a bad row never blocks the start. The shape check rejects a pane session id that appears twice.
 
 Why the database and not `config.json`:
 
-- `config.json` has no write lock. `save_config` and every dedicated setter load the file, change it and save it (`config_misc.rs:35-39`, `config.rs:527-535`). A layout writer that fires after every pane, width or tab change makes two writers interleave far more often. The loser's change is gone: a layout save could roll back a settings change made in the same second, or the reverse.
+- `config.json` has no write lock. `save_config` and every dedicated setter load the file, change it and save it (`config_misc.rs:35-39`, `config.rs:527-535`). A layout writer that fires after every pane, focus or tab change makes two writers interleave far more often. The loser's change is gone: a layout save could roll back a settings change made in the same second, or the reverse.
 - The layout is runtime state, not a setting. `config.json` is the user's settings file, with backup-on-corrupt rules (`config-persistence`).
 - SQLite gives an atomic one-statement upsert. The migration runner applies each file in a transaction (`db/mod.rs:239-248`), and a schema version test guards the registration.
 
@@ -60,18 +60,18 @@ Alternatives considered:
 
 ### D2. Save: debounced on change, flushed on close
 
-`src/stores/layoutPersistence.ts` subscribes to `paneLayoutAtom` and `sessionTabIdsAtom` on the shared `appStore`. A change schedules a save 500 ms later; a newer change replaces it. The pure `serializeLayout(layout, tabs)` builds the saved shape. The save is skipped when the JSON equals the last saved string, so a focus change back and forth costs nothing.
+`src/stores/layoutPersistence.ts` subscribes to `paneLayoutAtom` and `sessionTabIdsAtom` on the shared `appStore`. A change schedules a save 500 ms later; a newer change replaces it. The pure `serializeLayout(layout, tabs)` builds the saved shape. The save is skipped when the JSON equals the last saved string, so a focus change back and forth or a pane drag costs nothing. A save does nothing while the restore has not run.
 
 Saves run one after another. A save that starts while another is in flight waits for it, so an older layout never lands after a newer one.
 
 Saving starts only after the restore has run. Otherwise the start state (one empty pane, no tabs) would overwrite the saved layout before the restore reads it. If `get_workspaces` fails, the restore never runs, and the saved layout stays for the next start.
 
-The close handler in `App.tsx` (`:92-122`) prevents the close while deletes are pending, flushes them inside a 5-second race, and destroys the window. It now also prevents the close when a save is scheduled or in flight. Inside the same race it runs the delete flush and the save flush in parallel. The soft delete already removed its session from the tabs and panes (`pendingDeletes.ts:152-154`), so the save does not need to wait for the delete. A slow `delete_session` (worktree removal) then cannot starve the save.
+The close handler in `App.tsx` (`:92-122`) prevents the close while deletes are pending, flushes them inside a 5-second race, and destroys the window. It now also prevents the close when a save is scheduled or in flight. Inside the same race it runs the delete flush and the save flush in parallel. The soft delete already removed its session from the tabs and panes (`pendingDeletes.ts:152-154`), so the save does not need to wait for the delete. A slow `delete_session` (worktree removal) then cannot starve the save. The save flush never rejects: it logs a failed save, like `flushPendingDeletes`. A rejection would end the handler before `destroy()` and leave the window open.
 
 Alternatives considered:
 
 - Save on close only. A crash or a killed process loses the whole session's layout.
-- Save on every change without a debounce. A pane drag fires many layout changes.
+- Save on every change without a debounce. Focus changes and tab reorders come in bursts.
 - Flush the deletes first, then the save. A slow delete can use the whole 5 seconds and skip the save.
 
 ### D3. Restore: once, after the workspaces load, only over the start state
@@ -81,7 +81,7 @@ Alternatives considered:
 - Keep a session that is in the workspaces, is not `completed`, and is not pending a worktree delete. Apply the filter to the panes and to the tabs.
 - Keep the first copy of a session that appears twice in the panes or in the tabs.
 - Every kept pane session is also a tab; a missing one is appended in pane order.
-- Scale the kept pane sizes so they add up to 100.
+- Every kept pane gets the same width, `100 / N`.
 - The focused pane is the saved focused session when kept. Otherwise it is the nearest kept pane on its left, else the first pane.
 - The queue order is the focused pane first, then the other panes from left to right.
 
@@ -94,32 +94,22 @@ Otherwise, in one synchronous action:
 1. Set the launch mode `continue` for every pane session (`sessionLaunchModeAtom`, `workspace.ts:179`). `launchAndConsume` already defaults to `continue` for a non-fresh session; the explicit value states the intent, as `handleSessionClick` does (`Sidebar.tsx:606-608`).
 2. Set `sessionTabIdsAtom`.
 3. Replace the pane layout through a new store action `replaceLayoutAction(next)` in `panes.ts`, which goes through `commitLayout` (`panes.ts:23-32`) so the right-panel carry of FRI-639 D12 stays correct. New pane ids continue from `nextPaneId`, so no id is reused in the run.
-4. Queue the pane sessions (D4). The panes spawn from React effects after the action, so they always find their ids queued.
+4. Queue the pane sessions (D5). The panes spawn from React effects after the action, so they always find their ids queued.
 5. Expand the sidebar workspaces of the pane sessions, so the active row shows.
 
-The action computes every value before its first write. When a write throws, it drops the queued ids, puts back the tabs and the layout it read, and logs a warning. When `get_session_layout` rejects, the restore treats the layout as missing. The start goes on as today in both cases, and nothing throws to the caller.
+The action computes every value before its first write. When a write throws, it drops the queued ids, puts back the tabs and the layout it read, and logs a warning. When `get_session_layout` rejects, the restore treats the layout as missing. `restoreLayoutOnce` also wraps the whole action call in a `try/catch`, so a throw in `planRestore` or `restoredLayout` is logged too. The start goes on as today in all cases, nothing throws to the caller, and saving stays enabled.
 
 After the action, when a pane holds a session, the restore sets the focus zone to `terminal` in the next animation frame. The `Workspace.tsx` mount effect sets the zone to `sidebar` in an animation frame (`:229-242`). That frame is requested during the first commit, before any IPC reply can arrive, so it always runs first. Without the delay, a fast `get_session_layout` could land before that frame, and the mount effect would put the zone back to `sidebar`. The session-switch effect skips the first activation of a run (`Workspace.tsx:124-128`), so it does not set the zone either.
 
-### D4. Restored widths: intended sizes, not clamped sizes
+### D4. Pane widths are not restored: every restored pane gets an equal width
 
-`paneLayoutAtom.panes[].size` holds the sizes the user chose: the equal sizes from opening and closing a pane, a drag, or a restore. Only a user resize writes the library's layout back to the atom. A window resize, a `minSize` change or a `setLayout` call from the app can clamp the visible sizes, but it never changes the atom. The save therefore keeps the user's widths, even when a small window squeezes them.
+User decision (2026-12-01, after plan review round 2): restore the panes, their order, the TopBar tabs and the focused pane, but give every pane an equal width. The saved layout holds no sizes. `restoredLayout` sets `size` to `100 / N` for each pane. FRI-639 already resets the widths to equal sizes when the pane id list changes (its D11, `TerminalManager.tsx:41-44`), and this change leaves that reset and `onLayoutChanged` (`:75`) untouched. A drag in the current run still works as today; it only is not saved.
 
-`TerminalManager` marks a user resize with a small pure gate, `createUserResizeGate()`:
+Alternative considered and rejected: save the widths the user chose and restore them.
 
-- A `pointerdown` or `keydown` on a separator marks it. The handlers use the React capture phase, which runs before the library's own listener on the separator (`keydown`) and before the layout commits.
-- `onLayoutChanged` writes the sizes only while the gate is marked. The library fires it once at the end of a drag, and once per arrow key.
-- A `pointerup` or `keyup` clears the gate in the next animation frame, after the library committed the release.
-
-`TerminalManager` applies the intended sizes through `groupRef.setLayout` when the pane id list changes and when the pane `minSize` changes (it follows the row width). It reads the sizes through a ref, so the effect keeps its dependencies. A restored 70/30 layout therefore shows as 70/30 when the window allows it, and returns to 70/30 when the user maximizes the window.
-
-This replaces the FRI-639 D11 rule "the reset computes equal sizes from the render". That rule existed because `onLayoutChanged` could store an intermediate layout during a panel registration. With the gate, only a user resize writes sizes, so the stored sizes are reliable. The open and close helpers already store equal sizes, so their behavior does not change.
-
-Alternatives considered:
-
-- Keep writing every `onLayoutChanged`. The app window always opens at 1200×800 (`tauri.conf.json:21-22`). In a small window the `minSize` clamp turns a saved 70/30 into about 50/50, writes it to the atom, and the next save overwrites the saved row.
-- Keep a second atom of intended sizes next to the visible sizes. Two size sources that must agree, for no gain: nothing else reads the visible sizes.
-- Skip the clamp. Panes would overflow a small window.
+- The window always opens at 1200×800 (`tauri.conf.json:21-22`) with no window-state plugin. The `minSize` clamp of FRI-639 squeezes a saved 70/30 in a small window, and `onLayoutChanged` reports the clamped sizes, so a plain save overwrites the user's widths after one restart.
+- Keeping "intended" sizes apart from the clamped ones needs a user-resize gate on the separators and a re-apply of the intended sizes on every row-width change. Two review rounds found gaps in that mechanism: a drag that starts at the edge of the hit region is not marked, and the re-apply misses a maximize when `minSize` does not change.
+- The cost of exact widths (a fragile mechanism in the FRI-639 layout code) is higher than their value. Equal widths are predictable and need no new code in `TerminalManager`.
 
 ### D5. The launch queue
 
@@ -141,7 +131,7 @@ The spawn side is a pure helper, `runGatedSpawn` in `src/components/terminal/gat
 5. On any failure, `drop(key)`. That covers a failure before `started` and a failure in flight, so a failure never leaves the queue stuck. Call the failure callback, except for a `LaunchDroppedError`.
 6. Remove the key from `pending` at the end.
 
-`showTerminal` uses the helper for every center spawn; `showInPane` passes `gated: true`. The gate sits before the container is created. A waiting pane therefore holds no terminal container, so the `Waiting to resume` placeholder shows. The grid size is measured after the wait, in the pane's current size. After the wait, `showTerminal` reads the pane host again; when the session is in no pane, it stops with a `LaunchDroppedError`. Quake shells are never gated.
+`showTerminal` uses the helper for every center spawn; `showInPane` passes `gated: true`. The gate sits before the container is created. A waiting pane therefore holds no terminal container, so the `Waiting to resume` placeholder shows. The grid size is measured after the wait, in the pane's current size. After the wait, `showTerminal` reads the pane host again; when the session is in no pane, it stops with a `LaunchDroppedError`. Right before `start_claude_session`, the body calls `report.checkLive()`, which stops with a `LaunchDroppedError` when the queue dropped the id after its turn. The steps between the turn and the start (`waitForLayout`, `waitForConfig`) can take a while at boot, and a drop there already released the next id. Without the check, two agents would boot at once. Quake shells are never gated.
 
 A spawn that went through the queue focuses its terminal only when the focus zone is `terminal` and no dialog is open at that moment. The wait can last many seconds, and the user can be in the sidebar, the command palette or a modal by then. `TerminalManager` registers that check with the service (`setDeferredFocusGuard`), as it already registers the focus listener (`TerminalManager.tsx:46-49`). The service cannot import the shortcuts store, because that store imports the service.
 
@@ -169,7 +159,7 @@ flowchart TD
   O -- yes --> G["get_session_layout (rejects: no layout)"]
   G --> S{still the start state?}
   S -- no --> K[enable saving, save the current layout]
-  S -- yes --> P[planRestore: filter gone sessions, dedupe, scale sizes, pick focus]
+  S -- yes --> P[planRestore: filter gone sessions, dedupe, equal widths, pick focus]
   P --> M{plan has panes or tabs?}
   M -- no --> E[enable saving, change nothing]
   M -- yes --> A[launch modes continue, set tabs, replace layout, enqueue, expand workspaces]
@@ -193,7 +183,9 @@ flowchart TD
 
 - [The start state overwrites the saved layout] → Saving starts only after the restore has run. A store test covers "No save before the restore".
 - [A layout save races a settings save] → The layout lives in SQLite, not in `config.json` (D1).
-- [A small window overwrites the saved widths] → Only a user resize writes sizes (D4). Walk 8.5 starts maximized, restarts at 1200×800, and maximizes again.
+- [The user expects the old widths back] → The panes come back with equal widths by user decision (D4); walk 8.4 checks equal widths.
+- [A dropped id starts anyway after its turn] → `report.checkLive()` right before the start (D5).
+- [A close during the restore saves the start state] → A save does nothing until the restore has run (D2).
 - [A failed spawn blocks the queue] → `runGatedSpawn` drops the key on any failure, and `planRestore` and the backend shape check remove duplicate pane sessions.
 - [A queued spawn starts after its session left its pane] → The restore store drops an id that leaves the panes, and `destroy` drops it too. The dropped spawn stops with no toast.
 - [A queued spawn steals the focus seconds later] → It focuses only when the zone is `terminal` and no dialog is open.
@@ -219,16 +211,28 @@ None blocking. The storage choice (D1) adds a schema migration, so the risk tier
 The round-1 review found 3 high, 5 medium and 6 low items. All 14 are addressed:
 
 1. A failed spawn left its id in the queue, and a duplicate pane session never called `turn`. `runGatedSpawn` now drops the key on any failure (D5). `planRestore` keeps the first copy of a duplicate, and the backend shape check rejects duplicate pane sessions (D1, D3).
-2. The library clamp overwrote the saved widths. `onLayoutChanged` from the library fires for clamps too, verified in the 4.11 source. Only a user resize now writes sizes, and `TerminalManager` re-applies the intended sizes (new D4). Walk 8.5 covers maximized, then 1200×800, then maximized.
+2. The library clamp overwrote the saved widths. `onLayoutChanged` from the library fires for clamps too, verified in the 4.11 source. Only a user resize now writes sizes, and `TerminalManager` re-applies the intended sizes (new D4). A maximize walk covered it. Superseded by Revision 2.
 3. A rollback freed migration slot 34. The Migration Plan now keeps the slot registered and names `035` as the next migration.
 4. The opaque container covered the placeholder. The gate now sits in `showTerminal` before the container exists, and the grid is measured after the wait (D5).
 5. A queued session that left its pane but stayed in the tabs started hidden. The store now drops an id that leaves the panes, not the tabs (D5).
-6. A queued spawn could steal the focus. It focuses only when the zone is `terminal` and no dialog is open (D5). Walk 8.6 covers it.
+6. A queued spawn could steal the focus. It focuses only when the zone is `terminal` and no dialog is open (D5). Walk 8.5 covers it.
 7. The spawn wiring had no automatic test. The pure `runGatedSpawn` helper carries the order, with vitest cases (tasks 5.1).
-8. Line anchors were stale and FRI-639 was described as not built. All anchors are refreshed against HEAD. The size reset reads the sizes through a ref (D4).
+8. Line anchors were stale and FRI-639 was described as not built. All anchors are refreshed against HEAD. The size reset reads the sizes through a ref (D4; superseded by Revision 2).
 9. The close flushed the save after the deletes. They now run in parallel (D2).
 10. A save in flight did not count as pending. The store tracks it, chains saves, and the close waits for it (D2).
 11. The mount effect could override the restored focus zone. The restore sets the zone in the next animation frame (D3).
 12. A first start remounted the empty pane and could write an empty row. The restore now changes nothing when the plan is empty (D3).
 13. "Dropped for this run" did not match the behavior. A skipped restore now saves the current layout 500 ms later, and the text says so (D3).
 14. A failed restore had no handling. The action rolls back its writes, and a rejected read counts as no layout; a store test covers it (D3).
+
+## Revision 2: plan review round 2
+
+Round 2 confirmed round-1 items 1 and 3 to 13, and item 14 with one remainder (item 4 below). It found 1 high, 1 medium and 3 low items. Items 1 and 2 hit the saved-widths mechanism for the second round in a row. Following the convergence rule, the orchestrator asked the user whether to keep exact widths. The user chose equal widths. Changes:
+
+1. The re-apply missed a maximize when `minSize` stayed constant (high). The mechanism is gone.
+2. The resize gate missed a drag that started at the edge of the hit region (medium). The mechanism is gone.
+
+For items 1 and 2: D4 now records the user decision: no sizes in the saved layout, every restored pane at `100 / N`, no user-resize gate, no re-apply, and the FRI-639 D11 reset untouched. Round-1 item 2 and its D4 are superseded. The width requirement, its scenarios and the maximize walk are removed.
+3. A close during the restore could save the start state. A save now does nothing while the restore has not run, and the save flush never rejects (D2).
+4. A throw in `planRestore` or `restoredLayout` escaped. `restoreLayoutOnce` wraps the whole action call in a `try/catch`; a store test uses a throwing `planRestore` (D3).
+5. A drop between the turn and the start let two agents boot. The body calls `report.checkLive()` right before `start_claude_session`; a `gatedSpawn` test covers it (D5).

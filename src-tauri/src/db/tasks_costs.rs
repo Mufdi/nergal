@@ -90,6 +90,10 @@ impl Database {
         Ok(ids)
     }
 
+    pub fn delete_task_rows(&self, _session_id: &str, _ids: &[String]) -> Result<()> {
+        Ok(())
+    }
+
     // ── Costs ──
 
     pub fn upsert_cost(&self, session_id: &str, cost: &CostSummary) -> Result<()> {

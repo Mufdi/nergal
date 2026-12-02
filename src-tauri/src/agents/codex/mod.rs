@@ -19,6 +19,7 @@
 
 pub mod adapter;
 pub mod hook_trust;
+pub mod plan_tasks;
 pub mod rollout_resolver;
 pub mod rollout_tail;
 pub mod setup;

@@ -42,6 +42,26 @@ pub fn send_hook_event(socket_path: &Path) -> Result<()> {
     write_event_and_wait_ack(socket_path, &payload)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Sent,
+    Quiet,
+}
+
+pub fn agent_tag_from_args(_args: &[String]) -> Option<String> {
+    None
+}
+
+pub fn send_hook_event_with(
+    _socket_path: &Path,
+    _input: &str,
+    _agent: Option<&str>,
+    _env_sid: Option<String>,
+    _ancestor_lookup: impl FnOnce(&str) -> Option<String>,
+) -> Result<Outcome> {
+    Ok(Outcome::Sent)
+}
+
 const ACK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Writes one event line and waits briefly for the server's ack line.
@@ -1152,3 +1172,7 @@ mod cli_ack_tests;
 #[cfg(all(test, unix))]
 #[path = "cli_reject_tests.rs"]
 mod cli_reject_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_send_tests.rs"]
+mod cli_send_tests;

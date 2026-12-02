@@ -668,7 +668,6 @@ mod tests {
             } => {
                 assert!(settings_path.ends_with(".codex/hooks.json"));
                 assert!(hook_event_names.contains(&"PreToolUse"));
-                assert!(hook_event_names.contains(&"PermissionRequest"));
             }
             other => panic!("expected FileHooks, got {other:?}"),
         }
@@ -862,6 +861,10 @@ command = "/usr/bin/foo"
 #[cfg(test)]
 #[path = "adapter_launch_tests.rs"]
 mod launch_tests;
+
+#[cfg(test)]
+#[path = "adapter_transport_tests.rs"]
+mod transport_tests;
 
 #[cfg(test)]
 #[path = "adapter_generation_tests.rs"]

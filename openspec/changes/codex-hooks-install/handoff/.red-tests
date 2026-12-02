@@ -1,0 +1,7 @@
+d3b53f416fd169edfe99f21f8b17af1fd948db8e  src-tauri/src/agents/codex/setup_codex_tests.rs
+78d072beadf6063479cd6b20d26da8d988547826  src-tauri/src/hooks/cli_send_tests.rs
+258022d28bf47c1511cb4c835950b78dab6c3634  src-tauri/src/hooks/server_foreign_agent_tests.rs
+3531093f49d6e3b8029c9cc660009c317b4f1428  src-tauri/src/agents/codex/adapter_transport_tests.rs
+684d97d2dc32300a147d4c6d8ceb1b4980b1390f  src/lib/hooksSetup.test.ts
+1eab1343c33cdc0405ac3299837a2ff0b1bb1081  src/lib/stopNotification.test.ts
+946d16e3d7e2ac766827826bf82326887da8ef36  src/lib/codexHookNoticeCopy.test.ts

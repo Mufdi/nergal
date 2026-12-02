@@ -32,13 +32,13 @@ pub async fn run_codex_setup() -> Result<()> {
         Err(_) => json!({}),
     };
 
-    let merged = merge_nergal_entries(existing);
+    let merged = merge_lenient_legacy(existing);
     let body = serde_json::to_string_pretty(&merged)?;
     write_atomic(&path, &body).await?;
     Ok(())
 }
 
-fn merge_nergal_entries(existing: Value) -> Value {
+fn merge_lenient_legacy(existing: Value) -> Value {
     // Normalise to an object before mutating so we don't double-borrow.
     let mut root = match existing {
         Value::Object(map) => Value::Object(map),
@@ -89,6 +89,50 @@ fn merge_nergal_entries(existing: Value) -> Value {
     }
 
     root
+}
+
+fn merge_nergal_entries(existing: Value) -> Result<Value> {
+    Ok(merge_lenient_legacy(existing))
+}
+
+pub(crate) fn resolve_codex_hooks_path(
+    _codex_home: Option<std::ffi::OsString>,
+    _home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    None
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CodexHooksStatus {
+    pub registered: bool,
+    pub hooks_path: String,
+    pub binary_on_path: bool,
+    pub codex_installed: bool,
+    pub error: Option<String>,
+}
+
+pub(crate) fn run_codex_setup_at(_path: &std::path::Path) -> Result<()> {
+    Ok(())
+}
+
+pub(crate) fn install_then(path: &std::path::Path, on_success: impl FnOnce()) -> Result<()> {
+    run_codex_setup_at(path)?;
+    on_success();
+    Ok(())
+}
+
+pub(crate) fn codex_hooks_status_at(
+    path: &std::path::Path,
+    codex_installed: bool,
+    binary_on_path: bool,
+) -> CodexHooksStatus {
+    CodexHooksStatus {
+        registered: false,
+        hooks_path: path.display().to_string(),
+        binary_on_path,
+        codex_installed,
+        error: None,
+    }
 }
 
 fn nergal_event_commands() -> Vec<(&'static str, &'static str)> {
@@ -148,99 +192,5 @@ async fn write_atomic(path: &PathBuf, body: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn merge_into_empty_object_creates_canonical_entries() {
-        let merged = merge_nergal_entries(json!({}));
-        let entries = merged
-            .pointer("/hooks/PreToolUse")
-            .and_then(|v| v.as_array())
-            .unwrap();
-        assert_eq!(entries.len(), 1);
-        assert!(matches_canonical_shape(
-            &entries[0],
-            "nergal hook send pre-tool"
-        ));
-    }
-
-    #[test]
-    fn merge_preserves_user_entries() {
-        let user_entry = json!({
-            "matcher": "Bash",
-            "hooks": [{ "type": "command", "command": "echo bash" }]
-        });
-        let existing = json!({ "hooks": { "PreToolUse": [user_entry.clone()] } });
-        let merged = merge_nergal_entries(existing);
-        let entries = merged
-            .pointer("/hooks/PreToolUse")
-            .and_then(|v| v.as_array())
-            .unwrap();
-        assert_eq!(entries.len(), 2, "user entry preserved + nergal added");
-        assert_eq!(&entries[0], &user_entry, "user entry first, untouched");
-    }
-
-    #[test]
-    fn merge_is_idempotent() {
-        let once = merge_nergal_entries(json!({}));
-        let twice = merge_nergal_entries(once.clone());
-        assert_eq!(once, twice);
-    }
-
-    #[test]
-    fn merge_drops_obsolete_nergal_entries() {
-        // An old shape that no longer matches the canonical list should be
-        // pruned on next setup run.
-        let stale = json!({
-            "matcher": "*",
-            "hooks": [{ "type": "command", "command": "nergal hook send obsolete-event" }]
-        });
-        let existing = json!({ "hooks": { "PreToolUse": [stale] } });
-        let merged = merge_nergal_entries(existing);
-        let entries = merged
-            .pointer("/hooks/PreToolUse")
-            .and_then(|v| v.as_array())
-            .unwrap();
-        // Only the canonical "pre-tool" entry remains.
-        assert_eq!(entries.len(), 1);
-        assert!(matches_canonical_shape(
-            &entries[0],
-            "nergal hook send pre-tool"
-        ));
-    }
-
-    #[test]
-    fn merge_normalizes_hooks_array() {
-        // Malformed: top-level "hooks" is an array instead of object.
-        // Should normalize to an object without panicking.
-        let existing = json!({ "hooks": [] });
-        let merged = merge_nergal_entries(existing);
-        let entries = merged
-            .pointer("/hooks/PreToolUse")
-            .and_then(|v| v.as_array())
-            .unwrap();
-        assert_eq!(entries.len(), 1);
-        assert!(matches_canonical_shape(
-            &entries[0],
-            "nergal hook send pre-tool"
-        ));
-    }
-
-    #[test]
-    fn merge_normalizes_hooks_string() {
-        // Malformed: top-level "hooks" is a string instead of object.
-        // Should normalize to an object without panicking.
-        let existing = json!({ "hooks": "x" });
-        let merged = merge_nergal_entries(existing);
-        let entries = merged
-            .pointer("/hooks/PreToolUse")
-            .and_then(|v| v.as_array())
-            .unwrap();
-        assert_eq!(entries.len(), 1);
-        assert!(matches_canonical_shape(
-            &entries[0],
-            "nergal hook send pre-tool"
-        ));
-    }
-}
+#[path = "setup_codex_tests.rs"]
+mod setup_codex_tests;

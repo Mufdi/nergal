@@ -724,6 +724,10 @@ fn line_is_accepted(
     )
 }
 
+pub(crate) fn is_foreign_agent_event(_tag: Option<&str>, _session_agent: Option<&str>) -> bool {
+    false
+}
+
 fn handle_hook_line(
     line: &str,
     walk: &PeerWalk,
@@ -3149,3 +3153,7 @@ mod hook_reject_tests;
 #[cfg(test)]
 #[path = "agent_thread_id_tests.rs"]
 mod agent_thread_id_tests;
+
+#[cfg(test)]
+#[path = "server_foreign_agent_tests.rs"]
+mod foreign_agent_tests;

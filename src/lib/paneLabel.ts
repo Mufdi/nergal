@@ -4,10 +4,14 @@ export interface PaneLabel {
   tone: "primary" | "muted";
 }
 
-export function paneLabel(_args: {
+export function paneLabel(args: {
   text: string | null;
   frameDrawn: boolean;
   accent: boolean;
 }): PaneLabel {
-  return { visible: false, text: "", tone: "muted" };
+  return {
+    visible: args.frameDrawn && !!args.text,
+    text: args.text ?? "",
+    tone: args.accent ? "primary" : "muted",
+  };
 }

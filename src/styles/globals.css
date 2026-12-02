@@ -789,6 +789,9 @@ body,
     0 0 14px 3px color-mix(in srgb, var(--primary) 70%, transparent),
     0 0 28px 6px color-mix(in srgb, var(--primary) 35%, transparent);
 }
+:root[data-panel-glow="on"] [data-pane-label] {
+  top: -1px;
+}
 :root[data-panel-glow="on"] .nergal-glow {
   box-shadow:
     0 0 0 1px var(--primary),

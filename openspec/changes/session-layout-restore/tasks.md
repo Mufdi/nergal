@@ -56,6 +56,11 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 - [x] 8b.10 Frontend nit: dialog probe walk note: walk 8.5 also opens the command palette and the Quake overlay while panes wait and checks the zone leaves `terminal`; no code change (walk 8.5 in this file already names the palette and the Quake overlay)
 - [x] 8b.11 Adversarial re-review nits: a second close during the 5 s flush race stays blocked until the race settles (`src/App.tsx:100-125`); the launch queue comments no longer claim the dropped agent never overlaps the next one (`src/lib/launchQueue.ts:60-63`, `:111-114`); the design words the Codex settle as the agent's `SessionStart` hook when it reaches Nergal, else the timeout (`design.md:147`, `:193`, `:245`)
 
+## 8c. Walk 1 fixes
+
+- [ ] 8c.1 Test (Red): `src/stores/restoreFocusClaim.test.ts` (W4, the focused restored pane gets the focus when its terminal is ready, user input cancels the claim, an open dialog drops it)
+- [ ] 8c.2 Test (Red): `src/lib/agentStatusReady.test.ts` (W5, the first `agent:status-update` of the in-flight session settles the queue, another session does not, the `session_start` rule still holds)
+
 ## 8. Verification
 
 - [x] 8.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (clippy clean, cargo test 2063 passed)

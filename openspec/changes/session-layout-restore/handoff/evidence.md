@@ -42,3 +42,10 @@ Test-writer run, with minimal neutral stubs so every test compiles and fails on 
 - `rtk proxy npx vitest run`: 118 files, 1280 tests passed. `npx tsc --noEmit`: clean. `pnpm build`: built.
 - `work-gates.sh main session-layout-restore`: 5 SKIP, 6a/6b/6c/6d PASS, 2 PASS (10 locked files unchanged). `openspec validate`: valid.
 - Comment audit of `git diff -U0`: every added comment states a WHY.
+
+## Walk 1 Red
+
+Stubs (no-op) added so the tests fail on assertions: `src/stores/restoreFocusClaim.ts`, `src/lib/agentStatusReady.ts`. `npx tsc --noEmit` clean. `agent:status-update` carries the Nergal session id: `server.rs` emits `session_id: nergal_session_id.unwrap_or(session_id)` for both the Claude Code statusline and the agent-agnostic `AgentStatus` (Codex).
+
+Failing: `restoreFocusClaim.test.ts` 5 (honoring and replacing the claim), `agentStatusReady.test.ts` 1 ("releases the in-flight id on the first status update of that session, without waiting for the timeout"). The cancel, other-session and timeout cases pass against the stubs by design. Full run: Test Files 6 failed | 117 passed; Tests 23 failed | 1293 passed.
+

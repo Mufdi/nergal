@@ -16,10 +16,12 @@ vi.mock("@/lib/paneLayout", async (importOriginal) => ({
 
 import { appStore } from "./jotaiStore";
 import { openInNewPaneAction } from "./panes";
+import { PANES_PANEL_KEY, rightPanelCollapsedMapAtom } from "./panelCollapse";
 import { paneLayoutAtom } from "./workspace";
 
 beforeEach(() => {
   sileoMock.info.mockClear();
+  appStore.set(rightPanelCollapsedMapAtom, {});
   appStore.set(paneLayoutAtom, {
     panes: [
       { id: "pane-0", sessionId: "s1", size: 50 },
@@ -35,6 +37,25 @@ describe("no-room toast", () => {
     appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
     expect(sileoMock.info).toHaveBeenCalledWith(
       expect.objectContaining({ description: expect.stringContaining("72 columns") }),
+    );
+  });
+
+  it("offers closing a pane or widening the window when the right panel is hidden", () => {
+    appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
+    expect(sileoMock.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "Each pane needs at least 72 columns. Close a pane or widen the window.",
+      }),
+    );
+  });
+
+  it("also offers hiding the right panel when it is open", () => {
+    appStore.set(rightPanelCollapsedMapAtom, { [PANES_PANEL_KEY]: false });
+    appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
+    expect(sileoMock.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "Each pane needs at least 72 columns. Close a pane, hide the right panel, or widen the window.",
+      }),
     );
   });
 });

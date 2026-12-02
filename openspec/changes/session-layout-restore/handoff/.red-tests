@@ -8,3 +8,5 @@ ca114f8df240d067a50a2f24c4a31c74f7e7552a src/stores/layoutPersistence.test.ts
 231a27f72c759190e9b61222c3b5892131d671cc src/lib/agentReady.test.ts
 8c655dcafab81c81bff2a0bf2354153410f73ba5 src/components/terminal/gatedSpawnReview.test.ts
 2654ee5e7b9f3c2c4a18fe173c91f0be7a14ba34 src/stores/layoutPersistenceDialog.test.ts
+62113a19bf72f9b4b99471885e5ef6750241bf5b src/stores/restoreFocusClaim.test.ts
+6e298d6f6905a885b50178ea89184f8cd339b6ff src/lib/agentStatusReady.test.ts

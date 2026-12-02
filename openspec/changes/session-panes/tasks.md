@@ -76,6 +76,12 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [x] 8b.19 Adversarial nit: the show effect of `TerminalPane.tsx:84` depends on its own session fields, or skips `showInPane` when the key is already shown in this pane (`src/components/terminal/TerminalPane.tsx:49-90`, deps are primitives and the maps are read through refs)
 - [x] 8b.20 Adversarial nit: the W10 row of the frontend walk table in `handoff/REVIEW.md` names `leader f` (`handoff/REVIEW.md:61`)
 
+## 8c. Walk 1 fixes
+
+- [ ] 8c.1 Test (Red): `src/lib/equalPaneLayout.test.ts` (W1, opening or closing a pane never throws and the equal layout applies once the panel set matches)
+- [ ] 8c.2 Test (Red): `src/components/terminal/paneFullscreen.test.ts` (W2, fullscreen shows only the focused pane and keeps the others mounted)
+- [ ] 8c.3 Test (Red): `src/lib/rightPanelWidth.test.ts` (W3, right panel default is a third of the useful width, presets included) and `src/stores/panesToastCopy.test.ts` (W3, the no-room toast names the right panel when it is open; copy change of a locked test, ruling in `handoff/evidence.md`)
+
 ## 9. Verification
 
 - [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` (no Rust change; clippy clean, 2055 passed, 0 failed)

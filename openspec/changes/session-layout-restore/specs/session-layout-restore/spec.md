@@ -170,7 +170,7 @@ The restore SHALL skip a saved session that is missing from the workspaces, has 
 - **THEN** the pane layout holds `[s1, s2]` with sizes `[50, 50]`, and the TopBar tabs are `[s1, s2]`
 
 ### Requirement: Restored panes start in a queue
-The restore SHALL queue the pane sessions: the focused pane first, then the others from left to right. A queued pane SHALL call `start_claude_session` only after the previous queued session has settled. A session SHALL settle when the agent of that Nergal session sends its first hook event (Claude Code `SessionStart`), when its start fails at any step, or 8 seconds after `start_claude_session` returns, whichever comes first. Terminal output, including the shell prompt and the echoed launch line, SHALL NOT settle a session. A queued session that is dropped while its start is in progress SHALL keep the queue held until that start resolves. A session that is not queued SHALL start at once.
+The restore SHALL queue the pane sessions: the focused pane first, then the others from left to right. A queued pane SHALL call `start_claude_session` only after the previous queued session has settled. A session SHALL settle when the agent of that Nergal session sends its first hook event (Claude Code `SessionStart`), when the first `agent:status-update` event of that Nergal session arrives (a resumed Codex session sends no `SessionStart`), when its start fails at any step, or 8 seconds after `start_claude_session` returns, whichever comes first. Terminal output, including the shell prompt and the echoed launch line, SHALL NOT settle a session. A queued session that is dropped while its start is in progress SHALL keep the queue held until that start resolves. A session that is not queued SHALL start at once.
 
 #### Scenario: Start order
 - **GIVEN** the saved layout has panes `[s1, s2, s3]` and `focused_index` 1
@@ -182,6 +182,16 @@ The restore SHALL queue the pane sessions: the focused pane first, then the othe
 - **WHEN** 3 seconds pass with no hook event for `s2`
 - **THEN** `start_claude_session` has not been called for `s1`
 - **AND** it is called for `s1` right after the first hook event of `s2` (`session_start`)
+
+#### Scenario: A status update settles a session without hooks
+- **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
+- **WHEN** an `agent:status-update` event with `session_id` `s2` arrives after 2 seconds
+- **THEN** `start_claude_session` is called for `s1` right after that event, without waiting for the 8 seconds
+
+#### Scenario: A status update of another session does not settle
+- **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
+- **WHEN** an `agent:status-update` event with `session_id` `s1` arrives
+- **THEN** `start_claude_session` has not been called for `s1`
 
 #### Scenario: Terminal output does not settle a session
 - **GIVEN** the restore queued `[s2, s1]` and `start_claude_session` returned for `s2`
@@ -241,6 +251,24 @@ A restored pane session that starts from the queue SHALL take the keyboard focus
 - **GIVEN** a saved layout with a pane session and a dialog (`[data-slot="dialog-content"]` or `[role="dialog"]`) opened before `get_session_layout` resolves
 - **WHEN** the restore applies the layout
 - **THEN** the layout is restored and the focus zone does not change to `terminal`
+
+### Requirement: A restore focuses the focused restored pane
+When a restore brings back panes, the focus SHALL end in the terminal of the focused restored pane: the focus zone SHALL be `terminal` and the DOM focus SHALL leave the sidebar. The restore SHALL hold a focus claim for the focused pane session and honor it once, when that session's terminal is ready. The claim SHALL be cancelled by user input (pointer or key) before the terminal is ready, and SHALL be dropped without focusing when a dialog is open at that moment.
+
+#### Scenario: The focused restored pane gets the focus
+- **GIVEN** a restore of `[s1, s2]` with `focused_index` 1 and the sidebar holding the focus
+- **WHEN** the terminal of `s2` is ready
+- **THEN** the focus zone is `terminal` and the keyboard focus is in the terminal of `s2`
+
+#### Scenario: User input cancels the claim
+- **GIVEN** a restore holds a focus claim for `s2`
+- **WHEN** the user clicks the sidebar or presses a key before the terminal of `s2` is ready
+- **THEN** the terminal of `s2` does not take the focus when it becomes ready
+
+#### Scenario: A dialog drops the claim
+- **GIVEN** a restore holds a focus claim for `s2` and a dialog is open when the terminal of `s2` is ready
+- **WHEN** the terminal becomes ready
+- **THEN** the focus zone and the keyboard focus do not change
 
 ### Requirement: A waiting pane shows its state
 A pane whose session waits in the queue SHALL show the text `Waiting to resume`, with a pulse indicator, instead of a blank terminal. The placeholder SHALL be announced to assistive technology as a polite status (`role="status"`) and SHALL use the terminal foreground color family. The text SHALL go away when the session gets its turn. A queued session that leaves its pane before its turn SHALL leave the queue and SHALL never start from the queue.

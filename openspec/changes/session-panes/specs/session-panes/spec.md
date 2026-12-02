@@ -113,6 +113,12 @@ With 2 or more panes, each pane SHALL be at least as wide as 60 terminal columns
 - **THEN** each pane is about 328 px wide and no pane extends past the right edge of the row
 - **AND** each terminal sends `resize_session_terminal` with the columns that fit its pane
 
+#### Scenario: The no-room toast names the right panel when it is open
+- **GIVEN** the layout holds `[s1, s2]`, there is no room for a third pane, and the right panel is open
+- **WHEN** the user presses `leader i`
+- **THEN** the info toast description reads `Each pane needs at least 60 columns. Close a pane, hide the right panel, or widen the window.`
+- **AND** with the right panel closed it reads `Each pane needs at least 60 columns. Close a pane or widen the window.`
+
 #### Scenario: A drag stops at the minimum
 - **GIVEN** the minimum pane width is 500 px and two panes are 600 px wide each
 - **WHEN** the user drags the handle 200 px to the left
@@ -292,7 +298,7 @@ A mouse down anywhere inside a pane SHALL make it the focused pane, set the focu
 - **THEN** `terminal_focus` receives `focused = false` for `s1` and `focused = true` for `s2`
 
 ### Requirement: One pane looks and behaves as today
-With exactly 1 pane, the center area SHALL render one frame with the same border, padding, radius and halo as before this change, no resize handle, and no TopBar pane marker. In fullscreen (`Ctrl+Enter`) the pane row SHALL fill the window. With 1 pane the fullscreen frame SHALL show no border, as before. With 2 or more panes each pane SHALL keep its frame in fullscreen, so the focused pane stays visible.
+With exactly 1 pane, the center area SHALL render one frame with the same border, padding, radius and halo as before this change, no resize handle, and no TopBar pane marker. In fullscreen (`Ctrl+Enter`) the pane row SHALL fill the window. With 1 pane the fullscreen frame SHALL show no border, as before. With 2 or more panes, fullscreen SHALL show only the focused pane, filling the window with its frame kept; the other panes SHALL stay mounted and keep their terminals alive (no PTY restart, no unmount), and SHALL come back when fullscreen ends. Moving the pane focus during fullscreen SHALL show the newly focused pane.
 
 #### Scenario: Single pane frame
 - **GIVEN** the layout holds `[s1]` and the terminal zone has focus
@@ -302,92 +308,17 @@ With exactly 1 pane, the center area SHALL render one frame with the same border
 #### Scenario: Fullscreen with two panes
 - **GIVEN** the layout holds `[s1, s2]` and pane 2 is focused
 - **WHEN** the user presses `Ctrl+Enter`
-- **THEN** both panes fill the window side by side and the frame of pane 2 has `border-primary`
+- **THEN** pane 2 fills the window with `border-primary` and pane 1 is hidden but still mounted, with its terminal and PTY untouched
 
-### Requirement: Pane shortcuts
-The shortcut registry SHALL hold four leader entries in the `session` which-key group:
+#### Scenario: Fullscreen follows the pane focus
+- **GIVEN** the layout holds `[s1, s2, s3]`, pane 1 is focused and fullscreen is on
+- **WHEN** the user moves the focus to pane 3
+- **THEN** pane 3 is the only pane shown and panes 1 and 2 stay mounted and hidden
 
-| Id | Keys | Label |
-|---|---|---|
-| `open-tab-in-pane` | `leader i` | `Open Next Tab in New Pane` |
-| `close-pane` | `leader u` | `Close Pane` |
-| `focus-pane-left` | `leader arrowleft` | `Focus Pane Left` |
-| `focus-pane-right` | `leader arrowright` | `Focus Pane Right` |
-
-`leader ←` and `leader →` SHALL focus the pane left or right of the focused pane, set the focus zone to `terminal`, and give keyboard focus to its terminal. At the first or last pane they SHALL change nothing; they SHALL NOT wrap around and SHALL NOT move to another zone.
-
-`leader i` SHALL pick the first TopBar tab after the focused session, wrapping around, whose session is in no pane, and SHALL open it in a new pane. When every open tab is already in a pane, it SHALL show an info toast `No other open tab to show in a new pane`. Every entry SHALL match on `event.code`.
-
-#### Scenario: leader i opens the next tab
-- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s1]`, and the row has room for 3 panes
-- **WHEN** the user presses `Ctrl+Space` then `i`
-- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
-
-#### Scenario: leader i wraps around the tabs
-- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s3]`, and the row has room for 2 panes
-- **WHEN** the user presses `Ctrl+Space` then `i`
-- **THEN** the layout holds `[s3, s1]`
-
-#### Scenario: leader Left focuses the previous pane
-- **GIVEN** the layout holds `[s1, s2, s3]`, `focusedIndex` is 2, and the sidebar zone has focus
-- **WHEN** the user presses `Ctrl+Space` then `←`
-- **THEN** `focusedIndex` is 1, `focusZoneAtom` is `"terminal"`, and the input of `s2` holds keyboard focus
-
-#### Scenario: leader Right at the last pane does not wrap
-- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
-- **WHEN** the user presses `Ctrl+Space` then `→`
-- **THEN** `focusedIndex` is 1
-
-#### Scenario: leader i with every tab in a pane
-- **GIVEN** the TopBar tabs are `[s1, s2]` and the layout holds `[s1, s2]`
-- **WHEN** the user presses `Ctrl+Space` then `i`
-- **THEN** the layout is unchanged and an info toast reads `No other open tab to show in a new pane`
-
-### Requirement: TopBar marks pane sessions
-With 2 or more panes, each TopBar tab whose session is in a pane SHALL show a 2 px underline: the primary color for the focused pane, and the muted foreground color for the other panes. A tab whose session is in no pane SHALL show no underline. A click on the tab of a session that is in a pane SHALL focus that pane and SHALL NOT change any pane session.
-
-#### Scenario: Underlines with two panes
-- **GIVEN** the TopBar tabs are `[s1, s2, s3]`, the layout holds `[s1, s2]`, and `focusedIndex` is 0
-- **WHEN** the TopBar renders
-- **THEN** the tab `s1` has the primary underline, the tab `s2` has the muted underline, and the tab `s3` has none
-
-#### Scenario: Clicking a pane tab focuses its pane
-- **GIVEN** the layout holds `[s1, s2]` and `focusedIndex` is 0
-- **WHEN** the user clicks the TopBar tab `s2`
-- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
-
-### Requirement: A pane focus keeps the layout
-With 1 pane, a session switch SHALL apply the session's layout preset and right-panel collapse state as before. With 2 or more panes, a pane focus SHALL change the content of the right panel to the focused session, and SHALL NOT change the width of the center area or the open or closed state of the right panel. A session with a plan in review SHALL still open the right panel when its pane gets focus. While 2 or more panes are open, the right panel's open or closed state SHALL be one shared value. When the second pane opens, the shared value SHALL take the value in use just before the open, that is the value of the previously focused session. When the layout goes back to 1 pane, the remaining session SHALL take the shared value. Both copies SHALL happen in the same state update as the pane change, so the right panel never renders a stale state. A hide gesture stored in the shared value SHALL stop the plan-review auto-open, as a per-session hide gesture does with 1 pane.
-
-#### Scenario: Focusing a pane keeps the widths
-- **GIVEN** the layout holds `[s1, s2]`, the right panel is closed, and `s2` last used the `doc-review` preset with its right panel open
-- **WHEN** the user focuses pane 2
-- **THEN** the right panel stays closed and the center width is unchanged
-- **AND** no pane terminal sends `resize_session_terminal`
-
-#### Scenario: The panel content follows the focused pane
-- **GIVEN** the layout holds `[s1, s2]`, the right panel is open on the git view of `s1`, and `s2` uses the files view
-- **WHEN** the user focuses pane 2
-- **THEN** the right panel shows the files view of `s2` at the same width
-
-#### Scenario: A new pane keeps the open panel
-- **GIVEN** the layout holds `[s1]`, the right panel is open on the git view of `s1`, and `s2` never used the right panel
-- **WHEN** `s2` opens in a new pane
-- **THEN** the right panel stays open and keeps its content area, showing the panel state of `s2`
-- **AND** `Ctrl+Shift+B` then closes the right panel
-
-#### Scenario: A hidden panel stays hidden on a plan review
-- **GIVEN** the layout holds `[s1, s2]` and the user closed the right panel
-- **WHEN** `s2` enters plan review while pane 1 is focused, and the user then focuses pane 2
-- **THEN** the right panel stays closed
-
-#### Scenario: Back to one pane keeps the panel state
-- **GIVEN** the layout holds `[s1, s2]` with pane 2 focused and the right panel open, and `s1` was saved with its right panel closed
-- **WHEN** the user presses `leader u`
-- **THEN** the right panel stays open
-
-### Requirement: Session cycling with two or more panes
-With 2 or more panes and the terminal or sidebar zone focused, `Ctrl+Tab` and `Ctrl+Shift+Tab` SHALL replace the session of the focused pane with the next or previous TopBar tab, skipping tabs whose session is in another pane. When no such tab exists, they SHALL change nothing. With 1 pane, they SHALL cycle as before. `Ctrl+1..9` SHALL keep selecting session N of the target workspace and SHALL follow the activation rules: focus its pane when it is in one, else replace the session of the focused pane.
+#### Scenario: Leaving fullscreen brings the panes back
+- **GIVEN** the layout holds `[s1, s2]` and fullscreen shows only pane 2
+- **WHEN** the user presses `Ctrl+Enter` again
+- **THEN** both panes are shown side by side again with no terminal restarted
 
 #### Scenario: Ctrl+Tab skips sessions in other panes
 - **GIVEN** the TopBar tabs are `[s1, s2, s3, s4]`, the layout holds `[s1, s2]`, and `focusedIndex` is 0
@@ -404,3 +335,21 @@ With 2 or more panes and the terminal or sidebar zone focused, `Ctrl+Tab` and `C
 - **GIVEN** the target workspace lists `s1`, `s2` and `s3`, and the layout holds `[s1, s2]` with `focusedIndex` 0
 - **WHEN** the user presses `Ctrl+2`
 - **THEN** `focusedIndex` is 1 and the layout holds `[s1, s2]`
+
+### Requirement: Opening or closing a pane never throws
+Opening or closing a pane SHALL NOT raise an error, and the panes SHALL end at equal widths once the pane group has registered the new panel set. The equal layout SHALL be applied only when the panel ids the group knows match the pane ids; while they differ the apply SHALL be skipped and retried when the group registers its panels, never forced.
+
+#### Scenario: Opening a pane before the group knows it
+- **GIVEN** the group has registered `[pane-0]` and the layout now holds `[pane-0, pane-1]`
+- **WHEN** the equal layout is requested
+- **THEN** no error is raised and no layout is applied yet
+
+#### Scenario: Closing a pane before the group drops it
+- **GIVEN** the group has registered `[pane-0, pane-1, pane-2]` and the layout now holds `[pane-0, pane-1]`
+- **WHEN** the equal layout is requested
+- **THEN** no error is raised and no layout is applied yet
+
+#### Scenario: Equal widths once the group knows the panels
+- **GIVEN** the group has registered `[pane-0, pane-1, pane-2]` and the layout holds the same ids
+- **WHEN** the equal layout is requested
+- **THEN** every pane gets `100 / 3` percent

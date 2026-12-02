@@ -48,3 +48,21 @@ Scope: add-feature inside the existing Nergal design system (`docs/design.md`); 
 - `cargo clippy --all-targets -- -D warnings`: Finished, no errors (one pre-existing manifest warning about `pulldown-cmark`).
 - `cargo test`: 2055 passed; 0 failed; 5 ignored.
 - `openspec validate session-panes`: valid; length warnings on spec requirements inherited from the approved plan.
+
+## Rulings
+
+- 2026-12-02 test-writer (walk 1, W3): locked test `panesToastCopy.test.ts` extended with two copy cases (the no-room description names hiding the right panel when it is open); the original `states the minimum from MIN_PANE_COLS` case is unchanged; sha refreshed in `.red-tests`.
+
+## Walk 1 Red
+
+Stubs (signature only, current behavior) added so the tests fail on assertions: `src/lib/equalPaneLayout.ts` (naive `setLayout`, as `TerminalManager.tsx:42-45` does today), `src/components/terminal/paneFullscreen.ts`, `src/lib/rightPanelWidth.ts`. `npx tsc --noEmit` clean.
+
+W1 reproduces the walk crash through a fake group that validates like `react-resizable-panels` 4.11 (`U()` throws on a key-count mismatch):
+
+```
+AssertionError: expected [Function] to not throw an error but 'Error: Invalid 1 panel layout: 50%, 5…' was thrown
+Error: Invalid 1 panel layout: 33.333333333333336%, 33.333333333333336%, 33.333333333333336%
+```
+
+Failing: `equalPaneLayout.test.ts` 7, `paneFullscreen.test.ts` 3, `rightPanelWidth.test.ts` 6, `panesToastCopy.test.ts` 1 ("also offers hiding the right panel when it is open"). Not component-rendered: vitest here has no jsdom, so W2 and W1 are tested through pure helpers.
+

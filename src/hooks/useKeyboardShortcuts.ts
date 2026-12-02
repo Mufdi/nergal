@@ -37,6 +37,7 @@ import { portsPopoverOpenAtom } from "@/stores/browser";
 import { notificationHistoryOpenAtom } from "@/stores/notifications";
 import { providerStatusOpenAtom } from "@/stores/statusFeed";
 import { configAtom } from "@/stores/config";
+import { ctrlEnterOwner, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -285,6 +286,9 @@ export function useKeyboardShortcuts() {
           // the global fullscreen must not also fire from a gate button/row.
           || !!target?.closest("[data-focus-zone='worktree-gate']"))
         && !target?.closest("[data-focus-zone='terminal']");
+      const inSidebarZone = !!target?.closest("[data-focus-zone='sidebar']");
+      const sidebarSessionSelected =
+        document.querySelector(`[data-focus-zone='sidebar'] ${SIDEBAR_SELECTED_SESSION_SELECTOR}`) !== null;
 
       // Ctrl+} — dual matching because the `}` glyph is layout-dependent:
       // `e.key` covers layouts that type it via AltGr (on Linux AltGr sets
@@ -348,7 +352,10 @@ export function useKeyboardShortcuts() {
             })
           ) return;
           if (action.id === "save-file" && appStore.get(linearVaultTabEditingAtom)) return;
-          if (inNonTerminalField && action.id === "fullscreen-terminal") return;
+          if (
+            action.id === "fullscreen-terminal" &&
+            ctrlEnterOwner({ inNonTerminalField, inSidebarZone, sidebarSessionSelected }) !== "fullscreen"
+          ) return;
           // Ship-Enter contextual shortcut: the git panel commit textarea
           // binds the same combo locally (Ship using the textarea message);
           // let its bubble handler win instead of double-firing.

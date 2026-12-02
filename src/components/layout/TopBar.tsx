@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, type ComponentType } from "react";
+import { useState, useEffect, useRef, useCallback, type ComponentType, type ReactNode } from "react";
 import { useAtomValue, useSetAtom, useAtom } from "jotai";
 import {
   activeSessionIdAtom,
@@ -19,6 +19,13 @@ import {
 import { toggleRightPanelAtom, focusZoneAtom, toggleQuake } from "@/stores/shortcuts";
 import { quakeOpenMapAtom } from "@/stores/quake";
 import { softCloseSessionAction } from "@/stores/sessionTabs";
+import { moveSessionToTabAction, openSessionAction } from "@/stores/sessionPlacement";
+import { openPlacement } from "@/lib/sessionOpenIntent";
+import { measurePaneCapacity } from "@/components/terminal/paneRoom";
+import * as terminalService from "@/components/terminal/terminalService";
+import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SessionMenu, useSessionMenu } from "@/components/session/SessionMenu";
+import type { Session } from "@/stores/workspace";
 import { triggerShipAtom } from "@/stores/ship";
 import { activeGitInfoAtom, refreshGitInfoAtom, conflictedFilesMapAtom, refreshConflictedFilesAtom, activeConflictedFilesAtom } from "@/stores/git";
 import { selectedConflictFileMapAtom } from "@/stores/conflict";
@@ -137,6 +144,38 @@ function EditorIcon({ editorId, size = 14 }: { editorId: string; size?: number }
 /// Honest per-session tooltip for the pinned-notes chip. The tier governs
 /// whether (and how) the pins actually reach the agent, so a non-CC session
 /// never silently implies its pins are injected.
+function TabMenuShell({
+  session,
+  onOpenBeside,
+  onMoveToTab,
+  onCloseTab,
+  onClosed,
+  children,
+}: {
+  session: Session;
+  onOpenBeside: () => void;
+  onMoveToTab: () => void;
+  onCloseTab: () => void;
+  onClosed: () => void;
+  children: ReactNode;
+}) {
+  const menu = useSessionMenu({
+    session,
+    surface: "topbar",
+    canDelete: false,
+    onOpenBeside,
+    onMoveToTab,
+    onCloseTab,
+    onClosed,
+  });
+  return (
+    <ContextMenuRoot {...menu.rootProps}>
+      {children}
+      <SessionMenu menu={menu} />
+    </ContextMenuRoot>
+  );
+}
+
 function pinnedChipTooltip(
   count: number,
   tier: ContextInjectionTier | undefined,
@@ -265,6 +304,8 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const [sessionTabIds, setSessionTabIds] = useAtom(sessionTabIdsAtom);
   const softCloseSession = useSetAtom(softCloseSessionAction);
+  const openSession = useSetAtom(openSessionAction);
+  const moveSessionToTab = useSetAtom(moveSessionToTabAction);
   const setActiveTabId = useSetAtom(activeTabIdAtom);
   const setActivePanelView = useSetAtom(activePanelViewAtom);
   const setExpand = useSetAtom(expandRightPanelAtom);
@@ -388,6 +429,16 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
     setActiveSessionId(id);
   }
 
+  function focusTerminalAfterMenu() {
+    setFocusZone("terminal");
+    requestAnimationFrame(() => terminalService.focusActive());
+  }
+
+  function handleOpenBeside(id: string) {
+    const result = openSession({ sessionId: id, placement: "beside", capacity: measurePaneCapacity() });
+    if (result !== "no-room") focusTerminalAfterMenu();
+  }
+
   /// Active-task chip click: open only the floating detail (mounted at the
   /// Workspace layer) — never drag the right panel along with it.
   function handleFocusClickUpTask(taskId: string) {
@@ -492,11 +543,24 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             root: programStatus[tabId],
           });
           return (
-            <button
+            <TabMenuShell
               key={tabId}
+              session={entry.session}
+              onOpenBeside={() => handleOpenBeside(tabId)}
+              onMoveToTab={() => moveSessionToTab(tabId)}
+              onCloseTab={() => softCloseSession(tabId)}
+              onClosed={focusTerminalAfterMenu}
+            >
+            <ContextMenuTrigger
+              render={
+            <button
               draggable
               aria-current={paneMarker === "focused" ? "true" : undefined}
-              onClick={() => handleSelectTab(tabId)}
+              onClick={(e) => {
+                if (!e.currentTarget.contains(e.target as Node)) return;
+                if (openPlacement(e) === "beside") handleOpenBeside(tabId);
+                else handleSelectTab(tabId);
+              }}
               onMouseDown={(e) => handleMiddleClick(tabId, e)}
               onDragStart={(e) => handleDragStart(tabId, e)}
               onDragEnd={handleDragEnd}
@@ -507,6 +571,8 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                   ? "bg-secondary text-foreground"
                   : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground/80"
               } ${dragOverId === tabId && dropSideRef.current === "left" ? "border-l-2 border-l-primary/60" : ""} ${dragOverId === tabId && dropSideRef.current === "right" ? "border-r-2 border-r-primary/60" : ""} ${isAwaiting ? "nergal-ask-pending" : ""} ${PANE_MARKER_CLASS[paneMarker ?? "none"]}`}
+            />
+              }
             >
               {/* Status indicator */}
               <SessionIndicator sessionId={tabId} sessionStatus={entry.session.status} size="xs" />
@@ -672,7 +738,8 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               {isActive && (
                 <span className="absolute bottom-0 left-2 right-2 h-px bg-primary/60 rounded-full" />
               )}
-            </button>
+            </ContextMenuTrigger>
+            </TabMenuShell>
           );
         })}
 

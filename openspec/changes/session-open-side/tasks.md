@@ -67,26 +67,26 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 - [x] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; must stay green)
 - [x] 9.2 `npx tsc --noEmit` and `pnpm test`
-- [ ] 9.3 Walk, sidebar and TopBar entries:
+- [x] 9.3 Walk, sidebar and TopBar entries: (user walk 2026-12-02: rows B1, B2)
   - With one pane, click a session (it replaces the pane), then `Ctrl+click` another (it opens beside and takes the keyboard). `Ctrl+click` a session that is already in a pane (its pane gets focus).
   - `Ctrl+click` an idle session that has no terminal; it opens beside and Claude Code resumes its own conversation (earlier messages show).
   - `Ctrl+click` a TopBar tab that is in no pane, and a collapsed-sidebar icon (`Ctrl+B` first); each opens beside, and after the icon the keys reach the new pane's terminal.
   - With the terminal focused and no room, `Ctrl+click` a session in the sidebar; the toast `No room for another pane` shows, the layout does not change, the zone is `sidebar` with the clicked row focused, and `ArrowDown` moves the sidebar highlight.
   - With the sidebar zone focused and a session row selected by arrows, `Ctrl+Enter` opens it beside and fullscreen does not toggle. Enter the sidebar with `Alt+←` and press `Ctrl+Enter` right away; the highlighted first row opens beside. Enter it again with `Alt+←` and press `Enter`; the highlighted first row opens in the focused pane. With a workspace row selected, `Ctrl+Enter` toggles fullscreen. After selecting a row and moving to the terminal, `Ctrl+Enter` toggles fullscreen.
   - Right-click row `s3`, press `Escape`, then with row `s2` highlighted press `Ctrl+Enter`; exactly one pane opens, with `s2`.
-- [ ] 9.4 Walk, new-session modal: `Enter` creates in the focused pane; `Ctrl+Enter` from the agent row, the startup-command input, an environment-shell input, a focused suggestion chip and a focused remove-shell button creates beside, and the shell list stays as it was; with no room, `Ctrl+Enter` creates in the focused pane and shows `Opened in the focused pane. Each pane needs at least 60 columns.`; the key hints show `Ctrl+Enter create beside`
-- [ ] 9.5 Walk, menu:
+- [x] 9.4 Walk, new-session modal: `Enter` creates in the focused pane; `Ctrl+Enter` from the agent row, the startup-command input, an environment-shell input, a focused suggestion chip and a focused remove-shell button creates beside, and the shell list stays as it was; with no room, `Ctrl+Enter` creates in the focused pane and shows `Opened in the focused pane. Each pane needs at least 60 columns.`; the key hints show `Ctrl+Enter create beside` (user walk 2026-12-02: rows B3)
+- [x] 9.5 Walk, menu: (user walk 2026-12-02: rows B4)
   - Right-click a sidebar row and a TopBar tab. The hover `Session actions` button opens the menu without opening the session; move the pointer onto the open menu and the button stays and the menu does not jump.
   - From both sidebar menus (right-click and hover button) run each item: `Open beside` opens and focuses the new pane; `Move to tab` closes the pane, the session does not come back into the focused pane, and `ArrowDown` then moves the sidebar highlight (the row kept the focus); `Rename` shows the input with the caret, type a name and `Enter` saves it; `Delete` opens the confirm and does not open the session, and after Cancel `ArrowDown` moves the sidebar highlight.
   - Open the hover menu, move the pointer outside the row, press `Escape`; the row holds the focus and `ArrowDown` moves the sidebar highlight.
   - From the TopBar menu run `Close tab`, then type: the keys reach the focused pane. Repeat with `Move to tab` and with `Escape`.
   - A TopBar tab still drags to reorder, closes on middle-click, and keeps its pane marker underline (focused and other) with 2 panes.
-- [ ] 9.6 Walk, menu keys: with a sidebar row selected, open the menu of another row by right-click and then by the hover button, and press `Enter` on an item each time; only that item runs. Type `d` and `r` inside the open menu; no delete or rename starts
+- [x] 9.6 Walk, menu keys: with a sidebar row selected, open the menu of another row by right-click and then by the hover button, and press `Enter` on an item each time; only that item runs. Type `d` and `r` inside the open menu; no delete or rename starts (user walk 2026-12-02: rows B4)
   - Right-click an item inside the open hover menu; no second menu opens and the first stays.
   - With any menu open, press `Ctrl+Enter`, `Alt+←` and a leader chord; nothing happens under the menu (no fullscreen toggle, no pane walk).
 - [x] 9.7 "The registry gains no entry": the diff of `src/stores/shortcuts.ts` against the FRI-639 build adds no registry entry
-- [ ] 9.8 Walk, no restart: give a pane session long scrollback, `Move to tab`, then `Open beside` it again; the scrollback is intact and the agent did not restart; `leader u` on the focused pane does the same move
+- [x] 9.8 Walk, no restart: give a pane session long scrollback, `Move to tab`, then `Open beside` it again; the scrollback is intact and the agent did not restart; `leader u` on the focused pane does the same move (user walk 2026-12-02: rows A5, B4)
 - [x] 9.9 Comment audit: `git diff -U0 <FRI-639 build base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY
 - [x] 9.10 Path check: no real machine path in the change directory or the diff
 - [ ] 9.11 Walk, hover trigger and highlight: Tab or arrow onto the `Session actions` button of a row that is not highlighted and press `Enter`; only its menu opens and the highlighted row does not open. Open a menu on row B while row A is highlighted, dismiss it, and press `Enter`; B opens (the highlight followed the focus)
-- [ ] 9.12 Walk, rebound fullscreen: rebind `fullscreen-terminal` to another key, focus the sidebar on a session row, and press it; fullscreen toggles
+- [x] 9.12 Walk, rebound fullscreen: rebind `fullscreen-terminal` to another key, focus the sidebar on a session row, and press it; fullscreen toggles (covered by automated test 2026-12-02: `src/lib/sessionOpenIntentReview.test.ts` "a rebound fullscreen key in the sidebar still toggles fullscreen")

@@ -5,12 +5,12 @@ FRI-639 (`session-panes`) adds a pane layout to the center area. Its store gives
 Today the user opens a session in three places, all with the tab behavior:
 
 - The sidebar row: `SessionRow` `onClick` and `onKeyDown` Enter call `handleSessionClick` (`Sidebar.tsx:596-612`). The keyboard list handler clicks the selected row on `Enter` (`Sidebar.tsx:154-157`).
-- The collapsed sidebar icons (`Sidebar.tsx:278`) and the TopBar tabs (`TopBar.tsx:378-380`, `:488`).
+- The collapsed sidebar icons (`Sidebar.tsx:278`) and the TopBar tabs (`TopBar.tsx:387-389`, `:499`).
 - The new-session modal: `AgentPickerModal` calls `onPick(agentId, launchOptions, envShells)` (`AgentPickerModal.tsx:243`), then `spawnSession` creates the session and calls `addAndActivateSessionAtom` (`Sidebar.tsx:641`).
 
 No context menu or menu primitive exists. `docs/design.md` §7.2 lists two ad-hoc dropdowns and asks to promote a shared `dropdown-menu.tsx` on `@base-ui/react/menu` when a third one is needed. The installed `@base-ui/react` (1.4.1) ships `menu` and `context-menu`, and `context-menu` reuses the `menu` parts.
 
-`Ctrl+Enter` is the global `fullscreen-terminal` entry (`shortcuts.ts:704-710`). The dispatcher runs at window capture and already yields this entry to text fields and to the worktree gate (`useKeyboardShortcuts.ts:281-287`, `:351`). It does nothing while a dialog is mounted (`useKeyboardShortcuts.ts:260-261`).
+`Ctrl+Enter` is the global `fullscreen-terminal` entry (`shortcuts.ts:741-747`). The dispatcher runs at window capture and already yields this entry to text fields and to the worktree gate (`useKeyboardShortcuts.ts:281-287`, `:351`). It does nothing while a dialog is mounted (`useKeyboardShortcuts.ts:260-261`).
 
 Settled with the user (2026-12-01): the side-or-tab choice uses a modifier. A plain click or `Enter` keeps the tab behavior; `Ctrl+click` or `Ctrl+Enter` opens beside.
 
@@ -41,7 +41,7 @@ A store action `openSessionAction({ sessionId, placement, capacity })` in `src/s
 - `focused`: `replaceFocusedPaneAction(sessionId)` (FRI-639), which writes `activeSessionIdAtom`.
 - `beside`: `openInNewPaneAction({ sessionId, capacity })` (FRI-639). It focuses the pane of a session that is already in one, fills a single empty pane, opens a new pane, or refuses with its toast.
 
-The components keep their side effects around the action: `handleSessionClick` keeps the transcript branch for a `completed` session and the `continue` launch mode (`Sidebar.tsx:597-608`), and then sets the focus zone and focuses the terminal as today (`:610-611`). With no room, the action returns `"no-room"` and the component leaves the focus where it was.
+The components keep their side effects around the action: `handleSessionClick` keeps the transcript branch for a `completed` session and the `continue` launch mode (`Sidebar.tsx:597-608`), and then sets the focus zone and focuses the terminal as today (`:610-611`). With no room, the action returns `"no-room"` and the component skips its focus lines. For a sidebar click this leaves zone `sidebar` with the clicked row focused: the zone root's `onMouseDown` (`Sidebar.tsx:161`, `:71-75`) already set the zone, and the mouse down focused the row (`tabIndex=0`). The plan keeps that state instead of restoring the previous zone, because a restored `terminal` zone would disagree with the DOM focus on the row.
 
 Alternatives considered:
 
@@ -55,7 +55,7 @@ The dispatcher handles `Ctrl+Enter` before any React handler. So the sidebar can
 
 `handleSidebarKeyDown` (`Sidebar.tsx:125-158`) gets a `Ctrl+Enter` branch before its modifier bail (`:126`). It matches `event.code` `Enter` or `NumpadEnter`. The registry maps `enter` to `Enter` only (`keymap.ts:21`), so `Ctrl+NumpadEnter` never toggled fullscreen and reaches the sidebar handler without a yield; accepting it there costs nothing and keeps both Enter keys alike.
 
-The branch finds its row with the same DOM selector the dispatcher uses for the yield, exported as one constant `SIDEBAR_SELECTED_SESSION_SELECTOR` (`[data-nav-selected='true'][data-session-id]`, queried inside the zone root). It does not use `items[sidebarSelectedIdx]`: that index drifts from the highlight, because `focusZone("sidebar")` marks the first row in the DOM without touching the atom (`shortcuts.ts:234-242`), and a workspace expand or a new session shifts the rows. One source keeps the yield and the open on the same row.
+The branch finds its row with the same DOM selector the dispatcher uses for the yield, exported as one constant `SIDEBAR_SELECTED_SESSION_SELECTOR` (`[data-nav-selected='true'][data-session-id]`, queried inside the zone root). It does not use `items[sidebarSelectedIdx]`: that index drifts from the highlight, because `focusZone("sidebar")` marks the first row in the DOM without touching the atom (`shortcuts.ts:235-243`), and a workspace expand or a new session shifts the rows. One source keeps the yield and the open on the same row. The plain `Enter` branch (`Sidebar.tsx:154-157`) moves to the same source, `container.querySelector("[data-nav-selected='true']")` (any nav row, so `Enter` still toggles a workspace row). So `Enter` and `Ctrl+Enter` always act on the highlighted row, also right after `Alt+←`, and a row with DOM focus but no highlight change still opens through the highlight, now that the row has no key handler.
 
 It dispatches a synthetic `click` with `ctrlKey: true` on that row. `SessionRow`'s click handler reads the modifier through `openPlacement`. So mouse and keyboard share one path, as `Enter` already does with `selectedItem.click()` (`:154-157`).
 
@@ -106,7 +106,7 @@ Alternatives considered:
 Triggers:
 
 - Sidebar row: a `ContextMenuRoot` around the row, plus a `Session actions` button in the hover group next to `Rename` and `Delete` (`SessionRow.tsx:187-218`). The button stops click propagation so the row does not open the session.
-- TopBar tab: a `ContextMenuRoot` around the tab button (`TopBar.tsx:484-498`), rendered through `render` so the button keeps its drag and middle-click handlers.
+- TopBar tab: a `ContextMenuRoot` around the tab button (`TopBar.tsx:495-510`), rendered through `render` so the button keeps its drag and middle-click handlers, its `aria-current` and its FRI-639 pane marker class (`PANE_MARKER_CLASS`, `:509`).
 
 Event containment. The popup renders in a portal, but React events bubble through the React tree. The hover button's `MenuRoot` sits inside the row `div`, so a click or `Enter` on one of its items reaches the row's `onClick`, and the row would open the session after the action (`Move to tab` undone, `Rename` input blurred, `Delete` plus an open). Three guards close this:
 
@@ -116,11 +116,15 @@ Event containment. The popup renders in a portal, but React events bubble throug
 
 The row no longer handles keys itself (D2), so no row key handler needs a guard.
 
-Hover button visibility. The hover group is `hidden group-hover:flex`. Once the pointer enters the portaled popup, or the internal backdrop of a modal menu, the row loses `:hover` and the trigger would get `display:none`; the positioner tracks its anchor and the popup would jump. `SessionRow` keeps a `menuOpen` state from the menu's `onOpenChange`. While it is true, the hover group renders `flex` and the row meta stays hidden, so the trigger keeps its box.
+Hover button visibility. The hover group is `hidden group-hover:flex`. Once the pointer enters the portaled popup, or the internal backdrop of a modal menu, the row loses `:hover` and the trigger would get `display:none`; the positioner tracks its anchor and the popup would jump. `SessionRow` keeps a `menuOpen` state: `true` from `onOpenChange(true)`, `false` only from `onOpenChangeComplete(false)`, after any exit animation, so the anchor keeps its box until the popup is gone. While it is true, the hover group renders `flex` and the row meta stays hidden, so the trigger keeps its box.
 
 Focus after close. Base UI `Menu.Popup` takes `finalFocus` (`boolean | RefObject | (closeType) => …`, `MenuPopup.d.ts:28`), and `Menu.Root` takes `onOpenChangeComplete(open)` (`MenuRoot.d.ts:52`). `SessionMenu` records the picked item in a ref when an item is clicked and runs its action in `onOpenChangeComplete(false)`, after the popup is gone. So the menu's focus return never competes with the action's own focus move. Per surface:
 
-- Sidebar: `finalFocus` returns `true` (back to the trigger, zone `sidebar`) when no item was picked, else `false`. `Open beside` moves the focus to the terminal through D1; on no room it focuses the sidebar zone root again. `Rename` runs the Pencil steps (`setEditName`, `setEditing(true)`), so the `autoFocus` input mounts after the menu is gone and keeps the focus. `Delete` opens the confirm dialog, which takes the focus.
+- Sidebar: `finalFocus` is always a ref to the row's root element, never the trigger and never `false`. The row is always displayed and sits in the sidebar zone, so the zone root's `onKeyDown` gets the arrows and `Enter` again. The hover button is a bad target: once `menuOpen` turns false it can be `display:none`. The action runs after this focus return, and moves the focus only when it has a destination of its own:
+  - `Open beside` with room: the new pane's terminal, through D1. With no room it does nothing more, and the row keeps the focus.
+  - `Rename`: the Pencil steps (`setEditName`, `setEditing(true)`), so the `autoFocus` input mounts after the menu is gone and keeps the focus.
+  - `Delete`: the confirm dialog, which returns the focus to the row on Cancel, because the row held it when the dialog opened.
+  - `Move to tab`: stays on the row in zone `sidebar`. The user acted from the sidebar and keeps working there; the session they moved stays highlighted under the cursor. The TopBar sends the focus to the terminal instead, because its trigger is outside every zone.
 - TopBar: `finalFocus` is always `false`. After the action, or with no item picked, the zone becomes `terminal` and `focusActive()` runs in a rAF (`docs/patterns.md` §5.1). `Close tab` unmounts the trigger and `Move to tab` leaves the focus on a TopBar button outside every zone, so a return to the trigger would leave the keyboard dead.
 
 Alternatives considered:
@@ -190,3 +194,13 @@ Changes after the first plan review (verdict REVISE, 3 high, 3 medium, 2 low):
 - D3, modal buttons (medium): the suggestion chips and the remove-shell button take the `Ctrl+Enter` branch first, so it never adds or removes a shell.
 - Tasks (low): walk and test steps for TopBar `Ctrl+click`, collapsed-sidebar `Ctrl+click`, the `continue` resume, and the no-room focus.
 - D2 (low): the `NumpadEnter` justification now matches the registry, which maps `enter` to `Enter` only.
+
+## Revision 2: plan review round 2
+
+Changes after the second plan review (verdict REVISE; round-1 items confirmed; checked against the merged FRI-639 code):
+
+- D5, sidebar focus (high): `finalFocus` is always the row's root element. `Move to tab`, a refused `Open beside`, a dismiss and a canceled `Delete` leave the focus on the row in zone `sidebar`; three new scenarios state it.
+- D1, no-room click (medium): the zone becomes `sidebar` with the clicked row focused, the state the sidebar's mouse down already sets. The scenario was rewritten to match.
+- D2, `Enter` source (low): plain `Enter` resolves its row through `[data-nav-selected='true']`, like `Ctrl+Enter`.
+- D5, `menuOpen` (low): it turns false in `onOpenChangeComplete(false)`, after the exit animation.
+- implementation.md (low): refreshed against the merged FRI-639 code; the TopBar trigger keeps `aria-current` and `PANE_MARKER_CLASS`.

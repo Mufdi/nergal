@@ -38,14 +38,14 @@ The `beside` placement SHALL use the open rules of `session-panes`. A session al
 - **THEN** `start_claude_session` is called for `s5` with `resume` `"continue"`
 
 #### Scenario: Ctrl+click with no room
-- **GIVEN** the layout holds `[s1, s2]` and the row has room for 2 panes only
+- **GIVEN** the layout holds `[s1, s2]`, the row has room for 2 panes only, and the terminal zone has focus
 - **WHEN** the user presses `Ctrl` and clicks the sidebar row of `s3`
 - **THEN** the layout holds `[s1, s2]`
 - **AND** an info toast reads `No room for another pane`
-- **AND** `focusZoneAtom` keeps the value it had before the click
+- **AND** `focusZoneAtom` is `"sidebar"` and the row of `s3` holds DOM focus, as after any mouse down in the sidebar
 
 ### Requirement: Ctrl+Enter opens the selected sidebar session beside
-When the event target is inside the sidebar zone and the selected sidebar row is a session row, `Ctrl+Enter` SHALL open that session beside and SHALL NOT toggle the fullscreen terminal. The selected row SHALL be the row that shows the selection highlight, the same row for the fullscreen check and for the open. In every other case `Ctrl+Enter` SHALL keep its current behavior. One `Ctrl+Enter` SHALL open at most one session.
+When the event target is inside the sidebar zone and the selected sidebar row is a session row, `Ctrl+Enter` SHALL open that session beside and SHALL NOT toggle the fullscreen terminal. The selected row SHALL be the row that shows the selection highlight, for the fullscreen check, for `Ctrl+Enter` and for `Enter`. In every other case `Ctrl+Enter` SHALL keep its current behavior. One `Ctrl+Enter` SHALL open at most one session.
 
 #### Scenario: Ctrl+Enter on a selected session row
 - **GIVEN** the sidebar zone has focus, the selected row is session `s2`, the layout holds `[s1]` with room for 2 panes, and `terminalFullscreenAtom` is false
@@ -67,6 +67,11 @@ When the event target is inside the sidebar zone and the selected sidebar row is
 - **GIVEN** the user moved into the sidebar zone with `Alt+←`, so the first row is highlighted, and that row is session `s4`
 - **WHEN** the user presses `Ctrl+Enter`
 - **THEN** `s4` opens beside and no other session opens
+
+#### Scenario: Enter opens the highlighted row
+- **GIVEN** the user moved into the sidebar zone with `Alt+←`, so the first row is highlighted, that row is session `s4`, and the layout holds `[s1]`
+- **WHEN** the user presses `Enter`
+- **THEN** the layout holds `[s4]`
 
 #### Scenario: A row with DOM focus does not open a second session
 - **GIVEN** the sidebar row of `s3` holds DOM focus after a right-click, and the highlighted row is `s2`
@@ -161,7 +166,22 @@ A click or key inside the open menu SHALL act only on the menu. It SHALL NOT als
 - **THEN** the layout holds `[s1]` and `s2` is in no pane
 
 ### Requirement: Focus after the sidebar menu closes
-An item's action SHALL run after the menu has closed, so the menu never moves focus after it. With no item picked, focus SHALL return to the menu's trigger in zone `sidebar`. `Open beside` SHALL focus the new pane's terminal, or the sidebar zone when there is no room. `Rename` SHALL leave focus in the row's rename input. `Delete` SHALL leave focus in the delete confirm dialog.
+When the menu closes, focus SHALL return to the session's row in zone `sidebar`, never to the hover button. The item's action SHALL run after that. `Open beside` with room SHALL then move focus to the new pane's terminal. `Rename` SHALL move it to the rename input, and `Delete` to the confirm dialog. `Move to tab`, a refused `Open beside`, a dismiss, and a canceled delete SHALL leave it on the row.
+
+#### Scenario: Arrows work after Move to tab from the sidebar
+- **GIVEN** the layout holds `[s1, s2]` and the user opened the sidebar menu of `s2`
+- **WHEN** the user picks `Move to tab` and presses `ArrowDown`
+- **THEN** the row of `s2` held DOM focus after the close, `focusZoneAtom` is `"sidebar"`, and the sidebar highlight moves down one row
+
+#### Scenario: A canceled delete returns to the row
+- **GIVEN** the user opened the sidebar menu of `s3` and picked `Delete`
+- **WHEN** the user cancels the confirm dialog
+- **THEN** the row of `s3` holds DOM focus and `focusZoneAtom` is `"sidebar"`
+
+#### Scenario: Escape on the hover menu with the pointer away
+- **GIVEN** the user opened the menu of `s3` with `Session actions` and moved the pointer outside the row
+- **WHEN** the user presses `Escape`
+- **THEN** the row of `s3` holds DOM focus and `focusZoneAtom` is `"sidebar"`
 
 #### Scenario: Rename from the context menu keeps the input
 - **GIVEN** the user right-clicked the sidebar row of `s3`

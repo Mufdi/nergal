@@ -11,7 +11,7 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 1,
+    "rounds": 2,
     "verdict": "REVISE"
   },
   "interview_answers": {
@@ -30,6 +30,11 @@
       "ts": "2026-12-01",
       "type": "iprev",
       "note": "R1 REVISE (3 high, 3 medium, 2 low): menu event containment, hover trigger visibility, finalFocus/actions after close, one Ctrl+Enter selection source, no row Enter handler, modal chip/remove-shell Ctrl+Enter, walk gaps, NumpadEnter justification; all 8 addressed in Revision 1"
+    },
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R2 REVISE (1 high, 1 medium, 3 low; round-1 items confirmed against merged FRI-639): sidebar finalFocus to the row root, no-room click zone sidebar, Enter via data-nav-selected, menuOpen off on open-change-complete, implementation refs refreshed; all 5 addressed in Revision 2"
     }
   ]
 }

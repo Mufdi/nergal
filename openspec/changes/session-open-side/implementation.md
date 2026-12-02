@@ -1,15 +1,15 @@
 # Implementation Plan: session-open-side
 
-> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-639-panes` 43b03cc2 (same source tree as main a65b7e9c). FRI-639 symbols are planned, not built yet: they come from `openspec/changes/session-panes/implementation.md` and are marked "(FRI-639)". Build this change after FRI-639.
+> Grounded in current codebase, symbols verified 2026-12-01 on `mufdidev/fri-640-641-plan` e048c851, which holds the merged FRI-639 build. FRI-639 symbols below are real code, cited by `path:line`.
 
 ## Verified codebase facts (do not re-assume)
 
 Sidebar (`src/components/layout/Sidebar.tsx`):
 
 - The hover-letter listener runs at window capture, bails on any modifier and on inputs, then clicks `[aria-label="Delete"]` or `[aria-label="Rename"]` inside the hovered row, or the selected row when the zone is `sidebar` (`:80-113`). It has no guard for a menu.
-- `focusZone("sidebar")` sets `data-nav-selected` on the first row in the DOM and never writes `sidebarSelectedIdxAtom` (`src/stores/shortcuts.ts:234-242`), so the atom index and the highlighted row can differ.
+- `focusZone("sidebar")` sets `data-nav-selected` on the first row in the DOM and never writes `sidebarSelectedIdxAtom` (`src/stores/shortcuts.ts:235-243`, inside `focusZone` at `:216`), so the atom index and the highlighted row can differ.
 - The registry maps `enter` to `Enter` only (`src/lib/keymap.ts:21`); `Ctrl+NumpadEnter` never matched `fullscreen-terminal`.
-- `handleSidebarKeyDown` bails on `ctrlKey`, `altKey` or `shiftKey` first (`:126`), skips inputs (`:128`), skips targets inside `[role="dialog"]` because portaled React events bubble through the React tree (BUG-16, `:129-132`), and clicks the selected `[data-nav-item]` on `Enter` (`:154-157`). The zone root is the `div` with `data-focus-zone="sidebar"` (`:161`).
+- `handleSidebarKeyDown` bails on `ctrlKey`, `altKey` or `shiftKey` first (`:126`), skips inputs (`:128`), skips targets inside `[role="dialog"]` because portaled React events bubble through the React tree (BUG-16, `:129-132`), resolves `selectedItem` from `items[sidebarSelectedIdx]` (`:139-140`), and clicks it on `Enter` (`:154-157`). The zone root is the `div` with `data-focus-zone="sidebar"` and `onMouseDown={handleSidebarFocus}` (`:161`); `handleSidebarFocus` sets the zone to `sidebar` on every mouse down inside it (`:71-75`). A row is `tabIndex={0}`, so a mouse down also gives it DOM focus.
 - `useSessionActions` holds rename and delete for the expanded and collapsed sidebar (`:214-247`).
 - Collapsed sidebar icon click: `onClick={() => setActiveSessionId(s.id)}` (`:278`).
 - `handleSessionClick(session)`: transcript tab for a `completed` session (`:597-600`), `continue` launch mode when not fresh and no terminal (`:606-608`), `setActiveSessionId` (`:609`), zone `terminal` and `focusActive` in a rAF (`:610-611`).
@@ -33,14 +33,14 @@ Sidebar (`src/components/layout/Sidebar.tsx`):
 
 TopBar (`src/components/layout/TopBar.tsx`):
 
-- `handleSelectTab(id)` sets the active session (`:378-380`). `handleMiddleClick` (`:403`). Tab strip map (`:475`); each tab is a `draggable` `<button>` with `onClick={() => handleSelectTab(tabId)}` and `onMouseDown={(e) => handleMiddleClick(tabId, e)}` (`:484-498`).
+- `handleSelectTab(id)` sets the active session (`:387-389`). `handleMiddleClick` (`:412`). Tab strip map (`:484`); `paneMarker = paneTabMarker(tabId, paneLayout)` (`:488`). Each tab is a `draggable` `<button>` (`:495-510`) with `aria-current` for the focused pane (`:498`), `onClick={() => handleSelectTab(tabId)}` (`:499`), `onMouseDown={(e) => handleMiddleClick(tabId, e)}` (`:500`), drag handlers (`:501-504`), and a class string ending in `PANE_MARKER_CLASS[paneMarker ?? "none"]` (`:509`; the map is at `:223-226`).
 - `softCloseSessionAction(sessionId)` (`src/stores/sessionTabs.ts:91`).
 
 Keyboard dispatcher (`src/hooks/useKeyboardShortcuts.ts`):
 
 - Window-capture `keydown` (`:377`). Returns early while `[data-slot="dialog-content"]` exists (`:260-261`), so a modal owns `Ctrl+Enter`.
 - `inNonTerminalField` covers inputs, textareas, CodeMirror, contenteditable and the worktree gate, outside the terminal zone (`:281-287`). `fullscreen-terminal` returns without `preventDefault` when it is true (`:351`), so the event continues to React handlers.
-- Registry match by `e.code` and exact modifiers (`:308-316`). `fullscreen-terminal` is `ctrl+enter` (`src/stores/shortcuts.ts:704-710`); it flips `terminalFullscreenAtom` (`src/stores/layout.ts:68`).
+- Registry match by `e.code` and exact modifiers (`:308-316`). `fullscreen-terminal` is `ctrl+enter` (`src/stores/shortcuts.ts:741-747`); it flips `terminalFullscreenAtom` (`src/stores/layout.ts:68`).
 
 Session activation (`src/stores/sessionActivation.ts:10-24`): adds the session to its workspace, expands the workspace, adds the id to `freshSessionsAtom`, sets `activeSessionIdAtom`. Test file `src/stores/sessionActivation.test.ts` exists.
 
@@ -55,13 +55,13 @@ Menu primitives:
 
 Tests: vitest runs `src/**/*.test.ts` in the node environment (`vitest.config.ts`), so pure helpers and Jotai store actions are testable; components are covered by the walk.
 
-FRI-639 symbols used (planned in `openspec/changes/session-panes/implementation.md`):
+FRI-639 symbols used (merged):
 
-- `paneLayoutAtom`, `paneCountAtom` in `src/stores/workspace.ts`.
-- Pure helpers in `src/lib/paneLayout.ts`: `paneIndexOf(layout, sessionId)`, `openPaneBeside(layout, sessionId, capacity)` returning `{ layout, result: "focused" | "filled" | "opened" | "no-room" }`.
-- Store actions in `src/stores/panes.ts`: `openInNewPaneAction({ sessionId, capacity })` (returns the result, pushes the `No room for another pane` toast on `"no-room"`), `replaceFocusedPaneAction(sessionId)`, `closePaneAction(index)`.
-- `measurePaneCapacity()` in `src/components/terminal/paneRoom.ts` (DOM read; returns 1 without the pane row).
-- Shortcut entries `close-pane` (`leader u`) and `open-tab-in-pane` (`leader i`) in `src/stores/shortcuts.ts`.
+- `paneLayoutAtom` (`src/stores/workspace.ts:90`), `activeSessionIdAtom` (`:94`), `paneCountAtom` (`:98`).
+- Pure helpers in `src/lib/paneLayout.ts`: `paneIndexOf(layout, sessionId)` (`:42`), `openPaneBeside(layout, sessionId, capacity)` (`:68`) returning `{ layout, result: OpenPaneResult }` (`:16`), `MIN_PANE_COLS` (`:25`).
+- Store actions in `src/stores/panes.ts`: `openInNewPaneAction({ sessionId, capacity })` (`:34-49`; returns the result and pushes the `No room for another pane` toast on `"no-room"`), `replaceFocusedPaneAction(sessionId)` (`:51-53`), `closePaneAction(index)` (`:55-57`), all through `commitLayout`.
+- `measurePaneCapacity()` (`src/components/terminal/paneRoom.ts:4-8`; returns 1 without `[data-pane-row]`).
+- Shortcut entries `open-tab-in-pane` (`leader i`, `src/stores/shortcuts.ts:518`) and `close-pane` (`leader u`, `:519`).
 
 ## Execution order
 
@@ -98,7 +98,7 @@ None calls `terminalService`. Capacity comes from the caller.
 - `src/components/ui/dropdown-menu.tsx`: `MenuRoot` / `MenuTrigger` (from `@base-ui/react/menu`), `ContextMenuRoot` / `ContextMenuTrigger` (from `@base-ui/react/context-menu`), `MenuContent` (`Portal` > `Positioner sideOffset={4}` `z-[60]` > `Popup` with `rounded-md border border-border bg-card py-1 shadow-lg outline-none`, plus `data-slot="menu-content"`), `MenuItem` (`flex items-center gap-2 px-2 py-1 text-[11px] cursor-pointer outline-none data-highlighted:bg-secondary data-highlighted:text-foreground`, a `destructive` variant with `text-red-400`), `MenuSeparator`. Follow the `select.tsx` file structure.
 - `src/components/session/SessionMenu.tsx`: props `session`, `surface`, `canDelete`, callbacks `onOpenBeside`, `onMoveToTab`, `onRename?`, `onDelete?`, `onCloseTab?`, `onClosed?` (TopBar: runs after every close). Reads `paneLayoutAtom` for `inPane` and the pane count, calls `sessionMenuItems`, renders one `MenuItem` per id. Item text is the label only; `Open beside` shows a muted `Ctrl+click` hint on the right.
   - An item click only stores its id in `pickedRef`; the menu closes. `onOpenChangeComplete(false)` runs the stored action, clears the ref, then calls `onClosed`. So no action runs while the popup still owns the focus.
-  - `finalFocus`: sidebar `() => pickedRef.current === null` (trigger on a plain dismiss, nothing after an action); TopBar `false`.
+  - `finalFocus`: sidebar, always a ref to the row's root element (`rowRef`, passed by `SessionRow`); TopBar `false`. The sidebar focus return happens before the action, and the action moves the focus only when it has its own destination (design D5).
   - The roots (`MenuRoot` for the hover button, `ContextMenuRoot` for right-click) live in `SessionRow` and `TopBar`; `SessionMenu` renders the `MenuContent` and wires `onOpenChangeComplete` through a prop the root passes, or `SessionMenu` exports a small `useSessionMenu()` hook returning `{ pickedRef, onOpenChangeComplete, finalFocus }`. Pick one at build; the behavior above is the contract.
 
 ### 4. Sidebar and `SessionRow`
@@ -108,14 +108,15 @@ None calls `terminalService`. Capacity comes from the caller.
   - Remove the row's `onKeyDown` (`:89`). `handleSidebarKeyDown` handles `Enter` and `Ctrl+Enter` on the highlighted row; two key paths would open two sessions on one `Ctrl+Enter`.
   - Wrap the root in `ContextMenuRoot` with the root `div` as `ContextMenuTrigger` (`render`), and put `SessionMenu` (`surface="sidebar"`) in it.
   - Add a third hover button with `aria-label="Session actions"`, a `MoreHorizontal` icon at `size-2.5`, the row's hover-button classes, and a `Tooltip` `Session actions`; it is a `MenuTrigger` inside its own `MenuRoot` and stops click propagation.
-  - `menuOpen` state, set from `onOpenChange` of both roots. While true, the hover group (`:187`) renders `flex` instead of `hidden group-hover:flex`, and the meta span (`:175`) stays hidden, so the trigger keeps its box under a portaled popup.
-  - Menu `Rename` runs the Pencil steps (`setEditName(session.name)`, `setEditing(true)`) from `onOpenChangeComplete(false)`, so the `autoFocus` input mounts after the popup is gone. Menu `Delete` runs `onDelete()` there too.
+  - `menuOpen` state: `true` from `onOpenChange(true)` of either root, `false` only from `onOpenChangeComplete(false)`, so the hover group keeps its box through any exit animation. While true, the hover group (`:187`) renders `flex` instead of `hidden group-hover:flex`, and the meta span (`:175`) stays hidden, so the trigger keeps its box under a portaled popup.
+  - `rowRef` on the root `div`, passed to `SessionMenu` as the sidebar `finalFocus`. After `Move to tab`, a dismiss (also `Escape` on the hover menu with the pointer away), a refused `Open beside` or a canceled `Delete`, the row holds the focus and the zone stays `sidebar`, so `handleSidebarKeyDown` gets the next arrow.
+  - Menu `Rename` runs the Pencil steps (`setEditName(session.name)`, `setEditing(true)`) from `onOpenChangeComplete(false)`, so the `autoFocus` input mounts after the popup is gone. Menu `Delete` runs `onDelete()` there too; the confirm returns the focus to the row on Cancel because the row held it when the confirm opened.
 - `Sidebar.tsx`:
-  - `handleSessionClick(session, placement = "focused")`: keep `:597-608`; then `openSessionAction({ sessionId, placement, capacity: measurePaneCapacity() })`; on `"no-room"` return before the focus lines; else keep `:610-611`.
+  - `handleSessionClick(session, placement = "focused")`: keep `:597-608`; then `openSessionAction({ sessionId, placement, capacity: measurePaneCapacity() })`; on `"no-room"` return before the focus lines; else keep `:610-611`. For a click, `"no-room"` leaves zone `sidebar` with the clicked row focused, the state `handleSidebarFocus` and the mouse down already set; nothing restores the previous zone.
   - Pass `onOpenBeside={() => handleSessionClick(s, "beside")}` and `onMoveToTab={() => moveSessionToTab(s.id)}` to `SessionRow` (`:861-870`).
   - Collapsed icon (`:278`): `onClick={(e) => openPlacement(e) === "beside" ? openSession({ sessionId: s.id, placement: "beside", capacity: measurePaneCapacity() }) : setActiveSessionId(s.id)}`.
   - `handleSidebarKeyDown`: add `if (target?.closest('[role="menu"]')) return;` next to the dialog guard. New order: the input guard (`:128`), the dialog guard, the menu guard, the `Ctrl+Enter` branch, then the modifier bail (`:126`) and the rest. The `Ctrl+Enter` branch: when `e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.code === "Enter" || e.code === "NumpadEnter")`, read `row = container.querySelector<HTMLElement>(SIDEBAR_SELECTED_SESSION_SELECTOR)` (the dispatcher's selector, not `items[sidebarSelectedIdx]`); when found, `preventDefault()` and `row.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }))`.
-  - `Open beside` from the sidebar menu on `"no-room"`: focus the sidebar zone root (`[data-focus-zone='sidebar']`) again and keep the zone `sidebar`, because `finalFocus` was `false`.
+  - The plain `Enter` branch (`:154-157`) resolves its row the same way, `container.querySelector<HTMLElement>("[data-nav-selected='true']")` (any nav row, so a workspace row still toggles), instead of `selectedItem`. Arrows keep using `sidebarSelectedIdx`.
   - Hover-letter listener (`:80-113`): return when `target?.closest('[role="menu"]')`.
   - `spawnSession(..., placement = "focused")`: replace `addAndActivateSession(session)` (`:641`) with `addAndPlaceSession({ session, placement, capacity: measurePaneCapacity() })`. The modal mount (`:949-953`) forwards the fourth `onPick` argument.
 
@@ -130,8 +131,8 @@ Next to `inNonTerminalField` (`:281-287`), compute `inSidebarZone = !!target?.cl
 
 ### 7. TopBar
 
-- Tab `onClick` (`:488`): ignore a target outside the button's DOM (same `contains` guard as `SessionRow`); then `openPlacement(e) === "beside"` → `openSession({ sessionId: tabId, placement: "beside", capacity: measurePaneCapacity() })` and, unless the result is `"no-room"`, zone `terminal` + `focusActive()` in a rAF; else `handleSelectTab(tabId)`.
-- Wrap the tab `<button>` in `ContextMenuRoot` with the button as `ContextMenuTrigger` (`render`, keep every existing prop). `SessionMenu` with `surface="topbar"`, `onCloseTab={() => softCloseSession(tabId)}`. `finalFocus={false}`. `onClosed` runs after every close, with or without a picked item: set the zone to `terminal` and call `focusActive()` in a rAF (`docs/patterns.md` §5.1). `Close tab` unmounts the trigger and `Move to tab` leaves the focus on a button outside every zone, so the terminal is the only valid target.
+- Tab `onClick` (`:499`): ignore a target outside the button's DOM (same `contains` guard as `SessionRow`); then `openPlacement(e) === "beside"` → `openSession({ sessionId: tabId, placement: "beside", capacity: measurePaneCapacity() })` and, unless the result is `"no-room"`, zone `terminal` + `focusActive()` in a rAF; else `handleSelectTab(tabId)`.
+- Wrap the tab `<button>` (`:495-510`) in `ContextMenuRoot` with the button as `ContextMenuTrigger` (`render`). Keep every existing prop: `key`, `draggable`, `aria-current` (`:498`), the click, mouse-down and drag handlers, and the full class string including `PANE_MARKER_CLASS[paneMarker ?? "none"]` (`:509`). `SessionMenu` with `surface="topbar"`, `onCloseTab={() => softCloseSession(tabId)}`. `finalFocus={false}`. `onClosed` runs after every close, with or without a picked item: set the zone to `terminal` and call `focusActive()` in a rAF (`docs/patterns.md` §5.1). `Close tab` unmounts the trigger and `Move to tab` leaves the focus on a button outside every zone, so the terminal is the only valid target.
 
 ### 8. Docs
 
@@ -143,13 +144,13 @@ Next to `inNonTerminalField` (`:281-287`), compute `inSidebarZone = !!target?.cl
 
 - [Step 2: a new session created beside is hidden on no room] → The pre-check uses the same pure helper as the action, so it cannot disagree with it. A store test covers the fallback.
 - [Step 4: the menu leaks clicks, `Enter`, `d` or `r` into the row or the sidebar] → The row and tab click handlers ignore targets outside their DOM; both sidebar key handlers guard `[role="menu"]`; the row has no key handler. Walk 9.5 and 9.6 use the right-click and the hover-button menus.
-- [Step 4: the menu's focus return fights the action] → Actions run in `onOpenChangeComplete(false)` with `finalFocus` false after a pick. Walk 9.5 renames from both sidebar menus and types after TopBar `Close tab` and `Move to tab`.
+- [Step 4: the menu's focus return fights the action, or lands on `body`] → Actions run in `onOpenChangeComplete(false)`, after the sidebar `finalFocus` returned the focus to the always-visible row; the TopBar sends it to the terminal. Walk 9.5 covers rename from both sidebar menus, `Move to tab`, `Delete` → Cancel and a hover-menu `Escape` followed by arrows, and typing after TopBar `Close tab` and `Move to tab`.
 - [Step 4: the hover trigger vanishes under its open menu] → `menuOpen` keeps the hover group displayed. Walk 9.5 moves the pointer onto the open menu.
 - [Step 4: the hover menu button also opens the session] → The trigger stops click propagation. Walk 9.5.
 - [Step 4: moving the input and dialog guards above the modifier bail changes a path] → The guards only return early, so a modified key that used to bail still does nothing. Today's `Enter` and arrows keep their order.
 - [Step 5: `Ctrl+Enter` yields with a stale selection] → `data-nav-selected` can persist after the user leaves the sidebar, but the yield also needs the event target inside the sidebar zone. Walk 9.3 presses `Ctrl+Enter` in the terminal after a sidebar selection.
-- [Step 7: the context-menu trigger breaks tab drag or middle-click] → Render the existing button through `render` with all its props. Walk 9.5.
-- [FRI-639 renames an action] → Re-check the "FRI-639 symbols used" list against `src/stores/panes.ts` and `src/lib/paneLayout.ts` before step 2.
+- [Step 7: the context-menu trigger breaks tab drag, middle-click or the pane marker] → Render the existing button through `render` with all its props, `aria-current` and `PANE_MARKER_CLASS` included. Walk 9.5.
+- [FRI-639 follow-up fixes move a symbol] → Re-check the "FRI-639 symbols used" list against `src/stores/panes.ts` and `src/lib/paneLayout.ts` before step 2.
 
 ## Verification
 

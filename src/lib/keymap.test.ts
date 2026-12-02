@@ -7,6 +7,7 @@ import {
   comboSignature,
   validateCombo,
   formatKeyParts,
+  eventToKeys,
 } from "@/lib/keymap";
 
 describe("parseKeys", () => {
@@ -145,5 +146,32 @@ describe("validateCombo", () => {
 describe("formatKeyParts", () => {
   it("renders the space token as Space", () => {
     expect(formatKeyParts("ctrl+space")).toEqual(["Ctrl", "Space"]);
+  });
+});
+
+describe("ctrl+{ token (key right of Ñ)", () => {
+  it("parses to ctrl only on code Quote", () => {
+    expect(parseKeys("ctrl+{")).toEqual({ ctrl: true, shift: false, alt: false, code: "Quote" });
+  });
+
+  it("has a stable combo signature", () => {
+    expect(comboSignature("ctrl+{")).toBe("c:Quote");
+  });
+
+  it("is accepted by validateCombo", () => {
+    expect(validateCombo("ctrl+{", "focus-panel", [{ id: "focus-panel", keys: "ctrl+{" }])).toEqual({ ok: true });
+  });
+
+  it("accepts ctrl+shift+j as a rebind of focus-panel", () => {
+    expect(validateCombo("ctrl+shift+j", "focus-panel", [{ id: "focus-panel", keys: "ctrl+{" }])).toEqual({ ok: true });
+  });
+
+  it("records ctrl+{ when Ctrl and the Quote key are captured", () => {
+    const e = { key: "{", code: "Quote", ctrlKey: true, shiftKey: false, altKey: false } as KeyboardEvent;
+    expect(eventToKeys(e)).toBe("ctrl+{");
+  });
+
+  it("renders as Ctrl and {", () => {
+    expect(formatKeyParts("ctrl+{")).toEqual(["Ctrl", "{"]);
   });
 });

@@ -9,7 +9,8 @@ vi.mock("@/lib/tauri", () => ({
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
 
-import { shortcutRegistryAtom } from "@/stores/shortcuts";
+import { shortcutRegistryAtom, resolvedShortcutsAtom } from "@/stores/shortcuts";
+import { configAtom } from "@/stores/config";
 import { appStore } from "@/stores/jotaiStore";
 import { comboSignature } from "@/lib/keymap";
 
@@ -49,5 +50,23 @@ describe("shortcut registry conflict detection", () => {
     const registry = appStore.get(shortcutRegistryAtom);
     const ids = registry.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("focus-panel registry entry", () => {
+  it("is registered on ctrl+{", () => {
+    const found = appStore.get(shortcutRegistryAtom).find((a) => a.id === "focus-panel");
+    expect(found?.keys).toBe("ctrl+{");
+  });
+
+  it("resolves to the user override from the shared config", () => {
+    const base = appStore.get(configAtom);
+    appStore.set(configAtom, { ...base, keymap_overrides: { "focus-panel": "ctrl+shift+j" } });
+    try {
+      const resolved = appStore.get(resolvedShortcutsAtom).find((a) => a.id === "focus-panel");
+      expect(resolved?.keys).toBe("ctrl+shift+j");
+    } finally {
+      appStore.set(configAtom, base);
+    }
   });
 });

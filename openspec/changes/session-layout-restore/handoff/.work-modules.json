@@ -11,8 +11,8 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 1,
+    "verdict": "REVISE"
   },
   "interview_answers": {
     "split": "FRI-589 split (user, 2026-12-01): FRI-639 pane model and rendering; FRI-640 open beside / pane<->tab; FRI-641 layout persistence and restore with a queued relaunch.",
@@ -26,5 +26,11 @@
     "edge_cases": "User does not want extreme pathological edge cases hunted; plan for realistic use.",
     "persistence": "User chose the SQLite table (migration 034, single-row session_layout with layout JSON, dedicated get/save commands) over a backend-owned config key (2026-12-01)."
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-12-01",
+      "type": "iprev",
+      "note": "R1 REVISE (3 high, 5 medium, 6 low); all 14 items addressed in Revision 1: gated spawn helper drops on any failure, user-resize gate keeps intended widths, migration slot 34 kept on rollback, gate before the container, pane-based queue drop, deferred focus guard, refreshed anchors, parallel close flush, in-flight save tracking, restore zone after a frame, no-op first start, skipped restore saves current layout, restore try/catch"
+    }
+  ]
 }

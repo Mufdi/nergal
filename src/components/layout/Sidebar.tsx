@@ -12,7 +12,17 @@ import {
   deleteWorkspaceWithGraceAction,
 } from "@/stores/pendingDeletes";
 import { workspaceDefaultPinsMapAtom, loadWorkspaceDefaultPinsAtom } from "@/stores/pinnedNotes";
-import { addAndActivateSessionAtom } from "@/stores/sessionActivation";
+import {
+  addAndPlaceSessionAction,
+  moveSessionToTabAction,
+  openSessionAction,
+} from "@/stores/sessionPlacement";
+import {
+  openPlacement,
+  SIDEBAR_SELECTED_SESSION_SELECTOR,
+  type SessionPlacement,
+} from "@/lib/sessionOpenIntent";
+import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import { focusZoneAtom, previousNonTerminalZoneAtom, triggerResumeSessionAtom, triggerNewSessionAtom, triggerAddWorkspaceAtom, triggerMergeAtom, triggerJumpToProjectAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
 import {
   workspacesAtom,
@@ -83,6 +93,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
       if (e.key !== "d" && e.key !== "D" && e.key !== "r" && e.key !== "R") return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (target?.closest('[role="menu"]')) return;
       const mouseHovered = document.querySelectorAll<HTMLElement>(
         "[data-focus-zone='sidebar'] [data-nav-item]:hover",
       );
@@ -123,15 +134,34 @@ export function Sidebar({ collapsed }: SidebarProps) {
   }
 
   function handleSidebarKeyDown(e: React.KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.shiftKey) return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
     // Radix portals out of the DOM tree but React events still bubble through
     // the React tree to this handler; without this guard, Enter inside a modal
     // would click the hovered sidebar row (BUG-16).
     if (target?.closest('[role="dialog"]')) return;
+    if (target?.closest('[role="menu"]')) return;
+    // The button's own Enter opens its menu; the highlighted-row click below would open that row too.
+    if (e.key === "Enter" && target?.closest('button, [aria-haspopup]')) return;
 
     const container = e.currentTarget as HTMLElement;
+
+    if (
+      e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      (e.code === "Enter" || e.code === "NumpadEnter")
+    ) {
+      const row = container.querySelector<HTMLElement>(SIDEBAR_SELECTED_SESSION_SELECTOR);
+      if (row) {
+        e.preventDefault();
+        row.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+      }
+      return;
+    }
+
+    if (e.ctrlKey || e.altKey || e.shiftKey) return;
 
     const items = Array.from(container.querySelectorAll<HTMLElement>("[data-nav-item]"));
     if (items.length === 0) return;
@@ -151,9 +181,12 @@ export function Sidebar({ collapsed }: SidebarProps) {
     } else if (e.key === "ArrowLeft" && selectedItem?.dataset.navExpanded === "true") {
       e.preventDefault();
       selectedItem.click();
-    } else if (e.key === "Enter" && selectedItem) {
-      e.preventDefault();
-      selectedItem.click();
+    } else if (e.key === "Enter") {
+      const highlighted = container.querySelector<HTMLElement>("[data-nav-selected='true']");
+      if (highlighted) {
+        e.preventDefault();
+        highlighted.click();
+      }
     }
   }
 
@@ -250,6 +283,8 @@ function CollapsedSidebar() {
   const workspaces = useAtomValue(workspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
+  const openSession = useSetAtom(openSessionAction);
+  const setFocusZone = useSetAtom(focusZoneAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
@@ -275,7 +310,16 @@ function CollapsedSidebar() {
       {sessionsWithWs.map(({ session: s, workspace }) => (
         <Tooltip key={s.id}>
           <TooltipTrigger
-            onClick={() => setActiveSessionId(s.id)}
+            onClick={(e) => {
+              if (openPlacement(e) !== "beside") {
+                setActiveSessionId(s.id);
+                return;
+              }
+              const result = openSession({ sessionId: s.id, placement: "beside", capacity: measurePaneCapacity() });
+              if (result === "no-room") return;
+              setFocusZone("terminal");
+              requestAnimationFrame(() => terminalService.focusActive());
+            }}
             className={`flex size-4 items-center justify-center rounded transition-colors ${
               s.id === activeSessionId ? "bg-secondary" : "hover:bg-secondary/50"
             }`}
@@ -345,7 +389,9 @@ function WorkspacesView() {
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const setLaunchMode = useSetAtom(sessionLaunchModeAtom);
   const freshSessions = useAtomValue(freshSessionsAtom);
-  const addAndActivateSession = useSetAtom(addAndActivateSessionAtom);
+  const addAndPlaceSession = useSetAtom(addAndPlaceSessionAction);
+  const openSession = useSetAtom(openSessionAction);
+  const moveSessionToTab = useSetAtom(moveSessionToTabAction);
   const expandedFromAtom = useAtomValue(expandedWorkspaceIdsAtom);
   const setExpandedAtom = useSetAtom(expandedWorkspaceIdsAtom);
   const openTab = useSetAtom(openTabAction);
@@ -593,7 +639,7 @@ function WorkspacesView() {
     deleteWorkspaceWithGrace(ws);
   }
 
-  function handleSessionClick(session: Session) {
+  function handleSessionClick(session: Session, placement: SessionPlacement = "focused") {
     if (session.status === "completed") {
       openTab({ tab: { id: `transcript-${session.id}`, type: "transcript", label: `Transcript: ${session.name}`, data: { sessionId: session.id } }, isPinned: true });
       return;
@@ -603,10 +649,10 @@ function WorkspacesView() {
     // the stored agent_internal_session_id when one is on the session row,
     // so this resolves to `claude --resume <uuid>` / `pi --session <uuid>` /
     // `codex resume <id>` / `opencode --session <id>`.
-    if (!freshSessions.has(session.id) && !terminalService.hasTerminal(session.id)) {
-      setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
-    }
-    setActiveSessionId(session.id);
+    const needsContinue = !freshSessions.has(session.id) && !terminalService.hasTerminal(session.id);
+    const result = openSession({ sessionId: session.id, placement, capacity: measurePaneCapacity() });
+    if (result === "no-room") return;
+    if (needsContinue) setLaunchMode((prev) => ({ ...prev, [session.id]: "continue" }));
     setFocusZoneDirect("terminal");
     requestAnimationFrame(() => terminalService.focusActive());
   }
@@ -617,6 +663,7 @@ function WorkspacesView() {
     agentId: string | null,
     launchOptions: LaunchOptions | null,
     envShells: EnvShellDef[] = [],
+    placement: SessionPlacement = "focused",
   ) {
     try {
       const session = await invoke<Session>("create_session", {
@@ -638,7 +685,7 @@ function WorkspacesView() {
         }
       }
 
-      addAndActivateSession(session);
+      addAndPlaceSession({ session, placement, capacity: measurePaneCapacity() });
       setAddingSessionFor(null);
       setNewSessionName("");
       setFocusZoneDirect("terminal");
@@ -865,6 +912,8 @@ function WorkspacesView() {
                     isActive={activeSessionId === s.id}
                     shortcutNumber={shortcutNumber}
                     onSelect={() => handleSessionClick(s)}
+                    onOpenBeside={() => handleSessionClick(s, "beside")}
+                    onMoveToTab={() => moveSessionToTab(s.id)}
                     onRename={(newName) => renameSession(s, newName)}
                     onDelete={() => void deleteSession(s)}
                   />
@@ -946,10 +995,10 @@ function WorkspacesView() {
           workspaceId={agentPicker.workspaceId}
           repoPath={workspaces.find((w) => w.id === agentPicker.workspaceId)?.repo_path ?? null}
           preselectedId={agentPicker.defaultId}
-          onPick={(agentId, launchOptions, envShells) => {
+          onPick={(agentId, launchOptions, envShells, placement) => {
             const { workspaceId, sessionName } = agentPicker;
             setAgentPicker(null);
-            void spawnSession(workspaceId, sessionName, agentId, launchOptions, envShells);
+            void spawnSession(workspaceId, sessionName, agentId, launchOptions, envShells, placement);
           }}
         />
       )}

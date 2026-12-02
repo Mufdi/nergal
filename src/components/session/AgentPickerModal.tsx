@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { KeyHints } from "@/components/ui/KeyHints";
+import { openPlacement, type SessionPlacement } from "@/lib/sessionOpenIntent";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +31,7 @@ interface Props {
     agentId: string,
     launchOptions: LaunchOptions | null,
     envShells: EnvShellDef[],
+    placement: SessionPlacement,
   ) => void;
 }
 
@@ -219,7 +221,7 @@ export function AgentPickerModal({
     (sh, i) => sh.cwd?.trim() && cwdValid[i] !== true,
   );
 
-  function commit(idx: number) {
+  function commit(idx: number, placement: SessionPlacement = "focused") {
     const a = agents[idx];
     if (!a || !a.installed) return;
     // Hard gate: a mistyped directory must be fixed or cleared, not
@@ -240,7 +242,7 @@ export function AgentPickerModal({
         cwd: sh.cwd?.trim() || null,
       }))
       .filter((sh) => sh.command);
-    onPick(a.id, launchOptions, shells);
+    onPick(a.id, launchOptions, shells, placement);
     onOpenChange(false);
   }
 
@@ -248,8 +250,17 @@ export function AgentPickerModal({
     setEnvShells((prev) => prev.map((sh, idx) => (idx === i ? { ...sh, ...patch } : sh)));
   }
 
+  function commitBesideOnCtrlEnter(e: React.KeyboardEvent): boolean {
+    if (e.key !== "Enter" || openPlacement(e) !== "beside") return false;
+    e.preventDefault();
+    e.stopPropagation();
+    commit(selectedIdx, "beside");
+    return true;
+  }
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (agents.length === 0) return;
+    if (commitBesideOnCtrlEnter(e)) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       if (optIdx !== -1) return; // horizontal nav only applies to the agent row
       e.preventDefault();
@@ -440,7 +451,7 @@ export function AgentPickerModal({
                           } else if (e.key === "Enter") {
                             e.preventDefault();
                             e.stopPropagation();
-                            commit(selectedIdx);
+                            commit(selectedIdx, openPlacement(e));
                           }
                         }}
                         placeholder="Prelude — must exit (nvm use, source .env…)"
@@ -485,6 +496,7 @@ export function AgentPickerModal({
                                 setOptIdx(envRowStart + envShells.length);
                               }}
                               onKeyDown={(e) => {
+                                if (commitBesideOnCtrlEnter(e)) return;
                                 if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                                   e.preventDefault();
                                   e.stopPropagation();
@@ -574,7 +586,7 @@ export function AgentPickerModal({
                             if (e.key === "Enter") {
                               e.preventDefault();
                               e.stopPropagation();
-                              commit(selectedIdx);
+                              commit(selectedIdx, openPlacement(e));
                             } else if (
                               e.key === "ArrowLeft"
                               && input.selectionStart === 0
@@ -620,7 +632,7 @@ export function AgentPickerModal({
                       if (e.key === "Enter") {
                         e.preventDefault();
                         e.stopPropagation();
-                        commit(selectedIdx);
+                        commit(selectedIdx, openPlacement(e));
                       } else if (
                         e.key === "ArrowLeft"
                         && input.selectionStart === 0
@@ -653,6 +665,7 @@ export function AgentPickerModal({
                       setOptIdx((prev) => Math.min(prev, addRowIdx - 1));
                     }}
                     onKeyDown={(e) => {
+                      if (commitBesideOnCtrlEnter(e)) return;
                       if (e.key === "ArrowLeft") {
                         e.preventDefault();
                         e.stopPropagation();
@@ -694,6 +707,7 @@ export function AgentPickerModal({
             { keys: "Space", label: "toggle" },
             { keys: "1–9", label: "jump" },
             { keys: "Enter", label: "create" },
+            { keys: "Ctrl+Enter", label: "create beside" },
             { keys: "Esc", label: "cancel" },
           ]}
         />

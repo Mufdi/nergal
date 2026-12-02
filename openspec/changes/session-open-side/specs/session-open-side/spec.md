@@ -24,6 +24,12 @@ Opening a session SHALL use the `focused` placement on a plain click or `Enter`,
 - **WHEN** the user presses `Ctrl+Shift` and clicks the sidebar row of `s2`
 - **THEN** the layout holds `[s2]`
 
+#### Scenario: Ctrl+click on a collapsed-sidebar icon moves the keyboard to the terminal
+- **GIVEN** the sidebar is collapsed, the layout holds `[s1]` with room for 2 panes, and `s2` is in no pane
+- **WHEN** the user presses `Ctrl` and clicks the collapsed-sidebar icon of `s2`
+- **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
+- **AND** `focusZoneAtom` is `"terminal"` and the new pane's terminal holds the keyboard, as after a `Ctrl+click` on an expanded row
+
 ### Requirement: An open beside follows the pane open rules
 The `beside` placement SHALL use the open rules of `session-panes`. A session already in a pane SHALL get its pane focused. With no room, no pane SHALL be added and the toast `No room for another pane` SHALL show. A `completed` session SHALL open its transcript tab, as a plain click does. An idle session with no terminal SHALL resume its own conversation.
 
@@ -61,6 +67,11 @@ When the event target is inside the sidebar zone and the selected sidebar row is
 #### Scenario: Ctrl+Enter in the terminal keeps fullscreen
 - **GIVEN** the terminal zone has focus and `terminalFullscreenAtom` is false
 - **WHEN** the user presses `Ctrl+Enter`
+- **THEN** `terminalFullscreenAtom` is true and the layout is unchanged
+
+#### Scenario: A rebound fullscreen key still toggles fullscreen in the sidebar
+- **GIVEN** the `fullscreen-terminal` entry is rebound to a key other than `Ctrl+Enter`, the sidebar zone has focus, the selected row is session `s2`, and `terminalFullscreenAtom` is false
+- **WHEN** the user presses the rebound key
 - **THEN** `terminalFullscreenAtom` is true and the layout is unchanged
 
 #### Scenario: The highlighted row opens, not a stale index
@@ -165,6 +176,21 @@ A click or key inside the open menu SHALL act only on the menu. It SHALL NOT als
 - **WHEN** the user clicks `Move to tab`
 - **THEN** the layout holds `[s1]` and `s2` is in no pane
 
+#### Scenario: Global shortcuts ignore keys while a menu is open
+- **GIVEN** a session menu is open on any surface and `terminalFullscreenAtom` is false
+- **WHEN** the user presses `Ctrl+Enter`, an `Alt+←` or `Alt+→` pane walk, or a leader chord
+- **THEN** the global dispatcher runs no entry, and `terminalFullscreenAtom` is false
+
+#### Scenario: A right-click inside the hover menu does not open the row's context menu
+- **GIVEN** the menu of the sidebar row `s3` is open from `Session actions`
+- **WHEN** the user right-clicks an item of that menu
+- **THEN** no second menu opens, and the open menu stays the only one
+
+#### Scenario: Enter on the focused hover button does not open the highlighted row
+- **GIVEN** the `Session actions` button of row `s3` holds DOM focus, and the highlighted row is `s2`
+- **WHEN** the user presses `Enter`
+- **THEN** the menu of `s3` opens and `s2` is in no new pane
+
 ### Requirement: Focus after the sidebar menu closes
 When the menu closes, focus SHALL move to the session's row in zone `sidebar` first, never to the hover button, and the item's action SHALL run after that. The menu SHALL NOT move focus after the action. `Open beside` with room SHALL move focus to the new pane's terminal. `Rename` SHALL move it to the rename input, and `Delete` to the confirm dialog. Every other close SHALL leave it on the row.
 
@@ -177,6 +203,12 @@ When the menu closes, focus SHALL move to the session's row in zone `sidebar` fi
 - **GIVEN** the user opened the sidebar menu of `s3` and picked `Delete`
 - **WHEN** the user cancels the confirm dialog
 - **THEN** the row of `s3` holds DOM focus and `focusZoneAtom` is `"sidebar"`
+
+#### Scenario: The highlight follows the row after the menu closes
+- **GIVEN** the highlighted row is `s2` and the user opened the menu of row `s3`
+- **WHEN** the menu closes by a dismiss, a `Move to tab` or a canceled `Delete`
+- **THEN** the row of `s3` holds DOM focus and shows the selection highlight, and `s2` does not
+- **AND** `Enter` then acts on `s3`
 
 #### Scenario: Escape on the hover menu with the pointer away
 - **GIVEN** the user opened the menu of `s3` with `Session actions` and moved the pointer outside the row

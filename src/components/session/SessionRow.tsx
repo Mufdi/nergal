@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useAtomValue } from "jotai";
+import { useRef, useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
 import {
   CircleDot,
   GitBranch,
   MessagesSquare,
+  MoreHorizontal,
   Pencil,
   Trash2,
   TriangleAlert,
@@ -14,8 +15,17 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
+import {
+  ContextMenuRoot,
+  ContextMenuTrigger,
+  MenuRoot,
+  MenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { Session, Workspace } from "@/stores/workspace";
+import { openPlacement } from "@/lib/sessionOpenIntent";
+import { SessionMenu, useSessionMenu } from "./SessionMenu";
 import { canDeleteSession } from "@/lib/sessionDelete";
+import { sidebarSelectedIdxAtom } from "@/stores/shortcuts";
 import { gitInfoMapAtom } from "@/stores/git";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
@@ -40,6 +50,8 @@ interface SessionRowProps {
   isActive: boolean;
   shortcutNumber?: number;
   onSelect: () => void;
+  onOpenBeside: () => void;
+  onMoveToTab: () => void;
   onRename: (newName: string) => void;
   onDelete: () => void;
 }
@@ -50,11 +62,46 @@ export function SessionRow({
   isActive,
   shortcutNumber,
   onSelect,
+  onOpenBeside,
+  onMoveToTab,
   onRename,
   onDelete,
 }: SessionRowProps) {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(session.name);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const setSidebarSelectedIdx = useSetAtom(sidebarSelectedIdxAtom);
+  // Focus returns to this row after the menu closes; the highlight must agree or Enter acts on another row.
+  function selectRow() {
+    const row = rowRef.current;
+    if (!row) return;
+    const items = Array.from(document.querySelectorAll<HTMLElement>("[data-focus-zone='sidebar'] [data-nav-item]"));
+    const idx = items.indexOf(row);
+    if (idx < 0) return;
+    for (const item of items) item.removeAttribute("data-nav-selected");
+    row.setAttribute("data-nav-selected", "true");
+    setSidebarSelectedIdx(idx);
+  }
+  const menu = useSessionMenu({
+    session,
+    surface: "sidebar",
+    canDelete: canDeleteSession(session, workspace),
+    rowRef,
+    onOpenBeside,
+    onMoveToTab,
+    onRename: () => {
+      setEditName(session.name);
+      setEditing(true);
+    },
+    onDelete,
+    onOpenChange: (open) => {
+      if (!open) return;
+      setMenuOpen(true);
+      selectRow();
+    },
+    onClosed: () => setMenuOpen(false),
+  });
   const gitInfoMap = useAtomValue(gitInfoMapAtom);
   const gitInfo = gitInfoMap[session.id];
   const linesAdded = gitInfo?.lines_added ?? 0;
@@ -80,19 +127,29 @@ export function SessionRow({
     setEditing(false);
   }
 
-  return (
+  const rowElement = (
     <div
+      ref={rowRef}
       role="button"
       tabIndex={0}
       data-nav-item
-      onClick={onSelect}
-      onKeyDown={(e) => { if (e.key === "Enter") onSelect(); }}
+      data-session-id={session.id}
+      onClick={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (openPlacement(e) === "beside") onOpenBeside();
+        else onSelect();
+      }}
       className={`group flex w-full items-center gap-1.5 ${shortcutNumber != null ? "pl-3" : "pl-7"} pr-3 py-1 text-left transition-colors cursor-pointer ${
         isActive
           ? "bg-secondary/60 text-foreground shadow-[inset_2px_0_0_0_var(--color-primary)]"
           : "hover:bg-secondary/60 hover:text-foreground text-foreground/70"
       } ${isCompleted ? "opacity-50" : ""} ${isAwaiting ? "nergal-ask-pending" : ""}`}
-    >
+    />
+  );
+
+  return (
+    <ContextMenuRoot {...menu.rootProps}>
+    <ContextMenuTrigger render={rowElement}>
       {shortcutNumber != null && (
         <Tooltip>
           <TooltipTrigger render={<span className="flex size-4 shrink-0 items-center justify-center rounded-sm bg-muted/50 text-[9px] font-medium tabular-nums text-muted-foreground" />}>
@@ -172,7 +229,7 @@ export function SessionRow({
         </TooltipProvider>
       )}
 
-      <span data-row-meta className="shrink-0 flex items-center gap-1.5 text-[10px] tabular-nums group-hover:hidden">
+      <span data-row-meta className={`shrink-0 flex items-center gap-1.5 text-[10px] tabular-nums ${menuOpen ? "hidden" : "group-hover:hidden"}`}>
         {hasLineChanges && (
           <span className="flex items-center gap-1">
             <span className="text-green-500">+{compactCount(linesAdded)}</span>
@@ -184,7 +241,24 @@ export function SessionRow({
         )}
       </span>
 
-      <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+      <span className={`shrink-0 items-center gap-0.5 ${menuOpen ? "flex" : "hidden group-hover:flex"}`}>
+        <MenuRoot {...menu.rootProps}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <MenuTrigger
+                  aria-label="Session actions"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex size-4 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                />
+              }
+            >
+              <MoreHorizontal className="size-2.5" />
+            </TooltipTrigger>
+            <TooltipContent side="top" className="text-[10px]">Session actions</TooltipContent>
+          </Tooltip>
+          <SessionMenu menu={menu} />
+        </MenuRoot>
         <Tooltip>
           <TooltipTrigger>
             <span
@@ -233,7 +307,9 @@ export function SessionRow({
       ) : (
         <CircleDot className="size-3 shrink-0 text-muted-foreground/40" />
       )}
-    </div>
+    </ContextMenuTrigger>
+    <SessionMenu menu={menu} />
+    </ContextMenuRoot>
   );
 }
 

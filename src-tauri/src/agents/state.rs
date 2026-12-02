@@ -165,6 +165,7 @@ pub struct AgentRuntimeState {
     /// Written only by the PTY lifecycle; the pty id lets a stale teardown
     /// (older PTY) avoid clearing a newer PTY's entry.
     live_ptys: Arc<DashMap<String, LivePty>>,
+    pub launch_renames: Arc<DashMap<String, super::codex::launch_rename::LaunchRename>>,
     /// `nergal_session_id → root status` reported over OSC 7501. Kept apart from
     /// `session_activity`: writing the status there would reset the `just_idled`
     /// window and invent a hook mode.
@@ -261,6 +262,7 @@ impl AgentRuntimeState {
             session_files: Arc::new(DashMap::new()),
             session_last_message: Arc::new(DashMap::new()),
             live_ptys,
+            launch_renames: Arc::new(DashMap::new()),
             program_status: Arc::new(DashMap::new()),
             program_status_armed: Arc::new(DashMap::new()),
             codex_hook_status: Arc::new(Mutex::new(None)),
@@ -295,6 +297,7 @@ impl AgentRuntimeState {
         self.session_files.remove(nergal_session_id);
         self.session_last_message.remove(nergal_session_id);
         self.live_ptys.remove(nergal_session_id);
+        self.launch_renames.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
         self.program_status_armed.remove(nergal_session_id);
         self.codex_thread_state.remove(nergal_session_id);
@@ -312,6 +315,41 @@ impl AgentRuntimeState {
                 owner_identity: None,
             },
         );
+    }
+
+    /// Replaces any older entry: a relaunch or a blocked manual rename re-arms.
+    pub fn arm_launch_rename(&self, session_id: &str, pty_id: &str) {
+        self.launch_renames.insert(
+            session_id.to_string(),
+            super::codex::launch_rename::LaunchRename::arm(pty_id),
+        );
+    }
+
+    pub fn disarm_launch_rename(&self, session_id: &str) {
+        self.launch_renames.remove(session_id);
+    }
+
+    pub fn pending_rename_nonce(&self, session_id: &str) -> Option<u64> {
+        self.launch_renames.get(session_id).map(|e| e.nonce)
+    }
+
+    pub fn disarm_pending_rename_if(&self, session_id: &str, nonce: u64) {
+        self.launch_renames
+            .remove_if(session_id, |_, entry| entry.nonce == nonce);
+    }
+
+    pub fn note_launch_stop(&self, session_id: &str) {
+        let live = self.live_pty(session_id);
+        if let Some(mut entry) = self.launch_renames.get_mut(session_id) {
+            entry.note_stop(live.as_deref());
+        }
+    }
+
+    pub fn launch_rename_eligible(&self, session_id: &str) -> bool {
+        let live = self.live_pty(session_id);
+        self.launch_renames
+            .get(session_id)
+            .is_some_and(|entry| entry.eligible(live.as_deref()))
     }
 
     pub fn live_pty(&self, session_id: &str) -> Option<String> {

@@ -46,6 +46,9 @@ pub trait SessionDelivery: Send + Sync {
     fn emit_handle(&self) -> EmitHandle;
     /// Starts the readiness poll for a session whose wake was withheld. A no-op without a live app.
     fn schedule_readiness_poll(&self, _session_id: &str) {}
+    fn draft_clean(&self, _session_id: &str) -> bool {
+        true
+    }
 }
 
 /// Guarantees `on_settled` fires exactly once even if the spawned settle task
@@ -113,6 +116,12 @@ impl SessionDelivery for AppBridge {
 
     fn schedule_readiness_poll(&self, session_id: &str) {
         super::messaging::schedule_readiness_poll_for_app(&self.app, session_id);
+    }
+
+    fn draft_clean(&self, session_id: &str) -> bool {
+        self.app
+            .try_state::<crate::pty::PtyManager>()
+            .is_none_or(|pty| pty.draft_clean(session_id))
     }
 
     fn ready_for_wake(&self, session_id: &str) -> bool {
@@ -304,6 +313,57 @@ pub(crate) fn clear_in_flight(session_id: &str) {
     }
 }
 
+pub fn deliver_rename(
+    db: &SharedDb,
+    delivery: &dyn SessionDelivery,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+) -> bool {
+    if !delivery.ready_for_wake(session_id) || !delivery.draft_clean(session_id) {
+        return false;
+    }
+    if !try_mark_in_flight(session_id) {
+        return false;
+    }
+    let name = match db.lock() {
+        Ok(g) => g.find_session(session_id).ok().flatten().map(|s| s.name),
+        Err(_) => None,
+    };
+    let Some(text) = crate::agents::codex::launch_rename::rename_text(name.as_deref()) else {
+        agents.disarm_launch_rename(session_id);
+        clear_in_flight(session_id);
+        return false;
+    };
+    let armed_nonce = agents.pending_rename_nonce(session_id);
+    let (agents_for_settle, sid_for_settle) = (agents.clone(), session_id.to_string());
+    let on_settled: SettleCallback = Box::new(move |submitted: bool| {
+        // A manual rename during the settle re-arms with a new nonce; disarming
+        // unconditionally would drop that newer rename.
+        if submitted && let Some(nonce) = armed_nonce {
+            agents_for_settle.disarm_pending_rename_if(&sid_for_settle, nonce);
+        }
+        clear_in_flight(&sid_for_settle);
+    });
+    if let Err(e) = delivery.wake_idle(session_id, &text, on_settled) {
+        clear_in_flight(session_id);
+        tracing::debug!(session_id, "pending rename paste failed: {e:#}");
+        return false;
+    }
+    true
+}
+
+pub fn drain_launch_rename(
+    db: &SharedDb,
+    delivery: &dyn SessionDelivery,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+) -> usize {
+    if !agents.launch_rename_eligible(session_id) {
+        return 0;
+    }
+    usize::from(deliver_rename(db, delivery, agents, session_id))
+}
+
 /// Deliver any pending messages to a now-idle session by waking its PTY with the
 /// message bodies embedded, then mark them agent-consumed only once the wake's
 /// deferred submit is confirmed (delivery == consume for the wake path;
@@ -397,6 +457,8 @@ pub(crate) mod test_support {
         fail_paste: bool,
         ready: AtomicBool,
         ready_checks: AtomicUsize,
+        draft_clean: AtomicBool,
+        last_note: Mutex<Option<String>>,
     }
 
     impl MockDelivery {
@@ -409,7 +471,17 @@ pub(crate) mod test_support {
                 fail_paste,
                 ready: AtomicBool::new(true),
                 ready_checks: AtomicUsize::new(0),
+                draft_clean: AtomicBool::new(true),
+                last_note: Mutex::new(None),
             }
+        }
+
+        pub(crate) fn set_draft_clean(&self, clean: bool) {
+            self.draft_clean.store(clean, Ordering::SeqCst);
+        }
+
+        pub(crate) fn last_note(&self) -> Option<String> {
+            self.last_note.lock().unwrap().clone()
         }
 
         pub(crate) fn set_ready(&self, ready: bool) {
@@ -449,10 +521,11 @@ pub(crate) mod test_support {
         fn wake_idle(
             &self,
             _session_id: &str,
-            _note: &str,
+            note: &str,
             on_settled: SettleCallback,
         ) -> Result<()> {
             self.wake_calls.fetch_add(1, Ordering::SeqCst);
+            *self.last_note.lock().unwrap() = Some(note.to_string());
             if self.fail_paste {
                 return Err(anyhow::anyhow!("mock paste failure"));
             }
@@ -464,6 +537,10 @@ pub(crate) mod test_support {
         fn ready_for_wake(&self, _session_id: &str) -> bool {
             self.ready_checks.fetch_add(1, Ordering::SeqCst);
             self.ready.load(Ordering::SeqCst)
+        }
+
+        fn draft_clean(&self, _session_id: &str) -> bool {
+            self.draft_clean.load(Ordering::SeqCst)
         }
 
         fn emit(&self, event: &str, payload: Value) {
@@ -694,3 +771,7 @@ mod wake_ready_tests;
 #[cfg(test)]
 #[path = "delivery_foreign_reader_tests.rs"]
 mod foreign_reader_tests;
+
+#[cfg(test)]
+#[path = "delivery_launch_rename_tests.rs"]
+mod launch_rename_tests;

@@ -23,12 +23,13 @@
     "codex_rename": "Codex 0.172 has no name flag. On a FRESH Codex launch only, Nergal sends /rename <name> + submit into the PTY after the first completed turn (Codex Stop hook). Invariant: never paste into a session that has not completed at least one turn.",
     "draft_guard": "Send only when the input box is empty, approximated as the last input Nergal forwarded to that PTY ended with Enter (also true when nothing was typed since launch). Otherwise keep the rename pending and retry at the next Stop. Synthesized writes follow the same last-byte rule.",
     "untrusted_hooks": "If Codex hooks are untrusted, no Stop arrives and no rename happens. Accepted; degrades to today's manual rename.",
-    "manual_rename": "The existing manual rename (Sidebar renameSession) stays unchanged.",
+    "manual_rename": "Claude Code manual rename (Sidebar renameSession) stays unchanged. UPDATE 2026-12-02 (user spike): for Codex the raw write of '/rename <name>\\r' does not submit, so the Codex manual rename goes through the same delivery path as the launch rename (paste + settled separate submit, shared deliver_rename helper).",
     "codex_rename_send": "USER DECISION 2026-12-02 (after iprev convergence): the Codex launch rename is a delivery item of the existing idle-delivery machinery (mcp/delivery.rs: ready_for_wake, try_mark_in_flight/clear_in_flight, wake_idle paste + settled submit, retry on next Stop). No new write path, no raw single write, no new locks. Draft-clean stays as an extra eligibility condition.",
     "edit_sources": "Alt-screen scroll counts as Edit; mouse counts only on press with mouse reporting on. Enter accepting a popup is an accepted limit (walk step).",
     "disarm": "Backend rename_session disarms the gate; frontend manual rename unchanged.",
     "tests": "No tauri::test: *_inner(&PtyManager,...) seams, MockDelivery from mcp/delivery.rs test_support, captured-writer harness. Untrusted hooks is walk-only.",
-    "codex_state": "launch_renames DashMap in AgentRuntimeState {pty_id, turn_completed}; draft_clean DashMap in PtyManager exposed via a defaulted SessionDelivery::draft_clean; stale Stop ignored by pty_id vs live_pty; confirmed submit disarms; failed submit stays armed."
+    "codex_state": "launch_renames DashMap in AgentRuntimeState {pty_id, turn_completed}; draft_clean DashMap in PtyManager exposed via a defaulted SessionDelivery::draft_clean; stale Stop ignored by pty_id vs live_pty; confirmed submit disarms; failed submit stays armed.",
+    "spike": "Task 0 done 2026-12-02: pasted /rename + separate Enter renames the Codex thread. FRI-652 (codex-hooks-install) installs the Codex hooks."
   },
   "events": [
     {

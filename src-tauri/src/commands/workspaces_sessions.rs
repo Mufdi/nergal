@@ -776,13 +776,45 @@ pub async fn delete_session(
 
 #[tauri::command]
 pub fn rename_session(
+    app: tauri::AppHandle,
     db: State<'_, SharedDb>,
+    agents: State<'_, crate::agents::state::AgentRuntimeState>,
     session_id: String,
     name: String,
 ) -> Result<(), String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    db.rename_session(&session_id, &name)
-        .map_err(|e| e.to_string())
+    let bridge = crate::mcp::delivery::AppBridge::new(app);
+    rename_session_inner(&db, &bridge, &agents, &session_id, &name)
+}
+
+/// Codex ignores a raw `/rename <name>\r` write (it reads the burst as a paste), so a live Codex
+/// session gets the rename through the delivery path; a blocked delivery re-arms it for the next `Stop`.
+pub fn rename_session_inner(
+    db: &SharedDb,
+    delivery: &dyn crate::mcp::delivery::SessionDelivery,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    name: &str,
+) -> Result<(), String> {
+    let agent_id = {
+        let db = db.lock().map_err(|e| e.to_string())?;
+        db.rename_session(session_id, name)
+            .map_err(|e| e.to_string())?;
+        db.find_session(session_id)
+            .map_err(|e| e.to_string())?
+            .map(|s| s.agent_id)
+    };
+    agents.disarm_launch_rename(session_id);
+    if agent_id.as_deref() != Some(crate::agents::AgentId::codex().as_str()) {
+        return Ok(());
+    }
+    let Some(live_pty) = agents.live_pty(session_id) else {
+        return Ok(());
+    };
+    if !crate::mcp::delivery::deliver_rename(db, delivery, agents, session_id) {
+        agents.arm_launch_rename(session_id, &live_pty);
+        agents.note_launch_stop(session_id);
+    }
+    Ok(())
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -1194,3 +1226,7 @@ mod partial_tests;
 #[cfg(test)]
 #[path = "workspaces_sessions_notices_tests.rs"]
 mod notices_tests;
+
+#[cfg(test)]
+#[path = "workspaces_sessions_rename_tests.rs"]
+mod rename_tests;

@@ -6,7 +6,7 @@ Codex has no launch flag for the session name. After a FRESH Codex launch, Nerga
 
 Nergal SHALL send only when the user's input box is empty, approximated as: the last input Nergal forwarded to that PTY ended with Enter (`\r`), or nothing was forwarded since launch. A keystroke other than a bare Enter counts as an edit, a lone modifier key changes nothing, a paste counts as an edit, and a raw write counts as Enter only when its last byte is `\r`. Alt-screen scroll counts as an edit. A mouse button press counts as an edit when the terminal has mouse reporting on. Enter that accepts a completion popup counts as Enter; this is an accepted limit.
 
-When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. A resume never arms the rename. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
+When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. For a live Codex session the backend `rename_session` also delivers `/rename <name>` through the same path (paste, then a separate settled submit, same readiness, draft and in-flight guards); when a guard fails, the manual rename becomes the pending rename, replaces any pending launch rename, and the next eligible `Stop` delivers it. A resume never arms the rename. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
 
 #### Scenario: Rename after the first Stop with an empty draft
 
@@ -116,3 +116,24 @@ When the rename is not eligible at a `Stop` (draft not empty, session not ready,
 - **GIVEN** Codex does not trust Nergal's hooks
 - **WHEN** the session completes turns
 - **THEN** no `Stop` arrives and Nergal SHALL NOT paste a rename
+
+#### Scenario: Manual rename of a live Codex session uses paste plus a separate submit
+
+- **GIVEN** a live, idle Codex session with an empty draft and no paste in flight
+- **WHEN** the user renames it to `new name` in the sidebar
+- **THEN** the stored name SHALL change to `new name`
+- **AND** Nergal SHALL paste `/rename new name` and submit it after the settle through the idle-delivery path
+- **AND** the frontend SHALL NOT write `/rename new name\r` as one raw write
+
+#### Scenario: A manual Codex rename that cannot be delivered becomes pending
+
+- **GIVEN** a live Codex session whose draft is not empty, or whose paste marker is held, with a launch rename still pending
+- **WHEN** the user renames it to `later` in the sidebar
+- **THEN** the stored name SHALL change and Nergal SHALL NOT paste anything now
+- **AND** a single pending rename SHALL exist, replacing the launch rename
+- **AND** at the next `Stop` with an empty draft, no paste in flight and a ready session, Nergal SHALL paste `/rename later` and submit it
+
+#### Scenario: Claude Code manual rename is unchanged
+
+- **WHEN** the user renames a live Claude Code session in the sidebar
+- **THEN** the frontend SHALL write `/rename <name>\r` as it does today

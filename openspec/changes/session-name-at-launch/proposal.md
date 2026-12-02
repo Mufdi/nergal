@@ -15,7 +15,8 @@ A new Claude Code or Codex session starts without the name Nergal shows in the s
 - Codex: a manual rename through the backend disarms the pending rename.
 - Codex: a resume never sends the rename. A launch sends it at most once.
 - Accepted limit: when Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens. The user renames by hand, as today.
-- The manual rename in the sidebar (`renameSession`) does not change.
+- Codex manual rename: the sidebar rename of a live Codex session no longer writes `/rename <name>\r` raw, because Codex treats that fast write as a paste and leaves the text in the composer (user spike, 2026-12-02). The backend `rename_session` delivers it through the same path as the launch rename: paste, then a separate settled submit. The Claude Code manual rename does not change.
+- Dependency: FRI-652 (codex-hooks-install) installs the Codex hooks. The launch rename needs its `Stop` hook to arrive, so it does nothing until FRI-652 lands or the user trusts the hooks.
 
 ## Capabilities
 
@@ -30,7 +31,7 @@ None.
 
 ## Impact
 
-- Rust only. No frontend change, no database migration.
+- Rust plus one small frontend change in `Sidebar.tsx` (skip the raw write for Codex). No database migration.
 - `src-tauri/src/agents/mod.rs`: `SpawnContext` gains `session_name`. 16 literal constructions update.
 - `src-tauri/src/agents/claude_code/adapter.rs`: new pure helper for the name args.
 - `src-tauri/src/pty.rs`: reads the name at spawn, extends the POSIX quoter, tracks draft state at the input choke points, arms the Codex rename, and adds `*_inner` seams for tests.

@@ -13,7 +13,7 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 ## 3. Menu primitive and session menu
 
-- [ ] 3.1 Screenshot check: the session menu on a sidebar row and on a TopBar tab vs the surface rules of `docs/design.md` §7.5 (`border border-border bg-card`, `text-[11px]` rows, `bg-secondary` highlight), in a dark and a light theme
+- [x] 3.1 Screenshot check: the session menu on a sidebar row and on a TopBar tab vs the surface rules of `docs/design.md` §7.5 (`border border-border bg-card`, `text-[11px]` rows, `bg-secondary` highlight), in a dark and a light theme (user walk 2026-12-02: row F9)
 - [x] 3.2 Create `src/components/ui/dropdown-menu.tsx` on `@base-ui/react/menu` and `@base-ui/react/context-menu`, following `src/components/ui/select.tsx` (implementation.md step 3)
 - [x] 3.3 Create `src/components/session/SessionMenu.tsx`: items from `sessionMenuItems`, labels from `MENU_LABELS`, the `Ctrl+click` hint on `Open beside`, the picked-item ref (cleared in `onOpenChange(true)`), in `onOpenChangeComplete(false)` the sidebar row focus first and then the action, `finalFocus` per surface (sidebar: `false` for `rename`, `delete`, `open-beside`, else the row ref; TopBar: `false`), `onClosed`
 
@@ -67,7 +67,7 @@ Read `implementation.md` first. It holds the verified anchors, the FRI-639 symbo
 
 - [x] 8d.1 Test (Red): `src/lib/sessionQuickAction.test.ts` (`sessionQuickAction` in `src/lib/sessionOpenIntent.ts` returns `{id, label}` for `Open beside` (in no pane, not completed) or `Move to tab` (in a pane of 2 or more), null otherwise, and agrees with `sessionMenuItems`)
 - [x] 8d.2 Remove the `Session actions` hover button and its `MenuRoot` from `src/components/session/SessionRow.tsx`; add the quick-action hover button (Tooltip, `aria-label` and tooltip from `sessionQuickAction`, runs `onOpenBeside` or `onMoveToTab` directly, stops propagation) beside Rename and Delete; the right-click context menu stays; drop the now-dead `menuOpen` hover-state wiring and the `Enter` guard for `[aria-haspopup]` only if nothing else needs it (`src/components/layout/Sidebar.tsx:145`)
-- [ ] 8d.3 Walk, quick-action button: hover a row in no pane; `Open beside` opens it beside and focuses the new pane; hover a pane session of 2; `Move to tab` closes its pane; Tab onto the button on a non-highlighted row and press `Enter`; only that action runs; the right-click menu is unchanged
+- [x] 8d.3 Walk, quick-action button: hover a row in no pane; `Open beside` opens it beside and focuses the new pane; hover a pane session of 2; `Move to tab` closes its pane; Tab onto the button on a non-highlighted row and press `Enter`; only that action runs; the right-click menu is unchanged (user walk 2026-12-02: row G1, G2, G3)
 
 ## 9. Verification
 

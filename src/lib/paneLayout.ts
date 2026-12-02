@@ -3,6 +3,7 @@ import type { FocusZone } from "./focusZoneSync";
 export interface Pane {
   id: string;
   sessionId: string | null;
+  shellId?: string;
   size: number;
 }
 
@@ -10,6 +11,7 @@ export interface PaneLayout {
   panes: Pane[];
   focusedIndex: number;
   nextPaneId: number;
+  lastSessionPaneId?: string;
 }
 
 export type PaneDir = 1 | -1;
@@ -246,4 +248,40 @@ export function collapseCarry(
 export function paneCapacity(rowWidthPx: number, rightPanelPx: number, minPanePx: number): number {
   const room = rightPanelPx > 0 ? rowWidthPx + rightPanelPx + PANE_HANDLE_PX : rowWidthPx;
   return maxPaneCount(room, minPanePx);
+}
+
+export function isShellPane(_pane: Pane): boolean {
+  return false;
+}
+
+export function sessionPaneCount(layout: PaneLayout): number {
+  return layout.panes.length;
+}
+
+export function focusedPaneKey(layout: PaneLayout): string | null {
+  return focusedSessionId(layout);
+}
+
+export function focusedShellId(_layout: PaneLayout): string | null {
+  return null;
+}
+
+export function shellIdsOf(_layout: PaneLayout): string[] {
+  return [];
+}
+
+export function removedShellIds(_prev: PaneLayout, _next: PaneLayout): string[] {
+  return [];
+}
+
+export function openShellPaneBeside(
+  layout: PaneLayout,
+  _shellId: string,
+  _capacity: number,
+): { layout: PaneLayout; result: "opened" | "no-room" } {
+  return { layout, result: "no-room" };
+}
+
+export function closeShellPane(layout: PaneLayout, _shellId: string): PaneLayout {
+  return layout;
 }

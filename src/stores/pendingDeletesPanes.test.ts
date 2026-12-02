@@ -32,6 +32,19 @@ function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   };
 }
 
+function shellLayout(specs: (string | null)[], focusedIndex: number): PaneLayout {
+  return {
+    panes: specs.map((spec, i) => {
+      const base = { id: `pane-${i}`, size: 100 / specs.length };
+      return spec !== null && spec.startsWith("shell:")
+        ? { ...base, sessionId: null, shellId: spec.slice(6) }
+        : { ...base, sessionId: spec };
+    }),
+    focusedIndex,
+    nextPaneId: specs.length,
+  };
+}
+
 function session(id: string, workspaceId: string): Session {
   return {
     id,
@@ -115,5 +128,21 @@ describe("delete of a workspace with pane sessions", () => {
 
     expect(sessionsOf()).toEqual([null]);
     expect(appStore.get(activeSessionIdAtom)).toBeNull();
+  });
+});
+
+describe("delete of a session beside a shell pane", () => {
+  it("records no pane slot, so undo re-activates the session", () => {
+    appStore.set(workspacesAtom, [workspace("pp-w", [s1, s2])]);
+    appStore.set(sessionTabIdsAtom, ["pp-s1", "pp-s2"]);
+    appStore.set(paneLayoutAtom, shellLayout(["pp-s1", "shell:x1"], 1));
+
+    appStore.set(deleteSessionWithGraceAction, s1);
+    expect(sessionsOf()).toEqual([null, null]);
+    const toast = sileoMock.action.mock.calls[0] as unknown as [{ button: { onClick: () => void } }];
+    toast[0].button.onClick();
+
+    expect(sessionsOf()).toEqual(["pp-s1", null]);
+    expect(appStore.get(paneLayoutAtom).focusedIndex).toBe(0);
   });
 });

@@ -99,3 +99,10 @@ export const setPaneSizesAction = atom(null, (get, set, sizes: Record<string, nu
 });
 
 export const replaceLayoutAction = atom(null, (get, set, next: PaneLayout) => commitLayout(get, set, next));
+
+export const openShellPaneAction = atom(
+  null,
+  (_get, _set, _args: { shellId: string; capacity: number }): "opened" | "no-room" => "no-room",
+);
+
+export const closeShellPaneAction = atom(null, (_get, _set, _shellId: string) => {});

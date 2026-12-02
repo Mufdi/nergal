@@ -1,4 +1,4 @@
-import type { PaneLayout } from "./paneLayout";
+import type { Pane, PaneLayout } from "./paneLayout";
 import type { Workspace } from "@/stores/workspace";
 
 export interface SavedLayout {
@@ -66,7 +66,7 @@ export function planRestore(saved: SavedLayout | null, workspaces: Workspace[]):
   return { tabs, panes, focusedIndex, launchOrder };
 }
 
-export function restoredLayout(plan: RestorePlan, nextPaneId: number): PaneLayout {
+export function restoredLayout(plan: RestorePlan, nextPaneId: number, _shellPanes: Pane[] = []): PaneLayout {
   const size = 100 / plan.panes.length;
   return {
     panes: plan.panes.map((sessionId, i) => ({ id: `pane-${nextPaneId + i}`, sessionId, size })),

@@ -171,3 +171,59 @@ describe("isStartState", () => {
     expect(isStartState(paneLayout([null, null], 0), [])).toBe(false);
   });
 });
+
+function withShell(
+  specs: (string | null)[],
+  focusedIndex: number,
+  lastSessionPaneId?: string,
+): PaneLayout {
+  const out: PaneLayout = {
+    panes: specs.map((spec, i) =>
+      spec !== null && spec.startsWith("shell:")
+        ? { id: `pane-${i}`, sessionId: null, shellId: spec.slice(6), size: 100 / specs.length }
+        : { id: `pane-${i}`, sessionId: spec, size: 100 / specs.length },
+    ),
+    focusedIndex,
+    nextPaneId: specs.length,
+  };
+  if (lastSessionPaneId) out.lastSessionPaneId = lastSessionPaneId;
+  return out;
+}
+
+describe("shell panes in the saved layout", () => {
+  it("never saves the shell pane", () => {
+    expect(serializeLayout(withShell(["s1", "shell:x1"], 0), ["s1"])).toEqual({
+      version: 1,
+      panes: ["s1"],
+      focused_index: 0,
+      tabs: ["s1"],
+    });
+  });
+
+  it("maps a focused shell pane to the last session pane", () => {
+    expect(serializeLayout(withShell(["s1", "s2", "shell:x1"], 2, "pane-1"), []).focused_index).toBe(1);
+    expect(serializeLayout(withShell(["s1", "shell:x1", "s2"], 1, "pane-2"), []).focused_index).toBe(1);
+  });
+
+  it("is a start state for an empty session pane and a shell with no tabs", () => {
+    expect(isStartState(withShell([null, "shell:x1"], 1), [])).toBe(true);
+  });
+
+  it("is not a start state when the session pane holds a session", () => {
+    expect(isStartState(withShell(["s1", "shell:x1"], 0), [])).toBe(false);
+  });
+
+  it("keeps a shell opened before the restore after the restored session panes", () => {
+    const shellPane = { id: "pane-1", sessionId: null, shellId: "x1", size: 50 };
+
+    const layout = restoredLayout(
+      { tabs: [], panes: ["s1", "s2"], focusedIndex: 1, launchOrder: ["s2", "s1"] },
+      4,
+      [shellPane],
+    );
+
+    expect(layout.panes.map((p) => p.sessionId)).toEqual(["s1", "s2", null]);
+    expect(layout.panes.map((p) => p.shellId ?? null)).toEqual([null, null, "x1"]);
+    expect(layout.focusedIndex).toBe(1);
+  });
+});

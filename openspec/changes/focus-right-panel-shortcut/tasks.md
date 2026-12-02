@@ -7,13 +7,13 @@
 - [x] 1.3b Extract the three-part Zen condition into one pure helper used by `useKeyboardShortcuts.ts` and the new handler, with a small unit test.
 - [x] 1.4 Add `"{": "Quote"` to `KEY_TO_CODE` in `src/lib/keymap.ts`.
 - [x] 1.5 Add the `focus-panel` entry and its guard-then-`focusZone("panel")` handler in `src/stores/shortcuts.ts`.
-- [x] 1.6 Add the `focus-panel` hint in `src/components/settings/KeymapSection.tsx`, next to the `focus-terminal` hint (copy is English, copy: "two keys right of L ({ on Spanish/LatAm layouts, ' elsewhere)").
+- [x] 1.6 Add the `focus-panel` hint in `src/components/settings/KeymapSection.tsx`, next to the `focus-terminal` hint (copy is English, copy: "two keys right of L ({ on LatAm layouts, ´ on Spanish (Spain), ' elsewhere)").
 - [x] 1.7 Update `docs/patterns.md`: §1.2 Core row names `Ctrl+{` (key right of Ñ, `code: Quote`) as a deliberate exception sibling of `Ctrl+Ñ`; §1.6 table gets a NEW row for `Ctrl+{`. Do not edit `docs/shortcuts.md`.
 
 ## 2. Verification
 
 - [x] 2.1 Run `npx tsc --noEmit` and `pnpm test`.
-- [ ] 2.2 Run `cd src-tauri && cargo clippy -- -D warnings && cargo test`, and rustfmt on touched Rust files with `rustfmt --edition 2024 --config skip_children=true <files>` (none expected).
+- [x] 2.2 n/a: no Rust changed (`cargo clippy --all-targets -- -D warnings` run clean, see handoff/evidence.md).
 - [x] 2.3 Audit added comments: only WHY, no WHAT.
 - [ ] 2.4 Walk, built app: with 3 panes and the right panel open, `Ctrl+{` from the middle pane and from the sidebar puts keyboard focus in the panel and keeps the pane.
 - [ ] 2.5 Walk, built app: with the right panel closed, the terminal in fullscreen, or a Zen/PR full view open, `Ctrl+{` does nothing.

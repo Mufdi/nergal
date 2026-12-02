@@ -371,12 +371,12 @@ export function KeymapSection() {
                         {LEADER_OS_HINT}
                       </p>
                     )}
-                    {action.id === "focus-panel" && (
+                    {action.id === "focus-panel" && !overrides[action.id] && (
                       <p className="px-3 pb-1.5 text-[10px] text-muted-foreground/50">
-                        Bound to the physical key two keys right of L ({"{"} on Spanish/LatAm layouts, ' elsewhere).
+                        Bound to the physical key two keys right of L ({"{"} on LatAm layouts, ´ on Spanish (Spain), ' elsewhere).
                       </p>
                     )}
-                    {action.id === "focus-terminal" && (
+                    {action.id === "focus-terminal" && !overrides[action.id] && (
                       <p className="px-3 pb-1.5 text-[10px] text-muted-foreground/50">
                         Bound to the physical key right of L (Ñ on Spanish layouts, ; elsewhere) — rebind it
                         here if that corner is awkward on your keyboard.

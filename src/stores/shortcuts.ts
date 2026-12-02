@@ -253,7 +253,10 @@ function focusPanelIfOpen() {
   if (s.get(terminalFullscreenAtom)) return;
   if (isZenCovering(s.get(zenModeAtom), s.get(conflictsZenOpenAtom), s.get(prZenAtom))) return;
   // DOM truth, not focusZoneAtom: the atom goes stale when focus sits outside every zone.
-  if (panelEl.contains(document.activeElement)) return;
+  const active = document.activeElement;
+  if (panelEl.contains(active)) return;
+  // The plan/spec drawer is a sibling of the panel card, so it sits outside the zone element.
+  if (active?.closest("[data-annotations-drawer]")) return;
   focusZone("panel");
 }
 

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -12,7 +12,7 @@ const ID_PREFIX: &str = "codex-plan:";
 pub fn plan_tasks_from_input(session_id: &str, tool_input: &Value) -> Option<Vec<Task>> {
     let args = resolve_arguments(tool_input)?;
     let items = args.get("plan")?.as_array()?;
-    let mut occurrences: std::collections::HashMap<String, usize> = Default::default();
+    let mut occurrences: HashMap<String, usize> = Default::default();
     let mut tasks = Vec::with_capacity(items.len());
     for item in items {
         let Some(step) = item.get("step").and_then(Value::as_str) else {

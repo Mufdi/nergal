@@ -67,12 +67,13 @@ impl CodexAdapter {
         Self {
             capabilities: AgentCapabilities {
                 // Codex has permission prompts via PermissionRequest hooks
-                // (same shape as CC). It has no plan-mode equivalent and no
-                // first-class task list; the rollout JSONL is structured but
+                // (same shape as CC). It has no plan-mode equivalent; its
+                // update_plan tool feeds the task list. The rollout JSONL is structured but
                 // not as rich as CC's transcript for annotations injection.
                 flags: AgentCapability::ASK_USER_BLOCKING
                     | AgentCapability::TOOL_CALL_EVENTS
                     | AgentCapability::STRUCTURED_TRANSCRIPT
+                    | AgentCapability::TASK_LIST
                     | AgentCapability::RAW_COST_PER_MESSAGE
                     | AgentCapability::SESSION_RESUME
                     | AgentCapability::SESSION_PICKER
@@ -646,7 +647,7 @@ mod tests {
         let caps = a.capabilities().flags;
         assert!(!caps.contains(AgentCapability::PLAN_REVIEW));
         assert!(caps.contains(AgentCapability::ASK_USER_BLOCKING));
-        assert!(!caps.contains(AgentCapability::TASK_LIST));
+        assert!(caps.contains(AgentCapability::TASK_LIST));
         assert!(!caps.contains(AgentCapability::ANNOTATIONS_INJECT));
         assert!(caps.contains(AgentCapability::SESSION_RESUME));
     }

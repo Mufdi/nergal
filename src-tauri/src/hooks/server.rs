@@ -2213,7 +2213,16 @@ fn apply_codex_update_plan(
         tracing::debug!("update_plan parser returned None, tool_input={shown}");
         return;
     };
-    let visible = apply_codex_plan(&db_guard, session_id, tasks);
+    let plan_tasks = apply_codex_plan(&db_guard, session_id, tasks);
+    let plan_ids: std::collections::HashSet<String> =
+        plan_tasks.iter().map(|t| t.id.clone()).collect();
+    let mut visible: Vec<crate::tasks::Task> = db_guard
+        .get_visible_tasks(session_id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !plan_ids.contains(&t.id))
+        .collect();
+    visible.extend(plan_tasks);
     drop(db_guard);
 
     #[derive(Clone, serde::Serialize)]

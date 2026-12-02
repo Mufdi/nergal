@@ -14,3 +14,11 @@
 ## Orchestrator gates (2026-12-02)
 
 work-gates.sh 1836a7be: 6a-6d PASS, Red lock PASS. Orchestrator checked task 3.3: the TodoWrite/TaskCreate/TaskUpdate branches only gained the new None argument. Comment audit (4.4): one WHY doc comment on delete_task_rows.
+
+## Review fixes
+
+- update_plan-off risk added to design.md (Decision 1, Risks) and W1 (task 4.5) now confirms Codex calls the tool first.
+- Codex declares TASK_LIST (adapter.rs flags and test); delta MODIFIES the codex-adapter capabilities requirement. No UI consumer of TASK_LIST besides the type list in src/stores/agent.ts.
+- tasks:update now emits non-plan visible tasks plus the plan tasks; delete_task_rows runs in one transaction; HashMap import unified; design.md name fixed.
+- codex_plan_applies keeps its tool-name argument: the locked plan_tasks_tests.rs calls it with it.
+- Gates: cargo clippy --all-targets -D warnings clean; cargo test 2086 passed, 0 failed; rustfmt on touched files; tsc clean; pnpm test 1340 passed; openspec validate valid (one pre-existing length warning).

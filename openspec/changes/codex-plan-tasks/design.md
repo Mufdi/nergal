@@ -12,7 +12,7 @@ flowchart LR
     B --> C[process_task_event]
     C --> D{Session agent is codex?}
     D -- no --> E[ignore]
-    D -- yes --> F[plan_to_tasks]
+    D -- yes --> F[plan_tasks_from_input]
     F --> G[remove dropped steps, upsert rest]
     G --> H[tasks:update]
     H --> I[taskMapAtom and TasksIsland]
@@ -41,6 +41,8 @@ Alternatives:
 - Rollout tail `function_call` record: needs a new event variant and replay handling on attach. Kept only as the fallback in decision 6.
 
 Payload shape: Codex hooks send `tool_name` and `tool_input`. The input is expected to be the raw arguments object. This is not verified against a live session. The parser therefore accepts `tool_input.plan` as an array, or `tool_input` as a JSON string, or `tool_input.arguments` as a JSON string. The unknowns become walk checks.
+
+Precondition outside Nergal: third-party guides report that recent Codex versions ship `update_plan` disabled (`tools.update_plan.enabled = false`). This is unverified against the official docs. If the tool is off, Codex never calls it and no hook fires. Enabling it is the user's Codex setting; Nergal does not edit Codex configuration. Walk W1 confirms first that Codex calls `update_plan`.
 
 ### 2. Step ids: session id plus a hash of the step text plus an occurrence index
 
@@ -76,7 +78,7 @@ Display order: the live event carries tasks in plan order. After a reload, `get_
 
 ### 6. Fallback if the hook does not fire
 
-The rollout persists `function_call` response items for `update_plan` with the arguments as a JSON string. If the walk shows that the hook does not fire or has an unusable shape, a follow-up change can parse them in `rollout_tail.rs` and reuse `plan_to_tasks`. This change builds only the hook path. The pure function takes a `serde_json::Value` of the arguments, so it serves both paths.
+The rollout persists `function_call` response items for `update_plan` with the arguments as a JSON string. If the walk shows that the hook does not fire or has an unusable shape, a follow-up change can parse them in `rollout_tail.rs` and reuse `plan_tasks_from_input`. This change builds only the hook path. The pure function takes a `serde_json::Value` of the arguments, so it serves both paths.
 
 ### 7. Ignore sub-agent events by payload `agent_id`
 
@@ -88,6 +90,7 @@ Events whose payload `agent_id` is `Some` come from a sub-agent, per the existin
 
 ## Risks / Trade-offs
 
+- `update_plan` may be disabled by default in recent Codex versions (unverified). The panel then stays empty and the debug log shows no `update_plan` event, which looks like a hook problem. W1 first checks that Codex calls the tool; if it never does, record that the tool is off and that enabling it is the user's Codex setting.
 - The hook path stays unverified until walk W1 on the built app, with FRI-652 installed and the hooks trusted. If the Tasks panel stays empty, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name` line. The rollout fallback becomes a follow-up change only if other hooks fire but `update_plan` does not reach PostToolUse; FRI-651 then stays In Review. The change does not edit the user's Codex configuration to probe this.
 - After `/new` or `/resume` inside the Codex TUI, the panel follows whichever thread emits `update_plan`.
 - Ordering: the live `tasks:update` is in plan order. `get_visible_tasks` orders by `created_at` in seconds, so after a reload, steps created in the same second have no defined order, and a reordered plan shows in creation order. Accepted.

@@ -93,12 +93,14 @@ impl Database {
     /// Hard delete, unlike the tombstones above: a tombstone would block the
     /// same id from returning in a later plan.
     pub fn delete_task_rows(&self, session_id: &str, ids: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
         for id in ids {
-            self.conn.execute(
+            tx.execute(
                 "DELETE FROM tasks WHERE session_id = ?1 AND id = ?2",
                 params![session_id, id],
             )?;
         }
+        tx.commit()?;
         Ok(())
     }
 

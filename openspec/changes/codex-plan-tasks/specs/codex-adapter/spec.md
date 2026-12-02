@@ -1,3 +1,20 @@
+## MODIFIED Requirements
+
+### Requirement: Codex adapter capabilities exclude plan review
+
+`CodexAdapter::capabilities()` SHALL declare at minimum: `ASK_USER_BLOCKING`, `TOOL_CALL_EVENTS`, `STRUCTURED_TRANSCRIPT`, `SESSION_RESUME`, `TASK_LIST`. The flags `RAW_COST_PER_MESSAGE` and `ANNOTATIONS_INJECT` SHALL be set based on empirical schema mapping during the spike. The flag `PLAN_REVIEW` SHALL NOT be declared.
+
+#### Scenario: Plan panel hidden for Codex
+
+- **WHEN** the active session's `agent_id == 'codex'`
+- **THEN** `<PlanPanel>` SHALL return null (per foundation capability gating)
+- **AND** `submit_plan_decision` on this adapter SHALL return `Err(NotSupported(PLAN_REVIEW))`
+
+#### Scenario: Codex declares the task list capability
+
+- **WHEN** `CodexAdapter::capabilities()` is read
+- **THEN** the flags SHALL contain `TASK_LIST`
+
 ## ADDED Requirements
 
 ### Requirement: Codex update_plan fills the session task list

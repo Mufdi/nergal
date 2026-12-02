@@ -30,3 +30,12 @@ Test-writer fixed clippy::type_complexity in locked adapter_args_tests.rs (type 
 - Red locks: all hashes in `.red-tests` unchanged.
 - Deviation: `terminal_input` runs the aux tracking in its own lock scope, then calls `terminal_input_inner` (which re-locks), instead of one lock span.
 - Open: walk tasks 7.5 to 7.11, and 7.1 to 7.4 are covered by the gates above (7.4 comment audit: no WHAT comments added).
+
+## Review fixes (Codex)
+- Lock order: `note_input` now runs before `instances` is taken (terminal_input_inner) or after `drop(instances)` (scroll, mouse); order session_ptys -> instances kept. `terminal_paste_inner` already dropped `instances`; its needless clones were removed.
+- Codex rename skips the default `New session` (`rename_text`), launch and manual.
+- Settle race: `LaunchRename` carries a nonce; the settle callback disarms only if the entry still matches (`disarm_pending_rename_if`).
+- `AgentId::codex()` used in `rename_session`; log text now "pending rename paste failed"; design.md Non-Goal and implementation.md updated; `openspec validate` valid.
+- Not done: renaming `launch_renames` / `arm_launch_rename` / `note_launch_stop` to neutral names with a private field. Locked tests access the public field `agents.launch_renames` and call `arm_launch_rename`, `note_launch_stop`, `launch_rename_eligible` directly, so a rename or a private field would break them.
+- Gates: cargo clippy --all-targets -D warnings clean; cargo test all ok; rustfmt --check clean on touched files; tsc clean; pnpm test 1344 passed.
+- Naming nit (launch_renames → neutral) not applied: the locked tests read the public field and call the launch_* methods; renaming would break them. Accepted by the orchestrator.

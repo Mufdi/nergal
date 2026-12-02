@@ -2529,11 +2529,10 @@ pub fn terminal_paste_inner(
     session_id: &str,
     text: &str,
 ) -> Result<(), String> {
-    let (session_id, text) = (session_id.to_string(), text.to_string());
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         session_ptys
-            .get(&session_id)
+            .get(session_id)
             .cloned()
             .ok_or_else(|| "no PTY for session".to_string())?
     };
@@ -2550,7 +2549,7 @@ pub fn terminal_paste_inner(
     let (bracketed, cursor_col, payload) = (
         s.bracketed_paste_enabled(),
         s.cursor_col(),
-        user_paste_payload(&s, &text),
+        user_paste_payload(&s, text),
     );
     drop(s);
 
@@ -2558,7 +2557,7 @@ pub fn terminal_paste_inner(
         // A paste can be the line's first input — anchor the start column
         // like a keystroke would (the pasted echo hasn't landed yet).
         if let Ok(mut trackers) = state.aux_line_trackers.lock() {
-            let t = trackers.entry(session_id.clone()).or_default();
+            let t = trackers.entry(session_id.to_string()).or_default();
             if t.start_col.is_none() {
                 t.start_col = Some(cursor_col.saturating_sub(t.prefill_chars));
             }
@@ -2575,12 +2574,12 @@ pub fn terminal_paste_inner(
 
     if is_aux && let Ok(mut trackers) = state.aux_line_trackers.lock() {
         tracker_after_paste(
-            trackers.entry(session_id.clone()).or_default(),
+            trackers.entry(session_id.to_string()).or_default(),
             bracketed,
-            &text,
+            text,
         );
     }
-    state.note_input(&session_id, InputKind::Edit);
+    state.note_input(session_id, InputKind::Edit);
     Ok(())
 }
 
@@ -2813,13 +2812,16 @@ pub fn terminal_input_inner(
             .ok_or_else(|| "no PTY for session".to_string())?
     };
 
-    let instances = state.instances.lock().map_err(|e| e.to_string())?;
-    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
-    let handle = &instance.terminal;
+    // note_input takes session_ptys, so it must run before `instances` is held:
+    // the documented lock order is session_ptys -> instances.
     state.note_input(
         session_id,
         classify_key(&event.code, event.shift, event.ctrl, event.alt, event.meta),
     );
+
+    let instances = state.instances.lock().map_err(|e| e.to_string())?;
+    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
+    let handle = &instance.terminal;
 
     // Shift+Enter → LF. Without this, both Enter and Shift+Enter encode to
     // `\r` (wezterm only diverges when the app opts into Kitty via
@@ -2892,6 +2894,7 @@ pub fn terminal_scroll_inner(
     let instances = state.instances.lock().map_err(|e| e.to_string())?;
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let handle = &instance.terminal;
+    let mut edited = false;
 
     let mut session = handle.session.lock().map_err(|e| e.to_string())?;
     if session.is_alt_screen_active() {
@@ -2899,7 +2902,7 @@ pub fn terminal_scroll_inner(
             .mouse_wheel(delta, col, row)
             .map_err(|e| e.to_string())?;
         drop(session);
-        state.note_input(session_id, InputKind::Edit);
+        edited = true;
     } else {
         session.scroll_by(delta);
         drop(session);
@@ -2910,6 +2913,12 @@ pub fn terminal_scroll_inner(
             .invalidate();
     }
     handle.wake();
+    // note_input takes session_ptys: calling it under `instances` would invert
+    // the documented session_ptys -> instances lock order.
+    drop(instances);
+    if edited {
+        state.note_input(session_id, InputKind::Edit);
+    }
     Ok(())
 }
 
@@ -2993,6 +3002,9 @@ pub fn terminal_mouse_button_inner(
     let reports = session.is_mouse_grabbed();
     drop(session);
     handle.wake();
+    // note_input takes session_ptys: calling it under `instances` would invert
+    // the documented session_ptys -> instances lock order.
+    drop(instances);
     if reports && matches!(kind, PrimaryKind::Press) {
         state.note_input(session_id, InputKind::Edit);
     }

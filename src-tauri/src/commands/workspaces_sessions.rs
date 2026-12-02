@@ -781,7 +781,7 @@ pub fn rename_session_inner(
             .map(|s| s.agent_id)
     };
     agents.disarm_launch_rename(session_id);
-    if agent_id.as_deref() != Some("codex") {
+    if agent_id.as_deref() != Some(crate::agents::AgentId::codex().as_str()) {
         return Ok(());
     }
     let Some(live_pty) = agents.live_pty(session_id) else {

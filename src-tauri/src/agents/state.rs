@@ -329,6 +329,15 @@ impl AgentRuntimeState {
         self.launch_renames.remove(session_id);
     }
 
+    pub fn pending_rename_nonce(&self, session_id: &str) -> Option<u64> {
+        self.launch_renames.get(session_id).map(|e| e.nonce)
+    }
+
+    pub fn disarm_pending_rename_if(&self, session_id: &str, nonce: u64) {
+        self.launch_renames
+            .remove_if(session_id, |_, entry| entry.nonce == nonce);
+    }
+
     pub fn note_launch_stop(&self, session_id: &str) {
         let live = self.live_pty(session_id);
         if let Some(mut entry) = self.launch_renames.get_mut(session_id) {

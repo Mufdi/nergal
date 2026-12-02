@@ -1,8 +1,11 @@
-use crate::agents::clean_session_name;
+use crate::agents::{DEFAULT_SESSION_NAME, clean_session_name};
+
+static NEXT_NONCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct LaunchRename {
     pub pty_id: String,
+    pub nonce: u64,
     pub turn_completed: bool,
 }
 
@@ -10,6 +13,7 @@ impl LaunchRename {
     pub fn arm(pty_id: &str) -> Self {
         Self {
             pty_id: pty_id.to_string(),
+            nonce: NEXT_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             turn_completed: false,
         }
     }
@@ -51,6 +55,9 @@ pub fn classify_bytes(bytes: &[u8]) -> InputKind {
 
 pub fn rename_text(name: Option<&str>) -> Option<String> {
     let clean = clean_session_name(name)?;
+    if clean == DEFAULT_SESSION_NAME {
+        return None;
+    }
     let text = crate::pty::sanitize_for_pty(&format!("/rename {clean}"));
     Some(text.trim_end().to_string())
 }

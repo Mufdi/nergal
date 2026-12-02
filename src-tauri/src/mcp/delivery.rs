@@ -334,16 +334,19 @@ pub fn deliver_rename(
         clear_in_flight(session_id);
         return false;
     };
+    let armed_nonce = agents.pending_rename_nonce(session_id);
     let (agents_for_settle, sid_for_settle) = (agents.clone(), session_id.to_string());
     let on_settled: SettleCallback = Box::new(move |submitted: bool| {
-        if submitted {
-            agents_for_settle.disarm_launch_rename(&sid_for_settle);
+        // A manual rename during the settle re-arms with a new nonce; disarming
+        // unconditionally would drop that newer rename.
+        if submitted && let Some(nonce) = armed_nonce {
+            agents_for_settle.disarm_pending_rename_if(&sid_for_settle, nonce);
         }
         clear_in_flight(&sid_for_settle);
     });
     if let Err(e) = delivery.wake_idle(session_id, &text, on_settled) {
         clear_in_flight(session_id);
-        tracing::debug!(session_id, "launch rename paste failed: {e:#}");
+        tracing::debug!(session_id, "pending rename paste failed: {e:#}");
         return false;
     }
     true

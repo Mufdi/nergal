@@ -12,7 +12,7 @@ Claude Code 2.1.334 accepts `-n, --name <name>`. Codex (0.172 and the installed 
 - The rename logic sits in pure Rust that unit tests can drive.
 
 **Non-Goals:**
-- No change to the sidebar manual rename.
+- No change to the sidebar manual rename for Claude Code and Pi. Codex changes: see "Manual rename for Codex uses the same path".
 - No Codex rename when hooks are untrusted.
 - No rename for Pi, OpenCode, Windows or macOS. They stay frozen.
 - No Rust-to-frontend event, no new Tauri command, no database migration.
@@ -103,7 +103,7 @@ The arm happens in `start_claude_session` when the agent is Codex, the frontend 
 
 User spike (2026-12-02): in Codex, `/rename prueba` that lands in the composer and is then submitted with a separate Enter renames the thread. The sidebar's raw write of `/rename <name>\r` does not: Codex treats the fast write as a paste and leaves the text in the composer. So the manual rename for Codex cannot stay a raw write.
 
-Decision: a shared helper `deliver_rename(db, delivery, agents, session_id)` does steps 2 to 6 of the launch rename (ready, draft clean, in-flight marker, name from DB, `wake_idle`). `drain_launch_rename` calls it after its eligibility check. The backend `rename_session` calls it for a live Codex session after the DB write and the disarm. When a guard fails, the manual rename is not dropped: `rename_session` re-arms the entry (`arm` with the live `pty_id`, `turn_completed = true`), which replaces any pending launch rename. The next `Stop` makes it eligible and `drain_launch_rename` delivers it with the current DB name. The frontend `renameCommandFor` returns `null` for `codex` so it no longer writes the raw text. Claude Code (`/rename`) and Pi (`/name`) keep their raw write; Claude Code accepts it.
+Decision: a shared helper `deliver_rename(db, delivery, agents, session_id)` does steps 2 to 6 of the launch rename (ready, draft clean, in-flight marker, name from DB, `wake_idle`). `drain_launch_rename` calls it after its eligibility check. The backend `rename_session` calls it for a live Codex session after the DB write and the disarm. When a guard fails, the manual rename is not dropped: `rename_session` re-arms the entry (`arm` with the live `pty_id`, `turn_completed = true`), which replaces any pending launch rename. The next `Stop` makes it eligible and `drain_launch_rename` delivers it with the current DB name. A name equal to the default `New session` is never sent, the same rule as Claude Code. A settle callback disarms the entry only if it is still the one it delivered (nonce), so a manual rename armed during the 250 ms settle survives. The frontend `renameCommandFor` returns `null` for `codex` so it no longer writes the raw text. Claude Code (`/rename`) and Pi (`/name`) keep their raw write; Claude Code accepts it.
 
 Alternative: keep the raw write and add a separate `\r` from the frontend after a delay. Rejected: it duplicates the settle logic in the frontend and skips the readiness and in-flight guards.
 

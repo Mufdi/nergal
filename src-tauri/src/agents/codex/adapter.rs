@@ -844,6 +844,7 @@ command = "/usr/bin/foo"
             initial_prompt: Some("do the thing"),
             injected_context: Some("# ctx"),
             launch_options: None,
+            session_name: None,
         };
         let fresh = a.spawn(&mk(None)).unwrap();
         assert_eq!(fresh.binary, binary);

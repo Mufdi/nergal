@@ -566,6 +566,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&mk(None)) {
             assert!(spec.args.is_empty());

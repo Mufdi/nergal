@@ -299,6 +299,29 @@ pub struct SpawnContext<'a> {
     /// flag are skipped); `startup_command` is handled by the PTY layer, not
     /// the adapter.
     pub launch_options: Option<&'a crate::models::LaunchOptions>,
+    pub session_name: Option<&'a str>,
+}
+
+/// Control characters out and surrounding whitespace trimmed; `None` when nothing is left.
+pub fn clean_session_name(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?.chars().filter(|c| !c.is_control()).collect();
+    let cleaned = cleaned.trim();
+    (!cleaned.is_empty()).then(|| cleaned.to_string())
+}
+
+/// Nergal's placeholder for a session nobody named; as a launch title it would hide Claude Code's own generated one.
+pub const DEFAULT_SESSION_NAME: &str = "New session";
+
+/// The name worth handing to the agent at launch. `resume_pick` is excluded because the picked
+/// conversation may belong to another session.
+pub fn launch_session_name<'a>(
+    name: Option<&'a str>,
+    resume_from: Option<&str>,
+) -> Option<&'a str> {
+    if resume_from == Some("resume_pick") {
+        return None;
+    }
+    name.filter(|n| n.trim() != DEFAULT_SESSION_NAME)
 }
 
 /// How an adapter accepts a context block at spawn. The variant decides how
@@ -1002,6 +1025,10 @@ mod tests {
         assert_eq!(raw, "not valid json");
     }
 }
+
+#[cfg(test)]
+#[path = "launch_name_tests.rs"]
+mod launch_name_tests;
 
 #[cfg(test)]
 #[path = "resume_traits_tests.rs"]

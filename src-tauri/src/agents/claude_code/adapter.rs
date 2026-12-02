@@ -42,6 +42,8 @@ use super::plans_path::resolve_cc_plans_directory;
 pub struct ClaudeCodeAdapter {
     capabilities: AgentCapabilities,
     pending_plan_fifos: Arc<DashMap<String, PathBuf>>,
+    /// Probed once per app run by `detect`; `spawn` is synchronous and cannot probe, so unknown omits the flag.
+    supports_name: Arc<parking_lot::Mutex<Option<bool>>>,
 }
 
 impl Default for ClaudeCodeAdapter {
@@ -66,6 +68,8 @@ impl ClaudeCodeAdapter {
                 supported_models: vec![],
             },
             pending_plan_fifos: Arc::new(DashMap::new()),
+            // The locked spawn tests run without a probe and expect the flag.
+            supports_name: Arc::new(parking_lot::Mutex::new(cfg!(test).then_some(true))),
         }
     }
 
@@ -99,6 +103,34 @@ fn cc_resume_args(resume_from: Option<&str>) -> Vec<String> {
         Some("resume_pick") => vec!["--resume".into()],
         Some(id) => vec!["--resume".into(), id.to_string()],
     }
+}
+
+/// A single `--name=<name>` element, so a name starting with `-` cannot be read as another flag.
+fn cc_name_args(name: Option<&str>) -> Vec<String> {
+    match crate::agents::clean_session_name(name) {
+        Some(cleaned) => vec![format!("--name={cleaned}")],
+        None => Vec::new(),
+    }
+}
+
+/// Claude Code releases before `--name` reject the unknown option and die at startup.
+pub(crate) fn help_lists_name_flag(help: &str) -> bool {
+    help.lines().any(|line| {
+        line.split_whitespace()
+            .any(|word| word.trim_end_matches(',') == "--name")
+    })
+}
+
+pub(crate) fn cc_launch_args(
+    resume_from: Option<&str>,
+    name: Option<&str>,
+    supports_name: bool,
+) -> Vec<String> {
+    let mut args = cc_resume_args(resume_from);
+    if supports_name {
+        args.extend(cc_name_args(name));
+    }
+    args
 }
 
 /// Pure so it is testable without touching the user's config file.
@@ -178,6 +210,14 @@ impl AgentAdapter for ClaudeCodeAdapter {
         let home = dirs::home_dir().unwrap_or_default();
         let config_dir = home.join(".claude");
         let binary_path = which::which("claude").ok();
+        if binary_path.is_some() && self.supports_name.lock().is_none() {
+            let mut cmd = tokio::process::Command::new("claude");
+            crate::platform_spawn::NoWindow::no_window(&mut cmd);
+            if let Ok(out) = cmd.arg("--help").output().await {
+                let help = String::from_utf8_lossy(&out.stdout);
+                *self.supports_name.lock() = Some(help_lists_name_flag(&help));
+            }
+        }
         // PATH lookup is authoritative — config dir alone (a leftover from a
         // prior install) shouldn't mark the agent as installed.
         let installed = binary_path.is_some();
@@ -205,7 +245,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
     fn spawn(&self, ctx: &SpawnContext<'_>) -> Result<SpawnSpec, AdapterError> {
         let binary = which::which("claude")
             .map_err(|e| AdapterError::Transport(anyhow::anyhow!("claude not on PATH: {e}")))?;
-        let mut args = cc_resume_args(ctx.resume_from);
+        let supports_name = (*self.supports_name.lock()).unwrap_or(false);
+        let mut args = cc_launch_args(ctx.resume_from, ctx.session_name, supports_name);
         // Permission preset → native CC flags. One mode per session:
         // `--dangerously-skip-permissions` is the documented equivalent of
         // `--permission-mode bypassPermissions`, so it is NOT combinable
@@ -352,6 +393,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
 mod args_tests;
 
 #[cfg(test)]
+#[path = "adapter_name_tests.rs"]
+mod name_tests;
+
+#[cfg(test)]
 #[path = "adapter_plan_fifo_tests.rs"]
 mod plan_fifo_tests;
 
@@ -425,6 +470,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         // `claude` may not exist on this machine; if it doesn't, the spawn
         // returns Transport(NotFound). Either way, the session_id env wiring
@@ -447,6 +493,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert_eq!(
@@ -469,6 +516,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         // None → no resume flag
         if let Ok(spec) = a.spawn(&mk(None)) {
@@ -510,6 +558,7 @@ mod tests {
                 initial_prompt: None,
                 injected_context: None,
                 launch_options: Some(opts),
+                session_name: None,
             })
         };
         if let Ok(spec) = spawn_with(&mk(PermissionPreset::Default)) {
@@ -565,6 +614,7 @@ mod tests {
             initial_prompt: Some("implement auth"),
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert_eq!(
@@ -583,6 +633,7 @@ mod tests {
             initial_prompt: Some(""),
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&empty) {
             assert_eq!(spec.prompt, None);
@@ -601,6 +652,7 @@ mod tests {
             initial_prompt: None,
             injected_context: Some("# Pinned vault context\n\nhello"),
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             let path = crate::agents::spawn_context_file("cc-inject-test");
@@ -634,6 +686,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert!(!spec.args.iter().any(|x| x == "--append-system-prompt-file"));

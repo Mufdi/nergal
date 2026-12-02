@@ -92,6 +92,7 @@ fn spawn_records_the_launch_even_without_codex_on_the_path() {
         initial_prompt: None,
         injected_context: None,
         launch_options: None,
+        session_name: None,
     };
 
     let _ = a.spawn(&ctx);

@@ -84,6 +84,8 @@ flowchart TD
 - [`hooks/list` may return no hooks when the feature is off] → Then the status is `unknown` and the notice stays hidden, so the `[features]` hint may never show. Walk check 4.8 settles this; the hint stays only as far as it can display.
 - [Codex `Stop` reaches the frontend with Claude copy] → The stop notification title comes from the session agent (`Codex stopped`); a walk step checks it.
 - [Nested agents: a `codex exec` run from a Claude Code session inherits `NERGAL_SESSION_ID` and would write the host session's conversation id and turn state] → Commands carry `--agent codex`; the server drops any event whose tag differs from the session's agent before processing (decision 8). A Codex nested in a Codex session is an accepted limit.
+- [Install rewrites the whole `hooks.json` with `serde_json` (no `preserve_order`)] → Object keys may come back in alphabetical order, so the user's file diff can be noisy. Array order and semantics are kept, and the `.bak` keeps the original bytes.
+- [A nested `claude -p` inside a Codex session] → Claude Code hooks carry no agent tag, so the server cannot tell them from the host's. Accepted limit, alongside Codex-in-Codex.
 - [GNOME launch hides shell-defined `CODEX_HOME` from Nergal] → Install, probe and trust read use Nergal's own environment, so they may target `~/.codex` while Codex reads another directory. Documented limitation; the notice and `/hooks` then show nothing. Users set `CODEX_HOME` in a place the desktop session sees.
 - [`CODEX_HOME` set] → Install and probe both resolve `$CODEX_HOME/hooks.json`, which `codex app-server` also honors.
 - [Nergal binary missing from PATH] → "Configure" is disabled, the same as Claude Code.

@@ -13,9 +13,11 @@ import { Kbd } from "@/components/ui/kbd";
 import { invoke } from "@/lib/tauri";
 import {
   canConfigureTargets,
+  hooksDialogDescription,
   hooksDialogTargets,
   runHooksConfigure,
   setupSuccessDescription,
+  succeededTargets,
   type HooksCommand,
   type HooksTarget,
   type TargetResults,
@@ -66,11 +68,14 @@ export function HooksSetupDialog() {
         invoke(command),
       );
       setResults(outcome.results);
-      if (outcome.done) {
-        setOpen(false);
+      if (outcome.done) setOpen(false);
+      const newlyOk = succeededTargets(outcome.results).filter(
+        (id) => results[id].status !== "ok",
+      );
+      if (newlyOk.length > 0) {
         setToasts({
-          message: "Hooks configured",
-          description: setupSuccessDescription(targets.map((t) => t.id)),
+          message: outcome.done ? "Hooks configured" : "Some hooks configured",
+          description: setupSuccessDescription(newlyOk),
           type: "success",
         });
       }
@@ -106,8 +111,7 @@ export function HooksSetupDialog() {
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="break-words">
-            Activities, Tasks, plan review and questions need Nergal's hooks. Some are missing or
-            out of date.
+            {hooksDialogDescription(targets)}
           </DialogDescription>
         </DialogHeader>
 

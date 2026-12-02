@@ -76,8 +76,21 @@ export async function runHooksConfigure(
       results[id] = { status: "error", message: err instanceof Error ? err.message : String(err) };
     }
   }
-  const done = targets.every((t) => t.runnable && results[t.id].status === "ok");
+  const invoked = targets.filter((t) => t.runnable);
+  const done = invoked.length > 0 && invoked.every((t) => results[t.id].status === "ok");
   return { results, done };
+}
+
+export function hooksDialogDescription(targets: HooksTarget[]): string {
+  const ids = targets.map((t) => t.id);
+  if (ids.includes("claude")) {
+    return "Activities, Tasks, plan review and questions need Nergal's hooks. Some are missing or out of date.";
+  }
+  return "Activities and Tasks for Codex sessions need Nergal's hooks. They are missing or out of date.";
+}
+
+export function succeededTargets(results: TargetResults): HooksTargetId[] {
+  return TARGET_ORDER.filter((id) => results[id].status === "ok");
 }
 
 export function setupSuccessDescription(succeeded: HooksTargetId[]): string {

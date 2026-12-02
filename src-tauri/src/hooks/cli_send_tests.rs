@@ -67,7 +67,8 @@ fn no_session_id_anywhere_is_quiet_and_sends_nothing() {
     let listener = UnixListener::bind(socket_in(&dir)).unwrap();
     listener.set_nonblocking(true).unwrap();
 
-    let outcome = send_hook_event_with(&socket_in(&dir), EVENT, None, None, |_| None).unwrap();
+    let outcome =
+        send_hook_event_with(&socket_in(&dir), EVENT, Some("codex"), None, |_| None).unwrap();
 
     assert_eq!(outcome, Outcome::Quiet);
     assert!(listener.accept().is_err(), "nothing must reach the socket");
@@ -79,7 +80,7 @@ fn the_session_id_is_recovered_from_an_ancestor_by_the_nergal_key_only() {
     let captured = capture_one_line(UnixListener::bind(socket_in(&dir)).unwrap());
     let asked = Cell::new(String::new());
 
-    let outcome = send_hook_event_with(&socket_in(&dir), EVENT, None, None, |key| {
+    let outcome = send_hook_event_with(&socket_in(&dir), EVENT, Some("codex"), None, |key| {
         asked.set(key.to_string());
         Some("s1".into())
     })
@@ -89,6 +90,22 @@ fn the_session_id_is_recovered_from_an_ancestor_by_the_nergal_key_only() {
     assert_eq!(asked.take(), "NERGAL_SESSION_ID");
     let payload = captured.join().unwrap().unwrap();
     assert_eq!(payload["nergal_session_id"], "s1");
+}
+
+#[test]
+fn an_untagged_call_without_a_session_id_never_walks_the_ancestors() {
+    let dir = tempfile::tempdir().unwrap();
+    let _listener = UnixListener::bind(socket_in(&dir)).unwrap();
+    let lookups = Cell::new(0);
+
+    let outcome = send_hook_event_with(&socket_in(&dir), EVENT, None, None, |_| {
+        lookups.set(lookups.get() + 1);
+        Some("s1".into())
+    })
+    .unwrap();
+
+    assert_eq!(outcome, Outcome::Quiet);
+    assert_eq!(lookups.get(), 0);
 }
 
 #[test]

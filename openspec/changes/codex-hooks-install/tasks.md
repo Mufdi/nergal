@@ -7,7 +7,7 @@
 
 ## 2. nergal hook send in global hooks
 
-- [x] 2.1 Test (Red): specs `codex-adapter` "nergal hook send is quiet outside a Nergal session" scenarios (`send_hook_event_with` with injected env and ancestor lookup, a non-existent temporary socket, the `--agent` tag; `main` only maps the outcome) and the "Events of another agent are dropped before processing" scenarios (pure helper truth table plus handler tests for no `hook:event`, no finalize or disarm, no log entry) and "The Stop notification names the agent"
+- [x] 2.1 Test (Red): specs `codex-adapter` "nergal hook send is quiet outside a Nergal session" scenarios (`send_hook_event_with` with injected env and ancestor lookup, a non-existent temporary socket, the `--agent` tag; `main` only maps the outcome), the pure drop decision (`is_foreign_agent_event` truth table and `should_drop_foreign_event` with an injected session-agent lookup, in `server_foreign_drop_tests.rs`), a clap parse test for `send stop --agent codex`, and "The Stop notification names the agent". The order of the drop before `record_turn_end_owner` and `process_event` in `handle_hook_line` is covered only by walk 5.6
 - [x] 2.2 Add `send_hook_event_with` in `hooks/cli.rs` (socket check before the walk, `NERGAL_SESSION_ID` only, `--agent` tag) and map its outcome in `main.rs`
 - [x] 2.3 Add `is_foreign_agent_event` and drop foreign events in `handle_hook_line` before `process_event`; add `stopNotificationTitle` in `src/lib/` and use it at `hooks.ts:197`
 - [x] 2.4 Add `resolve_codex_hooks_path`, use it in the transport and the install, and drop `PermissionRequest` from the declared events in `agents/codex/adapter.rs`

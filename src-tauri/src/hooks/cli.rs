@@ -61,9 +61,11 @@ pub fn send_hook_event_with(
         return Ok(Outcome::Quiet);
     }
 
-    let session_id = env_sid
-        .filter(|sid| !sid.is_empty())
-        .or_else(|| ancestor_lookup("NERGAL_SESSION_ID").filter(|sid| !sid.is_empty()));
+    let session_id = env_sid.filter(|sid| !sid.is_empty()).or_else(|| {
+        // Codex may sanitize the hook environment; Claude Code always
+        // keeps it, so an untagged call skips the costly process walk.
+        agent.and_then(|_| ancestor_lookup("NERGAL_SESSION_ID").filter(|sid| !sid.is_empty()))
+    });
     let Some(session_id) = session_id else {
         return Ok(Outcome::Quiet);
     };

@@ -731,10 +731,10 @@ pub(crate) fn is_foreign_agent_event(tag: Option<&str>, session_agent: Option<&s
     matches!((tag, session_agent), (Some(tag), Some(agent)) if tag != agent)
 }
 
-fn foreign_to_session(
-    db: &SharedDb,
+pub(crate) fn should_drop_foreign_event(
     parsed: Option<&serde_json::Value>,
     nergal_sid: Option<&str>,
+    session_agent: impl FnOnce(&str) -> Option<String>,
 ) -> bool {
     let tag = parsed
         .and_then(|v| v.get("nergal_agent"))
@@ -742,12 +742,20 @@ fn foreign_to_session(
     let (Some(tag), Some(sid)) = (tag, nergal_sid) else {
         return false;
     };
-    let session_agent = db
-        .lock()
-        .ok()
-        .and_then(|g| g.find_session(sid).ok().flatten())
-        .map(|row| row.agent_id);
-    is_foreign_agent_event(Some(tag), session_agent.as_deref())
+    is_foreign_agent_event(Some(tag), session_agent(sid).as_deref())
+}
+
+fn foreign_to_session(
+    db: &SharedDb,
+    parsed: Option<&serde_json::Value>,
+    nergal_sid: Option<&str>,
+) -> bool {
+    should_drop_foreign_event(parsed, nergal_sid, |sid| {
+        db.lock()
+            .ok()
+            .and_then(|g| g.find_session(sid).ok().flatten())
+            .map(|row| row.agent_id)
+    })
 }
 
 fn handle_hook_line(
@@ -3184,3 +3192,7 @@ mod agent_thread_id_tests;
 #[cfg(test)]
 #[path = "server_foreign_agent_tests.rs"]
 mod foreign_agent_tests;
+
+#[cfg(test)]
+#[path = "server_foreign_drop_tests.rs"]
+mod foreign_drop_tests;

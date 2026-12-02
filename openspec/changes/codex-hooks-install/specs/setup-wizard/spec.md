@@ -37,7 +37,7 @@ When the probe of a target that needs setup returns `binary_on_path: false`, the
 - **THEN** "Configure" is disabled, the dialog shows that `nergal` is not on `PATH`, and pressing Enter invokes `setup_hooks` 0 times
 
 ### Requirement: Consented hooks configuration
-The system MUST NOT write `~/.claude/settings.json` from the GUI without the user activating "Configure". Activating "Configure" SHALL invoke `setup_hooks` for Claude Code when it needs setup and `setup_codex_hooks` for Codex when it needs setup. On success of every invoked command the dialog closes. On failure the dialog stays open and shows the rejection message of each failed target.
+The system MUST NOT write `~/.claude/settings.json` from the GUI without the user activating "Configure". Activating "Configure" SHALL invoke `setup_hooks` for Claude Code when it needs setup and `setup_codex_hooks` for Codex when it needs setup. On success of every invoked command the dialog closes; a target that cannot run (for example a Codex probe error or `nergal` missing from PATH) is not invoked and does not keep the dialog open. On failure the dialog stays open and shows the rejection message of each failed target.
 
 #### Scenario: No write before consent
 - **GIVEN** the dialog is open
@@ -121,7 +121,7 @@ The dialog SHALL treat Codex as a target with its own copy and error state.
 
 ### Requirement: Configure runs the targets in order and reports each
 
-"Configure" SHALL run Claude Code first and Codex second. A failure SHALL NOT stop the later target. The dialog SHALL record the result per target. Targets that succeeded SHALL NOT run again on a retry within the same dialog session. The dialog SHALL close only when every invoked target succeeded.
+"Configure" SHALL run Claude Code first and Codex second. A failure SHALL NOT stop the later target. The dialog SHALL record the result per target. Targets that succeeded SHALL NOT run again on a retry within the same dialog session. The dialog SHALL close, and a success toast SHALL show, once every invoked target succeeded. When only some invoked targets succeeded, a toast SHALL report the successful ones (including the `/hooks` hint for Codex) and the dialog SHALL stay open. The dialog description SHALL NOT mention plan review or questions when Codex is the only target.
 
 #### Scenario: Both need setup and both succeed
 

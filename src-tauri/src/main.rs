@@ -158,3 +158,7 @@ fn main() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "main_cli_tests.rs"]
+mod main_cli_tests;

@@ -90,13 +90,13 @@ The system SHALL provide a Codex hooks install that merges Nergal's hook entries
 
 ### Requirement: Codex session shows a hook-trust notice
 
-A Codex session view SHALL show a notice while the cached hook status is `needs_attention`, telling the user to approve and enable Nergal's hooks with `/hooks` in Codex (and to relaunch Nergal to set up the Codex hooks if one is missing), with a Rescan action that refreshes the status. The notice copy SHALL live in one constant in `src/lib/` that tests read. The notice SHALL also tell the user that Nergal's hooks do not run when the hooks feature is off, and that `hooks = true` under `[features]` in Codex's `config.toml` turns it on. That sentence can show only when the status read reports `needs_attention`. The notice SHALL NOT render for `ok` or `unknown`.
+A Codex session view SHALL show a notice while the cached hook status is `needs_attention`, telling the user to approve and enable Nergal's hooks with `/hooks` in Codex, with a Rescan action that refreshes the status. The notice copy SHALL live in one constant in `src/lib/` that tests read. The notice SHALL also tell the user that Nergal's hooks do not run when the hooks feature is off, and that `hooks = true` under `[features]` in Codex's `config.toml` turns it on. That sentence can show only when the status read reports `needs_attention`. The notice SHALL NOT render for `ok` or `unknown`.
 
 #### Scenario: Notice for hooks that need attention
 
 - **WHEN** a Codex session view renders and the cached hook status is `needs_attention`
 - **THEN** the notice SHALL render with a Rescan action
-- **AND** the notice text SHALL contain `/hooks`, `relaunch Nergal` and `[features]`
+- **AND** the notice text SHALL contain `/hooks` and `[features]`, and SHALL NOT contain `relaunch Nergal`
 
 #### Scenario: No notice otherwise
 
@@ -167,13 +167,19 @@ After a Codex install writes or confirms the file, the system SHALL request one 
 
 ### Requirement: nergal hook send resolves the session id and the agent tag
 
-When `NERGAL_SESSION_ID` is missing and the socket exists, `send` SHALL read `NERGAL_SESSION_ID` (only that key) from an ancestor process. `send` SHALL copy a trailing `--agent <id>` argument into the payload as `nergal_agent`.
+When `NERGAL_SESSION_ID` is missing, the socket exists and the call carries an `--agent` tag (Codex), `send` SHALL read `NERGAL_SESSION_ID` (only that key) from an ancestor process. `send` SHALL copy a trailing `--agent <id>` argument into the payload as `nergal_agent`.
 
 #### Scenario: Session id recovered from an ancestor
 
-- **GIVEN** the socket exists, `env_sid` is `None` and `ancestor_lookup("NERGAL_SESSION_ID")` returns `s1`
+- **GIVEN** the socket exists, the agent tag is `codex`, `env_sid` is `None` and `ancestor_lookup("NERGAL_SESSION_ID")` returns `s1`
 - **WHEN** the payload is built
 - **THEN** it SHALL contain `nergal_session_id` equal to `s1`
+
+#### Scenario: Untagged calls never walk the ancestors
+
+- **GIVEN** the socket exists, the agent tag is `None` and `env_sid` is `None`
+- **WHEN** `send_hook_event_with` runs
+- **THEN** it SHALL return the `Quiet` outcome without calling the ancestor lookup
 
 #### Scenario: Session id from the environment wins
 

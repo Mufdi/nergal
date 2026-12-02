@@ -111,6 +111,9 @@ The arm happens in `start_claude_session` when the agent is Codex, the frontend 
 - The whitelist quoter changes the rendered command for any arg outside `[A-Za-z0-9_./:@%+,=-]`. Existing launch-command tests catch a regression; new tests pin that today's args stay unquoted.
 - `--resume` with no id (`resume_pick`) is followed by `--name=x`. Claude Code's optional `--resume [value]` must not consume it; the `=` form starts with `-`, so it should not, but a test and a walk step pin it. Claude Code behavior of `--name` together with `--resume <id>` is unverified: it may override or keep the stored title. Nergal's database stays the source of truth. The walk checks the visible title after a resume.
 - Stale `Stop` protection is weaker than it looks: `note_launch_stop` compares with the session's CURRENT PTY (`live_pty`), and `mark_live` runs before the spawn, so any `Stop` handled after the arm passes. The real protection is the disarm in `kill_session_pty_inner` plus the arm-after-spawn order (over 200 ms between kill and arm, `pty.rs:1659-1662`). Not exploitable in realistic use; accepted.
+- Refuted (2026-12-02, Claude Code 2.1.334): a `claude --name=x` launch with no prompt writes no transcript file, so a never-prompted session still resolves to a fresh launch and the `--resume` stub concern does not apply.
+- Claude Code releases without `--name` would die on the unknown option. The adapter probes `claude --help` once per app run (in `detect`) and passes the flag only when the probe found it; unknown means no flag.
+- The name is not passed for `resume_pick` (the picked conversation may belong to another session) nor when it equals the generic default `New session` (it would hide Claude Code's own generated title).
 - If Codex does not trust Nergal's hooks, no `Stop` arrives and nothing happens. Walk-only.
 
 ## Revision 1: redesign through the existing delivery machinery

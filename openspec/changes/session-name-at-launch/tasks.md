@@ -31,7 +31,7 @@
 - [ ] 5.2 Test (Red), with the captured-writer harness (`pty_deliver_prompt_tests.rs`) and no `tauri::test`: after a dirty input, `deliver_prompt` leaves `draft_clean` true; `paste_to_session(.., false)` leaves it false; `write_session_data("x")` false and `write_session_data("x\r")` true; `submit_to_session` true; `terminal_paste_inner` false; `terminal_scroll_inner` on the alt screen false and off the alt screen unchanged; `terminal_mouse_button_inner` press with reporting on (turn it on with `advance_bytes(b"\x1b[?1000h")` on the session) false, press with reporting off unchanged, move unchanged; the `terminal_input_inner` path gives true for a bare Enter, false for `KeyA` and Shift+Enter, unchanged for `ShiftLeft`. `note_input` on `"s1::shell"` and on an unknown id does nothing.
 - [ ] 5.3 Test (Red): relaunch and teardown. `kill_session_pty_inner` disarms the entry and drops the `draft_clean` flag. Arming again with a new `pty_id` replaces the entry. `rename_session_inner` writes the new name to the DB and disarms the entry.
 - [ ] 5.4 Add `draft_clean` and `note_input` to `PtyManager`. Extract the `*_inner` seams and call `note_input` from every path listed in `implementation.md`. Arm in `start_claude_session` with `should_arm_rename` and the spawn's `pty_id`. Disarm in `kill_session_pty_inner`. Add `rename_session_inner` and change `rename_session` to call it with `State<AgentRuntimeState>`.
-- [ ] 5.5 In `start_claude_session`, read `name` and `launch_options` from one `find_session` read and pass `session_name` into `SpawnContext`.
+- [x] 5.5 In `start_claude_session`, read `name` and `launch_options` from one `find_session` read and pass `session_name` into `SpawnContext`.
 
 ## 6. Stop handler
 

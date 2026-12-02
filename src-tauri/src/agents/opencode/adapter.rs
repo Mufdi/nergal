@@ -585,6 +585,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert!(spec.args.iter().any(|a| a == "--port"));
@@ -604,6 +605,7 @@ mod tests {
             initial_prompt: Some("do the thing"),
             injected_context: Some("# ctx"),
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&mk(None)) {
             assert_eq!(
@@ -636,6 +638,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&mk(Some("continue"))) {
             assert!(spec.args.iter().any(|a| a == "--continue"));

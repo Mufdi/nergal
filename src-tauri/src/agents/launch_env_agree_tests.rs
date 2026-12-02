@@ -12,6 +12,7 @@ fn ctx() -> SpawnContext<'static> {
         initial_prompt: None,
         injected_context: None,
         launch_options: None,
+        session_name: None,
     }
 }
 

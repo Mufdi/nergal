@@ -101,6 +101,10 @@ fn cc_resume_args(resume_from: Option<&str>) -> Vec<String> {
     }
 }
 
+fn cc_name_args(_name: Option<&str>) -> Vec<String> {
+    Vec::new()
+}
+
 /// Pure so it is testable without touching the user's config file.
 pub(crate) fn cc_launch_env(session_id: &str, keep_in_terminal: bool) -> HashMap<String, String> {
     let mut env = HashMap::new();
@@ -425,6 +429,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         // `claude` may not exist on this machine; if it doesn't, the spawn
         // returns Transport(NotFound). Either way, the session_id env wiring
@@ -447,6 +452,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert_eq!(
@@ -469,6 +475,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         // None → no resume flag
         if let Ok(spec) = a.spawn(&mk(None)) {
@@ -510,6 +517,7 @@ mod tests {
                 initial_prompt: None,
                 injected_context: None,
                 launch_options: Some(opts),
+                session_name: None,
             })
         };
         if let Ok(spec) = spawn_with(&mk(PermissionPreset::Default)) {
@@ -565,6 +573,7 @@ mod tests {
             initial_prompt: Some("implement auth"),
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert_eq!(
@@ -583,6 +592,7 @@ mod tests {
             initial_prompt: Some(""),
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&empty) {
             assert_eq!(spec.prompt, None);
@@ -601,6 +611,7 @@ mod tests {
             initial_prompt: None,
             injected_context: Some("# Pinned vault context\n\nhello"),
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             let path = crate::agents::spawn_context_file("cc-inject-test");
@@ -634,6 +645,7 @@ mod tests {
             initial_prompt: None,
             injected_context: None,
             launch_options: None,
+            session_name: None,
         };
         if let Ok(spec) = a.spawn(&ctx) {
             assert!(!spec.args.iter().any(|x| x == "--append-system-prompt-file"));

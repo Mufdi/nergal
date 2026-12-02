@@ -299,6 +299,7 @@ pub struct SpawnContext<'a> {
     /// flag are skipped); `startup_command` is handled by the PTY layer, not
     /// the adapter.
     pub launch_options: Option<&'a crate::models::LaunchOptions>,
+    pub session_name: Option<&'a str>,
 }
 
 /// How an adapter accepts a context block at spawn. The variant decides how

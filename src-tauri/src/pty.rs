@@ -1735,6 +1735,7 @@ pub async fn start_claude_session(
             initial_prompt: initial_prompt.as_deref(),
             injected_context: injected_context.as_deref(),
             launch_options: launch_options.as_ref(),
+            session_name: None,
         };
         let spec = adapter.spawn(&spawn_ctx).map_err(|e| e.to_string())?;
 
@@ -3050,6 +3051,10 @@ pub(crate) fn cc_resume_arg(resume: Option<&str>, picked: Option<String>) -> Opt
 #[cfg(test)]
 #[path = "pty_resume_tests.rs"]
 mod resume_tests;
+
+#[cfg(test)]
+#[path = "pty_launch_quote_tests.rs"]
+mod launch_quote_tests;
 
 #[cfg(test)]
 mod tests {

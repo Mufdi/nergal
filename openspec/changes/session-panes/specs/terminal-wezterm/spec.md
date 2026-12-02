@@ -74,3 +74,36 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 - **WHEN** 650 ms pass after the first frame draws
 - **THEN** the canvas of `s2` has drawn frames 1, 2, 3 and 1 again
 - **AND** an image run of `s2` is drawn in its cells although `s2` is not the focused session
+
+#### Scenario: Closing a pane stops the GIF animation of its session
+- **GIVEN** a 3-frame GIF is playing in `s2`, shown in pane 2 of `[s1, s2]`
+- **WHEN** the user closes pane 2 with `leader u`
+- **THEN** the frame timer of `s2` is cleared and the cache releases its frames
+- **AND** opening `s2` again in a pane restarts the animation at frame 1
+
+### Requirement: Canvas-based frontend renderer
+
+The frontend SHALL render the grid using HTML `<canvas>` with a pre-generated glyph atlas. The renderer SHALL support multiple **regions** (`center` for agent terminals, `quake` for auxiliary shells). The `quake` region SHALL have one host element and one active terminal. The `center` region SHALL have one host element per session pane, each showing the terminal of its own session, so every visible pane renders at the same time as the quake region. The terminal of a pane SHALL be shown in, cleared from, and fitted to its pane host, and the focused pane SHALL be the target of keyboard input, focus and special keys. Terminals in different regions or panes render simultaneously.
+
+#### Scenario: Cells drawn from atlas
+
+- **WHEN** a `terminal:grid-update` arrives
+- **THEN** changed cells SHALL be drawn by blitting glyph rectangles from the OffscreenCanvas atlas to the visible canvas
+- **AND** glyphs not in the atlas SHALL fall back to direct `fillText` rendering
+
+#### Scenario: Atlas regenerates on theme or font change
+
+- **WHEN** the user changes the terminal font, font size, or color theme
+- **THEN** the atlas SHALL be regenerated before the next render frame
+
+#### Scenario: Regions render independently
+
+- **WHEN** an agent terminal is active in the `center` region and an auxiliary shell is active in the `quake` region
+- **THEN** both SHALL render at the same time, each into its own host
+
+#### Scenario: Each center pane has its own host
+- **GIVEN** the layout holds `[s1, s2]`
+- **WHEN** both terminals paint
+- **THEN** the canvas of `s1` is in the host of pane 1 and the canvas of `s2` in the host of pane 2
+- **AND** the quake region keeps its single host
+

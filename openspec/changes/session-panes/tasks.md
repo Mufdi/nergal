@@ -53,6 +53,29 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [x] 8.2 `src/components/layout/TopBar.tsx` (`:475-490`): add the inset underline classes from design D10 through `paneTabMarker` (src/components/layout/TopBar.tsx:223, :488)
 - [x] 8.3 `docs/patterns.md`: add `leader ←/→`, `leader i` and `leader u` to the leader list (§1.3) and the pane walk of `Alt+←/→` to the navigation tiers (§1.6); do not touch `docs/shortcuts.md` (docs/patterns.md §1.3, §1.6)
 
+## 8b. Review fixes
+
+- [ ] 8b.1 Test (Red): `src/stores/panesLayoutRuleReview.test.ts` ("Focusing a pane keeps the widths" through `shouldApplyPreset` with both flags true), `src/stores/pendingDeletesUndoPanes.test.ts` ("Undo of a delete restores its pane", single pane keeps today's activation), `src/stores/panesToastCopy.test.ts` (toast copy follows `MIN_PANE_COLS`) and `src/lib/paneLayoutReview.test.ts` (`setPaneSizes` returns the same layout when sizes match)
+- [ ] 8b.2 Frontend Important: undo of a delete with grace and of a workspace delete restores the session into its pane through `reopenPaneAction`, with the pane index and focus recorded at delete time (`src/stores/pendingDeletes.ts:150`, `:181`); one pane keeps `set(activeSessionIdAtom, session.id)`
+- [ ] 8b.3 Frontend nit: delete `refitNeeded` and its `describe` block (`src/components/terminal/waitUntil.ts:17`, `waitUntil.test.ts`)
+- [ ] 8b.4 Frontend nit: drop the dead `center` branch and defaults of `hosts`, `setHost`, `hideAll` and `fitActive` in `terminalService.ts` (`:181`, `:274`, `:295`, `:744`); the quake path keeps its calls
+- [ ] 8b.5 Frontend nit: cache `cellCssWidth()` per `devicePixelRatio` so `TerminalManager.tsx:66` stops creating a canvas per render
+- [ ] 8b.6 Frontend nit: add a non-color cue to the pane tab marker (`aria-current="true"` on the focused pane tab, or a thicker line) and move the `paneTabMarker` import below the React imports (`TopBar.tsx:1`, `:223`)
+- [ ] 8b.7 Frontend nit: interpolate `MIN_PANE_COLS` in the toast copy (`src/stores/panes.ts:40`)
+- [ ] 8b.8 Adversarial Important: `shouldApplyPreset` returns false for any session change with 2 or more panes, and `Workspace.tsx:173` drops its early return, keeping the `prevPresetRef` update (`src/stores/panesLayoutRule.ts:8`)
+- [ ] 8b.9 Adversarial Important: `adaptive-layout` delta spec for "Layout preset persisted per session" (done in this change)
+- [ ] 8b.10 Adversarial Important: `terminal-wezterm` delta spec for "Canvas-based frontend renderer" (done in this change)
+- [ ] 8b.11 Adversarial Important: scenario "A spawn ends at its pane's size" gets walk 9.14
+- [ ] 8b.12 Adversarial Important: scenario "Tab goes to the focused pane" gets walk 9.15
+- [ ] 8b.13 Adversarial Important: scenario "Focus moves between panes" and the `terminal_focus` false report for every pane terminal: a `terminalService` test that spies on the `terminal_focus` invoke, or walk 9.7 if no seam exists without faking the DOM
+- [ ] 8b.14 Adversarial Important: scenario "A completed session clears its pane" gets step 9.16
+- [ ] 8b.15 Adversarial Important: scenarios "Closing a pane stops the GIF animation" and "The pending-delete button takes focus only in the focused pane" get walks 9.17 and 9.18
+- [ ] 8b.16 Adversarial nit: delete `replaceFocusedPaneAction` (`src/stores/panes.ts:50`) and its case in `panes.test.ts` (the lock is released for this edit)
+- [ ] 8b.17 Adversarial nit: export `FocusZone` from a type-only module and import it in `paneLayout.ts` and `shortcuts.ts`, removing `PaneZone` (`src/lib/paneLayout.ts:14`)
+- [ ] 8b.18 Adversarial nit: `setPaneSizes` returns the same layout when every size matches (`src/lib/paneLayout.ts:198`)
+- [ ] 8b.19 Adversarial nit: the show effect of `TerminalPane.tsx:84` depends on its own session fields, or skips `showInPane` when the key is already shown in this pane
+- [ ] 8b.20 Adversarial nit: the W10 row of the frontend walk table in `handoff/REVIEW.md` names `leader f`
+
 ## 9. Verification
 
 - [ ] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; must stay green)
@@ -68,3 +91,8 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [ ] 9.11 Walk, images and workspaces: an animated GIF in a pane keeps playing after another pane takes focus; sessions from two workspaces sit side by side, and the TopBar workspace name and the quake overlay (`Ctrl+}`) follow the focused pane
 - [ ] 9.12 Walk, right panel: with the right panel open on one pane, `leader i` on a session that never used the panel keeps the panel open with content, `Alt+→` reaches it, and `Ctrl+Shift+B` closes it; with 2 panes and the panel open, focusing the other pane changes the panel content and keeps every width; `leader u` on the focused pane back to 1 pane keeps the panel open; with the panel closed in 2-pane mode, a plan review in the other pane does not reopen it; with 1 pane, a session switch applies the session's preset as on main
 - [ ] 9.13 Walk, keys during a spawn: press `leader i` on a tab with no terminal and type right away; nothing reaches the previous pane, and typing works in the new pane once it has spawned
+- [ ] 9.14 Walk, spawn size: press `leader i` on a tab with no terminal in a 2-pane layout and, while it spawns, drag the handle; when the spawn ends the new session redraws at its pane's width, with no wrapped or clipped lines
+- [ ] 9.15 Walk, Tab: with two panes, press `Tab` in the Claude Code prompt of the focused pane; the completion or tab key reaches that session and no other
+- [ ] 9.16 Check, completed session: no backend path sets `completed` today, so this has no walk; the rule is covered by reading `TerminalPane.tsx` (`clearPane` for `completed`) and is re-walked when a producer lands
+- [ ] 9.17 Walk, GIF on close: play an animated GIF in pane 2, close the pane with `leader u`, reopen the session with `leader i`; the GIF restarts at frame 1
+- [ ] 9.18 Walk, pending delete: delete a session with a worktree so its pane shows the delete card while the other pane is focused; the Delete button does not take focus until its pane is focused

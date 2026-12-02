@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paneFrameClass } from "./paneFrameClass";
+import { paneFrameClass, paneFrameDrawn, paneShowsAccent } from "./paneFrameClass";
 
 const base = {
   focused: true,
@@ -21,7 +21,9 @@ describe("paneFrameClass", () => {
         "border-2",
         "border-primary",
         "bg-terminal-surface",
-        "p-2",
+        "px-2",
+        "pb-2",
+        "pt-4",
         "nergal-panel-focus",
         "overflow-hidden",
       ]),
@@ -66,5 +68,30 @@ describe("paneFrameClass", () => {
     expect(focused).toContain("border-primary");
     expect(other).toContain("border-2");
     expect(other).toContain("border-border");
+  });
+});
+
+describe("paneFrameDrawn", () => {
+  it.each([
+    ["single pane, windowed", false, false, true],
+    ["single pane, fullscreen", false, true, false],
+    ["two panes, windowed", true, false, true],
+    ["two panes, fullscreen", true, true, true],
+  ])("%s", (_id, multiPane, fullscreen, expected) => {
+    expect(paneFrameDrawn(multiPane, fullscreen)).toBe(expected);
+  });
+});
+
+describe("paneShowsAccent", () => {
+  const accent = { focused: true, zoneFocused: true, pulseEnabled: false, pulsing: false };
+
+  it.each([
+    ["focused pane in the focused zone", accent, true],
+    ["unfocused pane", { ...accent, focused: false }, false],
+    ["another zone has focus", { ...accent, zoneFocused: false }, false],
+    ["pulse on and pulsing", { ...accent, pulseEnabled: true, pulsing: true }, true],
+    ["pulse on and idle", { ...accent, pulseEnabled: true, pulsing: false }, false],
+  ])("%s", (_id, args, expected) => {
+    expect(paneShowsAccent(args)).toBe(expected);
   });
 });

@@ -82,6 +82,10 @@ Read `implementation.md` first. It holds the verified anchors, the execution ord
 - [x] 8c.2 Test (Red): `src/components/terminal/paneFullscreen.test.ts` (W2, fullscreen shows only the focused pane and keeps the others mounted)
 - [x] 8c.3 Test (Red): `src/lib/rightPanelWidth.test.ts` (W3, right panel default is a third of the useful width, presets included) and `src/stores/panesToastCopy.test.ts` (W3, the no-room toast names the right panel when it is open; copy change of a locked test, ruling in `handoff/evidence.md`)
 
+## 8d. Walk 2 fixes
+
+- [ ] 8d.1 Test (Red): `src/lib/paneCapacity.test.ts` (W3b, pane capacity ignores the open right panel) and `src/stores/panesToastCopy.test.ts` (the no-room toast keeps the original copy whether the right panel is open or not; ruling in `handoff/evidence.md`)
+
 ## 9. Verification
 
 - [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` (no Rust change; clippy clean, 2055 passed, 0 failed)

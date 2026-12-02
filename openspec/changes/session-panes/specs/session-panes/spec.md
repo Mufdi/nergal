@@ -69,7 +69,7 @@ This SHALL apply to every path that activates a session: the TopBar tabs, the si
 - **THEN** the layout holds `[s1, s2]` and `focusedIndex` is 1
 
 ### Requirement: Open a session in a new pane
-The pane store SHALL provide an action that opens a session in a new pane. The new pane SHALL go directly to the right of the focused pane and SHALL become the focused pane. After the open, every pane SHALL have the same size, `100 / N` percent for `N` panes. When the session is already in a pane, the action SHALL focus that pane and SHALL add no pane. When the layout holds 1 pane with no session, the action SHALL put the session in that pane. When the session has no terminal yet and is not a fresh session, its terminal SHALL start in `continue` mode, so the agent resumes its own conversation. When the pane row has no room for one more pane of the minimum width, the action SHALL add no pane and SHALL show an info toast `No room for another pane` with the description `Each pane needs at least 60 columns. Close a pane or widen the window.`
+The pane store SHALL provide an action that opens a session in a new pane. The new pane SHALL go directly to the right of the focused pane and SHALL become the focused pane. After the open, every pane SHALL have the same size, `100 / N` percent for `N` panes. When the session is already in a pane, the action SHALL focus that pane and SHALL add no pane. When the layout holds 1 pane with no session, the action SHALL put the session in that pane. When the session has no terminal yet and is not a fresh session, its terminal SHALL start in `continue` mode, so the agent resumes its own conversation. When the pane capacity has no room for one more pane of the minimum width, where the capacity is computed from the width the pane row would have with the right panel closed (the row width plus the open right panel width plus the 8 px handle between them), the action SHALL add no pane and SHALL show an info toast `No room for another pane` with the description `Each pane needs at least 60 columns. Close a pane or widen the window.`
 
 #### Scenario: Open beside the focused pane
 - **GIVEN** the layout holds `[s1, s2]`, `focusedIndex` is 0, and the row has room for 3 panes
@@ -113,11 +113,17 @@ With 2 or more panes, each pane SHALL be at least as wide as 60 terminal columns
 - **THEN** each pane is about 328 px wide and no pane extends past the right edge of the row
 - **AND** each terminal sends `resize_session_terminal` with the columns that fit its pane
 
-#### Scenario: The no-room toast names the right panel when it is open
+#### Scenario: The open right panel does not reduce the pane capacity
+- **GIVEN** the minimum pane width is 500 px, the window is 2046 px wide for the pane row plus the right panel, and the right panel is 830 px wide
+- **WHEN** the right panel is open, the pane row is 1200 px wide, and the user presses `leader i` with 2 panes
+- **THEN** the capacity is 4, the row width plus the right panel width plus the 8 px handle between them, the same as with the right panel closed
+- **AND** a third pane opens
+
+#### Scenario: The no-room toast does not depend on the right panel
 - **GIVEN** the layout holds `[s1, s2]`, there is no room for a third pane, and the right panel is open
 - **WHEN** the user presses `leader i`
-- **THEN** the info toast description reads `Each pane needs at least 60 columns. Close a pane, hide the right panel, or widen the window.`
-- **AND** with the right panel closed it reads `Each pane needs at least 60 columns. Close a pane or widen the window.`
+- **THEN** the info toast description reads `Each pane needs at least 60 columns. Close a pane or widen the window.`
+- **AND** with the right panel closed it reads the same
 
 #### Scenario: A drag stops at the minimum
 - **GIVEN** the minimum pane width is 500 px and two panes are 600 px wide each

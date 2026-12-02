@@ -49,12 +49,12 @@ describe("no-room toast", () => {
     );
   });
 
-  it("also offers hiding the right panel when it is open", () => {
+  it("uses the same copy when the right panel is open", () => {
     appStore.set(rightPanelCollapsedMapAtom, { [PANES_PANEL_KEY]: false });
     appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
     expect(sileoMock.info).toHaveBeenCalledWith(
       expect.objectContaining({
-        description: "Each pane needs at least 72 columns. Close a pane, hide the right panel, or widen the window.",
+        description: "Each pane needs at least 72 columns. Close a pane or widen the window.",
       }),
     );
   });

@@ -52,6 +52,7 @@ Scope: add-feature inside the existing Nergal design system (`docs/design.md`); 
 ## Rulings
 
 - 2026-12-02 test-writer (walk 1, W3): locked test `panesToastCopy.test.ts` extended with two copy cases (the no-room description names hiding the right panel when it is open); the original `states the minimum from MIN_PANE_COLS` case is unchanged; sha refreshed in `.red-tests`.
+- 2026-12-02 test-writer (walk 2): user decision, the open right panel must not reduce how many panes can open. Capacity is computed from the width the pane row would have with the panel closed (row + panel + handle). Locked test `panesToastCopy.test.ts` reverted to the original single description `Close a pane or widen the window.` for both panel states (the walk-1 hide-the-panel advice no longer adds room); sha refreshed in `.red-tests`.
 
 ## Walk 1 Red
 
@@ -78,4 +79,18 @@ pnpm build: built
 cargo clippy -- -D warnings: exit 0
 cargo test: 2065 passed, 5 ignored
 work-gates session-panes: 6a PASS, 6b PASS, 6c PASS, 6d PASS, 2. Red locks PASS (17 locked files unchanged)
+```
+
+## Walk 2 Red
+
+Stub (signature only, ignores the panel) added: `paneCapacity` in `src/lib/paneLayout.ts`. Tests: `src/lib/paneCapacity.test.ts` (5, 2 failing), `src/stores/panesToastCopy.test.ts` (1 failing).
+
+```
+FAIL src/lib/paneCapacity.test.ts > paneCapacity > counts the open right panel and its handle as pane room
+AssertionError: expected 2 to be 3 // Object.is equality
+FAIL src/lib/paneCapacity.test.ts > paneCapacity > gives the same capacity with the panel open or closed for the same window
+AssertionError: expected 2 to be 4 // Object.is equality
+FAIL src/stores/panesToastCopy.test.ts > no-room toast > uses the same copy when the right panel is open
+-   "description": "Each pane needs at least 72 columns. Close a pane or widen the window.",
++   "description": "Each pane needs at least 72 columns. Close a pane, hide the right panel, or widen the window.",
 ```

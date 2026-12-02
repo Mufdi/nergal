@@ -1548,6 +1548,8 @@ fn process_event(
         {
             crate::mcp::worktree_sessions::drain_worktree_outcomes(&gate, &bridge, csid);
         }
+        agent_state.note_launch_stop(csid);
+        crate::mcp::delivery::drain_launch_rename(db, &bridge, agent_state, csid);
     }
 
     let mut frontend_event = FrontendHookEvent::from_hook(event);

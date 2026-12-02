@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 
+use crate::agents::codex::launch_rename::{InputKind, classify_bytes, classify_key};
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
 use crate::terminal::kitty_gate::KittySwitches;
@@ -157,6 +158,8 @@ pub struct PtyManager {
     /// EOF only finalizes the vault for these, so a launch that was rolled
     /// back never spends the once-per-process finalization claim.
     launched_ptys: Mutex<HashSet<String>>,
+    /// Absent means clean. Backs the launch rename's "never paste over the user's typing" guard.
+    draft_clean: dashmap::DashMap<String, bool>,
 }
 
 /// Single construction point for app sessions. Kitty keyboard stays
@@ -613,6 +616,7 @@ impl PtyManager {
             aux_line_trackers: Mutex::new(HashMap::new()),
             pending_prompts: Mutex::new(HashMap::new()),
             launched_ptys: Mutex::new(HashSet::new()),
+            draft_clean: dashmap::DashMap::new(),
         }
     }
 
@@ -1818,6 +1822,16 @@ pub async fn start_claude_session(
             rollback.disarm();
         }
 
+        if should_arm_rename(
+            agent_id == crate::agents::AgentId::codex(),
+            resume.as_deref(),
+            resume_owned.as_deref(),
+        ) {
+            agents.arm_launch_rename(&session_id, &pty_id);
+        } else {
+            agents.disarm_launch_rename(&session_id);
+        }
+
         // Activate the adapter's event pump. CC + Codex are no-ops here
         // (their hook events arrive on the shared Unix socket); OpenCode's
         // SSE consumer spins up here, Pi's JSONL tail starts. Failures are
@@ -2302,6 +2316,8 @@ fn write_session_data(state: &PtyManager, session_id: &str, data: &str) -> Resul
     let mut w = writer.lock().map_err(|e| e.to_string())?;
     w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())?;
+    drop(w);
+    state.note_input(session_id, classify_bytes(data.as_bytes()));
     Ok(())
 }
 
@@ -2423,6 +2439,8 @@ fn kill_session_pty_inner(
     session_id: &str,
 ) -> Result<(), String> {
     kill_session_aux_shells(state, session_id)?;
+    agents.disarm_launch_rename(session_id);
+    state.draft_clean.remove(session_id);
 
     let pty_id = {
         let mut session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
@@ -2503,6 +2521,15 @@ pub fn terminal_paste(
     session_id: String,
     text: String,
 ) -> Result<(), String> {
+    terminal_paste_inner(&state, &session_id, &text)
+}
+
+pub fn terminal_paste_inner(
+    state: &PtyManager,
+    session_id: &str,
+    text: &str,
+) -> Result<(), String> {
+    let (session_id, text) = (session_id.to_string(), text.to_string());
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         session_ptys
@@ -2547,8 +2574,13 @@ pub fn terminal_paste(
     }
 
     if is_aux && let Ok(mut trackers) = state.aux_line_trackers.lock() {
-        tracker_after_paste(trackers.entry(session_id).or_default(), bracketed, &text);
+        tracker_after_paste(
+            trackers.entry(session_id.clone()).or_default(),
+            bracketed,
+            &text,
+        );
     }
+    state.note_input(&session_id, InputKind::Edit);
     Ok(())
 }
 
@@ -2649,7 +2681,17 @@ pub(crate) fn paste_to_session(
     };
     let writer = state.writer_for(&pty_id)?;
     let mut w = writer.lock().map_err(|e| e.to_string())?;
-    write_bracketed(&mut *w, text, submit).map_err(|e| e.to_string())
+    write_bracketed(&mut *w, text, submit).map_err(|e| e.to_string())?;
+    drop(w);
+    state.note_input(
+        session_id,
+        if submit {
+            InputKind::Submit
+        } else {
+            InputKind::Edit
+        },
+    );
+    Ok(())
 }
 
 /// Write a lone `\r` (Enter) to an agent session's PTY. Used to submit a paste
@@ -2670,7 +2712,10 @@ pub(crate) fn submit_to_session(state: &PtyManager, session_id: &str) -> Result<
     let writer = state.writer_for(&pty_id)?;
     let mut w = writer.lock().map_err(|e| e.to_string())?;
     w.write_all(b"\r").map_err(|e| e.to_string())?;
-    w.flush().map_err(|e| e.to_string())
+    w.flush().map_err(|e| e.to_string())?;
+    drop(w);
+    state.note_input(session_id, InputKind::Submit);
+    Ok(())
 }
 
 const PASTE_SUBMIT_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
@@ -2714,21 +2759,18 @@ pub fn terminal_input(
     session_id: String,
     event: TerminalKeyEvent,
 ) -> Result<(), String> {
-    let pty_id = {
-        let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
-        session_ptys
-            .get(&session_id)
-            .cloned()
-            .ok_or_else(|| "no PTY for session".to_string())?
-    };
-
-    let instances = state.instances.lock().map_err(|e| e.to_string())?;
-    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
-    let handle = &instance.terminal;
-
     if session_id.contains("::") {
+        let pty_id = {
+            let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
+            session_ptys
+                .get(&session_id)
+                .cloned()
+                .ok_or_else(|| "no PTY for session".to_string())?
+        };
+        let instances = state.instances.lock().map_err(|e| e.to_string())?;
+        let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
         let is_enter = matches!(event.code.as_str(), "Enter" | "NumpadEnter");
-        let snapshot = handle.session.lock().ok().map(|s| {
+        let snapshot = instance.terminal.session.lock().ok().map(|s| {
             (
                 s.is_alt_screen_active(),
                 s.cursor_col(),
@@ -2755,6 +2797,29 @@ pub fn terminal_input(
             );
         }
     }
+    terminal_input_inner(&state, &session_id, &event)
+}
+
+pub fn terminal_input_inner(
+    state: &PtyManager,
+    session_id: &str,
+    event: &TerminalKeyEvent,
+) -> Result<(), String> {
+    let pty_id = {
+        let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
+        session_ptys
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| "no PTY for session".to_string())?
+    };
+
+    let instances = state.instances.lock().map_err(|e| e.to_string())?;
+    let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
+    let handle = &instance.terminal;
+    state.note_input(
+        session_id,
+        classify_key(&event.code, event.shift, event.ctrl, event.alt, event.meta),
+    );
 
     // Shift+Enter → LF. Without this, both Enter and Shift+Enter encode to
     // `\r` (wezterm only diverges when the app opts into Kitty via
@@ -2774,7 +2839,7 @@ pub fn terminal_input(
     }
 
     let mut session = handle.session.lock().map_err(|e| e.to_string())?;
-    session.key_down(&event).map_err(|e| e.to_string())?;
+    session.key_down(event).map_err(|e| e.to_string())?;
 
     // Nudge the emitter: key events often trigger local echo / cursor moves
     // before any PTY output comes back, and the diff should include them.
@@ -2806,10 +2871,20 @@ pub fn terminal_scroll(
     col: u16,
     row: u16,
 ) -> Result<(), String> {
+    terminal_scroll_inner(&state, &session_id, delta, col, row)
+}
+
+pub fn terminal_scroll_inner(
+    state: &PtyManager,
+    session_id: &str,
+    delta: i32,
+    col: u16,
+    row: u16,
+) -> Result<(), String> {
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         session_ptys
-            .get(&session_id)
+            .get(session_id)
             .cloned()
             .ok_or_else(|| "no PTY for session".to_string())?
     };
@@ -2824,6 +2899,7 @@ pub fn terminal_scroll(
             .mouse_wheel(delta, col, row)
             .map_err(|e| e.to_string())?;
         drop(session);
+        state.note_input(session_id, InputKind::Edit);
     } else {
         session.scroll_by(delta);
         drop(session);
@@ -2861,11 +2937,23 @@ pub fn terminal_mouse_button(
     row: u16,
     mods: MouseModsWire,
 ) -> Result<(), String> {
+    terminal_mouse_button_inner(&state, &session_id, &button, &kind, col, row, &mods)
+}
+
+pub fn terminal_mouse_button_inner(
+    state: &PtyManager,
+    session_id: &str,
+    button: &str,
+    kind: &str,
+    col: u16,
+    row: u16,
+    mods: &MouseModsWire,
+) -> Result<(), String> {
     use crate::terminal::{MouseMods, PrimaryButton, PrimaryKind};
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         session_ptys
-            .get(&session_id)
+            .get(session_id)
             .cloned()
             .ok_or_else(|| "no PTY for session".to_string())?
     };
@@ -2874,14 +2962,14 @@ pub fn terminal_mouse_button(
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let handle = &instance.terminal;
 
-    let btn = match button.as_str() {
+    let btn = match button {
         "left" => PrimaryButton::Left,
         "middle" => PrimaryButton::Middle,
         "right" => PrimaryButton::Right,
         "none" => PrimaryButton::None,
         other => return Err(format!("unknown mouse button: {other}")),
     };
-    let kind = match kind.as_str() {
+    let kind = match kind {
         "press" => PrimaryKind::Press,
         "release" => PrimaryKind::Release,
         "move" => PrimaryKind::Move,
@@ -2902,8 +2990,12 @@ pub fn terminal_mouse_button(
             },
         )
         .map_err(|e| e.to_string())?;
+    let reports = session.is_mouse_grabbed();
     drop(session);
     handle.wake();
+    if reports && matches!(kind, PrimaryKind::Press) {
+        state.note_input(session_id, InputKind::Edit);
+    }
     Ok(())
 }
 
@@ -3049,69 +3141,32 @@ pub(crate) fn cc_resume_arg(resume: Option<&str>, picked: Option<String>) -> Opt
 }
 
 impl PtyManager {
-    #[allow(dead_code)]
-    pub fn draft_clean(&self, _session_id: &str) -> bool {
-        true
+    pub fn draft_clean(&self, session_id: &str) -> bool {
+        self.draft_clean.get(session_id).is_none_or(|clean| *clean)
     }
 
-    #[allow(dead_code)]
-    pub fn note_input(
-        &self,
-        _session_id: &str,
-        _kind: crate::agents::codex::launch_rename::InputKind,
-    ) {
+    pub fn note_input(&self, session_id: &str, kind: InputKind) {
+        if session_id.contains("::") || !self.has_session_pty(session_id) {
+            return;
+        }
+        match kind {
+            InputKind::Submit => {
+                self.draft_clean.remove(session_id);
+            }
+            InputKind::Edit => {
+                self.draft_clean.insert(session_id.to_string(), false);
+            }
+            InputKind::Ignore => {}
+        }
     }
 }
 
-#[allow(dead_code)]
 pub fn should_arm_rename(
-    _is_codex: bool,
-    _resume_requested: Option<&str>,
-    _resume_resolved: Option<&str>,
+    is_codex: bool,
+    resume_requested: Option<&str>,
+    resume_resolved: Option<&str>,
 ) -> bool {
-    false
-}
-
-#[allow(dead_code)]
-pub fn terminal_paste_inner(
-    _state: &PtyManager,
-    _session_id: &str,
-    _text: &str,
-) -> Result<(), String> {
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub fn terminal_scroll_inner(
-    _state: &PtyManager,
-    _session_id: &str,
-    _delta: i32,
-    _col: u16,
-    _row: u16,
-) -> Result<(), String> {
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub fn terminal_mouse_button_inner(
-    _state: &PtyManager,
-    _session_id: &str,
-    _button: &str,
-    _kind: &str,
-    _col: u16,
-    _row: u16,
-    _mods: &MouseModsWire,
-) -> Result<(), String> {
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub fn terminal_input_inner(
-    _state: &PtyManager,
-    _session_id: &str,
-    _event: &TerminalKeyEvent,
-) -> Result<(), String> {
-    Ok(())
+    is_codex && resume_requested.is_none() && resume_resolved.is_none()
 }
 
 #[cfg(test)]

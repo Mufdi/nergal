@@ -297,6 +297,7 @@ impl AgentRuntimeState {
         self.session_files.remove(nergal_session_id);
         self.session_last_message.remove(nergal_session_id);
         self.live_ptys.remove(nergal_session_id);
+        self.launch_renames.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
         self.program_status_armed.remove(nergal_session_id);
         self.codex_thread_state.remove(nergal_session_id);
@@ -316,14 +317,30 @@ impl AgentRuntimeState {
         );
     }
 
-    pub fn arm_launch_rename(&self, _session_id: &str, _pty_id: &str) {}
+    /// Replaces any older entry: a relaunch or a blocked manual rename re-arms.
+    pub fn arm_launch_rename(&self, session_id: &str, pty_id: &str) {
+        self.launch_renames.insert(
+            session_id.to_string(),
+            super::codex::launch_rename::LaunchRename::arm(pty_id),
+        );
+    }
 
-    pub fn disarm_launch_rename(&self, _session_id: &str) {}
+    pub fn disarm_launch_rename(&self, session_id: &str) {
+        self.launch_renames.remove(session_id);
+    }
 
-    pub fn note_launch_stop(&self, _session_id: &str) {}
+    pub fn note_launch_stop(&self, session_id: &str) {
+        let live = self.live_pty(session_id);
+        if let Some(mut entry) = self.launch_renames.get_mut(session_id) {
+            entry.note_stop(live.as_deref());
+        }
+    }
 
-    pub fn launch_rename_eligible(&self, _session_id: &str) -> bool {
-        false
+    pub fn launch_rename_eligible(&self, session_id: &str) -> bool {
+        let live = self.live_pty(session_id);
+        self.launch_renames
+            .get(session_id)
+            .is_some_and(|entry| entry.eligible(live.as_deref()))
     }
 
     pub fn live_pty(&self, session_id: &str) -> Option<String> {

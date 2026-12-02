@@ -1,3 +1,5 @@
+use crate::agents::clean_session_name;
+
 #[derive(Debug, Clone)]
 pub struct LaunchRename {
     pub pty_id: String,
@@ -12,10 +14,14 @@ impl LaunchRename {
         }
     }
 
-    pub fn note_stop(&mut self, _live_pty: Option<&str>) {}
+    pub fn note_stop(&mut self, live_pty: Option<&str>) {
+        if live_pty == Some(self.pty_id.as_str()) {
+            self.turn_completed = true;
+        }
+    }
 
-    pub fn eligible(&self, _live_pty: Option<&str>) -> bool {
-        false
+    pub fn eligible(&self, live_pty: Option<&str>) -> bool {
+        self.turn_completed && live_pty == Some(self.pty_id.as_str())
     }
 }
 
@@ -26,14 +32,25 @@ pub enum InputKind {
     Ignore,
 }
 
-pub fn classify_key(_code: &str, _shift: bool, _ctrl: bool, _alt: bool, _meta: bool) -> InputKind {
-    InputKind::Ignore
+pub fn classify_key(code: &str, shift: bool, ctrl: bool, alt: bool, meta: bool) -> InputKind {
+    match code {
+        "ShiftLeft" | "ShiftRight" | "ControlLeft" | "ControlRight" | "AltLeft" | "AltRight"
+        | "MetaLeft" | "MetaRight" | "CapsLock" => InputKind::Ignore,
+        "Enter" | "NumpadEnter" if !(shift || ctrl || alt || meta) => InputKind::Submit,
+        _ => InputKind::Edit,
+    }
 }
 
-pub fn classify_bytes(_bytes: &[u8]) -> InputKind {
-    InputKind::Ignore
+pub fn classify_bytes(bytes: &[u8]) -> InputKind {
+    match bytes.last() {
+        None => InputKind::Ignore,
+        Some(b'\r') => InputKind::Submit,
+        Some(_) => InputKind::Edit,
+    }
 }
 
-pub fn rename_text(_name: Option<&str>) -> Option<String> {
-    None
+pub fn rename_text(name: Option<&str>) -> Option<String> {
+    let clean = clean_session_name(name)?;
+    let text = crate::pty::sanitize_for_pty(&format!("/rename {clean}"));
+    Some(text.trim_end().to_string())
 }

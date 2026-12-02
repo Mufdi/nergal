@@ -630,6 +630,10 @@ impl TerminalSession {
         self.terminal.is_alt_screen_active()
     }
 
+    pub fn is_mouse_grabbed(&self) -> bool {
+        self.terminal.is_mouse_grabbed()
+    }
+
     /// Forward a mouse button event to wezterm-term. wezterm emits the
     /// encoded mouse report when the running app has enabled a mouse mode
     /// (`?1000h`, `?1002h`, `?1003h`; `?1006h` only selects the SGR

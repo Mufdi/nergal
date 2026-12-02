@@ -118,6 +118,12 @@ impl SessionDelivery for AppBridge {
         super::messaging::schedule_readiness_poll_for_app(&self.app, session_id);
     }
 
+    fn draft_clean(&self, session_id: &str) -> bool {
+        self.app
+            .try_state::<crate::pty::PtyManager>()
+            .is_none_or(|pty| pty.draft_clean(session_id))
+    }
+
     fn ready_for_wake(&self, session_id: &str) -> bool {
         let (Some(agents), Some(pty)) = (
             self.app
@@ -308,21 +314,51 @@ pub(crate) fn clear_in_flight(session_id: &str) {
 }
 
 pub fn deliver_rename(
-    _db: &SharedDb,
-    _delivery: &dyn SessionDelivery,
-    _agents: &crate::agents::state::AgentRuntimeState,
-    _session_id: &str,
+    db: &SharedDb,
+    delivery: &dyn SessionDelivery,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
 ) -> bool {
-    false
+    if !delivery.ready_for_wake(session_id) || !delivery.draft_clean(session_id) {
+        return false;
+    }
+    if !try_mark_in_flight(session_id) {
+        return false;
+    }
+    let name = match db.lock() {
+        Ok(g) => g.find_session(session_id).ok().flatten().map(|s| s.name),
+        Err(_) => None,
+    };
+    let Some(text) = crate::agents::codex::launch_rename::rename_text(name.as_deref()) else {
+        agents.disarm_launch_rename(session_id);
+        clear_in_flight(session_id);
+        return false;
+    };
+    let (agents_for_settle, sid_for_settle) = (agents.clone(), session_id.to_string());
+    let on_settled: SettleCallback = Box::new(move |submitted: bool| {
+        if submitted {
+            agents_for_settle.disarm_launch_rename(&sid_for_settle);
+        }
+        clear_in_flight(&sid_for_settle);
+    });
+    if let Err(e) = delivery.wake_idle(session_id, &text, on_settled) {
+        clear_in_flight(session_id);
+        tracing::debug!(session_id, "launch rename paste failed: {e:#}");
+        return false;
+    }
+    true
 }
 
 pub fn drain_launch_rename(
-    _db: &SharedDb,
-    _delivery: &dyn SessionDelivery,
-    _agents: &crate::agents::state::AgentRuntimeState,
-    _session_id: &str,
+    db: &SharedDb,
+    delivery: &dyn SessionDelivery,
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
 ) -> usize {
-    0
+    if !agents.launch_rename_eligible(session_id) {
+        return 0;
+    }
+    usize::from(deliver_rename(db, delivery, agents, session_id))
 }
 
 /// Deliver any pending messages to a now-idle session by waking its PTY with the

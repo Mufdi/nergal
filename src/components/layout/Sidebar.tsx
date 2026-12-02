@@ -4,6 +4,7 @@ import { configAtom } from "@/stores/config";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { confirm as swalConfirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
+import { renameCommandFor } from "@/lib/renameCommand";
 import { Pencil, Pin, Trash2 } from "lucide-react";
 import { TextInputDialog } from "@/components/ui/TextInputDialog";
 import {
@@ -223,24 +224,6 @@ export function Sidebar({ collapsed }: SidebarProps) {
       )}
     </div>
   );
-}
-
-// Maps the nergal "rename" action to the per-agent slash command sent into
-// the live PTY. Returning `null` means nergal should only persist the new
-// name in its own DB without poking the agent's TUI (used for OpenCode,
-// which only supports rename via a Ctrl+R modal that's not safe to drive
-// by injecting keystrokes mid-session).
-function renameCommandFor(agentId: string): string | null {
-  switch (agentId) {
-    case "claude-code":
-    case "codex":
-      return "/rename";
-    case "pi":
-      return "/name";
-    case "opencode":
-    default:
-      return null;
-  }
 }
 
 /// Rename + delete shared by the expanded SessionRow callbacks and the

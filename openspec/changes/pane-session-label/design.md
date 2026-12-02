@@ -18,9 +18,9 @@ A pane frame is `rounded-lg border-2 p-2 overflow-hidden` (`paneFrameClass.ts`).
 
 ### D1. Label cuts the top border, shown by an outer wrapper
 
-The frame is `overflow-hidden`, so a child label would be clipped. `TerminalPane` gets an outer `relative h-full w-full` wrapper. The wrapper holds the label (absolute, `top-0 left-3`) and the existing frame as a sibling. The wrapper keeps `data-pane-id` and the `onMouseDown` focus handler, so a click on the label also focuses the pane. The frame keeps `overflow-hidden`, so its clipping behavior does not change.
+The frame is `overflow-hidden`, so a child label would be clipped. `TerminalPane` gets an outer `relative h-full w-full` wrapper. The wrapper holds the label (absolute, `top-0 left-1/2 -translate-x-1/2`) and the existing frame as a sibling. The wrapper keeps `data-pane-id` and the `onMouseDown` focus handler, so a click on the label also focuses the pane. The frame keeps `overflow-hidden`, so its clipping behavior does not change.
 
-The label stays inside the pane bounds by default. Its box is 16px tall (`h-4`), starts at the wrapper top edge (`top-0`), and covers the 2px border and 14px below it. Only under `:root[data-panel-glow="on"]` does an unlayered CSS rule on a `data-pane-label` attribute, placed next to the panel-glow rules at `globals.css:785`, move it to `-top-px`, so it also covers the 1px outer ring. With glow off the label never leaves the pane. It uses `bg-terminal-surface` to hide the border line behind it. `left-3` (12px) clears the 6px corner radius (`rounded-lg` is `--radius-lg`, 0.375rem).
+The label stays inside the pane bounds by default. Its box is 16px tall (`h-4`), starts at the wrapper top edge (`top-0`), and covers the 2px border and 14px below it. Only under `:root[data-panel-glow="on"]` does an unlayered CSS rule on a `data-pane-label` attribute, placed next to the panel-glow rules at `globals.css:785`, move it to `-top-px`, so it also covers the 1px outer ring. With glow off the label never leaves the pane. It is a filled tab with `rounded-b-sm`: `bg-primary text-primary-foreground` on the accent border, `bg-border text-foreground` otherwise, so the tab takes the color of the border it hangs from. Centering keeps it clear of the 6px corner radius at any width (walk 2026-12-02 replaced the original top-left legend with colored text: it read poorly on the terminal surface).
 
 **Glow on.** With `data-panel-glow="on"`, the focused frame also draws a 1px outer ring (`box-shadow: 0 0 0 1px var(--primary)`) and a soft glow outside the border (`globals.css:785-791`). The 1px ring sits outside the wrapper edge, so with glow on the label extends 1px above it and covers the ring behind the label. The soft glow outside stays visible around the label. This is accepted: the glow is a halo, not a line to cut.
 
@@ -61,4 +61,4 @@ Alternative: keep `p-2` and let the label overlap the first row by 6px. Rejected
 
 - The `onMouseDown` handler moves to the wrapper. The frame is the only child except the label, so the click area is unchanged. Mitigation: walk check that clicking the label focuses the pane.
 - The 8px extra top padding can cost one terminal row. Accepted by the user.
-- The label hides 14px of the border at the top-left of the frame. This is the intended legend look.
+- The label tab covers the center of the top border. This is the intended look: the tab shares the border color.

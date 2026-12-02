@@ -161,8 +161,8 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
           data-pane-label
           data-accent={label.tone === "primary" ? "" : undefined}
           className={cn(
-            "absolute top-0 left-3 z-10 flex h-4 max-w-[calc(100%-1.5rem)] select-none items-center gap-1.5 bg-terminal-surface px-1.5 text-[11px] leading-4 transition-colors duration-200",
-            label.tone === "primary" ? "text-primary" : "text-muted-foreground",
+            "absolute top-0 left-1/2 z-10 flex h-4 max-w-[calc(100%-1.5rem)] -translate-x-1/2 select-none items-center gap-1.5 rounded-b-sm px-2 text-[11px] font-medium leading-4 transition-colors duration-200",
+            label.tone === "primary" ? "bg-primary text-primary-foreground" : "bg-border text-foreground",
           )}
         >
           {session && <SessionIndicator sessionId={session.id} sessionStatus={session.status} size="xs" />}

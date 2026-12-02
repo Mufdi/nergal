@@ -6,9 +6,9 @@ With two or three panes open, the user cannot tell which session a pane belongs 
 
 ## What Changes
 
-- Each pane frame shows a legend-style label on its top border, at the top-left: the session status dot and the session name.
+- Each pane frame shows a legend-style label on its top border, centered: the session status dot and the session name.
 - The label shows whenever the frame border is drawn, including with a single pane. A single pane in fullscreen draws no border, so it shows no label.
-- The label uses the primary color on the pane that shows the accent border, and the muted foreground color on every other pane.
+- The label is a filled tab hanging from the top border. On the pane that shows the accent border it has a primary background with primary-foreground text; on every other pane it has the border-color background with foreground text (walk 2026-12-02: colored text on the terminal surface read poorly).
 - A long name truncates with an ellipsis. A delay-0 tooltip shows the full name.
 - The name follows session renames live.
 - A pane with no session shows no label.

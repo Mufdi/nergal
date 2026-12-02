@@ -81,7 +81,8 @@ describe("chordHintKeys", () => {
 
   it("follows a rebound continuation", () => {
     const registry = [defaults[0], { id: "clear-completed-tasks", keys: "leader shift+t" }];
-    expect(chordHintKeys(registry, "clear-completed-tasks").at(-1)).toBe("shift+t");
+    const keys = chordHintKeys(registry, "clear-completed-tasks");
+    expect(keys[keys.length - 1]).toBe("shift+t");
   });
 
   it("renders a non-chord binding as one chip", () => {

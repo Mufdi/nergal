@@ -313,6 +313,14 @@ list. Only a picker card (a scrolling overlay with no flex-column root) passes
 `className="sticky bottom-0"`. In the PR viewer the bar sits between the diff
 and the footer.
 
+The sidebar uses a keyboard-gated variant: the strip mounts at the bottom of
+the workspaces card only after keyboard use (a keyboard-signaled zone entry or
+an arrow/`Enter` press in the zone) and unmounts when focus leaves, so a click
+never shifts the list. Width rule on the card: labels from 200 px, keys only
+from 120 px, hidden below. Chips inside a header button (Tasks island) use
+`Kbd size="sm"` in an `aria-hidden` wrapper so the button's accessible name
+stays unchanged, and show from a `@[240px]` container query.
+
 The `CommandPalette` renders its own KeyBadges inline — they should migrate
 to `Kbd` (open follow-up).
 

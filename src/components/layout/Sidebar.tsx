@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { configAtom } from "@/stores/config";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
@@ -23,7 +23,9 @@ import {
   type SessionPlacement,
 } from "@/lib/sessionOpenIntent";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
-import { focusZoneAtom, previousNonTerminalZoneAtom, triggerResumeSessionAtom, triggerNewSessionAtom, triggerAddWorkspaceAtom, triggerMergeAtom, triggerJumpToProjectAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom } from "@/stores/shortcuts";
+import { focusZoneAtom, previousNonTerminalZoneAtom, triggerResumeSessionAtom, triggerNewSessionAtom, triggerAddWorkspaceAtom, triggerMergeAtom, triggerJumpToProjectAtom, sidebarSelectedIdxAtom, focusedWorkspaceIdAtom, sidebarKeyboardEntryAtom } from "@/stores/shortcuts";
+import { classifySidebarEntry, nextHintsArmed, sidebarHintMode, sidebarRowHints } from "@/lib/sidebarHints";
+import { Hint, HintBar } from "@/components/ui/hint-bar";
 import {
   workspacesAtom,
   activeSessionIdAtom,
@@ -79,7 +81,48 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const borderClass = showAccent ? "border-primary" : "border-border";
   const dotGridClass = config.sidebar_dot_grid ? "nergal-dot-grid" : "";
 
+  const [hintsArmed, setHintsArmed] = useState(false);
+  const [cardWidth, setCardWidth] = useState(0);
+  const prevZoneRef = useRef(focusZone);
+
+  useEffect(() => {
+    const prevZone = prevZoneRef.current;
+    if (prevZone === focusZone) return;
+    prevZoneRef.current = focusZone;
+    const entry = classifySidebarEntry({
+      prevZone,
+      nextZone: focusZone,
+      keyboardSignal: appStore.get(sidebarKeyboardEntryAtom),
+    });
+    if (entry !== "none") setHintsArmed((prev) => nextHintsArmed(prev, entry));
+    appStore.set(sidebarKeyboardEntryAtom, false);
+  }, [focusZone]);
+
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const cardRef = useCallback((node: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!node) return;
+    setCardWidth(node.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      setCardWidth(entries[0]?.contentRect.width ?? 0);
+    });
+    observer.observe(node);
+    observerRef.current = observer;
+  }, []);
+
+  const hintMode = sidebarHintMode(collapsed, focusZone, hintsArmed, cardWidth);
+  const stripVisible = hintMode !== "hidden";
+
+  useLayoutEffect(() => {
+    if (!stripVisible) return;
+    document
+      .querySelector<HTMLElement>("[data-focus-zone='sidebar'] [data-nav-selected='true']")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [stripVisible]);
+
   function handleSidebarFocus() {
+    appStore.set(sidebarKeyboardEntryAtom, false);
     setFocusZone("sidebar");
     setPreviousZone("sidebar");
     if (sidebarSelectedIdx < 0) setSidebarSelectedIdx(0);
@@ -147,6 +190,10 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
     const container = e.currentTarget as HTMLElement;
 
+    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter") {
+      setHintsArmed((prev) => nextHintsArmed(prev, "key-in-zone"));
+    }
+
     if (
       e.ctrlKey &&
       !e.shiftKey &&
@@ -208,6 +255,18 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
             <div className="flex-1 overflow-y-auto">
               <WorkspacesView />
+            </div>
+
+            <div ref={cardRef} className="shrink-0">
+              {hintMode !== "hidden" && (
+                <HintBar>
+                  {sidebarRowHints().map((hint) => (
+                    <Hint key={hint.label} keys={hint.keys}>
+                      {hintMode === "full" ? hint.label : null}
+                    </Hint>
+                  ))}
+                </HintBar>
+              )}
             </div>
           </div>
 
@@ -501,6 +560,7 @@ function WorkspacesView() {
       next.add(ws.id);
       return next;
     });
+    if (appStore.get(focusZoneAtom) !== "sidebar") appStore.set(sidebarKeyboardEntryAtom, true);
     setFocusZoneDirect("sidebar");
     // Move shortcut numbers onto this workspace until the user picks a session
     // or leaves the sidebar (handled by the focus-zone effect above).

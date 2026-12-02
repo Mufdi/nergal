@@ -8,6 +8,9 @@ import type { Task } from "@/lib/types";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChevronDown, ChevronRight, Trash2, ListX, CheckCircle2, Circle } from "lucide-react";
 import { PulseDots } from "@/components/ui/PulseDots";
+import { Kbd } from "@/components/ui/kbd";
+import { resolvedShortcutsAtom } from "@/stores/shortcuts";
+import { chordHintKeys } from "@/lib/sidebarHints";
 
 // in_progress renders as a pulsing dot (see below), not a static glyph.
 const STATUS_ICON: Record<string, typeof Circle> = {
@@ -23,6 +26,7 @@ const STATUS_COLOR: Record<string, string> = {
 
 export function TasksIsland() {
   const tasks = useAtomValue(activeSessionTasksAtom);
+  const shortcuts = useAtomValue(resolvedShortcutsAtom);
   const clearCompleted = useSetAtom(clearCompletedTasksAtom);
   const clearAll = useSetAtom(clearAllTasksAtom);
   const removeTask = useSetAtom(removeTaskAtom);
@@ -59,10 +63,11 @@ export function TasksIsland() {
   if (tasks.length === 0) return null;
 
   const hasCompleted = tasks.some((t) => t.status === "completed");
+  const clearHintKeys = chordHintKeys(shortcuts, "clear-completed-tasks");
   const activeCount = tasks.filter((t) => t.status !== "completed").length;
 
   return (
-    <div className="shrink-0 rounded-lg bg-card overflow-hidden">
+    <div className="@container shrink-0 rounded-lg bg-card overflow-hidden">
       {/* Header */}
       <button
         type="button"
@@ -80,6 +85,13 @@ export function TasksIsland() {
         <span className="ml-auto text-[10px] text-muted-foreground">
           {activeCount > 0 ? activeCount : tasks.length}
         </span>
+        {hasCompleted && clearHintKeys.length > 0 && (
+          <span aria-hidden="true" className="ml-1 hidden items-center gap-0.5 @[240px]:inline-flex">
+            {clearHintKeys.map((k) => (
+              <Kbd key={k} keys={k} size="sm" />
+            ))}
+          </span>
+        )}
         {hasCompleted && (
           <div
             role="button"

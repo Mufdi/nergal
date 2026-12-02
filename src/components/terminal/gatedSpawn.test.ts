@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { settleOnAgentReady } from "@/lib/agentReady";
 import { createLaunchQueue, type LaunchQueue } from "@/lib/launchQueue";
 import type { GridUpdate } from "@/lib/types";
 import { gridHasText, LaunchDroppedError, runGatedSpawn, type SpawnReport } from "./gatedSpawn";
@@ -246,25 +247,25 @@ describe("runGatedSpawn", () => {
     expect(onFailure).toHaveBeenCalledWith(err);
   });
 
-  it("settles once on the first update with a non-blank cell", async () => {
+  it("never settles on output and settles once on the agent-ready signal", async () => {
     queue.enqueue(["s1", "s2"]);
     const settled = vi.spyOn(queue, "settled");
     let s2Ran = false;
     void run("s1", async (r) => {
       r.started();
       r.output(BLANK);
-      await flush();
-      expect(settled).not.toHaveBeenCalled();
-      expect(s2Ran).toBe(false);
       r.output(TEXT);
       r.output(TEXT);
-      r.output(BLANK);
     });
     void run("s2", async () => {
       s2Ran = true;
     });
     await flush();
-    expect(settled).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled();
+    expect(s2Ran).toBe(false);
+    settleOnAgentReady(queue, { event_type: "session_start", nergal_session_id: "s1" });
+    settleOnAgentReady(queue, { event_type: "session_start", nergal_session_id: "s1" });
+    await flush();
     expect(settled).toHaveBeenCalledWith("s1");
     expect(s2Ran).toBe(true);
   });

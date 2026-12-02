@@ -25,3 +25,7 @@ Test-writer run, with minimal neutral stubs so every test compiles and fails on 
 - `work-gates.sh main session-layout-restore`: 5 SKIP (no manifest change), 6a/6b/6c/6d PASS, 2 PASS (7 red locks unchanged).
 - Gate 4 (insecure-defaults, risk critical): no env fallbacks or secrets in the diff; `save_session_layout` input is a typed struct re-validated in `SessionLayout::validate` (version 1, at most 16 panes, no duplicate pane session, focus in range, at most 500 tabs); the write is a parameterized upsert (`params!`); a corrupt or invalid stored row reads as no layout (fail-safe). No findings.
 - Comment audit: every added comment states a WHY.
+
+## Rulings
+
+- 2026-12-02 orchestrator: locked test `gatedSpawn.test.ts` "settles once on the first update with a non-blank cell" rewritten by the test-writer because review finding A1 superseded settle-on-output (design Revision 3); Builder did not touch it.

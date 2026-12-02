@@ -1,7 +1,7 @@
 478fc817c02e1f4bd1b5ce2d9574409ab8aaee3f src-tauri/src/db/session_layout_tests.rs
 e47596598ad71bc88a0ed004c3529439f8f7e42f src/lib/layoutPersistence.test.ts
 97ee398a217c7495ca6d0a0f2827683bb1a9f026 src/lib/launchQueue.test.ts
-9e0e2c9b0d6474f80e279744bcc37e2895d98ed9 src/components/terminal/gatedSpawn.test.ts
+e89405ddace5b8740469fffc633c85c25293c1a3 src/components/terminal/gatedSpawn.test.ts
 ca114f8df240d067a50a2f24c4a31c74f7e7552a src/stores/layoutPersistence.test.ts
 0f78e651267b0c56639b5a2ae51e83e60550cefc src/stores/layoutPersistenceThrow.test.ts
 590e000de49880abd801d956985f1fe9a988dba1 src/stores/panesReplaceLayout.test.ts

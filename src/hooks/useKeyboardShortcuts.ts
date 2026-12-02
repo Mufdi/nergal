@@ -8,9 +8,11 @@ import {
   keymapCaptureActiveAtom,
   commandPaletteOpenAtom,
   toggleQuake,
+  openShellPane,
   focusZoneAtom,
 } from "@/stores/shortcuts";
 import { parseKeys, isChord } from "@/lib/keymap";
+import { isOpenShellPaneKey } from "@/lib/shellPane";
 import {
   leaderPendingAtom,
   startLeaderPending,
@@ -39,7 +41,8 @@ import { notificationHistoryOpenAtom } from "@/stores/notifications";
 import { providerStatusOpenAtom } from "@/stores/statusFeed";
 import { configAtom } from "@/stores/config";
 import { ctrlEnterOwner, isCtrlEnterChord, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
-import { activeSessionIdAtom } from "@/stores/workspace";
+import { activeSessionIdAtom, paneLayoutAtom } from "@/stores/workspace";
+import { focusedShellId } from "@/lib/paneLayout";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
 
@@ -317,6 +320,13 @@ export function useKeyboardShortcuts() {
         return;
       }
 
+      if (!overrides["open-shell-pane"] && isOpenShellPaneKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openShellPane();
+        return;
+      }
+
       for (const action of registry) {
         const parsed = parseKeys(action.keys);
         if (!parsed) continue;
@@ -377,6 +387,9 @@ export function useKeyboardShortcuts() {
             ownership: appStore.get(configAtom).keyboard_ownership ?? "nergal",
             scope: action.scope,
             targetZone: yieldTarget?.tagName === "TEXTAREA" ? zoneOf(yieldTarget) : null,
+            closesShellPane: action.id === "close-tab"
+              && focusedShellId(appStore.get(paneLayoutAtom)) !== null
+              && appStore.get(focusZoneAtom) === "terminal",
           })) {
             yieldToAgent(e);
             return;

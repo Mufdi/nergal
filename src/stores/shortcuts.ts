@@ -3,8 +3,8 @@ import { invoke } from "@/lib/tauri";
 import { appStore } from "./jotaiStore";
 import { configAtom, settingsOpenAtom } from "./config";
 import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom, paneLayoutAtom, paneCountAtom } from "./workspace";
-import { cycleTabForFocusedPane, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
-import { closeFocusedPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction } from "./panes";
+import { cycleTabForFocusedPane, focusedShellId, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
+import { closeFocusedPaneAction, closeShellPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction, openShellPaneAction } from "./panes";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import * as terminalService from "@/components/terminal/terminalService";
 import {
@@ -389,6 +389,21 @@ function openNextTabInPane() {
   if (result !== "no-room") focusZone("terminal");
 }
 
+export function openShellPane() {
+  const s = store();
+  const result = s.set(openShellPaneAction, { shellId: crypto.randomUUID(), capacity: measurePaneCapacity() });
+  if (result !== "no-room") focusZone("terminal");
+}
+
+function closeFocusedShellPane(): boolean {
+  const s = store();
+  const shellId = focusedShellId(s.get(paneLayoutAtom));
+  if (shellId === null || s.get(focusZoneAtom) !== "terminal") return false;
+  s.set(closeShellPaneAction, shellId);
+  terminalService.focusActive();
+  return true;
+}
+
 function closeFocusedPane() {
   const s = store();
   if (s.get(paneCountAtom) < 2) return;
@@ -476,6 +491,7 @@ function closeCurrentTab() {
   // PTY stays alive for SOFT_CLOSE_TTL_MS so Ctrl+Shift+T (or the toast's
   // Undo button) can restore it instantly. Mirrors how Ctrl+Tab cycles
   // session-tabs vs panel-tabs based on focused zone.
+  if (closeFocusedShellPane()) return;
   const activeSessionId = s.get(activeSessionIdAtom);
   if (activeSessionId) s.set(softCloseSessionAction, activeSessionId);
 }
@@ -513,6 +529,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   // layout-dependent, so it needs key+code dual matching that parseKeys
   // can't express). Listed here for the command palette.
   { id: "toggle-quake", label: "Toggle Quake Terminal", keys: "ctrl+}", category: "navigation", keywords: ["quake", "shell", "shells", "environment", "terminal"], handler: toggleQuake },
+  // Matched by a dedicated handler in useKeyboardShortcuts: real Alt only, so
+  // AltGr-typed `}` never opens a pane. Listed here for the command palette.
+  { id: "open-shell-pane", label: "Open Shell Pane", keys: "alt+}", category: "navigation", keywords: ["shell", "pane", "terminal", "split", "bash"], handler: openShellPane },
   { id: "toggle-ports", label: "Toggle Ports", keys: "leader o", category: "navigation", group: "surfaces", keywords: ["ports", "localhost", "dev", "server", "kill"], handler: () => {
     const s = store();
     if (s.get(localhostPortsAtom).length === 0) {
@@ -542,6 +561,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     if (s.get(worktreeRequestsAtom).length > 0) s.set(focusWorktreeGateAtom, (p: number) => p + 1);
   } },
   { id: "close-session", label: "Close Active Session", keys: "leader w", category: "session", group: "session", keywords: ["session", "close", "soft-close"], handler: () => {
+    if (closeFocusedShellPane()) return;
     const s = store();
     const sid = s.get(activeSessionIdAtom);
     if (sid) s.set(softCloseSessionAction, sid);

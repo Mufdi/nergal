@@ -16,7 +16,7 @@ import { ActivityDrawer } from "@/components/activity/ActivityDrawer";
 import { ZenMode } from "@/components/zen/ZenMode";
 import { expandRightPanelAtom, activePanelViewAtom, openTabAction, rightPanelCollapsedMapAtom } from "@/stores/rightPanel";
 import { panesCollapseKey, planReviewMayOpen, shouldApplyPreset } from "@/stores/panesLayoutRule";
-import { activeSessionIdAtom, paneCountAtom } from "@/stores/workspace";
+import { activeSessionIdAtom, sessionPaneCountAtom } from "@/stores/workspace";
 import { planReviewStatusMapAtom, planStateMapAtom } from "@/stores/plan";
 import { defaultRightPanelSizes } from "@/lib/rightPanelWidth";
 import { toggleSidebarAtom, toggleRightPanelAtom, focusZoneAtom } from "@/stores/shortcuts";
@@ -69,7 +69,7 @@ export function Workspace() {
   const setSessionPreset = useSetAtom(sessionLayoutPresetAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
-  const paneCount = useAtomValue(paneCountAtom);
+  const paneCount = useAtomValue(sessionPaneCountAtom);
 
   const sidebarPanelRef = usePanelRef();
   const centerPanelRef = usePanelRef();

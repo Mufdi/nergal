@@ -1,0 +1,9 @@
+6fb0d24e36ce14c47b8eddc69d5941b51eb200db  src/lib/shellPane.test.ts
+86505850b8fa1c50f34469678b3916c9098ec517  src/lib/paneLayoutShell.test.ts
+65dcbfbdc5f4323ba7bb7444a81b7e106dc1869b  src/lib/layoutPersistence.test.ts
+c5e90411cb92267c14414e136c8290a80329bbab  src/stores/panesShell.test.ts
+848d6571dc129caebfdaf9eb33fde8357fa56215  src/stores/shellShortcuts.test.ts
+f818d320599924818c972630bbfa7949930e4b07  src/stores/quakeShellPane.test.ts
+cfb4735e7acae6201c81b8f9bb1bd5a235c3a83f  src/stores/gitCleanupPanes.test.ts
+e0e6d1bbdb76a08ce12ae1515af5fb3002c4be00  src/stores/sessionTabs.test.ts
+1143bb3fe33a5a079165b57db057a95d27ffb51d  src/stores/pendingDeletesPanes.test.ts

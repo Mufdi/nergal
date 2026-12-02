@@ -2,7 +2,7 @@ import { atom } from "jotai";
 import { createElement, useEffect, useState } from "react";
 import { sileo } from "sileo";
 import { activeSessionIdAtom, paneLayoutAtom, sessionTabIdsAtom, workspacesAtom } from "./workspace";
-import { paneIndexOf } from "@/lib/paneLayout";
+import { paneIndexOf, sessionPaneCount } from "@/lib/paneLayout";
 import { removeSessionsFromPanesAction, reopenPaneAction } from "./panes";
 import { appStore } from "./jotaiStore";
 import { pushNotificationAction } from "./notifications";
@@ -102,7 +102,7 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   const wasActive = prevActiveId === sessionId;
   const layoutBefore = get(paneLayoutAtom);
   const paneIndex = paneIndexOf(layoutBefore, sessionId);
-  const wasMultiPane = layoutBefore.panes.length >= 2;
+  const wasMultiPane = sessionPaneCount(layoutBefore) >= 2;
   const wasFocusedPane = paneIndex >= 0 && paneIndex === layoutBefore.focusedIndex;
 
   const remaining = tabIds.filter((id) => id !== sessionId);

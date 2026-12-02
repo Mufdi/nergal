@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { openPaneBeside, paneIndexOf, MIN_PANE_COLS, type OpenPaneResult } from "@/lib/paneLayout";
+import { openPaneBeside, paneIndexOf, sessionPaneCount, MIN_PANE_COLS, type OpenPaneResult } from "@/lib/paneLayout";
 import type { SessionPlacement } from "@/lib/sessionOpenIntent";
 import { closePaneAction, openInNewPaneAction, replaceFocusedPaneAction } from "./panes";
 import { addSessionToWorkspace } from "./sessionActivation";
@@ -47,7 +47,7 @@ export const addAndPlaceSessionAction = atom(
 export const moveSessionToTabAction = atom(null, (get, set, sessionId: string): boolean => {
   const layout = get(paneLayoutAtom);
   const index = paneIndexOf(layout, sessionId);
-  if (index < 0 || layout.panes.length < 2) return false;
+  if (index < 0 || sessionPaneCount(layout) < 2) return false;
   set(closePaneAction, index);
   return true;
 });

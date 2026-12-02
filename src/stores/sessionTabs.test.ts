@@ -28,6 +28,19 @@ function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   };
 }
 
+function shellLayout(specs: (string | null)[], focusedIndex: number): PaneLayout {
+  return {
+    panes: specs.map((spec, i) => {
+      const base = { id: `pane-${i}`, size: 100 / specs.length };
+      return spec !== null && spec.startsWith("shell:")
+        ? { ...base, sessionId: null, shellId: spec.slice(6) }
+        : { ...base, sessionId: spec };
+    }),
+    focusedIndex,
+    nextPaneId: specs.length,
+  };
+}
+
 const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.sessionId);
 const focusedIndex = () => appStore.get(paneLayoutAtom).focusedIndex;
 
@@ -103,5 +116,29 @@ describe("undo of a soft close in a multi-pane layout", () => {
     appStore.set(undoSessionCloseAction, "s2");
 
     expect(sessionsOf()).toEqual(["s2"]);
+  });
+});
+
+describe("soft close and undo beside a shell pane", () => {
+  it("soft close acts as with one pane", () => {
+    appStore.set(paneLayoutAtom, shellLayout(["s1", "shell:x1"], 0));
+    appStore.set(sessionTabIdsAtom, ["s1", "s2", "s3"]);
+
+    appStore.set(softCloseSessionAction, "s1");
+
+    expect(sessionsOf()).toEqual(["s3", null]);
+    expect(appStore.get(paneLayoutAtom).panes[1].shellId).toBe("x1");
+  });
+
+  it("undo re-activates the session in the empty session pane", () => {
+    appStore.set(paneLayoutAtom, shellLayout(["s1", "shell:x1"], 0));
+    appStore.set(sessionTabIdsAtom, ["s1"]);
+    appStore.set(softCloseSessionAction, "s1");
+    expect(sessionsOf()).toEqual([null, null]);
+
+    appStore.set(undoSessionCloseAction, "s1");
+
+    expect(sessionsOf()).toEqual(["s1", null]);
+    expect(appStore.get(paneLayoutAtom).panes[1].shellId).toBe("x1");
   });
 });

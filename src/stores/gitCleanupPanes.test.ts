@@ -30,6 +30,19 @@ function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   };
 }
 
+function shellLayout(specs: (string | null)[], focusedIndex: number): PaneLayout {
+  return {
+    panes: specs.map((spec, i) => {
+      const base = { id: `pane-${i}`, size: 100 / specs.length };
+      return spec !== null && spec.startsWith("shell:")
+        ? { ...base, sessionId: null, shellId: spec.slice(6) }
+        : { ...base, sessionId: spec };
+    }),
+    focusedIndex,
+    nextPaneId: specs.length,
+  };
+}
+
 function session(id: string, updatedAt: number): Session {
   return {
     id,
@@ -119,6 +132,24 @@ describe("cleanup after a delete with one pane", () => {
     });
 
     expect(appStore.get(activeSessionIdAtom)).toBe("gc-s4");
+    expect(successCall().description).toBe('Switched to "gc-s4".');
+  });
+});
+
+describe("cleanup after a delete beside a shell pane", () => {
+  it("takes the one-pane branch with a session and a shell", async () => {
+    invokeMock.mockResolvedValue([workspaceWith([session("gc-s1", 5), session("gc-s4", 9)])]);
+    appStore.set(paneLayoutAtom, shellLayout(["gc-s1", "shell:x1"], 0));
+
+    await appStore.set(transitionAfterCleanupAction, {
+      deletedSessionId: "gc-s1",
+      workspaceId: "gc-w",
+      warnings: [],
+    });
+
+    const panes = appStore.get(paneLayoutAtom).panes;
+    expect(panes.map((p) => p.sessionId)).toEqual(["gc-s4", null]);
+    expect(panes[1].shellId).toBe("x1");
     expect(successCall().description).toBe('Switched to "gc-s4".');
   });
 });

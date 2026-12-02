@@ -1,7 +1,7 @@
 import { atom } from "jotai";
 import {
   activeSessionIdAtom,
-  paneCountAtom,
+  sessionPaneCountAtom,
   sessionTabIdsAtom,
   workspacesAtom,
   type Workspace,
@@ -331,7 +331,7 @@ export const transitionAfterCleanupAction = atom(
     const { deletedSessionId, workspaceId, warnings, archivedPlansPath } = params;
 
     set(sessionTabIdsAtom, (prev) => prev.filter((id) => id !== deletedSessionId));
-    const hadMultiplePanes = get(paneCountAtom) >= 2;
+    const hadMultiplePanes = get(sessionPaneCountAtom) >= 2;
     set(removeSessionsFromPanesAction, [deletedSessionId]);
 
     let workspaces: Workspace[];

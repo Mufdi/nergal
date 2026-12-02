@@ -69,7 +69,14 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
   const sessionStatus = session?.status ?? null;
   const sessionPendingDelete = session?.worktree_pending_delete ?? false;
 
+  const shellId = pane.shellId;
   useEffect(() => {
+    if (shellId === undefined) return;
+    void terminalService.showShellInPane(pane.id, shellId);
+  }, [pane.id, shellId]);
+
+  useEffect(() => {
+    if (shellId !== undefined) return;
     if (!sessionId || cwd === null || repoPath === null) {
       terminalService.clearPane(pane.id);
       return;
@@ -100,7 +107,7 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
     if (envShells?.length) {
       spawnEnvShells(sessionId, cwd, repoPath, envShells, false);
     }
-  }, [pane.id, sessionId, cwd, repoPath, sessionStatus, sessionPendingDelete, setFreshSessions]);
+  }, [pane.id, shellId, sessionId, cwd, repoPath, sessionStatus, sessionPendingDelete, setFreshSessions]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -206,7 +213,7 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
               <PulseDots count={3} className="text-terminal-foreground/70" />
             </div>
           )}
-          {(!hasAnySessions || !sessionId) && (
+          {shellId === undefined && (!hasAnySessions || !sessionId) && (
             <div className="flex h-full flex-col items-center justify-center gap-6 select-none">
               <NergalMark className="h-[min(70%,420px)] w-auto" />
               <span className="text-[11px] text-terminal-foreground/40">Select or create a session</span>

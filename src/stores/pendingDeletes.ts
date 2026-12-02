@@ -12,7 +12,7 @@ import {
 import { appStore } from "./jotaiStore";
 import { CountdownLabel } from "./sessionTabs";
 import { reopenPaneAction, removeSessionsFromPanesAction } from "./panes";
-import { paneIndexOf, type PaneLayout } from "@/lib/paneLayout";
+import { paneIndexOf, sessionPaneCount, type PaneLayout } from "@/lib/paneLayout";
 import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction } from "./sessionScope";
@@ -105,7 +105,7 @@ interface PaneSlot {
 }
 
 function paneSlotOf(layout: PaneLayout, sessionId: string): PaneSlot | null {
-  if (layout.panes.length < 2) return null;
+  if (sessionPaneCount(layout) < 2) return null;
   const index = paneIndexOf(layout, sessionId);
   return index < 0 ? null : { sessionId, index, focused: index === layout.focusedIndex };
 }

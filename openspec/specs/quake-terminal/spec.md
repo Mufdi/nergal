@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change quake-terminal. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Quake terminal overlay
 
 The system SHALL provide a full-width Quake terminal overlay that drops below the TopBar over the content area (above the StatusBar), holding N shell tabs for the active session, resizable in height. It SHALL be toggled and focused with `Ctrl+}` (bound respecting `event.code` per the WebKitGTK convention). The overlay SHALL stay mounted while closed: a closed overlay is translated above the content area and hidden, and its shell terminals keep their rendered grid. The open and close slide SHALL animate only `transform`, on a compositing layer that persists across toggles.
@@ -96,12 +98,19 @@ Auxiliary shells SHALL be shell PTYs owned by a session (keyed under its id), sp
 
 ### Requirement: Per-region terminal rendering
 
-The canvas renderer SHALL support multiple regions (at least `center` for the agent terminal and `quake` for shells), each with its own host and its own active terminal, so the agent terminal and a shell render simultaneously.
+The canvas renderer SHALL support multiple regions (at least `center` for agent terminals and `quake` for shells), so agent terminals and a shell render simultaneously. The `quake` region SHALL have one host and one active terminal. The `center` region SHALL have one host per session pane, each showing at most one session terminal. Its active terminal SHALL be the terminal of the focused pane. The quake overlay SHALL follow the session of the focused pane.
 
 #### Scenario: Agent and shell visible together
 
 - **WHEN** the overlay is open with a running shell while an agent session is active
 - **THEN** both the agent terminal (center) and the shell (quake) SHALL render at the same time without the single-host conflict
+
+#### Scenario: Two panes and a shell visible together
+
+- **GIVEN** two panes hold sessions `s1` and `s2`, and pane 2 is focused
+- **WHEN** the user opens the quake overlay
+- **THEN** the terminals of `s1` and `s2` and the quake shell of `s2` SHALL render at the same time
+- **AND** the quake overlay SHALL show the shells of `s2`
 
 ### Requirement: Environment shells
 
@@ -152,4 +161,3 @@ Settings SHALL provide a per-workspace library of suggested environment shells `
 
 - **WHEN** the user opens the new-session modal in workspace A
 - **THEN** only workspace A's suggested environment shells SHALL be offered for quick-pick
-

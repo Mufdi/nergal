@@ -56,7 +56,7 @@ User key events SHALL be encoded to terminal bytes using `wezterm-term`'s input 
 
 ### Requirement: Canvas-based frontend renderer
 
-The frontend SHALL render the grid using HTML `<canvas>` with a pre-generated glyph atlas. The renderer SHALL support multiple **regions** (`center` for agent terminals, `quake` for auxiliary shells), each with its own host element and its own active terminal, so terminals in different regions render simultaneously. Region-less calls SHALL default to `center`, keeping the original single-terminal API back-compatible.
+The frontend SHALL render the grid using HTML `<canvas>` with a pre-generated glyph atlas. The renderer SHALL support multiple **regions** (`center` for agent terminals, `quake` for auxiliary shells). The `quake` region SHALL have one host element and one active terminal. The `center` region SHALL have one host element per session pane, each showing the terminal of its own session, so every visible pane renders at the same time as the quake region. The terminal of a pane SHALL be shown in, cleared from, and fitted to its pane host, and the focused pane SHALL be the target of keyboard input, focus and special keys. Terminals in different regions or panes render simultaneously.
 
 #### Scenario: Cells drawn from atlas
 
@@ -73,7 +73,12 @@ The frontend SHALL render the grid using HTML `<canvas>` with a pre-generated gl
 
 - **WHEN** an agent terminal is active in the `center` region and an auxiliary shell is active in the `quake` region
 - **THEN** both SHALL render at the same time, each into its own host
-- **AND** showing/hiding a terminal in one region SHALL NOT affect the other region's active terminal
+
+#### Scenario: Each center pane has its own host
+- **GIVEN** the layout holds `[s1, s2]`
+- **WHEN** both terminals paint
+- **THEN** the canvas of `s1` is in the host of pane 1 and the canvas of `s2` in the host of pane 2
+- **AND** the quake region keeps its single host
 
 ### Requirement: Preserve input flow and hook system
 The externally observable behavior of input flow (user keystroke → bytes reach the shell/claude) and the hook system SHALL remain unchanged.
@@ -663,7 +668,7 @@ Each terminal's image cache SHALL keep at most 2 `terminal_image` fetches in fli
 - **THEN** A and B are permanent failures, their cells show text, and one console warning is written
 
 ### Requirement: The canvas draws inline images
-The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. A GIF with two or more frames (kind 2) SHALL animate in the main terminal and in quake shells: each frame shows for its own delay, with a delay of 10 ms or less shown for 100 ms, and the animation loops until it stops. Each frame change SHALL repaint only the rows that reference the image, and SHALL repaint the selection tint and the cursor only on those rows, so a selected row outside the image never gains tint from a frame change. The animation SHALL stop, and its timer SHALL be cleared, when no painted row references the image (it left the viewport or was deleted), when its terminal is hidden (another session or shell shown in its place, or the quake overlay closed) and when the window is hidden or minimized. It SHALL resume from the frame it stopped on when the image is painted again, as long as its bitmaps stay cached. When the cache drops or releases the animation, including a terminal hide, its frame position is forgotten and the next playback starts at frame 1. After a pause, the next frame SHALL be due one delay after the resume, with no burst of late frames. A single-frame GIF and every other format SHALL draw as before. This SHALL apply to the main terminal and to quake shells, live and scrolled into history.
+The canvas SHALL draw each image run of a painted row inside its cells: the source rectangle of the decoded image, scaled to the run's cell rectangle minus its padding, after the row's background and glyphs and before the selection and the cursor. The frontend SHALL fetch an image the first time a row references its hash, decode it without blocking the paint loop, and repaint the rows that reference it once the bitmap is ready. A row whose image is pending or failed SHALL paint its text only. A GIF with two or more frames (kind 2) SHALL animate in the terminal of every visible session pane and in quake shells: each frame shows for its own delay, with a delay of 10 ms or less shown for 100 ms, and the animation loops until it stops. Each frame change SHALL repaint only the rows that reference the image, and SHALL repaint the selection tint and the cursor only on those rows, so a selected row outside the image never gains tint from a frame change. The animation SHALL stop, and its timer SHALL be cleared, when no painted row references the image (it left the viewport or was deleted), when its terminal is hidden (another session or shell shown in its place, its pane closed, or the quake overlay closed) and when the window is hidden or minimized. It SHALL resume from the frame it stopped on when the image is painted again, as long as its bitmaps stay cached. When the cache drops or releases the animation, including a terminal hide, its frame position is forgotten and the next playback starts at frame 1. After a pause, the next frame SHALL be due one delay after the resume, with no burst of late frames. A single-frame GIF and every other format SHALL draw as before. This SHALL apply to the terminal of every visible session pane, focused or not, and to quake shells, live and scrolled into history.
 
 #### Scenario: Image appears after decode
 - **GIVEN** a grid update brings a row with an unseen hash H
@@ -705,7 +710,7 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 
 #### Scenario: The animation stops when the terminal is hidden
 - **GIVEN** an animated GIF is playing in a session terminal
-- **WHEN** the user switches to another session, or closes the quake overlay for a quake shell
+- **WHEN** the user switches its pane to another session, closes its pane, or closes the quake overlay for a quake shell
 - **THEN** its frame timer is cleared and the cache releases its frames
 - **AND** showing the terminal again fetches the image and restarts the animation at frame 1
 
@@ -730,6 +735,18 @@ The canvas SHALL draw each image run of a painted row inside its cells: the sour
 - **GIVEN** a visible row shows a single-frame GIF
 - **WHEN** the row paints
 - **THEN** the canvas draws the image once and starts no timer
+
+#### Scenario: A GIF animates in a pane that is not focused
+- **GIVEN** two panes hold `s1` and `s2`, pane 1 is focused, and a visible row of `s2` shows a 3-frame GIF with delays of 100, 200 and 300 ms
+- **WHEN** 650 ms pass after the first frame draws
+- **THEN** the canvas of `s2` has drawn frames 1, 2, 3 and 1 again
+- **AND** an image run of `s2` is drawn in its cells although `s2` is not the focused session
+
+#### Scenario: Closing a pane stops the GIF animation of its session
+- **GIVEN** a 3-frame GIF is playing in `s2`, shown in pane 2 of `[s1, s2]`
+- **WHEN** the user closes pane 2 with `leader u`
+- **THEN** the frame timer of `s2` is cleared and the cache releases its frames
+- **AND** opening `s2` again in a pane restarts the animation at frame 1
 
 ### Requirement: Each terminal caps its decoded images
 Each terminal's frontend image cache SHALL hold at most 256 MB of decoded image data, counted as width × height × 4 bytes per bitmap, and (width × height × 4 + 4) × frame count for an animated image (frames plus delays), from the response header, reserved when its decode starts and released if the decode fails. When an insertion exceeds the budget, the cache SHALL drop the least recently drawn images until it fits, releasing their bitmaps, but SHALL NOT drop an image that a current row references; the cache may exceed the budget while referenced images alone exceed it. A decode failure SHALL be permanent for that hash; a fetch failure SHALL be retried at most twice, at most once per grid update. With 512 MB or more held (decoded plus reserved), the cache SHALL NOT start decoding a new image even when a row references it; while another decode is in flight, it SHALL NOT start one that would take the total past 512 MB. Such an image's cells show text until the cache shrinks. A single decode started below the ceiling may cross it by at most one image (wezterm caps one image at 100 MB). A dropped image's cells SHALL show text only until a row referencing it is painted again, which fetches it again. A terminal that is hidden (another session or shell shown in its place) SHALL release its bitmaps and fetch them again when shown. An animated image SHALL be one cache entry: it is evicted, released and retried as a whole, and dropping or releasing it clears its frame timer and its frame position. Closing a terminal, including a quake shell, SHALL release all its bitmaps, and afterwards a completing fetch SHALL skip the decode and a completing decode SHALL release its bitmap, both without drawing.

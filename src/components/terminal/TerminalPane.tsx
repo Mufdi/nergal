@@ -19,6 +19,7 @@ import { NergalMark } from "@/components/layout/NergalLogo";
 import * as terminalService from "./terminalService";
 import { paneFrameClass, paneFrameDrawn, paneShowsAccent } from "./paneFrameClass";
 import { paneLabel } from "@/lib/paneLabel";
+import { paneLabelText } from "@/lib/paneLabelText";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -134,7 +135,7 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
 
   const labelTextRef = useRef<HTMLSpanElement>(null);
   const label = paneLabel({
-    text: session?.name ?? null,
+    text: paneLabelText(pane, session?.name ?? null),
     frameDrawn: paneFrameDrawn(multiPane, fullscreen),
     accent: paneShowsAccent({ focused, zoneFocused, pulseEnabled, pulsing }),
   });

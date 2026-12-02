@@ -32,3 +32,10 @@ work-gates.sh 1836a7be: 6a-6d PASS, Red locks PASS (9 files). Comment audit: 3 W
 - Nit: the "Shell pane" row moved out of the layer table into `docs/patterns.md` §1.8 as a deliberate direct-Alt exception.
 - Nit: walk step 9.15 added (close during spawn leaves no PTY).
 - Gates: `tsc --noEmit` clean; `pnpm test` 131 files, 1415 tests passed; `openspec validate free-shell-pane` valid (2 pre-existing length warnings).
+
+## Group 8 (shell label)
+
+- `src/lib/paneLabelText.ts`: `paneLabelText(pane, sessionName)` returns `Shell` when `pane.shellId` is set, else the session name (null for an empty pane). `TerminalPane.tsx` passes it as `text` to `paneLabel`; frame and accent logic untouched.
+- No dot on a shell pane: the dot renders under `{session && <SessionIndicator .../>}` and a shell pane has `sessionId` null, so `session` is null. Verified in code.
+- `pnpm exec tsc --noEmit`: clean. `pnpm test`: 139 files, 1509 tests passed (locked `paneLabelText.test.ts` included, untouched).
+- 8.2 marked done. 8.1 stays open (screenshot check in the walk).

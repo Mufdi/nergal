@@ -46,7 +46,7 @@
 ## 8. Pane label (depends on FRI-643)
 
 - [ ] 8.1 Apply only after the FRI-643 label helper is in the integration branch. Screenshot check: the shell pane label reads `Shell` and shows no status dot, against the scenario "The label of a shell pane".
-- [ ] 8.2 Make the label helper return `Shell` and no dot for a pane with `shellId`.
+- [x] 8.2 Make the label helper return `Shell` and no dot for a pane with `shellId`.
 
 ## 9. Verification
 

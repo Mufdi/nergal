@@ -17,7 +17,7 @@ import {
   closePaneAction,
   focusNeighborPaneAction,
   focusPaneAction,
-  focusPaneBySessionAction,
+  focusPaneByKeyAction,
   openInNewPaneAction,
   removeSessionsFromPanesAction,
   reopenPaneAction,
@@ -148,15 +148,15 @@ describe("pane actions", () => {
     expect(focusedIndex()).toBe(1);
   });
 
-  it("focusPaneBySessionAction focuses the pane of the session", () => {
+  it("focusPaneByKeyAction focuses the pane of the session", () => {
     appStore.set(paneLayoutAtom, layout(["s1", "s2"], 0));
-    appStore.set(focusPaneBySessionAction, "s2");
+    appStore.set(focusPaneByKeyAction, "s2");
     expect(focusedIndex()).toBe(1);
   });
 
-  it("focusPaneBySessionAction ignores a session in no pane", () => {
+  it("focusPaneByKeyAction ignores a session in no pane", () => {
     appStore.set(paneLayoutAtom, layout(["s1", "s2"], 0));
-    appStore.set(focusPaneBySessionAction, "s9");
+    appStore.set(focusPaneByKeyAction, "s9");
     expect(sessionsOf()).toEqual(["s1", "s2"]);
     expect(focusedIndex()).toBe(0);
   });

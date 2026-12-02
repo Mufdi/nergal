@@ -32,7 +32,7 @@ None. The behavior extends the pane model.
 
 - `src/lib/paneLayout.ts`: shell marker on `Pane`, last-session memory on `PaneLayout`, and shell-aware helpers.
 - `src/lib/layoutPersistence.ts`: `serializeLayout` skips shell panes explicitly.
-- `src/stores/panes.ts`, `src/stores/shellPanes.ts` (new), `src/stores/shortcuts.ts`, `src/stores/quake.ts`: the open and close actions, the disposer, the exit listener, a keymap entry and the close-shortcut branch. `src/stores/workspace.ts` needs no change.
+- `src/stores/panes.ts`, `src/stores/shellDisposal.ts` (new, the disposer registry), `src/stores/shellPanes.ts` (new, the exit listener), `src/stores/shortcuts.ts`, `src/stores/quake.ts`: the open and close actions, the disposer, the exit listener, a keymap entry and the close-shortcut branch. `src/stores/workspace.ts` needs no change.
 - `src/lib/shellPane.ts` (new): the shell key, spawn arguments and key matcher.
 - Consumers that count panes switch to `sessionPaneCount`: `SessionMenu.tsx`, `SessionRow.tsx`, `src/stores/sessionPlacement.ts`, `src/stores/git.ts`, `src/stores/sessionTabs.ts`, `src/stores/pendingDeletes.ts`, `Workspace.tsx` and `panesLayoutRule.ts`.
 - `src/hooks/useKeyboardShortcuts.ts`: the `Alt+}` handler.

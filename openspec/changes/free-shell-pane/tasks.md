@@ -20,8 +20,8 @@
 ## 4. Pane store actions and teardown
 
 - [x] 4.1 Test (Red): "Alt+} opens a shell pane beside the focused pane" (store level, with a spy disposer and capacity 3; the spawn arguments are pinned in 1.1 through `freeShellSpawnArgs`, because the `invoke` lives in the mocked terminal service), "Leader u closes the focused shell pane and kills its shell", "Exit closes the pane", "Exit of a focused shell pane focuses its left neighbor", "No room refuses the shell pane" (toast copy equals the session no-room copy), and a close through `closePaneAction` also calls the disposer once. Add them to `src/stores/panesShell.test.ts`.
-- [x] 4.2 Create `src/stores/shellPanes.ts` with the disposer registry and the `shell:exited` handler for `free::` ids.
-- [x] 4.3a The disposer in `shellPanes.ts` invokes `kill_aux_shell` and then the registered service disposer. The `shell:exited` handler and the close shortcuts call `focusActive()` after closing a focused shell pane.
+- [x] 4.2 Create `src/stores/shellDisposal.ts` with the disposer registry and `src/stores/shellPanes.ts` with the `shell:exited` handler for `free::` ids.
+- [x] 4.3a The disposer registered through `shellDisposal.ts` invokes `kill_aux_shell` and then the registered service disposer. The `shell:exited` handler and the close shortcuts call `focusActive()` after closing a focused shell pane.
 - [x] 4.3 Add `openShellPaneAction` and `closeShellPaneAction` to `src/stores/panes.ts`. Call the disposer from `commitLayout`. Share the no-room toast with `openInNewPaneAction`. Make the focus-by-key action accept shell keys.
 
 ## 5. Rendering and terminal service
@@ -63,4 +63,5 @@
 - [ ] 9.11 Walk, Ctrl+W: with a shell pane focused and a command running, press `Ctrl+W`. The pane closes and the command dies. Press `leader .` then `Ctrl+W` in a new shell pane to confirm the key reaches the shell.
 - [ ] 9.12 Walk, writers: with the shell focused, send a command-palette template. The text lands in the last session pane, which the right panel shows.
 - [ ] 9.13 Walk, refocus: type `exit` in a focused shell pane, then type. The keys reach the pane that got focus, with no click.
+- [ ] 9.15 Walk, close during spawn: press `Alt+}` and then `leader u` immediately. The pane closes and no orphan shell process remains (compare `pgrep -a -u $USER -x bash` before and after).
 - [ ] 9.14 Walk, sidebar Ctrl+W: with the shell as the focused pane and the sidebar zone focused, `Ctrl+W` soft-closes the session, not the shell.

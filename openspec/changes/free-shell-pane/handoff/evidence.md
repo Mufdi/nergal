@@ -22,3 +22,13 @@
 ## Orchestrator gates, groups 1-7 (2026-12-02)
 
 work-gates.sh 1836a7be: 6a-6d PASS, Red locks PASS (9 files). Comment audit: 3 WHY comments kept. Group 8 (label) pending FRI-643 integration.
+
+## Review fixes
+
+- Important: `Ctrl+W` closing a focused shell pane is mode-independent. `shouldYieldToAgent` takes `closesShellPane`; the dispatcher sets it for `close-tab` with a shell pane focused in the terminal zone. New test file `src/lib/shellPaneCloseYield.test.ts` (2 tests), new spec scenario for ownership agent, rule stated in `docs/patterns.md` (§1.8 shell pane entry) and design D9.
+- Nit: `panes.test.ts` is not in handoff/.red-tests, so it was migrated to `focusPaneByKeyAction` and the `focusPaneBySessionAction` alias was deleted.
+- Nit: doc drift about `shellDisposal.ts` fixed in design D6, tasks 4.2/4.3a and proposal Impact.
+- Nit: the `Alt+Shift+BracketRight` fallback is kept and documented in design Risks.
+- Nit: the "Shell pane" row moved out of the layer table into `docs/patterns.md` §1.8 as a deliberate direct-Alt exception.
+- Nit: walk step 9.15 added (close during spawn leaves no PTY).
+- Gates: `tsc --noEmit` clean; `pnpm test` 131 files, 1415 tests passed; `openspec validate free-shell-pane` valid (2 pre-existing length warnings).

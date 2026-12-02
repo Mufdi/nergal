@@ -17,7 +17,9 @@ export function shouldYieldToAgent(o: {
   ownership: "nergal" | "agent";
   scope: "global" | "app" | undefined;
   targetZone: FocusZone | null;
+  closesShellPane?: boolean;
 }): boolean {
+  if (o.closesShellPane) return false;
   return o.ownership === "agent"
     && o.scope === "app"
     && (o.targetZone === "terminal" || o.targetZone === "quake");

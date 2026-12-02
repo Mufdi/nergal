@@ -367,6 +367,11 @@ The actions that close the active session (`leader w` and `Ctrl+W` outside the p
 - **WHEN** the user presses `Ctrl+W`
 - **THEN** the layout holds `[s1]` and no soft close starts for `s1`
 
+#### Scenario: Ctrl+W closes a focused shell pane under keyboard ownership agent
+- **GIVEN** `keyboard_ownership` is `agent`, the layout holds `[s1, shell:x1]`, the shell pane is focused and the terminal zone has focus
+- **WHEN** the user presses `Ctrl+W`
+- **THEN** the key is not yielded to the PTY, the layout holds `[s1]` and no soft close starts for `s1`
+
 ### Requirement: Session removal beside a shell pane
 When a removal leaves no session pane while a shell pane survives, the first removed session pane SHALL stay as an empty pane. That pane SHALL be focused when the focused pane was a removed pane. Without a surviving shell pane, the existing removal rules apply. A session SHALL open or reopen into that empty pane.
 

@@ -76,7 +76,7 @@ Closing a pane happens through `closePane`, `closeFocusedPane`, `moveSessionToTa
 
 - Alternative: each close action disposes its own shell. Four call sites, and a new close path would forget it.
 - Alternative: a React effect in `TerminalPane` cleanup. The cleanup also runs on unmount for reasons that are not a close (fullscreen remount, HMR), so it could kill a live shell.
-- Chosen: the disposer is registered by `TerminalManager`, like `setCenterFocusListener`. Unit tests inject a spy, and `panes.ts` never imports the DOM service.
+- Chosen: the disposer is registered by `TerminalManager`, like `setCenterFocusListener`. The registry lives in `src/stores/shellDisposal.ts` (`setShellDisposer`, `disposeShells`), not in `shellPanes.ts`, because `panes.ts` importing the listener module pulled `listen` and the shortcuts store into existing store tests. `shellPanes.ts` re-exports the registry and owns the `shell:exited` listener. Unit tests inject a spy, and `panes.ts` never imports the DOM service.
 
 ### D7. Exit closes the pane, and quake ignores shell panes
 
@@ -90,7 +90,7 @@ A new listener on `shell:exited` parses `free::<id>`. It closes the pane through
 
 ### D9. Close shortcuts close the focused shell pane
 
-`leader w` and `Ctrl+W` outside the panel zone close the active session. With a shell focused, the active session is the last session pane, which the user is not looking at. Both handlers instead close the focused shell pane, which kills its shell through D6, but only when `focusZoneAtom` is `"terminal"`. From the sidebar or another zone they keep closing the active session, so a stray `Ctrl+W` there never kills a shell the user is not looking at. This mirrors the quake overlay, where Ctrl+W closes the quake tab. The D4 invariant holds, because a shell pane is never the last session pane.
+`leader w` and `Ctrl+W` outside the panel zone close the active session. With a shell focused, the active session is the last session pane, which the user is not looking at. Both handlers instead close the focused shell pane, which kills its shell through D6, but only when `focusZoneAtom` is `"terminal"`. From the sidebar or another zone they keep closing the active session, so a stray `Ctrl+W` there never kills a shell the user is not looking at. This mirrors the quake overlay, where Ctrl+W closes the quake tab. The close is mode-independent like the quake override (`docs/shortcuts.md` § Mode-independent exceptions): `Ctrl+W` is app-scope, so the dispatcher skips the `keyboard_ownership: "agent"` yield when a shell pane is focused in the terminal zone (`closesShellPane` in `shouldYieldToAgent`), and the readline delete-word stays reachable through `leader .`. The D4 invariant holds, because a shell pane is never the last session pane.
 
 - Alternative: a no-op on a shell pane. It is safe, but the key does nothing visible.
 - Alternative: close the last session. It would close a session the user is not looking at.
@@ -183,6 +183,7 @@ sequenceDiagram
 - [A spawn failure leaves an empty shell pane] → On failure the pane shows the standard terminal-failure toast. The user closes it with `leader u`. The walk checks the success path only.
 - [`activeSessionIdAtom` meaning shifts with a shell focused] → The modified requirement and tests cover the readers that matter: right panel, quake, `Ctrl+Tab`, sidebar.
 - [Orphan shell processes at app quit] → Shell PTYs sit in `session_ptys` like quake shells. They share the existing reaping contract. The walk includes one quit-and-check step.
+- [`Alt+Shift+BracketRight` fallback also fires on the `+ * ~` key of Latin American layouts] → Kept deliberately, the same pattern as the `Ctrl+}` quake fallback: US layouts type `}` through Shift+BracketRight and need it. The impact is a harmless extra way to open a shell pane.
 - [AltGr layouts] → The matcher test pins the four key cases. The walk includes one press of a plain `}` on a Latin American layout.
 - [Single-pane class string and fullscreen] → A shell pane makes the layout multi-pane, so the single-pane frame rules never apply to it. Fullscreen shows the focused pane only, and a shell pane can be that pane.
 - [Pending delete and soft close with a shell present] → `paneSlotOf` and `reopenPaneAt` work by index. The fill rule from D4 covers `[empty, shell]`.

@@ -82,8 +82,6 @@ export const focusPaneByKeyAction = atom(null, (get, set, key: string) => {
   if (index >= 0) commitLayout(get, set, focusPaneAt(layout, index));
 });
 
-export const focusPaneBySessionAction = focusPaneByKeyAction;
-
 export const focusNeighborPaneAction = atom(null, (get, set, dir: PaneDir): boolean => {
   const layout = get(paneLayoutAtom);
   const index = neighborPaneIndex(layout, dir);

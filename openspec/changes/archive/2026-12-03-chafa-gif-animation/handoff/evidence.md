@@ -69,3 +69,7 @@ Base `c13c0e73` (main). The commits since the last verified code (`a0716ebb`) ar
 - Builder (sonnet): `needs_extra_row` follows the trailing `-`; `cell_height` kept as `_cell_height` (the locked tests call it).
 - Conflict and ruling: the parity test `the_session_parser_gives_the_same_grid_and_title_as_the_emulators_own` failed because its corpus sixel ends with `-`, so Nergal now adds a line feed the emulator's own parser does not. Spec: the MODIFIED requirement "Nergal parses the PTY output and applies the actions" now names this one addition. Orchestrator changed the parity fixture (`session_kitty_tests.rs:182`) to a sixel without a trailing `-`; the deviation stays covered by the sixel tests.
 - Gates: clippy `--all-targets -D warnings` clean (only the pre-existing `pulldown-cmark` manifest warning); `cargo test`: `ok. 2249 passed; 0 failed; 5 ignored` + 3 × `ok`; rustfmt check OK; work-gates: all PASS, 3 locks unchanged; release timing: `ok. 1 passed`.
+
+## Walk 2 (user, 2026-12-03)
+
+- W2 sixel in a session terminal: OK with the `.deb` built 12:35 from `79d57a72`. Every task is closed.

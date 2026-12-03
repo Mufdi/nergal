@@ -23,5 +23,5 @@
 - [x] 4.2 `~/.claude/skills/work/scripts/work-gates.sh` green, output in `handoff/evidence.md`
 - [x] 4.3 Release-profile timing test `the_worst_stacking_of_1024_placements_stays_under_two_seconds` still under 2 s (`cargo test --release -- --ignored`)
 - [x] 4.4 Walk (installed `.deb`, a session terminal): `chafa -f kitty <animated gif>` animates in place with no notice for at least 60 s
-- [ ] 4.5 Walk: `chafa -f sixel <animated gif>` animates in place, without climbing
+- [x] 4.5 Walk: `chafa -f sixel <animated gif>` animates in place, without climbing
 - [x] 4.6 Walk: `chafa -f iterm <animated gif>` still animates; a static `chafa -f sixel <png>` followed by a shell prompt leaves the prompt right below the image

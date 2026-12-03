@@ -1545,6 +1545,15 @@ fn release_session_pty(
     }
 }
 
+#[allow(dead_code)]
+pub(crate) fn requeue_off_reader(
+    _db: crate::db::SharedDb,
+    _emit: crate::mcp::delivery::EmitHandle,
+    _session_id: &str,
+    _ids: Vec<String>,
+) {
+}
+
 /// Reader-thread EOF for an agent PTY. Id-guarded so the EOF of an old PTY
 /// cannot mark a newer PTY of the same session dead.
 fn on_agent_pty_eof(
@@ -4076,3 +4085,7 @@ mod codex_marker_tests;
 #[cfg(test)]
 #[path = "pty_agent_env_tests.rs"]
 mod pty_agent_env_tests;
+
+#[cfg(test)]
+#[path = "pty_requeue_reader_tests.rs"]
+mod pty_requeue_reader_tests;

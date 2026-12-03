@@ -1105,3 +1105,7 @@ mod agent_owner_tests;
 #[cfg(test)]
 #[path = "messaging_unknown_target_tests.rs"]
 mod unknown_target_tests;
+
+#[cfg(test)]
+#[path = "messaging_requeue_tests.rs"]
+mod requeue_tests;

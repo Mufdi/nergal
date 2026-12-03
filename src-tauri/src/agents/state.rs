@@ -194,6 +194,13 @@ pub struct OwnerIdentity {
     pub agent_pids: Vec<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum OwnerKey {
+    Group { leader: i32, start: Option<u64> },
+    Completed,
+    NoOwner,
+}
+
 #[derive(Debug, Clone)]
 struct LivePty {
     pty_id: String,
@@ -367,7 +374,12 @@ impl AgentRuntimeState {
     }
 
     /// Records the turn owner only while `pty_id` is still the session's PTY.
-    pub fn record_turn_owner(&self, session_id: &str, pty_id: &str, owner: TurnOwner) {
+    pub fn record_turn_owner(
+        &self,
+        session_id: &str,
+        pty_id: &str,
+        owner: TurnOwner,
+    ) -> Vec<String> {
         if let Some(mut live) = self.live_ptys.get_mut(session_id)
             && live.pty_id == pty_id
         {
@@ -376,9 +388,15 @@ impl AgentRuntimeState {
             }
             live.turn_owner = Some(owner);
         }
+        Vec::new()
     }
 
-    pub fn record_owner_identity(&self, session_id: &str, pty_id: &str, identity: OwnerIdentity) {
+    pub fn record_owner_identity(
+        &self,
+        session_id: &str,
+        pty_id: &str,
+        identity: OwnerIdentity,
+    ) -> Vec<String> {
         if let Some(mut live) = self.live_ptys.get_mut(session_id)
             && live.pty_id == pty_id
         {
@@ -394,6 +412,34 @@ impl AgentRuntimeState {
                 _ => identity,
             });
         }
+        Vec::new()
+    }
+
+    #[allow(dead_code)]
+    pub fn note_consumed(&self, _session_id: &str, _owner: &OwnerKey, _ids: &[String]) -> bool {
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn mark_turn_start(&self, _session_id: &str, _owner: &OwnerKey) {}
+
+    #[allow(dead_code)]
+    pub fn clear_owner_notes(&self, _session_id: &str, _owner: &OwnerKey) {}
+
+    #[allow(dead_code)]
+    pub fn end_owner(&self, _session_id: &str, _sender_ancestors: &[u32]) -> Vec<String> {
+        Vec::new()
+    }
+
+    #[allow(dead_code)]
+    pub fn stale_owner_notes(&self) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+
+    #[allow(dead_code)]
+    pub fn mark_dead_if_notes(&self, session_id: &str, pty_id: &str) -> Vec<String> {
+        self.mark_dead_if(session_id, pty_id);
+        Vec::new()
     }
 
     pub fn owner_identity(&self, session_id: &str) -> Option<OwnerIdentity> {

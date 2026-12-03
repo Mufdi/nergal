@@ -316,8 +316,17 @@ impl Database {
         }
         Ok(out)
     }
+
+    #[allow(dead_code)]
+    pub fn requeue_cross_session_messages(&self, _ids: &[String]) -> Result<usize> {
+        Ok(0)
+    }
 }
 
 #[cfg(test)]
 #[path = "cross_session_relay_deadline_tests.rs"]
 mod relay_deadline_tests;
+
+#[cfg(test)]
+#[path = "cross_session_requeue_tests.rs"]
+mod requeue_tests;

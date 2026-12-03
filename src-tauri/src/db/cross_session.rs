@@ -614,5 +614,9 @@ mod relay_deadline_tests;
 mod requeue_tests;
 
 #[cfg(test)]
+#[path = "cross_session_turn_clear_tests.rs"]
+mod turn_clear_tests;
+
+#[cfg(test)]
 #[path = "cross_session_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;

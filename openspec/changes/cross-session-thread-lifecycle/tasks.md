@@ -51,6 +51,7 @@ Read `implementation.md` first: it holds the verified facts, execution order and
 - [ ] 7.4 Implement the revised clear rule (D8): one ordered turn stream per agent kind; notes record their processing turn (`clear_after`); a turn end of T clears notes with `clear_after <= T`; the other stream's ends and `agent_completed` clear nothing.
 - [ ] 7.5 Update the `send_to_session`, `list_threads` and `request_session_resume` tool descriptions and the worktree-gate toast (`src/stores/worktreeGate.ts`) to the new behavior.
 - [ ] 7.6 Adversarial nits: cap the stored summary length and mark it advisory in `list_threads`; remove the dead DB helpers; fix the stale doc comments (config deadline, "budget"); load workspaces once per summary run outside the DB mutex; give a requeue its own refresh event (`crossmsg:requeued`, added to the frontend listeners) instead of `crossmsg:agent-consumed`.
+- [ ] 7.7 Security review: the agent-CLI summarizer runs with no built-in tools and no MCP servers (claude: `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`; codex: read-only sandbox), in an empty temp working dir, for both session and thread summaries; newlines in a message body are flattened before the `<name>: <body>` lines so a body cannot forge another session's line. Test (Red) first: the spawned argument list and working dir, and the flattened input.
 
 ## 8. Verification
 
@@ -59,4 +60,4 @@ Read `implementation.md` first: it holds the verified facts, execution order and
 - [ ] 8.3 `~/.claude/skills/work/scripts/work-gates.sh <base> cross-session-thread-lifecycle`
 - [ ] 8.4 Manual walk (installed `.deb`): resume a Claude Code session by hand, send it a message from another session without typing in it, and confirm it arrives.
 - [ ] 8.5 Manual walk: two sessions exchange messages, wait past the deadline (temporarily lower `deadline_secs`), send again, and confirm the same thread reopens and `list_threads` shows a summary (summary backend on).
-- [ ] 8.6 Installed-build check before the walk: send a message to a Claude Code session sitting at its resume dialog and to a Codex session at a startup prompt; record the root status each reports and confirm nothing is pasted. A gap becomes a regression test and a fix in group 4.
+- [ ] 8.6 Installed-build check before the walk: send a message to a Claude Code session sitting at its resume dialog and to a Codex session at a startup prompt; record the root status each reports and confirm nothing is pasted. Blocking (security review): a gap becomes a regression test and a fix in group 4 before the walk.

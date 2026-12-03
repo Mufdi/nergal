@@ -92,3 +92,16 @@ Two Rust lanes so their builds do not collide: DB (groups 1→2→3) on `fri-658
 | 2. Red locks | PASS | 12 locked files unchanged |
 
 Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
+
+## Reviewers (2026-12-03)
+
+- Frontend (sonnet): 3 Important (detail view empty after a session switch and for a background participant; no test for it), 4 Nits. Fixed: regression test `src/stores/crossSessionThreadSwitch.test.ts` (4 tests, Red then locked) and the reload on active-session change in `crossSession.ts`; 3 nits fixed (mark-seen gated on the loaded thread, comment style, one `DEFAULT_THREAD_DEADLINE_SECS` constant); the setter no-op without an active session kept (intended). `pnpm test`: 145 files, 1551 passed. Commit `c54d1f5b`.
+- Adversarial (opus): 5 Important, 5 Nits (see `REVIEW.md`). Accepted all; Revision 1 in `design.md`, spec deltas updated (new requirement "A note clears when the turn that processed it ends"; new delta for agent-spawned-worktrees), tasks 7.2–7.6. Commit `d41ddbe3`.
+- Security (opus): FAIL, 2 Important (summarizer runs with default tools in the app's cwd; dialogs exposed without the first-turn rule), 2 Nits. Task 7.7 added; task 8.6 marked blocking.
+
+## Group 7 — Red (2026-12-03)
+
+- Test-writer (sonnet): `db/cross_session_turn_clear_tests.rs` (new clear rule + the duplicate-side proptest), `mcp/messaging_relay_review_tests.rs` (relay of an already consumed body), `mcp/messaging_poll_scheduled_tests.rs` (a poll is scheduled, through an injected enabled flag), `mcp/summary/isolation_tests.rs` (summarizer argument list, empty temp working dir, flattened newlines).
+- Locked-test revision, ruling (orchestrator): the revised spec wins over the group-5 tests that encoded "clear only notes taken before the turn started". In `db/cross_session_requeue_tests.rs` the helpers `consume` / `turn()` moved to `note_consumed_at` / `begin_turn` / `end_turn(Hooks)`, `a_note_taken_after_the_turn_started_is_kept_by_a_late_turn_end` became `…_of_the_other_stream` (same assertion), and the loss-side proptest oracle now uses the processing turn. No assertion was weakened. File re-locked.
+- Stubs: `TurnStream`, `begin_turn`, `end_turn`, `current_turn`, `note_consumed_at` (`agents/state.rs`); `send_to_session_with` with an `EnabledSource` (`mcp/messaging.rs`); `SpawnPlan` / `spawn_plan` (`mcp/summary/agent_cli.rs`).
+- Run: `cargo test --lib -- requeue turn_clear_tests relay_review_tests poll_scheduled_tests isolation_tests` → 24 passed, 14 failed, all on missing behavior.

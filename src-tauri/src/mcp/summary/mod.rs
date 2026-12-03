@@ -457,3 +457,7 @@ mod read_tail_tests;
 #[cfg(test)]
 #[path = "codex_input_tests.rs"]
 mod codex_input_tests;
+
+#[cfg(test)]
+#[path = "isolation_tests.rs"]
+mod isolation_tests;

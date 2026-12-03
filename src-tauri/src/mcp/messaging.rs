@@ -422,6 +422,19 @@ pub fn send_to_session(
     message: &str,
     thread_id: Option<&str>,
 ) -> Result<Value> {
+    send_to_session_with(ctx, cfg, sender, to, message, thread_id, live_enabled())
+}
+
+#[allow(dead_code)]
+pub fn send_to_session_with(
+    ctx: &DaemonContext,
+    cfg: &crate::config::CrossSessionConfig,
+    sender: &str,
+    to: &str,
+    message: &str,
+    thread_id: Option<&str>,
+    _enabled: EnabledSource,
+) -> Result<Value> {
     if !cfg.enabled {
         return Ok(json!({
             "status": "cross_session_disabled",
@@ -1078,3 +1091,11 @@ mod thread_lifecycle_tests;
 #[cfg(test)]
 #[path = "messaging_requeue_tests.rs"]
 mod requeue_tests;
+
+#[cfg(test)]
+#[path = "messaging_relay_review_tests.rs"]
+mod relay_review_tests;
+
+#[cfg(test)]
+#[path = "messaging_poll_scheduled_tests.rs"]
+mod poll_scheduled_tests;

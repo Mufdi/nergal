@@ -39,6 +39,32 @@ fn unique_message_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("nergal-summary-{}-{n}.txt", std::process::id()))
 }
 
+#[allow(dead_code)]
+pub(super) struct SpawnPlan {
+    pub args: Vec<String>,
+    pub cwd: std::path::PathBuf,
+}
+
+/// Signature-only: the Builder makes it add the isolation flags per binary, create the empty
+/// temp working dir, and keep the prompt as the last argument; `summarize` then spawns from it.
+#[allow(dead_code)]
+pub(super) fn spawn_plan(
+    cmd: &HeadlessPrintCommand,
+    prompt: &str,
+    message_file: Option<&std::path::Path>,
+) -> Result<SpawnPlan> {
+    let mut args = cmd.args.clone();
+    if let (HeadlessOutput::LastMessageFile { flag }, Some(path)) = (&cmd.output, message_file) {
+        args.push(flag.clone());
+        args.push(path.to_string_lossy().into_owned());
+    }
+    args.push(prompt.to_string());
+    Ok(SpawnPlan {
+        args,
+        cwd: std::env::current_dir()?,
+    })
+}
+
 #[async_trait]
 impl Summarizer for AgentCliBackend {
     async fn summarize(&self, instruction: &str, label: &str, content: &str) -> Result<Summary> {

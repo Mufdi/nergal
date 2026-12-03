@@ -194,6 +194,13 @@ pub struct OwnerIdentity {
     pub agent_pids: Vec<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+pub enum TurnStream {
+    Hooks,
+    RootStatus,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OwnerKey {
     Group { leader: i32, start: Option<u64> },
@@ -483,6 +490,28 @@ impl AgentRuntimeState {
         {
             live.turn_start = live.notes_taken;
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn begin_turn(&self, _session_id: &str, _owner: &OwnerKey, _stream: TurnStream) {}
+
+    #[allow(dead_code)]
+    pub fn end_turn(&self, _session_id: &str, _owner: &OwnerKey, _stream: TurnStream) {}
+
+    #[allow(dead_code)]
+    pub fn current_turn(&self, _session_id: &str, _owner: &OwnerKey) -> usize {
+        0
+    }
+
+    #[allow(dead_code)]
+    pub fn note_consumed_at(
+        &self,
+        session_id: &str,
+        owner: &OwnerKey,
+        ids: &[String],
+        _clear_after: usize,
+    ) -> bool {
+        self.note_consumed(session_id, owner, ids)
     }
 
     /// No-owner notes never clear: no owner means no turn that could have acted on them.

@@ -89,3 +89,66 @@ verdict: FAIL
 ### Verdict
 
 FAIL — The thread lifecycle and the conditional close are sound. The sweeper race and the participant gate hold. Two defects remain in message delivery. A relay with a repeated body is silently dropped. A handled message is requeued and delivered twice after a normal exit. The change also contradicts the agent-spawned-worktrees spec without a delta. The tool descriptions still invite the old thread behavior. Fix the five Important items before the walk.
+
+## Security
+
+---
+type: review
+feature: cross-session-thread-lifecycle
+reviewer: security
+reviewed_at: 2026-12-03
+verdict: FAIL
+---
+
+> Scope: `git diff 67e3a60f..HEAD -- src-tauri src`, committed tree only. Static review. No local model runs.
+> Attacker model: untrusted content steering one agent session, and programs printing to another session's PTY. Same-user self-harm is out of scope.
+
+### Pass 2 — Security
+
+- [Important] (needs_validation) `src-tauri/src/mcp/summary/agent_cli.rs:60-68`, `src-tauri/src/mcp/summary/thread.rs:117`, `src-tauri/src/mcp/summary/thread.rs:129` — The thread summarizer feeds other sessions' bodies to an unrestricted headless agent.
+  - Boundary: a message body from agent session A reaches `claude -p` with default tools (`agents/claude_code/adapter.rs:177`).
+  - The child inherits the app's working directory, usually the home directory. No tool, MCP or cwd restriction is set.
+  - Result: an injected body may make the summarizer read local files without a permission prompt.
+  - The output is stored uncapped and returned by `list_threads` to every participant, including A.
+  - Session summaries already share this weakness. This change adds a second path with a direct return channel.
+  - Fix: spawn the summarizer with built-in tools and MCP servers disabled, in an empty temp directory.
+  - Fix: enforce the stored length cap planned in task 7.6 (280 characters).
+  - Validation: owner run with a canary file in the summarizer's cwd and a body asking to quote it.
+- [Important] (needs_validation) `src-tauri/src/mcp/messaging.rs:546`, `src-tauri/src/pty.rs:387`, `src-tauri/src/pty.rs:420` — The first-turn gate is gone, so startup dialogs depend on a `blocked` report.
+  - Boundary: another session's message becomes a paste plus Enter inside this session's dialog.
+  - Result: a dialog reporting idle, not blocked, accepts its default option without the user.
+  - Examples: a Codex update prompt or a resume choice. Body characters may also select options.
+  - Task 8.6 covers it. Make 8.6 blocking, and add a regression test for each dialog found.
+- [Nit] `src-tauri/src/mcp/summary/thread.rs:117` — Body newlines pass into the summarizer input unescaped.
+  - A body can forge a line attributed to another session's name.
+  - Result: the summary can misattribute agreement to a session. Prompt-level only, no capability gained.
+  - Fix: collapse newlines in each body, or wrap each body in delimiters with its sender.
+- [Nit] `src-tauri/src/mcp/messaging.rs:663` — `list_threads` returns the summary without the advisory label used by `read_messages`.
+  - Model output then reads like Nergal metadata. Task 7.6 already plans the label.
+
+### Checked, no finding
+
+- SQL: every value is a bound parameter. `format!` inserts only the constant column list. `json_each` binds both ids.
+- Transaction: `record_cross_session_send` runs in one `with_db` closure under the shared mutex.
+- Refusals before any write return without commit, so the transaction rolls back.
+- Participant gate: it runs before the expiry close and the reopen (`db/cross_session.rs:514-520`).
+- A non-participant with a borrowed `thread_id` gets `not_a_participant`, and nothing changes.
+- Pair lookup returns only two-member threads holding both the caller and the target.
+- Read scope: `read_messages` filters by recipient and `list_threads` by participant.
+- A summary reaches only participants. `get_session` already exposes broader session recaps to any agent.
+- Summary opt-in: it requires cross-session messaging on and every participant project not `Off`.
+- The effective backend always equals the global one, so no per-project destination mismatch exists.
+- Owner spoofing by hook: a forged `SessionStart` needs a same-user process leading the PTY foreground.
+- A forged `Stop` already granted that before this change. No new principal gains wakes.
+- Owner by OSC 7501: any foreground program can print the query, including a remote host over ssh.
+- Before this change, the query plus two status reports reached the same owner. Capability is unchanged.
+- Requeue loops: only owner changes inside the target's own PTY release notes.
+- A sender cannot trigger them; bodies are sanitized before the paste. Impact stays within the target session.
+- Agent pair loops: no message cap by user decision. The kill-switch still stops all delivery.
+- Caller identity is still a claimed environment value. Pre-existing, same OS user, outside this diff.
+
+### Verdict
+
+FAIL — The SQL, transaction and participant gate hold. The new thread summarizer sends cross-session bodies to an unrestricted headless agent.
+Its uncapped output returns to the sender through `list_threads`. Restrict the summarizer and cap the summary.
+Keep task 8.6 blocking for dialog pastes.

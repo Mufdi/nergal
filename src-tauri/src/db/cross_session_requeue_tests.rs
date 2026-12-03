@@ -9,10 +9,10 @@
 //     note_consumed(session, &OwnerKey, &[String]) -> bool
 //         true and the ids are noted (numbered from 0 in call order) only when the key equals the
 //         session's current owner key; NoOwner equals "no owner recorded"; a dead session refuses.
-//     mark_turn_start(session, &OwnerKey)
-//         stores how many notes the session has taken so far, only for the current owner's key.
-//     clear_owner_notes(session, &OwnerKey)
-//         drops the current owner's notes numbered below the stored turn start (0 when never stored).
+//     begin_turn / end_turn(session, &OwnerKey, TurnStream), note_consumed_at(.., clear_after)
+//         the revised clear rule (D8): see cross_session_turn_clear_tests.rs. A turn end of T clears
+//         the notes with `clear_after <= T`; `consume` here notes like `read_messages` (the turn in
+//         progress).
 //     record_turn_owner(..) / record_owner_identity(..) -> Vec<String>
 //         ids released by a replaced owner (a different leader pid or start time) plus any NoOwner
 //         notes; recording the same owner again releases nothing and keeps its notes.
@@ -29,7 +29,7 @@
 //         returns at once; a spawned thread requeues and emits `crossmsg:agent-consumed`.
 use super::*;
 use crate::agents::AgentId;
-use crate::agents::state::{AgentRuntimeState, OwnerIdentity, OwnerKey, TurnOwner};
+use crate::agents::state::{AgentRuntimeState, OwnerIdentity, OwnerKey, TurnOwner, TurnStream};
 use crate::db::{CrossSessionMessage, SharedDb};
 use crate::mcp::delivery::test_support::MockDelivery;
 use proptest::prelude::*;
@@ -135,20 +135,27 @@ impl World {
     }
 
     fn consume(&self, owner: &OwnerKey, id: &str) {
+        self.consume_for_turn(owner, id, self.state.current_turn(SESSION, owner));
+    }
+
+    fn consume_for_turn(&self, owner: &OwnerKey, id: &str, clear_after: usize) {
         let batch = ids(&[id]);
         self.db
             .lock()
             .unwrap()
             .mark_cross_session_agent_consumed(&batch, 100, 3600)
             .unwrap();
-        if !self.state.note_consumed(SESSION, owner, &batch) {
+        if !self
+            .state
+            .note_consumed_at(SESSION, owner, &batch, clear_after)
+        {
             self.requeue(&batch);
         }
     }
 
     fn turn(&self, owner: &OwnerKey) {
-        self.state.mark_turn_start(SESSION, owner);
-        self.state.clear_owner_notes(SESSION, owner);
+        self.state.begin_turn(SESSION, owner, TurnStream::Hooks);
+        self.state.end_turn(SESSION, owner, TurnStream::Hooks);
     }
 
     fn pty_ends(&self) {
@@ -300,14 +307,16 @@ fn history_from_an_earlier_pty_is_never_requeued() {
 }
 
 #[test]
-fn a_note_taken_after_the_turn_started_is_kept_by_a_late_turn_end() {
+fn a_note_taken_after_the_turn_started_is_kept_by_a_late_turn_end_of_the_other_stream() {
     let w = World::new();
     w.seed("m2");
     let o = w.owner(801, 5);
-    w.state.mark_turn_start(SESSION, &o);
-    w.consume(&o, "m2");
+    w.turn(&o);
+    let clear_after = w.state.current_turn(SESSION, &o) + 1;
+    w.state.begin_turn(SESSION, &o, TurnStream::Hooks);
+    w.consume_for_turn(&o, "m2", clear_after);
 
-    w.state.clear_owner_notes(SESSION, &o);
+    w.state.end_turn(SESSION, &o, TurnStream::RootStatus);
     w.pty_ends();
 
     assert_eq!(w.pending(), ids(&["m2"]));
@@ -408,15 +417,16 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    TurnStart,
-    TurnEnd,
-}
-
 struct Consumption {
     message: String,
     owner: Option<u32>,
+    processing_turn: usize,
+    at: usize,
+}
+
+struct TurnEnd {
+    owner: u32,
+    ended: usize,
     at: usize,
 }
 
@@ -443,8 +453,9 @@ proptest! {
         let mut owner: Option<u32> = None;
         let mut next_owner = 1u32;
         let mut previous_owner: Option<u32> = None;
-        let mut in_flight: Option<(String, OwnerKey, Option<u32>)> = None;
-        let mut log: Vec<(Kind, Option<u32>, usize)> = Vec::new();
+        let mut in_flight: Option<(String, OwnerKey, Option<u32>, usize)> = None;
+        let mut started: std::collections::HashMap<u32, usize> = Default::default();
+        let mut ends: Vec<TurnEnd> = Vec::new();
         let mut consumptions: Vec<Consumption> = Vec::new();
         let mut ptys = 1;
 
@@ -458,29 +469,35 @@ proptest! {
                     if in_flight.is_none()
                         && let Some(id) = next_pending(&w, None)
                     {
-                        in_flight = Some((id, key_of(owner), owner));
+                        let turns = owner.map_or(0, |o| started.get(&o).copied().unwrap_or(0));
+                        in_flight = Some((id, key_of(owner), owner, turns + 1));
                     }
                 }
                 Step::Settle => {
-                    if let Some((id, k, decided_for)) = in_flight.take() {
-                        w.consume(&k, &id);
-                        consumptions.push(Consumption { message: id, owner: decided_for, at });
+                    if let Some((id, k, decided_for, processing_turn)) = in_flight.take() {
+                        w.consume_for_turn(&k, &id, processing_turn);
+                        consumptions.push(Consumption { message: id, owner: decided_for, processing_turn, at });
                     }
                 }
                 Step::Read => {
-                    let skip = in_flight.as_ref().map(|(id, _, _)| id);
+                    let skip = in_flight.as_ref().map(|(id, _, _, _)| id);
                     if let Some(id) = next_pending(&w, skip) {
+                        let turns = owner.map_or(0, |o| started.get(&o).copied().unwrap_or(0));
                         w.consume(&key_of(owner), &id);
-                        consumptions.push(Consumption { message: id, owner, at });
+                        consumptions.push(Consumption { message: id, owner, processing_turn: turns, at });
                     }
                 }
                 Step::TurnStart => {
-                    w.state.mark_turn_start(SESSION, &key_of(owner));
-                    log.push((Kind::TurnStart, owner, at));
+                    w.state.begin_turn(SESSION, &key_of(owner), TurnStream::Hooks);
+                    if let Some(o) = owner {
+                        *started.entry(o).or_default() += 1;
+                    }
                 }
                 Step::TurnEnd => {
-                    w.state.clear_owner_notes(SESSION, &key_of(owner));
-                    log.push((Kind::TurnEnd, owner, at));
+                    w.state.end_turn(SESSION, &key_of(owner), TurnStream::Hooks);
+                    if let Some(o) = owner {
+                        ends.push(TurnEnd { owner: o, ended: started.get(&o).copied().unwrap_or(0), at });
+                    }
                 }
                 Step::ChangeOwner { with_end } => {
                     if *with_end && let Some(o) = owner {
@@ -531,17 +548,12 @@ proptest! {
         for message in all.iter().filter(|id| !pending.contains(id)) {
             let processed = consumptions.iter().rev().find(|c| &c.message == message).is_some_and(|c| {
                 c.owner.is_some_and(|o| {
-                    log.iter().any(|(k1, o1, a)| {
-                        *k1 == Kind::TurnStart && *o1 == Some(o) && *a > c.at
-                            && log.iter().any(|(k2, o2, b)| {
-                                *k2 == Kind::TurnEnd && *o2 == Some(o) && *b > *a
-                            })
-                    })
+                    ends.iter().any(|e| e.owner == o && e.at > c.at && e.ended >= c.processing_turn)
                 })
             });
             prop_assert!(
                 processed,
-                "{message} stays consumed after its owner is gone without a turn that completed after it (steps: {steps:?})"
+                "{message} stays consumed after its owner is gone without its processing turn ending after it (steps: {steps:?})"
             );
         }
     }

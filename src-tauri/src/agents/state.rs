@@ -371,8 +371,10 @@ impl AgentRuntimeState {
         if let Some(mut live) = self.live_ptys.get_mut(session_id)
             && live.pty_id == pty_id
         {
+            if live.turn_owner.as_ref() != Some(&owner) {
+                live.owner_identity = None;
+            }
             live.turn_owner = Some(owner);
-            live.owner_identity = None;
         }
     }
 
@@ -380,7 +382,17 @@ impl AgentRuntimeState {
         if let Some(mut live) = self.live_ptys.get_mut(session_id)
             && live.pty_id == pty_id
         {
-            live.owner_identity = Some(identity);
+            live.owner_identity = Some(match live.owner_identity.take() {
+                Some(mut current) if current.leader_start == identity.leader_start => {
+                    for pid in identity.agent_pids {
+                        if !current.agent_pids.contains(&pid) {
+                            current.agent_pids.push(pid);
+                        }
+                    }
+                    current
+                }
+                _ => identity,
+            });
         }
     }
 

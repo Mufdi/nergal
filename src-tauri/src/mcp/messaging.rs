@@ -615,11 +615,7 @@ pub fn send_to_session(
     let target_busy = delivery_busy(&ctx.agents, to);
     let just_idled = idle_since(activity.as_ref(), ctx.agents.program_status(to).as_ref())
         .is_some_and(|since| now_secs().saturating_sub(since) < IDLE_SETTLE_SECS);
-    let delivery_status = if ctx.agents.turn_owner(to).is_none() {
-        // No turn has completed in this PTY: whatever holds the foreground (a shell, a trust
-        // screen) is not an agent prompt. The first completed turn drains the queue.
-        "queued"
-    } else if target_busy {
+    let delivery_status = if target_busy {
         // Mid-turn: pasting into an active session is disruptive (walk finding).
         // The working→idle Stop drain in hooks::server delivers queued messages.
         "queued"
@@ -1101,6 +1097,10 @@ mod poll_review_tests;
 #[cfg(test)]
 #[path = "messaging_resume_tests.rs"]
 mod resume_tests;
+
+#[cfg(test)]
+#[path = "messaging_agent_owner_tests.rs"]
+mod agent_owner_tests;
 
 #[cfg(test)]
 #[path = "messaging_unknown_target_tests.rs"]

@@ -489,12 +489,15 @@ struct PeerWalk {
 }
 
 fn line_may_end_turn(line: &str) -> Option<String> {
-    if !line.contains("\"Stop\"") && !line.contains("agent_completed") {
+    if !line.contains("\"Stop\"")
+        && !line.contains("\"SessionStart\"")
+        && !line.contains("agent_completed")
+    {
         return None;
     }
     let parsed = serde_json::from_str::<serde_json::Value>(line).ok()?;
     let ends_turn = match parsed.get("hook_event_name").and_then(|v| v.as_str()) {
-        Some("Stop") => true,
+        Some("Stop" | "SessionStart") => true,
         Some("Notification") => {
             parsed.get("notification_type").and_then(|v| v.as_str()) == Some("agent_completed")
         }
@@ -590,7 +593,7 @@ fn record_turn_end_owner(
     walk: &PeerWalk,
 ) {
     let ends_turn = match event {
-        HookEvent::Stop { .. } => top_level,
+        HookEvent::Stop { .. } | HookEvent::SessionStart { .. } => top_level,
         HookEvent::Notification {
             notification_type, ..
         } => notification_type.as_deref() == Some("agent_completed"),
@@ -2483,6 +2486,10 @@ mod identity_tests;
 #[cfg(test)]
 #[path = "hook_identity_tests.rs"]
 mod hook_identity_tests;
+
+#[cfg(test)]
+#[path = "agent_owner_tests.rs"]
+mod agent_owner_tests;
 
 #[cfg(test)]
 #[path = "pr_signature_tests.rs"]

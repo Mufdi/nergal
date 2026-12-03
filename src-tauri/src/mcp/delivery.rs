@@ -789,6 +789,10 @@ mod wake_ready_tests;
 mod foreign_reader_tests;
 
 #[cfg(test)]
+#[path = "delivery_agent_owner_tests.rs"]
+mod agent_owner_tests;
+
+#[cfg(test)]
 #[path = "delivery_launch_rename_tests.rs"]
 mod launch_rename_tests;
 

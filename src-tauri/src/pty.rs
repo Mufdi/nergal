@@ -231,8 +231,8 @@ pub(crate) fn unsolicited_report_trusted(
 }
 
 /// The turn owner a root-status change leaves behind: the foreground group, recorded only when
-/// the root goes `Working` to `Done`/`Idle` (a first startup `Idle` report is not a turn end),
-/// and never the shell's own group. Targets without process groups record the bare marker.
+/// the root goes `Working` to `Done`/`Idle`, and never the shell's own group. Targets without
+/// process groups record the bare marker.
 fn osc_turn_owner(
     change: &crate::agents::state::StatusChange,
     foreground: Option<i32>,
@@ -249,6 +249,15 @@ fn osc_turn_owner(
     let group = foreground?;
     let shell = shell_pid?;
     (u32::try_from(group).ok() != Some(shell)).then_some(TurnOwner::Group(group))
+}
+
+fn first_idle(change: &crate::agents::state::StatusChange) -> bool {
+    use crate::terminal::program_status::RootState;
+    change.previous.is_none()
+        && change
+            .current
+            .as_ref()
+            .is_some_and(|c| c.state == RootState::Idle)
 }
 
 fn turn_ended(change: &crate::agents::state::StatusChange) -> bool {
@@ -354,7 +363,8 @@ impl ForegroundHandle {
     }
 }
 
-/// Probes the foreground only when a root turn just ended: it is the sole case that records one.
+/// Probes the foreground only when a turn just ended or the root first reported idle: the only
+/// cases that record an owner.
 fn record_osc_turn_owner(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
@@ -362,6 +372,12 @@ fn record_osc_turn_owner(
     change: &crate::agents::state::StatusChange,
     probe: impl FnOnce() -> ForegroundProbe,
 ) {
+    if first_idle(change) {
+        if agents.turn_owner(session_id).is_none() {
+            record_query_owner(agents, session_id, pty_id, probe);
+        }
+        return;
+    }
     let foreground = turn_ended(change).then(probe).and_then(|p| p.group);
     if let Some(owner) = osc_turn_owner(
         change,
@@ -385,6 +401,36 @@ fn record_osc_turn_owner(
             );
         }
     }
+}
+
+fn record_query_owner(
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    pty_id: &str,
+    probe: impl FnOnce() -> ForegroundProbe,
+) {
+    use crate::agents::state::{OwnerIdentity, TurnOwner};
+    let Some(shell) = agents.shell_pid(session_id) else {
+        return;
+    };
+    let Some(group) = probe().group else {
+        return;
+    };
+    let Ok(leader) = u32::try_from(group) else {
+        return;
+    };
+    if leader == shell {
+        return;
+    }
+    agents.record_turn_owner(session_id, pty_id, TurnOwner::Group(group));
+    agents.record_owner_identity(
+        session_id,
+        pty_id,
+        OwnerIdentity {
+            leader_start: crate::platform_proc::start_time_of(leader),
+            agent_pids: vec![leader],
+        },
+    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -537,6 +583,9 @@ fn apply_program_reports(
     };
     if query_seen {
         agents.arm_program_status(session_id, pty_id);
+        record_query_owner(agents.inner(), session_id, pty_id, || {
+            foreground.map(ForegroundHandle::probe).unwrap_or_default()
+        });
     }
     for body in bodies {
         let action = crate::terminal::program_status::parse_report(&body);
@@ -3986,6 +4035,10 @@ mod pty_program_status_tests;
 #[cfg(test)]
 #[path = "pty_turn_owner_tests.rs"]
 mod pty_turn_owner_tests;
+
+#[cfg(test)]
+#[path = "pty_agent_owner_tests.rs"]
+mod pty_agent_owner_tests;
 
 #[cfg(test)]
 #[path = "pty_reader_lock_tests.rs"]

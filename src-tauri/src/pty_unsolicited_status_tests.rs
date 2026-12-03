@@ -168,7 +168,7 @@ fn an_unsolicited_working_to_done_records_the_codex_group_as_turn_owner() {
 }
 
 #[test]
-fn a_first_idle_report_without_a_prior_working_records_no_owner() {
+fn a_first_idle_report_is_not_a_turn_end_for_the_turn_owner_rule() {
     let owner = osc_turn_owner(
         &change(None, Some(RootState::Idle)),
         Some(CODEX_GROUP),

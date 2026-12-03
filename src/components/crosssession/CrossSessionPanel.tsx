@@ -43,7 +43,11 @@ function hueFor(id: string): { text: string; bg: string } {
 export function CrossSessionPanel() {
   const threads = useAtomValue(crossSessionThreadsAtom);
   const [activeThreadId, setActiveThreadId] = useAtom(crossSessionActiveThreadAtom);
-  const messages = useAtomValue(crossSessionMessagesAtom);
+  const messageBundle = useAtomValue(crossSessionMessagesAtom);
+  const messages = useMemo(
+    () => (messageBundle.threadId === activeThreadId ? messageBundle.messages : []),
+    [messageBundle, activeThreadId],
+  );
   const unreadMap = useAtomValue(crossSessionUnreadMapAtom);
   const workspaces = useAtomValue(workspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);

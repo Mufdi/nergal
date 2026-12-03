@@ -115,7 +115,6 @@ fn cross(enabled: bool) -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }

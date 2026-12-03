@@ -50,7 +50,6 @@ fn cross_cfg() -> CrossSessionConfig {
     CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }

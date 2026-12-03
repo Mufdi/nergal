@@ -391,9 +391,11 @@ fn new_thread(
         status: "active".to_string(),
         max_hops: cfg.max_hops,
         msg_count,
-        msg_budget: Some(cfg.msg_budget),
         deadline_at: Some(deadline_at),
         created_at: now,
+        summary: None,
+        summarized_at: None,
+        opened_at: Some(now),
     }
 }
 
@@ -450,7 +452,7 @@ pub fn store_relayed_message(
 }
 
 /// `send_to_session(to, message, thread_id?)`. Validates the target is active,
-/// runs the reach/dedup/budget caps, records the message, and triggers
+/// runs the reach/dedup caps, records the message, and triggers
 /// state-aware delivery. Domain outcomes (inactive target, hop cap, dedup,
 /// budget, kill-switch) come back as a `status` field, NOT a JSON-RPC error, so
 /// the agent gets actionable structured JSON.
@@ -573,9 +575,7 @@ pub fn send_to_session(
         }));
     }
 
-    // Budget: count this message; close the thread if it tips the cap.
     let new_count = thread.msg_count + 1;
-    let exhausted = router::budget_exhausted(new_count, cfg.msg_budget);
 
     let msg = new_message(&thread.id, sender, to, message, depth, dedup_key, now);
     ctx.with_db(|db| db.insert_cross_session_message(&msg))?;
@@ -583,7 +583,7 @@ pub fn send_to_session(
     if target_is_new {
         thread.participants.push(to.to_string());
     }
-    let new_status = if exhausted { "closed" } else { "active" };
+    let new_status = "active";
     thread.msg_count = new_count;
     thread.status = new_status.to_string();
     ctx.with_db(|db| {
@@ -668,7 +668,7 @@ pub fn send_to_session(
     };
 
     Ok(json!({
-        "status": if exhausted { "delivered_thread_closed" } else { delivery_status },
+        "status": delivery_status,
         "thread_id": thread.id,
         "message_id": msg.id,
         "depth": depth,
@@ -917,18 +917,17 @@ mod tests {
             .record_turn_owner(id, &pty, crate::agents::state::TurnOwner::Group(4242));
     }
 
-    fn cfg(max_hops: u32, msg_budget: u32) -> crate::config::CrossSessionConfig {
+    fn cfg(max_hops: u32) -> crate::config::CrossSessionConfig {
         crate::config::CrossSessionConfig {
             enabled: true,
             max_hops,
-            msg_budget,
             deadline_secs: 1800,
         }
     }
 
     #[test]
     fn send_lifecycle_and_caps() {
-        let c = cfg(4, 30);
+        let c = cfg(4);
         let ctx = ctx();
         for id in ["A", "B", "C", "D", "E", "F"] {
             add_live_session(&ctx, id);
@@ -975,7 +974,7 @@ mod tests {
 
     #[test]
     fn read_marks_consumed_not_seen() {
-        let c = cfg(4, 30);
+        let c = cfg(4);
         let ctx = ctx();
         add_live_session(&ctx, "A");
         add_live_session(&ctx, "B");
@@ -1003,23 +1002,8 @@ mod tests {
     }
 
     #[test]
-    fn budget_exhaustion_closes_thread() {
-        let c = cfg(4, 2);
-        let ctx = ctx();
-        add_live_session(&ctx, "A");
-        add_live_session(&ctx, "B");
-        let r1 = send_to_session(&ctx, &c, "A", "B", "one", None).unwrap();
-        let tid = r1["thread_id"].as_str().unwrap().to_string();
-        let r2 = send_to_session(&ctx, &c, "B", "A", "two", Some(&tid)).unwrap();
-        assert_eq!(r2["status"], "delivered_thread_closed");
-        // Further sends refused: thread closed.
-        let r3 = send_to_session(&ctx, &c, "A", "B", "three", Some(&tid)).unwrap();
-        assert_eq!(r3["status"], "thread_closed");
-    }
-
-    #[test]
     fn non_participant_cannot_post_to_borrowed_thread() {
-        let c = cfg(4, 30);
+        let c = cfg(4);
         let ctx = ctx();
         for id in ["A", "B", "C"] {
             add_live_session(&ctx, id);
@@ -1036,7 +1020,7 @@ mod tests {
         // A target that idled just now (last_activity == now) may still be
         // returning its TUI to the prompt — an immediate paste would stick, so it
         // is queued (its imminent next Stop drains it). The message stays pending.
-        let c = cfg(4, 30);
+        let c = cfg(4);
         let ctx = ctx();
         add_live_session(&ctx, "A");
         add_live_session(&ctx, "B");
@@ -1058,7 +1042,7 @@ mod tests {
         // live PTY to confirm against, so the message correctly stays pending
         // for a real drain to consume — it is NOT stranded (the next working→
         // idle Stop, or another send, retries it).
-        let c = cfg(4, 30);
+        let c = cfg(4);
         let ctx = ctx();
         add_live_session(&ctx, "A");
         add_live_session(&ctx, "B"); // no record_activity → mode unknown

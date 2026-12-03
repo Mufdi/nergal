@@ -43,7 +43,7 @@ Keyboard ownership between nergal and the agent CLI SHALL be governed by the `ke
 - **THEN** focus moves to the terminal
 
 ### Requirement: Navigation shortcuts
-The system SHALL provide: `Ctrl+B` toggle sidebar (`scope: "app"`), `leader Shift+B` toggle sidebar (leader alias — keeps the sidebar reachable from any zone in both ownership modes, since agent mode yields `Ctrl+B` to the PTY in terminal focus), `Ctrl+Shift+B` toggle right panel (global), `Alt+←/→` cycle focus zones (global), `Ctrl+Ñ` focus terminal (default binding; rebindable), `Ctrl+}` quake terminal (dual key/code match), `Ctrl+Enter` fullscreen terminal, `Ctrl+,` settings, `leader o` toggle ports popover, `leader h` notification history, and `leader ←` / `leader →` focus the session pane left or right of the focused pane.
+The system SHALL provide: `Ctrl+B` toggle sidebar (`scope: "app"`), `leader Shift+B` toggle sidebar (leader alias — keeps the sidebar reachable from any zone in both ownership modes, since agent mode yields `Ctrl+B` to the PTY in terminal focus), `Ctrl+Shift+B` toggle right panel (global), `Alt+←/→` cycle focus zones (global), `Ctrl+Ñ` focus terminal (default binding; rebindable), `Ctrl+{` focus right panel (`focus-panel`, default binding; rebindable), `Ctrl+}` quake terminal (dual key/code match), `Ctrl+Enter` fullscreen terminal, `Ctrl+,` settings, `leader o` toggle ports popover, `leader h` notification history, and `leader ←` / `leader →` focus the session pane left or right of the focused pane.
 
 `Alt+←/→` SHALL walk the session panes before it leaves the terminal zone. With the terminal zone focused, `Alt+→` SHALL focus the pane to the right of the focused pane, and `Alt+←` the pane to its left. At the last pane, `Alt+→` SHALL move to the next zone. At the first pane, `Alt+←` SHALL move to the previous zone. Entering the terminal zone from another zone SHALL keep the focused pane. With one pane, `Alt+←/→` SHALL cycle the zones exactly as before. `leader ←/→` SHALL work from any zone, SHALL set the zone to `terminal`, and SHALL change nothing at the first or last pane.
 
@@ -351,7 +351,7 @@ The registry SHALL support entries with `keys: ""` — actions with no key bindi
 - **THEN** the dispatcher skips it for every keydown
 
 ### Requirement: Keymap editor supports the layer model
-Settings → Keymap SHALL group shortcuts by layer (Core / Surfaces / Leader / App-scope), record two-step chords for leader continuations (first the prefix, then the continuation), and display chords as `Ctrl+Space` + key in `Kbd` chips. `LOCKED_SHORTCUT_IDS` SHALL contain `command-palette` and `session-1..9`; `leader` and `focus-terminal` SHALL be rebindable (protected by the declared reservation bans, with helper hints under both rows — the focus-terminal hint explains the physical-key identity: Ñ on Spanish layouts, `;` elsewhere, adapted via the Keyboard API where available). Combo validation SHALL allow leader continuations without a Ctrl/Alt modifier (the prefix already isolates them from terminal typing) and SHALL check collisions within the leader namespace separately from the global namespace.
+Settings → Keymap SHALL group shortcuts by layer (Core / Surfaces / Leader / App-scope), record two-step chords for leader continuations (first the prefix, then the continuation), and display chords as `Ctrl+Space` + key in `Kbd` chips. `LOCKED_SHORTCUT_IDS` SHALL contain `command-palette` and `session-1..9`; `leader` and `focus-terminal` SHALL be rebindable (protected by the declared reservation bans, `focus-panel` SHALL be rebindable too, with helper hints under the leader, focus-terminal and focus-panel rows — the focus-terminal hint explains the physical-key identity: Ñ on Spanish layouts, `;` elsewhere, adapted via the Keyboard API where available; the focus-panel hint names the key two keys right of L: `{` on LatAm layouts, `´` on Spanish (Spain), `'` elsewhere; both physical-key hints are hidden while the row is rebound). Combo validation SHALL allow leader continuations without a Ctrl/Alt modifier (the prefix already isolates them from terminal typing) and SHALL check collisions within the leader namespace separately from the global namespace.
 
 #### Scenario: Recording a leader continuation
 - **WHEN** the user records a new binding for "ClickUp panel" and presses `Ctrl+Space` then `u`
@@ -379,7 +379,7 @@ The user SHALL see a one-time notice in Settings → Keymap listing every droppe
 - **THEN** the override is dropped (it collides with the new Ship default), `open-ide` falls back to `leader e`, and the notice explains the collision
 
 ### Requirement: One-shot shortcut signals
-The new-session, add-workspace and jump-to-project signals SHALL be cleared by the component that consumes them, at the moment it acts. A component that unmounts and mounts again SHALL NOT act on a signal it already consumed. A signal whose consumer cannot act yet because no workspaces are loaded SHALL NOT be cleared by that attempt. Once workspaces are loaded, a jump to an index with no workspace SHALL be cleared without acting. A press made while the sidebar is collapsed SHALL act once, when the sidebar expands.
+The new-session, add-workspace and jump-to-project signals SHALL be cleared by the component that consumes them, at the moment it acts. A component that unmounts and mounts again SHALL NOT act on a signal it already consumed. A signal whose consumer cannot act yet because no workspaces are loaded SHALL NOT be cleared by that attempt. Once workspaces are loaded, a jump to an index with no workspace SHALL be cleared without acting. A press made while the sidebar is collapsed SHALL act once, at the press. A new-session press (and a project pick from the workspace picker) while the sidebar is collapsed SHALL expand the sidebar, show the name input and set the focus zone to the sidebar in the same step, so the input holds the keyboard and the app agrees. The input and its text SHALL survive a collapse and expand until the user submits or cancels.
 
 #### Scenario: Re-expanding the sidebar does not open the folder picker
 - **GIVEN** the user pressed `leader shift+w` earlier in the run and the folder picker opened
@@ -406,6 +406,16 @@ The new-session, add-workspace and jump-to-project signals SHALL be cleared by t
 - **WHEN** the user presses `leader shift+w` again
 - **THEN** the folder picker opens
 
+#### Scenario: A new-session press while collapsed expands the sidebar and focuses the input
+- **GIVEN** the sidebar is collapsed and one workspace is loaded
+- **WHEN** the user presses `leader shift+n`
+- **THEN** the sidebar expands, the new-session name input is shown and focused, the focus zone is the sidebar, and `Escape` closes the input as in the expanded sidebar
+
+#### Scenario: Picking a project while collapsed expands the sidebar and focuses the input
+- **GIVEN** the sidebar is collapsed and two workspaces are loaded
+- **WHEN** the user presses `leader shift+n` and picks a project in the picker
+- **THEN** the sidebar expands, the new-session name input of that project is shown and focused, and the focus zone is the sidebar
+
 ### Requirement: Keys yielded to the agent reach the PTY
 When `keyboard_ownership` is `"agent"` and the event target is inside the terminal or quake zone, the dispatcher SHALL yield an app-scope key to the agent CLI: it SHALL mark the event, stop scanning the registry, and leave the event unprevented. The terminal SHALL send a marked key to the PTY, even when the combination is on its list of keys it leaves to Nergal. Keys that are not marked SHALL keep the current terminal behavior.
 
@@ -428,3 +438,60 @@ When `keyboard_ownership` is `"agent"` and the event target is inside the termin
 - **GIVEN** `keyboard_ownership` is `"agent"`, the stored focus zone is `terminal`, and the event target is inside the right panel
 - **WHEN** the user presses `Ctrl+W`
 - **THEN** the key is not yielded and the active panel tab closes
+
+### Requirement: Focus right panel shortcut
+The system SHALL provide the rebindable action `focus-panel` ("Focus Right Panel") bound to `Ctrl+{` (`event.code` `Quote`, Ctrl only). The action SHALL act only when the right panel is visible to the user and DOM focus is not already inside it. It SHALL then set `focusZoneAtom` to `"panel"` and move focus to the panel zone's focus target. Otherwise it SHALL change nothing. It SHALL NOT open the panel or change the focused pane.
+
+#### Scenario: Focus the panel from the terminal
+- **GIVEN** three panes hold `s1`, `s2` and `s3`, pane 2 is focused, the terminal zone has focus, and the right panel is open
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** `focusZoneAtom` is `"panel"`, the panel zone's focus target receives DOM focus, and pane 2 stays the focused pane
+
+#### Scenario: Focus the panel from the sidebar
+- **GIVEN** the sidebar zone has focus and the right panel is open
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** `focusZoneAtom` is `"panel"`
+
+#### Scenario: Closed panel is not opened
+- **GIVEN** the terminal zone has focus and the right panel is closed
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** `focusZoneAtom` stays `"terminal"`, no element receives focus, and `expandRightPanelAtom`, `toggleRightPanelAtom` and `activePanelViewAtom` keep their values
+
+#### Scenario: Panel covered by terminal fullscreen
+- **GIVEN** the right panel is open, `terminalFullscreenAtom` is true, and the terminal zone has focus
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** `focusZoneAtom` stays `"terminal"` and no element receives focus
+
+#### Scenario: Panel covered by a Zen or full view
+- **GIVEN** the right panel is open and one of `zenModeAtom.open`, `conflictsZenOpenAtom` or a non-null `prZenAtom` holds, and the terminal zone has focus
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** `focusZoneAtom` stays `"terminal"` and no element receives focus
+
+#### Scenario: Already in the panel zone
+- **GIVEN** the right panel is open and DOM focus is inside the panel zone
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** no element receives focus and no `data-nav-selected` attribute changes
+
+#### Scenario: Focus inside the annotations drawer
+- **GIVEN** the right panel is open and DOM focus is inside the plan/spec annotations drawer, which sits outside the panel zone element
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** no element receives focus and `focusZoneAtom` keeps its value
+
+#### Scenario: Stale panel zone with focus outside every zone
+- **GIVEN** the right panel is open, `focusZoneAtom` is `"panel"`, and DOM focus is outside every focus zone
+- **WHEN** the user presses `Ctrl+{`
+- **THEN** the panel zone's focus target receives DOM focus
+
+#### Scenario: Keymap parses the token
+- **WHEN** the keymap parses `ctrl+{`
+- **THEN** it yields `ctrl: true`, `shift: false`, `alt: false` and code `Quote`
+- **AND** capturing Ctrl plus the Quote key records `ctrl+{`
+
+#### Scenario: Rebind in Settings
+- **WHEN** the user rebinds `focus-panel` to `ctrl+shift+j` in Settings, Keymap
+- **THEN** `validateCombo` accepts `ctrl+shift+j` for `focus-panel`
+- **AND** the resolved registry entry for `focus-panel` has keys `ctrl+shift+j`
+
+#### Scenario: No duplicate binding
+- **WHEN** the registry is scanned for equal code and modifier combos
+- **THEN** `focus-panel` shares its combo with no other action

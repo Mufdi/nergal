@@ -7,46 +7,95 @@ TBD - created by archiving change codex-adapter. Update Purpose after archive.
 
 ### Requirement: Codex adapter implements AgentAdapter via FileHooks transport
 
-The system SHALL ship a `CodexAdapter` in `src-tauri/src/agents/codex/mod.rs` that implements `AgentAdapter` and declares `Transport::FileHooks { settings_path: ~/.codex/hooks.json, hook_event_names: [...] }`. The adapter SHALL reuse the foundation's Unix socket and dispatch infrastructure — no new transport machinery.
+The system SHALL ship a `CodexAdapter` in `src-tauri/src/agents/codex/mod.rs` that implements `AgentAdapter` and declares `Transport::FileHooks { settings_path: <resolved hooks path>, hook_event_names: [...] }`. The resolved hooks path SHALL come from `resolve_codex_hooks_path` (`$CODEX_HOME/hooks.json` when `CODEX_HOME` is set and non-empty, otherwise `~/.codex/hooks.json`). The declared event names SHALL be the events the install registers. `PermissionRequest` is not among them: Codex supports it, but Nergal installs no blocking `ask-user` hook for Codex, and a non-blocking `send` hook could not satisfy the ask:user flow. The adapter SHALL reuse the foundation's Unix socket and dispatch infrastructure — no new transport machinery.
 
 #### Scenario: Adapter declares FileHooks transport with Codex paths
 
 - **WHEN** `CodexAdapter::transport()` is called
-- **THEN** it SHALL return `Transport::FileHooks { settings_path: PathBuf::from("~/.codex/hooks.json"), hook_event_names: ["SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "PermissionRequest", "UserPromptSubmit", "Stop"] }`
+- **THEN** it SHALL return `Transport::FileHooks { settings_path: resolve_codex_hooks_path(...), hook_event_names: ["SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"] }`
 
 #### Scenario: Hook event arrives via shared Unix socket
 
-- **WHEN** Codex fires a hook (e.g., `PreToolUse`) configured by `setup_agent('codex')`
+- **WHEN** Codex fires a hook (e.g., `PreToolUse`) configured by the Codex hooks install
 - **AND** the hook command is `nergal hook send pre-tool --agent codex`
 - **THEN** the existing `/tmp/nergal.sock` server SHALL receive the JSON payload
 - **AND** the foundation's dispatcher SHALL resolve `agent_id == 'codex'` from the `nergal_session_id` and route the parse step to `CodexAdapter`
 
 ### Requirement: setup_agent('codex') writes hooks.json with nergal entries
 
-The system SHALL provide `setup_agent('codex')` that writes `~/.codex/hooks.json` with the nergal hook entries listed in design.md. Existing non-nergal hook entries SHALL be preserved (conservative merge). The merge SHALL NOT panic on a malformed existing file: when the top-level `"hooks"` key is present but holds a non-object value (e.g. an array, string, or number), the runner SHALL overwrite it with a fresh empty object and continue, rather than unwrapping a `None`.
+The system SHALL provide a Codex hooks install that merges Nergal's hook entries into `~/.codex/hooks.json`. The install SHALL run only when the user activates "Configure" in the hooks dialog. Nergal's entries SHALL be `SessionStart`, `SessionEnd`, `PreToolUse`, `PostToolUse`, `Stop` and `UserPromptSubmit`, each with matcher `"*"` and a `nergal hook send <label> --agent codex` command. `UserPromptSubmit` SHALL NOT use `inject-edits`, because that command consumes pending Claude Code plan edits. The install SHALL NOT reorder or remove existing entries other than obsolete Nergal ones. The hooks file SHALL come from the pure resolver `resolve_codex_hooks_path(codex_home: Option<OsString>, home: Option<PathBuf>)`: `$CODEX_HOME/hooks.json` when `CODEX_HOME` is set and non-empty, otherwise `~/.codex/hooks.json`. Existing non-nergal hook entries SHALL be preserved. The install SHALL NOT panic on a malformed file. The install SHALL fail with an error, leaving the file bytes unchanged, when the file is not valid JSON, its root is not an object, `hooks` is present but not an object, or a Nergal event value is not an array. When an install changes the file, the system SHALL first copy the old file to `hooks.json.bak` and then write atomically. When the merge changes nothing, the system SHALL NOT write the file or the backup. The system SHALL NOT edit Codex's `config.toml`.
 
 #### Scenario: Setup on fresh Codex install
 
-- **WHEN** `setup_agent('codex')` runs and `~/.codex/hooks.json` does not exist
-- **THEN** the file SHALL be created with the full set of nergal hook entries
+- **WHEN** the install runs and `hooks.json` does not exist
+- **THEN** the file SHALL be created with the six Nergal events, each holding one entry with matcher `"*"`
+- **AND** no `.bak` file SHALL be created
+
+#### Scenario: Each event runs its pinned command
+
+- **WHEN** the install writes the file
+- **THEN** `SessionStart` SHALL run `nergal hook send session-start --agent codex`, `SessionEnd` `nergal hook send session-end --agent codex`, `PreToolUse` `nergal hook send pre-tool --agent codex`, `PostToolUse` `nergal hook send post-tool --agent codex`, `Stop` `nergal hook send stop --agent codex` and `UserPromptSubmit` `nergal hook send user-prompt --agent codex`
+- **AND** no entry SHALL contain `inject-edits`
+
+#### Scenario: Existing Nergal entries keep their position
+
+- **GIVEN** `hooks.json` holds a user `Stop` entry, then the canonical Nergal `Stop` entry, then another user `Stop` entry
+- **WHEN** the install runs
+- **THEN** the three entries SHALL keep that order
+
+#### Scenario: The path resolver picks CODEX_HOME
+
+- **WHEN** `resolve_codex_hooks_path(Some("<dir>"), Some("<home>"))` runs
+- **THEN** it SHALL return `<dir>/hooks.json`
+- **AND** `Some("")` or `None` for `codex_home` with `Some("<home>")` SHALL return `<home>/.codex/hooks.json`
+- **AND** `None` for both SHALL return no path
+- **AND** transport and install SHALL both call this pure function, so no test mutates the environment
 
 #### Scenario: Setup with existing user hooks
 
-- **WHEN** `setup_agent('codex')` runs and `~/.codex/hooks.json` contains user-defined hooks under `PostToolUse` that are not nergal's
-- **THEN** the nergal entries SHALL be added alongside without removing the user's
-- **AND** any obsolete nergal entries from older versions SHALL be cleaned
+- **WHEN** the install runs and `hooks.json` holds a user `PostToolUse` entry with command `echo bash`
+- **THEN** the user entry SHALL stay first and unchanged
+- **AND** the Nergal entry SHALL be appended after it
+- **AND** any obsolete Nergal entry from older versions SHALL be removed
+- **AND** `hooks.json.bak` SHALL hold the previous bytes
+
+#### Scenario: Re-running the install changes nothing
+
+- **GIVEN** `hooks.json` is the output of a completed install
+- **WHEN** the install runs again
+- **THEN** the file bytes SHALL be identical
+- **AND** the modification time of `hooks.json` and the absence of a new `.bak` SHALL show no write
+
+#### Scenario: Invalid JSON is never replaced
+
+- **GIVEN** `hooks.json` contains `{ not json`
+- **WHEN** the install runs
+- **THEN** the install SHALL return an error that names `hooks.json`
+- **AND** the file bytes SHALL be unchanged
 
 #### Scenario: Malformed top-level hooks value is normalized
 
-- **GIVEN** `~/.codex/hooks.json` parses to an object whose `"hooks"` key holds a non-object value (e.g. `{"hooks": []}`)
-- **WHEN** `merge_nergal_entries` runs
-- **THEN** it SHALL NOT panic
-- **AND** the non-object `"hooks"` value SHALL be replaced with a fresh empty object
-- **AND** the resulting document SHALL contain the canonical nergal entries under `hooks.<event>` for every supported event
+- **GIVEN** `hooks.json` is `{"hooks": []}`
+- **WHEN** the install runs
+- **THEN** the old replace-with-empty-object normalization is rejected: the install SHALL NOT panic, SHALL NOT replace the value, and SHALL return an error naming `hooks`
+- **AND** the file bytes SHALL be unchanged
+
+#### Scenario: Malformed Nergal event value fails the install
+
+- **GIVEN** `hooks.json` is `{"hooks": {"Stop": {}}}`
+- **WHEN** the install runs
+- **THEN** the install SHALL return an error naming `Stop`
+- **AND** the file bytes SHALL be unchanged
+
+#### Scenario: Unrelated malformed event does not block the install
+
+- **GIVEN** `hooks.json` is `{"hooks": {"MyEvent": null}}`
+- **WHEN** the install runs
+- **THEN** it SHALL succeed, add the six Nergal events and keep `hooks.MyEvent` as `null`
 
 ### Requirement: Codex adapter capabilities exclude plan review
 
-`CodexAdapter::capabilities()` SHALL declare at minimum: `ASK_USER_BLOCKING`, `TOOL_CALL_EVENTS`, `STRUCTURED_TRANSCRIPT`, `SESSION_RESUME`. The flags `RAW_COST_PER_MESSAGE`, `TASK_LIST`, and `ANNOTATIONS_INJECT` SHALL be set based on empirical schema mapping during the spike. The flag `PLAN_REVIEW` SHALL NOT be declared.
+`CodexAdapter::capabilities()` SHALL declare at minimum: `ASK_USER_BLOCKING`, `TOOL_CALL_EVENTS`, `STRUCTURED_TRANSCRIPT`, `SESSION_RESUME`, `TASK_LIST`. The flags `RAW_COST_PER_MESSAGE` and `ANNOTATIONS_INJECT` SHALL be set based on empirical schema mapping during the spike. The flag `PLAN_REVIEW` SHALL NOT be declared.
 
 #### Scenario: Plan panel hidden for Codex
 
@@ -54,22 +103,10 @@ The system SHALL provide `setup_agent('codex')` that writes `~/.codex/hooks.json
 - **THEN** `<PlanPanel>` SHALL return null (per foundation capability gating)
 - **AND** `submit_plan_decision` on this adapter SHALL return `Err(NotSupported(PLAN_REVIEW))`
 
-### Requirement: PermissionRequest mapped to ask:user backend event
+#### Scenario: Codex declares the task list capability
 
-When Codex's `PermissionRequest` hook fires and `nergal hook ask-user --agent codex` is invoked, the adapter SHALL translate the payload into a backend `ask:user` event consumed by the existing AskUserModal frontend.
-
-#### Scenario: PermissionRequest becomes ask:user
-
-- **WHEN** Codex fires PermissionRequest with payload `{ session_id, tool_name, tool_input: {...}, ... }`
-- **THEN** the adapter SHALL emit `ask:user` with `{ session_id, decision_path: <fifo>, prompt: <derived from tool_name + tool_input>, options: ["allow", "deny"] }`
-- **AND** the AskUserModal SHALL render with the prompt and the two-option choice
-
-#### Scenario: User submits decision; FIFO unblocks Codex hook
-
-- **WHEN** the user submits "allow" via AskUserModal for a Codex session
-- **THEN** the frontend SHALL invoke `submit_ask_answer(session_id, { permissionDecision: "allow" })`
-- **AND** the adapter SHALL write the response JSON to `/tmp/nergal-ask-<pid>.fifo`
-- **AND** the blocked `nergal hook ask-user` subprocess SHALL output the response JSON to stdout, which Codex consumes as the hook return value
+- **WHEN** `CodexAdapter::capabilities()` is read
+- **THEN** the flags SHALL contain `TASK_LIST`
 
 ### Requirement: Auto-detection scans Codex filesystem markers
 
@@ -218,12 +255,13 @@ The result SHALL be `ok` when the busy-signal hooks (`UserPromptSubmit`, `PreToo
 
 ### Requirement: Codex session shows a hook-trust notice
 
-A Codex session view SHALL show a notice while the cached hook status is `needs_attention`, telling the user to approve and enable Nergal's hooks with `/hooks` in Codex (and to rerun Nergal's Codex setup if one is missing), with a Rescan action that refreshes the status. The notice SHALL NOT render for `ok` or `unknown`.
+A Codex session view SHALL show a notice while the cached hook status is `needs_attention`, telling the user to approve and enable Nergal's hooks with `/hooks` in Codex, with a Rescan action that refreshes the status. The notice copy SHALL live in one constant in `src/lib/` that tests read. The notice SHALL also tell the user that Nergal's hooks do not run when the hooks feature is off, and that `hooks = true` under `[features]` in Codex's `config.toml` turns it on. That sentence can show only when the status read reports `needs_attention`. The notice SHALL NOT render for `ok` or `unknown`.
 
 #### Scenario: Notice for hooks that need attention
 
 - **WHEN** a Codex session view renders and the cached hook status is `needs_attention`
 - **THEN** the notice SHALL render with a Rescan action
+- **AND** the notice text SHALL contain `/hooks` and `[features]`, and SHALL NOT contain `relaunch Nergal`
 
 #### Scenario: No notice otherwise
 
@@ -478,3 +516,465 @@ The check SHALL classify the session as `other_thread` when the working thread d
 
 - **WHEN** the active session is a Claude Code session, or its state is `ok`
 - **THEN** the notice SHALL NOT render
+
+### Requirement: Codex hooks status probe
+
+The system SHALL expose a read-only command that reports the Codex hooks install state. The response SHALL contain `registered` (true when the install would change nothing), `hooks_path`, `binary_on_path`, `codex_installed` and `error` (message or null). A malformed file SHALL yield `registered: false` and a non-null `error`. The probe SHALL NOT create, modify or delete any file or directory.
+
+#### Scenario: File absent
+
+- **GIVEN** neither `~/.codex/` nor `hooks.json` exists
+- **WHEN** the probe runs
+- **THEN** `registered` SHALL be `false`
+- **AND** neither the directory nor the file SHALL exist afterward
+
+#### Scenario: Completed install
+
+- **GIVEN** `hooks.json` is the output of a completed install
+- **WHEN** the probe runs
+- **THEN** `registered` SHALL be `true`
+
+#### Scenario: One event missing
+
+- **GIVEN** `hooks.json` is the output of a completed install without the `Stop` entry
+- **WHEN** the probe runs
+- **THEN** `registered` SHALL be `false`
+
+#### Scenario: Unreadable file
+
+- **GIVEN** `hooks.json` contains invalid JSON
+- **WHEN** the probe runs
+- **THEN** the response SHALL have `registered: false` and an `error` that names `hooks.json`
+- **AND** the file bytes SHALL be unchanged
+
+### Requirement: A successful Codex install refreshes the hook-trust status
+
+After a Codex install writes or confirms the file, the system SHALL request one hook-trust refresh through the existing background read. The install SHALL be one function `install_then(path, on_success)` so tests can count `on_success` calls without a Tauri handle. The system SHALL NOT grant trust itself. The user SHALL approve the new hooks with `/hooks` in Codex.
+
+#### Scenario: Install triggers a refresh
+
+- **WHEN** the Codex install command returns success
+- **THEN** exactly one hook-trust refresh SHALL be requested
+
+#### Scenario: Failed install requests no refresh
+
+- **WHEN** the Codex install command returns an error
+- **THEN** no hook-trust refresh SHALL be requested
+
+### Requirement: nergal hook send is quiet outside a Nergal session
+
+`nergal hook send` SHALL exit with code 0 and print nothing when the hook socket does not exist, refuses the connection, or no session id is found. Invalid stdin JSON SHALL still exit non-zero. The logic SHALL live in `send_hook_event_with(socket_path, input, env_sid, ancestor_lookup) -> Result<Outcome>`; `main` SHALL only map the outcome to an exit code.
+
+#### Scenario: No socket
+
+- **GIVEN** `socket_path` points to a temporary path that does not exist
+- **WHEN** `send_hook_event_with` receives valid JSON
+- **THEN** it SHALL return the `Quiet` outcome, which `main` maps to exit code 0, and the ancestor lookup SHALL NOT be called
+
+#### Scenario: No session id anywhere
+
+- **GIVEN** the socket exists, `env_sid` is `None` and the ancestor lookup returns `None`
+- **WHEN** `send_hook_event_with` runs
+- **THEN** it SHALL return the `Quiet` outcome and send nothing
+
+### Requirement: nergal hook send resolves the session id and the agent tag
+
+When `NERGAL_SESSION_ID` is missing, the socket exists and the call carries an `--agent` tag (Codex), `send` SHALL read `NERGAL_SESSION_ID` (only that key) from an ancestor process. `send` SHALL copy a trailing `--agent <id>` argument into the payload as `nergal_agent`.
+
+#### Scenario: Session id recovered from an ancestor
+
+- **GIVEN** the socket exists, the agent tag is `codex`, `env_sid` is `None` and `ancestor_lookup("NERGAL_SESSION_ID")` returns `s1`
+- **WHEN** the payload is built
+- **THEN** it SHALL contain `nergal_session_id` equal to `s1`
+
+#### Scenario: Untagged calls never walk the ancestors
+
+- **GIVEN** the socket exists, the agent tag is `None` and `env_sid` is `None`
+- **WHEN** `send_hook_event_with` runs
+- **THEN** it SHALL return the `Quiet` outcome without calling the ancestor lookup
+
+#### Scenario: Session id from the environment wins
+
+- **GIVEN** `env_sid` is `s2`
+- **WHEN** the payload is built
+- **THEN** `nergal_session_id` SHALL be `s2` and the ancestor lookup SHALL NOT be called
+
+#### Scenario: Agent tag
+
+- **WHEN** `nergal hook send stop --agent codex` receives valid JSON
+- **THEN** the payload SHALL contain `nergal_agent` equal to `codex`
+
+### Requirement: Events of another agent are dropped before processing
+
+In `handle_hook_line`, before `process_event`, the server SHALL drop an event whose `nergal_agent` tag differs from the `agent_id` of the session row. The pure helper `is_foreign_agent_event(tag: Option<&str>, session_agent: Option<&str>) -> bool` SHALL return `true` only when both values exist and differ. A dropped event SHALL NOT emit `hook:event`, write the session log, record a conversation id, update turn state, finalize or disarm the session, or trigger a cross-session drain. A Codex run nested inside a Codex session cannot be told apart and is an accepted limit.
+
+#### Scenario: Helper truth table
+
+- **WHEN** `is_foreign_agent_event` runs with `(Some("codex"), Some("claude-code"))`, `(Some("codex"), Some("codex"))`, `(None, Some("claude-code"))` and `(Some("codex"), None)`
+- **THEN** it SHALL return `true`, `false`, `false` and `false`
+
+#### Scenario: A foreign-agent event emits no hook:event
+
+- **GIVEN** a session row with `agent_id` `claude-code` and a `stop` event tagged `nergal_agent: codex`
+- **WHEN** the server handles the line
+- **THEN** no `hook:event` SHALL be emitted and the session's idle state SHALL be unchanged
+
+#### Scenario: A nested SessionEnd does not finalize or disarm the session
+
+- **GIVEN** a session row with `agent_id` `claude-code` and a `session_end` event tagged `nergal_agent: codex`
+- **WHEN** the server handles the line
+- **THEN** the session SHALL NOT be finalized and its turn-end owner SHALL NOT be disarmed
+
+#### Scenario: A nested SessionStart opens no log entry
+
+- **GIVEN** a session row with `agent_id` `claude-code` and a `session_start` event tagged `nergal_agent: codex`
+- **WHEN** the server handles the line
+- **THEN** no session log entry SHALL be opened and no conversation id SHALL be recorded
+
+### Requirement: The Stop notification names the agent
+
+The frontend SHALL title the stop notification from the session's agent through a pure helper `stopNotificationTitle(agentId)`.
+
+#### Scenario: Title per agent
+
+- **WHEN** `stopNotificationTitle` runs with `codex`, `claude-code` and `undefined`
+- **THEN** it SHALL return `Codex stopped`, `Claude stopped` and `Claude stopped`
+
+### Requirement: A fresh Codex session is renamed after its first completed turn
+
+Codex has no launch flag for the session name. After a FRESH Codex launch, Nergal SHALL send `/rename <session name>` into the session's PTY through the same idle-delivery path that wakes an idle session for cross-session messages: a bracketed paste, then a submit after a settle, guarded by the per-session in-flight marker so at most one paste happens per idle transition. The rename SHALL be eligible only after the session completes its first turn (the Codex `Stop` hook of that launch). Nergal SHALL read the name from the session row when it sends, and SHALL strip control characters and surrounding whitespace first. An empty name sends nothing.
+
+Nergal SHALL send only when the user's input box is empty, approximated as: the last input Nergal forwarded to that PTY ended with Enter (`\r`), or nothing was forwarded since launch. A keystroke other than a bare Enter counts as an edit, a lone modifier key changes nothing, a paste counts as an edit, and a raw write counts as Enter only when its last byte is `\r`. Alt-screen scroll counts as an edit. A mouse button press counts as an edit when the terminal has mouse reporting on. Enter that accepts a completion popup counts as Enter; this is an accepted limit.
+
+When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. For a live Codex session the backend `rename_session` also delivers `/rename <name>` through the same path (paste, then a separate settled submit, same readiness, draft and in-flight guards); when a guard fails, the manual rename becomes the pending rename, replaces any pending launch rename, and the next eligible `Stop` delivers it. A resume arms the rename only when `codex_rename_pending` is set; the flag is stored in the database, set by a manual rename of a Codex session that is not live or whose live delivery is blocked, cleared by a confirmed submit, and kept by a failed submit, a blocked drain and a teardown. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
+
+#### Scenario: Rename after the first Stop with an empty draft
+
+- **GIVEN** a fresh Codex launch of a session named `fix login`, and the last forwarded input was Enter
+- **WHEN** the first `Stop` arrives
+- **THEN** Nergal SHALL paste `/rename fix login` into the PTY and submit it after the settle through the idle-delivery path
+- **AND** after the submit is confirmed the rename SHALL no longer be pending
+
+#### Scenario: Deferred while the draft is dirty
+
+- **GIVEN** a fresh Codex launch, and the user typed `abc` after their last Enter
+- **WHEN** the first `Stop` arrives
+- **THEN** Nergal SHALL NOT write anything to the PTY
+- **AND** the rename SHALL stay pending
+
+#### Scenario: Retried at the next Stop
+
+- **GIVEN** the rename is pending because the draft was dirty
+- **WHEN** the user presses Enter, and a second `Stop` arrives
+- **THEN** Nergal SHALL send the rename at that second `Stop`
+
+#### Scenario: Not sent before the first Stop
+
+- **GIVEN** a fresh Codex launch with an empty draft
+- **WHEN** the rename drain runs from a source other than a `Stop` of this launch, such as a readiness poll
+- **THEN** Nergal SHALL NOT write a rename to the PTY
+
+#### Scenario: Not sent on resume unless a rename is pending
+
+- **GIVEN** a Codex session whose `codex_rename_pending` flag is not set
+- **WHEN** it launches with `resume_from` set, and a `Stop` arrives
+- **THEN** Nergal SHALL NOT write a rename to the PTY
+
+#### Scenario: A resume with a pending rename arms it
+
+- **GIVEN** a Codex session whose `codex_rename_pending` flag is set and whose stored name is `later`
+- **WHEN** it launches with a resume of its own thread, and the first `Stop` arrives with an empty draft
+- **THEN** Nergal SHALL paste `/rename later` and submit it through the idle-delivery path, with the same guards as a fresh launch
+
+#### Scenario: Renaming a Codex session that is not live marks the rename pending
+
+- **GIVEN** a Codex session with no live PTY
+- **WHEN** the user renames it to `new name`
+- **THEN** the stored name SHALL change and `codex_rename_pending` SHALL be set
+- **AND** Nergal SHALL NOT paste anything
+
+#### Scenario: A blocked rename of a live Codex session is also pending in the database
+
+- **GIVEN** a live Codex session whose draft is not empty
+- **WHEN** the user renames it to `later`
+- **THEN** the in-memory pending rename SHALL exist and `codex_rename_pending` SHALL be set, so a Nergal restart keeps it
+
+#### Scenario: A confirmed delivery clears the pending flag
+
+- **GIVEN** `codex_rename_pending` is set and the rename was pasted
+- **WHEN** the submit is confirmed and no newer rename was armed during the settle
+- **THEN** `codex_rename_pending` SHALL be cleared
+
+#### Scenario: A failed submit, a blocked drain or a teardown keeps the pending flag
+
+- **GIVEN** `codex_rename_pending` is set
+- **WHEN** the submit fails, or the drain is blocked by a dirty draft, or the session's PTY is closed
+- **THEN** `codex_rename_pending` SHALL stay set
+
+#### Scenario: A later manual rename while pending keeps it pending with the latest name
+
+- **GIVEN** a Codex session that is not live and was renamed to `first`
+- **WHEN** the user renames it to `second`, then resumes it and the first `Stop` arrives
+- **THEN** `codex_rename_pending` SHALL be set after the second rename
+- **AND** Nergal SHALL paste `/rename second`
+
+#### Scenario: A resume that fell back to a fresh launch with a pending rename
+
+- **GIVEN** `codex_rename_pending` is set and a resume request resolved to no thread id
+- **WHEN** the launch is decided
+- **THEN** the arm decision for a resume SHALL be false
+
+#### Scenario: Claude Code sessions never set the flag
+
+- **GIVEN** a Claude Code session that is not live
+- **WHEN** the user renames it
+- **THEN** `codex_rename_pending` SHALL stay unset
+
+#### Scenario: Sent at most once
+
+- **GIVEN** the rename was sent at the first `Stop`
+- **WHEN** a second and a third `Stop` arrive with an empty draft
+- **THEN** Nergal SHALL NOT send another rename
+
+#### Scenario: A relaunch of the same session re-arms
+
+- **GIVEN** a Codex session whose rename was sent, and whose PTY then closed
+- **WHEN** the user starts it fresh again
+- **THEN** the rename SHALL be armed again and wait for the first `Stop` of the new launch
+
+#### Scenario: Draft state follows the last input
+
+- **WHEN** the forwarded inputs are, in order, `a`, `b`, a bare Enter, then Shift+Enter
+- **THEN** after the bare Enter the draft SHALL be empty
+- **AND** after Shift+Enter the draft SHALL be dirty
+
+#### Scenario: Lone modifier keys do not dirty the draft
+
+- **GIVEN** the draft is empty
+- **WHEN** a lone Shift keydown is forwarded
+- **THEN** the draft SHALL stay empty
+
+#### Scenario: Nergal's own pastes follow the same rule
+
+- **WHEN** Nergal pastes text without submit, then writes a lone `\r`
+- **THEN** the draft SHALL be dirty after the paste and empty after the `\r`
+
+#### Scenario: Scroll and mouse writes dirty the draft
+
+- **GIVEN** the draft is empty and the terminal is on the alt screen
+- **WHEN** a wheel tick is forwarded, and separately a mouse button press is forwarded with mouse reporting on
+- **THEN** the draft SHALL be dirty after each
+
+#### Scenario: Mouse without reporting does not dirty the draft
+
+- **GIVEN** the draft is empty and mouse reporting is off
+- **WHEN** a mouse button press and a mouse move are forwarded
+- **THEN** the draft SHALL stay empty
+
+#### Scenario: Deferred when another paste is in flight
+
+- **GIVEN** the rename is eligible, and a cross-session or worktree-outcome wake holds the in-flight marker for the session
+- **WHEN** the `Stop` handler runs the rename drain
+- **THEN** Nergal SHALL NOT paste the rename
+- **AND** the rename SHALL stay pending
+
+#### Scenario: Deferred when the session is not ready for a wake
+
+- **GIVEN** the rename is eligible and `ready_for_wake` is false
+- **WHEN** the `Stop` handler runs the rename drain
+- **THEN** Nergal SHALL NOT paste the rename and it SHALL stay pending
+
+#### Scenario: A failed submit stays pending
+
+- **GIVEN** the rename was pasted
+- **WHEN** the deferred submit fails
+- **THEN** the in-flight marker SHALL be cleared and the rename SHALL stay pending for the next `Stop`
+
+#### Scenario: A teardown removes the pending rename
+
+- **GIVEN** the rename is pending for PTY `p1`
+- **WHEN** the session's PTY is closed and the session is started fresh again as PTY `p2`
+- **THEN** only the new arm for `p2` SHALL exist, and it SHALL need its own first `Stop`
+
+#### Scenario: A manual rename removes the pending rename
+
+- **GIVEN** the rename is pending
+- **WHEN** the backend `rename_session` command runs for that session
+- **THEN** the rename SHALL no longer be pending
+
+#### Scenario: Untrusted hooks give no rename (walk only)
+
+- **GIVEN** Codex does not trust Nergal's hooks
+- **WHEN** the session completes turns
+- **THEN** no `Stop` arrives and Nergal SHALL NOT paste a rename
+
+#### Scenario: Manual rename of a live Codex session uses paste plus a separate submit
+
+- **GIVEN** a live, idle Codex session with an empty draft and no paste in flight
+- **WHEN** the user renames it to `new name` in the sidebar
+- **THEN** the stored name SHALL change to `new name`
+- **AND** Nergal SHALL paste `/rename new name` and submit it after the settle through the idle-delivery path
+- **AND** the frontend SHALL NOT write `/rename new name\r` as one raw write
+
+#### Scenario: A manual Codex rename that cannot be delivered becomes pending
+
+- **GIVEN** a live Codex session whose draft is not empty, or whose paste marker is held, with a launch rename still pending
+- **WHEN** the user renames it to `later` in the sidebar
+- **THEN** the stored name SHALL change and Nergal SHALL NOT paste anything now
+- **AND** a single pending rename SHALL exist, replacing the launch rename
+- **AND** at the next `Stop` with an empty draft, no paste in flight and a ready session, Nergal SHALL paste `/rename later` and submit it
+
+#### Scenario: Claude Code manual rename is unchanged
+
+- **WHEN** the user renames a live Claude Code session in the sidebar
+- **THEN** the frontend SHALL write `/rename <name>\r` as it does today
+
+### Requirement: Codex update_plan fills the session task list
+
+The system SHALL treat each PostToolUse hook event with `tool_name` `update_plan` from a Codex session as a full replacement of that session's task list. Each plan step SHALL become one task, in plan order. The step text SHALL be the task subject. The step status SHALL map `pending`, `in_progress` and `completed` to the task statuses of the same name. The `explanation` field SHALL be ignored. A step that no longer appears in the new plan SHALL be removed from the list. A step the user deleted SHALL stay hidden while the plan still contains it. A user-deleted step that the plan drops SHALL be forgotten, so it can return in a later plan. The system SHALL NOT apply this behavior to sessions whose agent is not Codex, nor to events whose payload carries an `agent_id` (sub-agent events). A `plan` array that is non-empty but has no valid step SHALL change nothing. Only an empty `plan` array SHALL clear the list. Identical step text SHALL be compared after trimming.
+
+Task ids SHALL be derived from the session id, the step text and the occurrence count of identical text in the same plan. A status change SHALL keep the id of the step. A change of step text SHALL produce a new id.
+
+#### Scenario: Plan replaces the task list
+
+- **GIVEN** Codex session S with no tasks
+- **WHEN** PostToolUse arrives with `tool_name` `update_plan` and `plan` `[{"step":"Read code","status":"completed"},{"step":"Write test","status":"in_progress"},{"step":"Fix bug","status":"pending"}]`
+- **THEN** S SHALL have three tasks with subjects "Read code", "Write test", "Fix bug" in that order
+- **AND** their statuses SHALL be completed, in_progress and pending
+- **AND** (walk only) `tasks:update` SHALL be emitted for S with those three tasks
+
+#### Scenario: A status change keeps the task identity
+
+- **GIVEN** S has the three tasks above
+- **WHEN** a second `update_plan` arrives with "Write test" `completed` and "Fix bug" `in_progress`
+- **THEN** the task ids of the three steps SHALL equal their ids from the first call
+- **AND** the statuses SHALL be completed, completed and in_progress
+
+#### Scenario: A dropped step is removed
+
+- **GIVEN** S has tasks "Read code", "Write test", "Fix bug"
+- **WHEN** `update_plan` arrives with only "Read code" and "Write test"
+- **THEN** S SHALL show two tasks
+- **AND** "Fix bug" SHALL NOT appear in `get_visible_tasks` for S
+
+#### Scenario: A reworded step becomes a new task
+
+- **GIVEN** S has the task "Fix bug" with id I
+- **WHEN** `update_plan` arrives with "Fix the login bug" at the same position
+- **THEN** S SHALL show "Fix the login bug" with an id different from I
+- **AND** the task with id I SHALL be gone
+
+#### Scenario: Identical step text gets distinct ids
+
+- **WHEN** `update_plan` arrives with two steps both named "Run tests"
+- **THEN** S SHALL show two tasks with distinct ids
+
+#### Scenario: A step deleted by the user stays hidden
+
+- **GIVEN** S shows "Fix bug" and the user deletes it from the Tasks panel
+- **WHEN** a later `update_plan` still contains "Fix bug"
+- **THEN** "Fix bug" SHALL NOT reappear in the Tasks panel
+
+#### Scenario: A deleted step that the plan drops can return
+
+- **GIVEN** the user deleted "Fix bug" and a later `update_plan` dropped it
+- **WHEN** a further `update_plan` contains "Fix bug" again
+- **THEN** "Fix bug" SHALL appear in the Tasks panel
+
+#### Scenario: Whitespace around step text does not split identity
+
+- **WHEN** `update_plan` arrives with steps "Run tests" and " Run tests " in one plan
+- **THEN** the two tasks SHALL get occurrence indexes 0 and 1 of the same trimmed text and distinct ids
+
+#### Scenario: A plan with no valid step changes nothing
+
+- **GIVEN** S has two tasks
+- **WHEN** `update_plan` arrives with `plan` `[{"status":"pending"}]`
+- **THEN** S SHALL keep its two tasks
+
+#### Scenario: An empty plan clears the list
+
+- **GIVEN** S has two tasks
+- **WHEN** `update_plan` arrives with `plan` `[]`
+- **THEN** S SHALL show no tasks
+
+#### Scenario: A sub-agent event is ignored
+
+- **GIVEN** Codex session S has two tasks
+- **WHEN** `update_plan` arrives with a payload `agent_id` of "worker-1"
+- **THEN** S's task list SHALL stay unchanged
+
+#### Scenario: Plan arguments nested in an arguments string
+
+- **WHEN** PostToolUse for `update_plan` carries `tool_input` `{"arguments":"{\"plan\":[{\"step\":\"Read code\",\"status\":\"pending\"}]}"}`
+- **THEN** the system SHALL map one task "Read code" with status pending
+
+#### Scenario: Other tasks of the session are untouched
+
+- **GIVEN** S has a task with an id that lacks the `codex-plan:` prefix
+- **WHEN** `update_plan` arrives with a plan that does not contain it
+- **THEN** that task SHALL remain in S
+
+#### Scenario: Task ids do not collide across sessions
+
+- **GIVEN** Codex sessions S1 and S2
+- **WHEN** both receive `update_plan` with the step "Read code"
+- **THEN** the two tasks SHALL have different ids
+
+#### Scenario: Plan arguments given as a JSON string
+
+- **WHEN** PostToolUse for `update_plan` carries `tool_input` as a JSON string with a `plan` array
+- **THEN** the system SHALL map the steps as if `tool_input` were the object
+
+#### Scenario: Unusable plan input changes nothing
+
+- **GIVEN** S has two tasks
+- **WHEN** `update_plan` arrives with no `plan` array
+- **THEN** S SHALL keep its two tasks
+- **AND** (walk only) no `tasks:update` SHALL be emitted
+
+#### Scenario: Unknown status falls back to pending
+
+- **WHEN** a plan step carries the status "blocked"
+- **THEN** its task SHALL have the status pending
+
+#### Scenario: Claude Code sessions are not affected
+
+- **GIVEN** a Claude Code session C
+- **WHEN** PostToolUse arrives with `tool_name` `update_plan`
+- **THEN** C's task list SHALL stay unchanged
+- **AND** TodoWrite, TaskCreate and TaskUpdate for C SHALL behave as before
+
+### Requirement: Codex launches enable the update_plan tool
+
+Codex CLI 0.152 and later ship the `update_plan` tool disabled; the config key `tools.update_plan.enabled` turns it on. Nergal SHALL launch every Codex session (fresh, `resume <id>`, `resume --last` and the `resume` picker) with the argument pair `-c tools.update_plan.enabled=true`, placed before the `resume` subcommand. Nergal SHALL NOT pass the pair when the user's Codex config explicitly sets `tools.update_plan.enabled` to the boolean `false`, whether as a `[tools.update_plan]` table, as dotted keys, or as an inline table. The config file is `$CODEX_HOME/config.toml` when `CODEX_HOME` is set and non-empty, else `~/.codex/config.toml`. A missing, unreadable or malformed file, an absent key, or a non-boolean value SHALL give the pair. Nergal SHALL read only that key, SHALL NOT log the file content, and SHALL NOT edit the file.
+
+#### Scenario: A fresh launch enables update_plan
+
+- **GIVEN** no Codex config file
+- **WHEN** a fresh Codex session launches
+- **THEN** the argv SHALL contain `-c` followed by `tools.update_plan.enabled=true` exactly once
+
+#### Scenario: A resume enables update_plan
+
+- **GIVEN** no Codex config file
+- **WHEN** a Codex session launches with `resume <id>`, `resume --last` or the `resume` picker
+- **THEN** the argv SHALL contain the pair exactly once, before `resume`
+
+#### Scenario: An explicit opt-out is respected
+
+- **GIVEN** the Codex config contains `[tools.update_plan]` with `enabled = false`, or `tools.update_plan.enabled = false`, or `update_plan = { enabled = false }` under `[tools]`
+- **WHEN** a Codex session launches in any mode
+- **THEN** the argv SHALL NOT contain `-c`
+
+#### Scenario: A missing or malformed config enables update_plan
+
+- **GIVEN** the config file is missing, empty, malformed TOML, lacks the key, or sets it to `"false"` as a string
+- **WHEN** a Codex session launches
+- **THEN** the argv SHALL contain the pair
+
+#### Scenario: CODEX_HOME decides the config path
+
+- **GIVEN** `CODEX_HOME` is `/cx` and the home directory is `/u`
+- **WHEN** the config path is resolved
+- **THEN** it SHALL be `/cx/config.toml`; with an empty `CODEX_HOME` it SHALL be `/u/.codex/config.toml`

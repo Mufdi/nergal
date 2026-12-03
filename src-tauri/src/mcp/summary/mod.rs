@@ -12,6 +12,7 @@ mod agent_cli;
 mod api_key;
 pub mod runner;
 mod secret;
+pub mod thread;
 
 use std::path::Path;
 
@@ -122,6 +123,18 @@ pub async fn summarize_transcript(
                 .await
         }
     }
+}
+
+#[allow(dead_code)]
+pub async fn summarize_text(
+    _backend: SummaryBackend,
+    _cfg: &SummaryConfig,
+    _agent_cmd: Option<HeadlessPrintCommand>,
+    _instruction: &str,
+    _label: &str,
+    _text: &str,
+) -> Result<Summary> {
+    bail!("summarize_text is not implemented")
 }
 
 /// Everything the Settings UI needs to render the two summary switches. The

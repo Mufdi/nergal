@@ -147,7 +147,7 @@ part of the nergal/agent dispute this switch arbitrates:
 Audited 2026-07-02 against the four installed agent CLIs: Claude Code 2.1.199,
 Codex 0.142.0, OpenCode 1.17.9, pi 0.73.1. The full per-CLI keybinding
 inventory (the part that actually rots release to release) lives in the vault
-— `Obsidian23/Projects/nergal/Shortcuts restructure proposal.md`, Apéndice B —
+— `Obsidian23/Records/Projects/Nergal/Shortcuts restructure proposal.md`, Apéndice B —
 not here. Re-verification is event-driven, not scheduled: the CC
 release-review sweep protocol (`project_cc_release_review.md` in Claude's
 memory) gains a "new keybindings?" checklist item, so a per-key recheck only

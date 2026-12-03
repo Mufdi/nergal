@@ -130,9 +130,9 @@ After the emulator draws a sixel image, the system SHALL apply one line feed wit
 
 #### Scenario: chafa 1.8 sixel frames stay in place
 
-- **GIVEN** a terminal with 8-pixel-high cells and the cursor at row 1, column 1
+- **GIVEN** a terminal with 8-pixel-high cells and the cursor at row 5, column 1
 - **WHEN** the PTY output carries 50 frames, each a sixel with raster size `"1;1;16;16` whose data ends with `-` after its last band, followed by `ESC [ 2 A`
-- **THEN** after every frame the cursor SHALL be at row 1, and the image runs SHALL cover only rows 1 and 2
+- **THEN** after every frame the cursor SHALL be at row 5, and the image runs SHALL cover only rows 5 and 6
 
 #### Scenario: A trailing graphics newline adds one row
 

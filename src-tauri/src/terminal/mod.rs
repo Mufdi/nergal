@@ -21,6 +21,8 @@ pub(crate) mod kitty_placeholder;
 pub(crate) mod kitty_virtual;
 pub mod program_status;
 pub(crate) mod session;
+#[allow(dead_code)]
+mod sixel_cursor;
 mod types;
 pub mod write_queue;
 
@@ -31,6 +33,8 @@ mod image_fetch_tests;
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
 mod pixel_geometry_tests;
+#[cfg(test)]
+mod session_sixel_cursor_tests;
 #[cfg(test)]
 mod sixel_zero_pixel_tests;
 

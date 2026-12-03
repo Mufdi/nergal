@@ -1496,3 +1496,7 @@ mod placeholder_tests;
 #[cfg(test)]
 #[path = "session_apc_guard_tests.rs"]
 mod apc_guard_session_tests;
+
+#[cfg(test)]
+#[path = "session_kitty_replace_tests.rs"]
+mod kitty_replace_tests;

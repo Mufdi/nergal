@@ -1,0 +1,3 @@
+8e1adef7d327666a667d293d19a4f2ecbcd8c344  src-tauri/src/terminal/session_kitty_replace_tests.rs
+7256690891fecbad45fab2c11159a425144d5da5  src-tauri/src/terminal/session_sixel_cursor_tests.rs
+168159e62704e0ab77ad0aa4e50b46add741b389  src-tauri/src/terminal/sixel_cursor_tests.rs

@@ -774,6 +774,30 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
     }))
 }
 
+/// Closes the thread only when it is still active and past its deadline; a close that changes
+/// nothing emits nothing and requests no summary. Returns whether this call closed it.
+#[allow(dead_code)]
+pub(crate) fn close_thread(
+    _db: &SharedDb,
+    _delivery: &dyn delivery::SessionDelivery,
+    _thread_id: &str,
+    _now: u64,
+    _reason: &str,
+) -> Result<bool> {
+    Ok(false)
+}
+
+/// One sweeper pass: closes every listed expired thread through [`close_thread`]; returns how
+/// many it closed.
+#[allow(dead_code)]
+pub(crate) fn sweep_expired_threads(
+    _db: &SharedDb,
+    _delivery: &dyn delivery::SessionDelivery,
+    _now: u64,
+) -> Result<usize> {
+    Ok(0)
+}
+
 /// Active daemon timer that closes threads whose wall-clock deadline has passed
 /// (round-2 finding 5: an ACTIVE sweep, not lazy-on-send, so a stuck/idle thread
 /// actually closes and surfaces to the user). Gated by the kill-switch — no work
@@ -1089,3 +1113,7 @@ mod resume_tests;
 #[cfg(test)]
 #[path = "messaging_unknown_target_tests.rs"]
 mod unknown_target_tests;
+
+#[cfg(test)]
+#[path = "messaging_thread_lifecycle_tests.rs"]
+mod thread_lifecycle_tests;

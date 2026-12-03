@@ -49,6 +49,9 @@ pub trait SessionDelivery: Send + Sync {
     fn draft_clean(&self, _session_id: &str) -> bool {
         true
     }
+    /// Asks for the background summary of a thread that just closed; `upto` is the newest message
+    /// the summary may read. A no-op without a live app.
+    fn request_thread_summary(&self, _thread_id: &str, _upto: u64) {}
 }
 
 /// Guarantees `on_settled` fires exactly once even if the spawned settle task

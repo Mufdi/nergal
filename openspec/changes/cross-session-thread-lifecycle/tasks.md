@@ -1,0 +1,53 @@
+Read `implementation.md` first: it holds the verified facts, execution order and Builder coordination.
+
+## 1. DB and config
+
+- [ ] 1.1 Test (Red): migration 036 adds `summary`, `summarized_at` and `opened_at` (selectable after `migrate()` on a fresh DB); `latest_pair_thread` returns the newest two-party thread for {A,B} and ignores a three-party thread; reopen sets `active`, `opened_at` and the new `deadline_at`; the conditional close changes an expired active thread and returns its newest message time, and changes nothing for an extended or closed thread; dedup ignores messages before `opened_at`; `requeue_cross_session_messages(ids)` clears only those ids; config load maps a persisted `deadline_secs` 1800 to 3600 and keeps 900, the read-only loader never writes, and a file with `msg_budget` still loads.
+- [ ] 1.2 Create `src-tauri/migrations/036_cross_session_thread_summary.sql` (`summary TEXT NULL`, `summarized_at INTEGER NULL`, `opened_at INTEGER NULL` on `cross_session_threads`) and register it at the end of `migrate()` in `src-tauri/src/db/mod.rs`.
+- [ ] 1.3 Update `CrossSessionThread` (drop `msg_budget`, add `summary`, `summarized_at`, `opened_at`), `CROSS_THREAD_COLS`, the row mapper and the insert (`msg_budget` NULL, `opened_at = created_at`).
+- [ ] 1.4 Add in `src-tauri/src/db/cross_session.rs`: `latest_pair_thread`, `reopen_cross_session_thread`, `close_cross_session_thread_if_expired`, the `opened_at` dedup bound, `cross_session_messages_between`, `set_cross_session_thread_summary`, `requeue_cross_session_messages`, and the transactional `record_cross_session_send`.
+- [ ] 1.5 `config.rs`: remove `msg_budget`, default `deadline_secs` 3600, map a persisted 1800 to 3600 on every load (no write in the read-only loader); remove `router::budget_exhausted`.
+
+## 2. Thread lifecycle
+
+- [ ] 2.1 Test (Red): spec scenarios "Budget exhausted", "Each message moves the deadline", "Deadline closes an idle thread via active sweep", "The same pair reopens its closed thread", "The same body after a reopen is delivered", "An active pair thread is reused", "A first message between a pair creates a thread", "Concurrent first messages create one thread", "A three-party thread is not reused by pair lookup", "The send path closes an expired thread before it reopens it", "A reply by thread_id to a closed thread reopens it", "A three-party thread reopens by thread_id", "A pending relay keeps its thread open", "A sweep does not close a thread a send just extended"; a relayed message reuses the pair thread and keeps the 7-day fallback until consumed; `list_threads` returns `summary` (null when never closed).
+- [ ] 2.2 Add `close_thread` (conditional close; emit and summary request only on a changed row) and use it in `run_deadline_sweeper`.
+- [ ] 2.3 Route the send path (pair and explicit `thread_id`) through `record_cross_session_send` with `max(deadline_at, now + deadline_secs)`; reopen a closed thread for a participant; emit the close and request the summary when the send closed an expired thread; remove the budget close, `delivered_thread_closed` and the participant `thread_closed` result.
+- [ ] 2.4 Route `store_relayed_message` through the pair lookup with `deadline_at = max(deadline_at, now + RELAY_FALLBACK_SECS)`.
+- [ ] 2.5 Add `summary` to the `list_threads` output.
+
+## 3. Thread summary
+
+- [ ] 3.1 Test (Red): spec scenarios "First close summarizes all messages", "A reopened thread summarizes only new messages", "A message recorded after the close is left for the next summary", "A failed summary is retried on the next close", "Summaries respect the summary opt-in", "Summaries are off with the feature"; the close returns before the summarizer finishes (fake backend); existing session-summary tests stay green.
+- [ ] 3.2 Change the `Summarizer` trait and both backends to take an instruction and a content label; `summarize_transcript` passes today's values; add public `summarize_text`.
+- [ ] 3.3 Add the thread summary runner (single-flight per thread, shared semaphore, feature and opt-in gates, `<name>: <body>` lines up to the close bound, 48 KB tail, one sentence ≤ 140 chars), store the result and emit `crossmsg:thread-summarized`; call it from `close_thread`.
+
+## 4. Agent owner recorded at start
+
+- [ ] 4.1 Test (Red): spec scenarios "Shell in the foreground", "Terminal still canonical", "Agent ready", "A resumed session receives a message before its first turn", "A resumed session at a startup dialog withholds the wake", "Another program in the foreground", "A claude command after the agent was killed is not the owner", "A suspended and resumed agent still receives wakes", "An editor opened by the agent holds the terminal", "A recycled leader pid is not the agent", "Unreadable proc withholds the wake", "A queued send schedules the poll", "An agent relaunched in the same PTY", "The shell's group never becomes the turn owner", "A first idle report is not a turn", "A Claude Code run without the OSC query still gets an owner", "A first idle report records no turn owner" (Codex).
+- [ ] 4.2 Record the owner on a top-level `SessionStart` (same peer walk as `Stop`; add `SessionStart` to `line_may_end_turn`) and when the Claude OSC 7501 query is seen.
+- [ ] 4.3 Remove the turn-owner branch at `send_to_session` and schedule the readiness poll for a `queued`, not busy target.
+- [ ] 4.4 Rewrite the first-turn tests (list in `implementation.md`) and add `SessionStart` / OSC-query cases to the recording-side tests; the rename and worktree-outcome delivery tests stay green.
+
+## 5. Requeue from per-owner notes
+
+- [ ] 5.1 Test (Red): spec scenarios "Session dies before acting on a wake", "A processed message stays consumed", "A drain in the same second as Stop is still tracked", "An agent killed with SIGKILL and relaunched receives the message again", "A dead owner is found by the sweep", "A background agent completion is not a turn end", "A wake decided before SessionEnd and settled after it is requeued", "History from before this PTY is never requeued", "A note taken after the turn started is kept by a late turn end", "A consumption before any owner is recorded", "A late SessionEnd does not end the new owner", "A clear does not requeue", "The requeued message is delivered after resume"; a test that the PTY reader thread never takes `SharedDb` when an owner is replaced; a proptest over random interleavings of decide/paste/settle, `read_messages`, turn end, owner change (with and without a prior end), `SessionEnd`, EOF and sweep asserts the invariant "no message consumed after its owner's last turn end stays consumed once that owner is gone".
+- [ ] 5.2 Add `proptest` as a dev-dependency of `src-tauri` (approved 2026-12-03).
+- [ ] 5.3 Add per-owner notes to `LivePty` (`note_consumed`, `clear_owner_notes`, owner replacement returning old notes, `end_owner`, `stale_owner_notes`) inside single `live_ptys` entry updates; make `mark_dead_if` return the removed `LivePty`.
+- [ ] 5.4 Change `SessionDelivery::ready_for_wake` to return the `OwnerKey` (update `AppBridge`, `NoopDelivery`, `test_support`, `worktree_sessions.rs` callers, `deliver_rename`); capture the `OwnerKey` with the readiness decision and carry it through `paste_to_session` to the settle callback; mark then note, requeue at once on refusal; same for `read_messages` (owner captured before the mark).
+- [ ] 5.5 Sequence-numbered notes and `mark_turn_start` at `UserPromptSubmit` / Working; clear only pre-turn-start notes on top-level `Stop` (before the drain) and on root status turn ends; no-owner notes; same-leader pid union; `SessionEnd` ends the owner only when its walk contains the owner leader; requeue on owner replacement, `mark_dead_if`, disarming `SessionEnd` and stale owners found by the deadline sweep, always after the locks are released and off the PTY reader thread; emit `crossmsg:agent-consumed`.
+
+## 6. Frontend: per-session open thread
+
+- [ ] 6.1 Test (Red): vitest for "Switching tabs restores each session's thread", "A session without an open thread shows the list", "Traffic between other sessions does not change the open thread", "A late fetch for another thread is dropped".
+- [ ] 6.2 Replace the global `crossSessionActiveThreadAtom` with a `sessionScopedMapAtom` plus a derived atom bound to the active session; make `crossSessionMessagesAtom` carry its thread id and drop stale results; restrict auto-select to the participants' entries; add the `crossmsg:thread-summarized` listener; update the TS thread type.
+- [ ] 6.3 Point `CrossSessionPanel.tsx` at the derived atom with no visual change.
+
+## 7. Verification
+
+- [ ] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`
+- [ ] 7.2 `npx tsc --noEmit && pnpm test`
+- [ ] 7.3 `~/.claude/skills/work/scripts/work-gates.sh <base> cross-session-thread-lifecycle`
+- [ ] 7.4 Manual walk (installed `.deb`): resume a Claude Code session by hand, send it a message from another session without typing in it, and confirm it arrives.
+- [ ] 7.5 Manual walk: two sessions exchange messages, wait past the deadline (temporarily lower `deadline_secs`), send again, and confirm the same thread reopens and `list_threads` shows a summary (summary backend on).
+- [ ] 7.6 Installed-build check before the walk: send a message to a Claude Code session sitting at its resume dialog and to a Codex session at a startup prompt; record the root status each reports and confirm nothing is pasted. A gap becomes a regression test and a fix in group 4.

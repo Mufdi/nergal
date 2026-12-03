@@ -1,0 +1,48 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "medium",
+  "spec_target": "cross-session-messaging, cross-session-history-ui",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-658",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "base": "67e3a60f",
+  "iprev": {
+    "rounds": 5,
+    "verdict": "REVISE (all findings applied; redesign confirmed sound by R5)"
+  },
+  "interview_answers": {
+    "keep_own_messaging": "Keep Nergal's send_to_session; do not adopt Claude Code native messaging (FRI-627, 2026-12-01).",
+    "thread_close": "A thread closes after 1 hour without messages, counted from the last message.",
+    "pair_reopen": "The same pair reopens its latest thread instead of creating a new one.",
+    "old_threads": "Do not migrate old threads; the UI groups threads of the same pair (FRI-657). Keep threads with 3+ participants.",
+    "message_cap": "No message cap at all. The inactivity deadline is the only limit. A loop between agents is not cut automatically (accepted).",
+    "summary": "A cheap model (the MCP summarizer) writes a summary when a thread closes, incrementally from the previous summary plus new messages; the UI shows a last-message preview while the thread is open.",
+    "first_turn_rule": "Remove 'No wake before the first completed turn'. It was a technical workaround. Deliver when the agent is ready. Do not design for fresh sessions as targets: they never receive messages (they come from the worktree flow); no edge cases there.",
+    "unprocessed_delivery": "Requeue a delivered-but-unprocessed message and deliver it when the session resumes.",
+    "history_policy": "FRI-659: delete threads and messages when a session or worktree is deleted; history is not kept for FRI-467.",
+    "proptest": "Add proptest as a dev-dependency of src-tauri for the requeue invariant property test (approved 2026-12-03).",
+    "iprev_round4": "User approved a short 4th iprev round focused on requeue and agent identification."
+  },
+  "events": [
+    {
+      "ts": "2026-12-03",
+      "type": "iprev-cap",
+      "note": "R1 12 issues (3 high) -> R2 8 (1 high) -> R3 7 (1 high, 2 medium); all applied after each round; requeue mechanism found issues in 3 consecutive rounds; invariant from the user requeue decision: an unprocessed message never stays consumed (duplicates OK). Awaiting user: proceed vs a 4th round."
+    },
+    {
+      "ts": "2026-12-03",
+      "type": "iprev-cap",
+      "note": "R4 (focused, user-approved) REVISE: 6 issues (1 high: silent agent death leaves per-run list to a new agent; arming-only identity regresses runs without the OSC query). Convergence rule applied: requeue + identity redesigned around the invariant -> turn owner kept and recorded at SessionStart / OSC query; consumption notes keyed by owner (pid,start_time), requeued on owner replacement, PTY end, disarming SessionEnd, or sweep start-time check."
+    },
+    {
+      "ts": "2026-12-03",
+      "type": "validated",
+      "note": "openspec validate OK after R5 fixes; R5 confirmed the owner-based redesign holds (all settle/end interleavings end in requeue or duplicate) and raised 2 medium + 4 low, all applied: reader-thread requeue off-thread, explicit no-owner key, sequence-bounded clears, SessionEnd owner check, pid union, invariant scoped to process-group targets; ready_for_wake signature change named in tasks."
+    }
+  ]
+}

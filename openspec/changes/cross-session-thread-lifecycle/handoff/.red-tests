@@ -10,3 +10,4 @@ b787692b86fcf8b175af78285e99b6d0ad98d2a0  src-tauri/src/mcp/delivery_agent_owner
 4b31bdd52b5354c8e7d99bed32fa410bbf9b578f  src-tauri/src/db/cross_session_requeue_tests.rs
 300e782a51beaed4ac4c3d9bf2354122910eb830  src-tauri/src/mcp/messaging_requeue_tests.rs
 a267c8fda1dac357a26ff0ed91df975abbf1c9c8  src-tauri/src/pty_requeue_reader_tests.rs
+96de6a3ae1cf67eb89e3115b5065cba1311eb957  src/stores/crossSessionThreadSwitch.test.ts

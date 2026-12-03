@@ -100,12 +100,13 @@ export async function loadCrossSessionUnread(store: Store): Promise<void> {
 /// auto-open while agents are messaging, so the unread indicator persists until
 /// the user actually looks at the panel.
 export async function selectCrossSessionThreadLive(store: Store, threadId: string): Promise<void> {
+  if (!store.get(activeSessionIdAtom)) return;
   store.set(crossSessionActiveThreadAtom, threadId);
   await fetchCrossSessionMessages(store, threadId);
 }
 
-// The user can switch session or thread while the fetch is in flight; a late
-// result for a thread that is no longer open must not overwrite the open one.
+/// The user can switch session or thread while the fetch is in flight; a late
+/// result for a thread that is no longer open must not overwrite the open one.
 async function fetchCrossSessionMessages(store: Store, threadId: string): Promise<void> {
   try {
     const messages = await invoke<CrossSessionMessage[]>("cross_session_thread_messages", {
@@ -150,6 +151,15 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
   refresh();
 
   const unlisteners: UnlistenFn[] = [];
+
+  // Each session keeps its own open thread, but the messages atom holds one
+  // thread; reload on switch so the restored detail view is not empty.
+  unlisteners.push(
+    store.sub(activeSessionIdAtom, () => {
+      const threadId = store.get(crossSessionActiveThreadAtom);
+      if (threadId) void fetchCrossSessionMessages(store, threadId);
+    }),
+  );
 
   // A new message: refresh, then SOFT-open the panel to the live thread. Soft =
   // expand + select the thread (so it streams in), but only when the right panel

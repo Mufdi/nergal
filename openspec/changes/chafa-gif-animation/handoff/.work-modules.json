@@ -15,6 +15,7 @@
     "walk_tables": "Reduced walk tables: only what needs the user's eye in the real app; edge cases go to automated tests."
   },
   "events": [
-    { "ts": "2026-12-03", "type": "validated", "note": "openspec validate green; iprev opus 3 rounds: R1 REVISE (10: 1 high, 5 medium, 4 low), R2 REVISE (4: 1 high, 1 medium, 2 low), R3 APPROVED (1 low, informational)" }
+    { "ts": "2026-12-03", "type": "validated", "note": "openspec validate green; iprev opus 3 rounds: R1 REVISE (10: 1 high, 5 medium, 4 low), R2 REVISE (4: 1 high, 1 medium, 2 low), R3 APPROVED (1 low, informational)" },
+    { "ts": "2026-12-03", "type": "yield", "note": "iprev 3 rounds, R1 defects 10; adversarial Important 1 (pre-claimed gate id), nits 5 (all fixed); Red conflicts 1 (lint-only, locked test re-locked); spec fix during Red 1 (scenario start row); gate failures 0; walk defects pending" }
   ]
 }

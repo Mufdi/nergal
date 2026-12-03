@@ -152,3 +152,96 @@ verdict: FAIL
 FAIL — The SQL, transaction and participant gate hold. The new thread summarizer sends cross-session bodies to an unrestricted headless agent.
 Its uncapped output returns to the sender through `list_threads`. Restrict the summarizer and cap the summary.
 Keep task 8.6 blocking for dialog pastes.
+
+## Adversarial re-review
+
+---
+type: review
+feature: cross-session-thread-lifecycle
+reviewer: adversarial
+reviewed_at: 2026-12-03T19:30:00-03:00
+verdict: FAIL
+---
+
+> Scope: `git diff d41ddbe3..HEAD` (review-fix group). Contract: design D8 "Clear (revised …)", Revision 1, spec deltas, evidence group 7. Filtered `cargo test --lib` run: 38 passed.
+
+### Diff scope
+
+- Files changed: 25 · LOC: +1140 / -165
+
+### Earlier findings
+
+- Adversarial 1 (relay dropped by dedup): FIXED. `src-tauri/src/db/cross_session.rs:536`, `src-tauri/src/mcp/messaging.rs:405`.
+  - Only `store_relayed_message` passes `dedup: false`; normal sends keep dedup (`cross_session.rs:444`).
+  - A retried relay reuses the undelivered message (`messaging.rs:388`). Covered by `messaging_relay_review_tests.rs`.
+- Adversarial 2 (handled message requeued on normal exit): FIXED. `src-tauri/src/agents/state.rs:476-530`, `src-tauri/src/mcp/delivery.rs:451`, `src-tauri/src/mcp/messaging.rs:635`.
+  - Claude counts turns on hooks (`hooks/server.rs:1482`, `:1498`); Codex on root status (`pty.rs:640-643`).
+  - The other stream's ends are ignored. Owner change resets the counter inside `release_notes` (`state.rs:233`).
+  - A wake can only be decided for a `Group` owner (`delivery.rs:240-243`), so no wake note lands under the no-owner key.
+- Adversarial 3 (agent-spawned-worktrees without a delta): FIXED. Delta present; `src-tauri/src/mcp/mod.rs:334`, `src/stores/worktreeGate.ts:97`.
+- Adversarial 4 (stale tool descriptions): FIXED. `src-tauri/src/mcp/mod.rs:267`, `src-tauri/src/mcp/mod.rs:292`.
+- Adversarial 5 (no assertion that a poll runs): FIXED. `src-tauri/src/mcp/messaging_poll_scheduled_tests.rs` checks the polling set, kill-switch both ways.
+- Adversarial nit (two names for the owner): ACCEPTED. Design D6 records the `TurnOwner` to agent owner mapping.
+- Adversarial nit (dead helpers, stale docs): FIXED. `cross_session.rs`, `config.rs:309`, `messaging.rs:416`, `router.rs:2`.
+- Adversarial nit (workspaces loaded per message): FIXED. `src-tauri/src/mcp/summary/thread.rs:199`; one env per run (`delivery.rs:197`).
+- Adversarial nit (requeue reused the consumed event): FIXED for the event. All requeue paths emit `crossmsg:requeued`.
+  - Emitters: `pty.rs:1595`, `delivery.rs:503`, `messaging.rs:643`. Listener: `src/stores/crossSession.ts:197`.
+  - The second half, a drain after a live requeue, is NOT FIXED (Nit below).
+- Adversarial nit (uncapped summary): FIXED. `thread.rs:142` cuts at 280 chars on char boundaries; `mod.rs:292` says advisory.
+- Security 1 (summarizer with default tools): FIXED for Claude, NOT FIXED for Codex. See Pass 2.
+  - Claude: `--tools ""` then `--strict-mcp-config`, prompt last (`agent_cli.rs:80-100`). The local CLI lists all three flags.
+  - Temp dir removal runs on every exit path, timeout included, through `RemoveDirOnDrop`.
+- Security 2 (dialogs without the first-turn rule): OPEN, tracked. Task 8.6 is now blocking; no code change was due.
+- Security nit (forged lines): FIXED. `thread.rs:45` flattens `\r` and `\n`.
+- Security nit (no advisory label): FIXED. `mod.rs:292`.
+
+### Pass 1 — Bugs
+
+- [Nit] `src-tauri/src/mcp/delivery.rs:451` with `src-tauri/src/mcp/messaging.rs:38` — `clear_after` assumes the next turn is the wake's own.
+  - After a submit, root Working plus hook idle counts as not busy until `UserPromptSubmit` lands.
+  - A second wake in that window gets the same `clear_after`. Its queued prompt may run one turn later.
+  - The earlier turn's `Stop` then clears it. An exit during that later turn loses the message.
+  - Narrow window, but it is the loss direction. The proptest oracle reuses the same rule (`cross_session_turn_clear_tests.rs:353`, `:408`).
+  - → Keep the session busy from a wake's submit until that owner's next `begin_turn`, with a timeout.
+- [Nit] `src-tauri/src/pty.rs:1575` — A requeue in a live, idle session still schedules no drain.
+  - Example: the user relaunches the agent. `SessionStart` releases the notes, then nothing wakes it.
+  - → Call `schedule_ready_drain_for_app` after a live requeue.
+
+### Pass 2 — Security
+
+- [Important] (needs_validation) `src-tauri/src/mcp/summary/agent_cli.rs:89` — The Codex summarizer is still unrestricted.
+  - `--sandbox read-only` is already the `codex exec` default. Shell reads of any absolute path still work.
+  - MCP servers from the user's Codex config still load. The empty cwd does not stop absolute paths.
+  - Codex is unfrozen, and a Codex default agent selects this path (`thread.rs:238`).
+  - 280 chars still fit a token. The answer reaches every participant through `list_threads`.
+  - → Refuse agent-CLI thread summaries for Codex until a no-tools mode is verified. Or disable shell and MCP through config overrides.
+- [Nit] `src-tauri/src/mcp/summary/agent_cli.rs:75` — Isolation keys on the binary file name.
+  - A custom `agent_command` (`summary/mod.rs:122-127`) named other than `claude` runs with default tools.
+  - → Apply the Claude flags to the override path, or document that the override is unisolated.
+- [Nit] `src-tauri/src/mcp/summary/thread.rs:45` — `U+2028`, `U+2029` and `U+0085` pass unflattened. A model may read them as line breaks.
+  - → Split on every Unicode line break, or wrap each body in delimiters.
+
+### Pass 3 — Compliance (vs specs/**, design.md, implementation.md, project CLAUDE.md conventions)
+
+- [Important] `openspec/changes/cross-session-thread-lifecycle/tasks.md:38` — Task 5.5 flipped to `[x]` but describes removed code.
+  - It names `mark_turn_start`, the "pre-turn-start" clear rule and `crossmsg:agent-consumed` for requeues.
+  - None of these exist after 7.4 and 7.6. The config rule wants `[x]` checked against the code.
+  - → Reword 5.5 to the shipped behavior, or mark it superseded by 7.4 and 7.6.
+- Tasks 7.2 to 7.7: `[x]` matches the code, except Codex in 7.7 (see Pass 2).
+- Acceptance criteria:
+  - [x] "A note clears when the turn that processed it ends", three scenarios — `db/cross_session_turn_clear_tests.rs`
+  - [x] "A body the session already consumed is relayed again" — `mcp/messaging_relay_review_tests.rs`
+  - [x] "A queued send schedules the poll" — `mcp/messaging_poll_scheduled_tests.rs`
+  - [x] Summarizer argument list, empty cwd, flattened input — `mcp/summary/isolation_tests.rs`
+
+### Harness entropy check
+
+- Speculative abstractions: no. `SessionDelivery::current_turn` defaults to 0 for locked fakes, accepted.
+- WHAT-comments: no. New deps: no.
+- Accepted deviation: `spawn_plan` creates the temp dir while planning, so isolation tests leave empty dirs.
+
+### Verdict
+
+FAIL — The five earlier Important items are fixed and tested. The revised clear rule holds for each named case.
+Two items remain. The Codex summarizer can still read local files and load MCP servers.
+Task 5.5 is checked but describes removed code. The wake race and the live-requeue drain are narrow follow-ups.

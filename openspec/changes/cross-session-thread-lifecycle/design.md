@@ -120,3 +120,9 @@ None. Every product question was settled with the user on 2026-12-03.
 - **agent-spawned-worktrees.** Its requirement "A relayed message to a revived Codex session waits for its first completed turn" contradicted D6 and D2; this change now carries a delta for it (finding 3). The `request_session_resume` description and the worktree-gate toast follow.
 - **Tool descriptions.** `send_to_session` (omitting `thread_id` reuses or reopens the pair thread) and `list_threads` (`summary`) describe the new behavior (finding 4).
 
+
+## Revision 2: adversarial re-review fixes (2026-12-03)
+
+- **Thread summaries need a tool-free backend.** Codex has no switch that turns off its shell; read-only sandbox still reads any absolute path. User decision: a thread summary runs only through the Claude Code CLI (tools, MCP and session file off, empty temp dir) or the API-key backend; with Codex or any other agent command the thread closes without a new summary. Session summaries keep running on Codex, with `--ignore-user-config`, `--ephemeral`, read-only sandbox and the empty temp dir (their input is the session's own transcript).
+- **Distinct processing turn per wake.** Two wakes decided before the first wake's turn starts would share `clear_after`, so the earlier turn's end could clear the later message: a loss. Each wake reserves the next unreserved turn (`max(reserved, current) + 1`); a merged processing turn only leaves a duplicate.
+- **A requeue on a live session schedules the readiness poll**, so the message is redelivered without waiting for an unrelated event.

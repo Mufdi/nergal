@@ -26,7 +26,8 @@
     "unprocessed_delivery": "Requeue a delivered-but-unprocessed message and deliver it when the session resumes.",
     "history_policy": "FRI-659: delete threads and messages when a session or worktree is deleted; history is not kept for FRI-467.",
     "proptest": "Add proptest as a dev-dependency of src-tauri for the requeue invariant property test (approved 2026-12-03).",
-    "iprev_round4": "User approved a short 4th iprev round focused on requeue and agent identification."
+    "iprev_round4": "User approved a short 4th iprev round focused on requeue and agent identification.",
+    "thread_summary_backend": "Thread summaries run only on a tool-free backend (Claude Code CLI with tools off, or the API-key backend). With Codex or any non-claude agent command, the thread closes without a new summary (user, 2026-12-03, after the adversarial re-review)."
   },
   "events": [
     {

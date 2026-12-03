@@ -321,6 +321,18 @@ When a close changes a thread, the system SHALL ask the session summarizer, in t
 - **WHEN** a thread would close
 - **THEN** no summary request SHALL run
 
+#### Scenario: A thread summary runs only on a tool-free backend
+
+- **GIVEN** summaries enabled for every participant's project, and the summary backend is the agent CLI with agent command `codex` (or any command that is not `claude`)
+- **WHEN** a thread closes
+- **THEN** no summarizer SHALL run, the thread SHALL keep its previous `summary`, and `summarized_at` SHALL not change
+
+#### Scenario: A Claude Code thread summary runs without tools
+
+- **GIVEN** the summary backend is the agent CLI with agent command `claude`
+- **WHEN** a thread summary runs
+- **THEN** the summarizer SHALL be started with no built-in tools, no MCP servers, no session file, and an empty temporary working directory
+
 ### Requirement: An unprocessed delivery is requeued when its agent is gone
 
 On targets with process groups (Linux, macOS), a message the target agent did not act on SHALL never stay consumed; a duplicate delivery is acceptable. Each consumption SHALL be noted under the owner it was decided for, or under an explicit no-owner key, and cleared as "A note clears when the turn that processed it ends" says. Notes SHALL be requeued when their owner is replaced or gone (PTY end, disarming `SessionEnd` from that owner, failed start-time check in the sweep); no-owner notes when any owner is recorded or the PTY ends.

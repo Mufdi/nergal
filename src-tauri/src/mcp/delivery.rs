@@ -331,6 +331,11 @@ pub fn deliver_rename(
     };
     let Some(text) = crate::agents::codex::launch_rename::rename_text(name.as_deref()) else {
         agents.disarm_launch_rename(session_id);
+        if let Ok(g) = db.lock()
+            && let Err(e) = g.set_codex_rename_pending(session_id, false)
+        {
+            tracing::warn!(session_id, "clearing pending rename failed: {e:#}");
+        }
         clear_in_flight(session_id);
         return false;
     };
@@ -790,3 +795,7 @@ mod launch_rename_tests;
 #[cfg(test)]
 #[path = "delivery_rename_pending_tests.rs"]
 mod rename_pending_tests;
+
+#[cfg(test)]
+#[path = "delivery_rename_review_tests.rs"]
+mod rename_review_tests;

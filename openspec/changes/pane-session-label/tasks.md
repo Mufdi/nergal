@@ -21,7 +21,7 @@
 - [x] 4.3 `pnpm test`
 - [x] 4.4 Comment audit: `git diff -U0 main | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'` shows no WHAT comments. No real machine paths in any changed file.
 - [ ] 4.5 Walk (user, built app): the label shows on 1, 2 and 3 panes.
-- [ ] 4.6 Walk (user, built app): moving the focus between panes moves the primary label (primary background, contrasting text); the other labels take the border color, and every label is centered on its top border.
+- [ ] 4.6 Walk (user, built app): moving the focus between panes moves the primary label (primary background, contrasting text); the other labels take the secondary background, the status dot stays visible on both tab colors (attention and error states included), and every label is centered on its top border.
 - [ ] 4.7 Walk (user, built app): renaming a session updates its label.
 - [ ] 4.8 Walk (user, built app): `Ctrl+Enter` with a single pane hides the label.
 - [ ] 4.9 Walk (user, built app): a long session name truncates with an ellipsis, and hovering shows the full name in a tooltip.

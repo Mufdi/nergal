@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 const ENABLE_FLAG: [&str; 2] = ["-c", "tools.update_plan.enabled=true"];
 
-/// Codex 0.152+ ships `update_plan` disabled, so without the flag no plan ever reaches the
+/// Codex defaults `tools.update_plan.enabled` to false, so without the flag no plan reaches the
 /// hooks. Only an explicit boolean `false` in the user's config opts out.
 pub(crate) fn update_plan_args(config_text: Option<&str>) -> Vec<String> {
     let opted_out = config_text
@@ -27,10 +27,7 @@ pub(crate) fn resolve_codex_config_path(
     codex_home: Option<OsString>,
     home: Option<PathBuf>,
 ) -> Option<PathBuf> {
-    match codex_home.filter(|v| !v.is_empty()) {
-        Some(dir) => Some(PathBuf::from(dir).join("config.toml")),
-        None => home.map(|h| h.join(".codex").join("config.toml")),
-    }
+    super::setup::resolve_codex_home(codex_home, home).map(|dir| dir.join("config.toml"))
 }
 
 pub(crate) fn codex_config_text() -> Option<String> {

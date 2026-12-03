@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Pane session label
-Each pane that draws its frame border SHALL show a label on its top border, centered horizontally. The label SHALL hold the session status dot (`SessionIndicator` size `xs`) and the session name. A pane with no session, or with no border (single pane in fullscreen), SHALL show no label. The label SHALL be a filled tab hanging from the top border: on the accent border its background SHALL be the primary color and its text the primary foreground color; otherwise its background SHALL be the border color and its text the foreground color. A long name SHALL truncate with an ellipsis and show in full in a tooltip.
+Each pane that draws its frame border SHALL show a label on its top border, centered horizontally. The label SHALL hold the session status dot (`SessionIndicator` size `xs`) and the session name. A pane with no session, or with no border (single pane in fullscreen), SHALL show no label. The label SHALL be a filled tab hanging from the top border: on the accent border its background SHALL be the primary color and its text the primary foreground color; otherwise its background SHALL be the opaque secondary color and its text the foreground color. The status dot SHALL sit on a terminal-surface backdrop so it stays visible on the primary tab in every state. A long name SHALL truncate with an ellipsis and show in full in a tooltip.
 
 #### Scenario: Label shows on every pane of a split
 - **GIVEN** the layout holds `[s1, s2, s3]` with names `api`, `web`, `docs`
@@ -16,12 +16,12 @@ Each pane that draws its frame border SHALL show a label on its top border, cent
 #### Scenario: Focus moves the primary label
 - **GIVEN** the layout holds `[s1, s2]`, pane 1 is focused, the terminal zone has focus, and the pulse setting is off
 - **WHEN** the user moves the focus to pane 2
-- **THEN** the label of pane 2 has the primary background with primary foreground text, and the label of pane 1 has the border-color background with foreground text
+- **THEN** the label of pane 2 has the primary background with primary foreground text, and the label of pane 1 has the secondary background with foreground text
 
 #### Scenario: Label is muted when another zone has focus
 - **GIVEN** the layout holds `[s1, s2]` and the file panel has focus
 - **WHEN** the center area renders
-- **THEN** both labels have the border-color background with foreground text
+- **THEN** both labels have the secondary background with foreground text
 
 #### Scenario: Rename updates the label
 - **GIVEN** the layout holds `[s1]` and `s1` is named `api`

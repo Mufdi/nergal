@@ -42,7 +42,7 @@ Alternatives:
 
 Payload shape: Codex hooks send `tool_name` and `tool_input`. The input is expected to be the raw arguments object. This is not verified against a live session. The parser therefore accepts `tool_input.plan` as an array, or `tool_input` as a JSON string, or `tool_input.arguments` as a JSON string. The unknowns become walk checks.
 
-Precondition: since Codex CLI 0.152 the planning tool is opt-in (`tools.update_plan.enabled`, default false). The first walk (Codex 0.173) showed the model saying it does not know `update_plan`, so no hook fired. Decision 9 makes Nergal enable it per launch.
+Precondition: the planning tool is opt-in (`tools.update_plan.enabled`, default false). Verified against Codex `rust-v0.173.0`: `resolve_update_plan_enabled` in `codex-rs/core/src/config/mod.rs` reads `tools.update_plan.enabled` and defaults to false, and `codex -c key=value resume ...` accepts the root-level `-c`. The first walk (Codex 0.173) showed the model saying it does not know `update_plan`, so no hook fired. Decision 9 makes Nergal enable it per launch.
 
 ### 2. Step ids: session id plus a hash of the step text plus an occurrence index
 
@@ -90,7 +90,7 @@ Events whose payload `agent_id` is `Some` come from a sub-agent, per the existin
 
 ### 9. Enable `update_plan` per launch with `-c`, respecting an explicit opt-out
 
-Nergal adds `-c tools.update_plan.enabled=true` to every Codex launch: fresh, `resume <id>`, `resume --last` and the `resume` picker. `-c key=value` (TOML-parsed value) is accepted by `codex` and `codex resume`; it goes before the subcommand. The flag is not written to `config.toml`: the user's file stays theirs and the setting lasts one launch.
+Nergal adds `-c tools.update_plan.enabled=true` to every Codex launch: fresh, `resume <id>`, `resume --last` and the `resume` picker. `-c key=value` (TOML-parsed value) is a root-level option that `codex resume` accepts; it goes before the subcommand. The flag is not written to `config.toml`: the user's file stays theirs and the setting lasts one launch.
 
 Opt-out: when the user's Codex config explicitly sets the key to boolean `false` (`[tools.update_plan]` with `enabled = false`, dotted keys, or an inline table), Nergal passes no flag. A missing, unreadable or malformed file, an absent key, or a non-boolean value gives the flag. The config path is `$CODEX_HOME/config.toml`, else `~/.codex/config.toml`, the same resolution as `resolve_codex_hooks_path`. Only that one key is read and no file content is logged.
 
@@ -103,7 +103,7 @@ Alternatives:
 
 ## Risks / Trade-offs
 
-- A Codex release that renames or drops `tools.update_plan.enabled`: `-c` with an unknown key is ignored by the config layer or rejected at startup (unverified for 0.173+). Walk W1 launches a session and checks it starts and calls `update_plan`.
+- A later Codex release that renames or drops `tools.update_plan.enabled`: the key is verified only for `rust-v0.173.0`. Walk W1 launches a session and checks it starts and calls `update_plan`.
 
 - If the user's config sets `tools.update_plan.enabled = false`, Nergal respects it and the panel stays empty by design. W1 uses a config without that key.
 - The hook path stays unverified until walk W1 on the built app, with FRI-652 installed and the hooks trusted. If the model still does not know `update_plan`, check the launch argv for the `-c` pair. If the Tasks panel stays empty, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name` line. The rollout fallback becomes a follow-up change only if other hooks fire but `update_plan` does not reach PostToolUse; FRI-651 then stays In Review. The change does not edit the user's Codex configuration.

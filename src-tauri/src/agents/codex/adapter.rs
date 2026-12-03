@@ -260,7 +260,8 @@ fn supports_no_daemon(version: Option<&str>) -> bool {
     parsed.is_none_or(|v| v >= NO_DAEMON_SINCE)
 }
 
-/// Argv for `codex`, without the launch prompt (it travels out of band). The
+/// Mode and permission args of `codex`, without the launch prompt (it travels out of band) and
+/// without the leading config pair that `codex_launch_args` prepends. The
 /// preset only applies to a fresh launch: `resume` reuses the stored session's.
 pub(super) fn codex_args(
     resume_from: Option<&str>,

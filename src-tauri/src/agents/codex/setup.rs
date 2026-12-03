@@ -45,14 +45,21 @@ fn merge_nergal_entries(existing: Value) -> Result<Value> {
     Ok(Value::Object(root))
 }
 
-pub(crate) fn resolve_codex_hooks_path(
+pub(crate) fn resolve_codex_home(
     codex_home: Option<OsString>,
     home: Option<PathBuf>,
 ) -> Option<PathBuf> {
     match codex_home.filter(|v| !v.is_empty()) {
-        Some(dir) => Some(PathBuf::from(dir).join("hooks.json")),
-        None => home.map(|h| h.join(".codex").join("hooks.json")),
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => home.map(|h| h.join(".codex")),
     }
+}
+
+pub(crate) fn resolve_codex_hooks_path(
+    codex_home: Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    resolve_codex_home(codex_home, home).map(|dir| dir.join("hooks.json"))
 }
 
 pub(crate) fn codex_hooks_path() -> Option<PathBuf> {

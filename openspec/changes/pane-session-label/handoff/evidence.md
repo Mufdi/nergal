@@ -23,3 +23,13 @@ work-gates.sh 1836a7be: 5 SKIP, 6a/6b/6c/6d PASS, 2 Red locks PASS (2 files). Or
 - Glow top rule scoped to [data-pane-label][data-accent]; tooltip opens only when truncated (onOpenChange cancel on scrollWidth <= clientWidth); paneLabel text "" when hidden; session guard removed (dot only with session); tooltip.tsx indentation fixed.
 - pnpm exec tsc --noEmit: clean
 - pnpm test: 126 files, 1354 tests passed
+
+## Review fixes (adversarial walk-fix review)
+
+Gates run in the batch worktree after the fixes:
+- tsc --noEmit: clean
+- pnpm test: Test Files 143 passed (143), Tests 1543 passed (1543)
+- cargo clippy --all-targets -- -D warnings: Finished, no warnings from code (one pre-existing manifest warning, unused dependency pulldown-cmark)
+- cargo test: test result ok. 2210 passed; 0 failed; 5 ignored (plus 3 single-test binaries ok)
+- rustfmt --check on touched .rs files: clean
+- lock check over every .red-tests of session-name-at-launch, pane-session-label, codex-plan-tasks: no mismatch

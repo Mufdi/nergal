@@ -13,7 +13,7 @@ Codex plans multi-step work with its `update_plan` tool. Nergal shows none of it
 - The mapping only runs for sessions whose agent is Codex.
 - Claude Code task handling stays as it is.
 - No frontend change: the existing `tasks:update` event feeds the Tasks panel.
-- Codex 0.152 and later ship `update_plan` disabled. Nergal launches every Codex session with `-c tools.update_plan.enabled=true`, unless the user's Codex config explicitly sets `tools.update_plan.enabled = false`. It never edits the user's config file.
+- Codex `rust-v0.173.0` defaults `tools.update_plan.enabled` to false (`resolve_update_plan_enabled` in `codex-rs/core/src/config/mod.rs`) and `codex -c ... resume` accepts the root-level `-c`. Nergal launches every Codex session with `-c tools.update_plan.enabled=true`, unless the user's Codex config explicitly sets `tools.update_plan.enabled = false`. It never edits the user's config file.
 
 ## Capabilities
 

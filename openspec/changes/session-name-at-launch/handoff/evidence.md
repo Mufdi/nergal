@@ -49,3 +49,14 @@ Test-writer fixed clippy::type_complexity in locked adapter_args_tests.rs (type 
 - tsc clean; pnpm test: 143 files, 1543 tests passed; lock check: all .red-tests hashes match
 - Deviation: db/session_layout_tests.rs (FRI-641, not locked here) asserted schema version == 34; relaxed to >= 34 because migration 035 now exists
 - Open walk tasks: 7.7, 8.5 to 8.11
+
+## Review fixes (adversarial walk-fix review)
+
+Gates run in the batch worktree after the fixes:
+- tsc --noEmit: clean
+- pnpm test: Test Files 143 passed (143), Tests 1543 passed (1543)
+- cargo clippy --all-targets -- -D warnings: Finished, no warnings from code (one pre-existing manifest warning, unused dependency pulldown-cmark)
+- cargo test: test result ok. 2210 passed; 0 failed; 5 ignored (plus 3 single-test binaries ok)
+- rustfmt --check on touched .rs files: clean
+- lock check over every .red-tests of session-name-at-launch, pane-session-label, codex-plan-tasks: no mismatch
+- Red proof for the sentinel/default-name fixes: both new tests failed on assertion before the fix and pass after (pty_launch_rename_sentinel_tests.rs, mcp/delivery_rename_review_tests.rs, locked in .red-tests).

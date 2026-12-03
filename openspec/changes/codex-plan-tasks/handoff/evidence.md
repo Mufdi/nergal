@@ -33,3 +33,13 @@ work-gates.sh 1836a7be: 6a-6d PASS, Red lock PASS. Orchestrator checked task 3.3
 - Wiring: CodexAdapter::spawn calls update_plan_flag::codex_launch_args with codex_config_text() (CODEX_HOME, else ~/.codex config.toml, read errors give None, content never logged)
 - Deviation: adapter.rs test spawn_keeps_the_launch_prompt_out_of_args asserted args == ["--no-daemon"]; spawn now also reads the real config, so it asserts ends_with(["--no-daemon"]) to stay independent of the operator's Codex config
 - Open walk tasks: 5.5 to 5.9
+
+## Review fixes (adversarial walk-fix review)
+
+Gates run in the batch worktree after the fixes:
+- tsc --noEmit: clean
+- pnpm test: Test Files 143 passed (143), Tests 1543 passed (1543)
+- cargo clippy --all-targets -- -D warnings: Finished, no warnings from code (one pre-existing manifest warning, unused dependency pulldown-cmark)
+- cargo test: test result ok. 2210 passed; 0 failed; 5 ignored (plus 3 single-test binaries ok)
+- rustfmt --check on touched .rs files: clean
+- lock check over every .red-tests of session-name-at-launch, pane-session-label, codex-plan-tasks: no mismatch

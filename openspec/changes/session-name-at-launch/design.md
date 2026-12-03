@@ -115,8 +115,8 @@ Walk result: renaming a Codex session that is not live changed only Nergal's nam
 
 User decision: persist the pending rename in a new column, `sessions.codex_rename_pending INTEGER NOT NULL DEFAULT 0` (migration 035). It is a separate flag, not a field of `Session`, accessed by `Database::set_codex_rename_pending` and `Database::codex_rename_pending`.
 
-- Set: `rename_session_inner` for a Codex session that is not live; and for a live Codex session whose delivery is blocked (the existing in-memory `arm_launch_rename` plus `note_launch_stop` also sets it, so a Nergal restart keeps it).
-- Read: at launch, `should_arm_rename_pending(is_codex, resume_requested, resume_resolved, pending)`.
+- Set: `rename_session_inner` on every Codex rename, live or not. A live rename that delivers cleanly has the flag cleared by the settle, so the effect matches marking only the blocked ones, and a Nergal restart keeps whatever is still pending.
+- Read: at launch, `should_arm_rename_pending(is_codex, resume_requested, resume_resolved, pending)`, which arms a resume only when `resume_resolved` is a real stored Codex thread id. The `continue` sentinel (`codex resume --last`, produced when no thread id is stored) never arms and the flag is kept, so a later resume with a real id delivers it.
 - Clear: the settle callback of `deliver_rename`, on a confirmed submit, once no newer pending entry exists (a manual rename armed during the settle keeps the flag). A failed submit, a blocked drain and a PTY teardown keep it.
 - A later manual rename while pending keeps it pending; the name is read from the row at send time, so the latest name wins.
 - Claude Code never sets it.
@@ -126,7 +126,8 @@ Alternatives: in-memory only (lost on restart, rejected by the user); writing th
 ## Risks / Trade-offs
 
 - A pending flag on a session that never reaches a completed turn stays pending; accepted, it is delivered at the first completed turn of any later launch.
-- Resume by picker or fallback to a fresh launch with the flag set: `resume_resolved` is `None` for a fallback, so it stays unarmed. The fresh branch (a) still arms it, which delivers the name to the new thread; the flag clears on that delivery.
+- Resume without a stored thread id (the `continue` sentinel, `resume --last`) with the flag set: it stays unarmed and the flag is kept, because `--last` may pick another session's thread in the same cwd. A resume by picker (`resume_pick`) resolves to a real id and arms. The fresh branch (a) requires that no resume was requested.
+- A name that cleans to nothing or to the default name clears the flag in `deliver_rename`, so no dead state remains.
 
 - A `Stop` may also fire for an aborted turn (Esc). The rename can then land after an interrupted first turn. The draft and readiness guards still hold. Unverified; the walk checks it.
 - The `Stop` hook is acknowledged before the handler runs, so Codex may already be starting a queued follow-up when the rename is pasted. Codex 0.173 contains the rejection text "is disabled while a task is in progress". `ready_for_wake` cannot see Codex's internal state, so a rejected rename is not detectable: the submit is confirmed, the entry is disarmed, and the rename is lost. Accepted limit; the walk records whether it lands with a queued follow-up. The same exposure exists for cross-session wakes today.

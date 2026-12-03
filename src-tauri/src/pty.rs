@@ -1699,7 +1699,7 @@ pub async fn start_claude_session(
                         .ok()
                         .and_then(|g| g.find_session(&session_id).ok().flatten())
                         .and_then(|s| s.agent_internal_session_id);
-                    Some(stored.unwrap_or_else(|| "continue".to_string()))
+                    Some(stored.unwrap_or_else(|| CODEX_RESUME_LAST_SENTINEL.to_string()))
                 }
                 other => other.map(|s| s.to_string()),
             }
@@ -3179,6 +3179,9 @@ impl PtyManager {
     }
 }
 
+// Resolved when no Codex thread id is stored: the adapter turns it into `resume --last`.
+const CODEX_RESUME_LAST_SENTINEL: &str = "continue";
+
 pub fn should_arm_rename(
     is_codex: bool,
     resume_requested: Option<&str>,
@@ -3194,12 +3197,18 @@ pub fn should_arm_rename_pending(
     rename_pending: bool,
 ) -> bool {
     should_arm_rename(is_codex, resume_requested, resume_resolved)
-        || (is_codex && resume_resolved.is_some() && rename_pending)
+        || (is_codex
+            && rename_pending
+            && resume_resolved.is_some_and(|id| id != CODEX_RESUME_LAST_SENTINEL))
 }
 
 #[cfg(test)]
 #[path = "pty_launch_rename_pending_tests.rs"]
 mod launch_rename_pending_tests;
+
+#[cfg(test)]
+#[path = "pty_launch_rename_sentinel_tests.rs"]
+mod launch_rename_sentinel_tests;
 
 #[cfg(test)]
 #[path = "pty_resume_tests.rs"]

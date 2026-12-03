@@ -69,8 +69,7 @@ export function McpSection() {
       cross_session: {
         enabled,
         max_hops: p.cross_session?.max_hops ?? 4,
-        msg_budget: p.cross_session?.msg_budget ?? 30,
-        deadline_secs: p.cross_session?.deadline_secs ?? 1800,
+        deadline_secs: p.cross_session?.deadline_secs ?? 3600,
       },
     })); // optimistic
     try {
@@ -85,7 +84,7 @@ export function McpSection() {
     } catch (e) {
       setConfig((p) => ({
         ...p,
-        cross_session: { ...(p.cross_session ?? { max_hops: 4, msg_budget: 30, deadline_secs: 1800 }), enabled: !enabled },
+        cross_session: { ...(p.cross_session ?? { max_hops: 4, deadline_secs: 3600 }), enabled: !enabled },
       })); // rollback
       setToasts({ message: "Cross-session messaging", description: String(e), type: "error" });
     }

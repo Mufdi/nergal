@@ -77,3 +77,18 @@ Two Rust lanes so their builds do not collide: DB (groups 1→2→3) on `fri-658
 - `fri-658-owner` merged into `fri-658-thread-lifecycle`. Conflicts: `run_deadline_sweeper` (kept group 2's `sweep_expired_threads` and added group 5's stale-owner requeue), the test `mod` lines, `.red-tests`.
 - Locked-test adjustment (orchestrator, mechanical): the `Recorder` fake in `messaging_thread_lifecycle_tests.rs` returned `bool` from `ready_for_wake`; the trait now returns `Option<OwnerKey>`. Changed to `Some(OwnerKey::NoOwner)` (same meaning: ready) and re-locked. No assertion changed.
 - `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2328 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean. `npx tsc --noEmit`: exit 0. `pnpm test`: 144 files, 1547 tests passed.
+
+## Gates on the merged branch (2026-12-03)
+
+`~/.claude/skills/work/scripts/work-gates.sh 67e3a60f cross-session-thread-lifecycle`:
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | WARN | `Cargo.toml` / `Cargo.lock` changed: only the `proptest` dev-dependency (approved); no runtime dependency added |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| 2. Red locks | PASS | 12 locked files unchanged |
+
+Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.

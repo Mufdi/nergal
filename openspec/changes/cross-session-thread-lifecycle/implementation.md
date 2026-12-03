@@ -147,3 +147,15 @@ Read `proposal.md` (why), `specs/` (what) and `design.md` (decisions D1–D9) fi
 | G5 | Requeue under `session_ptys` stalls input | Requeue after the locks are released |
 | G6 | Auto-select from other sessions' traffic overwrites the open thread | Participant-only write; scenario test |
 | G6 | Map entry leaks after close | `sessionScopedMapAtom` prune covers it |
+
+## Revision 1 — review fixes (group 7)
+
+Verified facts (post-merge tree):
+- Clear/turn-start wiring today: top-level `Stop` clears at `hooks/server.rs:1482` (before the drain), `UserPromptSubmit` marks the turn start at `hooks/server.rs:1494`; the root status Working transition marks and its turn end clears at `pty.rs:640-642`. Notes and the turn-start sequence live in `agents/state.rs` (`note_consumed` at 464).
+- Relay: `store_relayed_message` `mcp/messaging.rs:379` calls `record_cross_session_send` and treats `DuplicateSuppressed` as success; dedup query `cross_session_dedup_exists` `db/cross_session.rs:114`, bounded by `opened_at`.
+- Tool descriptions: `send_to_session` `mcp/mod.rs:267`, `list_threads` ~292, `request_session_resume` ~334. Worktree-gate toast `src/stores/worktreeGate.ts:98`.
+
+Plan:
+- 7.3: add a `skip_dedup: bool` to `CrossSessionSendInput`; the relay sets it; the send path does not.
+- 7.4: per owner, a turn counter advanced only by the agent kind's stream (Claude Code: hooks; Codex: root status); the other stream's start/end calls become no-ops for that session. Wake notes store `clear_after = counter at decision + 1` (captured with the readiness decision in `drain_idle`); `read_messages` stores the current counter. A turn end of T clears notes with `clear_after <= T`. Locked group 5 tests that encode the old "before the turn started" rule are revised by the test-writer and re-locked, with rulings in `evidence.md`.
+- 7.6: summary cap at 280 characters (one sentence asked for ≤ 140; the cap guards a model that ignores it).

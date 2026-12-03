@@ -1,0 +1,91 @@
+
+## Frontend
+
+---
+type: review
+feature: cross-session-thread-lifecycle
+reviewer: frontend
+reviewed_at: 2026-12-03
+verdict: FAIL
+---
+
+> Scope: `git diff 67e3a60f..HEAD -- src/` (5 files, +161 / -17). Static review; no rendered walk, as agreed.
+
+### Pass 1 — Bugs
+
+- [Important] `src/stores/crossSession.ts:140-146` and `src/components/crosssession/CrossSessionPanel.tsx:46-50` — Switching the active session never fetches that session's messages. The bundle holds the previous thread, so the id check yields `[]`. The detail view stays empty until the next event. → Fetch on `activeSessionIdAtom` change when the session has an open thread, via an effect in the panel or an `atomEffect`.
+- [Important] `src/stores/crossSession.ts:170-176` — Background participants get their map entry set, but nothing loads their messages. When the user later activates that session, its detail view is empty (same root cause as above). Spec scenario "Switching tabs restores each session's thread" fails when the tab was not active at fetch time. → Same fix; also cover it with a test that switches sessions after a background `crossmsg:new`.
+- [Important] `src/stores/crossSessionThreadScope.test.ts:30-105` — No test switches session and asserts messages for the restored thread. The first scenario only asserts the thread id, so the empty-detail bug passes. → Add a test: open T1 in A, switch to B, switch back, expect `crossSessionMessagesAtom` to hold T1 messages.
+- [Nit] `src/stores/crossSession.ts:66-71` — The setter silently does nothing without an active session. `selectCrossSessionThreadLive` then drops its own fetch at the guard. Rare, but the thread never opens and nothing says why. → Return early in `selectCrossSessionThreadLive` or log a warning.
+
+### Pass 2 — Security
+
+- No findings. No new input paths; payload ids are only used as map keys and invoke arguments.
+
+### Pass 3 — Compliance (vs spec, design D9, conventions)
+
+- Jotai wiring matches D9: `sessionScopedMapAtom` registers the map, so `pruneSessionStateAction` reclaims entries on permanent close. The derived atom reads `activeSessionIdAtom` inside `get`, so there is no stale closure. `store.get` at call time is correct.
+- Stale-fetch guard: it compares thread id only. A correct result is not dropped when the same thread is re-selected, or when the user returns to the same thread. Out-of-order results for the same thread can still overwrite a newer one (existing behavior, not a regression).
+- `crossmsg:new` auto-select writes only `from`/`to` entries, background included. The panel still auto-opens when the view is null or `crosssession`, as before. A non-participant active session now sees the list instead of being switched into the thread, which matches the spec.
+- Readers: only `CrossSessionPanel.tsx` reads the changed atoms. `msg_budget` no longer appears in `src/`; `types.ts` and `McpSection.tsx` match the Rust struct (`summary`, `summarized_at`, `opened_at`).
+- [Nit] `src/components/crosssession/CrossSessionPanel.tsx:100-102` — The mark-seen effect depends on `messages`. After a session switch it fires with `[]` and marks a thread seen before its messages load. → Gate on `messageBundle.threadId === activeThreadId`.
+- [Nit] `src/stores/crossSession.ts:108` — The guard comment uses `//` while neighbors use `///`. WHY content is fine. → Use `///` for consistency.
+- [Nit] `src/components/settings/McpSection.tsx:72` — The default `3600` duplicates the Rust default in two places. → Hoist a constant if a third use appears.
+
+### Harness entropy check
+
+- Speculative abstractions: no. WHAT-comments: no. New deps: no. UI copy is English; no voseo found.
+
+### Verdict
+
+FAIL — The state model matches D9 and the guard is sound. But the per-session thread has no message load on session switch, so the restored detail view renders empty until the next event. Spec scenario 1 is met only for the thread id. Fix the three Important items before the walk.
+
+## Adversarial
+
+---
+type: review
+feature: cross-session-thread-lifecycle
+reviewer: adversarial
+reviewed_at: 2026-12-03T16:40:00-03:00
+verdict: FAIL
+---
+
+> Scope: `git diff 67e3a60f..HEAD`, `openspec/` excluded from the code review and used as the contract. Static review plus code reading of the call sites. Nothing CI enforces is listed.
+
+### Diff scope
+
+- Files changed: 50 · LOC: +4190 / -375
+
+### Pass 1 — Bugs
+
+- [Important] `src-tauri/src/mcp/messaging.rs:405-408` with `src-tauri/src/db/cross_session.rs:550` — A relayed message can vanish. The relay now shares the pair thread, so dedup runs against the whole current opening. Consumed messages count too. Example: R sends "revisa el PR" to S, S consumes it, S ends. R asks to revive S with the same text. `record_cross_session_send` returns `DuplicateSuppressed`. `store_relayed_message` maps that to `Ok(thread_id)`. The user approves, S resumes, and no message is pending. Before this change every relay got a new thread and always arrived. This breaks "If a `message` was given, the system SHALL deliver it to the revived session" (agent-spawned-worktrees). → Skip the dedup gate for relays. The earlier `cross_session_undelivered_thread_for` check already makes a retried approval idempotent. Add a test: consumed identical body, then relay, expect one pending message.
+- [Important] `src-tauri/src/agents/state.rs:491-499` with `src-tauri/src/mcp/messaging.rs:617-623` — A message the agent handled is requeued and delivered again after a normal exit. A turn end clears only notes taken before that turn started. `read_messages` always runs inside a turn, so its note survives that turn's `Stop`. It clears only at the next turn end. If the user exits first, `end_owner` (`state.rs:505`), the sweep or EOF release it. The resumed agent then gets the message a second time. Wakes hit the same race. The settle callback notes after `submit_to_session` (`delivery.rs:120`, `delivery.rs:482`). The OSC Working report (`pty.rs:639-640`) or `UserPromptSubmit` (`hooks/server.rs:1490-1495`) can mark the turn start first. Then the wake's own turn never clears its note. The accepted duplicate covers a partly handled message, not a fully handled one. The spec scenario "A processed message stays consumed" fails for the `read_messages` path. The proptest checks only loss, so it cannot see this. → Reserve the note's sequence number at the wake decision, before the paste. Treat a `read_messages` note as part of the running turn, so that turn's end clears it. Add a test for each path: consume, `Stop`, PTY end, expect consumed.
+
+### Pass 2 — Security
+
+- [Nit] `src-tauri/src/mcp/summary/thread.rs:129-141` with `src-tauri/src/mcp/messaging.rs` `list_threads` — The model answer is stored and returned without a length cap. The instruction asks for 140 characters but nothing enforces it. The text derives from other sessions' bodies, yet `list_threads` does not frame it as advisory. A participant already saw those bodies, so the exposure is small. → Truncate the stored summary. Mention in the `list_threads` description that the summary is relayed context.
+
+### Pass 3 — Compliance (vs specs/**, design.md, implementation.md, project CLAUDE.md conventions)
+
+- [Important] `openspec/specs/agent-spawned-worktrees/spec.md` requirement "A relayed message to a revived Codex session waits for its first completed turn" — The change breaks this requirement and ships no delta for it. A revived Codex session now gets the wake at its first idle report (`src-tauri/src/pty.rs:387-390`). The rewritten test says so: `a_revived_ready_session_is_pasted_into_before_its_first_completed_turn`. The requirement also says "a new thread"; the relay now reuses the pair thread. Its scenarios "Nothing is pasted before the first turn" and "The first completed turn delivers it once" are now false. The copy repeats the old rule: `request_session_resume` description (`src-tauri/src/mcp/mod.rs:334`) and the resume toast (`src/stores/worktreeGate.ts:98`). → Add a MODIFIED delta for agent-spawned-worktrees. Update the tool description and the toast in this change.
+- [Important] `src-tauri/src/mcp/mod.rs:267` and `src-tauri/src/mcp/mod.rs:292` — The tool descriptions invite the old behavior. `send_to_session` says "omit it to start one". Now omitting reuses the pair thread and may reopen a closed one. An agent cannot start a fresh thread with its peer anymore. `list_threads` does not mention the new `summary` field. The spec requirement "list_threads tool" returns it. → Rewrite both descriptions to match the delta spec.
+- [Important] Spec conformance, scenario "A queued send schedules the poll" — No test checks its THEN clause. `messaging_agent_owner_tests.rs` and `messaging_wake_gate_tests.rs` assert `queued` and a readiness check only. The send path calls `schedule_readiness_poll_source` directly (`src-tauri/src/mcp/messaging.rs:583-591`), so the mock never records a poll. → Assert that a poll runs, e.g. through a delivery seam the test can count.
+- [Nit] `src-tauri/src/agents/state.rs:403-410`, `src-tauri/src/hooks/server.rs:588-596` — One concept carries two names. The spec and design D6 say "agent owner". The code keeps `TurnOwner`, `record_turn_owner`, `record_turn_end_owner` (now also run for `SessionStart`) and `turn_owner_for_stop`. The delta scenario "A first idle report records no turn owner" says the opposite in its THEN. → Rename the scenario title. Rename the code symbols, or record the mapping in design.md.
+- [Nit] `src-tauri/src/db/cross_session.rs:66-90`, `src-tauri/src/config.rs:309`, `src-tauri/src/mcp/messaging.rs:415` — Stale leftovers. `update_cross_session_thread` and `set_cross_session_thread_status` have no production caller. The first one's doc says "status stays active". The `deadline_secs` doc still says "Wall-clock lifetime"; it is now an inactivity window. The `send_to_session` doc still lists "budget". → Delete the two helpers and fix the three docs.
+- [Nit] `src-tauri/src/mcp/summary/thread.rs:111-119`, `src-tauri/src/mcp/summary/thread.rs:189-207` — The summary run loads every workspace once per message and once per participant. Each load holds the shared DB mutex inside an async task. → Load workspaces once per run and build a name map.
+- [Nit] `src-tauri/src/pty.rs:1594` — A requeue emits `crossmsg:agent-consumed`, the event for the opposite transition. A requeue in a live, idle session also schedules no drain. The message then waits for the next `Stop`, send or poll. → Emit a distinct event, or document the reuse. Schedule a ready drain after a requeue when the session is live.
+- Acceptance criteria (delta specs; only scenarios without a test or path are listed above):
+  - [x] cross-session-messaging: thread lifecycle scenarios — `db/cross_session_thread_lifecycle_tests.rs`, `mcp/messaging_thread_lifecycle_tests.rs`
+  - [x] cross-session-messaging: summary scenarios — `mcp/summary/thread_tests.rs`
+  - [x] cross-session-messaging: owner and wake scenarios — `hooks/agent_owner_tests.rs`, `mcp/delivery_agent_owner_tests.rs`, `pty_agent_owner_tests.rs`
+  - [.] cross-session-messaging: "A queued send schedules the poll" — no assertion on the poll
+  - [x] cross-session-messaging: requeue scenarios — `db/cross_session_requeue_tests.rs` (state level; the hook and PTY wiring is untested, see the second bug)
+  - [x] cross-session-history-ui: four scenarios — `src/stores/crossSessionThreadScope.test.ts`, `src/stores/crossSessionThreadSwitch.test.ts`
+
+### Harness entropy check
+
+- Speculative abstractions: no. WHAT-comments: a few doc lines restate the code (`cross_session_messages_between`, `tail_lines`), not worth a finding. New deps: `proptest` dev-only, approved. Cross-platform: `stale_owner_notes` and `end_owner_for_session_end` are `cfg`-gated with stubs; no ungated unix seam found.
+
+### Verdict
+
+FAIL — The thread lifecycle and the conditional close are sound. The sweeper race and the participant gate hold. Two defects remain in message delivery. A relay with a repeated body is silently dropped. A handled message is requeued and delivered twice after a normal exit. The change also contradicts the agent-spawned-worktrees spec without a delta. The tool descriptions still invite the old thread behavior. Fix the five Important items before the walk.

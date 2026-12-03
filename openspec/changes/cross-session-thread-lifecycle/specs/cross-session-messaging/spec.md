@@ -323,7 +323,7 @@ When a close changes a thread, the system SHALL ask the session summarizer, in t
 
 ### Requirement: An unprocessed delivery is requeued when its agent is gone
 
-On targets with process groups (Linux, macOS), a message the target agent did not act on SHALL never stay consumed; a duplicate delivery is acceptable. Each consumption SHALL be noted, with a sequence number, under the owner it was decided for, or under an explicit no-owner key. An owner's turn end SHALL clear only its notes taken before that turn started. Notes SHALL be requeued when their owner is replaced or gone (PTY end, disarming `SessionEnd` from that owner, failed start-time check in the sweep); no-owner notes when any owner is recorded or the PTY ends.
+On targets with process groups (Linux, macOS), a message the target agent did not act on SHALL never stay consumed; a duplicate delivery is acceptable. Each consumption SHALL be noted under the owner it was decided for, or under an explicit no-owner key, and cleared as "A note clears when the turn that processed it ends" says. Notes SHALL be requeued when their owner is replaced or gone (PTY end, disarming `SessionEnd` from that owner, failed start-time check in the sweep); no-owner notes when any owner is recorded or the PTY ends.
 
 #### Scenario: Session dies before acting on a wake
 
@@ -375,8 +375,8 @@ On targets with process groups (Linux, macOS), a message the target agent did no
 
 #### Scenario: A note taken after the turn started is kept by a late turn end
 
-- **GIVEN** owner 801 whose turn N started before a wake consumed M2, and the root status turn end of N applied after M2 was noted
-- **WHEN** owner 801 is killed before M2's own turn ends
+- **GIVEN** Claude Code owner 801 whose hook `Stop` of turn N ran, a wake that consumed M2 and started turn N+1, and the root status turn end of N applied after M2 was noted
+- **WHEN** owner 801 is killed before turn N+1 ends
 - **THEN** M2's `agent_consumed_at` SHALL be cleared
 
 #### Scenario: A consumption before any owner is recorded
@@ -402,6 +402,28 @@ On targets with process groups (Linux, macOS), a message the target agent did no
 - **GIVEN** message M to B requeued when B's owner was gone
 - **WHEN** B is resumed and its agent is ready
 - **THEN** M SHALL be delivered in a wake note
+
+### Requirement: A note clears when the turn that processed it ends
+
+Each owner SHALL count its turns on one ordered stream: hook `UserPromptSubmit` and top-level `Stop` for Claude Code; root status Working and its turn end for Codex. A note SHALL record the turn that processes it: for a wake, the first turn that starts after the wake was decided (the wake's own prompt); for `read_messages`, the turn in progress. A turn end SHALL clear the owner's notes whose processing turn is that turn or an earlier one. Turn ends from the other stream, and `agent_completed`, SHALL clear nothing.
+
+#### Scenario: A wake processed by the turn its prompt started stays consumed
+
+- **GIVEN** Claude Code owner 801 at turn 4, whose wake for message M was decided after `Stop` of turn 4, then `UserPromptSubmit` started turn 5, then the submit settled and M was noted
+- **WHEN** the top-level `Stop` of turn 5 arrives and then B's PTY ends
+- **THEN** M's `agent_consumed_at` SHALL stay set
+
+#### Scenario: A message read during a turn stays consumed after that turn ends
+
+- **GIVEN** Claude Code owner 801 in turn 3, whose agent consumed M through `read_messages`
+- **WHEN** the top-level `Stop` of turn 3 arrives and then B's PTY ends
+- **THEN** M's `agent_consumed_at` SHALL stay set
+
+#### Scenario: A Codex wake clears at its own turn end
+
+- **GIVEN** Codex owner 960 idle after turn 2, whose wake for M was decided, then the root status reported Working (turn 3), then M was noted
+- **WHEN** the root status reports the end of turn 3 and then the PTY ends
+- **THEN** M's `agent_consumed_at` SHALL stay set
 
 ## REMOVED Requirements
 

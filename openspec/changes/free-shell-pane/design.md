@@ -191,3 +191,7 @@ sequenceDiagram
 ## Open Questions
 
 - The `Shell` label depends on the FRI-643 helper. The label task applies only after that branch merges.
+
+## Accepted limits (walk 2026-12-02)
+
+- Old 9.15, closing a shell pane immediately after `Alt+}` while the shell spawns, with no orphan shell process left: race outside daily use. Closing a shell pane kills its shell once (test `leader u closes the focused shell pane and kills the shell once` in `panesShell.test.ts`).

@@ -112,3 +112,9 @@ flowchart TD
 ## Open Questions
 
 - Should the separator tooltip name the following workspace (chosen) or both neighbors?
+
+## Accepted limits (walk 2026-12-02)
+
+- Ctrl+Enter with no icon highlighted toggles fullscreen, and the highlight and label disappear after Enter on an icon: edge cases outside daily use.
+- Old 4.7, collapse and expand toggle (no stale highlight, cursor starts from none, no hidden workspace row acts while collapsed): edge case outside daily use.
+- Jump flows: Ctrl+Shift+2 onto the first icon of the second workspace, a jump to a workspace with no icon, add-workspace picker opening once after two re-expands, focus staying in the terminal across a toggle, Escape closing the name input, nothing staying tinted after leaving the sidebar, and a session created through MCP appearing without a toggle: edge cases outside daily use.

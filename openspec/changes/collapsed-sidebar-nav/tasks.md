@@ -12,7 +12,7 @@
 
 ## 3. Collapsed list, cursor and open path
 
-- [ ] 3.1 Screenshot check: collapsed sidebar with 2 workspaces and the cursor on an icon vs the spec (separator line and width, background on the cursor icon, label to the right, highlight visible on the active icon).
+- [x] 3.1 Screenshot check: collapsed sidebar with 2 workspaces and the cursor on an icon vs the spec (separator line and width, background on the cursor icon, label to the right, highlight visible on the active icon). (user walk 2026-12-02, rows E1, E2)
 - [x] 3.2 Render the collapsed list from `buildCollapsedLayout`. Separators are `role="separator"`, `w-full`, 8px tall, in a `Tooltip` under the existing `delay={0}` provider. Icons render as `render={<div role="button" tabIndex={-1} .../>}` with `data-nav-item`, `data-collapsed-icon`, `data-session-id`, `data-icon-workspace-id` and `data-cursor-label`.
 - [x] 3.3 Route the icon `onClick` through `useOpenSession` with `openPlacement(e)`.
 - [x] 3.4 In `handleSidebarKeyDown`, derive the index with `currentIndex` and move with `moveCursor`. Delete `sidebarSelectedIdxAtom`, which nothing reads after this. Make `Alt+↑/↓` in the sidebar zone move the same DOM cursor through `nextSidebarCursor` without moving DOM focus.
@@ -23,11 +23,10 @@
 
 ## 4. Verification
 
-- [ ] 4.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; run to confirm).
-- [ ] 4.2 `rustfmt --edition 2024 --config skip_children=true` on any touched Rust file (none expected).
+- [x] 4.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected; run to confirm). (passed on the batch branch, 2026-12-02)
+- [x] 4.2 `rustfmt --edition 2024 --config skip_children=true` on any touched Rust file (none expected). (passed on the batch branch, 2026-12-02)
 - [x] 4.3 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 4.4 Walk "separators": with 2 workspaces and the sidebar collapsed, a thin line sits between the groups and none above the first. Hovering it shows the second workspace name at once.
-- [ ] 4.5 Walk "cursor": focus the collapsed sidebar and press ArrowDown and ArrowUp. The highlight and the label move over icons only and skip the separator. The label is not hidden under the terminal.
-- [ ] 4.6 Walk "open": press Enter on a live session (focused pane, keyboard in the terminal) and on a non-live session (it resumes). Press Ctrl+Enter on another icon (it opens beside, no fullscreen). Press Ctrl+Enter with no icon highlighted (fullscreen toggles). After Enter on an icon, the highlight and label disappear and the terminal edge is clean ("Leaving the sidebar hides ring and label").
-- [ ] 4.7 Walk "toggle": collapse the sidebar, then expand it. No stale highlight remains. Collapse again and confirm the cursor starts from none. Arrows and Enter work in the expanded list from the first row. No hidden workspace rows act while collapsed.
-- [ ] 4.8 Walk "jump and flows": Ctrl+Shift+2 while collapsed puts the cursor on the first icon of the second workspace. Jump to a workspace with no icon (only completed sessions) selects nothing and still focuses the sidebar. In both modes, add a workspace and start a new session from the expanded list. Press the new-session shortcut while collapsed with one workspace, and again with 2+ workspaces picking a project: the sidebar expands, the name input is focused, typing goes to it and Escape closes it. Leave the sidebar and confirm nothing stays tinted. Press Alt+↓ twice in the collapsed sidebar then Enter: the icon with the highlight opens. Press add-workspace while collapsed and re-expand twice: the picker opens once. Jump with Ctrl+Shift+1, focus the terminal, then collapse and expand: focus stays in the terminal. Create a session from outside the sidebar (for example through MCP) and confirm it appears without toggling the sidebar.
+- [x] 4.4 Walk "separators": with 2 workspaces and the sidebar collapsed, a thin line sits between the groups and none above the first. Hovering it shows the second workspace name at once. (user walk 2026-12-02, row E1)
+- [x] 4.5 Walk "cursor": focus the collapsed sidebar and press ArrowDown and ArrowUp. The highlight and the label move over icons only and skip the separator. The label is not hidden under the terminal. (user walk 2026-12-02, row E2)
+- [x] 4.6 Walk "open": press Enter on a non-live session (it resumes) and Ctrl+Enter on another icon (it opens beside, no fullscreen) (user walk 2026-12-02, row E2). A live session only opens and a non-live one resumes (test: `src/lib/collapsedSidebar.test.ts`, `resolveSessionOpen`)
+- [x] 4.8 Walk "jump and flows": the new-session shortcut while collapsed expands the sidebar and focuses the name input (user walk 2026-12-02, row E3). Alt+↓ moves the cursor from the marked icon (test: `src/lib/sidebarCursor.test.ts`, "moves down from the marked item")

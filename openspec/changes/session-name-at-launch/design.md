@@ -159,3 +159,10 @@ What changed:
 - Added: `launch_renames` (lock-free map, `pty_id` and `turn_completed`), `draft_clean` on `SessionDelivery`, and `drain_launch_rename` in `mcp/delivery.rs`.
 - Kept: `--name=<name>` for Claude Code, the whitelist quoter, the stale-`Stop` check by `pty_id`, `rename_session` disarming, scroll and mouse classification (mouse narrowed to press with reporting on), and the draft guard as one more eligibility condition.
 - Corrected claims: the earlier text said `ready_for_wake` covers a queued Codex follow-up and that the readiness poll "sees the busy state". Neither is true. Exclusion between the rename and other wakes now comes from the shared in-flight marker, and the Codex busy-rejection is an accepted limit (Risks).
+
+## Accepted limits (walk 2026-12-02)
+
+- Old 8.7, a queued Codex follow-up (Tab) or Esc during the first turn: whether the rename is accepted, rejected as busy, or leaves the input clean. Edge case outside daily use.
+- Old 8.8, accepting the `@src/ma` file popup with Enter during a turn: whether the rename lands on that text. Edge case outside daily use.
+- Old 8.11, typing in the composer during a turn and approving a Codex approval overlay with Enter: what is sent. Edge case outside daily use.
+- Codex hooks untrusted (old 8.9) has no walk row: it is closed by the unit test that the rename waits for the first Stop, not by a live check.

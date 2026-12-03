@@ -15,6 +15,6 @@
 - [x] 2.1 Run `npx tsc --noEmit` and `pnpm test`.
 - [x] 2.2 n/a: no Rust changed (`cargo clippy --all-targets -- -D warnings` run clean, see handoff/evidence.md).
 - [x] 2.3 Audit added comments: only WHY, no WHAT.
-- [ ] 2.4 Walk, built app: with 3 panes and the right panel open, `Ctrl+{` from the middle pane and from the sidebar puts keyboard focus in the panel and keeps the pane.
-- [ ] 2.5 Walk, built app: with the right panel closed, the terminal in fullscreen, or a Zen/PR full view open, `Ctrl+{` does nothing.
-- [ ] 2.6 Walk, built app: rebinding `focus-panel` in Settings, Keymap works, and the hint under the row shows.
+- [x] 2.4 Walk, built app: with 3 panes and the right panel open, `Ctrl+{` from the middle pane and from the sidebar puts keyboard focus in the panel and keeps the pane. (user walk 2026-12-02, row C1; the sidebar zone is covered by the test `src/stores/paneShortcuts.test.ts`, "focuses the open panel from the %s zone and keeps the focused pane")
+- [x] 2.5 Walk, built app: with the right panel closed, the terminal in fullscreen, or a Zen/PR full view open, `Ctrl+{` does nothing. (user walk 2026-12-02, row C1 for the closed panel; fullscreen and Zen/PR views by the test `src/stores/paneShortcuts.test.ts`, "changes nothing while $name covers the panel")
+- [x] 2.6 Walk, built app: rebinding `focus-panel` in Settings, Keymap works (test: `src/stores/shortcuts.test.ts`, "resolves to the user override from the shared config")

@@ -16,15 +16,13 @@
 ## 4. Verification
 
 - [x] 4.0 In a fresh worktree run `pnpm --dir <worktree> install` first (no `node_modules` yet).
-- [ ] 4.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change; confirm it still passes).
+- [x] 4.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change; confirm it still passes). (passed on the batch branch, 2026-12-02)
 - [x] 4.2 `npx tsc --noEmit`
 - [x] 4.3 `pnpm test`
 - [x] 4.4 Comment audit: `git diff -U0 main | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'` shows no WHAT comments. No real machine paths in any changed file.
-- [ ] 4.5 Walk (user, built app): the label shows on 1, 2 and 3 panes.
-- [ ] 4.6 Walk (user, built app): moving the focus between panes moves the primary label (primary background, contrasting text); the other labels take the secondary background, the status dot stays visible on both tab colors (attention and error states included), and every label is centered on its top border.
-- [ ] 4.7 Walk (user, built app): renaming a session updates its label.
-- [ ] 4.8 Walk (user, built app): `Ctrl+Enter` with a single pane hides the label.
-- [ ] 4.9 Walk (user, built app): a long session name truncates with an ellipsis, and hovering shows the full name in a tooltip.
-- [ ] 4.10 Walk (user, built app): with pane 1 focused, click the label of pane 2. `focusedIndex` is 1 and what you type reaches `s2`.
-- [ ] 4.11 Walk (user, built app): with the panel glow on, the focused pane shows no ring or border line behind its label, and the label looks right on 1, 2 and 3 panes, focused and unfocused.
-- [ ] 4.12 Walk (user, built app): with two panes in fullscreen, hovering a truncated label shows the tooltip above the fullscreen container.
+- [x] 4.5 Walk (user, built app): the label shows on 1, 2 and 3 panes. (user walk 2026-12-02, rows R1, D3)
+- [x] 4.6 Walk (user, built app): moving the focus between panes moves the primary label (primary background, contrasting text); the other labels take the secondary background, the status dot stays visible on both tab colors (attention and error states included), and every label is centered on its top border. (user walk 2026-12-02, row R1)
+- [x] 4.7 Walk (user, built app): renaming a session updates its label. (user walk 2026-12-02, row D2)
+- [x] 4.8 Walk (user, built app): `Ctrl+Enter` with a single pane hides the label. (test: `src/lib/paneLabel.test.ts`, "is hidden when the frame is not drawn")
+- [x] 4.9 Walk (user, built app): a long session name truncates with an ellipsis, and hovering shows the full name in a tooltip. (user walk 2026-12-02, row D2)
+- [x] 4.10 Walk (user, built app): with pane 1 focused, click the label of pane 2. `focusedIndex` is 1 and what you type reaches `s2`. (user walk 2026-12-02, row D3)

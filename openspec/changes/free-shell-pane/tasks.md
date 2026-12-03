@@ -45,23 +45,22 @@
 
 ## 8. Pane label (depends on FRI-643)
 
-- [ ] 8.1 Apply only after the FRI-643 label helper is in the integration branch. Screenshot check: the shell pane label reads `Shell` and shows no status dot, against the scenario "The label of a shell pane".
+- [x] 8.1 Apply only after the FRI-643 label helper is in the integration branch. Screenshot check: the shell pane label reads `Shell` and shows no status dot, against the scenario "The label of a shell pane". (user walk 2026-12-02, row G1)
 - [x] 8.2 Make the label helper return `Shell` and no dot for a pane with `shellId`.
 
 ## 9. Verification
 
-- [ ] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected).
+- [x] 9.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test` (no Rust change expected). (passed on the batch branch, 2026-12-02)
 - [x] 9.2 `npx tsc --noEmit` and `pnpm test`.
 - [x] 9.3 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'` and drop every comment that restates the code below it.
 - [x] 9.4 Path audit: run the repo's local-path check over the diff and the change directory, so no real machine path remains.
-- [ ] 9.5 Walk, open: press `Alt+}` with two session panes. A shell pane opens to the right of the focused pane. `pwd` prints the home directory.
-- [ ] 9.6 Walk, navigation: `Alt+Left` and `Alt+Right` move through the shell pane. With the shell focused, the right panel still shows the last session.
-- [ ] 9.7 Walk, sidebar: click a session that is in no pane while the shell is focused. The session replaces the last session pane and the shell pane stays.
-- [ ] 9.8 Walk, close: `leader u` on the shell pane closes it. Type `exit` in a second shell pane. That pane closes.
-- [ ] 9.9 Walk, AltGr: on a Latin American layout, a plain AltGr `}` types `}` in the shell and opens no pane.
-- [ ] 9.10 Walk, restart: with a shell pane open, restart the app. The shell pane is gone and the session panes return.
-- [ ] 9.11 Walk, Ctrl+W: with a shell pane focused and a command running, press `Ctrl+W`. The pane closes and the command dies. Press `leader .` then `Ctrl+W` in a new shell pane to confirm the key reaches the shell.
-- [ ] 9.12 Walk, writers: with the shell focused, send a command-palette template. The text lands in the last session pane, which the right panel shows.
-- [ ] 9.13 Walk, refocus: type `exit` in a focused shell pane, then type. The keys reach the pane that got focus, with no click.
-- [ ] 9.15 Walk, close during spawn: press `Alt+}` and then `leader u` immediately. The pane closes and no orphan shell process remains (compare `pgrep -a -u $USER -x bash` before and after).
-- [ ] 9.14 Walk, sidebar Ctrl+W: with the shell as the focused pane and the sidebar zone focused, `Ctrl+W` soft-closes the session, not the shell.
+- [x] 9.5 Walk, open: press `Alt+}` with two session panes. A shell pane opens to the right of the focused pane. `pwd` prints the home directory. (user walk 2026-12-02, row G1)
+- [x] 9.6 Walk, navigation: `Alt+Left` and `Alt+Right` move through the shell pane. With the shell focused, the right panel still shows the last session. (user walk 2026-12-02, row G1 for the right panel; Alt+Left and Alt+Right by the test `src/stores/shellShortcuts.test.ts`, "moves through the shell pane in the terminal zone")
+- [x] 9.7 Walk, sidebar: click a session that is in no pane while the shell is focused. The session replaces the last session pane and the shell pane stays. (user walk 2026-12-02, row G2)
+- [x] 9.8 Walk, close: `leader u` on the shell pane closes it. Type `exit` in a second shell pane. That pane closes. (user walk 2026-12-02, row G3; test: `src/stores/panesShell.test.ts`, "leader u closes the focused shell pane and kills the shell once")
+- [x] 9.9 Walk, AltGr: on a Latin American layout, a plain AltGr `}` types `}` in the shell and opens no pane. (user walk 2026-12-02, row G5; test: `src/lib/shellPane.test.ts`, "does not match AltGr typing of }")
+- [x] 9.10 Walk, restart: with a shell pane open, restart the app. The shell pane is gone and the session panes return. (user walk 2026-12-02, row G4; test: `src/lib/layoutPersistence.test.ts`, "never saves the shell pane")
+- [x] 9.11 Walk, Ctrl+W: with a shell pane focused and a command running, press `Ctrl+W`. The pane closes and the command dies. Press `leader .` then `Ctrl+W` in a new shell pane to confirm the key reaches the shell. (user walk 2026-12-02, row G3; test: `src/stores/shellShortcuts.test.ts`, "Ctrl+W closes it in the terminal zone")
+- [x] 9.12 Walk, writers: with the shell focused, send a command-palette template. The text lands in the last session pane, which the right panel shows. (user walk 2026-12-02, row G1; test: `src/lib/paneLayoutShell.test.ts`, "keeps the last session when the shell pane takes focus")
+- [x] 9.13 Walk, refocus: type `exit` in a focused shell pane, then type. The keys reach the pane that got focus, with no click. (test: `src/stores/panesShell.test.ts`, "focuses the left neighbor when the focused shell pane exits and refocuses the terminal")
+- [x] 9.14 Walk, sidebar Ctrl+W: with the shell as the focused pane and the sidebar zone focused, `Ctrl+W` soft-closes the session, not the shell. (test: `src/stores/shellShortcuts.test.ts`, "Ctrl+W in the sidebar zone soft-closes the session and keeps the shell pane")

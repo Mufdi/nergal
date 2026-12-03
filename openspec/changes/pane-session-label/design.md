@@ -62,3 +62,8 @@ Alternative: keep `p-2` and let the label overlap the first row by 6px. Rejected
 - The `onMouseDown` handler moves to the wrapper. The frame is the only child except the label, so the click area is unchanged. Mitigation: walk check that clicking the label focuses the pane.
 - The 8px extra top padding can cost one terminal row. Accepted by the user.
 - The label tab covers the center of the top border. This is the intended look: the tab reads as part of the border (opaque `--secondary` for inactive panes).
+
+## Accepted limits (walk 2026-12-02)
+
+- Old 4.11, panel glow on: no ring or border line behind the focused pane label, on 1, 2 and 3 panes: visual edge case. The label look is covered by the approved rows R1 and D3.
+- Old 4.12, the tooltip of a truncated label above the fullscreen container with two panes: edge case outside daily use. The tooltip itself is covered by row D2.

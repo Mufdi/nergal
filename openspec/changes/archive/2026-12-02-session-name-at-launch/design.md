@@ -130,11 +130,11 @@ Alternatives: in-memory only (lost on restart, rejected by the user); writing th
 - A name that cleans to nothing or to the default name clears the flag in `deliver_rename`, so no dead state remains.
 
 - A `Stop` may also fire for an aborted turn (Esc). The rename can then land after an interrupted first turn. The draft and readiness guards still hold. Unverified; the walk checks it.
-- The `Stop` hook is acknowledged before the handler runs, so Codex may already be starting a queued follow-up when the rename is pasted. Codex 0.173 contains the rejection text "is disabled while a task is in progress". `ready_for_wake` cannot see Codex's internal state, so a rejected rename is not detectable: the submit is confirmed, the entry is disarmed, and the rename is lost. Accepted limit; the walk records whether it lands with a queued follow-up. The same exposure exists for cross-session wakes today.
+- The `Stop` hook is acknowledged before the handler runs, so Codex may already be starting a queued follow-up when the rename is pasted. Codex 0.173 contains the rejection text "is disabled while a task is in progress". `ready_for_wake` cannot see Codex's internal state, so a rejected rename is not detectable: the submit is confirmed, the entry is disarmed, and the rename is lost. Accepted limit; not walked (see "Not walked"). The same exposure exists for cross-session wakes today.
 - A keystroke between the eligibility checks and the paste, or inside the 250 ms settle, can mix with the rename. This residual window is the same one the cross-session wake already accepts. The draft guard narrows it but cannot close it.
 - The empty-draft test is an approximation. History recall, Ctrl+C, Esc and Tab completion count as `Edit`, so the rename waits.
-- Enter that answers a Codex approval overlay is consumed by the overlay, not the composer, so text typed ahead (`abc`) stays in the composer while the draft reads clean. The rename would then send behind that text. Codex installs no permission hook, so no signal exists. Accepted limit; a walk step covers it.
-- Enter that accepts a completion popup (the `@` file mention or slash popup) completes text without submitting, yet reads as a clean draft. The rename could land on that text. Accepted limit; a walk step covers it.
+- Enter that answers a Codex approval overlay is consumed by the overlay, not the composer, so text typed ahead (`abc`) stays in the composer while the draft reads clean. The rename would then send behind that text. Codex installs no permission hook, so no signal exists. Accepted limit; not walked (see "Not walked").
+- Enter that accepts a completion popup (the `@` file mention or slash popup) completes text without submitting, yet reads as a clean draft. The rename could land on that text. Accepted limit; not walked (see "Not walked").
 - Codex may treat the pasted `/rename x` differently from a typed one. Task group 0 is a manual spike the user runs BEFORE the Codex groups are built. If it fails, the path goes back to the user.
 - The whitelist quoter changes the rendered command for any arg outside `[A-Za-z0-9_./:@%+,=-]`. Existing launch-command tests catch a regression; new tests pin that today's args stay unquoted.
 - `--resume` with no id (`resume_pick`) is followed by `--name=x`. Claude Code's optional `--resume [value]` must not consume it; the `=` form starts with `-`, so it should not, but a test and a walk step pin it. Claude Code behavior of `--name` together with `--resume <id>` is unverified: it may override or keep the stored title. Nergal's database stays the source of truth. The walk checks the visible title after a resume.
@@ -160,9 +160,11 @@ What changed:
 - Kept: `--name=<name>` for Claude Code, the whitelist quoter, the stale-`Stop` check by `pty_id`, `rename_session` disarming, scroll and mouse classification (mouse narrowed to press with reporting on), and the draft guard as one more eligibility condition.
 - Corrected claims: the earlier text said `ready_for_wake` covers a queued Codex follow-up and that the readiness poll "sees the busy state". Neither is true. Exclusion between the rename and other wakes now comes from the shared in-flight marker, and the Codex busy-rejection is an accepted limit (Risks).
 
-## Accepted limits (walk 2026-12-02)
+## Not walked (2026-12-02)
 
-- Old 8.7, a queued Codex follow-up (Tab) or Esc during the first turn: whether the rename is accepted, rejected as busy, or leaves the input clean. Edge case outside daily use.
-- Old 8.8, accepting the `@src/ma` file popup with Enter during a turn: whether the rename lands on that text. Edge case outside daily use.
-- Old 8.11, typing in the composer during a turn and approving a Codex approval overlay with Enter: what is sent. Edge case outside daily use.
+These checks were not run in the built app. Nothing here is a known failure: each is an edge case outside daily use that stays untested.
+
+- Old 8.7, a queued Codex follow-up (Tab) or Esc during the first turn: whether the rename is accepted, rejected as busy, or leaves the input clean.
+- Old 8.8, accepting the `@src/ma` file popup with Enter during a turn: whether the rename lands on that text.
+- Old 8.11, typing in the composer during a turn and approving a Codex approval overlay with Enter: what is sent.
 - Codex hooks untrusted (old 8.9) has no walk row: it is closed by the unit test that the rename waits for the first Stop, not by a live check.

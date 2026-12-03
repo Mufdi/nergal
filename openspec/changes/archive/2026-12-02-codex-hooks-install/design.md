@@ -91,7 +91,9 @@ flowchart TD
 - [Nergal binary missing from PATH] → "Configure" is disabled, the same as Claude Code.
 - [User edited a Nergal entry by hand] → The merge removes non-canonical Nergal entries and re-adds the canonical one; the backup keeps the old bytes.
 
-## Accepted limits (walk 2026-12-02)
+## Not walked (2026-12-02)
+
+These checks were not run in the built app. Nothing here is a known failure: each is an edge case outside daily use that stays untested.
 
 - A Codex prompt clears a pending attention marker and adds an activity: no test or walk row covers the clearing. Accepted because a stale attention marker clears on the next turn and the activity entry is cosmetic.
 - Order of the foreign-event drop before `record_turn_end_owner` and `process_event` in `handle_hook_line` (a `codex exec` run leaves the Claude Code resume id, turn state, log and idle state unchanged): only the drop decision is tested, not the call order. Accepted because the drop is the first statement of the handler and the nested-agent case is rare.

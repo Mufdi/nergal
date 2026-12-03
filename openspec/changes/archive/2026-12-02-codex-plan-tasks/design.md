@@ -115,7 +115,9 @@ Alternatives:
 - Long-lived completed steps linger until the next plan call → accepted, mirrors the agent's live plan.
 - Hard delete removes rows that later reappear with a new `created_at` → harmless, only affects reload order.
 
-## Accepted limits (walk 2026-12-02)
+## Not walked (2026-12-02)
+
+These checks were not run in the built app. Nothing here is a known failure: each is an edge case outside daily use that stays untested.
 
 - Sub-agent payload observation: whether the payload `agent_id` is set for sub-agents in the debug log. The gate itself is tested; the observation only informs a future fallback and is not a pass or fail check.
 - Old 5.9, Codex Plan mode with a rejected `update_plan`: no spurious tasks. Edge case outside daily use. A plan with no valid step or unusable input already yields no tasks (tests `a_plan_with_no_valid_step_yields_nothing`, `unusable_plan_input_yields_nothing` in `plan_tasks_tests.rs`).

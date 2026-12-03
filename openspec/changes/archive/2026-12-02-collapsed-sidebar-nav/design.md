@@ -113,7 +113,9 @@ flowchart TD
 
 - Should the separator tooltip name the following workspace (chosen) or both neighbors?
 
-## Accepted limits (walk 2026-12-02)
+## Not walked (2026-12-02)
+
+These checks were not run in the built app. Nothing here is a known failure: each is an edge case outside daily use that stays untested.
 
 - Ctrl+Enter with no icon highlighted toggles fullscreen, and the highlight and label disappear after Enter on an icon: edge cases outside daily use.
 - Old 4.7, collapse and expand toggle (no stale highlight, cursor starts from none, no hidden workspace row acts while collapsed): edge case outside daily use.

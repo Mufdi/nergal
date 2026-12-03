@@ -13,10 +13,11 @@ use super::config::NergalTerminalConfig;
 use super::image_fetch::{ImageRegistry, hash_to_hex};
 use super::input::map_event;
 use super::kitty_apc::{KittyKeyReader, pair};
-use super::kitty_gate::{GateGeometry, GateItem, GateLimits, KittyGate};
+use super::kitty_gate::{GateGeometry, GateItem, GateLimits, KittyGate, PlaceKey};
 use super::kitty_placeholder::{PlaceholderCell, parse_cell, resolve_line};
 use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
+use super::sixel_cursor::{SixelModes, needs_extra_row};
 use super::types::{CellSnapshot, CursorSnapshot, GridSnapshot, ImageRun, TerminalKeyEvent};
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
@@ -45,6 +46,28 @@ fn placement_footprint(action: &termwiz::escape::Action) -> Option<(u32, u32)> {
             Some((placement.columns?, placement.rows?))
         }
         _ => None,
+    }
+}
+
+fn transmit_image_id(action: &termwiz::escape::Action) -> Option<u32> {
+    use termwiz::escape::Action;
+    use termwiz::escape::apc::KittyImage;
+    let Action::KittyImage(image) = action else {
+        return None;
+    };
+    match image.as_ref() {
+        KittyImage::TransmitDataAndDisplay { transmit, .. } => transmit.image_id,
+        _ => None,
+    }
+}
+
+fn set_transmit_image_id(action: &mut termwiz::escape::Action, id: u32) {
+    use termwiz::escape::Action;
+    use termwiz::escape::apc::KittyImage;
+    if let Action::KittyImage(image) = action
+        && let KittyImage::TransmitDataAndDisplay { transmit, .. } = image.as_mut()
+    {
+        transmit.image_id = Some(id);
     }
 }
 
@@ -140,6 +163,7 @@ pub struct TerminalSession {
     query_seen: bool,
     parser: termwiz::escape::parser::Parser,
     kitty_gate: KittyGate,
+    sixel_modes: SixelModes,
     kitty_keys: KittyKeyReader,
     virtual_images: VirtualImages,
     apc_guard: ApcGuard,
@@ -226,6 +250,7 @@ impl TerminalSession {
             query_seen: false,
             parser: termwiz::escape::parser::Parser::new(),
             kitty_gate: KittyGate::default(),
+            sixel_modes: SixelModes::default(),
             kitty_keys: KittyKeyReader::new(),
             virtual_images: VirtualImages::default(),
             apc_guard: ApcGuard::new(),
@@ -370,7 +395,7 @@ impl TerminalSession {
                 .iter()
                 .any(|action| matches!(action, termwiz::escape::Action::KittyImage(_)))
         {
-            self.terminal.perform_actions(actions);
+            self.perform_with_sixel_rows(actions);
             return reports;
         }
         let items = self
@@ -378,6 +403,24 @@ impl TerminalSession {
             .admit_keyed(pair(actions, records), self.gate_geometry());
         self.apply_items(items);
         reports
+    }
+
+    fn perform_with_sixel_rows(&mut self, actions: Vec<termwiz::escape::Action>) {
+        use termwiz::escape::Action;
+        let cell_height = self.cell_pixels().1;
+        let mut batch = Vec::with_capacity(actions.len());
+        for action in actions {
+            self.sixel_modes.observe(&action);
+            let extra_row = match &action {
+                Action::Sixel(sixel) => needs_extra_row(sixel, cell_height, self.sixel_modes),
+                _ => false,
+            };
+            batch.push(action);
+            if extra_row {
+                batch.push(Action::Control(termwiz::escape::ControlCode::LineFeed));
+            }
+        }
+        self.terminal.perform_actions(batch);
     }
 
     fn cell_pixels(&self) -> (u32, u32) {
@@ -406,14 +449,31 @@ impl TerminalSession {
         let mut ready = Vec::with_capacity(items.len());
         for item in items {
             match item {
-                GateItem::Emulator(action) => {
+                GateItem::Emulator(mut action) => {
                     if let Some((columns, rows)) = placement_footprint(&action) {
                         if !ready.is_empty() {
-                            self.terminal.perform_actions(std::mem::take(&mut ready));
+                            self.perform_with_sixel_rows(std::mem::take(&mut ready));
                         }
-                        if self.stack_is_full(columns, rows) {
+                        let fresh =
+                            transmit_image_id(&action).filter(|id| self.kitty_gate.is_fresh(*id));
+                        let key = fresh.map(|_| self.place_key(columns, rows));
+                        let old = key.and_then(|key| {
+                            let old = self.kitty_gate.find_anchor(&key)?;
+                            self.footprint_holds_image(columns, rows, old)
+                                .then_some(old)
+                        });
+                        if self.stack_is_full(columns, rows, old) {
                             self.kitty_gate.mark_capped();
                             continue;
+                        }
+                        if let (Some(fresh), Some(key)) = (fresh, key) {
+                            match old {
+                                Some(old) => {
+                                    set_transmit_image_id(&mut action, old);
+                                    self.kitty_gate.settle_replacement(old, fresh);
+                                }
+                                None => self.kitty_gate.record_place(fresh, key),
+                            }
                         }
                     }
                     ready.push(action);
@@ -421,7 +481,7 @@ impl TerminalSession {
                 GateItem::Virtual(op) => self.virtual_images.apply(op),
                 GateItem::Reply(bytes) => {
                     if !ready.is_empty() {
-                        self.terminal.perform_actions(std::mem::take(&mut ready));
+                        self.perform_with_sixel_rows(std::mem::take(&mut ready));
                     }
                     if let Some(reply) = self.status_reply.as_mut()
                         && let Err(e) = reply.write_all(&bytes)
@@ -431,10 +491,49 @@ impl TerminalSession {
                 }
             }
         }
-        self.terminal.perform_actions(ready);
+        self.perform_with_sixel_rows(ready);
     }
 
-    fn stack_is_full(&self, columns: u32, rows: u32) -> bool {
+    fn place_key(&self, columns: u32, rows: u32) -> PlaceKey {
+        let cursor = self.terminal.cursor_pos();
+        PlaceKey {
+            alt_screen: self.terminal.is_alt_screen_active(),
+            stable_row: self.terminal.screen().visible_row_to_stable_row(cursor.y),
+            col: cursor.x,
+            columns,
+            rows,
+        }
+    }
+
+    fn footprint_holds_image(&self, columns: u32, rows: u32, image_id: u32) -> bool {
+        let cursor = self.terminal.cursor_pos();
+        let screen = self.terminal.screen();
+        let first_row = cursor.y.max(0) as usize;
+        let last_row = first_row.saturating_add(rows as usize);
+        if last_row > screen.physical_rows {
+            return false;
+        }
+        let last_col = cursor.x.saturating_add(columns as usize);
+        (first_row..last_row).all(|row| {
+            let phys = screen.phys_row(row as i64);
+            screen
+                .lines_in_phys_range(phys..phys + 1)
+                .iter()
+                .all(|line| {
+                    (cursor.x..last_col).all(|col| {
+                        line.get_cell(col).is_some_and(|cell| {
+                            cell.attrs().images().is_some_and(|images| {
+                                images
+                                    .iter()
+                                    .any(|image| image.image_id() == Some(image_id))
+                            })
+                        })
+                    })
+                })
+        })
+    }
+
+    fn stack_is_full(&self, columns: u32, rows: u32, skip: Option<u32>) -> bool {
         let cursor = self.terminal.cursor_pos();
         let screen = self.terminal.screen();
         let first_row = cursor.y.max(0) as usize;
@@ -457,9 +556,13 @@ impl TerminalSession {
                 .any(|line| {
                     (first_col..last_col).any(|col| {
                         line.get_cell(col).is_some_and(|cell| {
-                            cell.attrs()
-                                .images()
-                                .is_some_and(|images| images.len() >= KITTY_MAX_STACK_DEPTH)
+                            cell.attrs().images().is_some_and(|images| {
+                                images
+                                    .iter()
+                                    .filter(|image| skip.is_none() || image.image_id() != skip)
+                                    .count()
+                                    >= KITTY_MAX_STACK_DEPTH
+                            })
                         })
                     })
                 })

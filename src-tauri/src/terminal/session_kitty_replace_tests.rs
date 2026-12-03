@@ -168,7 +168,7 @@ fn a_chafa_kitty_animation_plays_in_place() {
     feed_per_read(&mut s, (1..=2000).map(chafa_frame));
 
     let last = drawn_hash(&frame("c=2,r=2,C=1", 2000));
-    assert_eq!(hashes(&mut s, 0), [last.clone()]);
+    assert_eq!(hashes(&mut s, 0), std::slice::from_ref(&last));
     assert_eq!(hashes(&mut s, 1), [last]);
     assert!(!s.take_kitty_capped_notice(), "the animation tripped a cap");
     // One 2x2-cell frame is all the emulator may hold after 2000 frames.

@@ -21,7 +21,6 @@ pub(crate) mod kitty_placeholder;
 pub(crate) mod kitty_virtual;
 pub mod program_status;
 pub(crate) mod session;
-#[allow(dead_code)]
 mod sixel_cursor;
 mod types;
 pub mod write_queue;

@@ -92,6 +92,29 @@ struct Charge {
     placements: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaceKey {
+    pub alt_screen: bool,
+    pub stable_row: isize,
+    pub col: usize,
+    pub columns: u32,
+    pub rows: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordState {
+    Fresh,
+    Placed(PlaceKey),
+    Unanchored,
+}
+
+struct GateRecord {
+    charge: Charge,
+    state: RecordState,
+}
+
+const FIRST_GATE_ID: u32 = u32::MAX - 1;
+
 enum Destination {
     Emulator {
         placement: Option<KittyImagePlacement>,
@@ -191,6 +214,8 @@ pub struct KittyGate {
     swallow_terminator: bool,
     emulator_touched: bool,
     ledger: VirtualLedger,
+    records: HashMap<u32, GateRecord>,
+    next_gate_id: u32,
 }
 
 impl Default for KittyGate {
@@ -251,6 +276,8 @@ impl KittyGate {
             swallow_terminator: false,
             emulator_touched: false,
             ledger: VirtualLedger::default(),
+            records: HashMap::new(),
+            next_gate_id: FIRST_GATE_ID,
         }
     }
 
@@ -273,6 +300,61 @@ impl KittyGate {
     #[cfg(test)]
     pub(crate) fn has_open_transfer(&self) -> bool {
         self.transfer.is_some()
+    }
+
+    pub fn is_fresh(&self, image_id: u32) -> bool {
+        self.records
+            .get(&image_id)
+            .is_some_and(|record| record.state == RecordState::Fresh)
+    }
+
+    pub fn find_anchor(&self, key: &PlaceKey) -> Option<u32> {
+        self.records
+            .iter()
+            .find(|(_, record)| record.state == RecordState::Placed(*key))
+            .map(|(id, _)| *id)
+    }
+
+    pub fn record_place(&mut self, fresh: u32, key: PlaceKey) {
+        if !self.records.contains_key(&fresh) {
+            return;
+        }
+        for record in self.records.values_mut() {
+            if record.state == RecordState::Placed(key) {
+                record.state = RecordState::Unanchored;
+            }
+        }
+        if let Some(record) = self.records.get_mut(&fresh) {
+            record.state = RecordState::Placed(key);
+        }
+    }
+
+    /// The old image's charge is refunded and the fresh one takes its place on the old record, so
+    /// the record count and the totals stay at one frame.
+    pub fn settle_replacement(&mut self, old: u32, fresh: u32) {
+        let Some(fresh_record) = self.records.remove(&fresh) else {
+            return;
+        };
+        let Some(old_record) = self.records.get_mut(&old) else {
+            return;
+        };
+        let refund = std::mem::replace(&mut old_record.charge, fresh_record.charge);
+        let totals = &mut self.totals;
+        totals.bytes = totals.bytes.saturating_sub(refund.bytes);
+        totals.cells = totals.cells.saturating_sub(refund.cells);
+        totals.transmissions = totals.transmissions.saturating_sub(refund.transmissions);
+        totals.placements = totals.placements.saturating_sub(refund.placements);
+    }
+
+    fn assign_gate_id(&mut self) -> Option<u32> {
+        while self.next_gate_id != 0 {
+            let id = self.next_gate_id;
+            self.next_gate_id -= 1;
+            if !self.records.contains_key(&id) {
+                return Some(id);
+            }
+        }
+        None
     }
 
     pub fn virtual_live_bytes(&self) -> u64 {
@@ -368,6 +450,9 @@ impl KittyGate {
         rule: DeleteRule,
         out: &mut Vec<GateItem>,
     ) {
+        if let Some(named) = named_image_id(&image) {
+            self.records.remove(&named);
+        }
         match image {
             KittyImage::Delete { what, .. } => self.judge_delete(what, rule, out),
             KittyImage::Display {
@@ -491,6 +576,7 @@ impl KittyGate {
             },
             other => {
                 self.emulator_touched = false;
+                self.records.clear();
                 other
             }
         };
@@ -706,6 +792,19 @@ impl KittyGate {
         }
         self.try_charge(charge)?;
         self.emulator_touched = true;
+        if placement.is_some()
+            && transmit.image_id.is_none()
+            && let Some(id) = self.assign_gate_id()
+        {
+            transmit.image_id = Some(id);
+            self.records.insert(
+                id,
+                GateRecord {
+                    charge,
+                    state: RecordState::Fresh,
+                },
+            );
+        }
         transmit.data = KittyImageData::DirectBin(bytes);
         transmit.more_data_follows = false;
         let verbosity = KittyImageVerbosity::Quiet;
@@ -856,6 +955,20 @@ fn take_first_chunk(transmit: &mut KittyImageTransmit, max_len: usize) -> Option
     match std::mem::replace(&mut transmit.data, KittyImageData::DirectBin(Vec::new())) {
         KittyImageData::Direct(encoded) => decode_chunk(&encoded, max_len),
         KittyImageData::DirectBin(bytes) if bytes.len() <= max_len => Some(bytes),
+        _ => None,
+    }
+}
+
+fn named_image_id(image: &KittyImage) -> Option<u32> {
+    match image {
+        KittyImage::Display { image_id, .. } => *image_id,
+        KittyImage::Delete {
+            what: KittyImageDelete::ByImageId { image_id, .. },
+            ..
+        } => Some(*image_id),
+        KittyImage::TransmitData { transmit, .. }
+        | KittyImage::TransmitDataAndDisplay { transmit, .. }
+        | KittyImage::Query { transmit } => transmit.image_id,
         _ => None,
     }
 }

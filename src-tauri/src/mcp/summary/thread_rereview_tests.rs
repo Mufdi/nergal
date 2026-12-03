@@ -4,7 +4,6 @@
 // and leaves `summary` / `summarized_at` as they were: only Claude Code can be started with no
 // tools. The API-key backend never runs an agent, so the binary does not matter there.
 use super::*;
-use crate::config::SummaryConfig;
 use crate::db::{CrossSessionMessage, CrossSessionThread, Database};
 use std::collections::HashMap;
 use std::sync::Mutex;

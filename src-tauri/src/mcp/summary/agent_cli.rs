@@ -76,6 +76,7 @@ pub(super) fn spawn_plan(
         .and_then(|n| n.to_str())
         .unwrap_or_default();
     let mut args = cmd.args.clone();
+    let mut cwd_override = None;
     match binary {
         "claude" => args.extend(
             [
@@ -87,7 +88,20 @@ pub(super) fn spawn_plan(
             .map(String::from),
         ),
         "codex" => {
-            args.extend(["--sandbox", "read-only", "--skip-git-repo-check"].map(String::from))
+            let cwd = fresh_empty_dir()?;
+            args.extend(
+                [
+                    "--ignore-user-config",
+                    "--ephemeral",
+                    "--sandbox",
+                    "read-only",
+                    "--skip-git-repo-check",
+                    "--cd",
+                ]
+                .map(String::from),
+            );
+            args.push(cwd.to_string_lossy().into_owned());
+            cwd_override = Some(cwd);
         }
         _ => {}
     }
@@ -98,7 +112,10 @@ pub(super) fn spawn_plan(
     args.push(prompt.to_string());
     Ok(SpawnPlan {
         args,
-        cwd: fresh_empty_dir()?,
+        cwd: match cwd_override {
+            Some(cwd) => cwd,
+            None => fresh_empty_dir()?,
+        },
     })
 }
 

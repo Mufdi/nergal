@@ -51,12 +51,19 @@ pub trait SessionDelivery: Send + Sync {
     fn current_turn(&self, _session_id: &str, _owner: &crate::agents::state::OwnerKey) -> usize {
         0
     }
+    fn reserve_wake_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
+        self.current_turn(session_id, owner) + 1
+    }
     /// Emit a frontend Tauri event (best-effort; a no-op without a live app).
     fn emit(&self, event: &str, payload: Value);
     /// See [`EmitHandle`].
     fn emit_handle(&self) -> EmitHandle;
     /// Starts the readiness poll for a session whose wake was withheld. A no-op without a live app.
     fn schedule_readiness_poll(&self, _session_id: &str) {}
+    /// Owned form of [`Self::schedule_readiness_poll`] for a callback that outlives `&self`.
+    fn poll_handle(&self) -> Box<dyn Fn(&str) + Send> {
+        Box::new(|_| {})
+    }
     fn draft_clean(&self, _session_id: &str) -> bool {
         true
     }
@@ -132,6 +139,11 @@ impl SessionDelivery for AppBridge {
         super::messaging::schedule_readiness_poll_for_app(&self.app, session_id);
     }
 
+    fn poll_handle(&self) -> Box<dyn Fn(&str) + Send> {
+        let app = self.app.clone();
+        Box::new(move |session| super::messaging::schedule_readiness_poll_for_app(&app, session))
+    }
+
     fn draft_clean(&self, session_id: &str) -> bool {
         self.app
             .try_state::<crate::pty::PtyManager>()
@@ -149,6 +161,12 @@ impl SessionDelivery for AppBridge {
         Box::new(move |session, owner, ids, clear_after| {
             agents.note_consumed_at(session, owner, ids, clear_after)
         })
+    }
+
+    fn reserve_wake_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
+        self.app
+            .try_state::<crate::agents::state::AgentRuntimeState>()
+            .map_or(1, |agents| agents.reserve_wake_turn(session_id, owner))
     }
 
     fn current_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
@@ -448,7 +466,7 @@ pub fn drain_idle(
     let Some(owner) = delivery.ready_for_wake(session_id) else {
         return 0;
     };
-    let clear_after = delivery.current_turn(session_id, &owner) + 1;
+    let clear_after = delivery.reserve_wake_turn(session_id, &owner);
     // Skip if a previous wake for this session is still awaiting its submit —
     // its messages are still unconsumed, so re-pasting them would double-send.
     if !try_mark_in_flight(session_id) {
@@ -470,6 +488,7 @@ pub fn drain_idle(
     let note = wake_note(&pending);
     let emit_handle = delivery.emit_handle();
     let note_handle = delivery.note_handle();
+    let poll_handle = delivery.poll_handle();
     let db_for_settle = db.clone();
     let ids: Vec<String> = pending.iter().map(|m| m.id.clone()).collect();
     let sid_for_settle = session_id.to_string();
@@ -495,6 +514,9 @@ pub fn drain_idle(
         let noted = note_handle(&sid_for_settle, &owner, &ids, clear_after);
         if !noted && let Ok(g) = db_for_settle.lock() {
             let _ = g.requeue_cross_session_messages(&ids);
+        }
+        if !noted {
+            poll_handle(&sid_for_settle);
         }
         emit_handle(
             if noted {

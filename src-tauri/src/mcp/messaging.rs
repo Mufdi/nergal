@@ -635,6 +635,7 @@ pub fn read_messages(ctx: &DaemonContext, caller: &str, thread_id: Option<&str>)
         let noted = ctx.agents.note_consumed(caller, &owner, &ids);
         if !noted {
             ctx.with_db(|db| db.requeue_cross_session_messages(&ids))?;
+            ctx.delivery.schedule_readiness_poll(caller);
         }
         ctx.delivery.emit(
             if noted {

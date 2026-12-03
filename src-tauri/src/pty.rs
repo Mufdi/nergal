@@ -1578,6 +1578,16 @@ pub(crate) fn requeue_off_reader(
     session_id: &str,
     ids: Vec<String>,
 ) {
+    requeue_then(db, emit, session_id, ids, None);
+}
+
+fn requeue_then(
+    db: crate::db::SharedDb,
+    emit: crate::mcp::delivery::EmitHandle,
+    session_id: &str,
+    ids: Vec<String>,
+    after: Option<Box<dyn FnOnce() + Send>>,
+) {
     if ids.is_empty() {
         return;
     }
@@ -1595,18 +1605,34 @@ pub(crate) fn requeue_off_reader(
             "crossmsg:requeued",
             serde_json::json!({ "session": session_id, "count": ids.len() }),
         );
+        if let Some(after) = after {
+            after();
+        }
     });
 }
 
+/// The poll is scheduled only while the session still has a PTY: a dead session has nothing to
+/// redeliver to, and its next PTY starts its own poll.
 pub(crate) fn requeue_off_reader_then(
     db: crate::db::SharedDb,
     emit: crate::mcp::delivery::EmitHandle,
-    _agents: crate::agents::state::AgentRuntimeState,
+    agents: crate::agents::state::AgentRuntimeState,
     session_id: &str,
     ids: Vec<String>,
-    _schedule_poll: Box<dyn FnOnce() + Send>,
+    schedule_poll: Box<dyn FnOnce() + Send>,
 ) {
-    requeue_off_reader(db, emit, session_id, ids);
+    let session = session_id.to_string();
+    requeue_then(
+        db,
+        emit,
+        session_id,
+        ids,
+        Some(Box::new(move || {
+            if agents.live_pty(&session).is_some() {
+                schedule_poll();
+            }
+        })),
+    );
 }
 
 pub(crate) fn requeue_released(app: &AppHandle, session_id: &str, ids: Vec<String>) {
@@ -1617,14 +1643,25 @@ pub(crate) fn requeue_released(app: &AppHandle, session_id: &str, ids: Vec<Strin
     let Some(db) = app.try_state::<crate::db::SharedDb>() else {
         return;
     };
-    let app = app.clone();
-    requeue_off_reader(
+    let emit_app = app.clone();
+    let emit: crate::mcp::delivery::EmitHandle = Box::new(move |event, payload| {
+        let _ = emit_app.emit(event, payload);
+    });
+    let Some(agents) = app.try_state::<crate::agents::state::AgentRuntimeState>() else {
+        requeue_off_reader(db.inner().clone(), emit, session_id, ids);
+        return;
+    };
+    let poll_app = app.clone();
+    let poll_session = session_id.to_string();
+    requeue_off_reader_then(
         db.inner().clone(),
-        Box::new(move |event, payload| {
-            let _ = app.emit(event, payload);
-        }),
+        emit,
+        agents.inner().clone(),
         session_id,
         ids,
+        Box::new(move || {
+            crate::mcp::messaging::schedule_readiness_poll_for_app(&poll_app, &poll_session);
+        }),
     );
 }
 

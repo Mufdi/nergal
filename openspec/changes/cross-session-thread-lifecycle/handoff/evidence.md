@@ -121,3 +121,10 @@ Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
 - User decision (2026-12-03): thread summaries run only on a tool-free backend (Claude Code CLI or API key); with Codex or any other command the thread closes without a new summary. Revision 2 in `design.md`; task 7.8; task 5.5 rewritten.
 - Red (sonnet): `mcp/summary/thread_rereview_tests.rs`, `mcp/summary/codex_isolation_tests.rs`, `db/cross_session_wake_reserve_tests.rs`, `pty_requeue_poll_tests.rs`; 21 tests, 14 failing on assertions, 7 guards. Stubs: `ThreadSummaryEnv::agent_cli_binary`, `AgentRuntimeState::reserve_wake_turn`, `pty::requeue_off_reader_then`. Possible flake noted by the test-writer (2 s wait in `pty_requeue_poll_tests` under compile load); watched in Green.
 - The `.deb` build started before this Red step was stopped (the tree changed under it); it is rebuilt after Green.
+
+## Group 7.8 — Green (2026-12-03)
+
+- Builder (sonnet): `reserve_wake_turn` (`max(reserved, current) + 1`, reset with the owner's notes) used by `drain_idle`; `requeue_off_reader_then` schedules the readiness poll after a requeue while the session still has a PTY, used by every requeue path (refused note, `read_messages` refusal, owner replacement, sweeper); `run_thread_summary` skips the agent-CLI backend unless the binary is `claude` (`ThreadSummaryEnv::agent_cli_binary`); Codex plan adds `--ignore-user-config`, `--ephemeral`, `--cd <temp dir>`; `flatten_lines` covers U+2028, U+2029, U+0085.
+- Flake check: `pty_requeue_poll_tests` passed 5 of 5 runs.
+- Locked-test conflict, ruling (orchestrator, lint only): unused `use crate::config::SummaryConfig;` in `thread_rereview_tests.rs` broke `clippy --all-targets -D warnings`; removed and re-locked. No assertion changed.
+- `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2366 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean. Frontend untouched in this step (`pnpm test` 1551 passed per the Builder).

@@ -215,6 +215,7 @@ struct LivePty {
     owner_identity: Option<OwnerIdentity>,
     notes: Vec<(usize, Vec<String>)>,
     turns_started: usize,
+    reserved_turn: usize,
 }
 
 impl LivePty {
@@ -231,6 +232,7 @@ impl LivePty {
 
     fn release_notes(&mut self) -> Vec<String> {
         self.turns_started = 0;
+        self.reserved_turn = 0;
         std::mem::take(&mut self.notes)
             .into_iter()
             .flat_map(|(_, ids)| ids)
@@ -351,6 +353,7 @@ impl AgentRuntimeState {
                 owner_identity: None,
                 notes: Vec::new(),
                 turns_started: 0,
+                reserved_turn: 0,
             },
         );
     }
@@ -505,7 +508,14 @@ impl AgentRuntimeState {
     }
 
     pub fn reserve_wake_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
-        self.current_turn(session_id, owner) + 1
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return 1;
+        };
+        if live.owner_key() != *owner {
+            return 1;
+        }
+        live.reserved_turn = live.reserved_turn.max(live.turns_started) + 1;
+        live.reserved_turn
     }
 
     /// Notes only while `owner` is still the current owner, so a wake decided for an owner that

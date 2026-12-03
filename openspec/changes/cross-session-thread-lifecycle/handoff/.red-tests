@@ -15,7 +15,7 @@ d9ee51b10bf06e3e6be5bf56f5b9dd15b0895632  src-tauri/src/pty_requeue_reader_tests
 b19333b185a698ac49cf88a6ba63edbe39356294  src-tauri/src/mcp/messaging_relay_review_tests.rs
 7e111daac9fd2ac3629ec833834e8044c2e4d1a6  src-tauri/src/mcp/messaging_poll_scheduled_tests.rs
 c898336fe49e4640fe95bd280b2c60eea5c6e7c0  src-tauri/src/mcp/summary/isolation_tests.rs
-7deef76c87ced20c8c8e44149e24b281c1caeaa6  src-tauri/src/mcp/summary/thread_rereview_tests.rs
+fe8f54685317f91de25740a3f27fdcaa236f9213  src-tauri/src/mcp/summary/thread_rereview_tests.rs
 1633bd639a53546e93b1c15b6a1983f8230abc95  src-tauri/src/mcp/summary/codex_isolation_tests.rs
 23155a35c4c7f119da605830994af97e13aedba1  src-tauri/src/db/cross_session_wake_reserve_tests.rs
 c5cc68460013f3e9956d5cfbe4b07ca859f88e45  src-tauri/src/pty_requeue_poll_tests.rs

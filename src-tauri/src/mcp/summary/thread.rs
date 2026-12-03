@@ -46,7 +46,7 @@ pub trait ThreadSummaryEnv: Send + Sync {
 
 /// A body with a line break could forge another session's `<name>: <body>` line.
 fn flatten_lines(body: &str) -> String {
-    body.split(['\r', '\n'])
+    body.split(['\r', '\n', '\u{2028}', '\u{2029}', '\u{0085}'])
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -78,6 +78,22 @@ fn tail_lines(lines: &[String], budget: usize) -> String {
     }
     kept.reverse();
     kept.join("\n")
+}
+
+/// Only Claude Code can be started with no tools, and the thread text is untrusted.
+fn tool_free_backend(env: &dyn ThreadSummaryEnv, participants: &[String]) -> bool {
+    let uses_agent_cli = participants
+        .iter()
+        .any(|p| env.summary_backend(p) == Some(SummaryBackend::AgentCli));
+    if !uses_agent_cli {
+        return true;
+    }
+    env.agent_cli_binary().is_none_or(|binary| {
+        std::path::Path::new(&binary)
+            .file_name()
+            .and_then(|n| n.to_str())
+            == Some("claude")
+    })
 }
 
 pub async fn run_thread_summary(
@@ -119,6 +135,9 @@ pub async fn run_thread_summary(
         )
     });
     if !opted_in || messages.is_empty() {
+        return ThreadSummaryOutcome::Skipped;
+    }
+    if !tool_free_backend(env, &thread.participants) {
         return ThreadSummaryOutcome::Skipped;
     }
 
@@ -230,6 +249,16 @@ impl ThreadSummaryEnv for AppThreadSummaryEnv {
             .find(|s| s.id == session_id)
             .map(|s| s.name.clone())
             .filter(|n| !n.trim().is_empty())
+    }
+
+    fn agent_cli_binary(&self) -> Option<String> {
+        let cfg = Config::load();
+        self.app
+            .try_state::<AgentRuntimeState>()
+            .and_then(|agents| {
+                agents.headless_print_command(cfg.default_agent.as_deref().unwrap_or("claude-code"))
+            })
+            .map(|cmd| cmd.binary)
     }
 
     async fn summarize(&self, instruction: &str, text: &str) -> Result<String> {

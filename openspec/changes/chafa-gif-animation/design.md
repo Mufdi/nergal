@@ -50,7 +50,7 @@ Alternatives (asked, user chose D1):
 
 To reuse an id, Nergal must know it. The gate gives every forwarded id-less `a=T` an id from its own range, counting down from `u32::MAX - 1`, and keeps a record per gate id: its charge (bytes, cells), and, once placed, its screen, anchor and footprint. The gate writes the id into the forwarded transmission. Programs never learn it: every forwarded action is quiet, so no reply carries it.
 
-Why not `u32::MAX`: a gate id becomes wezterm's `max_image_id` (`kitty.rs:831`), and an image number (`I=`) would make wezterm compute `max_image_id + 1` (`kitty.rs:759`), which overflows at `u32::MAX`. The gate already drops every action with an image number (`kitty_gate.rs:380`, `:727-729`); the range start keeps one more step of margin, and a test pins the invariant that no `I=` action reaches the emulator.
+Why not `u32::MAX`: a gate id becomes wezterm's `max_image_id` (`kitty.rs:831`), and an image number (`I=`) would make wezterm compute `max_image_id + 1` (`kitty.rs:759`), which overflows at `u32::MAX`. The gate already drops every action with an image number (`kitty_gate.rs:466`, `:837`); the range start keeps one more step of margin, and a test pins the invariant that no `I=` action reaches the emulator.
 
 One anchor, one record: when the session records the placement of a fresh gate id, it drops the anchor of any older record with the same key (screen, anchor, footprint). Without this, a frame that failed the intact check (for example after tty echo landed on the anchor row) would leave two records on one key, the lookup could keep finding the stale one, and the stack would grow back to 8 (iprev round 1).
 
@@ -78,7 +78,7 @@ The replacement does not count as a delete. If the stack check drops the placeme
 
 Order of charging: the gate charges the new image at judge time, before any refund, so a frame that fits only after the refund is dropped, and several frames in one PTY read are all charged before the first settles. For chafa a frame is about 90 KiB of base64, larger than one PTY read, and from the second frame on each charge is matched by a refund, so the totals stay at about one frame. A single frame bigger than the remaining room is dropped as today.
 
-`admit` (the unkeyed FRI-613 entry, `kitty_gate.rs:284-302`) keeps its signature. It also reaches `forward`, so its id-less `a=T` get gate ids and records too; those records are never placed, never replaced and stay bounded by the transmission cap.
+`admit` (the unkeyed FRI-613 entry, `kitty_gate.rs:368`) keeps its signature. It also reaches `forward`, so its id-less `a=T` get gate ids and records too; those records are never placed, never replaced and stay bounded by the transmission cap.
 
 ### D4. Sixel: honor a trailing graphics newline, at most one row
 

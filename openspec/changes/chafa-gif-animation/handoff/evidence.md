@@ -45,3 +45,18 @@ Base `c13c0e73` (main). The commits since the last verified code (`a0716ebb`) ar
 | 6c. Secrets | PASS | gitleaks clean |
 | 6d. Local paths | PASS | none |
 | 2. Red locks | PASS | 3 locked file(s) unchanged |
+
+## Review fixes (2026-12-03)
+
+- Adversarial review (opus): VERDICT FIX, 1 Important (I1 pre-claimed gate id) + 5 nits; details in `REVIEW.md`.
+- Spec + design updated through the native flow (new scenarios "An id the program used first is never handed out", "A frame that fits only after the refund is dropped").
+- Test-writer (sonnet) appended both tests to `session_kitty_replace_tests.rs`: the first FAILED on "the gate reused the program's id: [4294967294]"; the second passed (guard). Re-locked.
+- Builder (sonnet): `program_ids` set + nits 2, 3, 5. Locks verified unchanged afterwards.
+- Builder verify: clippy `--all-targets -D warnings` clean (only the pre-existing `pulldown-cmark` manifest warning); `cargo test`: `ok. 2247 passed; 0 failed; 5 ignored`; rustfmt check OK.
+- Orchestrator: nit 4 re-anchored in design.md and implementation.md; `openspec validate` green.
+- Commits: `93da3d06` (Green), `c88e7b11` (review fixes).
+
+## Build and timing (2026-12-03)
+
+- `.deb` built 11:41 from `c88e7b11` (`pnpm tauri build --bundles deb`; the signing-key error at the end is the known one, the bundle is written).
+- Release timing after the review fixes: `the_worst_stacking_of_1024_placements_stays_under_two_seconds ... ok` (`1 passed`, 0.01s).

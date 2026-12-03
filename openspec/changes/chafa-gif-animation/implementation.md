@@ -14,7 +14,7 @@
 - `advance_bytes` (`:335-381`) has a fast path (`:368-375`) that applies a whole batch with `perform_actions` when there is no kitty action and no pending terminator swallow. Every other batch goes through the gate and `apply_items`.
 - Cursor and stable rows: `self.terminal.cursor_pos()` (visible row `y`, column `x`) is already used at `session.rs:438`; `screen().visible_row_to_stable_row(vis)` exists (`WZ/term/src/screen.rs:535`); `is_alt_screen_active()` is public on the terminal state (`WZ/term/src/terminalstate/mod.rs:752`).
 - Cell image ids: `cell.attrs().images()` lists a cell's `ImageCell`s (used at `session.rs:459-463`); `ImageCell::image_id()` is public (`WZ/termwiz/src/image.rs:158`). Reading lines: `screen.phys_row(row)` + `lines_in_phys_range(phys..phys + 1)` (pattern at `session.rs:452-466`, needed because `with_phys_lines` slices a wrapped ring buffer).
-- wezterm replacement by id: `record_id_to_data` drops the old data for a nonzero id (`WZ/term/src/terminalstate/kitty.rs:37-44`); `kitty_img_place` removes the id's previous placements before drawing (`:103-105`), and the removal detaches the id from every cell of every recorded stable row (`:292-330`). An id-less image is stored under id 0 (`:753-756`), and both replacement steps skip id 0 (`:38`, `:103`). `max_image_id + 1` (`:759`) is used only for an image number (`I=`), and `max_image_id` follows the highest id seen (`:831`); the gate drops every action with an image number (`kitty_gate.rs:380`, `:727-729`), so gate ids never meet that path. Gate ids start at `u32::MAX - 1` for margin.
+- wezterm replacement by id: `record_id_to_data` drops the old data for a nonzero id (`WZ/term/src/terminalstate/kitty.rs:37-44`); `kitty_img_place` removes the id's previous placements before drawing (`:103-105`), and the removal detaches the id from every cell of every recorded stable row (`:292-330`). An id-less image is stored under id 0 (`:753-756`), and both replacement steps skip id 0 (`:38`, `:103`). `max_image_id + 1` (`:759`) is used only for an image number (`I=`), and `max_image_id` follows the highest id seen (`:831`); the gate drops every action with an image number (`kitty_gate.rs:466`, `:837`), so gate ids never meet that path. Gate ids start at `u32::MAX - 1` for margin.
 - wezterm stacks kitty images: `attach_image` inserts by z-index without removing anything (`WZ/termwiz/src/cell.rs:444-455`).
 - Image bytes reach the frontend by content hash with weak references (`src-tauri/src/terminal/image_fetch.rs:103-110`), so reusing an image id across frames never serves a stale frame.
 
@@ -84,3 +84,11 @@ One Builder, one group per step; tests come first per `tasks.md`.
 - Phase 3, double counting `-` inside raster padding → `y_end` counts only `NewLine` items, never data rows.
 - Phase 4, the fast path becoming slower → the split only happens when a `Sixel` action is present; the mode scan is one match per action.
 - All phases: existing kitty, placeholder and APC guard suites must stay green (`cargo test` under `src-tauri`).
+
+## Post-implementation anchors (after the work landed)
+
+The facts above cite the base commit. After the change, on branch `fri-646-chafa-gif-animation`:
+
+- `kitty_gate.rs`: `FIRST_GATE_ID` `:116`; `KittyGate` (with `records`, `program_ids`, `next_gate_id`) `:206`; `is_fresh` `:307`; `find_anchor` `:313`; `record_place` `:320`; `settle_replacement` `:336`; `assign_gate_id` `:351` (skips `records` and `program_ids`, `:355`); `admit` `:368`; `judge` `:447` (forget-on-name first); `program_ids` inserts on forwarded placements `:486`, deletes `:589` and transmissions `:804`; `judge_delete` `:539`; `forward` `:790` (gate id assignment); `check_transmit` `:835`; `fits`/`try_charge` `:902-921`; `placement_cells` `:1012`.
+- `session.rs`: `advance_bytes` `:360` (fast path through `perform_with_sixel_rows`); `perform_with_sixel_rows` `:408`; `cell_pixels` `:436`; `apply_items` `:458`; `place_key` `:507`; `footprint_holds_image` `:518`; `stack_is_full` `:546` (`skip` parameter).
+- `sixel_cursor.rs`: `SixelModes::observe` and `needs_extra_row`.

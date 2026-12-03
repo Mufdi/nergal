@@ -1,0 +1,20 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "terminal-wezterm",
+  "tracker": { "system": "linear", "id": "FRI-646", "pending": [] },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": { "rounds": 3, "verdict": "APPROVED" },
+  "interview_answers": {
+    "kitty_cap_approach": "In-place replacement (user, 2026-12-03): an id-less a=T placed exactly over the previous id-less image (same screen, anchor, c x r, cells intact) reuses its id and refunds its charge; every other action keeps the FRI-613 lifetime caps. Live counts for every cap and simply raising caps were rejected.",
+    "no_wezterm_fork": "Settled in FRI-613: no fork or upgrade of wezterm/termwiz; Nergal owns the parser and compensates there.",
+    "edge_case_scope": "User (FRI-624, standing): plan for realistic programs (chafa, yazi, Claude Code); only crashes, file access, unintended PTY replies or unbounded memory/CPU matter beyond them. Do not hunt pathological edge cases.",
+    "yazi": "yazi previews only the first GIF frame in every terminal (sxyazi/yazi#1195); documented as expected, no change.",
+    "walk_tables": "Reduced walk tables: only what needs the user's eye in the real app; edge cases go to automated tests."
+  },
+  "events": [
+    { "ts": "2026-12-03", "type": "validated", "note": "openspec validate green; iprev opus 3 rounds: R1 REVISE (10: 1 high, 5 medium, 4 low), R2 REVISE (4: 1 high, 1 medium, 2 low), R3 APPROVED (1 low, informational)" }
+  ]
+}

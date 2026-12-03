@@ -46,8 +46,8 @@ impl SessionDelivery for CaptureDelivery {
         *self.settle.lock().unwrap() = Some(on_settled);
         Ok(())
     }
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
     fn emit(&self, _event: &str, _payload: serde_json::Value) {}
     fn emit_handle(&self) -> EmitHandle {

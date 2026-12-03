@@ -591,7 +591,7 @@ fn record_turn_end_owner(
     session_id: &str,
     top_level: bool,
     walk: &PeerWalk,
-) {
+) -> Vec<String> {
     let ends_turn = match event {
         HookEvent::Stop { .. } | HookEvent::SessionStart { .. } => top_level,
         HookEvent::Notification {
@@ -600,8 +600,9 @@ fn record_turn_end_owner(
         _ => false,
     };
     if !ends_turn {
-        return;
+        return Vec::new();
     }
+    let mut released = Vec::new();
     if let (Some(pty_id), Some(owner)) = (
         agent_state.live_pty(session_id),
         turn_owner_of_walk(agent_state, session_id, walk),
@@ -611,12 +612,31 @@ fn record_turn_end_owner(
             crate::agents::state::TurnOwner::Group(group) => Some(group),
             crate::agents::state::TurnOwner::Completed => None,
         };
-        agent_state.record_turn_owner(session_id, &pty_id, owner);
+        released = agent_state.record_turn_owner(session_id, &pty_id, owner);
         #[cfg(unix)]
         if let Some(identity) = group.and_then(|g| owner_identity_of_walk(g, walk)) {
-            agent_state.record_owner_identity(session_id, &pty_id, identity);
+            released.extend(agent_state.record_owner_identity(session_id, &pty_id, identity));
         }
     }
+    released
+}
+
+#[cfg(target_os = "linux")]
+fn end_owner_for_session_end(
+    agent_state: &AgentRuntimeState,
+    session_id: &str,
+    walk: &PeerWalk,
+) -> Vec<String> {
+    agent_state.end_owner(session_id, &walk.ancestors)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn end_owner_for_session_end(
+    agent_state: &AgentRuntimeState,
+    session_id: &str,
+    _walk: &PeerWalk,
+) -> Vec<String> {
+    agent_state.clear_turn_owner(session_id)
 }
 
 #[cfg(unix)]
@@ -826,7 +846,13 @@ fn handle_hook_line(
     match serde_json::from_str::<HookEvent>(line) {
         Ok(event) => {
             if let Some(sid) = nergal_sid.as_deref() {
-                record_turn_end_owner(agent_state, &event, sid, top_level, walk);
+                let mut released = record_turn_end_owner(agent_state, &event, sid, top_level, walk);
+                if let HookEvent::SessionEnd { reason, .. } = &event
+                    && crate::hooks::events::disarms_on_session_end(top_level, reason.as_deref())
+                {
+                    released.extend(end_owner_for_session_end(agent_state, sid, walk));
+                }
+                crate::pty::requeue_released(app, sid, released);
             }
             process_event(
                 app,
@@ -1453,11 +1479,19 @@ fn process_event(
         } = event
     {
         let csid = nergal_session_id.unwrap_or(session_id);
+        agent_state.clear_owner_notes(csid, &agent_state.owner_key(csid));
         agent_state.set_session_background(csid, background_tasks.clone(), session_crons.clone());
         agent_state.set_session_last_message(csid, last_assistant_message.clone());
         if let Ok(guard) = db.lock() {
             record_stop_marker(&guard, csid, transcript_path.as_deref(), true);
         }
+    }
+
+    if top_level
+        && let Some(csid) = nergal_session_id
+        && matches!(event, HookEvent::UserPromptSubmit { .. })
+    {
+        agent_state.mark_turn_start(csid, &agent_state.owner_key(csid));
     }
 
     if top_level
@@ -1656,7 +1690,6 @@ fn process_event(
             if let Some(csid) = nergal_session_id
                 && crate::hooks::events::disarms_on_session_end(top_level, reason.as_deref())
             {
-                agent_state.clear_turn_owner(csid);
                 // A late SessionEnd from a dead process must not disarm the newer live PTY.
                 if let Some(live) = agent_state.live_pty(csid)
                     && agent_state.program_status_armed(csid, &live)

@@ -202,7 +202,7 @@ pub async fn readiness_poll_source(
         {
             return 0;
         }
-        if delivery.ready_for_wake(&session_id) {
+        if delivery.ready_for_wake(&session_id).is_some() {
             let pasted = delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled);
             if pasted == 0
                 && !delivery::is_in_flight(&session_id)
@@ -652,7 +652,7 @@ pub fn send_to_session(
             });
         }
         "queued"
-    } else if !ctx.delivery.ready_for_wake(to) {
+    } else if ctx.delivery.ready_for_wake(to).is_none() {
         schedule_readiness_poll_source(
             ctx.db.clone(),
             ctx.agents.clone(),
@@ -686,9 +686,13 @@ pub fn read_messages(ctx: &DaemonContext, caller: &str, thread_id: Option<&str>)
     }
     let ids: Vec<String> = pending.iter().map(|m| m.id.clone()).collect();
     if !ids.is_empty() {
+        let owner = ctx.agents.owner_key(caller);
         let now = now_secs();
         let deadline_secs = Config::load().cross_session.deadline_secs;
         ctx.with_db(|db| db.mark_cross_session_agent_consumed(&ids, now, deadline_secs))?;
+        if !ctx.agents.note_consumed(caller, &owner, &ids) {
+            ctx.with_db(|db| db.requeue_cross_session_messages(&ids))?;
+        }
         ctx.delivery.emit(
             "crossmsg:agent-consumed",
             json!({ "session": caller, "count": ids.len() }),
@@ -776,7 +780,7 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
 /// when the feature is off. Closing notifies the UI (`crossmsg:thread-closed`);
 /// the safety net for the accepted at-most-once limitation (finding 9).
 pub async fn run_deadline_sweeper(app: tauri::AppHandle, db: crate::db::SharedDb) {
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         if !Config::load().cross_session.enabled {
@@ -797,6 +801,11 @@ pub async fn run_deadline_sweeper(app: tauri::AppHandle, db: crate::db::SharedDb
                 "crossmsg:thread-closed",
                 json!({ "thread_id": t.id, "reason": "deadline" }),
             );
+        }
+        if let Some(agents) = app.try_state::<AgentRuntimeState>() {
+            for (session, ids) in agents.stale_owner_notes() {
+                crate::pty::requeue_released(&app, &session, ids);
+            }
         }
     }
 }

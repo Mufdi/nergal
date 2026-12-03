@@ -541,7 +541,7 @@ pub fn notify_outcome(
                     .is_some_and(|a| a.mode == "idle"));
         // Idle and ready → wake now; on a wake failure, queue for the next idle drain
         // rather than dropping it. Working/awaiting or not ready → queue (never paste now).
-        if idle && !delivery.ready_for_wake(requesting_session) {
+        if idle && delivery.ready_for_wake(requesting_session).is_none() {
             gate.enqueue_outcome(requesting_session, note);
             delivery.schedule_readiness_poll(requesting_session);
         } else if idle {
@@ -571,7 +571,7 @@ pub fn drain_worktree_outcomes(
     delivery: &dyn SessionDelivery,
     session_id: &str,
 ) {
-    if !delivery.ready_for_wake(session_id) {
+    if delivery.ready_for_wake(session_id).is_none() {
         return;
     }
     if !crate::mcp::delivery::try_mark_in_flight(session_id) {

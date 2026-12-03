@@ -146,3 +146,16 @@ fn observe_sets_and_resets_both_modes_and_clears_them_on_full_reset() {
     feed(&mut modes, b"\x1b[?80h\x1bc");
     assert_eq!(modes, SixelModes::default());
 }
+
+#[test]
+fn chafa_1_8_raster_cut_down_to_a_multiple_of_six_needs_the_extra_row() {
+    for (cell_h, rows) in [(17u32, 26u32), (19, 23), (20, 22)] {
+        let h = rows * cell_h / 6 * 6;
+        assert!(h < rows * cell_h, "cell height {cell_h} must lose pixels");
+        let sixel = sixel_from(Some((16, h)), (h / 6) as usize, true);
+        assert!(
+            needs_extra_row(&sixel, cell_h, SixelModes::default()),
+            "cell height {cell_h}"
+        );
+    }
+}

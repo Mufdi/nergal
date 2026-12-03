@@ -65,7 +65,7 @@ One Builder, one group per step; tests come first per `tasks.md`.
 ### 3. Sixel rule (`sixel_cursor.rs`)
 
 - `SixelModes { display_mode: bool, scrolls_right: bool }` with `observe(&Action)`: set/reset on `CSI::Mode(Mode::SetDecPrivateMode|ResetDecPrivateMode(DecPrivateMode::Code(SixelDisplayMode|SixelScrollsRight)))`, clear both on `Action::Esc(Esc::Code(EscCode::FullReset))`.
-- `fn needs_extra_row(sixel: &Sixel, cell_height: u32, modes: SixelModes) -> bool`: false when either mode is on, when width or height is 0, or when `w * h * 4 > 100_000_000` (mirror of `check_image_dimensions`, computed in `u64`); else `h_cells = ceil(h / cell_h)`, `y_end = 6 * count(NewLine)`, return `y_end / cell_h > h_cells - 1`. Guard `cell_height` with `max(1)`.
+- `fn needs_extra_row(sixel: &Sixel, cell_height: u32, modes: SixelModes) -> bool`: false when either mode is on, when width or height is 0, or when `w * h * 4 > 100_000_000` (mirror of `check_image_dimensions`, computed in `u64`); else true when the last `SixelData` item that is `Data`, `Repeat` or `NewLine` is a `NewLine` (design Revision 1). `cell_height` is no longer used by the rule; keep the parameter only if a locked test calls it with one.
 
 ### 4. Apply path (`session.rs`)
 

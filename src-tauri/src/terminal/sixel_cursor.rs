@@ -32,9 +32,10 @@ impl SixelModes {
     }
 }
 
-/// Mirrors wezterm's image placement: it leaves the cursor on the image's last row, while xterm
-/// (and chafa 1.8) expect a trailing `-` to move it one row lower.
-pub(crate) fn needs_extra_row(sixel: &Sixel, cell_height: u32, modes: SixelModes) -> bool {
+/// wezterm leaves the cursor on the image's last row, but xterm (and chafa 1.8) expect it one row
+/// lower. chafa 1.8 cuts the raster to a multiple of 6 and always ends with `-`, so a trailing
+/// NewLine is the signal rather than any comparison against the cell grid.
+pub(crate) fn needs_extra_row(sixel: &Sixel, _cell_height: u32, modes: SixelModes) -> bool {
     if modes.display_mode || modes.scrolls_right {
         return false;
     }
@@ -42,14 +43,13 @@ pub(crate) fn needs_extra_row(sixel: &Sixel, cell_height: u32, modes: SixelModes
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) * 4 > MAX_IMAGE_BYTES {
         return false;
     }
-    let cell_height = u64::from(cell_height.max(1));
-    let height_in_cells = u64::from(height).div_ceil(cell_height);
-    let bands = sixel
-        .data
-        .iter()
-        .filter(|item| matches!(item, SixelData::NewLine))
-        .count() as u64;
-    (6 * bands) / cell_height > height_in_cells - 1
+    let last_drawing = sixel.data.iter().rev().find(|item| {
+        matches!(
+            item,
+            SixelData::Data(_) | SixelData::Repeat { .. } | SixelData::NewLine
+        )
+    });
+    matches!(last_drawing, Some(SixelData::NewLine))
 }
 
 #[cfg(test)]

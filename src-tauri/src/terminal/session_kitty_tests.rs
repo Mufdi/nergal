@@ -179,10 +179,15 @@ fn fingerprint(term: &Terminal) -> Vec<String> {
         .collect()
 }
 
+// No `-` after the last band: a trailing one makes Nergal add a line feed the emulator's own
+// parser does not, which this parity corpus must not exercise.
 fn sixel_64x48() -> Vec<u8> {
     let mut bytes = b"\x1bPq\"1;1;64;48#0;2;100;0;0".to_vec();
-    for _ in 0..8 {
-        bytes.extend_from_slice(b"#0!64~-");
+    for band in 0..8 {
+        if band > 0 {
+            bytes.push(b'-');
+        }
+        bytes.extend_from_slice(b"#0!64~");
     }
     bytes.extend_from_slice(b"\x1b\\");
     bytes

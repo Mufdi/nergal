@@ -128,3 +128,20 @@ fn a_mode_set_in_one_read_applies_in_a_later_read_with_kitty_actions() {
     feed(&mut s, &[b"\x1b_Ga=d,d=a\x1b\\", &sixel_16x16(1)]);
     assert_eq!(cursor(&mut s), (5, 5));
 }
+
+#[test]
+fn chafa_1_8_frames_cut_below_the_cell_grid_stay_in_place() {
+    let mut s =
+        TerminalSession::new_with_pixels(80, 24, Some(640), Some(408), Box::new(std::io::sink()));
+    let mut frame = b"\x1bPq\"1;1;32;66".to_vec();
+    for _ in 0..11 {
+        frame.extend_from_slice(b"#0!32~-");
+    }
+    frame.extend_from_slice(b"\x1b\\\x1b[4A");
+    feed(&mut s, &[&at(5, 1)]);
+    for n in 0..20 {
+        feed(&mut s, &[&frame]);
+        assert_eq!(cursor(&mut s), (5, 1), "frame {n}");
+    }
+    assert_eq!(rows_with_images(&mut s), vec![5, 6, 7, 8]);
+}

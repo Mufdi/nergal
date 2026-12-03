@@ -12,11 +12,16 @@
 - [x] 2.3 `session.rs`: one apply helper used by the fast path and by every `perform_actions` in `apply_items`; mode tracking on every action; one `LineFeed` right after a qualifying sixel (implementation.md §4)
 - [x] 2.4 `sixel_zero_pixel_tests.rs` and the image-run suites stay green unchanged
 
-## 3. Verification
+## 3. Walk fix: sixel rule follows the trailing `-` (Revision 1)
 
-- [x] 3.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` green; `rustfmt --edition 2024 --config skip_children=true` on every touched Rust file (never bare `cargo fmt`); `npx tsc --noEmit` green
-- [x] 3.2 `~/.claude/skills/work/scripts/work-gates.sh` green, output in `handoff/evidence.md`
-- [x] 3.3 Release-profile timing test `the_worst_stacking_of_1024_placements_stays_under_two_seconds` still under 2 s (`cargo test --release -- --ignored`)
-- [ ] 3.4 Walk (installed `.deb`, a session terminal): `chafa -f kitty <animated gif>` animates in place with no notice for at least 60 s
-- [ ] 3.5 Walk: `chafa -f sixel <animated gif>` animates in place, without climbing
-- [ ] 3.6 Walk: `chafa -f iterm <animated gif>` still animates; a static `chafa -f sixel <png>` followed by a shell prompt leaves the prompt right below the image
+- [x] 3.1 Test (Red): spec scenario "chafa 1.8 frames stay in place when the cell height is not a multiple of 6" (session with 17-pixel cells); pure tests of `needs_extra_row` with chafa 1.8's real framing for cell heights 17, 19 and 20 (raster height = cell rows × cell height cut down to a multiple of 6, a `-` after every band) → true
+- [x] 3.2 `sixel_cursor.rs`: the extra row depends only on a trailing `-` after the last band (implementation.md §3); existing sixel tests stay green
+
+## 4. Verification
+
+- [x] 4.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` green; `rustfmt --edition 2024 --config skip_children=true` on every touched Rust file (never bare `cargo fmt`); `npx tsc --noEmit` green
+- [x] 4.2 `~/.claude/skills/work/scripts/work-gates.sh` green, output in `handoff/evidence.md`
+- [x] 4.3 Release-profile timing test `the_worst_stacking_of_1024_placements_stays_under_two_seconds` still under 2 s (`cargo test --release -- --ignored`)
+- [x] 4.4 Walk (installed `.deb`, a session terminal): `chafa -f kitty <animated gif>` animates in place with no notice for at least 60 s
+- [ ] 4.5 Walk: `chafa -f sixel <animated gif>` animates in place, without climbing
+- [x] 4.6 Walk: `chafa -f iterm <animated gif>` still animates; a static `chafa -f sixel <png>` followed by a shell prompt leaves the prompt right below the image

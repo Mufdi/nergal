@@ -1,5 +1,19 @@
 ## MODIFIED Requirements
 
+### Requirement: Nergal parses the PTY output and applies the actions
+
+The system SHALL parse every terminal's PTY output with its own termwiz parser, from the same wezterm revision as the emulator, and SHALL apply the resulting actions to the emulator with `perform_actions`. Every action other than a kitty graphics action SHALL be applied unchanged and in order, with one addition: after a sixel image that ends with a graphics newline, one line feed follows it (requirement "A sixel image that ends with a graphics newline moves the cursor one row lower"). The emulator's own byte parser SHALL NOT be used, so the kitty gate and the emulator never disagree on where a sequence starts or ends.
+
+#### Scenario: Ordinary output is unchanged
+
+- **WHEN** the PTY output carries `hello`, `ESC [ 31 m`, `world` and `ESC ] 0 ; title BEL`
+- **THEN** the grid and the title SHALL be the same as with the emulator's own parser
+
+#### Scenario: A sequence split across reads is parsed once
+
+- **WHEN** one PTY read ends with `ESC [ 3` and the next starts with `1 m red`
+- **THEN** `red` SHALL be printed in red
+
 ### Requirement: Kitty memory stays under a lifetime cap per terminal
 
 The system SHALL keep, per terminal and for the terminal's whole life, these forwarded totals: image bytes, counting each transmission at the larger of width × height × 4 and 4 KiB; placed cells, counting each placement at columns × rows; and the number of transmissions, placements and deletes. It SHALL never forward an action that would take any total past its cap: 256 MiB of image bytes, 131,072 cells, 4096 transmissions, 1024 placements and 4096 deletes. An `a=T` SHALL count as one transmission and one placement, and SHALL be dropped whole if either would pass a cap. The totals SHALL decrease only through in-place replacement (below), because the emulator retains at most what it was given (plus its own 16-entry image cache) and its deletes cannot be trusted to free it. These totals and caps SHALL cover only actions bound for the emulator; virtual images follow requirement "Virtual images stay under a live budget per terminal", and a delete counts only when it reaches the emulator. When a terminal reaches the byte, cell, transmission or placement cap, every later transmission and placement bound for the emulator SHALL be dropped; deletes SHALL keep passing until their own cap, so a program can still remove what it drew. Before a placement reaches the emulator, the system SHALL check the cells it covers; if any of them already holds 8 images, the placement SHALL be dropped and the terminal SHALL count as having reached a cap. Virtual placements cover no emulator cells and SHALL skip this check. The first time a terminal reaches a cap, the system SHALL log it and SHALL show the user a notice that kitty images are paused in that terminal until it is reopened.
@@ -138,13 +152,19 @@ The system SHALL give every forwarded `a=T` that names no image id an image id o
 
 ### Requirement: A sixel image that ends with a graphics newline moves the cursor one row lower
 
-After the emulator draws a sixel image, the system SHALL apply one line feed with the emulator's line-feed rules, when all of these hold: sixel display mode (`?80`) is off; sixel-scrolls-right (`?8452`) is off; the emulator accepted the image (width and height above zero, width × height × 4 at most 100,000,000); and the graphics cursor ends below the row the emulator left the text cursor on. The graphics cursor ends at pixel row 6 × (number of graphics newlines `-` in the image), and its text row is that pixel row divided by the cell height in pixels. The extra movement SHALL be at most one row per image. The system SHALL track `?80` and `?8452` from the parsed set and reset sequences, and SHALL turn both off on a full reset (`ESC c`). The extra row SHALL apply on every path that applies parsed actions, before any action that follows the image.
+After the emulator draws a sixel image, the system SHALL apply one line feed with the emulator's line-feed rules, when all of these hold: sixel display mode (`?80`) is off; sixel-scrolls-right (`?8452`) is off; the emulator accepted the image (width and height above zero, width × height × 4 at most 100,000,000); and the image data ends with a graphics newline (`-`) after its last band, ignoring color and carriage-return items after it. The line feed puts the cursor on the row right after the image, whatever the cell height. The extra movement SHALL be at most one row per image. The system SHALL track `?80` and `?8452` from the parsed set and reset sequences, and SHALL turn both off on a full reset (`ESC c`). The extra row SHALL apply on every path that applies parsed actions, before any action that follows the image.
 
 #### Scenario: chafa 1.8 sixel frames stay in place
 
 - **GIVEN** a terminal with 8-pixel-high cells and the cursor at row 5, column 1
 - **WHEN** the PTY output carries 50 frames, each a sixel with raster size `"1;1;16;16` whose data ends with `-` after its last band, followed by `ESC [ 2 A`
 - **THEN** after every frame the cursor SHALL be at row 5, and the image runs SHALL cover only rows 5 and 6
+
+#### Scenario: chafa 1.8 frames stay in place when the cell height is not a multiple of 6
+
+- **GIVEN** a terminal with 17-pixel-high cells and the cursor at row 5, column 1
+- **WHEN** the PTY output carries 20 frames, each a sixel with raster size `"1;1;32;66` (4 cell rows of 17 px is 68 px, which chafa 1.8 cuts down to a multiple of 6) of 11 bands, each band followed by `-`, then `ESC [ 4 A`
+- **THEN** after every frame the cursor SHALL be at row 5, and the image runs SHALL cover only rows 5 to 8
 
 #### Scenario: A trailing graphics newline adds one row
 

@@ -60,3 +60,12 @@ Base `c13c0e73` (main). The commits since the last verified code (`a0716ebb`) ar
 
 - `.deb` built 11:41 from `c88e7b11` (`pnpm tauri build --bundles deb`; the signing-key error at the end is the known one, the bundle is written).
 - Release timing after the review fixes: `the_worst_stacking_of_1024_placements_stays_under_two_seconds ... ok` (`1 passed`, 0.01s).
+
+## Walk 1 (user, 2026-12-03) and Revision 1
+
+- W1 kitty: OK. W3 iterm + static sixel prompt: OK. W2 sixel: OK in the quake terminal, still climbing in a session terminal.
+- Root cause: chafa 1.8 cuts the sixel raster height down to a multiple of 6 and always steps back the image height in cells. Captured in a PTY with 40 rows: cell 17 → raster 438, `ESC[26A`; cell 18 → 432, `ESC[24A`; cell 19 → 432, `ESC[23A`; cell 20 → 438, `ESC[22A`. The D4 arithmetic only reached the row after the image when the cell height is a multiple of 6 (the quake's font). Design Revision 1: the extra row depends only on a trailing `-` after the last band.
+- Regression tests first (test-writer, sonnet): `chafa_1_8_frames_cut_below_the_cell_grid_stay_in_place` (17-px cells) and `chafa_1_8_raster_cut_down_to_a_multiple_of_six_needs_the_extra_row` (17/19/20) failed on assertions; re-locked.
+- Builder (sonnet): `needs_extra_row` follows the trailing `-`; `cell_height` kept as `_cell_height` (the locked tests call it).
+- Conflict and ruling: the parity test `the_session_parser_gives_the_same_grid_and_title_as_the_emulators_own` failed because its corpus sixel ends with `-`, so Nergal now adds a line feed the emulator's own parser does not. Spec: the MODIFIED requirement "Nergal parses the PTY output and applies the actions" now names this one addition. Orchestrator changed the parity fixture (`session_kitty_tests.rs:182`) to a sixel without a trailing `-`; the deviation stays covered by the sixel tests.
+- Gates: clippy `--all-targets -D warnings` clean (only the pre-existing `pulldown-cmark` manifest warning); `cargo test`: `ok. 2249 passed; 0 failed; 5 ignored` + 3 × `ok`; rustfmt check OK; work-gates: all PASS, 3 locks unchanged; release timing: `ok. 1 passed`.

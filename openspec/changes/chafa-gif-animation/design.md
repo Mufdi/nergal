@@ -143,3 +143,22 @@ No data or config. Revert the commit to roll back.
 ## Open Questions
 
 None.
+
+## Revision 1: the sixel rule follows the trailing `-`, not the pixel arithmetic (walk, 2026-12-03)
+
+**What failed.** In the walk, `chafa -f sixel` stayed in place in the quake terminal but still climbed in a session terminal. The two terminals use the same geometry path (`pty_size_for` → `clamp_pixel_geometry`, `src-tauri/src/pty.rs:594-608`, and `resize_with_pixels`, `pty.rs:1446-1448`), so the PTY and the emulator agree; the difference is the cell height.
+
+**Evidence.** chafa 1.8 run in a PTY with 40 rows and different cell heights:
+
+| cell height | raster height | `ESC [ n A` | row the D4 rule left the cursor on |
+|---|---|---|---|
+| 17 | 438 | 26 | 25 (one too high) |
+| 18 | 432 | 24 | 24 |
+| 19 | 432 | 23 | 22 (one too high) |
+| 20 | 438 | 22 | 21 (one too high) |
+
+chafa 1.8 cuts the sixel height down to a multiple of 6, ends every band with `-`, and always steps back `n` = the image height in cells. So it expects the cursor on the row right after the image, whatever the cell height. D4's `y_end / cell_h` arithmetic reached that row only when the cell height is a multiple of 6. The D4 "Which chafa images get the row" paragraph assumed `h = rows × cell_h`, which is wrong for chafa 1.8.
+
+**Decision.** The extra row depends only on the framing: when the image data ends with a `-` after its last band (ignoring color and carriage-return items after it), the image is accepted, and neither `?80` nor `?8452` is on, Nergal applies one `LineFeed`. The cursor then sits on the row after the image (`h_cells` rows below the top). Current chafa sends no trailing `-` and gets no extra row, as before. The `y_end`, `cell_h` and `extra` arithmetic of D4 is dropped; the mode tracking, the one-row cap and the apply path stay.
+
+**Alternatives.** Keep the arithmetic and round `y_end` up to a whole cell: still couples the rule to how a tool rounds its raster, and gives the same answer as the framing rule for every case measured. Match xterm's exact pixel rule: xterm drifts with chafa 1.8 at these cell heights too, so it is not the target; the realistic program is.

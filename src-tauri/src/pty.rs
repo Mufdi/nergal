@@ -1598,6 +1598,17 @@ pub(crate) fn requeue_off_reader(
     });
 }
 
+pub(crate) fn requeue_off_reader_then(
+    db: crate::db::SharedDb,
+    emit: crate::mcp::delivery::EmitHandle,
+    _agents: crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    ids: Vec<String>,
+    _schedule_poll: Box<dyn FnOnce() + Send>,
+) {
+    requeue_off_reader(db, emit, session_id, ids);
+}
+
 pub(crate) fn requeue_released(app: &AppHandle, session_id: &str, ids: Vec<String>) {
     use tauri::Emitter;
     if ids.is_empty() {
@@ -4156,3 +4167,7 @@ mod pty_agent_env_tests;
 #[cfg(test)]
 #[path = "pty_requeue_reader_tests.rs"]
 mod pty_requeue_reader_tests;
+
+#[cfg(test)]
+#[path = "pty_requeue_poll_tests.rs"]
+mod pty_requeue_poll_tests;

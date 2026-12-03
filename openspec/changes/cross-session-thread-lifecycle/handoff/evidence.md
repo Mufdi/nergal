@@ -114,3 +114,10 @@ Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
 - Orchestrator: the reader-path requeue (`pty.rs` `requeue_off_reader`) also emits `crossmsg:requeued`; its locked test expected the old event name: updated (event name only) and re-locked. Removed three WHAT doc comments.
 - `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2345 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean. `npx tsc --noEmit`: exit 0. `pnpm test`: 145 files, 1551 passed.
 - `work-gates.sh 67e3a60f`: 6a/6b/6c/6d PASS, 17 locked files unchanged, deps WARN (proptest dev-dependency only).
+
+## Adversarial re-review and group 7.8 Red (2026-12-03)
+
+- Re-review (opus): the 5 earlier Important FIXED; Security 1 fixed for Claude Code, not for Codex; 2 new Important (Codex summarizer still has a shell; task 5.5 text stale) and 5 Nits (two wakes before one turn could share a processing turn → loss; a live-session requeue schedules no drain; non-`claude` agent command gets no isolation; Unicode line separators not flattened).
+- User decision (2026-12-03): thread summaries run only on a tool-free backend (Claude Code CLI or API key); with Codex or any other command the thread closes without a new summary. Revision 2 in `design.md`; task 7.8; task 5.5 rewritten.
+- Red (sonnet): `mcp/summary/thread_rereview_tests.rs`, `mcp/summary/codex_isolation_tests.rs`, `db/cross_session_wake_reserve_tests.rs`, `pty_requeue_poll_tests.rs`; 21 tests, 14 failing on assertions, 7 guards. Stubs: `ThreadSummaryEnv::agent_cli_binary`, `AgentRuntimeState::reserve_wake_turn`, `pty::requeue_off_reader_then`. Possible flake noted by the test-writer (2 s wait in `pty_requeue_poll_tests` under compile load); watched in Green.
+- The `.deb` build started before this Red step was stopped (the tree changed under it); it is rebuilt after Green.

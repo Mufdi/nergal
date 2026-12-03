@@ -37,6 +37,9 @@ pub trait ThreadSummaryEnv: Send + Sync {
     /// `None` when the session's project cannot be resolved.
     fn summary_backend(&self, session_id: &str) -> Option<SummaryBackend>;
     fn session_name(&self, session_id: &str) -> Option<String>;
+    fn agent_cli_binary(&self) -> Option<String> {
+        None
+    }
     async fn summarize(&self, instruction: &str, text: &str) -> Result<String>;
     fn emit(&self, event: &str, payload: Value);
 }
@@ -257,3 +260,7 @@ impl ThreadSummaryEnv for AppThreadSummaryEnv {
 #[cfg(test)]
 #[path = "thread_tests.rs"]
 mod thread_tests;
+
+#[cfg(test)]
+#[path = "thread_rereview_tests.rs"]
+mod thread_rereview_tests;

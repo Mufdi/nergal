@@ -504,6 +504,10 @@ impl AgentRuntimeState {
             .map_or(0, |live| live.turns_started)
     }
 
+    pub fn reserve_wake_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
+        self.current_turn(session_id, owner) + 1
+    }
+
     /// Notes only while `owner` is still the current owner, so a wake decided for an owner that
     /// has since ended is refused and its caller requeues at once. `clear_after` is the turn
     /// that processes the ids; a no-owner note is released by an owner change or the PTY end.

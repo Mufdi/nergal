@@ -604,5 +604,9 @@ mod requeue_tests;
 mod turn_clear_tests;
 
 #[cfg(test)]
+#[path = "cross_session_wake_reserve_tests.rs"]
+mod wake_reserve_tests;
+
+#[cfg(test)]
 #[path = "cross_session_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;

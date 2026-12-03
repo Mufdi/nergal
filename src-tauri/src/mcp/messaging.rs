@@ -376,52 +376,6 @@ fn now_secs() -> u64 {
 /// normal window starts when the message is consumed.
 const RELAY_FALLBACK_SECS: u64 = 7 * 24 * 3600;
 
-fn new_thread(
-    cfg: &crate::config::CrossSessionConfig,
-    originator: &str,
-    participants: Vec<String>,
-    msg_count: u32,
-    deadline_at: u64,
-    now: u64,
-) -> CrossSessionThread {
-    CrossSessionThread {
-        id: Uuid::new_v4().to_string(),
-        originator_session: originator.to_string(),
-        participants,
-        status: "active".to_string(),
-        max_hops: cfg.max_hops,
-        msg_count,
-        deadline_at: Some(deadline_at),
-        created_at: now,
-        summary: None,
-        summarized_at: None,
-        opened_at: Some(now),
-    }
-}
-
-fn new_message(
-    thread_id: &str,
-    from: &str,
-    to: &str,
-    body: &str,
-    depth: u32,
-    dedup_key: String,
-    now: u64,
-) -> CrossSessionMessage {
-    CrossSessionMessage {
-        id: Uuid::new_v4().to_string(),
-        thread_id: thread_id.to_string(),
-        from_session: from.to_string(),
-        to_session: to.to_string(),
-        body: body.to_string(),
-        depth,
-        dedup_key,
-        agent_consumed_at: None,
-        human_seen_at: None,
-        created_at: now,
-    }
-}
-
 pub fn store_relayed_message(
     db: &crate::db::Database,
     cfg: &crate::config::CrossSessionConfig,
@@ -434,21 +388,25 @@ pub fn store_relayed_message(
     if let Some(existing) = db.cross_session_undelivered_thread_for(sender, to, &key)? {
         return Ok(existing);
     }
-    let thread = new_thread(
-        cfg,
+    let new_thread_id = Uuid::new_v4().to_string();
+    let message_id = Uuid::new_v4().to_string();
+    let sent = db.record_cross_session_send(&crate::db::CrossSessionSendInput {
         sender,
-        vec![sender.to_string(), to.to_string()],
-        1,
-        now + RELAY_FALLBACK_SECS,
+        to,
+        thread_id: None,
+        new_thread_id: &new_thread_id,
+        message_id: &message_id,
+        body,
+        dedup_key: &key,
         now,
-    );
-    let msg = new_message(&thread.id, sender, to, body, 1, key, now);
-    db.insert_cross_session_thread(&thread)?;
-    if let Err(e) = db.insert_cross_session_message(&msg) {
-        let _ = db.delete_cross_session_thread(&thread.id);
-        return Err(e);
+        deadline_secs: RELAY_FALLBACK_SECS,
+        max_hops: cfg.max_hops,
+    })?;
+    match sent.outcome {
+        crate::db::CrossSessionSendOutcome::Recorded { .. }
+        | crate::db::CrossSessionSendOutcome::DuplicateSuppressed => Ok(sent.thread_id),
+        other => Err(anyhow::anyhow!("relay refused: {other:?}")),
     }
-    Ok(thread.id)
 }
 
 /// `send_to_session(to, message, thread_id?)`. Validates the target is active,
@@ -506,94 +464,64 @@ pub fn send_to_session(
         }));
     }
 
-    // Resolve or create the thread.
     let now = now_secs();
-    let mut thread = match thread_id {
-        Some(id) => match ctx.with_db(|db| db.get_cross_session_thread(id))? {
-            Some(t) => t,
-            None => return Ok(json!({ "status": "thread_not_found", "thread_id": id })),
-        },
-        None => {
-            let t = new_thread(
-                cfg,
-                sender,
-                vec![sender.to_string()],
-                0,
-                now + cfg.deadline_secs,
-                now,
-            );
-            ctx.with_db(|db| db.insert_cross_session_thread(&t))?;
-            t
+    let new_thread_id = Uuid::new_v4().to_string();
+    let message_id = Uuid::new_v4().to_string();
+    let dedup_key = router::dedup_key(sender, to, message);
+    let sent = ctx.with_db(|db| {
+        db.record_cross_session_send(&crate::db::CrossSessionSendInput {
+            sender,
+            to,
+            thread_id,
+            new_thread_id: &new_thread_id,
+            message_id: &message_id,
+            body: message,
+            dedup_key: &dedup_key,
+            now,
+            deadline_secs: cfg.deadline_secs,
+            max_hops: cfg.max_hops,
+        })
+    })?;
+    if let Some(upto) = sent.closed_upto {
+        announce_close(ctx.delivery.as_ref(), &sent.thread_id, upto, "deadline");
+    }
+    let thread_id = sent.thread_id;
+    let depth = match sent.outcome {
+        crate::db::CrossSessionSendOutcome::Recorded { depth, .. } => depth,
+        crate::db::CrossSessionSendOutcome::ThreadNotFound => {
+            return Ok(json!({ "status": "thread_not_found", "thread_id": thread_id }));
+        }
+        crate::db::CrossSessionSendOutcome::NotAParticipant => {
+            return Ok(json!({
+                "status": "not_a_participant",
+                "thread_id": thread_id,
+                "hint": "you are not a participant in this thread; only a member can be messaged into it",
+            }));
+        }
+        crate::db::CrossSessionSendOutcome::HopLimitReached => {
+            let max_hops = ctx
+                .with_db(|db| db.get_cross_session_thread(&thread_id))?
+                .map_or(cfg.max_hops, |t| t.max_hops);
+            return Ok(json!({
+                "status": "hop_limit_reached",
+                "thread_id": thread_id,
+                "max_hops": max_hops,
+                "hint": "the conversation has reached too many distinct sessions; reply within the existing participants instead",
+            }));
+        }
+        crate::db::CrossSessionSendOutcome::DuplicateSuppressed => {
+            return Ok(json!({
+                "status": "duplicate_suppressed",
+                "thread_id": thread_id,
+                "hint": "an identical message was already sent in this thread; not re-delivered",
+            }));
         }
     };
-
-    if thread.status != "active" {
-        return Ok(json!({
-            "status": "thread_closed",
-            "thread_id": thread.id,
-            "thread_status": thread.status,
-        }));
-    }
-
-    // Participant gate (security review): only an existing participant may post
-    // to a thread. A session is pulled into a thread by being a RECIPIENT (added
-    // to `participants` when a current member messages it), never by self-joining
-    // with a borrowed `thread_id` — which would otherwise grant reach level 0.
-    if !thread.participants.iter().any(|p| p == sender) {
-        return Ok(json!({
-            "status": "not_a_participant",
-            "thread_id": thread.id,
-            "hint": "you are not a participant in this thread; only a member can be messaged into it",
-        }));
-    }
-
-    // Reach hop cap (only a NEW participant can breach it).
-    let target_is_new = !thread.participants.iter().any(|p| p == to);
-    let messages = ctx.with_db(|db| db.cross_session_messages_for_thread(&thread.id))?;
-    let level_input: Vec<(String, u32)> = messages
-        .iter()
-        .map(|m| (m.to_session.clone(), m.depth))
-        .collect();
-    let level = router::sender_level(&thread.originator_session, sender, &level_input);
-    let depth = router::reach_depth(level, target_is_new);
-    if router::exceeds_hop_cap(depth, target_is_new, thread.max_hops) {
-        return Ok(json!({
-            "status": "hop_limit_reached",
-            "thread_id": thread.id,
-            "max_hops": thread.max_hops,
-            "hint": "the conversation has reached too many distinct sessions; reply within the existing participants instead",
-        }));
-    }
-
-    // Dedup (conservative exact-match; reworded follow-ups pass through).
-    let dedup_key = router::dedup_key(sender, to, message);
-    if ctx.with_db(|db| db.cross_session_dedup_exists(&thread.id, &dedup_key))? {
-        return Ok(json!({
-            "status": "duplicate_suppressed",
-            "thread_id": thread.id,
-            "hint": "an identical message was already sent in this thread; not re-delivered",
-        }));
-    }
-
-    let new_count = thread.msg_count + 1;
-
-    let msg = new_message(&thread.id, sender, to, message, depth, dedup_key, now);
-    ctx.with_db(|db| db.insert_cross_session_message(&msg))?;
-
-    if target_is_new {
-        thread.participants.push(to.to_string());
-    }
-    let new_status = "active";
-    thread.msg_count = new_count;
-    thread.status = new_status.to_string();
-    ctx.with_db(|db| {
-        db.update_cross_session_thread(&thread.id, &thread.participants, new_status, new_count)
-    })?;
 
     // Frontend roster refresh (both panels).
     ctx.delivery.emit(
         "crossmsg:new",
-        json!({ "thread_id": thread.id, "to": to, "from": sender }),
+        json!({ "thread_id": thread_id, "to": to, "from": sender }),
     );
 
     // State-aware delivery: wake the target now UNLESS it is actively working
@@ -673,11 +601,11 @@ pub fn send_to_session(
 
     Ok(json!({
         "status": delivery_status,
-        "thread_id": thread.id,
-        "message_id": msg.id,
+        "thread_id": thread_id,
+        "message_id": message_id,
         "depth": depth,
         "delivery": delivery_status,
-        "thread_status": new_status,
+        "thread_status": "active",
     }))
 }
 
@@ -732,6 +660,7 @@ pub fn list_threads(ctx: &DaemonContext, caller: &str) -> Result<Value> {
                 "message_count": t.msg_count,
                 "unread": unread_here,
                 "created_at": t.created_at,
+                "summary": t.summary,
             })
         })
         .collect();
@@ -774,28 +703,61 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
     }))
 }
 
+fn announce_close(
+    delivery: &dyn delivery::SessionDelivery,
+    thread_id: &str,
+    upto: u64,
+    reason: &str,
+) {
+    delivery.emit(
+        "crossmsg:thread-closed",
+        json!({ "thread_id": thread_id, "reason": reason }),
+    );
+    delivery.request_thread_summary(thread_id, upto);
+}
+
 /// Closes the thread only when it is still active and past its deadline; a close that changes
 /// nothing emits nothing and requests no summary. Returns whether this call closed it.
-#[allow(dead_code)]
 pub(crate) fn close_thread(
-    _db: &SharedDb,
-    _delivery: &dyn delivery::SessionDelivery,
-    _thread_id: &str,
-    _now: u64,
-    _reason: &str,
+    db: &SharedDb,
+    delivery: &dyn delivery::SessionDelivery,
+    thread_id: &str,
+    now: u64,
+    reason: &str,
 ) -> Result<bool> {
-    Ok(false)
+    let upto = {
+        let g = db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database lock poisoned"))?;
+        g.close_cross_session_thread_if_expired(thread_id, now)?
+    };
+    let Some(upto) = upto else {
+        return Ok(false);
+    };
+    announce_close(delivery, thread_id, upto, reason);
+    Ok(true)
 }
 
 /// One sweeper pass: closes every listed expired thread through [`close_thread`]; returns how
 /// many it closed.
-#[allow(dead_code)]
 pub(crate) fn sweep_expired_threads(
-    _db: &SharedDb,
-    _delivery: &dyn delivery::SessionDelivery,
-    _now: u64,
+    db: &SharedDb,
+    delivery: &dyn delivery::SessionDelivery,
+    now: u64,
 ) -> Result<usize> {
-    Ok(0)
+    let expired = {
+        let g = db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("database lock poisoned"))?;
+        g.cross_session_threads_past_deadline(now)?
+    };
+    let mut closed = 0;
+    for t in expired {
+        if close_thread(db, delivery, &t.id, now, "deadline")? {
+            closed += 1;
+        }
+    }
+    Ok(closed)
 }
 
 /// Active daemon timer that closes threads whose wall-clock deadline has passed
@@ -804,28 +766,13 @@ pub(crate) fn sweep_expired_threads(
 /// when the feature is off. Closing notifies the UI (`crossmsg:thread-closed`);
 /// the safety net for the accepted at-most-once limitation (finding 9).
 pub async fn run_deadline_sweeper(app: tauri::AppHandle, db: crate::db::SharedDb) {
-    use tauri::Emitter;
+    let bridge = delivery::AppBridge::new(app);
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         if !Config::load().cross_session.enabled {
             continue;
         }
-        let now = now_secs();
-        let expired = match db.lock() {
-            Ok(g) => g
-                .cross_session_threads_past_deadline(now)
-                .unwrap_or_default(),
-            Err(_) => continue,
-        };
-        for t in expired {
-            if let Ok(g) = db.lock() {
-                let _ = g.set_cross_session_thread_status(&t.id, "closed");
-            }
-            let _ = app.emit(
-                "crossmsg:thread-closed",
-                json!({ "thread_id": t.id, "reason": "deadline" }),
-            );
-        }
+        let _ = sweep_expired_threads(&db, &bridge, now_secs());
     }
 }
 

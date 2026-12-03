@@ -354,7 +354,6 @@ pub struct CrossSessionSend {
     pub reopened: bool,
 }
 
-#[allow(dead_code)]
 impl Database {
     pub fn latest_pair_thread(&self, a: &str, b: &str) -> Result<Option<CrossSessionThread>> {
         let sql = format!(

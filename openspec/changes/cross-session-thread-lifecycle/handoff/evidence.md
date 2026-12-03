@@ -39,3 +39,11 @@ Two Rust lanes so their builds do not collide: DB (groups 1→2→3) on `fri-658
 - Locked-test conflict, ruling (orchestrator): the helper `recorded()` hard-coded `depth: 1`. The spec's depth rule adds 1 only for a new participant, and `router::sender_level` / `reach_depth` implement that. Test wrong: the test-writer made the helper take the depth (0 for replies between existing participants) and the file was re-locked. No other assertion changed.
 - rustfmt on the two locked test files (formatting only), re-locked.
 - `cargo clippy --all-targets -- -D warnings`: clean (only the pre-existing unused `pulldown-cmark` manifest note). `cargo test --lib`: 2272 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean.
+
+## Group 2 — thread lifecycle (2026-12-03)
+
+- Red (sonnet): `mcp/messaging_thread_lifecycle_tests.rs`, 16 tests; 14 failed on assertions, 2 guards. Seams added as stubs: `SessionDelivery::request_thread_summary` (default no-op, group 3 implements it in `AppBridge`), `messaging::close_thread`, `messaging::sweep_expired_threads`.
+- Green (sonnet): `send_to_session` and `store_relayed_message` go through `record_cross_session_send`; `close_thread` / `sweep_expired_threads` / `announce_close`; `run_deadline_sweeper` calls the sweep; `list_threads` returns `summary`; `new_thread` / `new_message` removed (no callers); `db/mod.rs` re-exports the send input/outcome types.
+- Changed test: `messaging_resume_tests.rs` `two_relayed_messages_get_separate_threads` → `two_relayed_messages_share_the_pair_thread` (D1 removes one thread per relay).
+- Accepted deviation: a relay that closes an expired thread before reopening it emits no close event and requests no summary (`store_relayed_message` has no delivery handle). The next close summarizes from `summarized_at`, so no message is left out.
+- Locks unchanged. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2288 passed, 5 ignored. `cargo fmt --check`: clean.

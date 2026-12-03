@@ -386,6 +386,7 @@ impl Database {
 
 mod annotations;
 mod cross_session;
+pub use cross_session::{CrossSessionSendInput, CrossSessionSendOutcome};
 mod obsidian;
 mod panels_misc;
 mod scratchpad;

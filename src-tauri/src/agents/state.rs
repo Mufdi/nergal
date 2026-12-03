@@ -195,7 +195,6 @@ pub struct OwnerIdentity {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
 pub enum TurnStream {
     Hooks,
     RootStatus,
@@ -215,8 +214,7 @@ struct LivePty {
     turn_owner: Option<TurnOwner>,
     owner_identity: Option<OwnerIdentity>,
     notes: Vec<(usize, Vec<String>)>,
-    notes_taken: usize,
-    turn_start: usize,
+    turns_started: usize,
 }
 
 impl LivePty {
@@ -232,7 +230,7 @@ impl LivePty {
     }
 
     fn release_notes(&mut self) -> Vec<String> {
-        self.turn_start = self.notes_taken;
+        self.turns_started = 0;
         std::mem::take(&mut self.notes)
             .into_iter()
             .flat_map(|(_, ids)| ids)
@@ -352,8 +350,7 @@ impl AgentRuntimeState {
                 turn_owner: None,
                 owner_identity: None,
                 notes: Vec::new(),
-                notes_taken: 0,
-                turn_start: 0,
+                turns_started: 0,
             },
         );
     }
@@ -466,67 +463,70 @@ impl AgentRuntimeState {
             .map_or(OwnerKey::NoOwner, |l| l.owner_key())
     }
 
+    /// The turn stream the session's own agent drives: ends from the other stream arrive out of
+    /// order against the next start, so they must not count.
+    pub fn turn_stream(&self, session_id: &str) -> TurnStream {
+        if self.resolve(session_id) == Some(AgentId::codex()) {
+            TurnStream::RootStatus
+        } else {
+            TurnStream::Hooks
+        }
+    }
+
+    pub fn begin_turn(&self, session_id: &str, owner: &OwnerKey, stream: TurnStream) {
+        if *owner == OwnerKey::NoOwner || stream != self.turn_stream(session_id) {
+            return;
+        }
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+        {
+            live.turns_started += 1;
+        }
+    }
+
+    /// Clears the notes whose processing turn is the one that just ended or an earlier one.
+    pub fn end_turn(&self, session_id: &str, owner: &OwnerKey, stream: TurnStream) {
+        if *owner == OwnerKey::NoOwner || stream != self.turn_stream(session_id) {
+            return;
+        }
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+        {
+            let ended = live.turns_started;
+            live.notes.retain(|(clear_after, _)| *clear_after > ended);
+        }
+    }
+
+    pub fn current_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
+        self.live_ptys
+            .get(session_id)
+            .filter(|live| live.owner_key() == *owner)
+            .map_or(0, |live| live.turns_started)
+    }
+
     /// Notes only while `owner` is still the current owner, so a wake decided for an owner that
-    /// has since ended is refused and its caller requeues at once.
-    pub fn note_consumed(&self, session_id: &str, owner: &OwnerKey, ids: &[String]) -> bool {
+    /// has since ended is refused and its caller requeues at once. `clear_after` is the turn
+    /// that processes the ids; a no-owner note is released by an owner change or the PTY end.
+    pub fn note_consumed_at(
+        &self,
+        session_id: &str,
+        owner: &OwnerKey,
+        ids: &[String],
+        clear_after: usize,
+    ) -> bool {
         let Some(mut live) = self.live_ptys.get_mut(session_id) else {
             return false;
         };
         if live.owner_key() != *owner {
             return false;
         }
-        let number = live.notes_taken;
-        live.notes.push((number, ids.to_vec()));
-        live.notes_taken += 1;
+        live.notes.push((clear_after, ids.to_vec()));
         true
     }
 
-    pub fn mark_turn_start(&self, session_id: &str, owner: &OwnerKey) {
-        if *owner == OwnerKey::NoOwner {
-            return;
-        }
-        if let Some(mut live) = self.live_ptys.get_mut(session_id)
-            && live.owner_key() == *owner
-        {
-            live.turn_start = live.notes_taken;
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn begin_turn(&self, _session_id: &str, _owner: &OwnerKey, _stream: TurnStream) {}
-
-    #[allow(dead_code)]
-    pub fn end_turn(&self, _session_id: &str, _owner: &OwnerKey, _stream: TurnStream) {}
-
-    #[allow(dead_code)]
-    pub fn current_turn(&self, _session_id: &str, _owner: &OwnerKey) -> usize {
-        0
-    }
-
-    #[allow(dead_code)]
-    pub fn note_consumed_at(
-        &self,
-        session_id: &str,
-        owner: &OwnerKey,
-        ids: &[String],
-        _clear_after: usize,
-    ) -> bool {
-        self.note_consumed(session_id, owner, ids)
-    }
-
-    /// No-owner notes never clear: no owner means no turn that could have acted on them.
-    /// Drops only notes taken before the turn started: a message consumed during the turn is not
-    /// known to have been acted on by it.
-    pub fn clear_owner_notes(&self, session_id: &str, owner: &OwnerKey) {
-        if *owner == OwnerKey::NoOwner {
-            return;
-        }
-        if let Some(mut live) = self.live_ptys.get_mut(session_id)
-            && live.owner_key() == *owner
-        {
-            let turn_start = live.turn_start;
-            live.notes.retain(|(number, _)| *number >= turn_start);
-        }
+    pub fn note_consumed(&self, session_id: &str, owner: &OwnerKey, ids: &[String]) -> bool {
+        let turn = self.current_turn(session_id, owner);
+        self.note_consumed_at(session_id, owner, ids, turn)
     }
 
     /// A late SessionEnd of a previous process has no ancestor in common with the current

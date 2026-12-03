@@ -52,22 +52,14 @@ beforeEach(() => {
 });
 
 describe("approveWorktreeRequest toast for a resumed session", () => {
-  it("tells the user a Codex message arrives after the first completed turn", async () => {
-    approvesWith("codex");
+  it.each(["codex", "claude-code"])("tells the user a %s message waits only for readiness", async (agent) => {
+    approvesWith(agent);
 
     await approveWorktreeRequest(appStore, resumeRequest());
 
     expect(sileoMock.success).toHaveBeenCalledTimes(1);
-    expect(successDescription()).toContain("first completed turn");
-  });
-
-  it("keeps today's text for a Claude Code resume", async () => {
-    approvesWith("claude-code");
-
-    await approveWorktreeRequest(appStore, resumeRequest());
-
     expect(successDescription()).toBe(
-      "Session revived — the relayed message is queued as its next turn.",
+      "Session revived — the relayed message is delivered once its agent is ready.",
     );
   });
 });

@@ -61,31 +61,6 @@ impl Database {
         }
     }
 
-    /// Update a thread's mutable fields after a message lands (participant set
-    /// may grow, msg_count increments, status stays active).
-    pub fn update_cross_session_thread(
-        &self,
-        id: &str,
-        participants: &[String],
-        status: &str,
-        msg_count: u32,
-    ) -> Result<()> {
-        let participants_json = serde_json::to_string(participants)?;
-        self.conn.execute(
-            "UPDATE cross_session_threads SET participants = ?1, status = ?2, msg_count = ?3 WHERE id = ?4",
-            params![participants_json, status, msg_count, id],
-        )?;
-        Ok(())
-    }
-
-    pub fn set_cross_session_thread_status(&self, id: &str, status: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE cross_session_threads SET status = ?1 WHERE id = ?2",
-            params![status, id],
-        )?;
-        Ok(())
-    }
-
     pub fn insert_cross_session_message(&self, m: &CrossSessionMessage) -> Result<()> {
         self.conn.execute(
             "INSERT INTO cross_session_messages
@@ -466,6 +441,17 @@ impl Database {
         &self,
         input: &CrossSessionSendInput,
     ) -> Result<CrossSessionSend> {
+        self.record_cross_session_send_checked(input, true)
+    }
+
+    /// A relay passes `dedup: false`: its body may already be consumed in the pair thread, and
+    /// the revived session still has to receive it. Retries stay idempotent through
+    /// [`Self::cross_session_undelivered_thread_for`].
+    pub fn record_cross_session_send_checked(
+        &self,
+        input: &CrossSessionSendInput,
+        dedup: bool,
+    ) -> Result<CrossSessionSend> {
         let tx = self.conn.unchecked_transaction()?;
         let now = input.now;
 
@@ -547,7 +533,7 @@ impl Database {
             ));
         }
 
-        if !reopen && self.cross_session_dedup_exists(&thread.id, input.dedup_key)? {
+        if dedup && !reopen && self.cross_session_dedup_exists(&thread.id, input.dedup_key)? {
             tx.commit()?;
             return Ok(refuse(
                 thread.id,

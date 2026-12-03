@@ -1479,7 +1479,11 @@ fn process_event(
         } = event
     {
         let csid = nergal_session_id.unwrap_or(session_id);
-        agent_state.clear_owner_notes(csid, &agent_state.owner_key(csid));
+        agent_state.end_turn(
+            csid,
+            &agent_state.owner_key(csid),
+            crate::agents::state::TurnStream::Hooks,
+        );
         agent_state.set_session_background(csid, background_tasks.clone(), session_crons.clone());
         agent_state.set_session_last_message(csid, last_assistant_message.clone());
         if let Ok(guard) = db.lock() {
@@ -1491,7 +1495,11 @@ fn process_event(
         && let Some(csid) = nergal_session_id
         && matches!(event, HookEvent::UserPromptSubmit { .. })
     {
-        agent_state.mark_turn_start(csid, &agent_state.owner_key(csid));
+        agent_state.begin_turn(
+            csid,
+            &agent_state.owner_key(csid),
+            crate::agents::state::TurnStream::Hooks,
+        );
     }
 
     if top_level

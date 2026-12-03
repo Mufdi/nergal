@@ -39,21 +39,58 @@ fn unique_message_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("nergal-summary-{}-{n}.txt", std::process::id()))
 }
 
-#[allow(dead_code)]
 pub(super) struct SpawnPlan {
     pub args: Vec<String>,
     pub cwd: std::path::PathBuf,
 }
 
-/// Signature-only: the Builder makes it add the isolation flags per binary, create the empty
-/// temp working dir, and keep the prompt as the last argument; `summarize` then spawns from it.
-#[allow(dead_code)]
+struct RemoveDirOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A fresh empty directory per run, so a summarizer that does reach a tool finds nothing of the
+/// app's checkout, and two runs never share state.
+fn fresh_empty_dir() -> Result<std::path::PathBuf> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("nergal-summary-cwd-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir)
+        .with_context(|| format!("creating summarizer working dir {}", dir.display()))?;
+    Ok(dir)
+}
+
+/// The summarizer reads untrusted message bodies, so it gets no built-in tools, no MCP servers
+/// and no session file. The prompt stays the last argument; `--tools` is variadic, so the flag
+/// after it is what keeps it from swallowing the prompt.
 pub(super) fn spawn_plan(
     cmd: &HeadlessPrintCommand,
     prompt: &str,
     message_file: Option<&std::path::Path>,
 ) -> Result<SpawnPlan> {
+    let binary = std::path::Path::new(&cmd.binary)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let mut args = cmd.args.clone();
+    match binary {
+        "claude" => args.extend(
+            [
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--no-session-persistence",
+            ]
+            .map(String::from),
+        ),
+        "codex" => {
+            args.extend(["--sandbox", "read-only", "--skip-git-repo-check"].map(String::from))
+        }
+        _ => {}
+    }
     if let (HeadlessOutput::LastMessageFile { flag }, Some(path)) = (&cmd.output, message_file) {
         args.push(flag.clone());
         args.push(path.to_string_lossy().into_owned());
@@ -61,7 +98,7 @@ pub(super) fn spawn_plan(
     args.push(prompt.to_string());
     Ok(SpawnPlan {
         args,
-        cwd: std::env::current_dir()?,
+        cwd: fresh_empty_dir()?,
     })
 }
 
@@ -71,23 +108,19 @@ impl Summarizer for AgentCliBackend {
         let prompt = format!("{instruction}\n\n---\n{label}:\n{content}");
         tracing::info!(binary = %self.cmd.binary, "running agent-CLI summarizer");
 
-        // For LastMessageFile, append `<flag> <tmp_path>` before the prompt.
-        let mut args = self.cmd.args.clone();
         let msg_file = match &self.cmd.output {
-            HeadlessOutput::LastMessageFile { flag } => {
-                let path = unique_message_path();
-                args.push(flag.clone());
-                args.push(path.to_string_lossy().into_owned());
-                Some(path)
-            }
+            HeadlessOutput::LastMessageFile { .. } => Some(unique_message_path()),
             _ => None,
         };
+        let plan = spawn_plan(&self.cmd, &prompt, msg_file.as_deref())?;
+        let cwd = plan.cwd.clone();
+        let _cleanup = RemoveDirOnDrop(cwd.clone());
 
         let mut cmd = Command::new(&self.cmd.binary);
         crate::platform_spawn::NoWindow::no_window(&mut cmd);
         let child = cmd
-            .args(&args)
-            .arg(&prompt)
+            .args(&plan.args)
+            .current_dir(&cwd)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

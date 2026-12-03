@@ -306,7 +306,7 @@ pub struct CrossSessionConfig {
     /// A reply between existing participants does not count against this.
     #[serde(default = "default_max_hops")]
     pub max_hops: u32,
-    /// Wall-clock lifetime (seconds) before the deadline sweeper closes a thread.
+    /// Seconds a thread may sit without a new message before the deadline sweeper closes it.
     #[serde(default = "default_deadline_secs")]
     pub deadline_secs: u64,
 }

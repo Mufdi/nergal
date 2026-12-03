@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 
 use crate::agents::codex::launch_rename::{InputKind, classify_bytes, classify_key};
+use crate::agents::state::TurnStream;
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
 use crate::terminal::kitty_gate::KittySwitches;
@@ -637,9 +638,9 @@ fn apply_program_reports(
         requeue_released(app, session_id, released);
         let owner = agents.owner_key(session_id);
         if turn_started(&change) {
-            agents.mark_turn_start(session_id, &owner);
+            agents.begin_turn(session_id, &owner, TurnStream::RootStatus);
         } else if turn_ended(&change) {
-            agents.clear_owner_notes(session_id, &owner);
+            agents.end_turn(session_id, &owner, TurnStream::RootStatus);
         }
         persist_codex_turn_marker(app, agents.inner(), session_id, &change, now);
         let _ = app.emit(
@@ -1591,7 +1592,7 @@ pub(crate) fn requeue_off_reader(
         }
         drop(guard);
         emit(
-            "crossmsg:agent-consumed",
+            "crossmsg:requeued",
             serde_json::json!({ "session": session_id, "count": ids.len() }),
         );
     });

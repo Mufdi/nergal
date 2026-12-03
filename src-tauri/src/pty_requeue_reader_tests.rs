@@ -66,6 +66,6 @@ fn the_reader_thread_never_waits_for_the_db_lock_when_notes_are_requeued() {
     assert_eq!(pending, 1, "the spawned requeue never ran");
     assert_eq!(
         events.lock().unwrap().clone(),
-        vec!["crossmsg:agent-consumed".to_string()]
+        vec!["crossmsg:requeued".to_string()]
     );
 }

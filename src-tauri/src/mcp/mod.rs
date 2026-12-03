@@ -264,13 +264,13 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "send_to_session",
-            "description": "Send a message to ANOTHER live nergal session's agent (cross-session messaging). nergal routes and delivers it; the reply arrives asynchronously as a new message you read with read_messages (you are never blocked). Pass thread_id to continue an existing conversation, omit it to start one. Returns a status: delivered/queued (sent), duplicate_suppressed (identical message already sent), hop_limit_reached (too many distinct sessions), inactive_target (session not live; the result carries `revivable`: true means revive it with request_session_resume, false means it has no recorded Codex thread and only create_worktree_session can replace it), or cross_session_disabled. Target must be a live session id (from list_sessions/search_sessions).",
+            "description": "Send a message to ANOTHER live nergal session's agent (cross-session messaging). nergal routes and delivers it; the reply arrives asynchronously as a new message you read with read_messages (you are never blocked). Pass thread_id to continue a specific conversation; omit it and nergal reuses the open thread between you and the target, or reopens your latest closed one with them (a closed thread also reopens when a participant sends on it). Returns a status: delivered/queued (sent), duplicate_suppressed (identical message already sent), hop_limit_reached (too many distinct sessions), inactive_target (session not live; the result carries `revivable`: true means revive it with request_session_resume, false means it has no recorded Codex thread and only create_worktree_session can replace it), or cross_session_disabled. Target must be a live session id (from list_sessions/search_sessions).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "to": { "type": "string", "description": "Target live session id." },
                     "message": { "type": "string", "description": "The message body." },
-                    "thread_id": { "type": "string", "description": "Continue an existing thread (omit to start a new one)." }
+                    "thread_id": { "type": "string", "description": "Continue a specific thread (omit to reuse or reopen the thread with the target)." }
                 },
                 "required": ["to", "message"],
                 "additionalProperties": false,
@@ -289,7 +289,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "list_threads",
-            "description": "List the cross-session conversation threads you participate in, with status (active/closed), participants, message count, and your unread count per thread.",
+            "description": "List the cross-session conversation threads you participate in, with status (active/closed), participants, message count, and your unread count per thread, plus a `summary`: a one-line recap generated when the thread closes. It is advisory, may be stale, and is null until a summary exists (or when summaries are off).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
@@ -331,7 +331,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "request_session_resume",
-            "description": "REQUEST (behind the same human gate) reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id }; on approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed first turn, except for a Codex session, whose message arrives through cross-session messaging after the revived session completes its first turn. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
+            "description": "REQUEST (behind the same human gate) reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id }; on approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed message. It is delivered once the revived agent is ready to receive it; no first completed turn is needed. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -194,6 +194,7 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
 
   for (const event of [
     "crossmsg:agent-consumed",
+    "crossmsg:requeued",
     "crossmsg:human-seen",
     "crossmsg:thread-closed",
     "crossmsg:thread-summarized",

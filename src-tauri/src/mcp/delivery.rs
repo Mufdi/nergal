@@ -25,9 +25,10 @@ pub type SettleCallback = Box<dyn FnOnce(bool) + Send + 'static>;
 /// A `'static` emit handle usable from a completion callback that may run
 /// after the originating `&dyn SessionDelivery` borrow has expired.
 pub type EmitHandle = Box<dyn Fn(&str, Value) + Send>;
-/// Records consumed ids under the owner a wake was decided for; `false` means that owner is gone
-/// and the caller must requeue the ids at once.
-pub type NoteHandle = Box<dyn Fn(&str, &crate::agents::state::OwnerKey, &[String]) -> bool + Send>;
+/// Records consumed ids under the owner a wake was decided for, with the turn that processes
+/// them; `false` means that owner is gone and the caller must requeue the ids at once.
+pub type NoteHandle =
+    Box<dyn Fn(&str, &crate::agents::state::OwnerKey, &[String], usize) -> bool + Send>;
 
 /// Bridge from the headless MCP daemon / hook server to the live Tauri app:
 /// PTY wake + frontend event emission.
@@ -45,7 +46,10 @@ pub trait SessionDelivery: Send + Sync {
     /// not accept one.
     fn ready_for_wake(&self, session_id: &str) -> Option<crate::agents::state::OwnerKey>;
     fn note_handle(&self) -> NoteHandle {
-        Box::new(|_, _, _| true)
+        Box::new(|_, _, _, _| true)
+    }
+    fn current_turn(&self, _session_id: &str, _owner: &crate::agents::state::OwnerKey) -> usize {
+        0
     }
     /// Emit a frontend Tauri event (best-effort; a no-op without a live app).
     fn emit(&self, event: &str, payload: Value);
@@ -139,10 +143,18 @@ impl SessionDelivery for AppBridge {
             .app
             .try_state::<crate::agents::state::AgentRuntimeState>()
         else {
-            return Box::new(|_, _, _| true);
+            return Box::new(|_, _, _, _| true);
         };
         let agents = agents.inner().clone();
-        Box::new(move |session, owner, ids| agents.note_consumed(session, owner, ids))
+        Box::new(move |session, owner, ids, clear_after| {
+            agents.note_consumed_at(session, owner, ids, clear_after)
+        })
+    }
+
+    fn current_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
+        self.app
+            .try_state::<crate::agents::state::AgentRuntimeState>()
+            .map_or(0, |agents| agents.current_turn(session_id, owner))
     }
 
     fn ready_for_wake(&self, session_id: &str) -> Option<crate::agents::state::OwnerKey> {
@@ -436,6 +448,7 @@ pub fn drain_idle(
     let Some(owner) = delivery.ready_for_wake(session_id) else {
         return 0;
     };
+    let clear_after = delivery.current_turn(session_id, &owner) + 1;
     // Skip if a previous wake for this session is still awaiting its submit —
     // its messages are still unconsumed, so re-pasting them would double-send.
     if !try_mark_in_flight(session_id) {
@@ -479,13 +492,16 @@ pub fn drain_idle(
         if let Ok(g) = db_for_settle.lock() {
             let _ = g.mark_cross_session_agent_consumed(&ids, now, deadline_secs);
         }
-        if !note_handle(&sid_for_settle, &owner, &ids)
-            && let Ok(g) = db_for_settle.lock()
-        {
+        let noted = note_handle(&sid_for_settle, &owner, &ids, clear_after);
+        if !noted && let Ok(g) = db_for_settle.lock() {
             let _ = g.requeue_cross_session_messages(&ids);
         }
         emit_handle(
-            "crossmsg:agent-consumed",
+            if noted {
+                "crossmsg:agent-consumed"
+            } else {
+                "crossmsg:requeued"
+            },
             serde_json::json!({ "session": sid_for_settle, "count": ids.len() }),
         );
     });

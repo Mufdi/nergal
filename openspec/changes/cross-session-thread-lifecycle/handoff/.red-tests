@@ -9,7 +9,7 @@ b787692b86fcf8b175af78285e99b6d0ad98d2a0  src-tauri/src/mcp/delivery_agent_owner
 78f133fd6abd562e3af0698dd87540ac9162e8e7  src-tauri/src/pty_agent_owner_tests.rs
 37555d840f41e4fa289cfe6e4cc30ff43c373c9b  src-tauri/src/db/cross_session_requeue_tests.rs
 300e782a51beaed4ac4c3d9bf2354122910eb830  src-tauri/src/mcp/messaging_requeue_tests.rs
-a267c8fda1dac357a26ff0ed91df975abbf1c9c8  src-tauri/src/pty_requeue_reader_tests.rs
+d9ee51b10bf06e3e6be5bf56f5b9dd15b0895632  src-tauri/src/pty_requeue_reader_tests.rs
 96de6a3ae1cf67eb89e3115b5065cba1311eb957  src/stores/crossSessionThreadSwitch.test.ts
 9747f2942b263ca3611872bb6faf42bd55eb1734  src-tauri/src/db/cross_session_turn_clear_tests.rs
 b19333b185a698ac49cf88a6ba63edbe39356294  src-tauri/src/mcp/messaging_relay_review_tests.rs

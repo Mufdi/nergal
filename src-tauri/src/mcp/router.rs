@@ -1,5 +1,5 @@
 //! Pure thread-router logic for cross-session-messaging: dedup keying, reach
-//! hop-cap depth, and budget evaluation. No I/O — the orchestration in
+//! and hop-cap depth. No I/O — the orchestration in
 //! `messaging.rs` feeds it loaded thread/message state so every cap is
 //! unit-testable in isolation (tasks §7.1).
 
@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 /// Conservative body normalization for dedup: trim + collapse internal runs of
 /// whitespace to a single space. Documented limitation: a reworded follow-up is
-/// NOT deduped — the reach hop cap + msg budget are the backstops, not this.
+/// NOT deduped — the reach hop cap is the backstop, not this.
 pub fn normalize_body(body: &str) -> String {
     body.split_whitespace().collect::<Vec<_>>().join(" ")
 }

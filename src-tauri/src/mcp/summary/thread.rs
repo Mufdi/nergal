@@ -18,6 +18,9 @@ doing. Plain text only: no preamble, no markdown, no quotes.";
 
 const THREAD_LABEL: &str = "THREAD MESSAGES";
 
+/// The instruction asks for 140; the cap guards a model that ignores it.
+const SUMMARY_MAX_CHARS: usize = 280;
+
 /// Same tail budget as session transcripts: the newest exchange carries the outcome.
 const THREAD_BUDGET_BYTES: usize = 48_000;
 
@@ -36,6 +39,14 @@ pub trait ThreadSummaryEnv: Send + Sync {
     fn session_name(&self, session_id: &str) -> Option<String>;
     async fn summarize(&self, instruction: &str, text: &str) -> Result<String>;
     fn emit(&self, event: &str, payload: Value);
+}
+
+/// A body with a line break could forge another session's `<name>: <body>` line.
+fn flatten_lines(body: &str) -> String {
+    body.split(['\r', '\n'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn in_flight() -> &'static DashSet<String> {
@@ -114,7 +125,7 @@ pub async fn run_thread_summary(
             let who = env
                 .session_name(&m.from_session)
                 .unwrap_or_else(|| m.from_session.chars().take(8).collect());
-            format!("{who}: {}", m.body)
+            format!("{who}: {}", flatten_lines(&m.body))
         })
         .collect();
     let mut text = match thread.summary.as_deref() {
@@ -127,7 +138,9 @@ pub async fn run_thread_summary(
         return ThreadSummaryOutcome::Skipped;
     };
     let summary = match env.summarize(THREAD_INSTRUCTION, &text).await {
-        Ok(s) if !s.trim().is_empty() => s.trim().to_string(),
+        Ok(s) if !s.trim().is_empty() => {
+            s.trim().chars().take(SUMMARY_MAX_CHARS).collect::<String>()
+        }
         Ok(_) => {
             tracing::warn!(thread_id, "thread summary came back empty");
             return ThreadSummaryOutcome::Failed;
@@ -172,11 +185,24 @@ pub fn spawn_thread_summary(
 
 pub struct AppThreadSummaryEnv {
     app: AppHandle,
+    workspaces: OnceLock<Vec<crate::models::Workspace>>,
 }
 
 impl AppThreadSummaryEnv {
     pub fn new(app: AppHandle) -> Self {
-        Self { app }
+        Self {
+            app,
+            workspaces: OnceLock::new(),
+        }
+    }
+
+    fn workspaces(&self) -> Option<&[crate::models::Workspace]> {
+        if self.workspaces.get().is_none() {
+            let db = self.app.try_state::<SharedDb>()?;
+            let loaded = db.lock().ok()?.get_workspaces().ok()?;
+            let _ = self.workspaces.set(loaded);
+        }
+        self.workspaces.get().map(Vec::as_slice)
     }
 }
 
@@ -187,22 +213,19 @@ impl ThreadSummaryEnv for AppThreadSummaryEnv {
     }
 
     fn summary_backend(&self, session_id: &str) -> Option<SummaryBackend> {
-        let db = self.app.try_state::<SharedDb>()?;
-        let workspaces = db.lock().ok()?.get_workspaces().ok()?;
-        let ws = workspaces
+        let ws = self
+            .workspaces()?
             .iter()
             .find(|w| w.sessions.iter().any(|s| s.id == session_id))?;
         Some(Config::load().effective_summary_backend(&ws.repo_path))
     }
 
     fn session_name(&self, session_id: &str) -> Option<String> {
-        let db = self.app.try_state::<SharedDb>()?;
-        let workspaces = db.lock().ok()?.get_workspaces().ok()?;
-        workspaces
-            .into_iter()
-            .flat_map(|w| w.sessions)
+        self.workspaces()?
+            .iter()
+            .flat_map(|w| &w.sessions)
             .find(|s| s.id == session_id)
-            .map(|s| s.name)
+            .map(|s| s.name.clone())
             .filter(|n| !n.trim().is_empty())
     }
 

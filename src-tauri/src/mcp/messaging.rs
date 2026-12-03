@@ -390,7 +390,7 @@ pub fn store_relayed_message(
     }
     let new_thread_id = Uuid::new_v4().to_string();
     let message_id = Uuid::new_v4().to_string();
-    let sent = db.record_cross_session_send(&crate::db::CrossSessionSendInput {
+    let input = crate::db::CrossSessionSendInput {
         sender,
         to,
         thread_id: None,
@@ -401,7 +401,8 @@ pub fn store_relayed_message(
         now,
         deadline_secs: RELAY_FALLBACK_SECS,
         max_hops: cfg.max_hops,
-    })?;
+    };
+    let sent = db.record_cross_session_send_checked(&input, false)?;
     match sent.outcome {
         crate::db::CrossSessionSendOutcome::Recorded { .. }
         | crate::db::CrossSessionSendOutcome::DuplicateSuppressed => Ok(sent.thread_id),
@@ -412,7 +413,7 @@ pub fn store_relayed_message(
 /// `send_to_session(to, message, thread_id?)`. Validates the target is active,
 /// runs the reach/dedup caps, records the message, and triggers
 /// state-aware delivery. Domain outcomes (inactive target, hop cap, dedup,
-/// budget, kill-switch) come back as a `status` field, NOT a JSON-RPC error, so
+/// kill-switch) come back as a `status` field, NOT a JSON-RPC error, so
 /// the agent gets actionable structured JSON.
 pub fn send_to_session(
     ctx: &DaemonContext,
@@ -425,7 +426,6 @@ pub fn send_to_session(
     send_to_session_with(ctx, cfg, sender, to, message, thread_id, live_enabled())
 }
 
-#[allow(dead_code)]
 pub fn send_to_session_with(
     ctx: &DaemonContext,
     cfg: &crate::config::CrossSessionConfig,
@@ -433,7 +433,7 @@ pub fn send_to_session_with(
     to: &str,
     message: &str,
     thread_id: Option<&str>,
-    _enabled: EnabledSource,
+    enabled_source: EnabledSource,
 ) -> Result<Value> {
     if !cfg.enabled {
         return Ok(json!({
@@ -572,6 +572,7 @@ pub fn send_to_session_with(
             let agents = ctx.agents.clone();
             let to_owned = to.to_string();
             let enabled = cfg.enabled;
+            let enabled_source = enabled_source.clone();
             let gate = Some(Arc::new(ctx.worktree_gate.clone()));
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(IDLE_SETTLE_SECS + 1)).await;
@@ -586,7 +587,7 @@ pub fn send_to_session_with(
                             gate,
                             delivery,
                             to_owned,
-                            live_enabled(),
+                            enabled_source,
                         );
                     }
                 }
@@ -600,7 +601,7 @@ pub fn send_to_session_with(
             Some(Arc::new(ctx.worktree_gate.clone())),
             ctx.delivery.clone(),
             to.to_string(),
-            live_enabled(),
+            enabled_source,
         );
         "queued"
     } else {
@@ -631,11 +632,16 @@ pub fn read_messages(ctx: &DaemonContext, caller: &str, thread_id: Option<&str>)
         let now = now_secs();
         let deadline_secs = Config::load().cross_session.deadline_secs;
         ctx.with_db(|db| db.mark_cross_session_agent_consumed(&ids, now, deadline_secs))?;
-        if !ctx.agents.note_consumed(caller, &owner, &ids) {
+        let noted = ctx.agents.note_consumed(caller, &owner, &ids);
+        if !noted {
             ctx.with_db(|db| db.requeue_cross_session_messages(&ids))?;
         }
         ctx.delivery.emit(
-            "crossmsg:agent-consumed",
+            if noted {
+                "crossmsg:agent-consumed"
+            } else {
+                "crossmsg:requeued"
+            },
             json!({ "session": caller, "count": ids.len() }),
         );
     }

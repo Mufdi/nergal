@@ -11,7 +11,9 @@ fn thread(id: &str, created_at: u64, deadline_at: u64) -> CrossSessionThread {
         status: "active".into(),
         max_hops: 4,
         msg_count: 1,
-        msg_budget: Some(30),
+        summary: None,
+        summarized_at: None,
+        opened_at: None,
         deadline_at: Some(deadline_at),
         created_at,
     }

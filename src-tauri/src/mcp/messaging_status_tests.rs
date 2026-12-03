@@ -160,7 +160,6 @@ fn enabled() -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }
@@ -247,7 +246,9 @@ fn seed_pending(db: &SharedDb, to: &str, thread_id: &str) {
         status: "active".into(),
         max_hops: 4,
         msg_count: 1,
-        msg_budget: Some(30),
+        summary: None,
+        summarized_at: None,
+        opened_at: None,
         deadline_at: Some(u64::MAX >> 1),
         created_at: 0,
     })

@@ -46,7 +46,7 @@ pub fn sender_level(originator: &str, sender: &str, messages: &[(String, u32)]) 
 
 /// Per-message reach depth: the sender's own level plus one only when the target
 /// is NOT yet a thread participant. A reply between existing participants does
-/// not increment reach (that conversation is bounded by `msg_budget`).
+/// not increment reach (that conversation is bounded by the thread deadline).
 pub fn reach_depth(sender_level: u32, target_is_new_participant: bool) -> u32 {
     sender_level + u32::from(target_is_new_participant)
 }
@@ -55,12 +55,6 @@ pub fn reach_depth(sender_level: u32, target_is_new_participant: bool) -> u32 {
 /// Only a NEW participant can breach it — a reply never increments reach.
 pub fn exceeds_hop_cap(depth: u32, target_is_new_participant: bool, max_hops: u32) -> bool {
     target_is_new_participant && depth > max_hops
-}
-
-/// Whether appending one more message exhausts the count budget (the new count
-/// would meet or exceed `msg_budget`). Evaluated AFTER the message is counted.
-pub fn budget_exhausted(new_msg_count: u32, msg_budget: u32) -> bool {
-    msg_budget > 0 && new_msg_count >= msg_budget
 }
 
 #[cfg(test)]
@@ -125,13 +119,5 @@ mod tests {
         // A→B→C→D→E with max_hops 4: E joins at depth 4 (ok), a 6th hop at 5 breaches.
         assert!(!exceeds_hop_cap(4, true, 4));
         assert!(exceeds_hop_cap(5, true, 4));
-    }
-
-    #[test]
-    fn budget_exhausts_at_cap() {
-        assert!(!budget_exhausted(29, 30));
-        assert!(budget_exhausted(30, 30));
-        assert!(budget_exhausted(31, 30));
-        assert!(!budget_exhausted(99, 0), "0 budget = unbounded");
     }
 }

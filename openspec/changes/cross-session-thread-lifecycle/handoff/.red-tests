@@ -1,0 +1,3 @@
+4c13ab1b8d3104b3cacfb23f5eb9e3f8cabd1574  src/stores/crossSessionThreadScope.test.ts
+5956e73d7033cea7ca27f3c38a36d93d23526d07  src-tauri/src/db/cross_session_thread_lifecycle_tests.rs
+e3a3f8797b42d54faeb999b6c979a7a7c9772fc6  src-tauri/src/config_cross_session_deadline_tests.rs

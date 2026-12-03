@@ -71,7 +71,6 @@ fn the_foreground_is_probed_only_when_a_root_turn_ended() {
 
     for (previous, current) in [
         (Some(RootState::Idle), Some(RootState::Working)),
-        (None, Some(RootState::Idle)),
         (Some(RootState::Working), Some(RootState::Blocked)),
         (Some(RootState::Done), Some(RootState::Done)),
     ] {

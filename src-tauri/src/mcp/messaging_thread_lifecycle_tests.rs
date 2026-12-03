@@ -34,8 +34,8 @@ impl SessionDelivery for Recorder {
         Err(anyhow::anyhow!("recorder never pastes"))
     }
 
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
 
     fn emit(&self, event: &str, payload: Value) {

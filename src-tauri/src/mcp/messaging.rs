@@ -202,7 +202,7 @@ pub async fn readiness_poll_source(
         {
             return 0;
         }
-        if delivery.ready_for_wake(&session_id) {
+        if delivery.ready_for_wake(&session_id).is_some() {
             let pasted = delivery::drain_idle(&db, delivery.as_ref(), &session_id, enabled);
             if pasted == 0
                 && !delivery::is_in_flight(&session_id)
@@ -543,11 +543,7 @@ pub fn send_to_session(
     let target_busy = delivery_busy(&ctx.agents, to);
     let just_idled = idle_since(activity.as_ref(), ctx.agents.program_status(to).as_ref())
         .is_some_and(|since| now_secs().saturating_sub(since) < IDLE_SETTLE_SECS);
-    let delivery_status = if ctx.agents.turn_owner(to).is_none() {
-        // No turn has completed in this PTY: whatever holds the foreground (a shell, a trust
-        // screen) is not an agent prompt. The first completed turn drains the queue.
-        "queued"
-    } else if target_busy {
+    let delivery_status = if target_busy {
         // Mid-turn: pasting into an active session is disruptive (walk finding).
         // The working→idle Stop drain in hooks::server delivers queued messages.
         "queued"
@@ -584,7 +580,7 @@ pub fn send_to_session(
             });
         }
         "queued"
-    } else if !ctx.delivery.ready_for_wake(to) {
+    } else if ctx.delivery.ready_for_wake(to).is_none() {
         schedule_readiness_poll_source(
             ctx.db.clone(),
             ctx.agents.clone(),
@@ -618,9 +614,13 @@ pub fn read_messages(ctx: &DaemonContext, caller: &str, thread_id: Option<&str>)
     }
     let ids: Vec<String> = pending.iter().map(|m| m.id.clone()).collect();
     if !ids.is_empty() {
+        let owner = ctx.agents.owner_key(caller);
         let now = now_secs();
         let deadline_secs = Config::load().cross_session.deadline_secs;
         ctx.with_db(|db| db.mark_cross_session_agent_consumed(&ids, now, deadline_secs))?;
+        if !ctx.agents.note_consumed(caller, &owner, &ids) {
+            ctx.with_db(|db| db.requeue_cross_session_messages(&ids))?;
+        }
         ctx.delivery.emit(
             "crossmsg:agent-consumed",
             json!({ "session": caller, "count": ids.len() }),
@@ -766,13 +766,19 @@ pub(crate) fn sweep_expired_threads(
 /// when the feature is off. Closing notifies the UI (`crossmsg:thread-closed`);
 /// the safety net for the accepted at-most-once limitation (finding 9).
 pub async fn run_deadline_sweeper(app: tauri::AppHandle, db: crate::db::SharedDb) {
-    let bridge = delivery::AppBridge::new(app);
+    use tauri::Manager;
+    let bridge = delivery::AppBridge::new(app.clone());
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         if !Config::load().cross_session.enabled {
             continue;
         }
         let _ = sweep_expired_threads(&db, &bridge, now_secs());
+        if let Some(agents) = app.try_state::<AgentRuntimeState>() {
+            for (session, ids) in agents.stale_owner_notes() {
+                crate::pty::requeue_released(&app, &session, ids);
+            }
+        }
     }
 }
 
@@ -1058,9 +1064,17 @@ mod poll_review_tests;
 mod resume_tests;
 
 #[cfg(test)]
+#[path = "messaging_agent_owner_tests.rs"]
+mod agent_owner_tests;
+
+#[cfg(test)]
 #[path = "messaging_unknown_target_tests.rs"]
 mod unknown_target_tests;
 
 #[cfg(test)]
 #[path = "messaging_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;
+
+#[cfg(test)]
+#[path = "messaging_requeue_tests.rs"]
+mod requeue_tests;

@@ -25,6 +25,9 @@ pub type SettleCallback = Box<dyn FnOnce(bool) + Send + 'static>;
 /// A `'static` emit handle usable from a completion callback that may run
 /// after the originating `&dyn SessionDelivery` borrow has expired.
 pub type EmitHandle = Box<dyn Fn(&str, Value) + Send>;
+/// Records consumed ids under the owner a wake was decided for; `false` means that owner is gone
+/// and the caller must requeue the ids at once.
+pub type NoteHandle = Box<dyn Fn(&str, &crate::agents::state::OwnerKey, &[String]) -> bool + Send>;
 
 /// Bridge from the headless MCP daemon / hook server to the live Tauri app:
 /// PTY wake + frontend event emission.
@@ -38,8 +41,12 @@ pub trait SessionDelivery: Send + Sync {
     /// return (paste failure) short-circuits before any callback: the caller
     /// treats it as failed without waiting on `on_settled`.
     fn wake_idle(&self, session_id: &str, note: &str, on_settled: SettleCallback) -> Result<()>;
-    /// Whether the target's agent PTY would accept a paste right now.
-    fn ready_for_wake(&self, session_id: &str) -> bool;
+    /// The owner the target's agent PTY would accept a paste for right now, `None` when it would
+    /// not accept one.
+    fn ready_for_wake(&self, session_id: &str) -> Option<crate::agents::state::OwnerKey>;
+    fn note_handle(&self) -> NoteHandle {
+        Box::new(|_, _, _| true)
+    }
     /// Emit a frontend Tauri event (best-effort; a no-op without a live app).
     fn emit(&self, event: &str, payload: Value);
     /// See [`EmitHandle`].
@@ -127,24 +134,35 @@ impl SessionDelivery for AppBridge {
             .is_none_or(|pty| pty.draft_clean(session_id))
     }
 
-    fn ready_for_wake(&self, session_id: &str) -> bool {
+    fn note_handle(&self) -> NoteHandle {
+        let Some(agents) = self
+            .app
+            .try_state::<crate::agents::state::AgentRuntimeState>()
+        else {
+            return Box::new(|_, _, _| true);
+        };
+        let agents = agents.inner().clone();
+        Box::new(move |session, owner, ids| agents.note_consumed(session, owner, ids))
+    }
+
+    fn ready_for_wake(&self, session_id: &str) -> Option<crate::agents::state::OwnerKey> {
         let (Some(agents), Some(pty)) = (
             self.app
                 .try_state::<crate::agents::state::AgentRuntimeState>(),
             self.app.try_state::<crate::pty::PtyManager>(),
         ) else {
-            return false;
+            return None;
         };
-        let Some(probe) = pty.foreground_probe(session_id) else {
-            return false;
-        };
-        wake_ready(
+        let probe = pty.foreground_probe(session_id)?;
+        let owner = agents.owner_key(session_id);
+        (wake_ready(
             agents.turn_owner(session_id),
             probe.group,
             probe.canonical,
             !super::messaging::delivery_busy(agents.inner(), session_id),
             crate::pty::HAS_PROCESS_GROUPS,
-        ) && terminal_clear_of_foreign_readers(agents.inner(), session_id, probe.group)
+        ) && terminal_clear_of_foreign_readers(agents.inner(), session_id, probe.group))
+        .then_some(owner)
     }
 
     fn emit(&self, event: &str, payload: Value) {
@@ -184,8 +202,8 @@ impl SessionDelivery for NoopDelivery {
         // fires (design D4).
         Err(anyhow::anyhow!("no live app for delivery"))
     }
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
     fn emit(&self, _event: &str, _payload: Value) {}
     fn emit_handle(&self) -> EmitHandle {
@@ -336,7 +354,7 @@ pub fn deliver_rename(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
 ) -> bool {
-    if !delivery.ready_for_wake(session_id) || !delivery.draft_clean(session_id) {
+    if delivery.ready_for_wake(session_id).is_none() || !delivery.draft_clean(session_id) {
         return false;
     }
     if !try_mark_in_flight(session_id) {
@@ -412,9 +430,12 @@ pub fn drain_idle(
     session_id: &str,
     enabled: bool,
 ) -> usize {
-    if !enabled || !delivery.ready_for_wake(session_id) {
+    if !enabled {
         return 0;
     }
+    let Some(owner) = delivery.ready_for_wake(session_id) else {
+        return 0;
+    };
     // Skip if a previous wake for this session is still awaiting its submit —
     // its messages are still unconsumed, so re-pasting them would double-send.
     if !try_mark_in_flight(session_id) {
@@ -435,6 +456,7 @@ pub fn drain_idle(
     }
     let note = wake_note(&pending);
     let emit_handle = delivery.emit_handle();
+    let note_handle = delivery.note_handle();
     let db_for_settle = db.clone();
     let ids: Vec<String> = pending.iter().map(|m| m.id.clone()).collect();
     let sid_for_settle = session_id.to_string();
@@ -456,6 +478,11 @@ pub fn drain_idle(
         let deadline_secs = crate::config::Config::load().cross_session.deadline_secs;
         if let Ok(g) = db_for_settle.lock() {
             let _ = g.mark_cross_session_agent_consumed(&ids, now, deadline_secs);
+        }
+        if !note_handle(&sid_for_settle, &owner, &ids)
+            && let Ok(g) = db_for_settle.lock()
+        {
+            let _ = g.requeue_cross_session_messages(&ids);
         }
         emit_handle(
             "crossmsg:agent-consumed",
@@ -567,9 +594,11 @@ pub(crate) mod test_support {
             Ok(())
         }
 
-        fn ready_for_wake(&self, _session_id: &str) -> bool {
+        fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
             self.ready_checks.fetch_add(1, Ordering::SeqCst);
-            self.ready.load(Ordering::SeqCst)
+            self.ready
+                .load(Ordering::SeqCst)
+                .then_some(crate::agents::state::OwnerKey::NoOwner)
         }
 
         fn draft_clean(&self, _session_id: &str) -> bool {
@@ -806,6 +835,10 @@ mod wake_ready_tests;
 #[cfg(test)]
 #[path = "delivery_foreign_reader_tests.rs"]
 mod foreign_reader_tests;
+
+#[cfg(test)]
+#[path = "delivery_agent_owner_tests.rs"]
+mod agent_owner_tests;
 
 #[cfg(test)]
 #[path = "delivery_launch_rename_tests.rs"]

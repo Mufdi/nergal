@@ -55,3 +55,25 @@ Two Rust lanes so their builds do not collide: DB (groups 1→2→3) on `fri-658
 - Deviations (accepted): a close that arrives while the same thread is being summarized is dropped, not queued; the next close covers the gap through `summarized_at`. An empty model answer counts as a failure and stores nothing. The real env resolves session name and project through `get_workspaces()` on the managed DB.
 - Orchestrator: module doc no longer names the issue.
 - Locks unchanged. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2297 passed, 5 ignored. `cargo fmt --check`: clean.
+
+## Group 4 — agent owner recorded at start (2026-12-03, branch `fri-658-owner`)
+
+- Red (sonnet): `hooks/agent_owner_tests.rs`, `mcp/messaging_agent_owner_tests.rs`, `mcp/delivery_agent_owner_tests.rs`, `pty_agent_owner_tests.rs`; 12 tests, 7 failed on assertions, 5 guards. Editor, recycled pid and unreadable proc stay covered by `delivery_foreign_reader_tests.rs`. Stub: `record_query_owner`.
+- Green (sonnet): owner recorded on a top-level `SessionStart` (`record_turn_end_owner`, `line_may_end_turn` probes before the ack) and at the Claude OSC 7501 query (`record_query_owner`, shell group excluded); Codex leader recorded on a first `idle` report with no owner; same owner keeps the identity and the pid union; the send path's turn-owner branch removed (a not-busy, not-ready target is `queued` and polled).
+- Changed tests (task 4.4): `messaging_wake_gate_tests.rs` (first-turn test → a not-ready target is queued and nothing pasted; new: a ready target without a completed turn is pasted), `worktree_sessions_resume_tests.rs` (a revived ready session is pasted into before its first turn), `pty_unsolicited_status_tests.rs` (renamed; same assertion), `pty_reader_lock_tests.rs` (dropped the `(None, Idle)` row: it forbade probing on the first idle report, which the locked Codex first-idle test requires).
+- Orchestrator: removed a WHAT doc comment on `record_query_owner`, rewrapped two long doc lines.
+- `cargo clippy --all-targets -- -D warnings`: clean. `cargo test --lib`: 2262 passed, 5 ignored. Commit `18940a33`.
+
+## Group 5 — requeue from per-owner notes (2026-12-03, branch `fri-658-owner`)
+
+- Red (sonnet): `db/cross_session_requeue_tests.rs` (contract header + the proptest for the invariant "no message consumed after its owner's last turn end stays consumed once that owner is gone"), `mcp/messaging_requeue_tests.rs`, `pty_requeue_reader_tests.rs`; 20 tests, 16 failed on assertions, 4 guards. `proptest = "1"` added as a dev-dependency (approved 2026-12-03). Commit `c5640e95`; branch `fri-658-thread-lifecycle` merged in at `8361c3dd` for `requeue_cross_session_messages`.
+- Green (sonnet): `OwnerKey`, sequence-numbered per-owner notes in `LivePty`, `note_consumed` / `mark_turn_start` / `clear_owner_notes` / `end_owner` (by walk ancestors) / `stale_owner_notes` (Linux; empty stub elsewhere because `start_time_of` has no value there) / `mark_dead_if_notes`; `ready_for_wake` returns `Option<OwnerKey>`; `SessionDelivery::note_handle()`; `drain_idle` captures the owner at the decision and, on settle, marks then notes, requeuing at once when the note is refused; `read_messages` does the same; requeue off the PTY reader thread (`requeue_off_reader`) and after `session_ptys` is released on kill; the sweeper requeues stale owners.
+- Deviations (accepted): the settle callback keeps `FnOnce(bool)`; the owner key travels in the `drain_idle` closure and the note goes through `note_handle()`. No-owner notes are not cleared by a turn end (the proptest found the loss case); they are released when an owner is recorded or the PTY ends. `mark_dead_if` keeps `()`; `mark_dead_if_notes` returns the notes.
+- Changed tests: the `ready_for_wake` fakes in `outcome_inflight_tests.rs`, `worktree_sessions_resume_tests.rs`, `worktree_sessions_resume_review_tests.rs` (trait signature).
+- `cargo test --lib`: 2303 passed, 5 ignored; clippy and fmt clean. Commit `2ec0298a`.
+
+## Merge of the two lanes (2026-12-03)
+
+- `fri-658-owner` merged into `fri-658-thread-lifecycle`. Conflicts: `run_deadline_sweeper` (kept group 2's `sweep_expired_threads` and added group 5's stale-owner requeue), the test `mod` lines, `.red-tests`.
+- Locked-test adjustment (orchestrator, mechanical): the `Recorder` fake in `messaging_thread_lifecycle_tests.rs` returned `bool` from `ready_for_wake`; the trait now returns `Option<OwnerKey>`. Changed to `Some(OwnerKey::NoOwner)` (same meaning: ready) and re-locked. No assertion changed.
+- `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2328 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean. `npx tsc --noEmit`: exit 0. `pnpm test`: 144 files, 1547 tests passed.

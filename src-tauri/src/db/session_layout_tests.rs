@@ -22,7 +22,7 @@ fn migration_034_is_registered_and_applied() {
         .conn
         .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 34);
+    assert!(version >= 34, "{version}");
     let table: i64 = db
         .conn
         .query_row(

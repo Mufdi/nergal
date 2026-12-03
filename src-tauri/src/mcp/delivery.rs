@@ -336,11 +336,22 @@ pub fn deliver_rename(
     };
     let armed_nonce = agents.pending_rename_nonce(session_id);
     let (agents_for_settle, sid_for_settle) = (agents.clone(), session_id.to_string());
+    let db_for_settle = db.clone();
     let on_settled: SettleCallback = Box::new(move |submitted: bool| {
         // A manual rename during the settle re-arms with a new nonce; disarming
         // unconditionally would drop that newer rename.
-        if submitted && let Some(nonce) = armed_nonce {
-            agents_for_settle.disarm_pending_rename_if(&sid_for_settle, nonce);
+        if submitted {
+            if let Some(nonce) = armed_nonce {
+                agents_for_settle.disarm_pending_rename_if(&sid_for_settle, nonce);
+            }
+            if !agents_for_settle
+                .launch_renames
+                .contains_key(&sid_for_settle)
+                && let Ok(g) = db_for_settle.lock()
+                && let Err(e) = g.set_codex_rename_pending(&sid_for_settle, false)
+            {
+                tracing::warn!(session_id = %sid_for_settle, "clearing pending rename failed: {e:#}");
+            }
         }
         clear_in_flight(&sid_for_settle);
     });

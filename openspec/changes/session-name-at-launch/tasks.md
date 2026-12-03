@@ -40,20 +40,20 @@
 
 ## 7. Pending rename for non-live Codex sessions (walk fix)
 
-- [ ] 7.1 Test (Red): migration column and accessors (`db/codex_rename_pending_tests.rs`), arm decision (`pty_launch_rename_pending_tests.rs`), settle clearing (`mcp/delivery_rename_pending_tests.rs`), manual rename marking (`commands/workspaces_sessions_rename_pending_tests.rs`); written by a separate test-writer, files locked in `handoff/.red-tests`
-- [ ] 7.2 Add `src-tauri/migrations/035_codex_rename_pending.sql` (`sessions.codex_rename_pending INTEGER NOT NULL DEFAULT 0`, no FK), register it in the `migrate()` array and bump the version test in `db/mod.rs` to 35
-- [ ] 7.3 Implement `Database::set_codex_rename_pending` and `codex_rename_pending` (replace the stubs)
-- [ ] 7.4 In `rename_session_inner`, mark the flag for a Codex session that is not live, and for a live one whose delivery is blocked
-- [ ] 7.5 In `deliver_rename`, clear the flag on a confirmed submit when no newer pending entry remains; keep it on failure, blocked drain and teardown
-- [ ] 7.6 Implement `should_arm_rename_pending` (replace the stub) and call it from `start_claude_session`, reading the flag; a resume without the flag stays unarmed
+- [x] 7.1 Test (Red): migration column and accessors (`db/codex_rename_pending_tests.rs`), arm decision (`pty_launch_rename_pending_tests.rs`), settle clearing (`mcp/delivery_rename_pending_tests.rs`), manual rename marking (`commands/workspaces_sessions_rename_pending_tests.rs`); written by a separate test-writer, files locked in `handoff/.red-tests`
+- [x] 7.2 Add `src-tauri/migrations/035_codex_rename_pending.sql` (`sessions.codex_rename_pending INTEGER NOT NULL DEFAULT 0`, no FK), register it in the `migrate()` array and bump the version test in `db/mod.rs` to 35
+- [x] 7.3 Implement `Database::set_codex_rename_pending` and `codex_rename_pending` (replace the stubs)
+- [x] 7.4 In `rename_session_inner`, mark the flag for a Codex session that is not live, and for a live one whose delivery is blocked
+- [x] 7.5 In `deliver_rename`, clear the flag on a confirmed submit when no newer pending entry remains; keep it on failure, blocked drain and teardown
+- [x] 7.6 Implement `should_arm_rename_pending` (replace the stub) and call it from `start_claude_session`, reading the flag; a resume without the flag stays unarmed
 - [ ] 7.7 Walk (built app, Codex): rename a Codex session that is not live, open it (resume), finish one turn; the Codex thread title becomes the new name and the sidebar shows no change. Close and reopen it; no second rename is sent. Restart Nergal between the rename and the resume; the rename still arrives. Rename a live Codex session with half-typed text; it lands after Enter and the next turn ends
 
 ## 8. Verification
 
-- [ ] 8.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
-- [ ] 8.2 `rustfmt --edition 2024 --config skip_children=true` on every touched `.rs` file (never bare `cargo fmt`).
-- [ ] 8.3 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 8.4 Audit added comments (WHY only), no `unwrap()`/`expect()` outside tests, no real machine paths in repo files.
+- [x] 8.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
+- [x] 8.2 `rustfmt --edition 2024 --config skip_children=true` on every touched `.rs` file (never bare `cargo fmt`).
+- [x] 8.3 `npx tsc --noEmit` and `pnpm test`.
+- [x] 8.4 Audit added comments (WHY only), no `unwrap()`/`expect()` outside tests, no real machine paths in repo files.
 - [ ] 8.5 Walk, Claude Code (built app): create a session named `fix login`; the Claude Code title shows `fix login` without a manual `/rename`. Stop it, rename it in the sidebar, resume it; the title shows the new name. Create a session named `-x*bug #1 =y`; it launches without a shell error and shows that name. Start a Claude Code session with the resume picker (`resume_pick`) and a name; the picker still opens and the name applies.
 - [ ] 8.6 Walk, Codex (built app, hooks trusted): create a fresh Codex session, send one prompt, wait for the answer; the session title becomes the sidebar name. Repeat with half-typed text in the input box when the answer finishes; the text stays intact and the rename lands after you press Enter and the next turn ends. Resume a Codex session; no rename is sent.
 - [ ] 8.7 Walk, Codex queued follow-up: queue a follow-up (Tab) during the first turn; the rename must not corrupt the follow-up. Record whether Codex accepted the rename or rejected it as busy (accepted limit). Also press Esc during a first turn; report whether the rename lands and the input box stays clean.

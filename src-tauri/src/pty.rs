@@ -1730,6 +1730,11 @@ pub async fn start_claude_session(
         let session_name: Option<String> = session_row.as_ref().map(|s| s.name.clone());
         let launch_name =
             crate::agents::launch_session_name(session_name.as_deref(), resume_owned.as_deref());
+        let rename_pending = db
+            .lock()
+            .ok()
+            .and_then(|g| g.codex_rename_pending(&session_id).ok())
+            .unwrap_or(false);
         let launch_options: Option<crate::models::LaunchOptions> =
             session_row.and_then(|s| s.launch_options);
         let spawn_ctx = crate::agents::SpawnContext {
@@ -1822,10 +1827,11 @@ pub async fn start_claude_session(
             rollback.disarm();
         }
 
-        if should_arm_rename(
+        if should_arm_rename_pending(
             agent_id == crate::agents::AgentId::codex(),
             resume.as_deref(),
             resume_owned.as_deref(),
+            rename_pending,
         ) {
             agents.arm_launch_rename(&session_id, &pty_id);
         } else {
@@ -3185,9 +3191,10 @@ pub fn should_arm_rename_pending(
     is_codex: bool,
     resume_requested: Option<&str>,
     resume_resolved: Option<&str>,
-    _rename_pending: bool,
+    rename_pending: bool,
 ) -> bool {
     should_arm_rename(is_codex, resume_requested, resume_resolved)
+        || (is_codex && resume_resolved.is_some() && rename_pending)
 }
 
 #[cfg(test)]

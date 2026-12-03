@@ -103,12 +103,24 @@ impl Database {
         Ok(())
     }
 
-    pub fn set_codex_rename_pending(&self, _id: &str, _pending: bool) -> Result<()> {
+    pub fn set_codex_rename_pending(&self, id: &str, pending: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sessions SET codex_rename_pending = ?1 WHERE id = ?2",
+            params![pending, id],
+        )?;
         Ok(())
     }
 
-    pub fn codex_rename_pending(&self, _id: &str) -> Result<bool> {
-        Ok(false)
+    pub fn codex_rename_pending(&self, id: &str) -> Result<bool> {
+        let pending = self
+            .conn
+            .query_row(
+                "SELECT codex_rename_pending FROM sessions WHERE id = ?1",
+                params![id],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()?;
+        Ok(pending.unwrap_or(false))
     }
 
     pub fn update_worktree_branch(&self, id: &str, branch: &str) -> Result<()> {

@@ -297,6 +297,7 @@ impl Database {
             include_str!("../../migrations/032_clickup_subdata_indexes.sql"),
             include_str!("../../migrations/033_obsidian_default_pinned_notes.sql"),
             include_str!("../../migrations/034_session_layout.sql"),
+            include_str!("../../migrations/035_codex_rename_pending.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -858,13 +859,13 @@ mod tests {
     #[test]
     fn fresh_db_migrates_to_latest_version_with_022_schema() {
         let db = in_memory();
-        // Highest migration file as of writing is 034 (see `migrate()`'s array,
+        // Highest migration file as of writing is 035 (see `migrate()`'s array,
         // a local not reachable from here to derive this count automatically).
         let version: i64 = db
             .conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 34);
+        assert_eq!(version, 35);
 
         let has_transcripts: i64 = db
             .conn

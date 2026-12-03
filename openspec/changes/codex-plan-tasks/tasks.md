@@ -16,16 +16,16 @@
 
 ## 4. Launch flag (FRI-651 walk fix)
 
-- [ ] 4.1 Test (Red): scenarios "A fresh launch enables update_plan", "A resume enables update_plan", "An explicit opt-out is respected", "A missing or malformed config enables update_plan" as unit tests of `update_plan_args`, `resolve_codex_config_path` and `codex_launch_args` in `src-tauri/src/agents/codex/update_plan_flag_tests.rs` (written by a separate test-writer; the file is locked)
-- [ ] 4.2 Implement `update_plan_args` (TOML parse, only boolean `false` at `tools.update_plan.enabled` opts out) and `resolve_codex_config_path` in `src-tauri/src/agents/codex/update_plan_flag.rs`
-- [ ] 4.3 Implement `codex_launch_args` (flag before the subcommand, `codex_args` unchanged) and wire `CodexAdapter::spawn` to read `$CODEX_HOME/config.toml` or `~/.codex/config.toml` and use it; no logging of the file content
+- [x] 4.1 Test (Red): scenarios "A fresh launch enables update_plan", "A resume enables update_plan", "An explicit opt-out is respected", "A missing or malformed config enables update_plan" as unit tests of `update_plan_args`, `resolve_codex_config_path` and `codex_launch_args` in `src-tauri/src/agents/codex/update_plan_flag_tests.rs` (written by a separate test-writer; the file is locked)
+- [x] 4.2 Implement `update_plan_args` (TOML parse, only boolean `false` at `tools.update_plan.enabled` opts out) and `resolve_codex_config_path` in `src-tauri/src/agents/codex/update_plan_flag.rs`
+- [x] 4.3 Implement `codex_launch_args` (flag before the subcommand, `codex_args` unchanged) and wire `CodexAdapter::spawn` to read `$CODEX_HOME/config.toml` or `~/.codex/config.toml` and use it; no logging of the file content
 
 ## 5. Verification
 
-- [ ] 5.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
-- [ ] 5.2 `rustfmt --edition 2024 --config skip_children=true` on each touched Rust file
-- [ ] 5.3 `npx tsc --noEmit` and `pnpm test`
-- [ ] 5.4 Audit added comments: WHY only; no `unwrap()` or `expect()` outside tests; no machine paths in repo files
+- [x] 5.1 `cd src-tauri && cargo clippy -- -D warnings && cargo test`
+- [x] 5.2 `rustfmt --edition 2024 --config skip_children=true` on each touched Rust file
+- [x] 5.3 `npx tsc --noEmit` and `pnpm test`
+- [x] 5.4 Audit added comments: WHY only; no `unwrap()` or `expect()` outside tests; no machine paths in repo files
 - [ ] 5.5 Walk W1 (built app, Codex session, no manual Codex config): start a Codex session; its argv carries `-c tools.update_plan.enabled=true`. Ask for a multi-step plan using its plan tool; its steps appear in the Tasks panel in plan order. Repeat after resuming the session. If nothing appears, rerun Nergal with `RUST_LOG=debug` and check the PostToolUse `tool_name=update_plan` line, the parser debug line and the sub-agent gate debug line; record the `tool_input` shape and whether the main-thread payload carries `agent_id`. Precondition: FRI-652 installed and the Codex hooks trusted. Also check once that a config with `[tools.update_plan]` `enabled = false` launches with no `-c` pair. A rollout fallback (design decision 6) follows only if other hooks fire but `update_plan` does not reach PostToolUse
 - [ ] 5.6 Walk W2 (Codex session): as Codex works, step statuses advance from pending to in_progress to completed in the panel without duplicate rows
 - [ ] 5.7 Walk W3 (Claude Code session): TodoWrite and TaskCreate tasks still appear and update as before

@@ -22,3 +22,14 @@ work-gates.sh 1836a7be: 6a-6d PASS, Red lock PASS. Orchestrator checked task 3.3
 - tasks:update now emits non-plan visible tasks plus the plan tasks; delete_task_rows runs in one transaction; HashMap import unified; design.md name fixed.
 - codex_plan_applies keeps its tool-name argument: the locked plan_tasks_tests.rs calls it with it.
 - Gates: cargo clippy --all-targets -D warnings clean; cargo test 2086 passed, 0 failed; rustfmt on touched files; tsc clean; pnpm test 1340 passed; openspec validate valid (one pre-existing length warning).
+
+## Builder: launch flag (group 4, 2026-12-02)
+
+- cargo clippy --all-targets -- -D warnings: finished clean (only the pre-existing unused-dependency manifest warning)
+- cargo test: test result ok. 2207 passed; 0 failed; 5 ignored
+- rustfmt --edition 2024 --config skip_children=true --check on update_plan_flag.rs, adapter.rs: clean
+- pnpm exec tsc --noEmit: no output (pass); pnpm test: 143 files, 1543 tests passed
+- Lock check: every line of handoff/.red-tests matches git hash-object
+- Wiring: CodexAdapter::spawn calls update_plan_flag::codex_launch_args with codex_config_text() (CODEX_HOME, else ~/.codex config.toml, read errors give None, content never logged)
+- Deviation: adapter.rs test spawn_keeps_the_launch_prompt_out_of_args asserted args == ["--no-daemon"]; spawn now also reads the real config, so it asserts ends_with(["--no-daemon"]) to stay independent of the operator's Codex config
+- Open walk tasks: 5.5 to 5.9

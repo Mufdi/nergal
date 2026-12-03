@@ -799,9 +799,15 @@ pub fn rename_session_inner(
         let db = db.lock().map_err(|e| e.to_string())?;
         db.rename_session(session_id, name)
             .map_err(|e| e.to_string())?;
-        db.find_session(session_id)
+        let agent_id = db
+            .find_session(session_id)
             .map_err(|e| e.to_string())?
-            .map(|s| s.agent_id)
+            .map(|s| s.agent_id);
+        if agent_id.as_deref() == Some(crate::agents::AgentId::codex().as_str()) {
+            db.set_codex_rename_pending(session_id, true)
+                .map_err(|e| e.to_string())?;
+        }
+        agent_id
     };
     agents.disarm_launch_rename(session_id);
     if agent_id.as_deref() != Some(crate::agents::AgentId::codex().as_str()) {

@@ -39,3 +39,13 @@ Test-writer fixed clippy::type_complexity in locked adapter_args_tests.rs (type 
 - Not done: renaming `launch_renames` / `arm_launch_rename` / `note_launch_stop` to neutral names with a private field. Locked tests access the public field `agents.launch_renames` and call `arm_launch_rename`, `note_launch_stop`, `launch_rename_eligible` directly, so a rename or a private field would break them.
 - Gates: cargo clippy --all-targets -D warnings clean; cargo test all ok; rustfmt --check clean on touched files; tsc clean; pnpm test 1344 passed.
 - Naming nit (launch_renames → neutral) not applied: the locked tests read the public field and call the launch_* methods; renaming would break them. Accepted by the orchestrator.
+
+## Builder: pending rename (group 7, 2026-12-02)
+
+- Migration 035_codex_rename_pending.sql registered in migrate(); db/mod.rs version test now 35
+- set_codex_rename_pending / codex_rename_pending in db/sessions.rs; should_arm_rename_pending also arms a resolved Codex resume when pending; start_claude_session reads the flag; rename_session_inner sets it for every Codex rename (the confirmed settle in deliver_rename clears it when no newer launch entry remains, DB lock taken only inside the callback)
+- cargo clippy --all-targets -- -D warnings: clean; cargo test: ok. 2207 passed; 0 failed; 5 ignored
+- rustfmt --check on touched files (pty.rs, db/mod.rs, db/sessions.rs, commands/workspaces_sessions.rs, mcp/delivery.rs): clean
+- tsc clean; pnpm test: 143 files, 1543 tests passed; lock check: all .red-tests hashes match
+- Deviation: db/session_layout_tests.rs (FRI-641, not locked here) asserted schema version == 34; relaxed to >= 34 because migration 035 now exists
+- Open walk tasks: 7.7, 8.5 to 8.11

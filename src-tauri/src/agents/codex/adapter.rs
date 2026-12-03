@@ -394,7 +394,12 @@ impl AgentAdapter for CodexAdapter {
             .map(|opts| opts.permission_preset)
             .unwrap_or_default();
         let version = self.version.lock().clone();
-        let args = codex_args(ctx.resume_from, preset, version.as_deref());
+        let args = super::update_plan_flag::codex_launch_args(
+            ctx.resume_from,
+            preset,
+            version.as_deref(),
+            super::update_plan_flag::codex_config_text().as_deref(),
+        );
         // Codex takes the prompt as a positional `[PROMPT]` arg, which the
         // `resume` subcommand reinterprets as a session id — so the preamble
         // only rides a fresh launch. Re-inject on resume falls to the next turn.
@@ -848,7 +853,11 @@ command = "/usr/bin/foo"
                 attach: crate::agents::PromptAttach::AfterDoubleDash,
             })
         );
-        assert_eq!(fresh.args, strings(&["--no-daemon"]));
+        assert!(
+            fresh.args.ends_with(&strings(&["--no-daemon"])),
+            "{:?}",
+            fresh.args
+        );
         assert_eq!(a.spawn(&mk(Some("continue"))).unwrap().prompt, None);
     }
 }

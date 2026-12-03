@@ -5,7 +5,8 @@ archived: 2026-04-04
 files:
   - src-tauri/migrations/003_annotations.sql
   - src-tauri/migrations/004_annotation_highlight_source.sql
-  - src-tauri/src/annotations.rs
+  - src-tauri/src/db/annotations.rs
+  - src-tauri/src/commands/annotations.rs
   - src/stores/annotations.ts
   - src/lib/highlighter.ts
 ---
@@ -18,7 +19,7 @@ Persist plan annotations in SQLite with session-scoped CRUD, bidirectional Jotai
 
 All requirements implemented. Schema revised from integer positions to HighlightSource `start_meta`/`end_meta` JSON (migration 004). Uses web-highlighter for DOM-based annotation positioning with `fromStore()` restore.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Annotations persist in SQLite
 The system SHALL store annotations in a SQLite table with fields: id, session_id, type, target, content, start_meta, end_meta, created_at. Annotations SHALL be scoped to the session that created them.

@@ -13,10 +13,16 @@ shortcut.
 
 | Layer | Keys | Allocation rule |
 |-------|------|------------------|
-| **Core** | bare `Ctrl+{key}` | Reserved for OS/browser/editor-mirroring globals only (session switch, palette, save, close, fullscreen, the leader key itself). Effectively closed — don't add here. |
+| **Core** | bare `Ctrl+{key}` | Reserved for OS/browser/editor-mirroring globals only (session switch, palette, save, close, fullscreen, the leader key itself). Effectively closed — don't add here. Two deliberate exceptions jump straight to a zone: `Ctrl+Ñ` focus terminal (`code: Semicolon`) and its sibling `Ctrl+{` focus right panel (`code: Quote`, the key right of Ñ). |
 | **Surfaces** | `Ctrl+Shift+{letter}` | Panels/nouns the user opens dozens of times a session. Nearly saturated (`u` is reserved by IBus, see below); a new panel almost never gets a free slot. |
 | **Leader** | `Ctrl+Space` then `{key}` | **Default home for new features.** Flat namespace in v1 — a family gets a direct letter (`leader p`), not a sub-prefix (`leader g p`); depth-2 groups are a documented future evolution, not implemented. |
 | **App-scope** | a marked subset of Core/Surfaces | Not a separate keyspace — a `scope: "app"` tag on an existing Core/Surfaces entry that yields to the agent CLI under `keyboard_ownership: "agent"` while terminal/quake holds focus. |
+
+**Direct-Alt exceptions** sit outside the four layers: `Alt+←/→` walk the
+zones and panes, `Alt+↑/↓` scroll (app-scope), and `Alt+}` opens a shell pane,
+the sibling of `Ctrl+}` for quake. Both `}` combos are layout-dependent and
+match real Ctrl/Alt only, so AltGr typing of `}` never fires them. Don't grow
+this set: a new action still starts in the leader.
 
 **Promotion rule**: a shortcut is born in the leader. It only moves up to
 `Ctrl+Shift` once it has *daily-use evidence* — used constantly enough that
@@ -74,7 +80,7 @@ CLI does with them). Send-now stays reachable through `leader .` then
 
 ## Mode-independent exceptions
 
-Two chord groups stay fixed regardless of `keyboard_ownership` — they aren't
+Three chord groups stay fixed regardless of `keyboard_ownership` — they aren't
 part of the nergal/agent dispute this switch arbitrates:
 
 - **Quake tab-management overrides** — `Ctrl+W` / `Ctrl+Shift+T` while a quake
@@ -82,6 +88,11 @@ part of the nergal/agent dispute this switch arbitrates:
   nergal UI hosting a plain shell, not the agent CLI, so the ownership switch
   (which is about the *agent* dispute) doesn't apply. The shell's own readline
   `Ctrl+W` is still reachable via `leader .`.
+- **Shell pane close** — `Ctrl+W` with a shell pane (`Alt+}`) focused in the
+  terminal zone closes that pane and kills its shell, in both modes, for the
+  same reason as quake: the pane hosts a plain shell, not the agent CLI.
+  Readline's `Ctrl+W` stays reachable via `leader .`. With the sidebar zone
+  focused, `Ctrl+W` keeps its normal meaning (soft-close the session).
 - **Browser-iframe Tauri reserved set** — `Ctrl+T/W/Tab/Shift+Tab`, `F5`,
   `Ctrl+R`, and `Ctrl+Shift+0` (`browser:toggle-mode`) are registered as
   OS-level globals in `src-tauri/src/browser.rs` (`RESERVED_SHORTCUTS`) so

@@ -407,6 +407,16 @@ impl TerminalSession {
 
     fn perform_with_sixel_rows(&mut self, actions: Vec<termwiz::escape::Action>) {
         use termwiz::escape::Action;
+        if !actions
+            .iter()
+            .any(|action| matches!(action, Action::Sixel(_)))
+        {
+            for action in &actions {
+                self.sixel_modes.observe(action);
+            }
+            self.terminal.perform_actions(actions);
+            return;
+        }
         let cell_height = self.cell_pixels().1;
         let mut batch = Vec::with_capacity(actions.len());
         for action in actions {
@@ -559,7 +569,9 @@ impl TerminalSession {
                             cell.attrs().images().is_some_and(|images| {
                                 images
                                     .iter()
-                                    .filter(|image| skip.is_none() || image.image_id() != skip)
+                                    .filter(|image| {
+                                        skip.is_none_or(|old| image.image_id() != Some(old))
+                                    })
                                     .count()
                                     >= KITTY_MAX_STACK_DEPTH
                             })

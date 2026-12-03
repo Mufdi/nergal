@@ -4,7 +4,7 @@
 //! zero, so only the actions below reach it. The gate sees the actions the emulator would have
 //! performed, so there is no byte-level parsing difference to exploit.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::Engine;
 use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
@@ -215,6 +215,7 @@ pub struct KittyGate {
     emulator_touched: bool,
     ledger: VirtualLedger,
     records: HashMap<u32, GateRecord>,
+    program_ids: HashSet<u32>,
     next_gate_id: u32,
 }
 
@@ -277,6 +278,7 @@ impl KittyGate {
             emulator_touched: false,
             ledger: VirtualLedger::default(),
             records: HashMap::new(),
+            program_ids: HashSet::new(),
             next_gate_id: FIRST_GATE_ID,
         }
     }
@@ -329,8 +331,8 @@ impl KittyGate {
         }
     }
 
-    /// The old image's charge is refunded and the fresh one takes its place on the old record, so
-    /// the record count and the totals stay at one frame.
+    /// The refund happens at apply time, after the stack check passed, because only then does the
+    /// emulator really drop the old image.
     pub fn settle_replacement(&mut self, old: u32, fresh: u32) {
         let Some(fresh_record) = self.records.remove(&fresh) else {
             return;
@@ -350,7 +352,7 @@ impl KittyGate {
         while self.next_gate_id != 0 {
             let id = self.next_gate_id;
             self.next_gate_id -= 1;
-            if !self.records.contains_key(&id) {
+            if !self.records.contains_key(&id) && !self.program_ids.contains(&id) {
                 return Some(id);
             }
         }
@@ -480,6 +482,9 @@ impl KittyGate {
                     return;
                 }
                 self.emulator_touched = true;
+                if let Some(id) = image_id {
+                    self.program_ids.insert(id);
+                }
                 out.push(emulator_item(KittyImage::Display {
                     image_id,
                     image_number,
@@ -580,6 +585,9 @@ impl KittyGate {
                 other
             }
         };
+        if let KittyImageDelete::ByImageId { image_id, .. } = &what {
+            self.program_ids.insert(*image_id);
+        }
         out.push(emulator_item(KittyImage::Delete {
             what,
             verbosity: KittyImageVerbosity::Quiet,
@@ -792,6 +800,9 @@ impl KittyGate {
         }
         self.try_charge(charge)?;
         self.emulator_touched = true;
+        if let Some(id) = transmit.image_id {
+            self.program_ids.insert(id);
+        }
         if placement.is_some()
             && transmit.image_id.is_none()
             && let Some(id) = self.assign_gate_id()

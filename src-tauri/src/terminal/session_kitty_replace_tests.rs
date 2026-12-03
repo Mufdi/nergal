@@ -435,3 +435,75 @@ fn a_matched_replacement_over_a_full_stack_passes_without_a_notice() {
     );
     assert_nothing_written(&mut s, &writer);
 }
+
+fn image_ids_on_row(term: &Terminal, row: usize) -> Vec<u32> {
+    let screen = term.screen();
+    let first = screen.scrollback_rows() - screen.physical_rows;
+    screen
+        .lines_in_phys_range(first + row..first + row + 1)
+        .iter()
+        .flat_map(|line| {
+            line.visible_cells()
+                .flat_map(|cell| {
+                    cell.attrs()
+                        .images()
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|image| image.image_id())
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn an_id_the_program_used_first_is_never_handed_out() {
+    let (mut s, writer) = session_with_writer();
+    let pixel = |n: u32| STANDARD.encode(n.to_le_bytes());
+    let push_down = b"\x1b[1;1H\x1b[L".to_vec();
+
+    s.advance_bytes(&at(
+        10,
+        1,
+        apc(
+            &format!("a=T,f=32,s=1,v=1,i={FIRST_GATE_ID},c=1,r=1"),
+            &pixel(1),
+        ),
+    ));
+    s.advance_bytes(&push_down);
+    s.advance_bytes(&at(12, 1, frame("c=1,r=1,C=1", 2)));
+    s.advance_bytes(&push_down);
+
+    let moved = image_ids_on_row(s.terminal(), 12);
+    assert!(!moved.is_empty(), "the first id-less image was not drawn");
+    assert!(
+        !moved.contains(&FIRST_GATE_ID),
+        "the gate reused the program's id: {moved:?}"
+    );
+
+    s.advance_bytes(&at(12, 1, apc("a=T,f=32,s=1,v=1,c=1,r=1,C=1", &pixel(3))));
+
+    let moved = image_ids_on_row(s.terminal(), 12);
+    let second = image_ids_on_row(s.terminal(), 11);
+    assert!(!moved.is_empty(), "the moved image is gone");
+    assert!(!second.is_empty(), "the second image was not drawn");
+    assert!(
+        moved.iter().all(|id| !second.contains(id)),
+        "the second image replaced the first: {moved:?} vs {second:?}"
+    );
+    assert_nothing_written(&mut s, &writer);
+}
+
+#[test]
+fn a_frame_that_fits_only_after_the_refund_is_dropped() {
+    let (mut s, writer) = with_limits(placement_cap(1));
+
+    s.advance_bytes(&at(1, 1, frame("c=2,r=2,C=1", 1)));
+    assert!(!s.take_kitty_capped_notice());
+    s.advance_bytes(&at(1, 1, frame("c=2,r=2,C=1", 2)));
+
+    assert_eq!(hashes(&mut s, 0), [drawn_hash(&frame("c=2,r=2,C=1", 1))]);
+    assert!(s.take_kitty_capped_notice());
+    assert_nothing_written(&mut s, &writer);
+}

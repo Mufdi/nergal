@@ -47,3 +47,11 @@ Two Rust lanes so their builds do not collide: DB (groups 1→2→3) on `fri-658
 - Changed test: `messaging_resume_tests.rs` `two_relayed_messages_get_separate_threads` → `two_relayed_messages_share_the_pair_thread` (D1 removes one thread per relay).
 - Accepted deviation: a relay that closes an expired thread before reopening it emits no close event and requests no summary (`store_relayed_message` has no delivery handle). The next close summarizes from `summarized_at`, so no message is left out.
 - Locks unchanged. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2288 passed, 5 ignored. `cargo fmt --check`: clean.
+
+## Group 3 — thread summary (2026-12-03)
+
+- Red (sonnet): `mcp/summary/thread_tests.rs`, 9 tests; 7 failed on assertions, 2 guards (opt-in and feature gates). Stubs: `THREAD_INSTRUCTION`, `ThreadSummaryOutcome`, `ThreadSummaryEnv`, `run_thread_summary`, `spawn_thread_summary`, `summarize_text`.
+- Green (sonnet): `Summarizer` takes instruction + label (`summarize_transcript` passes the old instruction and `SESSION TRANSCRIPT`, so its prompt is byte-identical; the API-key backend uses the instruction as system message, as before); `summarize_text`; `summary/thread.rs` runner (single-flight per thread, shared semaphore, feature + per-participant opt-in gates, previous summary + `<name>: <body>` lines, 48 KB tail by whole lines, store + `crossmsg:thread-summarized`); `AppBridge::request_thread_summary` spawns it and returns at once.
+- Deviations (accepted): a close that arrives while the same thread is being summarized is dropped, not queued; the next close covers the gap through `summarized_at`. An empty model answer counts as a failure and stores nothing. The real env resolves session name and project through `get_workspaces()` on the managed DB.
+- Orchestrator: module doc no longer names the issue.
+- Locks unchanged. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2297 passed, 5 ignored. `cargo fmt --check`: clean.

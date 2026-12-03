@@ -157,6 +157,20 @@ impl SessionDelivery for AppBridge {
             let _ = app.emit(event, payload);
         })
     }
+
+    fn request_thread_summary(&self, thread_id: &str, upto: u64) {
+        let Some(db) = self.app.try_state::<SharedDb>() else {
+            return;
+        };
+        super::summary::thread::spawn_thread_summary(
+            db.inner().clone(),
+            std::sync::Arc::new(super::summary::thread::AppThreadSummaryEnv::new(
+                self.app.clone(),
+            )),
+            thread_id,
+            upto,
+        );
+    }
 }
 
 /// Headless / test delivery: records nothing, wakes no PTY.

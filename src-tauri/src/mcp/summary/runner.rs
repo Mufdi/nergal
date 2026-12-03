@@ -48,7 +48,7 @@ pub(crate) fn was_triggered(session_id: &str) -> bool {
     test_triggers().contains(session_id)
 }
 
-fn gen_semaphore() -> &'static Semaphore {
+pub(crate) fn gen_semaphore() -> &'static Semaphore {
     static S: OnceLock<Semaphore> = OnceLock::new();
     S.get_or_init(|| Semaphore::new(MAX_CONCURRENT))
 }

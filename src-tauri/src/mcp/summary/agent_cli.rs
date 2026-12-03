@@ -41,11 +41,8 @@ fn unique_message_path() -> std::path::PathBuf {
 
 #[async_trait]
 impl Summarizer for AgentCliBackend {
-    async fn summarize(&self, transcript: &str) -> Result<Summary> {
-        let prompt = format!(
-            "{}\n\n---\nSESSION TRANSCRIPT:\n{transcript}",
-            super::INSTRUCTION
-        );
+    async fn summarize(&self, instruction: &str, label: &str, content: &str) -> Result<Summary> {
+        let prompt = format!("{instruction}\n\n---\n{label}:\n{content}");
         tracing::info!(binary = %self.cmd.binary, "running agent-CLI summarizer");
 
         // For LastMessageFile, append `<flag> <tmp_path>` before the prompt.

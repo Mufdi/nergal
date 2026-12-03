@@ -28,10 +28,12 @@ use api_key::ApiKeyBackend;
 
 /// Instruction handed to every backend. The transcript rides as the user/stdin
 /// payload; this keeps the model focused on a terse, factual recap.
-const INSTRUCTION: &str = "You are summarizing a coding-agent session transcript. \
+pub(super) const INSTRUCTION: &str = "You are summarizing a coding-agent session transcript. \
 In 2-3 sentences, state concretely what the session accomplished: the task, the \
 files or components changed, and the outcome. No preamble, no bullet points, no \
 markdown headers — just the summary prose.";
+
+const TRANSCRIPT_LABEL: &str = "SESSION TRANSCRIPT";
 
 /// Max transcript bytes fed to a backend (~12k tokens at ~4 bytes/token). The
 /// tail is kept, since the most recent turns carry the session's conclusion.
@@ -61,7 +63,7 @@ pub struct Summary {
 
 #[async_trait]
 trait Summarizer {
-    async fn summarize(&self, transcript: &str) -> Result<Summary>;
+    async fn summarize(&self, instruction: &str, label: &str, content: &str) -> Result<Summary>;
 }
 
 /// Read + truncate the transcript and run the selected backend. The caller is
@@ -82,6 +84,36 @@ pub async fn summarize_transcript(
     if transcript.trim().is_empty() {
         bail!("transcript is empty");
     }
+    run_backend(
+        backend,
+        cfg,
+        agent_cmd,
+        INSTRUCTION,
+        TRANSCRIPT_LABEL,
+        &transcript,
+    )
+    .await
+}
+
+pub async fn summarize_text(
+    backend: SummaryBackend,
+    cfg: &SummaryConfig,
+    agent_cmd: Option<HeadlessPrintCommand>,
+    instruction: &str,
+    label: &str,
+    text: &str,
+) -> Result<Summary> {
+    run_backend(backend, cfg, agent_cmd, instruction, label, text).await
+}
+
+async fn run_backend(
+    backend: SummaryBackend,
+    cfg: &SummaryConfig,
+    agent_cmd: Option<HeadlessPrintCommand>,
+    instruction: &str,
+    label: &str,
+    content: &str,
+) -> Result<Summary> {
     match backend {
         SummaryBackend::Off => bail!("summaries are disabled for this session"),
         SummaryBackend::AgentCli => {
@@ -101,7 +133,9 @@ pub async fn summarize_transcript(
                     )
                 })?,
             };
-            AgentCliBackend::new(cmd).summarize(&transcript).await
+            AgentCliBackend::new(cmd)
+                .summarize(instruction, label, content)
+                .await
         }
         SummaryBackend::ApiKey => {
             // Validate cheap config before the keyring lookup so missing
@@ -119,22 +153,10 @@ pub async fn summarize_transcript(
             let key =
                 load_api_key()?.ok_or_else(|| anyhow!("API-key mode enabled but no key stored"))?;
             ApiKeyBackend::new(base, model, key)
-                .summarize(&transcript)
+                .summarize(instruction, label, content)
                 .await
         }
     }
-}
-
-#[allow(dead_code)]
-pub async fn summarize_text(
-    _backend: SummaryBackend,
-    _cfg: &SummaryConfig,
-    _agent_cmd: Option<HeadlessPrintCommand>,
-    _instruction: &str,
-    _label: &str,
-    _text: &str,
-) -> Result<Summary> {
-    bail!("summarize_text is not implemented")
 }
 
 /// Everything the Settings UI needs to render the two summary switches. The

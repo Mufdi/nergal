@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use serde_json::json;
 
-use super::{INSTRUCTION, Summarizer, Summary};
+use super::{Summarizer, Summary};
 
 pub struct ApiKeyBackend {
     base_url: String,
@@ -32,12 +32,12 @@ impl ApiKeyBackend {
 
 #[async_trait]
 impl Summarizer for ApiKeyBackend {
-    async fn summarize(&self, transcript: &str) -> Result<Summary> {
+    async fn summarize(&self, instruction: &str, _label: &str, content: &str) -> Result<Summary> {
         let body = json!({
             "model": self.model,
             "messages": [
-                { "role": "system", "content": INSTRUCTION },
-                { "role": "user", "content": transcript },
+                { "role": "system", "content": instruction },
+                { "role": "user", "content": content },
             ],
             "temperature": 0.2,
         });

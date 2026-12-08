@@ -437,6 +437,18 @@ Each owner SHALL count its turns on one ordered stream: hook `UserPromptSubmit` 
 - **WHEN** the root status reports the end of turn 3 and then the PTY ends
 - **THEN** M's `agent_consumed_at` SHALL stay set
 
+#### Scenario: Wake checks with nothing to deliver do not delay a later note's clear
+
+- **GIVEN** Claude Code owner 801 idle at turn 0, and three idle wake checks for B that found no pending message
+- **WHEN** message M arrives, its wake is pasted and submitted, `UserPromptSubmit` starts turn 1, the top-level `Stop` of turn 1 arrives, and then B's tab is closed
+- **THEN** M's `agent_consumed_at` SHALL stay set and M SHALL NOT be pasted when B is opened again
+
+#### Scenario: A wake that failed gives its processing turn back
+
+- **GIVEN** Claude Code owner 801 idle at turn 0, and a wake for message M whose submit failed
+- **WHEN** the next wake for M is pasted and submitted, turn 1 starts and ends, and then B's PTY ends
+- **THEN** M's `agent_consumed_at` SHALL stay set
+
 ## REMOVED Requirements
 
 ### Requirement: No wake before the first completed turn

@@ -159,3 +159,14 @@ Plan:
 - 7.3: add a `skip_dedup: bool` to `CrossSessionSendInput`; the relay sets it; the send path does not.
 - 7.4: per owner, a turn counter advanced only by the agent kind's stream (Claude Code: hooks; Codex: root status); the other stream's start/end calls become no-ops for that session. Wake notes store `clear_after = counter at decision + 1` (captured with the readiness decision in `drain_idle`); `read_messages` stores the current counter. A turn end of T clears notes with `clear_after <= T`. Locked group 5 tests that encode the old "before the turn started" rule are revised by the test-writer and re-locked, with rulings in `evidence.md`.
 - 7.6: summary cap at 280 characters (one sentence asked for ≤ 140; the cap guards a model that ignores it).
+
+## Revision 3 — walk B1 fix (group 7, tasks 7.9–7.10)
+
+Verified facts:
+- `drain_idle` `src-tauri/src/mcp/delivery.rs:457` calls `reserve_wake_turn` at line 469, before `try_mark_in_flight` (472) and before the empty-pending return (484). The settle callback notes the ids with that turn (514).
+- `AgentRuntimeState::reserve_wake_turn` `src-tauri/src/agents/state.rs:510` stores `max(reserved_turn, turns_started) + 1`; `release_notes` (233) resets both counters.
+
+Plan:
+- Move the reservation after the in-flight mark and the non-empty check.
+- Add `AgentRuntimeState::release_wake_turn(session, owner, turn)`: when the owner matches and `reserved_turn == turn`, set it to `turn - 1`.
+- Add `ReleaseHandle` and `SessionDelivery::wake_turn_release_handle` (default no-op; `AppBridge` calls `release_wake_turn`). `drain_idle` calls it on a paste `Err` and on `on_settled(false)`.

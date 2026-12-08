@@ -30,6 +30,10 @@ pub type EmitHandle = Box<dyn Fn(&str, Value) + Send>;
 pub type NoteHandle =
     Box<dyn Fn(&str, &crate::agents::state::OwnerKey, &[String], usize) -> bool + Send>;
 
+/// Gives back a wake's reserved processing turn when its paste or submit failed, so a later wake
+/// is not pushed past the turn that will actually process it.
+pub type ReleaseHandle = Box<dyn Fn(&str, &crate::agents::state::OwnerKey, usize) + Send>;
+
 /// Bridge from the headless MCP daemon / hook server to the live Tauri app:
 /// PTY wake + frontend event emission.
 pub trait SessionDelivery: Send + Sync {
@@ -53,6 +57,9 @@ pub trait SessionDelivery: Send + Sync {
     }
     fn reserve_wake_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
         self.current_turn(session_id, owner) + 1
+    }
+    fn wake_turn_release_handle(&self) -> ReleaseHandle {
+        Box::new(|_, _, _| {})
     }
     /// Emit a frontend Tauri event (best-effort; a no-op without a live app).
     fn emit(&self, event: &str, payload: Value);
@@ -167,6 +174,17 @@ impl SessionDelivery for AppBridge {
         self.app
             .try_state::<crate::agents::state::AgentRuntimeState>()
             .map_or(1, |agents| agents.reserve_wake_turn(session_id, owner))
+    }
+
+    fn wake_turn_release_handle(&self) -> ReleaseHandle {
+        let Some(agents) = self
+            .app
+            .try_state::<crate::agents::state::AgentRuntimeState>()
+        else {
+            return Box::new(|_, _, _| {});
+        };
+        let agents = agents.inner().clone();
+        Box::new(move |session, owner, turn| agents.release_wake_turn(session, owner, turn))
     }
 
     fn current_turn(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) -> usize {
@@ -466,7 +484,6 @@ pub fn drain_idle(
     let Some(owner) = delivery.ready_for_wake(session_id) else {
         return 0;
     };
-    let clear_after = delivery.reserve_wake_turn(session_id, &owner);
     // Skip if a previous wake for this session is still awaiting its submit —
     // its messages are still unconsumed, so re-pasting them would double-send.
     if !try_mark_in_flight(session_id) {
@@ -485,6 +502,9 @@ pub fn drain_idle(
         clear_in_flight(session_id);
         return 0;
     }
+    let clear_after = delivery.reserve_wake_turn(session_id, &owner);
+    let release_handle = delivery.wake_turn_release_handle();
+    let owner_for_err = owner.clone();
     let note = wake_note(&pending);
     let emit_handle = delivery.emit_handle();
     let note_handle = delivery.note_handle();
@@ -501,6 +521,7 @@ pub fn drain_idle(
                 session_id = %sid_for_settle,
                 "cross-session wake submit failed; leaving unconsumed for retry"
             );
+            release_handle(&sid_for_settle, &owner, clear_after);
             return;
         }
         let now = std::time::SystemTime::now()
@@ -531,6 +552,7 @@ pub fn drain_idle(
         // Paste failed outright: the callback above never fires (design D4),
         // so the in-flight marker is this branch's responsibility.
         clear_in_flight(session_id);
+        delivery.wake_turn_release_handle()(session_id, &owner_for_err, clear_after);
         tracing::debug!(session_id, "cross-session idle wake failed: {e:#}");
         return 0;
     }
@@ -889,3 +911,7 @@ mod rename_pending_tests;
 #[cfg(test)]
 #[path = "delivery_rename_review_tests.rs"]
 mod rename_review_tests;
+
+#[cfg(test)]
+#[path = "delivery_wake_reserve_drain_tests.rs"]
+mod delivery_wake_reserve_drain_tests;

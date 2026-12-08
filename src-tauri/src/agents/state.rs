@@ -518,6 +518,15 @@ impl AgentRuntimeState {
         live.reserved_turn
     }
 
+    pub fn release_wake_turn(&self, session_id: &str, owner: &OwnerKey, turn: usize) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+            && live.reserved_turn == turn
+        {
+            live.reserved_turn = turn.saturating_sub(1);
+        }
+    }
+
     /// Notes only while `owner` is still the current owner, so a wake decided for an owner that
     /// has since ended is refused and its caller requeues at once. `clear_after` is the turn
     /// that processes the ids; a no-owner note is released by an owner change or the PTY end.

@@ -128,3 +128,11 @@ Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
 - Flake check: `pty_requeue_poll_tests` passed 5 of 5 runs.
 - Locked-test conflict, ruling (orchestrator, lint only): unused `use crate::config::SummaryConfig;` in `thread_rereview_tests.rs` broke `clippy --all-targets -D warnings`; removed and re-locked. No assertion changed.
 - `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo test --lib`: 2366 passed, 0 failed, 5 ignored. `cargo fmt --check`: clean. Frontend untouched in this step (`pnpm test` 1551 passed per the Builder).
+
+## Walk B1 regression — tasks 7.9–7.10 (2026-12-08)
+
+- Walk result: A1 PASS, A2 PASS, B1 FAIL. A message already processed was pasted again after the tab or the app closed and the session was opened again (Claude Code first, then Codex). C1 and C2 not run yet.
+- Root cause: `drain_idle` reserved the processing turn before the in-flight check and the empty-pending return. It runs on every idle transition, readiness poll and turn end, so empty drains pushed `reserved_turn` ahead; a real wake's `clear_after` landed past the turn that processed it, its note never cleared, and the PTY end requeued it. A failed paste or submit leaked its reservation the same way.
+- Red (test-writer, sonnet): `src-tauri/src/mcp/delivery_wake_reserve_drain_tests.rs`, 10 tests including a proptest over empty drains, not-ready drains and turns; locked (`4d940984`). Against signature stubs: 7 failed on the pending assertion, 3 passed (not-ready drain already returns before the reservation; the two "release does nothing" cases are trivially true on a no-op).
+- Fix (orchestrator, main thread, S): reservation moved after the in-flight mark and the non-empty check; `AgentRuntimeState::release_wake_turn` gives the turn back only while it is the latest reservation; `SessionDelivery::wake_turn_release_handle` (default no-op, `AppBridge` real) called on a paste `Err` and on `on_settled(false)`.
+- Gates: `cargo test --lib`: 2376 passed, 5 ignored. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo fmt --check`: clean. `work-gates.sh main`: 6a/6b/6c/6d PASS, 22 locks unchanged, deps WARN (proptest dev-dependency only). Frontend untouched.

@@ -19,3 +19,4 @@ fe8f54685317f91de25740a3f27fdcaa236f9213  src-tauri/src/mcp/summary/thread_rerev
 1633bd639a53546e93b1c15b6a1983f8230abc95  src-tauri/src/mcp/summary/codex_isolation_tests.rs
 23155a35c4c7f119da605830994af97e13aedba1  src-tauri/src/db/cross_session_wake_reserve_tests.rs
 c5cc68460013f3e9956d5cfbe4b07ca859f88e45  src-tauri/src/pty_requeue_poll_tests.rs
+4d940984b9b2306f1affa37665fc0d1e29199fcf  src-tauri/src/mcp/delivery_wake_reserve_drain_tests.rs

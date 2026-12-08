@@ -1,0 +1,22 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "low",
+  "spec_target": "tab-system",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-669",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "scope": "Found in the FRI-658 walk (2026-12-08); the user asked to fix it before continuing the walk.",
+    "undo_shortcut": "No Ctrl+Z binding; show the existing reopen-tab binding in the toast button (user, 2026-12-08)."
+  },
+  "events": []
+}

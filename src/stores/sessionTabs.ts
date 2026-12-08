@@ -9,8 +9,12 @@ import { pushNotificationAction } from "./notifications";
 import * as terminalService from "@/components/terminal/terminalService";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
+import { configAtom } from "./config";
+import { formatKeyParts } from "@/lib/keymap";
 
 const SOFT_CLOSE_TTL_MS = 5_000;
+
+export const REOPEN_TAB_DEFAULT_KEYS = "ctrl+shift+t";
 
 /// Live countdown shown inside the soft-close toast. Keeps its own interval
 /// so the parent toast doesn't need to re-render — the React element
@@ -105,6 +109,9 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   const wasMultiPane = sessionPaneCount(layoutBefore) >= 2;
   const wasFocusedPane = paneIndex >= 0 && paneIndex === layoutBefore.focusedIndex;
 
+  const replaced = get(pendingSessionClosesAtom).filter((p) => p.sessionId === sessionId);
+  for (const p of replaced) sileo.dismiss(p.toastId);
+
   const remaining = tabIds.filter((id) => id !== sessionId);
   set(sessionTabIdsAtom, remaining);
 
@@ -120,13 +127,14 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
 
   const sessionName = findSessionName(sessionId);
   const deadline = Date.now() + SOFT_CLOSE_TTL_MS;
+  const undoKeys = get(configAtom).keymap_overrides?.["reopen-tab"] ?? REOPEN_TAB_DEFAULT_KEYS;
   const toastId = sileo.action({
     title: "Session closed",
     description: createElement(CountdownLabel, { sessionName, deadline }),
     duration: SOFT_CLOSE_TTL_MS,
     fill: "#171717",
     button: {
-      title: "Undo",
+      title: `Undo (${formatKeyParts(undoKeys).join("+")})`,
       onClick: () => appStore.set(undoSessionCloseAction, sessionId),
     },
   });
@@ -141,7 +149,7 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   });
 
   set(pendingSessionClosesAtom, (prev) => [
-    ...prev,
+    ...prev.filter((p) => p.sessionId !== sessionId),
     {
       sessionId,
       tabIndex,
@@ -209,6 +217,16 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
   const entry = pending.find((p) => p.sessionId === sessionId);
   if (!entry) return;
 
+  // Safety net for the reopen subscription below: a session back in a tab or a pane is the one the
+  // user is looking at, and destroying it would kill the PTY its pane shows.
+  const reopened =
+    get(sessionTabIdsAtom).includes(sessionId) || paneIndexOf(get(paneLayoutAtom), sessionId) >= 0;
+  if (reopened) {
+    sileo.dismiss(entry.toastId);
+    set(pendingSessionClosesAtom, pending.filter((p) => p.sessionId !== sessionId));
+    return;
+  }
+
   terminalService.destroy(sessionId);
   set(pruneSessionStateAction, sessionId);
   set(pruneConflictSessionAction, sessionId);
@@ -219,3 +237,27 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
 /// the Ctrl+Shift+T handler to decide whether to undo a session-close vs
 /// fall through to the panel-tab reopen stack.
 export const hasPendingSessionCloseAtom = atom((get) => get(pendingSessionClosesAtom).length > 0);
+
+// Reopening from the sidebar or into a pane bypasses Undo; without this the finalize timer would
+// still fire, and reopen-last would spend itself on a session that is already open.
+function dropReopenedCloses(): void {
+  const pending = appStore.get(pendingSessionClosesAtom);
+  if (pending.length === 0) return;
+  const tabs = appStore.get(sessionTabIdsAtom);
+  const layout = appStore.get(paneLayoutAtom);
+  const reopened = pending.filter(
+    (p) => tabs.includes(p.sessionId) || paneIndexOf(layout, p.sessionId) >= 0,
+  );
+  if (reopened.length === 0) return;
+  for (const p of reopened) {
+    clearTimerFor(p.sessionId);
+    sileo.dismiss(p.toastId);
+  }
+  appStore.set(
+    pendingSessionClosesAtom,
+    pending.filter((p) => !reopened.includes(p)),
+  );
+}
+
+appStore.sub(sessionTabIdsAtom, dropReopenedCloses);
+appStore.sub(paneLayoutAtom, dropReopenedCloses);

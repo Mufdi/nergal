@@ -2,7 +2,7 @@
 
 ### Requirement: Session-scoped state is reclaimed on permanent close
 
-When a session is permanently destroyed (soft-close finalize, or grace-window delete), the system SHALL remove that session's entries from every registered session-keyed store map. Session-keyed map atoms SHALL be created through the registering factory so new ones participate automatically. State MUST survive the soft-close/grace window itself (restore keeps full panel state). When a soft-closed session is open again in a TopBar tab or in a pane, its pending close SHALL be dropped at once: its finalize timer cleared and its "Undo" toast dismissed. Finalize SHALL also skip a session that is open in a tab or a pane. Soft-closing a session that already has a pending close SHALL replace that close, so a session has at most one pending close. The "Undo" toast button SHALL name the current "reopen-tab" binding, for example `Undo (Ctrl+Shift+T)`.
+When a session is permanently destroyed (soft-close finalize, or grace-window delete), the system SHALL remove that session's entries from every registered session-keyed store map. Session-keyed map atoms SHALL be created through the registering factory so new ones participate automatically. State MUST survive the soft-close/grace window itself (restore keeps full panel state). When a soft-closed session is open again in a TopBar tab or in a pane, its pending close SHALL be dropped at once: its finalize timer cleared and its "Undo" toast dismissed. Finalize SHALL also skip a session that is open in a tab or a pane. Soft-closing a session that already has a pending close SHALL replace that close, so a session has at most one pending close. The "Undo" toast button SHALL name the current "reopen-tab" binding, for example `Undo (Ctrl+Shift+T)`. With the panel zone focused, the "reopen-tab" binding SHALL reopen the last closed panel tab, or restore the pending session close when no panel tab is waiting.
 
 #### Scenario: finalize prunes the maps
 
@@ -55,3 +55,9 @@ When a session is permanently destroyed (soft-close finalize, or grace-window de
 - **GIVEN** the "reopen-tab" binding is `ctrl+shift+t`
 - **WHEN** a session is soft-closed
 - **THEN** the toast button reads `Undo (Ctrl+Shift+T)`
+
+#### Scenario: The panel zone falls back to the session
+
+- **GIVEN** the panel zone focused, no closed panel tab waiting, and session `s1` soft-closed
+- **WHEN** the user presses the "reopen-tab" binding
+- **THEN** `s1` is restored

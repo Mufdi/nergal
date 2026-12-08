@@ -10,7 +10,7 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { configAtom } from "./config";
-import { formatKeyParts } from "@/lib/keymap";
+import { chordContinuation, formatKeyParts } from "@/lib/keymap";
 
 const SOFT_CLOSE_TTL_MS = 5_000;
 
@@ -82,6 +82,12 @@ function clearTimerFor(sessionId: string): void {
   }
 }
 
+function keysLabel(keys: string): string {
+  const continuation = chordContinuation(keys);
+  if (continuation === null) return formatKeyParts(keys).join("+");
+  return `Leader ${formatKeyParts(continuation).join("+")}`;
+}
+
 function findSessionName(sessionId: string): string {
   const workspaces = appStore.get(workspacesAtom);
   for (const ws of workspaces) {
@@ -109,9 +115,6 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   const wasMultiPane = sessionPaneCount(layoutBefore) >= 2;
   const wasFocusedPane = paneIndex >= 0 && paneIndex === layoutBefore.focusedIndex;
 
-  const replaced = get(pendingSessionClosesAtom).filter((p) => p.sessionId === sessionId);
-  for (const p of replaced) sileo.dismiss(p.toastId);
-
   const remaining = tabIds.filter((id) => id !== sessionId);
   set(sessionTabIdsAtom, remaining);
 
@@ -127,14 +130,14 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
 
   const sessionName = findSessionName(sessionId);
   const deadline = Date.now() + SOFT_CLOSE_TTL_MS;
-  const undoKeys = get(configAtom).keymap_overrides?.["reopen-tab"] ?? REOPEN_TAB_DEFAULT_KEYS;
+  const undoKeys = get(configAtom).keymap_overrides?.["reopen-tab"] || REOPEN_TAB_DEFAULT_KEYS;
   const toastId = sileo.action({
     title: "Session closed",
     description: createElement(CountdownLabel, { sessionName, deadline }),
     duration: SOFT_CLOSE_TTL_MS,
     fill: "#171717",
     button: {
-      title: `Undo (${formatKeyParts(undoKeys).join("+")})`,
+      title: `Undo (${keysLabel(undoKeys)})`,
       onClick: () => appStore.set(undoSessionCloseAction, sessionId),
     },
   });
@@ -259,5 +262,10 @@ function dropReopenedCloses(): void {
   );
 }
 
-appStore.sub(sessionTabIdsAtom, dropReopenedCloses);
-appStore.sub(paneLayoutAtom, dropReopenedCloses);
+const unsubscribeReopenWatch = [
+  appStore.sub(sessionTabIdsAtom, dropReopenedCloses),
+  appStore.sub(paneLayoutAtom, dropReopenedCloses),
+];
+import.meta.hot?.dispose(() => {
+  for (const unsubscribe of unsubscribeReopenWatch) unsubscribe();
+});

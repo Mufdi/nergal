@@ -501,8 +501,11 @@ function reopenLastTab() {
   const zone = s.get(focusZoneAtom);
   // In terminal/sidebar zones prefer reviving a soft-closed session if one
   // is still in its TTL window; only fall through to panel-tab reopen when
-  // no session is pending. Panel zone always operates on panel tabs.
-  if (zone !== "panel" && s.get(hasPendingSessionCloseAtom)) {
+  // no session is pending. The panel zone prefers panel tabs, but the Undo
+  // toast advertises this binding, so with no panel tab to reopen it revives
+  // the session instead of doing nothing.
+  const panelTabWaiting = zone === "panel" && s.get(closedTabsStackAtom).length > 0;
+  if (!panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
     s.set(undoSessionCloseAction);
     return;
   }

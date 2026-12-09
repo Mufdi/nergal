@@ -2934,6 +2934,7 @@ pub(crate) fn paste_and_submit_settled(
 pub fn terminal_input(
     app: AppHandle,
     state: State<'_, PtyManager>,
+    agents: State<'_, crate::agents::state::AgentRuntimeState>,
     session_id: String,
     event: TerminalKeyEvent,
 ) -> Result<(), String> {
@@ -2975,13 +2976,33 @@ pub fn terminal_input(
             );
         }
     }
-    terminal_input_inner(&state, &session_id, &event)
+    let claude_code = agents.resolve(&session_id) == Some(crate::agents::AgentId::claude_code());
+    terminal_input_for_agent(&state, &session_id, &event, claude_code)
 }
 
+/// Claude Code turns on modifyOtherKeys only in terminals it recognizes, and Nergal is not one of
+/// them, so the encoder would hand it Ctrl+Enter as `\r` and send-now would never fire. Its key
+/// parser reads the modifyOtherKeys form even when it never asked for the mode.
+pub fn claude_code_key_override(event: &TerminalKeyEvent) -> Option<&'static [u8]> {
+    let is_enter = matches!(event.code.as_str(), "Enter" | "NumpadEnter");
+    (is_enter && event.ctrl && !event.shift && !event.alt && !event.meta)
+        .then_some(b"\x1b[27;5;13~".as_slice())
+}
+
+#[cfg(test)]
 pub fn terminal_input_inner(
     state: &PtyManager,
     session_id: &str,
     event: &TerminalKeyEvent,
+) -> Result<(), String> {
+    terminal_input_for_agent(state, session_id, event, false)
+}
+
+pub fn terminal_input_for_agent(
+    state: &PtyManager,
+    session_id: &str,
+    event: &TerminalKeyEvent,
+    claude_code: bool,
 ) -> Result<(), String> {
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
@@ -2991,12 +3012,19 @@ pub fn terminal_input_inner(
             .ok_or_else(|| "no PTY for session".to_string())?
     };
 
+    let cc_override = if claude_code {
+        claude_code_key_override(event)
+    } else {
+        None
+    };
     // note_input takes session_ptys, so it must run before `instances` is held:
     // the documented lock order is session_ptys -> instances.
-    state.note_input(
-        session_id,
-        classify_key(&event.code, event.shift, event.ctrl, event.alt, event.meta),
-    );
+    let kind = if cc_override.is_some() {
+        InputKind::Submit
+    } else {
+        classify_key(&event.code, event.shift, event.ctrl, event.alt, event.meta)
+    };
+    state.note_input(session_id, kind);
 
     let instances = state.instances.lock().map_err(|e| e.to_string())?;
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
@@ -3005,14 +3033,19 @@ pub fn terminal_input_inner(
     // Shift+Enter → LF. Without this, both Enter and Shift+Enter encode to
     // `\r` (wezterm only diverges when the app opts into Kitty via
     // `CSI > 1 u`, which the CLIs we wrap don't reliably do on Linux).
-    if (event.code == "Enter" || event.code == "NumpadEnter")
+    let shift_enter = (event.code == "Enter" || event.code == "NumpadEnter")
         && event.shift
         && !event.ctrl
         && !event.alt
-        && !event.meta
-    {
+        && !event.meta;
+    let direct: Option<&[u8]> = if shift_enter {
+        Some(b"\n")
+    } else {
+        cc_override
+    };
+    if let Some(bytes) = direct {
         let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
-        w.write_all(b"\n").map_err(|e| e.to_string())?;
+        w.write_all(bytes).map_err(|e| e.to_string())?;
         w.flush().map_err(|e| e.to_string())?;
         drop(w);
         handle.wake();
@@ -3390,6 +3423,10 @@ mod resume_tests;
 #[cfg(test)]
 #[path = "pty_launch_rename_input_tests.rs"]
 mod launch_rename_input_tests;
+
+#[cfg(test)]
+#[path = "pty_cc_send_now_tests.rs"]
+mod cc_send_now_tests;
 
 #[cfg(test)]
 #[path = "pty_launch_quote_tests.rs"]

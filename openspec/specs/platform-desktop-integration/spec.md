@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change platform-desktop. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Open file or URL via Tauri opener plugin
 
 The system SHALL open files and URLs using `tauri-plugin-opener` (`opener::open_path` for filesystem paths, `opener::open_url` for URLs and custom-scheme URIs). Direct subprocess invocations of `xdg-open` and `gtk-launch` SHALL NOT appear in any non-test source file outside `migrate_legacy.rs`, with ONE documented exception: the Linux "Open log file" path (see its scenario below), where the opener plugin resolves the handler-less `.log` extension to `text/x-log` and exits without opening anything, so a `text/plain`-handler workaround is required and gated `#[cfg(target_os = "linux")]`.
@@ -87,12 +89,12 @@ A runtime `Ok`/`Err` toggle SHALL NOT be used as the silent-failure guard. Any r
 #### Scenario: Linear assignment notification
 
 - **WHEN** the Linear poller detects a new issue assigned to the user
-- **THEN** the system SHALL emit a desktop notification titled "Linear" through the shared helper (and still emit the `linear:assigned` Tauri event for the in-app toast)
+- **THEN** the system SHALL emit a desktop notification titled "Linear" through the shared helper only when `notification_level` is `all` and the Nergal window is unfocused (see desktop-notification-policy) (and still emit the `linear:assigned` Tauri event for the in-app toast)
 
 #### Scenario: ClickUp assignment notification
 
 - **WHEN** the ClickUp poller detects a new task assigned to the user
-- **THEN** the system SHALL emit a desktop notification through the shared helper (and still emit the `clickup:changed` Tauri event for the in-app toast)
+- **THEN** the system SHALL emit a desktop notification through the shared helper only when `notification_level` is `all` and the Nergal window is unfocused (see desktop-notification-policy) (and still emit the `clickup:changed` Tauri event for the in-app toast)
 
 #### Scenario: Notification plugin failure is non-fatal
 
@@ -171,4 +173,3 @@ The open/reveal/downloads/notification/health-check surfaces SHALL function on W
 
 - **WHEN** the Windows bundle is produced (`windows-bundle-ci`)
 - **THEN** it SHALL register the AppUserModelID (for toast notifications) and the `nergal://` scheme (for the deep link); this change documents that dependency, and the runtime code SHALL degrade gracefully (warn-and-continue) if the registration is absent
-

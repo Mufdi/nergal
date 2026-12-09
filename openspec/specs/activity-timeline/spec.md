@@ -17,7 +17,9 @@ Provide a status bar activity summary, expandable timeline drawer, and DAG graph
 ## Implementation Notes
 
 All requirements implemented. DAG graph uses React Flow with interactive expandable nodes. Terminal occupies full center column height (no activity log split). ActivityLog.tsx is a simpler non-interactive fallback view distinct from the drawer.
+
 ## Requirements
+
 ### Requirement: Status bar activity line
 The system SHALL display a single-line activity summary in the status bar showing the last tool action, total action count, and elapsed session time.
 
@@ -146,7 +148,7 @@ The system SHALL record a `subagent` activity entry when a `SubagentStart` hook 
 
 ### Requirement: Background session notification entries
 
-The system SHALL add a `subagent` activity entry and a desktop notification for `Notification` hooks of type `agent_completed`, with message `Background agent finished` and the notification `message` as detail. For type `agent_needs_input`, the attention entry SHALL read `Background agent needs input`.
+The system SHALL add a `subagent` activity entry and, when the notification policy allows it (desktop-notification-policy: kind `info`), a desktop notification for `Notification` hooks of type `agent_completed`, with message `Background agent finished` and the notification `message` as detail. For type `agent_needs_input`, the attention entry SHALL read `Background agent needs input`.
 
 #### Scenario: Background session completes
 - **WHEN** `Notification {notification_type: "agent_completed", message: "Refactor done"}` arrives for session 2
@@ -167,4 +169,3 @@ In the Activities drawer, Enter and Space on the cursor row SHALL expand or coll
 #### Scenario: Enter on a file row still opens the file
 - **WHEN** the cursor is on a row with a file and the user presses Enter
 - **THEN** the file SHALL open in a tab
-

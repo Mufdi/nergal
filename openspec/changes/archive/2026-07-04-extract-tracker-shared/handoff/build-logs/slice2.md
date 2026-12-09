@@ -44,7 +44,7 @@ Net: −4 removed, +2 added = **−2 tests**.
 
 **clippy** (`cd src-tauri && rtk proxy cargo clippy --all-targets -- -D warnings`):
 ```
-    Checking nergal v0.4.1 (/home/felipe/Projects/cluihud/src-tauri)
+    Checking nergal v0.4.1 (<repo>/src-tauri)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.60s
 ```
 EXIT=0, clean on the first run.

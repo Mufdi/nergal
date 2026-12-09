@@ -126,7 +126,7 @@ No security-sensitive line required a rewrite; nothing to flag.
 
 **clippy** (`cd src-tauri && rtk proxy cargo clippy --all-targets -- -D warnings`):
 ```
-    Checking nergal v0.4.1 (/home/felipe/Projects/cluihud/src-tauri)
+    Checking nergal v0.4.1 (<repo>/src-tauri)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.88s
 ```
 EXIT=0.

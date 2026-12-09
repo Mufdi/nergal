@@ -10,7 +10,7 @@ Nergal — Linux/macOS/Windows desktop wrapper (Tauri 2 + React 19 + Jotai + Vit
 
 ## OpenSpec native flow (per change)
 
-1. `cd /home/felipe/Projects/cluihud && openspec new change <slug>` (schema is `spec-driven-impl`).
+1. `openspec new change <slug>` from the repo root (schema is `spec-driven-impl`).
 2. `proposal.md`: sections `## Why`, `## What Changes`, `## Capabilities` (`### New Capabilities` / `### Modified Capabilities`), `## Impact`.
 3. At least one delta spec `specs/<capability>/spec.md`. **USER OVERRIDE: every change gets a delta spec even at quick-fix ceremony.** Structure (exact, or `validate` fails): top `# <capability>` + one-line purpose; `## ADDED Requirements` (or `## MODIFIED Requirements`); each `### Requirement: <name>` + a SHALL sentence + at least one `#### Scenario: <name>` with GIVEN/WHEN/THEN bullets.
 4. `design.md` only for changes marked **standard/deep** below (skip for quick-fix).

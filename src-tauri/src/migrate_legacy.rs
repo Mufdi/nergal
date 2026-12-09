@@ -431,7 +431,7 @@ mod tests {
     fn leaves_bare_cluihud_paths_untouched() {
         // A workspace path that merely contains the word must NOT be rewritten —
         // only nergal-owned anchored fragments are.
-        let body = "cd /home/felipe/Projects/cluihud && ls";
+        let body = "cd /home/user/Projects/cluihud && ls";
         assert_eq!(apply_fragments(body), body);
     }
 
@@ -444,14 +444,14 @@ mod tests {
                 "cluihud": { "command": "/usr/bin/cluihud", "args": ["mcp"] },
                 "other": { "command": "x" }
             },
-            "projects": { "/home/felipe/Projects/cluihud": { "history": ["cluihud hook send"] } }
+            "projects": { "/home/user/Projects/cluihud": { "history": ["cluihud hook send"] } }
         });
         assert!(remove_legacy_cc_entry(&mut root));
         assert!(root["mcpServers"].get("cluihud").is_none());
         assert_eq!(root["mcpServers"]["other"]["command"], "x");
         // History inside the state blob is data, not config — must be preserved verbatim.
         assert_eq!(
-            root["projects"]["/home/felipe/Projects/cluihud"]["history"][0],
+            root["projects"]["/home/user/Projects/cluihud"]["history"][0],
             "cluihud hook send"
         );
     }

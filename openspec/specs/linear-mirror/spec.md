@@ -212,7 +212,7 @@ The system SHALL seed the mirror on its first full sync **without** emitting not
 #### Scenario: Post-baseline assignment notifies once
 
 - **WHEN** after the baseline an issue is newly assigned to the viewer
-- **THEN** the system SHALL emit one desktop notification
+- **THEN** the system SHALL emit one desktop notification, only when `notification_level` is `all` and the Nergal window is unfocused (see desktop-notification-policy)
 
 #### Scenario: Bulk assignment is coalesced
 

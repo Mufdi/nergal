@@ -8,7 +8,9 @@ export default defineConfig({
     },
   },
   test: {
+    css: { include: [/globals\.css/] },
     // scripts/*.test.mjs run on node:test via `pnpm release:test` — keep vitest scoped to src/.
     include: ["src/**/*.test.ts"],
+    setupFiles: ["src/test/setup.ts"],
   },
 });

@@ -101,7 +101,7 @@ export function resolveContinuation(
   ) {
     return { kind: "cancel" };
   }
-  if (e.code === "Period" && !e.ctrlKey && !e.altKey && !e.shiftKey) return { kind: "raw" };
+  if (e.code === "Period" && !e.altKey && !e.shiftKey) return { kind: "raw" };
   // Sloppy-chording tolerance (D2): Ctrl held over from the leader press
   // still resolves to the continuation; Alt never does — an Alt combo falls
   // through to the safe-no-op hint below.

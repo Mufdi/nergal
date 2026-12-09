@@ -15,109 +15,135 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 import {
-  crossSessionActiveThreadMapAtom,
+  crossSessionActiveConversationMapAtom,
   crossSessionMessagesAtom,
   setupCrossSessionListeners,
 } from "@/stores/crossSession";
 import { configAtom } from "@/stores/config";
 import { activeSessionIdAtom } from "@/stores/workspace";
 
-interface ThreadMessages {
-  threadId: string | null;
-  messages: { id: string }[];
+interface ConversationMessages {
+  key: string | null;
+  threads: { thread: { id: string }; messages: { id: string }[] }[];
+}
+
+function conversationsFor(...keys: string[]) {
+  return keys.map((key) => ({
+    key,
+    participants: key.split("|"),
+    thread_ids: [`t-${key}`],
+    status: "active",
+    last_message_at: 1,
+    last_message_preview: "",
+    last_from: key.split("|")[0],
+    summary: null,
+    unread: false,
+    unread_by: {},
+  }));
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function messagesOf(store: ReturnType<typeof createStore>): ThreadMessages {
-  return store.get(crossSessionMessagesAtom) as unknown as ThreadMessages;
+function messagesOf(store: ReturnType<typeof createStore>): ConversationMessages {
+  return store.get(crossSessionMessagesAtom) as unknown as ConversationMessages;
 }
 
-function serveMessagesByThread() {
-  invokeImpl.current = (cmd, args) =>
-    cmd === "cross_session_thread_messages"
-      ? Promise.resolve([{ id: `msg-of-${String(args?.threadId)}` }])
-      : Promise.resolve([]);
+function keyOf(args?: Record<string, unknown>) {
+  return (args?.participants as string[]).join("|");
 }
 
-describe("thread messages follow the active session", () => {
-  it("activating a session with an open thread loads that thread's messages", async () => {
-    serveMessagesByThread();
+function serveMessagesByConversation(...listedKeys: string[]) {
+  invokeImpl.current = (cmd, args) => {
+    if (cmd === "cross_session_conversation_messages") {
+      return Promise.resolve([{ thread: { id: "t" }, messages: [{ id: `msg-of-${keyOf(args)}` }] }]);
+    }
+    return Promise.resolve(cmd === "cross_session_conversations" ? conversationsFor(...listedKeys) : []);
+  };
+}
+
+const view = (key: string) => ({
+  key,
+  threads: [{ thread: { id: "t" }, messages: [{ id: `msg-of-${key}` }] }],
+});
+
+describe("conversation messages follow the active session", () => {
+  it("activating a session with an open conversation loads that conversation's messages", async () => {
+    serveMessagesByConversation("ws-a|ws-x", "ws-b|ws-y");
     const store = createStore();
     store.set(activeSessionIdAtom, "ws-a");
-    store.set(crossSessionActiveThreadMapAtom, { "ws-a": "ws-t1", "ws-b": "ws-t2" });
-    store.set(crossSessionMessagesAtom, { threadId: "ws-t1", messages: [{ id: "old" }] } as never);
+    store.set(crossSessionActiveConversationMapAtom, { "ws-a": "ws-a|ws-x", "ws-b": "ws-b|ws-y" });
+    store.set(crossSessionMessagesAtom, { key: "ws-a|ws-x", threads: [{ thread: { id: "t" }, messages: [{ id: "old" }] }] } as never);
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
 
     store.set(activeSessionIdAtom, "ws-b");
     await flush();
 
-    expect(messagesOf(store)).toEqual({ threadId: "ws-t2", messages: [{ id: "msg-of-ws-t2" }] });
+    expect(messagesOf(store)).toEqual(view("ws-b|ws-y"));
     unlisten.forEach((fn) => fn());
   });
 
-  it("switching away and back restores the first session's thread messages", async () => {
-    serveMessagesByThread();
+  it("switching away and back restores the first session's conversation messages", async () => {
+    serveMessagesByConversation("rt-a|rt-x", "rt-b|rt-y");
     const store = createStore();
     store.set(activeSessionIdAtom, "rt-a");
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
-    store.set(crossSessionActiveThreadMapAtom, { "rt-a": "rt-t1", "rt-b": "rt-t2" });
+    store.set(crossSessionActiveConversationMapAtom, { "rt-a": "rt-a|rt-x", "rt-b": "rt-b|rt-y" });
 
     store.set(activeSessionIdAtom, "rt-b");
     await flush();
     store.set(activeSessionIdAtom, "rt-a");
     await flush();
 
-    expect(messagesOf(store)).toEqual({ threadId: "rt-t1", messages: [{ id: "msg-of-rt-t1" }] });
+    expect(messagesOf(store)).toEqual(view("rt-a|rt-x"));
     unlisten.forEach((fn) => fn());
   });
 
-  it("a background participant's thread loads once its session becomes active", async () => {
-    serveMessagesByThread();
+  it("a background participant's conversation loads once its session becomes active", async () => {
+    serveMessagesByConversation("bg-b|bg-c");
     const store = createStore();
     store.set(activeSessionIdAtom, "bg-a");
     store.set(configAtom, { cross_session: { enabled: true } } as never);
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
 
-    handlers["crossmsg:new"]({ thread_id: "bg-t2", from: "bg-b", to: "bg-c" });
+    handlers["crossmsg:new"]({ thread_id: "bg-t2", from: "bg-b", to: "bg-c", participants: ["bg-b", "bg-c"] });
     await flush();
     store.set(activeSessionIdAtom, "bg-c");
     await flush();
 
-    expect(messagesOf(store)).toEqual({ threadId: "bg-t2", messages: [{ id: "msg-of-bg-t2" }] });
+    expect(messagesOf(store)).toEqual(view("bg-b|bg-c"));
     unlisten.forEach((fn) => fn());
   });
 
   it("a late result for the previous selection is dropped after another switch", async () => {
     const pending: Record<string, (value: unknown) => void> = {};
     invokeImpl.current = (cmd, args) =>
-      cmd === "cross_session_thread_messages"
+      cmd === "cross_session_conversation_messages"
         ? new Promise((resolve) => {
-            pending[String(args?.threadId)] = resolve;
+            pending[keyOf(args)] = resolve;
           })
-        : Promise.resolve([]);
+        : Promise.resolve(cmd === "cross_session_conversations" ? conversationsFor("lt-b|lt-y", "lt-c|lt-z") : []);
     const store = createStore();
     store.set(activeSessionIdAtom, "lt-a");
-    store.set(crossSessionActiveThreadMapAtom, { "lt-b": "lt-t2", "lt-c": "lt-t3" });
+    store.set(crossSessionActiveConversationMapAtom, { "lt-b": "lt-b|lt-y", "lt-c": "lt-c|lt-z" });
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
 
     store.set(activeSessionIdAtom, "lt-b");
     await flush();
-    expect(pending["lt-t2"]).toBeDefined();
+    expect(pending["lt-b|lt-y"]).toBeDefined();
     store.set(activeSessionIdAtom, "lt-c");
     await flush();
-    expect(pending["lt-t3"]).toBeDefined();
+    expect(pending["lt-c|lt-z"]).toBeDefined();
 
-    pending["lt-t3"]([{ id: "lt-m3" }]);
+    pending["lt-c|lt-z"]([{ thread: { id: "t3" }, messages: [{ id: "lt-m3" }] }]);
     await flush();
-    pending["lt-t2"]([{ id: "lt-m2" }]);
+    pending["lt-b|lt-y"]([{ thread: { id: "t2" }, messages: [{ id: "lt-m2" }] }]);
     await flush();
 
-    expect(messagesOf(store)).toEqual({ threadId: "lt-t3", messages: [{ id: "lt-m3" }] });
+    expect(messagesOf(store)).toEqual({ key: "lt-c|lt-z", threads: [{ thread: { id: "t3" }, messages: [{ id: "lt-m3" }] }] });
     unlisten.forEach((fn) => fn());
   });
 });

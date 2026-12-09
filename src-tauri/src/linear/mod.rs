@@ -1714,7 +1714,7 @@ fn notify_assignments(app: &AppHandle, db: &crate::db::SharedDb, ids: &[String])
     } else {
         format!("{} new issues assigned to you", ids.len().max(titles.len()))
     };
-    crate::notify::send(app, "Linear", &body);
+    crate::notify::send_tracker(app, "linear", "Linear", &body);
 }
 
 #[cfg(test)]

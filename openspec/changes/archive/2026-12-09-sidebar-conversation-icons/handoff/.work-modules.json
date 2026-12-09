@@ -1,0 +1,31 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "cross-session-history-ui",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-676",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE",
+    "note": "R1 18 findings (3 high) all applied; high items were concrete collisions and a missing data source, fixed by contract; stop after R1"
+  },
+  "interview_answers": {
+    "no_auto_open": "A new message no longer opens the panel; the chat icon of both sessions blinks a few seconds in the sidebar (user, 2026-12-03).",
+    "icon_per_conversation": "One icon per conversation on the session row, in the other session's color (user, 2026-12-03).",
+    "clear": "A new key on the session row clears conversations; one \u2192 simple confirm; several \u2192 ask which or all; deletes for both sessions (user, 2026-12-03).",
+    "autonomy": "Key, blink duration and palette decided by Claude and documented in design.md (user, 2026-12-09)."
+  },
+  "events": [
+    {
+      "ts": "2026-12-09",
+      "type": "validated",
+      "note": "validate OK, iprev R1 applied"
+    }
+  ]
+}

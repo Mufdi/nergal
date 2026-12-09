@@ -1,0 +1,5 @@
+04aa02c2be43b0c920f76fd424e2406cfeb8e1a0 src-tauri/src/db/cross_session_delete_tests.rs
+994f7eaa49a3601d25dfc4f098e3e3a8b0d79fff src-tauri/src/commands/threads_deleted_emit_tests.rs
+32ba265196b6bb2010620f99f60caba018e92366 src/stores/crossSessionThreadsDeleted.test.ts
+bd3dbe8d0377c127c050d36b01325fab5d0c1c1f src-tauri/src/db/cross_session_delete_review_tests.rs
+eebf569dfbe54914aef5fe5a3cb5aaeac7fd54bf src/stores/crossSessionThreadsDeletedReview.test.ts

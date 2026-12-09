@@ -27,7 +27,7 @@ import { imageLayers } from "./imageLayers";
 import { FontAtlas, isWideCell, measureFont, type FontMetrics } from "./fontAtlas";
 import { afterResizeFailure, nextResize, pixelGeometry, recordRequest, type Sent } from "./pixelGeometry";
 import { auxButtonToForward, keyboardMenuKey, releasePointerCell, reportsMouse, suppressContextMenu, auxReduce, type AuxHeld, type KeyboardMenuKey } from "./mouseButtons";
-import { TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
+import { SYMBOLS_FONT_FAMILY, TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
 import { readingLayout } from "./readingCols";
 import { clampedCell } from "./cellMapping";
 import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./imageCache";
@@ -254,6 +254,29 @@ if (typeof document !== "undefined") {
       paintAll(entry);
     }
   };
+
+  // Canvas ctx.font never triggers a webfont load, so icon glyphs rasterized
+  // before the symbols face is ready would stay as tofu in the cached atlas.
+  // The probe must be a Private Use Area glyph: the face's unicode-range
+  // excludes the default probe (a space), which would resolve without loading.
+  if (typeof document.fonts !== "undefined") {
+    document.fonts
+      .load(`${TERM_FONT.size}px "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0")
+      .then(() => {
+        const dpr = window.devicePixelRatio || 1;
+        for (const entry of entries.values()) {
+          const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
+          const resized =
+            metrics.cellWidth !== entry.metrics.cellWidth ||
+            metrics.cellHeight !== entry.metrics.cellHeight;
+          entry.metrics = metrics;
+          entry.atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
+          if (resized) fit(entry);
+          paintAll(entry);
+        }
+      })
+      .catch((err: unknown) => console.error("symbols font load failed", err));
+  }
 
   const observer = new MutationObserver(() => {
     restyleTerminals();

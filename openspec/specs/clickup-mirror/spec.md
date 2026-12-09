@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change clickup-sync. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Personal API token stored in the OS keyring
 
 The system SHALL store the user's ClickUp Personal API token in the OS keyring (secret-service on Linux) under service `nergal`, account `clickup-token`. When the keyring is unavailable, the system SHALL fall back to `~/.config/nergal/clickup.toml` created **atomically with mode `0600`** (no write-then-chmod window) and SHALL surface to the UI that the token is stored on disk. The token SHALL be read only into the REST client, never logged or included in any error string, and never returned to the frontend. The system SHALL expose commands to set, clear, and validate the token; validation SHALL call `GET /user` (auth header `Authorization: <token>`, no `Bearer`) and return the resolved user, not the token.
@@ -139,7 +141,7 @@ The system SHALL seed the mirror on its first full sync **without** emitting not
 #### Scenario: Post-baseline assignment notifies once
 
 - **WHEN** after the baseline a task is newly assigned to the token's user
-- **THEN** the system SHALL emit one desktop notification
+- **THEN** the system SHALL emit one desktop notification, only when `notification_level` is `all` and the Nergal window is unfocused (see desktop-notification-policy)
 
 #### Scenario: Bulk assignment is coalesced
 
@@ -169,4 +171,3 @@ The mirror schema SHALL provide indexes on `clickup_checklists(task_id)`, `click
 
 - **WHEN** the migration runs on a database where the indexes already exist
 - **THEN** it completes without error (`CREATE INDEX IF NOT EXISTS`)
-

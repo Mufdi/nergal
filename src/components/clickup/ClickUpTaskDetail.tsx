@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CLICKUP_VERBS } from "@/lib/clickupVerbs";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { invoke } from "@/lib/tauri";
@@ -77,7 +78,7 @@ export function ClickUpTaskDetail() {
   // handler lives here — the detail is the always-mounted ClickUp surface, so
   // the keys keep working when a chip opens the detail without the right panel.
   useEffect(() => {
-    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyO", "KeyT"];
+    const VERB_KEYS = CLICKUP_VERBS.map((v) => v.code);
     function onKey(e: KeyboardEvent) {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       if (!VERB_KEYS.includes(e.code)) return;

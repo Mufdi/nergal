@@ -176,10 +176,13 @@ impl Database {
         Ok(())
     }
 
-    pub fn delete_session(&self, id: &str) -> Result<()> {
+    pub fn delete_session(&self, id: &str) -> Result<Vec<String>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let thread_ids = self.delete_threads_of_sessions(&tx, &[id.to_string()])?;
         self.conn
             .execute("DELETE FROM sessions WHERE id = ?1", [id])?;
-        Ok(())
+        tx.commit()?;
+        Ok(thread_ids)
     }
 
     /// Get all sessions with worktree paths for reconciliation.

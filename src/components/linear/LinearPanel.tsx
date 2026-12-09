@@ -29,6 +29,9 @@ import {
   X,
 } from "lucide-react";
 import { focusIfPanelZone } from "@/lib/panelFocus";
+import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
+import { linearHints } from "@/lib/linearHints";
+import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
 import {
   Tooltip,
   TooltipContent,
@@ -1402,6 +1405,7 @@ export function LinearPanel() {
             ))
           )}
         </div>
+        {!isLoading && visibleCount > 0 && keyListenerActive && <PanelHintFooter hints={linearHints({ showVault })} />}
       </div>
     </TooltipProvider>
   );
@@ -1923,9 +1927,7 @@ function LinearIssueRow({
         )}
       </span>
 
-      {/* Verb buttons — appear on mouse hover AND on the keyboard cursor
-          (data-nav-selected), same affordance as ClickUpPanel rows. */}
-      <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-data-[nav-selected=true]:flex">
+      <span className={ROW_ACTIONS_CLASS}>
         <RowAction label={LINEAR_ACTION_LABELS.openAsTab} onClick={() => openIssueTab(issue.id)}>
           <PanelRight size={10} />
         </RowAction>

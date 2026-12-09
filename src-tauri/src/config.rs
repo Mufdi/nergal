@@ -116,6 +116,7 @@ fn normalize_theme_mode(value: &str) -> String {
 
 /// Application configuration with persistence support.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub claude_binary: String,
     pub transcripts_directory: PathBuf,
@@ -254,6 +255,8 @@ pub struct Config {
     /// before this field existed get the behavior.
     #[serde(default = "default_true")]
     pub claude_keep_sessions_in_terminal: bool,
+    #[serde(default)]
+    pub notification_level: NotificationLevel,
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -413,6 +416,28 @@ pub struct CustomThemeFonts {
     pub markdown: String,
 }
 
+/// Which desktop notifications Nergal sends. Unknown values read as `Waiting`
+/// so a config written by a newer build never disables notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotificationLevel {
+    All,
+    #[default]
+    Waiting,
+    None,
+}
+
+impl<'de> Deserialize<'de> for NotificationLevel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = serde_json::Value::deserialize(d)?;
+        Ok(match raw.as_str() {
+            Some("all") => Self::All,
+            Some("none") => Self::None,
+            _ => Self::Waiting,
+        })
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         let home = dirs::home_dir().expect("home directory must exist");
@@ -451,13 +476,14 @@ impl Default for Config {
             reading_mode_markdown: false,
             reading_mode_full_width_tables: true,
             claude_keep_sessions_in_terminal: true,
+            notification_level: NotificationLevel::default(),
         }
     }
 }
 
 impl Config {
     /// Path to the config file.
-    fn config_path() -> PathBuf {
+    pub(crate) fn config_path() -> PathBuf {
         let config_dir = dirs::config_dir()
             .unwrap_or_else(|| dirs::home_dir().expect("home dir").join(".config"));
         config_dir.join("nergal").join("config.json")
@@ -821,3 +847,11 @@ mod read_only_tests;
 #[cfg(test)]
 #[path = "config_cross_session_deadline_tests.rs"]
 mod cross_session_deadline_tests;
+
+#[cfg(test)]
+#[path = "config_notification_level_tests.rs"]
+mod notification_level_tests;
+
+#[cfg(test)]
+#[path = "config_notification_level_review_tests.rs"]
+mod notification_level_review_tests;

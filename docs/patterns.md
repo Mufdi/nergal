@@ -99,7 +99,9 @@ This is §8 — see there for the full guard contract. Used by ClickUp
 (`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `T` opens a vault row or the vault detail as a tab, `O` opens the vault note in Obsidian from a vault row, the detail or the tab, `M` edits the body in the vault detail and tab), Conflicts (`O/T`), PrViewer
 (`A`, `M` merge, confirm-gated), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
-(`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated). Bare-letter
+(`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated), and the
+sidebar (`R` rename · `D` delete · `X` clear chats, on the keyboard-selected
+session row only). Bare-letter
 verbs are **NOT** registry entries; their affordance is the tooltip advertising
 the letter (§6). **Entering** an engaged state keeps a modifier (annotation mode
 is `Ctrl+Shift+H`) because it's triggered from *outside* the engaged surface;
@@ -466,6 +468,16 @@ Contract:
   mounts inside the clickup zone), the panel's own letter toggles
   (e.g. show-closed) must vacate the letter the verb claims (show-closed moved
   `C → H` to free `C` for close-out).
+
+**Sidebar `X` (clear chats) and the deliberate `leader x` / `x` pair.** `leader x`
+opens the Cross-session panel; bare `X` in the sidebar zone deletes the selected
+session's conversations. They do not collide because the leader chord wins
+(`leaderPendingAtom` guard) and bare `X` is scoped to the sidebar zone. Unlike
+sidebar `D`/`R`, `X` has no hovered-row fallback: PlanPanel/SpecPanel bind bare
+`KeyX` too, so a row the mouse merely rests on must never trigger it. It also
+bails inside the session context menu (`[role="menu"]`) and while a dialog is open (`[data-slot="dialog-content"]`) and always asks for
+confirmation (`confirm()` for one conversation, a picker dialog with an "All
+conversations" option for several).
 
 **Where surface-override handlers live (the §1.1 "surface override" level):** the
 canonical home is a **component-local window handler** in the surface itself —

@@ -180,6 +180,99 @@ impl Database {
         Ok(())
     }
 
+    /// Takes the caller's transaction so a failed session/workspace delete rolls
+    /// the thread deletion back too.
+    pub(crate) fn delete_threads_of_sessions(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        session_ids: &[String],
+    ) -> Result<Vec<String>> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let doomed: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| t.participants.iter().any(|p| session_ids.contains(p)))
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(tx, &doomed)?;
+        Ok(doomed)
+    }
+
+    /// Resolves the threads at delete time (inside the transaction), so one created after the
+    /// UI rendered is deleted too.
+    pub(crate) fn delete_threads_of_conversations(
+        &self,
+        keys: &std::collections::HashSet<String>,
+    ) -> Result<Vec<String>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let doomed: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| keys.contains(&crate::mcp::messaging::conversation_key(&t.participants)))
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(&tx, &doomed)?;
+        tx.commit()?;
+        Ok(doomed)
+    }
+
+    pub(crate) fn cross_session_pending_thread_ids(
+        &self,
+    ) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT thread_id FROM cross_session_messages WHERE agent_consumed_at IS NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn delete_threads_by_id(
+        tx: &rusqlite::Transaction<'_>,
+        thread_ids: &[String],
+    ) -> Result<()> {
+        for id in thread_ids {
+            tx.execute(
+                "DELETE FROM cross_session_messages WHERE thread_id = ?1",
+                [id],
+            )?;
+            tx.execute("DELETE FROM cross_session_threads WHERE id = ?1", [id])?;
+        }
+        Ok(())
+    }
+
+    /// Removes threads left behind by session deletions that predate thread
+    /// cleanup. An unparsable `participants` column maps to an empty list, so
+    /// the empty check also covers corrupt rows. IMMEDIATE takes the write lock
+    /// up front: a deferred transaction can fail on the read-to-write upgrade
+    /// when another writer commits in between.
+    pub fn sweep_orphan_cross_session_threads(&self) -> Result<Vec<String>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let live: std::collections::HashSet<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM sessions")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let orphans: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| {
+                t.participants.is_empty() || t.participants.iter().any(|p| !live.contains(p))
+            })
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(&tx, &orphans)?;
+        tx.commit()?;
+        Ok(orphans)
+    }
+
     /// Mark every message in a thread human-seen (UI opened the thread) at `now`.
     /// Never touches `agent_consumed_at`, so the agent's delivery is never
     /// cancelled by a user glancing at the panel.
@@ -242,6 +335,83 @@ impl Database {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    /// The newest message of every thread that has one, in a single query. A
+    /// tie on `created_at` resolves to the later rowid so the pick is stable.
+    pub fn cross_session_last_messages(
+        &self,
+    ) -> Result<std::collections::HashMap<String, CrossSessionMessage>> {
+        let sql = format!(
+            "SELECT {cols} FROM cross_session_messages m
+             WHERE m.rowid = (
+               SELECT m2.rowid FROM cross_session_messages m2
+               WHERE m2.thread_id = m.thread_id
+               ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1)",
+            cols = Self::CROSS_MSG_COLS
+                .split(", ")
+                .map(|c| format!("m.{c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], Self::row_to_cross_session_message)?;
+        let mut out = std::collections::HashMap::new();
+        for r in rows {
+            let m = r?;
+            out.insert(m.thread_id.clone(), m);
+        }
+        Ok(out)
+    }
+
+    pub fn cross_session_unseen_messages(&self) -> Result<Vec<CrossSessionMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, thread_id, to_session, created_at FROM cross_session_messages
+             WHERE human_seen_at IS NULL",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(CrossSessionMessage {
+                id: row.get(0)?,
+                thread_id: row.get(1)?,
+                from_session: String::new(),
+                to_session: row.get(2)?,
+                body: String::new(),
+                depth: 0,
+                dedup_key: String::new(),
+                agent_consumed_at: None,
+                human_seen_at: None,
+                created_at: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// Marks the threads human-seen in one transaction and returns only those
+    /// with rows that actually changed, so a repeat call is a no-op the caller
+    /// can tell apart (it must not emit and re-trigger a refresh).
+    pub fn mark_cross_session_threads_seen(
+        &self,
+        thread_ids: &[String],
+        now: u64,
+    ) -> Result<Vec<String>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut changed = Vec::new();
+        for id in thread_ids {
+            let n = tx.execute(
+                "UPDATE cross_session_messages SET human_seen_at = ?1
+                 WHERE thread_id = ?2 AND human_seen_at IS NULL",
+                params![now, id],
+            )?;
+            if n > 0 {
+                changed.push(id.clone());
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
     }
 
     /// Messages awaiting agent delivery for a session (`agent_consumed_at IS
@@ -610,3 +780,11 @@ mod wake_reserve_tests;
 #[cfg(test)]
 #[path = "cross_session_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;
+
+#[cfg(test)]
+#[path = "cross_session_delete_tests.rs"]
+mod delete_tests;
+
+#[cfg(test)]
+#[path = "cross_session_delete_review_tests.rs"]
+mod delete_review_tests;

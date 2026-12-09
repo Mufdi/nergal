@@ -62,7 +62,62 @@ fn merge_config_over(base: Config, overlay: &serde_json::Value) -> Result<Config
 
 #[tauri::command]
 pub fn send_notification(app: tauri::AppHandle, title: String, body: String) {
+    use tauri::Manager;
+    let focused = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_focused().ok());
+    if !desktop_send_allowed(focused) {
+        tracing::info!(title = %title, "notification skipped: window focused");
+        return;
+    }
+    tracing::info!(title = %title, ?focused, "notification sent");
     crate::notify::send(&app, &title, &body);
+}
+
+pub fn desktop_send_allowed(backend_focused: Option<bool>) -> bool {
+    backend_focused != Some(true)
+}
+
+fn apply_notification_level(
+    mut config: serde_json::Value,
+    level: &str,
+) -> Result<serde_json::Value, String> {
+    if !matches!(level, "all" | "waiting" | "none") {
+        return Err(format!("unknown notification level: {level}"));
+    }
+    let object = config
+        .as_object_mut()
+        .ok_or_else(|| "config is not an object".to_string())?;
+    object.insert("notification_level".into(), serde_json::json!(level));
+    Ok(config)
+}
+
+/// Patches the raw file text so keys this build does not know survive, and an
+/// unparseable file is an error instead of being silently reset to defaults.
+pub fn notification_level_patch(raw: Option<&str>, level: &str) -> Result<String, String> {
+    let base = match raw {
+        Some(text) => {
+            serde_json::from_str(text).map_err(|e| format!("config is not valid JSON: {e}"))?
+        }
+        None => serde_json::to_value(Config::default()).map_err(|e| e.to_string())?,
+    };
+    let patched = apply_notification_level(base, level)?;
+    serde_json::to_string_pretty(&patched).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_notification_level(level: String) -> Result<(), String> {
+    let path = Config::config_path();
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let patched = notification_level_patch(raw.as_deref(), &level)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    crate::atomic_write::write_atomic(&path, patched).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -173,3 +228,11 @@ mod config_merge_tests {
         assert!(!is_allowed_scheme(""));
     }
 }
+
+#[cfg(test)]
+#[path = "config_level_tests.rs"]
+mod config_level_tests;
+
+#[cfg(test)]
+#[path = "config_level_review_tests.rs"]
+mod config_level_review_tests;

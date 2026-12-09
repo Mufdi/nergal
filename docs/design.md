@@ -106,6 +106,22 @@ swapped for `--primary`. Keep encoding consistent.
 | `blue-400` (`#60a5fa`) | Comment annotation, tool-use activity | Annotation type "comment" |
 | `amber-400` | Minimize button | Cosmetic accent |
 
+**Session palette** (`src/stores/sessionColors.ts`): each live session gets one of 8
+colors, sticky while it stays live, and shares it across the cross-session panel and the
+sidebar. A session without a live terminal uses the neutral muted fallback
+(`text-muted-foreground`, `bg-muted-foreground/40`, `border-border/40 bg-secondary/30`).
+
+| Slot | Hue | Slot | Hue |
+|------|-----|------|-----|
+| 1 | `sky-400` | 5 | `rose-400` |
+| 2 | `emerald-400` | 6 | `cyan-400` |
+| 3 | `violet-400` | 7 | `orange-400` |
+| 4 | `amber-400` | 8 | `fuchsia-400` |
+
+Each slot has a `text-*` (names), `bg-*` dot (liveness) and `border-*/30 bg-*/15` bubble
+(received messages) class, written as literal strings so Tailwind keeps them. These hues
+identify a session, they do not encode state; the status colors above keep their meaning.
+
 **Rule**: Don't introduce a new encoded color without adding it here. If the
 state is just "user's choice" or "current focus", use `--primary` instead.
 
@@ -304,7 +320,9 @@ hint bars. Always pair with the actual keybinding string from
 `stores/shortcuts.ts` so the registry is the single source of truth.
 
 **`HintBar` / `Hint`** (`@/components/ui/hint-bar.tsx`): the shared key-hint
-strip for git panel views and the keyboard-armed sidebar workspaces card. `HintBar` wraps (`flex-wrap`), `text-[10px]`
+strip for git panel views, the keyboard-armed sidebar workspaces card and the
+Linear and ClickUp panel footers (on while a list shows and its keys are
+active, via `PanelHintFooter`). `HintBar` wraps (`flex-wrap`), `text-[10px]`
 labels at full `text-muted-foreground` with `border-t border-border/40
 bg-card/95`; `Hint keys={...}` renders one `Kbd size="md"` per key plus its
 label. Placement rule: a `shrink-0` sibling placed after the scroll container
@@ -529,6 +547,8 @@ left bar** via `box-shadow`, not a full background highlight. This is the
 
 **Hover-revealed actions**: wrap actions in `hidden group-hover:flex` and
 hide the meta info on hover with `group-hover:hidden`. Used in SessionRow.
+Panel row actions (Linear, ClickUp) show on hover only; the keyboard cursor
+relies on the panel's footer hints instead.
 
 ### 3.13 Choice cards (radio-as-button)
 

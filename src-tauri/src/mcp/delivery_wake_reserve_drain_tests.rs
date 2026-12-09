@@ -187,7 +187,10 @@ impl World {
     }
 
     fn pty_ends(&self) {
-        let released = self.state.mark_dead_if_notes(&self.session, PTY);
+        let released = self
+            .state
+            .mark_dead_if_notes(&self.session, PTY)
+            .unwrap_or_default();
         self.db
             .lock()
             .unwrap()

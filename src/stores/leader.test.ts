@@ -99,9 +99,9 @@ describe("resolveContinuation", () => {
     expect(resolveContinuation(key({ code: "Period" }), LEADER_BINDING, chords)).toEqual({ kind: "raw" });
   });
 
-  it("does not enter raw mode when Ctrl is held with period", () => {
+  it("enters raw mode when Ctrl is still held with period", () => {
     const result = resolveContinuation(key({ code: "Period", ctrlKey: true }), LEADER_BINDING, chords);
-    expect(result.kind).not.toBe("raw");
+    expect(result.kind).toBe("raw");
   });
 
   it("resolves a plain continuation", () => {

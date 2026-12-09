@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
-import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell } from "lucide-react";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
 import Markdown from "react-markdown";
@@ -1061,6 +1061,14 @@ function linearSyncStateLabel(s: LinearSyncStatus): string {
     default: return "Idle";
   }
 }
+
+type NotificationLevelValue = NonNullable<Config["notification_level"]>;
+
+const NOTIFICATION_LEVEL_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "waiting", label: "Only when an agent waits for you" },
+  { value: "none", label: "None" },
+];
 
 const LINEAR_VIEW_OPTIONS = [
   { value: "mine", label: "My issues" },
@@ -2107,7 +2115,50 @@ function AppearanceSection({
   );
 }
 
-type SectionId = "paths" | "agents" | "editor" | "appearance" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about";
+function NotificationsSection({
+  config,
+  setConfig,
+}: {
+  config: Config;
+  setConfig: (updater: (prev: Config) => Config) => void;
+}) {
+  const pushToast = useSetAtom(toastsAtom);
+  const notificationSaving = useRef(false);
+
+  async function handleNotificationLevel(level: string) {
+    if (notificationSaving.current) return;
+    notificationSaving.current = true;
+    const previous = config.notification_level ?? "waiting";
+    setConfig((prev) => ({ ...prev, notification_level: level as NotificationLevelValue }));
+    try {
+      await invoke("set_notification_level", { level });
+    } catch (e) {
+      setConfig((prev) => ({ ...prev, notification_level: previous }));
+      pushToast({ message: "Could not save notification setting", description: String(e), type: "error" });
+    } finally {
+      notificationSaving.current = false;
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="grid gap-1.5">
+        <Label htmlFor="setting-notification_level">Notifications</Label>
+        <Select
+          id="setting-notification_level"
+          value={config.notification_level ?? "waiting"}
+          onValueChange={handleNotificationLevel}
+          options={NOTIFICATION_LEVEL_OPTIONS}
+        />
+        <p className="text-xs text-muted-foreground">
+          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". Applies immediately.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about";
 
 type SectionMeta = { id: SectionId; label: string; icon: typeof FolderTree };
 
@@ -2116,7 +2167,7 @@ type SectionMeta = { id: SectionId; label: string; icon: typeof FolderTree };
 // Ctrl+Shift+N picks a category and Alt+N picks the Nth section WITHIN the
 // active category (dynamic — the same digit means a different section per
 // category). See BUG-27.
-const CATEGORIES: { id: string; label: string; sections: SectionMeta[] }[] = [
+export const SETTINGS_CATEGORIES: { id: string; label: string; sections: SectionMeta[] }[] = [
   {
     id: "environment",
     label: "Environment",
@@ -2132,6 +2183,7 @@ const CATEGORIES: { id: string; label: string; sections: SectionMeta[] }[] = [
     sections: [
       { id: "editor", label: "Editor", icon: Pencil },
       { id: "appearance", label: "Appearance", icon: Palette },
+      { id: "notifications", label: "Notifications", icon: Bell },
       { id: "keymap", label: "Keymap", icon: Keyboard },
     ],
   },
@@ -2160,6 +2212,7 @@ const SECTION_KEYWORDS: Record<SectionId, string> = {
   agents: "agent codex gemini opencode default cli detect binary background agents view tab keep terminal session",
   editor: "editor ide vscode open external",
   appearance: "theme color colour appearance dark light palette custom accent reading table",
+  notifications: "notification desktop alert notify level",
   keymap: "keyboard shortcut keybinding keymap leader ownership override reset",
   mcp: "mcp server cross-session summary worktree messaging",
   scratchpad: "scratchpad notes temp draft",
@@ -3372,7 +3425,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
             {(() => {
               const q = sectionSearch.trim().toLowerCase();
               const searching = q.length > 0;
-              return CATEGORIES.map((cat) => {
+              return SETTINGS_CATEGORIES.map((cat) => {
                 const matched = searching
                   ? cat.sections.filter(
                       (s) =>
@@ -3558,6 +3611,10 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
                 handleTextChange={handleTextChange}
                 handleToggleChange={handleToggleChange}
               />
+            )}
+
+            {activeSection === "notifications" && (
+              <NotificationsSection config={config} setConfig={setConfig} />
             )}
 
             {activeSection === "keymap" && <KeymapSection />}

@@ -551,6 +551,11 @@ pub fn run() {
             mcp::messaging::cross_session_thread_messages,
             mcp::messaging::cross_session_mark_seen,
             mcp::messaging::cross_session_unread_counts,
+            mcp::messaging::cross_session_conversations,
+            mcp::messaging::cross_session_clear_conversations,
+            mcp::messaging::cross_session_conversation_messages,
+            mcp::messaging::cross_session_mark_conversation_seen,
+            mcp::messaging::cross_session_live_sessions,
             mcp::worktree_sessions::agent_worktrees_set_enabled,
             mcp::worktree_sessions::list_worktree_requests,
             mcp::worktree_sessions::approve_worktree_request,
@@ -584,6 +589,7 @@ pub fn run() {
             commands::count_spec_annotations_by_prefix,
             // Setup command
             commands::send_notification,
+            commands::set_notification_level,
             commands::setup_hooks,
             commands::setup_hooks_status,
             commands::setup_codex_hooks_status,
@@ -897,6 +903,18 @@ pub fn run() {
             // single-instance solo invoca handle_cli_arguments para segundas
             // instancias; en cold start hay que procesar argv a mano.
             app.deep_link().handle_cli_arguments(std::env::args());
+
+            match db.lock() {
+                Ok(guard) => match guard.sweep_orphan_cross_session_threads() {
+                    Ok(ids) => {
+                        for id in &ids {
+                            tracing::info!(thread_id = %id, "swept orphan cross-session thread");
+                        }
+                    }
+                    Err(e) => tracing::warn!("orphan thread sweep failed: {e}"),
+                },
+                Err(e) => tracing::warn!("orphan thread sweep skipped, db lock poisoned: {e}"),
+            }
 
             let hook_app = app_handle.clone();
             let hook_db = db.clone();

@@ -8,6 +8,8 @@ fn snapshot(mouse_tracking: bool) -> GridSnapshot {
             x: 0,
             y: 0,
             visible: true,
+            shape: CursorStyle::Block,
+            blink: false,
         },
         title: None,
         scroll_offset: 0,

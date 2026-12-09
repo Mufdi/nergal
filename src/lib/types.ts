@@ -129,12 +129,19 @@ export interface CellSnapshot {
   underline: boolean;
   reverse: boolean;
   hyperlink: string | null;
+  dim?: boolean;
+  strike?: boolean;
+  hidden?: boolean;
+  underline_style?: "double" | "curly" | "dotted" | "dashed";
+  underline_color?: [number, number, number, number];
 }
 
 export interface CursorSnapshot {
   x: number;
   y: number;
   visible: boolean;
+  shape?: "block" | "underline" | "bar";
+  blink?: boolean;
 }
 
 export interface ImageRun {

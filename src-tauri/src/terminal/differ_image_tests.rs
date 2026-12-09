@@ -26,6 +26,8 @@ fn snapshot(row0_runs: Vec<ImageRun>) -> GridSnapshot {
             x: 0,
             y: 0,
             visible: true,
+            shape: CursorStyle::Block,
+            blink: false,
         },
         title: None,
         scroll_offset: 0,

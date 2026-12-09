@@ -1,0 +1,5 @@
+420576df56f634227e65fa1404976370ddc635e3  src-tauri/src/terminal/session_placeholder_tests.rs
+7c464e428e5bd7f06cf5b3ef702a15790d406d53  src/components/terminal/textDecorations.test.ts
+194622056b7beae6062586b7c976686b6fc1c53d  src/components/terminal/cursorBlink.test.ts
+e0fbac6516712afdc0337070c74fc226ae48774d  src/components/terminal/repaintRows.test.ts
+ac10711274b908aa82465d5c7adfead448f61a57  src/components/terminal/entryLifecycle.test.ts

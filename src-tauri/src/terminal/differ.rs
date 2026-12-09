@@ -1,7 +1,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use super::types::{CellSnapshot, CursorSnapshot, GridRow, GridSnapshot, GridUpdate, ImageRun};
+use super::types::{
+    CellSnapshot, CursorSnapshot, CursorStyle, GridRow, GridSnapshot, GridUpdate, ImageRun,
+};
 
 /// Keeps track of the last emitted state so subsequent [`GridDiffer::compute_update`]
 /// calls can return only the rows that actually changed. This is the core of
@@ -149,6 +151,8 @@ mod tests {
                 x: cursor_x,
                 y: 0,
                 visible: true,
+                shape: CursorStyle::Block,
+                blink: false,
             },
             title: None,
             scroll_offset: 0,
@@ -213,6 +217,52 @@ mod tests {
             .expect("cursor-only move should emit");
         assert!(update.rows.is_empty(), "no row body changed");
         assert_eq!(update.cursor.x, 3);
+    }
+
+    #[test]
+    fn an_attribute_only_change_re_emits_only_its_row() {
+        let mut differ = GridDiffer::new();
+        differ.compute_update("s1", &snapshot(vec![row("A", 3), row("b", 3)], 0));
+        let mut next = snapshot(vec![row("A", 3), row("b", 3)], 0);
+        next.rows[0][0].dim = true;
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("dim change must emit");
+        let indexes: Vec<usize> = update.rows.iter().map(|r| r.index).collect();
+        assert_eq!(indexes, [0]);
+    }
+
+    #[test]
+    fn an_underline_color_change_re_emits_its_row() {
+        let mut differ = GridDiffer::new();
+        let mut first = snapshot(vec![row("A", 3)], 0);
+        first.rows[0][0].underline = true;
+        first.rows[0][0].underline_color = Some([255, 0, 0, 255]);
+        differ.compute_update("s1", &first);
+        let mut next = first.clone();
+        next.rows[0][0].underline_color = Some([0, 0, 255, 255]);
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("underline color change must emit");
+        assert_eq!(update.rows.len(), 1);
+        assert_eq!(
+            update.rows[0].cells[0].underline_color,
+            Some([0, 0, 255, 255])
+        );
+    }
+
+    #[test]
+    fn a_cursor_shape_change_alone_re_emits_with_the_new_shape() {
+        let mut differ = GridDiffer::new();
+        let base = snapshot(vec![row("a", 5)], 1);
+        differ.compute_update("s1", &base);
+        let mut next = base.clone();
+        next.cursor.shape = CursorStyle::Bar;
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("shape-only change must emit");
+        assert!(update.rows.is_empty());
+        assert_eq!(update.cursor.shape, CursorStyle::Bar);
     }
 
     #[test]

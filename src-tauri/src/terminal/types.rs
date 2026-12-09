@@ -13,6 +13,28 @@ pub struct CellSnapshot {
     pub underline: bool,
     pub reverse: bool,
     pub hyperlink: Option<String>,
+    pub dim: bool,
+    pub strike: bool,
+    pub hidden: bool,
+    pub underline_style: Option<UnderlineStyle>,
+    pub underline_color: Option<[u8; 4]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnderlineStyle {
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorStyle {
+    Block,
+    Underline,
+    Bar,
 }
 
 impl Default for CellSnapshot {
@@ -26,6 +48,11 @@ impl Default for CellSnapshot {
             underline: false,
             reverse: false,
             hyperlink: None,
+            dim: false,
+            strike: false,
+            hidden: false,
+            underline_style: None,
+            underline_color: None,
         }
     }
 }
@@ -35,6 +62,8 @@ pub struct CursorSnapshot {
     pub x: usize,
     pub y: usize,
     pub visible: bool,
+    pub shape: CursorStyle,
+    pub blink: bool,
 }
 
 /// Full grid snapshot used by Phase 1 tests and by the `terminal_attach`

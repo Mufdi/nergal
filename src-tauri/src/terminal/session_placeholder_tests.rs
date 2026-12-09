@@ -317,6 +317,29 @@ fn a_2x2_placeholder_draws_two_runs_and_sends_blank_cell_text() {
 }
 
 #[test]
+fn placeholder_cells_carry_no_decorations_and_still_resolve_to_their_tile() {
+    let mut s = session();
+    store_claude_image(&mut s, &pattern(3200));
+
+    s.advance_bytes(
+        format!(
+            "\x1b[H\x1b[38;5;42;58;5;7;9;4:3m{}{}\x1b[0m",
+            cell(0, 0),
+            cell(0, 1)
+        )
+        .as_bytes(),
+    );
+
+    let snapshot = s.grid_snapshot();
+    let decorations: Vec<_> = snapshot.rows[0][..2]
+        .iter()
+        .map(|c| (c.underline_color, c.strike, c.underline_style, c.underline))
+        .collect();
+    assert_eq!(decorations, [(None, false, None, false); 2]);
+    assert_eq!(snapshot.images[0].len(), 1);
+}
+
+#[test]
 fn deleting_the_image_removes_the_runs_and_keeps_the_cell_text_blank() {
     let mut s = session();
     store_claude_image(&mut s, &pattern(3200));

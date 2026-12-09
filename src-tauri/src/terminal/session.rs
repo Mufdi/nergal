@@ -18,7 +18,9 @@ use super::kitty_placeholder::{PlaceholderCell, parse_cell, resolve_line};
 use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::sixel_cursor::{SixelModes, needs_extra_row};
-use super::types::{CellSnapshot, CursorSnapshot, GridSnapshot, ImageRun, TerminalKeyEvent};
+use super::types::{
+    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, TerminalKeyEvent,
+};
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
 
@@ -921,6 +923,7 @@ impl TerminalSession {
                     underline: attrs.underline() != termwiz::cell::Underline::None,
                     reverse: attrs.reverse(),
                     hyperlink: attrs.hyperlink().map(|h| h.uri().to_owned()),
+                    ..Default::default()
                 };
                 row_cells.push(snap);
             }
@@ -982,6 +985,8 @@ impl TerminalSession {
             x: cursor_pos.x,
             y: cursor_pos.y.max(0) as usize,
             visible: cursor_visible,
+            shape: CursorStyle::Block,
+            blink: false,
         };
 
         let raw_title = self.terminal.get_title();
@@ -1145,6 +1150,7 @@ fn scale(f: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::types::UnderlineStyle;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
@@ -1565,6 +1571,139 @@ mod tests {
             let expected = format!("\x1b[<{code};5;3M\x1b[<{code};5;3m");
             assert_eq!(w.drain(), expected.as_bytes(), "{button:?}");
         }
+    }
+
+    fn row_cells(s: &mut TerminalSession) -> Vec<CellSnapshot> {
+        s.grid_snapshot().rows.remove(0)
+    }
+
+    #[test]
+    fn a_default_cell_serializes_without_any_attribute_key() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"hello");
+        let json = serde_json::to_value(&row_cells(&mut s)[0]).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "bg",
+                "bold",
+                "ch",
+                "fg",
+                "hyperlink",
+                "italic",
+                "reverse",
+                "underline"
+            ]
+        );
+    }
+
+    #[test]
+    fn dim_strike_and_hidden_set_their_flags_and_reset_clears_them() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[2mA\x1b[0m\x1b[9mB\x1b[0m\x1b[8mC\x1b[0mD");
+        let cells = row_cells(&mut s);
+        let flags: Vec<(bool, bool, bool)> = cells[..4]
+            .iter()
+            .map(|c| (c.dim, c.strike, c.hidden))
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+                (false, false, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn underline_styles_map_to_the_enum_and_single_has_none() {
+        let mut s = session(10, 2);
+        s.advance_bytes(
+            b"\x1b[4mA\x1b[0m\x1b[4:2mB\x1b[0m\x1b[4:3mC\x1b[0m\x1b[4:4mD\x1b[0m\x1b[4:5mE\x1b[0m\x1b[21mF\x1b[0m",
+        );
+        let cells = row_cells(&mut s);
+        let got: Vec<(bool, Option<UnderlineStyle>)> = cells[..6]
+            .iter()
+            .map(|c| (c.underline, c.underline_style))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (true, None),
+                (true, Some(UnderlineStyle::Double)),
+                (true, Some(UnderlineStyle::Curly)),
+                (true, Some(UnderlineStyle::Dotted)),
+                (true, Some(UnderlineStyle::Dashed)),
+                (true, Some(UnderlineStyle::Double)),
+            ]
+        );
+    }
+
+    #[test]
+    fn sgr_58_sets_the_underline_color_and_sgr_59_clears_it() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[4;58;2;255;0;0mA\x1b[59mB");
+        let cells = row_cells(&mut s);
+        assert_eq!(cells[0].underline_color, Some([255, 0, 0, 255]));
+        assert_eq!(cells[1].underline_color, None);
+    }
+
+    #[test]
+    fn a_palette_indexed_underline_color_resolves_through_the_palette() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[4;58;5;1mA");
+        assert_eq!(
+            row_cells(&mut s)[0].underline_color,
+            Some([204, 85, 85, 255])
+        );
+    }
+
+    #[test]
+    fn bold_and_dim_exclude_each_other_and_the_last_one_wins() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[1;2mA\x1b[0m\x1b[2;1mB");
+        let cells = row_cells(&mut s);
+        assert_eq!((cells[0].dim, cells[0].bold), (true, false));
+        assert_eq!((cells[1].dim, cells[1].bold), (false, true));
+    }
+
+    #[test]
+    fn decscusr_maps_all_seven_values_to_a_style_and_a_blink_flag() {
+        let mut s = session(10, 2);
+        let mut got = Vec::new();
+        for n in 0..=6 {
+            s.advance_bytes(format!("\x1b[{n} q").as_bytes());
+            let cursor = s.grid_snapshot().cursor;
+            got.push((cursor.shape, cursor.blink));
+        }
+        assert_eq!(
+            got,
+            [
+                (CursorStyle::Block, false),
+                (CursorStyle::Block, true),
+                (CursorStyle::Block, false),
+                (CursorStyle::Underline, true),
+                (CursorStyle::Underline, false),
+                (CursorStyle::Bar, true),
+                (CursorStyle::Bar, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_that_never_sent_decscusr_has_a_steady_block() {
+        let mut s = session(10, 2);
+        let cursor = s.grid_snapshot().cursor;
+        assert_eq!((cursor.shape, cursor.blink), (CursorStyle::Block, false));
     }
 
     fn plain_text(row: &[CellSnapshot]) -> String {

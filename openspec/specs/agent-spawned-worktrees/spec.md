@@ -212,41 +212,6 @@ The approval of a resume request SHALL fail when the target session still holds 
 - **WHEN** the user reopens S from the sidebar
 - **THEN** S SHALL launch with args `["--no-daemon", "resume", "--last"]`
 
-### Requirement: A relayed message to a revived Codex session waits for its first completed turn
-
-When the user approves a resume of a Codex session with a non-empty message, the system SHALL store that message (the human-edited text when the gate edited it) as one pending cross-session message from the requester to the target. It SHALL use a new thread whose participants are the requester and the target, and SHALL emit `crossmsg:new`. The thread's normal deadline SHALL start when the message is consumed, not at approval; until then a 7-day fallback deadline applies. It SHALL NOT queue a launch prompt for the Codex session. The message SHALL reach the session only through the cross-session wake. When storing fails, the approval SHALL fail and SHALL NOT launch. When a later approval step fails, the stored thread and message SHALL be removed.
-
-#### Scenario: Approval stores the message, not a launch prompt
-
-- **GIVEN** a pending resume request from session R for inactive Codex session S with a stored thread id and message `revisa el PR`
-- **WHEN** the user approves it
-- **THEN** S SHALL have exactly one undelivered cross-session message, from R, with body `revisa el PR`, in a thread whose participants are R and S
-- **AND** no launch prompt SHALL be queued for S
-
-#### Scenario: The edited text is stored
-
-- **GIVEN** the same request, and the user edits the message to `revisa el PR 42` in the gate
-- **WHEN** the user approves it
-- **THEN** the stored message body SHALL be `revisa el PR 42`
-
-#### Scenario: The relay thread outlives a slow first turn
-
-- **GIVEN** an approved Codex revive of S with a stored message from R, and a cross-session deadline of 1800 s
-- **WHEN** S completes its first turn 3600 s after the approval and the wake delivers the message
-- **THEN** the thread SHALL still be `active`, its deadline SHALL be the consume time plus 1800 s, and S's reply with `send_to_session` in that thread SHALL be accepted
-
-#### Scenario: Nothing is pasted before the first turn
-
-- **GIVEN** an approved Codex revive of S with a stored message, and S's agent PTY reserved
-- **WHEN** another session sends to S before S completes a turn
-- **THEN** the send status SHALL be `queued` and no text SHALL be written to S's PTY
-
-#### Scenario: The first completed turn delivers it once
-
-- **GIVEN** an approved Codex revive of S with the stored message `revisa el PR` from R
-- **WHEN** S completes its first turn after the revive and the wake runs
-- **THEN** one wake note naming R and containing `revisa el PR` SHALL be pasted, and the message SHALL be marked consumed
-
 ### Requirement: A Codex revive with a message needs cross-session messaging
 
 Only the cross-session wake delivers a relayed message to a revived Codex session. So, when cross-session messaging is off, `request_session_resume` for a Codex session with a non-blank message SHALL return status `cross_session_disabled` and SHALL enqueue nothing. The approval SHALL check it again and resolve as `failed` without launching when cross-session messaging was turned off while the request waited.
@@ -268,3 +233,44 @@ Only the cross-session wake delivers a relayed message to a revived Codex sessio
 - **GIVEN** inactive Codex session S with a stored thread id, and cross-session messaging disabled
 - **WHEN** an agent calls `request_session_resume` for S without a message
 - **THEN** the tool SHALL return status `pending`
+
+### Requirement: A relayed message to a revived Codex session is delivered once its agent is ready
+
+When the user approves a resume of a Codex session with a non-empty message, the system SHALL store that message (the human-edited text when the gate edited it) as one pending cross-session message from the requester to the target. It SHALL store it in the requester–target pair thread (reused, or reopened when closed, or created when none exists; see cross-session-messaging "Threads with per-message hop cap, dedup, and an inactivity deadline") and SHALL emit `crossmsg:new`. The stored message SHALL NOT be suppressed as a duplicate, even when the pair thread already holds a consumed message with the same body. The thread's deadline SHALL be at least the approval time plus a 7-day fallback until the message is consumed. It SHALL NOT queue a launch prompt for the Codex session. The message SHALL reach the session only through the cross-session wake, which pastes it once the agent is ready (see cross-session-messaging "A wake pastes only into a ready agent"); no completed turn is required. When storing fails, the approval SHALL fail and SHALL NOT launch. When a later approval step fails, the stored message SHALL be removed.
+
+#### Scenario: Approval stores the message in the pair thread, not a launch prompt
+
+- **GIVEN** a pending resume request from session R for inactive Codex session S with a stored thread id and message `revisa el PR`, and a closed thread T between R and S
+- **WHEN** the user approves it
+- **THEN** S SHALL have exactly one undelivered cross-session message, from R, with body `revisa el PR`, in thread T, and T SHALL be `active`
+- **AND** no launch prompt SHALL be queued for S
+
+#### Scenario: The edited text is stored
+
+- **GIVEN** the same request, and the user edits the message to `revisa el PR 42` in the gate
+- **WHEN** the user approves it
+- **THEN** the stored message body SHALL be `revisa el PR 42`
+
+#### Scenario: A body the session already consumed is relayed again
+
+- **GIVEN** a pair thread between R and S that holds a consumed message from R with body `revisa el PR`
+- **WHEN** the user approves a resume of S with the message `revisa el PR`
+- **THEN** S SHALL have one new undelivered message with body `revisa el PR`
+
+#### Scenario: The relay thread outlives a slow first turn
+
+- **GIVEN** an approved Codex revive of S with a stored message from R at time 1000, and a cross-session deadline of 3600 s
+- **WHEN** S becomes ready 7000 s after the approval and the wake delivers the message
+- **THEN** the thread SHALL still be `active`, and S's reply with `send_to_session` in that thread SHALL be accepted
+
+#### Scenario: A ready revived session receives the message before its first turn
+
+- **GIVEN** an approved Codex revive of S with the stored message `revisa el PR` from R, and S's agent leading the foreground group in raw mode, not busy, with no completed turn
+- **WHEN** the wake runs
+- **THEN** one wake note naming R and containing `revisa el PR` SHALL be pasted, and the message SHALL be marked consumed
+
+#### Scenario: Nothing is pasted while the revived session is not ready
+
+- **GIVEN** an approved Codex revive of S with a stored message, and S's foreground group is the shell
+- **WHEN** another session sends to S
+- **THEN** the send status SHALL be `queued` and no text SHALL be written to S's PTY

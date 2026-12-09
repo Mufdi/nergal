@@ -168,6 +168,12 @@ The CC adapter SHALL use the per-user Unix socket `hook.sock` in the IPC directo
 - **THEN** setup SHALL rewrite only its matcher to `permission_prompt|agent_needs_input|agent_completed`
 - **AND** it SHALL NOT add a second Notification entry
 
+#### Scenario: Setup registers the turn-start sender
+
+- **WHEN** setup runs against settings whose only `UserPromptSubmit` entry is `nergal hook inject-edits`
+- **THEN** it SHALL add an async `nergal hook send user-prompt` entry under `UserPromptSubmit` and keep the `inject-edits` entry
+- **AND** the hook status SHALL report the hooks as not registered until setup runs, so the app prompts the user after an upgrade
+
 ### Requirement: Plan watcher respects user's plansDirectory configuration
 
 CC's plans-directory resolution SHALL be centralized in a single resolver consumed by both the plan watcher (`agents/claude_code/plan.rs`) and the `list_session_plans` Tauri command (via `plan_capability()`). The CC adapter's `plan_capability(session, cwd)` SHALL return `FileBased { dir: <resolved>, label: "Claude Code" }` where `<resolved>` is computed as:

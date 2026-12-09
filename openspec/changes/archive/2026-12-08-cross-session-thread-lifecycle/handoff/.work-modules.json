@@ -2,7 +2,7 @@
   "tier": "L",
   "ceremony": "deep",
   "risk_tier": "medium",
-  "spec_target": "cross-session-messaging, cross-session-history-ui",
+  "spec_target": "cross-session-messaging, cross-session-history-ui, agent-spawned-worktrees, cc-adapter",
   "tracker": {
     "system": "linear",
     "id": "FRI-658",

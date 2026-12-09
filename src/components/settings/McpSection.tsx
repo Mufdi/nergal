@@ -5,6 +5,8 @@ import { invoke } from "@/lib/tauri";
 import { Switch } from "@/components/ui/switch";
 import { SummarySection } from "./SummarySection";
 
+const DEFAULT_THREAD_DEADLINE_SECS = 3600;
+
 export function McpSection() {
   const [config, setConfig] = useAtom(configAtom);
   const setToasts = useSetAtom(toastsAtom);
@@ -69,8 +71,7 @@ export function McpSection() {
       cross_session: {
         enabled,
         max_hops: p.cross_session?.max_hops ?? 4,
-        msg_budget: p.cross_session?.msg_budget ?? 30,
-        deadline_secs: p.cross_session?.deadline_secs ?? 1800,
+        deadline_secs: p.cross_session?.deadline_secs ?? DEFAULT_THREAD_DEADLINE_SECS,
       },
     })); // optimistic
     try {
@@ -85,7 +86,7 @@ export function McpSection() {
     } catch (e) {
       setConfig((p) => ({
         ...p,
-        cross_session: { ...(p.cross_session ?? { max_hops: 4, msg_budget: 30, deadline_secs: 1800 }), enabled: !enabled },
+        cross_session: { ...(p.cross_session ?? { max_hops: 4, deadline_secs: DEFAULT_THREAD_DEADLINE_SECS }), enabled: !enabled },
       })); // rollback
       setToasts({ message: "Cross-session messaging", description: String(e), type: "error" });
     }

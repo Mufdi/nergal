@@ -228,7 +228,7 @@ fn apply_setup_adds_exit_plan_mode_to_existing_wrapper_post_tool_use_entry() {
             "PostToolUse": [{
                 "hooks": [{
                     "type": "command",
-                    "command": "/home/felipe/.claude/hooks/nergal-conditional.sh send tool-done",
+                    "command": "/home/u/.claude/hooks/nergal-conditional.sh send tool-done",
                     "async": true,
                 }],
                 "matcher": "Write|Edit|MultiEdit|Bash|TaskCreate|TaskUpdate|TodoWrite|NotebookEdit|Create|AskUserQuestion"
@@ -255,4 +255,117 @@ fn apply_setup_adds_exit_plan_mode_to_existing_wrapper_post_tool_use_entry() {
     );
     let matcher = entries[0]["matcher"].as_str().unwrap();
     assert!(matcher.split('|').any(|m| m == "ExitPlanMode"));
+}
+
+const USER_PROMPT_COMMAND: &str = "nergal hook send user-prompt";
+
+fn commands_under(settings: &Map<String, Value>, event: &str) -> Vec<(String, Option<bool>)> {
+    settings["hooks"][event]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|e| e["hooks"].as_array().unwrap().iter())
+        .map(|h| {
+            (
+                h["command"].as_str().unwrap().to_string(),
+                h.get("async").and_then(|a| a.as_bool()),
+            )
+        })
+        .collect()
+}
+
+fn without_user_prompt_send(mut settings: Map<String, Value>) -> Map<String, Value> {
+    let entries = settings["hooks"]["UserPromptSubmit"]
+        .as_array_mut()
+        .unwrap();
+    entries.retain(|e| {
+        !e["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h["command"].as_str().unwrap().ends_with("send user-prompt"))
+    });
+    settings
+}
+
+fn pre_fix_settings() -> Map<String, Value> {
+    let mut settings = without_user_prompt_send(full_map());
+    settings["hooks"]["UserPromptSubmit"] = json!([{
+        "hooks": [{"type": "command", "command": "nergal hook inject-edits"}]
+    }]);
+    settings
+}
+
+#[test]
+fn apply_setup_adds_async_user_prompt_send_and_keeps_inject_edits() {
+    let mut settings = pre_fix_settings();
+    let changes = apply_setup(&mut settings).unwrap();
+    assert!(changes.added.contains(&"UserPromptSubmit"));
+
+    let cmds = commands_under(&settings, "UserPromptSubmit");
+    assert!(
+        cmds.iter()
+            .any(|(c, a)| c.ends_with("send user-prompt") && *a == Some(true)),
+        "async user-prompt send missing: {cmds:?}"
+    );
+    assert!(
+        cmds.iter().any(|(c, _)| c.ends_with("inject-edits")),
+        "inject-edits must survive: {cmds:?}"
+    );
+}
+
+#[test]
+fn apply_setup_keeps_existing_user_prompt_send_and_is_idempotent() {
+    let mut settings = pre_fix_settings();
+    settings["hooks"]["UserPromptSubmit"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "hooks": [{"type": "command", "command": USER_PROMPT_COMMAND, "async": true}]
+        }));
+
+    let first = apply_setup(&mut settings).unwrap();
+    assert!(!first.removed.contains(&USER_PROMPT_COMMAND));
+    assert!(first.is_empty(), "nothing to change: {first:?}");
+
+    let sends = commands_under(&settings, "UserPromptSubmit")
+        .into_iter()
+        .filter(|(c, _)| c.ends_with("send user-prompt"))
+        .count();
+    assert_eq!(sends, 1);
+    assert!(apply_setup(&mut settings).unwrap().is_empty());
+}
+
+#[test]
+fn hooks_status_at_reports_unregistered_when_user_prompt_send_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let settings = pre_fix_settings();
+    std::fs::write(&path, serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(!hooks_status_at(&path).unwrap().registered);
+}
+
+#[test]
+fn apply_setup_synthesizes_user_prompt_send_with_the_existing_wrapper_prefix() {
+    let mut settings = pre_fix_settings();
+    for_each_hook_command(&mut settings, |hook| {
+        let cmd = hook["command"].as_str().unwrap().to_string();
+        if let Some(args) = cmd.strip_prefix("nergal hook ") {
+            hook["command"] = json!(format!("/opt/hooks/nergal-conditional.sh {args}"));
+        }
+    });
+
+    apply_setup(&mut settings).unwrap();
+
+    let cmds = commands_under(&settings, "UserPromptSubmit");
+    assert!(
+        cmds.iter().any(
+            |(c, a)| c == "/opt/hooks/nergal-conditional.sh send user-prompt" && *a == Some(true)
+        ),
+        "wrapped user-prompt send missing: {cmds:?}"
+    );
+    assert!(
+        !cmds.iter().any(|(c, _)| c == USER_PROMPT_COMMAND),
+        "bare form must not appear on a wrapper machine: {cmds:?}"
+    );
 }

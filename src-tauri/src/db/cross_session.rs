@@ -9,8 +9,8 @@ impl Database {
         let participants = serde_json::to_string(&t.participants)?;
         self.conn.execute(
             "INSERT INTO cross_session_threads
-               (id, originator_session, participants, status, max_hops, msg_count, msg_budget, deadline_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (id, originator_session, participants, status, max_hops, msg_count, deadline_at, created_at, opened_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
             params![
                 t.id,
                 t.originator_session,
@@ -18,7 +18,6 @@ impl Database {
                 t.status,
                 t.max_hops,
                 t.msg_count,
-                t.msg_budget,
                 t.deadline_at,
                 t.created_at,
             ],
@@ -37,13 +36,15 @@ impl Database {
             status: row.get(3)?,
             max_hops: row.get(4)?,
             msg_count: row.get(5)?,
-            msg_budget: row.get(6)?,
-            deadline_at: row.get(7)?,
-            created_at: row.get(8)?,
+            deadline_at: row.get(6)?,
+            created_at: row.get(7)?,
+            summary: row.get(8)?,
+            summarized_at: row.get(9)?,
+            opened_at: row.get(10)?,
         })
     }
 
-    const CROSS_THREAD_COLS: &'static str = "id, originator_session, participants, status, max_hops, msg_count, msg_budget, deadline_at, created_at";
+    const CROSS_THREAD_COLS: &'static str = "id, originator_session, participants, status, max_hops, msg_count, deadline_at, created_at, summary, summarized_at, opened_at";
 
     pub fn get_cross_session_thread(&self, id: &str) -> Result<Option<CrossSessionThread>> {
         let sql = format!(
@@ -58,31 +59,6 @@ impl Database {
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(e) => Err(e.into()),
         }
-    }
-
-    /// Update a thread's mutable fields after a message lands (participant set
-    /// may grow, msg_count increments, status may close on budget exhaustion).
-    pub fn update_cross_session_thread(
-        &self,
-        id: &str,
-        participants: &[String],
-        status: &str,
-        msg_count: u32,
-    ) -> Result<()> {
-        let participants_json = serde_json::to_string(participants)?;
-        self.conn.execute(
-            "UPDATE cross_session_threads SET participants = ?1, status = ?2, msg_count = ?3 WHERE id = ?4",
-            params![participants_json, status, msg_count, id],
-        )?;
-        Ok(())
-    }
-
-    pub fn set_cross_session_thread_status(&self, id: &str, status: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE cross_session_threads SET status = ?1 WHERE id = ?2",
-            params![status, id],
-        )?;
-        Ok(())
     }
 
     pub fn insert_cross_session_message(&self, m: &CrossSessionMessage) -> Result<()> {
@@ -107,10 +83,15 @@ impl Database {
     }
 
     /// Whether an identical (from, to, normalized-body) message already exists in
-    /// this thread — the conservative exact-match dedup backstop.
+    /// the thread's current opening — the conservative exact-match dedup
+    /// backstop. A reopened thread starts a fresh window so a repeated "ok"
+    /// after a long gap is not swallowed.
     pub fn cross_session_dedup_exists(&self, thread_id: &str, dedup_key: &str) -> Result<bool> {
         let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM cross_session_messages WHERE thread_id = ?1 AND dedup_key = ?2",
+            "SELECT COUNT(*) FROM cross_session_messages
+             WHERE thread_id = ?1 AND dedup_key = ?2
+               AND created_at >= COALESCE(
+                 (SELECT COALESCE(opened_at, created_at) FROM cross_session_threads WHERE id = ?1), 0)",
             params![thread_id, dedup_key],
             |r| r.get(0),
         )?;
@@ -318,6 +299,314 @@ impl Database {
     }
 }
 
+pub struct CrossSessionSendInput<'a> {
+    pub sender: &'a str,
+    pub to: &'a str,
+    pub thread_id: Option<&'a str>,
+    pub new_thread_id: &'a str,
+    pub message_id: &'a str,
+    pub body: &'a str,
+    pub dedup_key: &'a str,
+    pub now: u64,
+    pub deadline_secs: u64,
+    pub max_hops: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CrossSessionSendOutcome {
+    Recorded { message_id: String, depth: u32 },
+    ThreadNotFound,
+    NotAParticipant,
+    HopLimitReached,
+    DuplicateSuppressed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrossSessionSend {
+    pub thread_id: String,
+    pub outcome: CrossSessionSendOutcome,
+    pub closed_upto: Option<u64>,
+    pub reopened: bool,
+}
+
+impl Database {
+    pub fn latest_pair_thread(&self, a: &str, b: &str) -> Result<Option<CrossSessionThread>> {
+        let sql = format!(
+            "SELECT {} FROM cross_session_threads
+             WHERE json_array_length(participants) = 2
+               AND EXISTS (SELECT 1 FROM json_each(participants) WHERE value = ?1)
+               AND EXISTS (SELECT 1 FROM json_each(participants) WHERE value = ?2)
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            Self::CROSS_THREAD_COLS
+        );
+        match self
+            .conn
+            .query_row(&sql, params![a, b], Self::row_to_cross_session_thread)
+        {
+            Ok(t) => Ok(Some(t)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn reopen_cross_session_thread(&self, id: &str, now: u64, deadline_at: u64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE cross_session_threads SET status = 'active', opened_at = ?1, deadline_at = ?2 WHERE id = ?3",
+            params![now, deadline_at, id],
+        )?;
+        Ok(())
+    }
+
+    /// Closes the thread only if it is still active and past its deadline, in
+    /// one statement, so a send that extended the deadline concurrently wins.
+    /// Returns the newest message time (the summary's upper bound) when this
+    /// call is the one that closed it.
+    pub fn close_cross_session_thread_if_expired(&self, id: &str, now: u64) -> Result<Option<u64>> {
+        let changed = self.conn.execute(
+            "UPDATE cross_session_threads SET status = 'closed'
+             WHERE id = ?1 AND status = 'active' AND deadline_at IS NOT NULL AND deadline_at <= ?2",
+            params![id, now],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        let upto: u64 = self.conn.query_row(
+            "SELECT COALESCE(
+               (SELECT MAX(created_at) FROM cross_session_messages WHERE thread_id = ?1),
+               (SELECT created_at FROM cross_session_threads WHERE id = ?1))",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(Some(upto))
+    }
+
+    pub fn requeue_cross_session_messages(&self, ids: &[String]) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut n = 0;
+        for id in ids {
+            n += tx.execute(
+                "UPDATE cross_session_messages SET agent_consumed_at = NULL
+                 WHERE id = ?1 AND agent_consumed_at IS NOT NULL",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Messages with `after < created_at <= upto`, oldest-first.
+    pub fn cross_session_messages_between(
+        &self,
+        thread_id: &str,
+        after: Option<u64>,
+        upto: u64,
+    ) -> Result<Vec<CrossSessionMessage>> {
+        let sql = format!(
+            "SELECT {} FROM cross_session_messages
+             WHERE thread_id = ?1 AND created_at > ?2 AND created_at <= ?3
+             ORDER BY created_at ASC, rowid ASC",
+            Self::CROSS_MSG_COLS
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let after = after.map_or(-1, |a| a as i64);
+        let rows = stmt.query_map(
+            params![thread_id, after, upto],
+            Self::row_to_cross_session_message,
+        )?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn set_cross_session_thread_summary(
+        &self,
+        id: &str,
+        summary: &str,
+        summarized_at: u64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE cross_session_threads SET summary = ?1, summarized_at = ?2 WHERE id = ?3",
+            params![summary, summarized_at, id],
+        )?;
+        Ok(())
+    }
+
+    /// Resolves or creates the thread, applies expiry close / reopen, the
+    /// participant, hop and dedup gates, and records the message, all in one
+    /// transaction. A gate refusal keeps only the expiry close (reported in
+    /// `closed_upto` so the caller can summarize); it never reopens.
+    pub fn record_cross_session_send(
+        &self,
+        input: &CrossSessionSendInput,
+    ) -> Result<CrossSessionSend> {
+        self.record_cross_session_send_checked(input, true)
+    }
+
+    /// A relay passes `dedup: false`: its body may already be consumed in the pair thread, and
+    /// the revived session still has to receive it. Retries stay idempotent through
+    /// [`Self::cross_session_undelivered_thread_for`].
+    pub fn record_cross_session_send_checked(
+        &self,
+        input: &CrossSessionSendInput,
+        dedup: bool,
+    ) -> Result<CrossSessionSend> {
+        let tx = self.conn.unchecked_transaction()?;
+        let now = input.now;
+
+        let existing = match input.thread_id {
+            Some(id) => match self.get_cross_session_thread(id)? {
+                Some(t) => Some(t),
+                None => {
+                    return Ok(CrossSessionSend {
+                        thread_id: id.to_string(),
+                        outcome: CrossSessionSendOutcome::ThreadNotFound,
+                        closed_upto: None,
+                        reopened: false,
+                    });
+                }
+            },
+            None => self.latest_pair_thread(input.sender, input.to)?,
+        };
+
+        let refuse = |thread_id: String, outcome, closed_upto| CrossSessionSend {
+            thread_id,
+            outcome,
+            closed_upto,
+            reopened: false,
+        };
+
+        let mut thread = match existing {
+            Some(t) => t,
+            None => {
+                let t = CrossSessionThread {
+                    id: input.new_thread_id.to_string(),
+                    originator_session: input.sender.to_string(),
+                    participants: vec![input.sender.to_string()],
+                    status: "active".to_string(),
+                    max_hops: input.max_hops,
+                    msg_count: 0,
+                    deadline_at: Some(now.saturating_add(input.deadline_secs)),
+                    created_at: now,
+                    summary: None,
+                    summarized_at: None,
+                    opened_at: Some(now),
+                };
+                self.insert_cross_session_thread(&t)?;
+                t
+            }
+        };
+
+        if !thread.participants.iter().any(|p| p == input.sender) {
+            return Ok(refuse(
+                thread.id,
+                CrossSessionSendOutcome::NotAParticipant,
+                None,
+            ));
+        }
+
+        let closed_upto = self.close_cross_session_thread_if_expired(&thread.id, now)?;
+        if closed_upto.is_some() {
+            thread.status = "closed".to_string();
+        }
+        let reopen = thread.status != "active";
+
+        let target_is_new = !thread.participants.iter().any(|p| p == input.to);
+        let messages = self.cross_session_messages_for_thread(&thread.id)?;
+        let level_input: Vec<(String, u32)> = messages
+            .iter()
+            .map(|m| (m.to_session.clone(), m.depth))
+            .collect();
+        let level = crate::mcp::router::sender_level(
+            &thread.originator_session,
+            input.sender,
+            &level_input,
+        );
+        let depth = crate::mcp::router::reach_depth(level, target_is_new);
+        if crate::mcp::router::exceeds_hop_cap(depth, target_is_new, thread.max_hops) {
+            tx.commit()?;
+            return Ok(refuse(
+                thread.id,
+                CrossSessionSendOutcome::HopLimitReached,
+                closed_upto,
+            ));
+        }
+
+        if dedup && !reopen && self.cross_session_dedup_exists(&thread.id, input.dedup_key)? {
+            tx.commit()?;
+            return Ok(refuse(
+                thread.id,
+                CrossSessionSendOutcome::DuplicateSuppressed,
+                closed_upto,
+            ));
+        }
+
+        if reopen {
+            self.reopen_cross_session_thread(
+                &thread.id,
+                now,
+                now.saturating_add(input.deadline_secs),
+            )?;
+        }
+
+        self.insert_cross_session_message(&CrossSessionMessage {
+            id: input.message_id.to_string(),
+            thread_id: thread.id.clone(),
+            from_session: input.sender.to_string(),
+            to_session: input.to.to_string(),
+            body: input.body.to_string(),
+            depth,
+            dedup_key: input.dedup_key.to_string(),
+            agent_consumed_at: None,
+            human_seen_at: None,
+            created_at: now,
+        })?;
+
+        if target_is_new {
+            thread.participants.push(input.to.to_string());
+        }
+        self.conn.execute(
+            "UPDATE cross_session_threads
+             SET participants = ?1, status = 'active', msg_count = msg_count + 1,
+                 deadline_at = MAX(COALESCE(deadline_at, 0), ?2)
+             WHERE id = ?3",
+            params![
+                serde_json::to_string(&thread.participants)?,
+                now.saturating_add(input.deadline_secs),
+                thread.id
+            ],
+        )?;
+        tx.commit()?;
+
+        Ok(CrossSessionSend {
+            thread_id: thread.id,
+            outcome: CrossSessionSendOutcome::Recorded {
+                message_id: input.message_id.to_string(),
+                depth,
+            },
+            closed_upto,
+            reopened: reopen,
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "cross_session_relay_deadline_tests.rs"]
 mod relay_deadline_tests;
+
+#[cfg(test)]
+#[path = "cross_session_requeue_tests.rs"]
+mod requeue_tests;
+
+#[cfg(test)]
+#[path = "cross_session_turn_clear_tests.rs"]
+mod turn_clear_tests;
+
+#[cfg(test)]
+#[path = "cross_session_wake_reserve_tests.rs"]
+mod wake_reserve_tests;
+
+#[cfg(test)]
+#[path = "cross_session_thread_lifecycle_tests.rs"]
+mod thread_lifecycle_tests;

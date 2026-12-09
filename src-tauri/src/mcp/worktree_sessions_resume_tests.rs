@@ -46,8 +46,8 @@ impl SessionDelivery for CaptureDelivery {
         *self.settle.lock().unwrap() = Some(on_settled);
         Ok(())
     }
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
     fn emit(&self, _event: &str, _payload: serde_json::Value) {}
     fn emit_handle(&self) -> EmitHandle {
@@ -115,7 +115,6 @@ fn cross(enabled: bool) -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }
@@ -327,7 +326,7 @@ fn a_failed_approval_removes_the_stored_thread_and_message() {
 }
 
 #[test]
-fn nothing_is_pasted_into_a_revived_session_before_its_first_completed_turn() {
+fn a_revived_ready_session_is_pasted_into_before_its_first_completed_turn() {
     let capture = Arc::new(CaptureDelivery::default());
     let ctx = ctx_with(capture.clone());
     ctx.agents.mark_live("codex-before", "pty-1");
@@ -345,14 +344,8 @@ fn nothing_is_pasted_into_a_revived_session_before_its_first_completed_turn() {
 
     let r = send_to_session(&ctx, &cross(true), "other", "codex-before", "hola", None).unwrap();
 
-    assert_eq!(r["delivery"], "queued");
-    assert!(capture.notes().is_empty(), "nothing may be pasted");
-    assert_eq!(
-        ctx.with_db(|db| db.cross_session_undelivered_for("codex-before"))
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(r["delivery"], "delivered");
+    assert_eq!(capture.notes().len(), 1, "one wake covers both messages");
 }
 
 #[test]

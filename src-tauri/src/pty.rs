@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 
 use crate::agents::codex::launch_rename::{InputKind, classify_bytes, classify_key};
+use crate::agents::state::TurnStream;
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
 use crate::terminal::kitty_gate::KittySwitches;
@@ -231,8 +232,8 @@ pub(crate) fn unsolicited_report_trusted(
 }
 
 /// The turn owner a root-status change leaves behind: the foreground group, recorded only when
-/// the root goes `Working` to `Done`/`Idle` (a first startup `Idle` report is not a turn end),
-/// and never the shell's own group. Targets without process groups record the bare marker.
+/// the root goes `Working` to `Done`/`Idle`, and never the shell's own group. Targets without
+/// process groups record the bare marker.
 fn osc_turn_owner(
     change: &crate::agents::state::StatusChange,
     foreground: Option<i32>,
@@ -249,6 +250,27 @@ fn osc_turn_owner(
     let group = foreground?;
     let shell = shell_pid?;
     (u32::try_from(group).ok() != Some(shell)).then_some(TurnOwner::Group(group))
+}
+
+fn first_idle(change: &crate::agents::state::StatusChange) -> bool {
+    use crate::terminal::program_status::RootState;
+    change.previous.is_none()
+        && change
+            .current
+            .as_ref()
+            .is_some_and(|c| c.state == RootState::Idle)
+}
+
+fn turn_started(change: &crate::agents::state::StatusChange) -> bool {
+    use crate::terminal::program_status::RootState;
+    change
+        .current
+        .as_ref()
+        .is_some_and(|c| c.state == RootState::Working)
+        && !change
+            .previous
+            .as_ref()
+            .is_some_and(|p| p.state == RootState::Working)
 }
 
 fn turn_ended(change: &crate::agents::state::StatusChange) -> bool {
@@ -354,14 +376,21 @@ impl ForegroundHandle {
     }
 }
 
-/// Probes the foreground only when a root turn just ended: it is the sole case that records one.
+/// Probes the foreground only when a turn just ended or the root first reported idle: the only
+/// cases that record an owner.
 fn record_osc_turn_owner(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
     pty_id: &str,
     change: &crate::agents::state::StatusChange,
     probe: impl FnOnce() -> ForegroundProbe,
-) {
+) -> Vec<String> {
+    if first_idle(change) {
+        if agents.turn_owner(session_id).is_none() {
+            return record_query_owner(agents, session_id, pty_id, probe);
+        }
+        return Vec::new();
+    }
     let foreground = turn_ended(change).then(probe).and_then(|p| p.group);
     if let Some(owner) = osc_turn_owner(
         change,
@@ -373,18 +402,51 @@ fn record_osc_turn_owner(
             crate::agents::state::TurnOwner::Group(group) => u32::try_from(group).ok(),
             crate::agents::state::TurnOwner::Completed => None,
         };
-        agents.record_turn_owner(session_id, pty_id, owner);
+        let mut released = agents.record_turn_owner(session_id, pty_id, owner);
         if let Some(leader) = group {
-            agents.record_owner_identity(
+            released.extend(agents.record_owner_identity(
                 session_id,
                 pty_id,
                 crate::agents::state::OwnerIdentity {
                     leader_start: crate::platform_proc::start_time_of(leader),
                     agent_pids: vec![leader],
                 },
-            );
+            ));
         }
+        return released;
     }
+    Vec::new()
+}
+
+fn record_query_owner(
+    agents: &crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    pty_id: &str,
+    probe: impl FnOnce() -> ForegroundProbe,
+) -> Vec<String> {
+    use crate::agents::state::{OwnerIdentity, TurnOwner};
+    let Some(shell) = agents.shell_pid(session_id) else {
+        return Vec::new();
+    };
+    let Some(group) = probe().group else {
+        return Vec::new();
+    };
+    let Ok(leader) = u32::try_from(group) else {
+        return Vec::new();
+    };
+    if leader == shell {
+        return Vec::new();
+    }
+    let mut released = agents.record_turn_owner(session_id, pty_id, TurnOwner::Group(group));
+    released.extend(agents.record_owner_identity(
+        session_id,
+        pty_id,
+        OwnerIdentity {
+            leader_start: crate::platform_proc::start_time_of(leader),
+            agent_pids: vec![leader],
+        },
+    ));
+    released
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -537,6 +599,10 @@ fn apply_program_reports(
     };
     if query_seen {
         agents.arm_program_status(session_id, pty_id);
+        let released = record_query_owner(agents.inner(), session_id, pty_id, || {
+            foreground.map(ForegroundHandle::probe).unwrap_or_default()
+        });
+        requeue_released(app, session_id, released);
     }
     for body in bodies {
         let action = crate::terminal::program_status::parse_report(&body);
@@ -566,9 +632,16 @@ fn apply_program_reports(
         let Some(change) = agents.apply_program_status(session_id, pty_id, action, now) else {
             continue;
         };
-        record_osc_turn_owner(agents.inner(), session_id, pty_id, &change, || {
+        let released = record_osc_turn_owner(agents.inner(), session_id, pty_id, &change, || {
             foreground.map(ForegroundHandle::probe).unwrap_or_default()
         });
+        requeue_released(app, session_id, released);
+        let owner = agents.owner_key(session_id);
+        if turn_started(&change) {
+            agents.begin_turn(session_id, &owner, TurnStream::RootStatus);
+        } else if turn_ended(&change) {
+            agents.end_turn(session_id, &owner, TurnStream::RootStatus);
+        }
         persist_codex_turn_marker(app, agents.inner(), session_id, &change, now);
         let _ = app.emit(
             "session:program-status",
@@ -1360,7 +1433,8 @@ fn spawn_pty(
                 crate::hooks::server::finalize_session_obsidian(db.inner(), Some(&eof_session));
             }
             if let Some(agents) = eof_app.try_state::<crate::agents::state::AgentRuntimeState>() {
-                on_agent_pty_eof(agents.inner(), &eof_session, &eof_pty_id);
+                let released = on_agent_pty_eof(agents.inner(), &eof_session, &eof_pty_id);
+                requeue_released(&eof_app, &eof_session, released);
                 if let Some(change) = agents.clear_program_status_if(&eof_session, &eof_pty_id) {
                     use tauri::Emitter;
                     let _ = eof_app.emit(
@@ -1496,14 +1570,109 @@ fn release_session_pty(
     }
 }
 
+/// The PTY reader thread must never wait on the DB mutex, which other threads hold across slow
+/// writes, so the requeue runs on its own thread.
+pub(crate) fn requeue_off_reader(
+    db: crate::db::SharedDb,
+    emit: crate::mcp::delivery::EmitHandle,
+    session_id: &str,
+    ids: Vec<String>,
+) {
+    requeue_then(db, emit, session_id, ids, None);
+}
+
+fn requeue_then(
+    db: crate::db::SharedDb,
+    emit: crate::mcp::delivery::EmitHandle,
+    session_id: &str,
+    ids: Vec<String>,
+    after: Option<Box<dyn FnOnce() + Send>>,
+) {
+    if ids.is_empty() {
+        return;
+    }
+    let session_id = session_id.to_string();
+    std::thread::spawn(move || {
+        let Ok(guard) = db.lock() else {
+            return;
+        };
+        if let Err(e) = guard.requeue_cross_session_messages(&ids) {
+            tracing::warn!(%session_id, "requeueing consumed cross-session messages failed: {e:#}");
+            return;
+        }
+        drop(guard);
+        emit(
+            "crossmsg:requeued",
+            serde_json::json!({ "session": session_id, "count": ids.len() }),
+        );
+        if let Some(after) = after {
+            after();
+        }
+    });
+}
+
+/// The poll is scheduled only while the session still has a PTY: a dead session has nothing to
+/// redeliver to, and its next PTY starts its own poll.
+pub(crate) fn requeue_off_reader_then(
+    db: crate::db::SharedDb,
+    emit: crate::mcp::delivery::EmitHandle,
+    agents: crate::agents::state::AgentRuntimeState,
+    session_id: &str,
+    ids: Vec<String>,
+    schedule_poll: Box<dyn FnOnce() + Send>,
+) {
+    let session = session_id.to_string();
+    requeue_then(
+        db,
+        emit,
+        session_id,
+        ids,
+        Some(Box::new(move || {
+            if agents.live_pty(&session).is_some() {
+                schedule_poll();
+            }
+        })),
+    );
+}
+
+pub(crate) fn requeue_released(app: &AppHandle, session_id: &str, ids: Vec<String>) {
+    use tauri::Emitter;
+    if ids.is_empty() {
+        return;
+    }
+    let Some(db) = app.try_state::<crate::db::SharedDb>() else {
+        return;
+    };
+    let emit_app = app.clone();
+    let emit: crate::mcp::delivery::EmitHandle = Box::new(move |event, payload| {
+        let _ = emit_app.emit(event, payload);
+    });
+    let Some(agents) = app.try_state::<crate::agents::state::AgentRuntimeState>() else {
+        requeue_off_reader(db.inner().clone(), emit, session_id, ids);
+        return;
+    };
+    let poll_app = app.clone();
+    let poll_session = session_id.to_string();
+    requeue_off_reader_then(
+        db.inner().clone(),
+        emit,
+        agents.inner().clone(),
+        session_id,
+        ids,
+        Box::new(move || {
+            crate::mcp::messaging::schedule_readiness_poll_for_app(&poll_app, &poll_session);
+        }),
+    );
+}
+
 /// Reader-thread EOF for an agent PTY. Id-guarded so the EOF of an old PTY
 /// cannot mark a newer PTY of the same session dead.
 fn on_agent_pty_eof(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
     pty_id: &str,
-) {
-    agents.mark_dead_if(session_id, pty_id);
+) -> Vec<String> {
+    agents.mark_dead_if_notes(session_id, pty_id)
 }
 
 /// Outcome of the post-spawn reservation check (`confirm_reservation_or_extract`).
@@ -2432,27 +2601,31 @@ pub fn queue_session_prompt(
 /// Kill a session's PTY (and its auxiliary shells) and clean up mappings.
 #[tauri::command]
 pub fn kill_session_pty(
+    app: AppHandle,
     state: State<'_, PtyManager>,
     agents: State<'_, crate::agents::state::AgentRuntimeState>,
     session_id: String,
 ) -> Result<(), String> {
-    kill_session_pty_inner(&state, &agents, &session_id)
+    let released = kill_session_pty_inner(&state, &agents, &session_id)?;
+    requeue_released(&app, &session_id, released);
+    Ok(())
 }
 
 fn kill_session_pty_inner(
     state: &PtyManager,
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     kill_session_aux_shells(state, session_id)?;
     agents.disarm_launch_rename(session_id);
     state.draft_clean.remove(session_id);
 
+    let mut released = Vec::new();
     let pty_id = {
         let mut session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         let removed = session_ptys.remove(session_id);
         if let Some(id) = &removed {
-            agents.mark_dead_if(session_id, id);
+            released = agents.mark_dead_if_notes(session_id, id);
         }
         removed
     };
@@ -2472,7 +2645,7 @@ fn kill_session_pty_inner(
     // adapters; absent (non-CC, or no pins) → harmless no-op.
     let _ = std::fs::remove_file(crate::agents::spawn_context_file(session_id));
 
-    Ok(())
+    Ok(released)
 }
 
 /// Resize the PTY + wezterm emulator for a session. The frontend holds the
@@ -3988,6 +4161,10 @@ mod pty_program_status_tests;
 mod pty_turn_owner_tests;
 
 #[cfg(test)]
+#[path = "pty_agent_owner_tests.rs"]
+mod pty_agent_owner_tests;
+
+#[cfg(test)]
 #[path = "pty_reader_lock_tests.rs"]
 mod pty_reader_lock_tests;
 
@@ -4023,3 +4200,11 @@ mod codex_marker_tests;
 #[cfg(test)]
 #[path = "pty_agent_env_tests.rs"]
 mod pty_agent_env_tests;
+
+#[cfg(test)]
+#[path = "pty_requeue_reader_tests.rs"]
+mod pty_requeue_reader_tests;
+
+#[cfg(test)]
+#[path = "pty_requeue_poll_tests.rs"]
+mod pty_requeue_poll_tests;

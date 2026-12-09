@@ -84,7 +84,6 @@ export interface Config {
 export interface CrossSessionConfig {
   enabled: boolean;
   max_hops: number;
-  msg_budget: number;
   deadline_secs: number;
 }
 

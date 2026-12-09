@@ -32,8 +32,8 @@ impl SessionDelivery for ProbeDelivery {
         Ok(())
     }
 
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
 
     fn emit(&self, _event: &str, _payload: serde_json::Value) {}
@@ -81,7 +81,9 @@ fn an_outcome_drain_while_a_cross_session_wake_is_in_flight_pastes_nothing_and_k
             status: "active".into(),
             max_hops: 4,
             msg_count: 1,
-            msg_budget: Some(30),
+            summary: None,
+            summarized_at: None,
+            opened_at: None,
             deadline_at: Some(u64::MAX >> 1),
             created_at: 0,
         })

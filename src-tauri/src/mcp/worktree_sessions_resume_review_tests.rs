@@ -29,8 +29,8 @@ impl SessionDelivery for Capture {
         *self.settle.lock().unwrap() = Some(on_settled);
         Ok(())
     }
-    fn ready_for_wake(&self, _session_id: &str) -> bool {
-        true
+    fn ready_for_wake(&self, _session_id: &str) -> Option<crate::agents::state::OwnerKey> {
+        Some(crate::agents::state::OwnerKey::NoOwner)
     }
     fn emit(&self, _event: &str, _payload: serde_json::Value) {}
     fn emit_handle(&self) -> EmitHandle {
@@ -42,7 +42,6 @@ fn cross() -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }

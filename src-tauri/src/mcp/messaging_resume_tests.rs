@@ -26,7 +26,6 @@ fn cfg() -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }
@@ -129,7 +128,6 @@ fn a_relayed_message_is_one_new_thread_with_one_undelivered_message() {
     assert_eq!(thread.status, "active");
     assert_eq!(thread.msg_count, 1);
     assert_eq!(thread.max_hops, 4);
-    assert_eq!(thread.msg_budget, Some(30));
     assert_eq!(thread.deadline_at, Some(1000 + FALLBACK));
 
     let pending = db.cross_session_undelivered_for("S").unwrap();
@@ -144,13 +142,13 @@ fn a_relayed_message_is_one_new_thread_with_one_undelivered_message() {
 }
 
 #[test]
-fn two_relayed_messages_get_separate_threads() {
+fn two_relayed_messages_share_the_pair_thread() {
     let db = Database::open_in_memory().unwrap();
 
     let a = store_relayed_message(&db, &cfg(), "R", "S", "uno", 1000).unwrap();
     let b = store_relayed_message(&db, &cfg(), "R", "S", "dos", 1001).unwrap();
 
-    assert_ne!(a, b);
+    assert_eq!(a, b);
     assert_eq!(db.cross_session_undelivered_for("S").unwrap().len(), 2);
 }
 

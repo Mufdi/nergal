@@ -30,7 +30,7 @@ import { triggerShipAtom } from "./ship";
 import { toastsAtom } from "./toast";
 import { toggleReadingMode } from "./readingMode";
 import { focusWorktreeGateAtom, worktreeRequestsAtom } from "./worktreeGate";
-import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseAtom } from "./sessionTabs";
+import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseAtom, REOPEN_TAB_DEFAULT_KEYS } from "./sessionTabs";
 import { invoke as invokeCmd } from "@/lib/tauri";
 import { scratchpadOpenAtom } from "./scratchpad";
 import { browserToggleModeAction, localhostPortsAtom, portsPopoverOpenAtom } from "./browser";
@@ -501,8 +501,11 @@ function reopenLastTab() {
   const zone = s.get(focusZoneAtom);
   // In terminal/sidebar zones prefer reviving a soft-closed session if one
   // is still in its TTL window; only fall through to panel-tab reopen when
-  // no session is pending. Panel zone always operates on panel tabs.
-  if (zone !== "panel" && s.get(hasPendingSessionCloseAtom)) {
+  // no session is pending. The panel zone prefers panel tabs, but the Undo
+  // toast advertises this binding, so with no panel tab to reopen it revives
+  // the session instead of doing nothing.
+  const panelTabWaiting = zone === "panel" && s.get(closedTabsStackAtom).length > 0;
+  if (!panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
     s.set(undoSessionCloseAction);
     return;
   }
@@ -588,7 +591,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     document.dispatchEvent(new CustomEvent("nergal:save-file"));
   }},
   { id: "close-tab", label: "Close Active Tab (panel tab or session, by focused zone)", keys: "ctrl+w", category: "panel", keywords: ["tab", "close", "session"], scope: "app", handler: closeCurrentTab },
-  { id: "reopen-tab", label: "Reopen Last Closed (session if pending, else panel tab)", keys: "ctrl+shift+t", category: "panel", keywords: ["tab", "reopen", "undo", "session"], handler: reopenLastTab },
+  { id: "reopen-tab", label: "Reopen Last Closed (session if pending, else panel tab)", keys: REOPEN_TAB_DEFAULT_KEYS, category: "panel", keywords: ["tab", "reopen", "undo", "session"], handler: reopenLastTab },
   { id: "open-plan", label: "Open Plan Panel", keys: "ctrl+shift+p", category: "panel", keywords: ["plan", "panel"], handler: () => togglePanel("plan", "Plan") },
   { id: "open-files", label: "Open Files Panel", keys: "ctrl+shift+f", category: "panel", keywords: ["files", "modified", "panel"], handler: () => togglePanel("file", "Files") },
   { id: "open-diff", label: "Open Diff Panel", keys: "ctrl+shift+d", category: "panel", keywords: ["diff", "changes", "panel"], handler: () => togglePanel("diff", "Diff") },

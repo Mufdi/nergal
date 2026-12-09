@@ -14,7 +14,6 @@ fn a_target_id_with_no_session_row_is_not_revivable() {
     let cfg = crate::config::CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     };
 

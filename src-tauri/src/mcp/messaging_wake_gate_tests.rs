@@ -20,7 +20,6 @@ fn enabled() -> crate::config::CrossSessionConfig {
     crate::config::CrossSessionConfig {
         enabled: true,
         max_hops: 4,
-        msg_budget: 30,
         deadline_secs: 1800,
     }
 }
@@ -44,10 +43,10 @@ fn pending_for(ctx: &DaemonContext, sid: &str) -> usize {
         .len()
 }
 
-// -- send_to_session: no wake before a session's first completed turn --
+// -- send_to_session: readiness decides, not a completed turn --
 
 #[test]
-fn a_fresh_target_with_no_completed_turn_gets_queued_and_nothing_is_pasted() {
+fn a_fresh_target_that_is_not_ready_gets_queued_and_nothing_is_pasted() {
     let cases: [(&str, &str, Option<RootState>); 2] = [
         (
             "fresh-codex",
@@ -62,6 +61,7 @@ fn a_fresh_target_with_no_completed_turn_gets_queued_and_nothing_is_pasted() {
     ];
     for (sid, name, root) in cases {
         let mock = Arc::new(MockDelivery::new(false));
+        mock.set_ready(false);
         let ctx = ctx_with(&mock);
         ctx.agents.mark_live(sid, "pty-1");
         if let Some(root) = root {
@@ -73,9 +73,23 @@ fn a_fresh_target_with_no_completed_turn_gets_queued_and_nothing_is_pasted() {
         let r = send_to_session(&ctx, &enabled(), "sender", sid, "hello", None).unwrap();
 
         assert_eq!(r["delivery"], "queued", "{name}");
+        assert!(mock.ready_checks() >= 1, "{name}: readiness was consulted");
         assert_eq!(mock.wake_calls(), 0, "{name}: nothing may be pasted");
         assert_eq!(pending_for(&ctx, sid), 1, "{name}: the message waits");
     }
+}
+
+#[test]
+fn a_ready_target_with_no_completed_turn_gets_the_wake_pasted() {
+    let mock = Arc::new(MockDelivery::new(false));
+    let ctx = ctx_with(&mock);
+    ctx.agents.mark_live("fresh-ready", "pty-1");
+
+    let r = send_to_session(&ctx, &enabled(), "sender", "fresh-ready", "hello", None).unwrap();
+
+    assert_eq!(r["delivery"], "delivered");
+    assert_eq!(mock.pastes(), 1);
+    mock.settle(true);
 }
 
 #[test]
@@ -108,7 +122,9 @@ fn seed_pending(db: &SharedDb, to: &str) {
         status: "active".into(),
         max_hops: 4,
         msg_count: 1,
-        msg_budget: Some(30),
+        summary: None,
+        summarized_at: None,
+        opened_at: None,
         deadline_at: Some(u64::MAX >> 1),
         created_at: 0,
     })

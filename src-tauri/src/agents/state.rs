@@ -194,12 +194,50 @@ pub struct OwnerIdentity {
     pub agent_pids: Vec<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TurnStream {
+    Hooks,
+    RootStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum OwnerKey {
+    Group { leader: i32, start: Option<u64> },
+    Completed,
+    NoOwner,
+}
+
 #[derive(Debug, Clone)]
 struct LivePty {
     pty_id: String,
     shell_pid: Option<u32>,
     turn_owner: Option<TurnOwner>,
     owner_identity: Option<OwnerIdentity>,
+    notes: Vec<(usize, Vec<String>)>,
+    turns_started: usize,
+    reserved_turn: usize,
+}
+
+impl LivePty {
+    fn owner_key(&self) -> OwnerKey {
+        match &self.turn_owner {
+            None => OwnerKey::NoOwner,
+            Some(TurnOwner::Completed) => OwnerKey::Completed,
+            Some(TurnOwner::Group(leader)) => OwnerKey::Group {
+                leader: *leader,
+                start: self.owner_identity.as_ref().and_then(|i| i.leader_start),
+            },
+        }
+    }
+
+    fn release_notes(&mut self) -> Vec<String> {
+        self.turns_started = 0;
+        self.reserved_turn = 0;
+        std::mem::take(&mut self.notes)
+            .into_iter()
+            .flat_map(|(_, ids)| ids)
+            .collect()
+    }
 }
 
 struct LivePtyProbe {
@@ -313,6 +351,9 @@ impl AgentRuntimeState {
                 shell_pid: None,
                 turn_owner: None,
                 owner_identity: None,
+                notes: Vec::new(),
+                turns_started: 0,
+                reserved_turn: 0,
             },
         );
     }
@@ -366,22 +407,204 @@ impl AgentRuntimeState {
         }
     }
 
-    /// Records the turn owner only while `pty_id` is still the session's PTY.
-    pub fn record_turn_owner(&self, session_id: &str, pty_id: &str, owner: TurnOwner) {
-        if let Some(mut live) = self.live_ptys.get_mut(session_id)
-            && live.pty_id == pty_id
-        {
-            live.turn_owner = Some(owner);
+    /// Returns the ids noted under the owner this replaces, plus any noted while there was none.
+    pub fn record_turn_owner(
+        &self,
+        session_id: &str,
+        pty_id: &str,
+        owner: TurnOwner,
+    ) -> Vec<String> {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return Vec::new();
+        };
+        if live.pty_id != pty_id {
+            return Vec::new();
+        }
+        let mut released = Vec::new();
+        if live.turn_owner.as_ref() != Some(&owner) {
             live.owner_identity = None;
+            released = live.release_notes();
+        }
+        live.turn_owner = Some(owner);
+        released
+    }
+
+    pub fn record_owner_identity(
+        &self,
+        session_id: &str,
+        pty_id: &str,
+        identity: OwnerIdentity,
+    ) -> Vec<String> {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return Vec::new();
+        };
+        if live.pty_id != pty_id {
+            return Vec::new();
+        }
+        let mut released = Vec::new();
+        live.owner_identity = Some(match live.owner_identity.take() {
+            Some(mut current) if current.leader_start == identity.leader_start => {
+                for pid in identity.agent_pids {
+                    if !current.agent_pids.contains(&pid) {
+                        current.agent_pids.push(pid);
+                    }
+                }
+                current
+            }
+            Some(_) => {
+                released = live.release_notes();
+                identity
+            }
+            None => identity,
+        });
+        released
+    }
+
+    pub fn owner_key(&self, session_id: &str) -> OwnerKey {
+        self.live_ptys
+            .get(session_id)
+            .map_or(OwnerKey::NoOwner, |l| l.owner_key())
+    }
+
+    /// The turn stream the session's own agent drives: ends from the other stream arrive out of
+    /// order against the next start, so they must not count.
+    pub fn turn_stream(&self, session_id: &str) -> TurnStream {
+        if self.resolve(session_id) == Some(AgentId::codex()) {
+            TurnStream::RootStatus
+        } else {
+            TurnStream::Hooks
         }
     }
 
-    pub fn record_owner_identity(&self, session_id: &str, pty_id: &str, identity: OwnerIdentity) {
-        if let Some(mut live) = self.live_ptys.get_mut(session_id)
-            && live.pty_id == pty_id
-        {
-            live.owner_identity = Some(identity);
+    pub fn begin_turn(&self, session_id: &str, owner: &OwnerKey, stream: TurnStream) {
+        if *owner == OwnerKey::NoOwner || stream != self.turn_stream(session_id) {
+            return;
         }
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+        {
+            live.turns_started += 1;
+        }
+    }
+
+    /// Clears the notes whose processing turn is the one that just ended or an earlier one.
+    pub fn end_turn(&self, session_id: &str, owner: &OwnerKey, stream: TurnStream) {
+        if *owner == OwnerKey::NoOwner || stream != self.turn_stream(session_id) {
+            return;
+        }
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+        {
+            let ended = live.turns_started;
+            live.notes.retain(|(clear_after, _)| *clear_after > ended);
+        }
+    }
+
+    pub fn current_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
+        self.live_ptys
+            .get(session_id)
+            .filter(|live| live.owner_key() == *owner)
+            .map_or(0, |live| live.turns_started)
+    }
+
+    pub fn reserve_wake_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return 1;
+        };
+        if live.owner_key() != *owner {
+            return 1;
+        }
+        live.reserved_turn = live.reserved_turn.max(live.turns_started) + 1;
+        live.reserved_turn
+    }
+
+    pub fn release_wake_turn(&self, session_id: &str, owner: &OwnerKey, turn: usize) {
+        if let Some(mut live) = self.live_ptys.get_mut(session_id)
+            && live.owner_key() == *owner
+            && live.reserved_turn == turn
+        {
+            live.reserved_turn = turn.saturating_sub(1);
+        }
+    }
+
+    /// Notes only while `owner` is still the current owner, so a wake decided for an owner that
+    /// has since ended is refused and its caller requeues at once. `clear_after` is the turn
+    /// that processes the ids; a no-owner note is released by an owner change or the PTY end.
+    pub fn note_consumed_at(
+        &self,
+        session_id: &str,
+        owner: &OwnerKey,
+        ids: &[String],
+        clear_after: usize,
+    ) -> bool {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return false;
+        };
+        if live.owner_key() != *owner {
+            return false;
+        }
+        live.notes.push((clear_after, ids.to_vec()));
+        true
+    }
+
+    pub fn note_consumed(&self, session_id: &str, owner: &OwnerKey, ids: &[String]) -> bool {
+        let turn = self.current_turn(session_id, owner);
+        self.note_consumed_at(session_id, owner, ids, turn)
+    }
+
+    /// A late SessionEnd of a previous process has no ancestor in common with the current
+    /// owner, so it must change nothing.
+    pub fn end_owner(&self, session_id: &str, sender_ancestors: &[u32]) -> Vec<String> {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return Vec::new();
+        };
+        let Some(TurnOwner::Group(leader)) = live.turn_owner else {
+            return Vec::new();
+        };
+        if !u32::try_from(leader).is_ok_and(|l| sender_ancestors.contains(&l)) {
+            return Vec::new();
+        }
+        live.turn_owner = None;
+        live.owner_identity = None;
+        live.release_notes()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn stale_owner_notes(&self) -> Vec<(String, Vec<String>)> {
+        let mut out = Vec::new();
+        for mut entry in self.live_ptys.iter_mut() {
+            let OwnerKey::Group {
+                leader,
+                start: Some(start),
+            } = entry.owner_key()
+            else {
+                continue;
+            };
+            let current = u32::try_from(leader)
+                .ok()
+                .and_then(crate::platform_proc::start_time_of);
+            if current == Some(start) {
+                continue;
+            }
+            entry.turn_owner = None;
+            entry.owner_identity = None;
+            let released = entry.release_notes();
+            if !released.is_empty() {
+                out.push((entry.key().clone(), released));
+            }
+        }
+        out
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn stale_owner_notes(&self) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+
+    pub fn mark_dead_if_notes(&self, session_id: &str, pty_id: &str) -> Vec<String> {
+        self.remove_live_if(session_id, pty_id)
+            .map(|mut live| live.release_notes())
+            .unwrap_or_default()
     }
 
     pub fn owner_identity(&self, session_id: &str) -> Option<OwnerIdentity> {
@@ -391,11 +614,14 @@ impl AgentRuntimeState {
     }
 
     /// The agent exited: its terminal now belongs to the shell, so no turn owner remains.
-    pub fn clear_turn_owner(&self, session_id: &str) {
-        if let Some(mut live) = self.live_ptys.get_mut(session_id) {
-            live.turn_owner = None;
-            live.owner_identity = None;
-        }
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub fn clear_turn_owner(&self, session_id: &str) -> Vec<String> {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return Vec::new();
+        };
+        live.turn_owner = None;
+        live.owner_identity = None;
+        live.release_notes()
     }
 
     pub fn turn_owner(&self, session_id: &str) -> Option<TurnOwner> {
@@ -456,14 +682,16 @@ impl AgentRuntimeState {
     /// Clear liveness only if `pty_id` is still the session's PTY, so a late
     /// teardown of an old PTY cannot kill a newer one's entry.
     pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) {
-        if self
+        drop(self.remove_live_if(session_id, pty_id));
+    }
+
+    fn remove_live_if(&self, session_id: &str, pty_id: &str) -> Option<LivePty> {
+        let (_, removed) = self
             .live_ptys
-            .remove_if(session_id, |_, current| current.pty_id == pty_id)
-            .is_some()
-        {
-            self.bump_codex_thread_epoch(session_id);
-            self.codex_thread_state.remove(session_id);
-        }
+            .remove_if(session_id, |_, current| current.pty_id == pty_id)?;
+        self.bump_codex_thread_epoch(session_id);
+        self.codex_thread_state.remove(session_id);
+        Some(removed)
     }
 
     fn bump_codex_thread_epoch(&self, session_id: &str) {

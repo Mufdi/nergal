@@ -41,9 +41,9 @@ pub struct SessionTranscript {
 
 /// One cross-session conversation thread (cross-session-messaging). `participants`
 /// is the ordered set of session ids that have taken part; `max_hops` bounds
-/// REACH (pulling in a new participant), while `msg_budget`/`deadline_at` bound
-/// conversation length + wall-clock — budget is NEVER tokens (nergal cannot
-/// measure agent-side tokens).
+/// REACH (pulling in a new participant), while `deadline_at` bounds wall-clock
+/// life; `opened_at` marks the start of the current opening (a closed thread
+/// reopens on the next message).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CrossSessionThread {
     pub id: String,
@@ -52,9 +52,11 @@ pub struct CrossSessionThread {
     pub status: String,
     pub max_hops: u32,
     pub msg_count: u32,
-    pub msg_budget: Option<u32>,
     pub deadline_at: Option<u64>,
     pub created_at: u64,
+    pub summary: Option<String>,
+    pub summarized_at: Option<u64>,
+    pub opened_at: Option<u64>,
 }
 
 /// One relayed cross-session message. `depth` is per-message reach (not a thread
@@ -298,6 +300,7 @@ impl Database {
             include_str!("../../migrations/033_obsidian_default_pinned_notes.sql"),
             include_str!("../../migrations/034_session_layout.sql"),
             include_str!("../../migrations/035_codex_rename_pending.sql"),
+            include_str!("../../migrations/036_cross_session_thread_summary.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -383,6 +386,7 @@ impl Database {
 
 mod annotations;
 mod cross_session;
+pub use cross_session::{CrossSessionSendInput, CrossSessionSendOutcome};
 mod obsidian;
 mod panels_misc;
 mod scratchpad;
@@ -859,13 +863,13 @@ mod tests {
     #[test]
     fn fresh_db_migrates_to_latest_version_with_022_schema() {
         let db = in_memory();
-        // Highest migration file as of writing is 035 (see `migrate()`'s array,
+        // Highest migration file as of writing is 036 (see `migrate()`'s array,
         // a local not reachable from here to derive this count automatically).
         let version: i64 = db
             .conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 35);
+        assert_eq!(version, 36);
 
         let has_transcripts: i64 = db
             .conn

@@ -295,9 +295,8 @@ impl Default for AgentWorktreesConfig {
     }
 }
 
-/// Tuning + kill-switch for cross-session messaging. Budget is a message-count
-/// cap + a wall-clock deadline — NEVER tokens (nergal cannot measure agent-side
-/// tokens). All fields have explicit defaults.
+/// Tuning + kill-switch for cross-session messaging. All fields have explicit
+/// defaults.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrossSessionConfig {
     /// Master kill-switch. Off → no delivery of any kind. Default off.
@@ -307,10 +306,7 @@ pub struct CrossSessionConfig {
     /// A reply between existing participants does not count against this.
     #[serde(default = "default_max_hops")]
     pub max_hops: u32,
-    /// Conversation-length cap (message count) before a thread auto-closes.
-    #[serde(default = "default_msg_budget")]
-    pub msg_budget: u32,
-    /// Wall-clock lifetime (seconds) before the deadline sweeper closes a thread.
+    /// Seconds a thread may sit without a new message before the deadline sweeper closes it.
     #[serde(default = "default_deadline_secs")]
     pub deadline_secs: u64,
 }
@@ -318,19 +314,17 @@ pub struct CrossSessionConfig {
 fn default_max_hops() -> u32 {
     4
 }
-fn default_msg_budget() -> u32 {
-    30
-}
 fn default_deadline_secs() -> u64 {
-    1800
+    3600
 }
+
+const LEGACY_DEADLINE_SECS: u64 = 1800;
 
 impl Default for CrossSessionConfig {
     fn default() -> Self {
         Self {
             enabled: false,
             max_hops: default_max_hops(),
-            msg_budget: default_msg_budget(),
             deadline_secs: default_deadline_secs(),
         }
     }
@@ -504,6 +498,7 @@ impl Config {
             Err(_) => Self::default(),
         };
         cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+        cfg.migrate_legacy_cross_session_deadline();
         cfg
     }
 
@@ -520,7 +515,16 @@ impl Config {
             .and_then(|contents| serde_json::from_str(&contents).ok())
             .unwrap_or_default();
         cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+        cfg.migrate_legacy_cross_session_deadline();
         cfg
+    }
+
+    /// 1800 was the old default; users never chose it, so it moves to the new
+    /// default in memory on every load and is persisted only by a normal save.
+    fn migrate_legacy_cross_session_deadline(&mut self) {
+        if self.cross_session.deadline_secs == LEGACY_DEADLINE_SECS {
+            self.cross_session.deadline_secs = default_deadline_secs();
+        }
     }
 
     /// Save config to disk.
@@ -813,3 +817,7 @@ mod keep_sessions_tests;
 #[cfg(test)]
 #[path = "config_read_only_tests.rs"]
 mod read_only_tests;
+
+#[cfg(test)]
+#[path = "config_cross_session_deadline_tests.rs"]
+mod cross_session_deadline_tests;

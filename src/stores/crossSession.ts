@@ -4,6 +4,7 @@ import { invoke, listen } from "@/lib/tauri";
 import { activePanelViewAtom, expandRightPanelAtom } from "./rightPanel";
 import { configAtom } from "./config";
 import { sessionScopedMapAtom } from "./sessionScope";
+import { activeSessionIdAtom } from "./workspace";
 
 type Store = ReturnType<typeof getDefaultStore>;
 
@@ -15,9 +16,11 @@ export interface CrossSessionThread {
   status: string;
   max_hops: number;
   msg_count: number;
-  msg_budget: number | null;
   deadline_at: number | null;
   created_at: number;
+  summary: string | null;
+  summarized_at: number | null;
+  opened_at: number | null;
 }
 
 /// Mirrors `db::CrossSessionMessage`.
@@ -52,11 +55,28 @@ export const crossSessionActiveParticipantsAtom = atom<Set<string>>((get) => {
   return set;
 });
 
-/// The thread open in the detail view (null = list view).
-export const crossSessionActiveThreadAtom = atom<string | null>(null);
+export const crossSessionActiveThreadMapAtom = sessionScopedMapAtom<string>();
 
-/// Messages of the active thread, oldest-first.
-export const crossSessionMessagesAtom = atom<CrossSessionMessage[]>([]);
+/// The thread open in the detail view of the active session (null = list view).
+export const crossSessionActiveThreadAtom = atom(
+  (get) => {
+    const sessionId = get(activeSessionIdAtom);
+    return sessionId ? (get(crossSessionActiveThreadMapAtom)[sessionId] ?? null) : null;
+  },
+  (get, set, threadId: string | null) => {
+    const sessionId = get(activeSessionIdAtom);
+    if (!sessionId) return;
+    const { [sessionId]: _dropped, ...rest } = get(crossSessionActiveThreadMapAtom);
+    set(crossSessionActiveThreadMapAtom, threadId === null ? rest : { ...rest, [sessionId]: threadId });
+  },
+);
+
+/// Messages of the thread named by `threadId`, oldest-first. The id travels with
+/// the messages so a reader can tell whether they belong to the open thread.
+export const crossSessionMessagesAtom = atom<{
+  threadId: string | null;
+  messages: CrossSessionMessage[];
+}>({ threadId: null, messages: [] });
 
 export async function loadCrossSessionThreads(store: Store): Promise<void> {
   try {
@@ -80,12 +100,20 @@ export async function loadCrossSessionUnread(store: Store): Promise<void> {
 /// auto-open while agents are messaging, so the unread indicator persists until
 /// the user actually looks at the panel.
 export async function selectCrossSessionThreadLive(store: Store, threadId: string): Promise<void> {
+  if (!store.get(activeSessionIdAtom)) return;
   store.set(crossSessionActiveThreadAtom, threadId);
+  await fetchCrossSessionMessages(store, threadId);
+}
+
+/// The user can switch session or thread while the fetch is in flight; a late
+/// result for a thread that is no longer open must not overwrite the open one.
+async function fetchCrossSessionMessages(store: Store, threadId: string): Promise<void> {
   try {
     const messages = await invoke<CrossSessionMessage[]>("cross_session_thread_messages", {
       threadId,
     });
-    store.set(crossSessionMessagesAtom, messages);
+    if (store.get(crossSessionActiveThreadAtom) !== threadId) return;
+    store.set(crossSessionMessagesAtom, { threadId, messages });
   } catch (err) {
     console.warn("[crosssession] select thread failed:", err);
   }
@@ -115,9 +143,7 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
     void loadCrossSessionUnread(store);
     const active = store.get(crossSessionActiveThreadAtom);
     if (active) {
-      void invoke<CrossSessionMessage[]>("cross_session_thread_messages", { threadId: active })
-        .then((m) => store.set(crossSessionMessagesAtom, m))
-        .catch(() => {});
+      void fetchCrossSessionMessages(store, active);
     }
   };
 
@@ -126,18 +152,38 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
 
   const unlisteners: UnlistenFn[] = [];
 
+  // Each session keeps its own open thread, but the messages atom holds one
+  // thread; reload on switch so the restored detail view is not empty.
+  unlisteners.push(
+    store.sub(activeSessionIdAtom, () => {
+      const threadId = store.get(crossSessionActiveThreadAtom);
+      if (threadId) void fetchCrossSessionMessages(store, threadId);
+    }),
+  );
+
   // A new message: refresh, then SOFT-open the panel to the live thread. Soft =
   // expand + select the thread (so it streams in), but only when the right panel
   // is collapsed or already on Cross-session — never override a panel the user
   // deliberately switched to, never steal keyboard focus, never lock the panel.
   // The user stays free to type in the terminal, change the panel, or move focus.
   unlisteners.push(
-    await listen<{ thread_id?: string }>("crossmsg:new", (payload) => {
+    await listen<{ thread_id?: string; from?: string; to?: string }>("crossmsg:new", (payload) => {
       refresh();
       const threadId = payload?.thread_id;
       if (!threadId) return;
       if (!store.get(configAtom).cross_session?.enabled) return;
-      void selectCrossSessionThreadLive(store, threadId);
+      const participants = [payload?.from, payload?.to].filter((id): id is string => !!id);
+      if (participants.length > 0) {
+        store.set(crossSessionActiveThreadMapAtom, (map) => {
+          const next = { ...map };
+          for (const id of participants) next[id] = threadId;
+          return next;
+        });
+      }
+      const activeSession = store.get(activeSessionIdAtom);
+      if (activeSession && participants.includes(activeSession)) {
+        void fetchCrossSessionMessages(store, threadId);
+      }
       const currentView = store.get(activePanelViewAtom);
       if (currentView === null || currentView === "crosssession") {
         store.set(activePanelViewAtom, "crosssession");
@@ -148,8 +194,10 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
 
   for (const event of [
     "crossmsg:agent-consumed",
+    "crossmsg:requeued",
     "crossmsg:human-seen",
     "crossmsg:thread-closed",
+    "crossmsg:thread-summarized",
   ]) {
     unlisteners.push(await listen(event, refresh));
   }

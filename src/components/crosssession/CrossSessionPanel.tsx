@@ -43,7 +43,11 @@ function hueFor(id: string): { text: string; bg: string } {
 export function CrossSessionPanel() {
   const threads = useAtomValue(crossSessionThreadsAtom);
   const [activeThreadId, setActiveThreadId] = useAtom(crossSessionActiveThreadAtom);
-  const messages = useAtomValue(crossSessionMessagesAtom);
+  const messageBundle = useAtomValue(crossSessionMessagesAtom);
+  const messages = useMemo(
+    () => (messageBundle.threadId === activeThreadId ? messageBundle.messages : []),
+    [messageBundle, activeThreadId],
+  );
   const unreadMap = useAtomValue(crossSessionUnreadMapAtom);
   const workspaces = useAtomValue(workspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
@@ -94,8 +98,10 @@ export function CrossSessionPanel() {
   // unread badge doesn't reappear. onMouseDown/onFocus only fire on the initial
   // engagement, not on subsequent inbound messages.
   useEffect(() => {
-    if (focusZone === "panel" && activeThreadId) markActiveSeen();
-  }, [messages, focusZone, activeThreadId, markActiveSeen]);
+    if (focusZone === "panel" && activeThreadId && messageBundle.threadId === activeThreadId) {
+      markActiveSeen();
+    }
+  }, [messages, messageBundle.threadId, focusZone, activeThreadId, markActiveSeen]);
 
   // Mount-time focus + initial list cursor (canonical right-panel pattern,
   // patterns.md §5.2). focusIfPanelZone only grabs focus when the panel zone is

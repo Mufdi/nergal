@@ -16,7 +16,9 @@ fn seed_pending(db: &SharedDb, to: &str) {
         status: "active".into(),
         max_hops: 4,
         msg_count: 1,
-        msg_budget: Some(30),
+        summary: None,
+        summarized_at: None,
+        opened_at: None,
         deadline_at: Some(u64::MAX >> 1),
         created_at: 0,
     })

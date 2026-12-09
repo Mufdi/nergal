@@ -854,10 +854,21 @@ pub fn approve_worktree_request(
             ResumeDelivery::LaunchText(text) => {
                 crate::pty::queue_session_prompt(pty, session.id.clone(), text)?;
             }
-            ResumeDelivery::Stored { thread_id } => bridge.emit(
-                "crossmsg:new",
-                json!({ "thread_id": thread_id, "to": session.id, "from": req.requesting_session }),
-            ),
+            ResumeDelivery::Stored { thread_id } => {
+                let thread = db
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.get_cross_session_thread(&thread_id).ok().flatten());
+                bridge.emit(
+                    "crossmsg:new",
+                    super::messaging::crossmsg_new_payload_or_fallback(
+                        thread.as_ref(),
+                        &thread_id,
+                        &req.requesting_session,
+                        &session.id,
+                    ),
+                )
+            }
             ResumeDelivery::Nothing => {}
         }
         Ok(session)

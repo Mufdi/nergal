@@ -532,9 +532,14 @@ pub fn send_to_session_with(
     };
 
     // Frontend roster refresh (both panels).
+    // The message is already committed: a failed read here must not fail the send.
+    let thread = ctx
+        .with_db(|db| db.get_cross_session_thread(&thread_id))
+        .ok()
+        .flatten();
     ctx.delivery.emit(
         "crossmsg:new",
-        json!({ "thread_id": thread_id, "to": to, "from": sender }),
+        crossmsg_new_payload_or_fallback(thread.as_ref(), &thread_id, sender, to),
     );
 
     // State-aware delivery: wake the target now UNLESS it is actively working
@@ -802,6 +807,168 @@ pub async fn run_deadline_sweeper(app: tauri::AppHandle, db: crate::db::SharedDb
     }
 }
 
+/// Carries `participants` so the panel derives the exact conversation key for
+/// 3+ participant threads instead of guessing it from `from`/`to`.
+pub(crate) fn crossmsg_new_payload(thread: &CrossSessionThread, from: &str, to: &str) -> Value {
+    json!({
+        "thread_id": thread.id,
+        "from": from,
+        "to": to,
+        "participants": thread.participants,
+    })
+}
+
+const PREVIEW_CHARS: usize = 120;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Conversation {
+    pub key: String,
+    pub participants: Vec<String>,
+    pub thread_ids: Vec<String>,
+    pub status: String,
+    pub last_message_at: Option<u64>,
+    pub last_message_preview: Option<String>,
+    pub last_from: Option<String>,
+    pub summary: Option<String>,
+    pub unread: bool,
+    pub unread_by: std::collections::BTreeMap<String, u32>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ConversationThread {
+    pub thread: CrossSessionThread,
+    pub messages: Vec<CrossSessionMessage>,
+}
+
+fn sorted_participants(participants: &[String]) -> Vec<String> {
+    let mut sorted = participants.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    sorted
+}
+
+pub(crate) fn conversation_key(participants: &[String]) -> String {
+    sorted_participants(participants).join("|")
+}
+
+fn preview_of(body: &str) -> String {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(PREVIEW_CHARS)
+        .collect()
+}
+
+pub fn group_conversations(
+    threads: &[CrossSessionThread],
+    last_messages: &std::collections::HashMap<String, CrossSessionMessage>,
+    unseen: &[CrossSessionMessage],
+) -> Vec<Conversation> {
+    let mut by_key: std::collections::BTreeMap<String, Vec<&CrossSessionThread>> =
+        std::collections::BTreeMap::new();
+    for t in threads {
+        by_key
+            .entry(conversation_key(&t.participants))
+            .or_default()
+            .push(t);
+    }
+    let thread_key: std::collections::HashMap<&str, String> = threads
+        .iter()
+        .map(|t| (t.id.as_str(), conversation_key(&t.participants)))
+        .collect();
+
+    let mut rows: Vec<Conversation> = by_key
+        .into_iter()
+        .map(|(key, members)| {
+            let last = members
+                .iter()
+                .filter_map(|t| last_messages.get(&t.id).map(|m| (m, t.created_at)))
+                .max_by_key(|(m, thread_created)| (m.created_at, *thread_created))
+                .map(|(m, _)| m);
+            let summary = members
+                .iter()
+                .filter(|t| t.summary.as_deref().is_some_and(|s| !s.is_empty()))
+                .max_by_key(|t| t.summarized_at.unwrap_or(t.created_at))
+                .and_then(|t| t.summary.clone());
+            let mut unread_by = std::collections::BTreeMap::new();
+            for m in unseen.iter().filter(|m| m.human_seen_at.is_none()) {
+                if thread_key.get(m.thread_id.as_str()) == Some(&key) {
+                    *unread_by.entry(m.to_session.clone()).or_insert(0u32) += 1;
+                }
+            }
+            Conversation {
+                participants: sorted_participants(&members[0].participants),
+                thread_ids: members.iter().map(|t| t.id.clone()).collect(),
+                status: if members.iter().any(|t| t.status == "active") {
+                    "active".into()
+                } else {
+                    "closed".into()
+                },
+                last_message_at: last.map(|m| m.created_at),
+                last_message_preview: last.map(|m| preview_of(&m.body)),
+                last_from: last.map(|m| m.from_session.clone()),
+                summary,
+                unread: !unread_by.is_empty(),
+                unread_by,
+                key,
+            }
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.last_message_at));
+    rows
+}
+
+pub(crate) fn conversation_messages(
+    db: &crate::db::Database,
+    participants: &[String],
+) -> Result<Vec<(CrossSessionThread, Vec<CrossSessionMessage>)>> {
+    let key = conversation_key(participants);
+    let mut out = Vec::new();
+    for t in db.cross_session_all_threads()? {
+        if conversation_key(&t.participants) == key {
+            let msgs = db.cross_session_messages_for_thread(&t.id)?;
+            out.push((t, msgs));
+        }
+    }
+    out.sort_by_key(|(t, msgs)| (msgs.last().map_or(0, |m| m.created_at), t.created_at));
+    Ok(out)
+}
+
+pub(crate) fn mark_conversation_seen(
+    db: &crate::db::Database,
+    participants: &[String],
+    now: u64,
+) -> Result<Vec<String>> {
+    let key = conversation_key(participants);
+    let ids: Vec<String> = db
+        .cross_session_all_threads()?
+        .into_iter()
+        .filter(|t| conversation_key(&t.participants) == key)
+        .map(|t| t.id)
+        .collect();
+    db.mark_cross_session_threads_seen(&ids, now)
+}
+
+/// Falls back to the sorted `from`/`to` pair when the thread cannot be read, so the
+/// event still carries a usable conversation key.
+pub(crate) fn crossmsg_new_payload_or_fallback(
+    thread: Option<&CrossSessionThread>,
+    thread_id: &str,
+    from: &str,
+    to: &str,
+) -> Value {
+    match thread {
+        Some(t) => crossmsg_new_payload(t, from, to),
+        None => json!({
+            "thread_id": thread_id,
+            "from": from,
+            "to": to,
+            "participants": sorted_participants(&[from.to_string(), to.to_string()]),
+        }),
+    }
+}
+
 // -- Frontend Tauri commands (cross-session history panel + badge) --
 
 /// Flip the cross-session messaging kill-switch. Backend-owned (config
@@ -852,6 +1019,61 @@ pub fn cross_session_mark_seen(
     use tauri::Emitter;
     let _ = app.emit("crossmsg:human-seen", json!({ "thread_id": thread_id }));
     Ok(())
+}
+
+#[tauri::command]
+pub fn cross_session_conversations(
+    db: tauri::State<'_, crate::db::SharedDb>,
+) -> Result<Vec<Conversation>, String> {
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    let threads = guard
+        .cross_session_all_threads()
+        .map_err(|e| format!("{e:#}"))?;
+    let last = guard
+        .cross_session_last_messages()
+        .map_err(|e| format!("{e:#}"))?;
+    let unseen = guard
+        .cross_session_unseen_messages()
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(group_conversations(&threads, &last, &unseen))
+}
+
+#[tauri::command]
+pub fn cross_session_conversation_messages(
+    db: tauri::State<'_, crate::db::SharedDb>,
+    participants: Vec<String>,
+) -> Result<Vec<ConversationThread>, String> {
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    conversation_messages(&guard, &participants)
+        .map(|rows| {
+            rows.into_iter()
+                .map(|(thread, messages)| ConversationThread { thread, messages })
+                .collect()
+        })
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Never touches `agent_consumed_at`, so opening the panel cannot cancel an agent delivery.
+#[tauri::command]
+pub fn cross_session_mark_conversation_seen(
+    app: tauri::AppHandle,
+    db: tauri::State<'_, crate::db::SharedDb>,
+    participants: Vec<String>,
+) -> Result<(), String> {
+    let ids = {
+        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+        mark_conversation_seen(&guard, &participants, now_secs()).map_err(|e| format!("{e:#}"))?
+    };
+    use tauri::Emitter;
+    if !ids.is_empty() {
+        let _ = app.emit("crossmsg:human-seen", json!({ "thread_ids": ids }));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cross_session_live_sessions(agents: tauri::State<'_, AgentRuntimeState>) -> Vec<String> {
+    agents.live_session_ids().into_iter().collect()
 }
 
 /// Per-session human-unread counts for the SessionRow badge.
@@ -1106,3 +1328,11 @@ mod relay_review_tests;
 #[cfg(test)]
 #[path = "messaging_poll_scheduled_tests.rs"]
 mod poll_scheduled_tests;
+
+#[cfg(test)]
+#[path = "conversations_tests.rs"]
+mod conversations_tests;
+
+#[cfg(test)]
+#[path = "conversations_review_tests.rs"]
+mod conversations_review_tests;

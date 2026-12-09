@@ -175,7 +175,10 @@ impl World {
     }
 
     fn pty_ends(&self) {
-        let released = self.state.mark_dead_if_notes(SESSION, &self.pty);
+        let released = self
+            .state
+            .mark_dead_if_notes(SESSION, &self.pty)
+            .unwrap_or_default();
         self.requeue(&released);
     }
 

@@ -106,6 +106,22 @@ swapped for `--primary`. Keep encoding consistent.
 | `blue-400` (`#60a5fa`) | Comment annotation, tool-use activity | Annotation type "comment" |
 | `amber-400` | Minimize button | Cosmetic accent |
 
+**Session palette** (`src/stores/sessionColors.ts`): each live session gets one of 8
+colors, sticky while it stays live, and shares it across the cross-session panel and the
+sidebar. A session without a live terminal uses the neutral muted fallback
+(`text-muted-foreground`, `bg-muted-foreground/40`, `border-border/40 bg-secondary/30`).
+
+| Slot | Hue | Slot | Hue |
+|------|-----|------|-----|
+| 1 | `sky-400` | 5 | `rose-400` |
+| 2 | `emerald-400` | 6 | `cyan-400` |
+| 3 | `violet-400` | 7 | `orange-400` |
+| 4 | `amber-400` | 8 | `fuchsia-400` |
+
+Each slot has a `text-*` (names), `bg-*` dot (liveness) and `border-*/30 bg-*/15` bubble
+(received messages) class, written as literal strings so Tailwind keeps them. These hues
+identify a session, they do not encode state; the status colors above keep their meaning.
+
 **Rule**: Don't introduce a new encoded color without adding it here. If the
 state is just "user's choice" or "current focus", use `--primary` instead.
 

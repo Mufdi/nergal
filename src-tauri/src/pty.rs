@@ -1125,6 +1125,7 @@ pub(crate) struct LaunchRollback<'a> {
     prompt: Option<String>,
     file: Option<PathBuf>,
     armed: bool,
+    app: Option<AppHandle>,
 }
 
 impl<'a> LaunchRollback<'a> {
@@ -1142,7 +1143,13 @@ impl<'a> LaunchRollback<'a> {
             prompt: None,
             file: None,
             armed: true,
+            app: None,
         }
+    }
+
+    pub(crate) fn with_app(mut self, app: AppHandle) -> Self {
+        self.app = Some(app);
+        self
     }
 
     pub(crate) fn set_prompt(&mut self, prompt: Option<String>) {
@@ -1167,7 +1174,10 @@ impl Drop for LaunchRollback<'_> {
             return;
         }
         tracing::warn!(session_id = %self.session_id, "launch rolled back");
-        release_session_pty(self.state, self.agents, self.session_id, self.pty_id);
+        let released = release_session_pty(self.state, self.agents, self.session_id, self.pty_id);
+        if released && let Some(app) = &self.app {
+            emit_liveness(app);
+        }
         let removed = self
             .state
             .instances
@@ -1433,8 +1443,11 @@ fn spawn_pty(
                 crate::hooks::server::finalize_session_obsidian(db.inner(), Some(&eof_session));
             }
             if let Some(agents) = eof_app.try_state::<crate::agents::state::AgentRuntimeState>() {
-                let released = on_agent_pty_eof(agents.inner(), &eof_session, &eof_pty_id);
-                requeue_released(&eof_app, &eof_session, released);
+                if let Some(released) = on_agent_pty_eof(agents.inner(), &eof_session, &eof_pty_id)
+                {
+                    emit_liveness(&eof_app);
+                    requeue_released(&eof_app, &eof_session, released);
+                }
                 if let Some(change) = agents.clear_program_status_if(&eof_session, &eof_pty_id) {
                     use tauri::Emitter;
                     let _ = eof_app.emit(
@@ -1561,13 +1574,22 @@ fn release_session_pty(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
     pty_id: &str,
-) {
-    if let Ok(mut session_ptys) = state.session_ptys.lock() {
-        if session_ptys.get(session_id).map(String::as_str) == Some(pty_id) {
-            session_ptys.remove(session_id);
-        }
-        agents.mark_dead_if(session_id, pty_id);
+) -> bool {
+    let Ok(mut session_ptys) = state.session_ptys.lock() else {
+        return false;
+    };
+    if session_ptys.get(session_id).map(String::as_str) == Some(pty_id) {
+        session_ptys.remove(session_id);
     }
+    agents.mark_dead_if(session_id, pty_id)
+}
+
+/// Tells the frontend the live-session set changed so it refetches. Callers
+/// invoke it after releasing the `session_ptys` lock: the listener's refetch
+/// reads that same state and must never wait on a lock the emitter still holds.
+pub(crate) fn emit_liveness(app: &AppHandle) {
+    use tauri::Emitter;
+    let _ = app.emit("session:liveness", ());
 }
 
 /// The PTY reader thread must never wait on the DB mutex, which other threads hold across slow
@@ -1671,7 +1693,7 @@ fn on_agent_pty_eof(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
     pty_id: &str,
-) -> Vec<String> {
+) -> Option<Vec<String>> {
     agents.mark_dead_if_notes(session_id, pty_id)
 }
 
@@ -1763,7 +1785,9 @@ pub async fn start_claude_session(
             pty_id: existing_id,
         });
     }
-    let mut rollback = LaunchRollback::new(&state, &agents, &session_id, &pty_id);
+    emit_liveness(&app);
+    let mut rollback =
+        LaunchRollback::new(&state, &agents, &session_id, &pty_id).with_app(app.clone());
 
     // Resolve order:
     //   1. In-memory cache (set on session creation; lives until app exit)
@@ -1819,7 +1843,9 @@ pub async fn start_claude_session(
             // already reaped it — the session is gone either way, so never
             // return a success pty_id here.
             drop(orphan);
-            agents.mark_dead_if(&session_id, &pty_id);
+            if agents.mark_dead_if(&session_id, &pty_id) {
+                emit_liveness(&app);
+            }
             return Err("session closed during PTY startup".to_string());
         }
     }
@@ -2606,7 +2632,11 @@ pub fn kill_session_pty(
     agents: State<'_, crate::agents::state::AgentRuntimeState>,
     session_id: String,
 ) -> Result<(), String> {
+    let was_live = agents.is_live(&session_id);
     let released = kill_session_pty_inner(&state, &agents, &session_id)?;
+    if was_live {
+        emit_liveness(&app);
+    }
     requeue_released(&app, &session_id, released);
     Ok(())
 }
@@ -2625,7 +2655,9 @@ fn kill_session_pty_inner(
         let mut session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
         let removed = session_ptys.remove(session_id);
         if let Some(id) = &removed {
-            released = agents.mark_dead_if_notes(session_id, id);
+            released = agents
+                .mark_dead_if_notes(session_id, id)
+                .unwrap_or_default();
         }
         removed
     };

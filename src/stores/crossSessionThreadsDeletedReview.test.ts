@@ -19,7 +19,7 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 import {
-  crossSessionActiveThreadMapAtom,
+  crossSessionActiveConversationMapAtom,
   crossSessionMessagesAtom,
   crossSessionThreadsAtom,
   loadCrossSessionThreads,
@@ -29,27 +29,47 @@ import { activeSessionIdAtom } from "@/stores/workspace";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const conversation = (key: string) => ({
+  key,
+  participants: key.split("|"),
+  thread_ids: [],
+  status: "active",
+  last_message_at: 1,
+  last_message_preview: "",
+  last_from: "",
+  summary: null,
+  unread: false,
+  unread_by: {},
+});
+
 describe("crossmsg:threads-deleted review fixes", () => {
-  it("resets the messages of the open thread and does not refetch it", async () => {
-    invokeImpl.current = () => Promise.resolve([]);
+  it("resets the messages of the open conversation and does not refetch it", async () => {
+    let listedKeys = ["s-a|s-b"];
+    invokeImpl.current = (cmd) =>
+      Promise.resolve(cmd === "cross_session_conversations" ? listedKeys.map(conversation) : []);
     const store = createStore();
     store.set(activeSessionIdAtom, "s-a");
-    store.set(crossSessionActiveThreadMapAtom, { "s-a": "t1" });
+    store.set(crossSessionActiveConversationMapAtom, { "s-a": "s-a|s-b" });
     store.set(crossSessionMessagesAtom, {
-      threadId: "t1",
-      messages: [{ id: "m1" }],
+      key: "s-a|s-b",
+      threads: [{ thread: { id: "t1" }, messages: [{ id: "m1" }] }],
     } as never);
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
     invokeCalls.length = 0;
+    listedKeys = [];
 
     handlers["crossmsg:threads-deleted"]({ thread_ids: ["t1"] });
     await flush();
 
     const state = store.get(crossSessionMessagesAtom);
-    expect(state.threadId === null || state.messages.length === 0).toBe(true);
+    expect(state.key === null || state.threads.length === 0).toBe(true);
     expect(
-      invokeCalls.filter((c) => c.cmd === "cross_session_thread_messages" && c.args?.threadId === "t1"),
+      invokeCalls.filter(
+        (c) =>
+          c.cmd === "cross_session_conversation_messages" &&
+          (c.args?.participants as string[] | undefined)?.join("|") === "s-a|s-b",
+      ),
     ).toEqual([]);
     unlisten.forEach((fn) => fn());
   });
@@ -69,18 +89,19 @@ describe("crossmsg:threads-deleted review fixes", () => {
     expect(store.get(crossSessionThreadsAtom)).toEqual([{ id: "new" }]);
   });
 
-  it("an empty thread_ids list leaves the open-thread map untouched", async () => {
-    invokeImpl.current = () => Promise.resolve([]);
+  it("an empty thread_ids list leaves the open-conversation map untouched", async () => {
+    invokeImpl.current = (cmd) =>
+      Promise.resolve(cmd === "cross_session_conversations" ? ["s-a|s-x", "s-b|s-y"].map(conversation) : []);
     const store = createStore();
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
-    const map = { "s-a": "t1", "s-b": "t2" };
-    store.set(crossSessionActiveThreadMapAtom, map);
+    const map = { "s-a": "s-a|s-x", "s-b": "s-b|s-y" };
+    store.set(crossSessionActiveConversationMapAtom, map);
 
     handlers["crossmsg:threads-deleted"]({ thread_ids: [] });
     await flush();
 
-    expect(store.get(crossSessionActiveThreadMapAtom)).toEqual(map);
+    expect(store.get(crossSessionActiveConversationMapAtom)).toEqual(map);
     unlisten.forEach((fn) => fn());
   });
 });

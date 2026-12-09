@@ -326,7 +326,9 @@ impl AgentRuntimeState {
     /// Drop the cache entry for a session. Idempotent. Also tears down any
     /// `claude_code_session_id → nergal_session_id` side-map entries pointing
     /// at this session so MCP identity can't resolve a dead session.
-    pub fn forget_session(&self, nergal_session_id: &str) {
+    /// Returns whether a live terminal entry was removed, so callers emit
+    /// `session:liveness` only when the live set really changed.
+    pub fn forget_session(&self, nergal_session_id: &str) -> bool {
         self.agent_id_cache.remove(nergal_session_id);
         self.cc_session_map
             .retain(|_cc, csid| csid != nergal_session_id);
@@ -334,28 +336,33 @@ impl AgentRuntimeState {
         self.session_activity.remove(nergal_session_id);
         self.session_files.remove(nergal_session_id);
         self.session_last_message.remove(nergal_session_id);
-        self.live_ptys.remove(nergal_session_id);
+        let was_live = self.live_ptys.remove(nergal_session_id).is_some();
         self.launch_renames.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
         self.program_status_armed.remove(nergal_session_id);
         self.codex_thread_state.remove(nergal_session_id);
         self.codex_thread_runners.remove(nergal_session_id);
+        was_live
     }
 
     /// Overwrites any prior pty id: the newest reservation owns the entry.
-    pub fn mark_live(&self, session_id: &str, pty_id: &str) {
-        self.live_ptys.insert(
-            session_id.to_string(),
-            LivePty {
-                pty_id: pty_id.to_string(),
-                shell_pid: None,
-                turn_owner: None,
-                owner_identity: None,
-                notes: Vec::new(),
-                turns_started: 0,
-                reserved_turn: 0,
-            },
-        );
+    /// Returns whether the live set changed, so callers emit `session:liveness`
+    /// only on a real transition.
+    pub fn mark_live(&self, session_id: &str, pty_id: &str) -> bool {
+        self.live_ptys
+            .insert(
+                session_id.to_string(),
+                LivePty {
+                    pty_id: pty_id.to_string(),
+                    shell_pid: None,
+                    turn_owner: None,
+                    owner_identity: None,
+                    notes: Vec::new(),
+                    turns_started: 0,
+                    reserved_turn: 0,
+                },
+            )
+            .is_none()
     }
 
     /// Replaces any older entry: a relaunch or a blocked manual rename re-arms.
@@ -601,10 +608,11 @@ impl AgentRuntimeState {
         Vec::new()
     }
 
-    pub fn mark_dead_if_notes(&self, session_id: &str, pty_id: &str) -> Vec<String> {
+    /// `None` means the pty did not own the entry, which is how the EOF path
+    /// learns whether the live set changed without a racy pre-read.
+    pub fn mark_dead_if_notes(&self, session_id: &str, pty_id: &str) -> Option<Vec<String>> {
         self.remove_live_if(session_id, pty_id)
             .map(|mut live| live.release_notes())
-            .unwrap_or_default()
     }
 
     pub fn owner_identity(&self, session_id: &str) -> Option<OwnerIdentity> {
@@ -673,16 +681,17 @@ impl AgentRuntimeState {
         }
     }
 
-    pub fn mark_dead(&self, session_id: &str) {
-        self.live_ptys.remove(session_id);
+    pub fn mark_dead(&self, session_id: &str) -> bool {
+        let was_live = self.live_ptys.remove(session_id).is_some();
         self.bump_codex_thread_epoch(session_id);
         self.codex_thread_state.remove(session_id);
+        was_live
     }
 
     /// Clear liveness only if `pty_id` is still the session's PTY, so a late
     /// teardown of an old PTY cannot kill a newer one's entry.
-    pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) {
-        drop(self.remove_live_if(session_id, pty_id));
+    pub fn mark_dead_if(&self, session_id: &str, pty_id: &str) -> bool {
+        self.remove_live_if(session_id, pty_id).is_some()
     }
 
     fn remove_live_if(&self, session_id: &str, pty_id: &str) -> Option<LivePty> {
@@ -1020,6 +1029,14 @@ mod turn_owner_tests;
 #[cfg(test)]
 #[path = "liveness_tests.rs"]
 mod liveness_tests;
+
+#[cfg(test)]
+#[path = "liveness_changed_tests.rs"]
+mod liveness_changed_tests;
+
+#[cfg(test)]
+#[path = "liveness_review_tests.rs"]
+mod liveness_review_tests;
 
 #[cfg(test)]
 #[path = "identity_liveness_tests.rs"]

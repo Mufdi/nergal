@@ -40,7 +40,10 @@ fn a_message_read_before_any_owner_is_recorded_is_released_when_the_pty_ends() {
     let ctx = ctx_with_pending();
 
     read_messages(&ctx, "rq-target", None).unwrap();
-    let released = ctx.agents.mark_dead_if_notes("rq-target", "pty-1");
+    let released = ctx
+        .agents
+        .mark_dead_if_notes("rq-target", "pty-1")
+        .unwrap_or_default();
 
     assert_eq!(released, vec!["m1".to_string()]);
 }

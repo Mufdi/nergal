@@ -22,3 +22,6 @@
 - work-gates.sh main delete-threads-with-sessions: all PASS (Red locks 5/5).
 - lib.rs is shared with FRI-672; only the sweep hunk is in this commit.
 - Walk pending (tasks 4.4, 4.5).
+
+## Ruling: later contract change (FRI-675)
+- FRI-675 moved the per-session open map from thread ids to conversation keys. Its test-writer updated `crossSessionThreadsDeleted.test.ts` and `crossSessionThreadsDeletedReview.test.ts` (intent kept); this change's locks were re-hashed.

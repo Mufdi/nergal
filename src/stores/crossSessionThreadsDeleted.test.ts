@@ -3,11 +3,29 @@ import { createStore } from "jotai";
 
 const handlers = vi.hoisted(() => ({}) as Record<string, (payload: unknown) => void>);
 const invokeCalls = vi.hoisted(() => [] as string[]);
+const listed = vi.hoisted(() => ({ keys: [] as string[] }));
 
 vi.mock("@/lib/tauri", () => ({
   invoke: vi.fn((cmd: string) => {
     invokeCalls.push(cmd);
-    return Promise.resolve(cmd === "cross_session_unread_counts" ? {} : []);
+    if (cmd === "cross_session_unread_counts") return Promise.resolve({});
+    if (cmd === "cross_session_conversations") {
+      return Promise.resolve(
+        listed.keys.map((key) => ({
+          key,
+          participants: key.split("|"),
+          thread_ids: [],
+          status: "active",
+          last_message_at: 1,
+          last_message_preview: "",
+          last_from: "",
+          summary: null,
+          unread: false,
+          unread_by: {},
+        })),
+      );
+    }
+    return Promise.resolve([]);
   }),
   listen: vi.fn((name: string, cb: (payload: unknown) => void) => {
     handlers[name] = cb;
@@ -15,25 +33,32 @@ vi.mock("@/lib/tauri", () => ({
   }),
 }));
 
-import { crossSessionActiveThreadMapAtom, setupCrossSessionListeners } from "@/stores/crossSession";
+import { crossSessionActiveConversationMapAtom, setupCrossSessionListeners } from "@/stores/crossSession";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("crossmsg:threads-deleted", () => {
-  it("reloads threads and unread counts and prunes only the deleted thread from the open-thread map", async () => {
+  it("reloads threads, conversations and unread counts and prunes only the vanished conversation from the open map", async () => {
+    listed.keys = ["s-a|s-b", "s-b|s-c"];
     const store = createStore();
     const unlisten = await setupCrossSessionListeners(store);
     await flush();
-    store.set(crossSessionActiveThreadMapAtom, { "s-a": "t1", "s-b": "t2", "s-c": "t1" });
+    store.set(crossSessionActiveConversationMapAtom, {
+      "s-a": "s-a|s-b",
+      "s-b": "s-b|s-c",
+      "s-c": "s-a|s-b",
+    });
     invokeCalls.length = 0;
+    listed.keys = ["s-b|s-c"];
 
     expect(handlers["crossmsg:threads-deleted"]).toBeTypeOf("function");
     handlers["crossmsg:threads-deleted"]({ thread_ids: ["t1"] });
     await flush();
 
     expect(invokeCalls).toContain("cross_session_list_threads");
+    expect(invokeCalls).toContain("cross_session_conversations");
     expect(invokeCalls).toContain("cross_session_unread_counts");
-    expect(store.get(crossSessionActiveThreadMapAtom)).toEqual({ "s-b": "t2" });
+    expect(store.get(crossSessionActiveConversationMapAtom)).toEqual({ "s-b": "s-b|s-c" });
     unlisten.forEach((fn) => fn());
   });
 });

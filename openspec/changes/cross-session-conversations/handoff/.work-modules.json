@@ -1,0 +1,34 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "medium",
+  "spec_target": "cross-session-history-ui",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-675",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE",
+    "note": "R1 15 (4 high) + R2 11 (1 high: missing liveness call sites) applied; stopped at R2: remaining items were completeness of the same plan, all applied; no open high"
+  },
+  "interview_answers": {
+    "grouping": "Conversation = pair of sessions; do not migrate the DB; group threads of the same pair with a separator (user, 2026-12-03).",
+    "bubbles": "Clearer bubbles; received bubble uses the sender session's color, assigned in order among live sessions without repeats (user, 2026-12-03).",
+    "open_at_bottom": "Conversation opens at the newest message (user, 2026-12-03).",
+    "summary_line": "Row summary line: last-message preview while open; incremental summary when closed (user, 2026-12-03).",
+    "list": "Show whether the other session is live and the last message time (user, 2026-12-03).",
+    "g_key": "G in a conversation goes to the other session (user, 2026-12-03).",
+    "autonomy": "Implement fully; remaining choices decided by Claude and documented in design.md (user, 2026-12-09)."
+  },
+  "events": [
+    {
+      "ts": "2026-12-09",
+      "type": "validated",
+      "note": "validate OK, iprev R1+R2 applied"
+    }
+  ]
+}

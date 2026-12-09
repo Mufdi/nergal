@@ -352,23 +352,29 @@ pub async fn delete_workspace(
     .map_err(|e| e.to_string())?;
 
     let db = db.lock().map_err(|e| e.to_string())?;
+    let app_handle = app.clone();
     let bridge = crate::mcp::delivery::AppBridge::new(app);
     if kept.is_empty() {
         let deletion = db
             .delete_workspace(&workspace_id)
             .map_err(|e| e.to_string())?;
+        let mut live_changed = false;
         for id in &deletion.session_ids {
-            agents.forget_session(id);
+            live_changed |= agents.forget_session(id);
+        }
+        if live_changed {
+            crate::pty::emit_liveness(&app_handle);
         }
         emit_threads_deleted(&bridge, &deletion.thread_ids);
         return Ok(cleanup_errors);
     }
     let mut thread_ids: Vec<String> = Vec::new();
     let mut delete_result: Result<(), String> = Ok(());
+    let mut live_changed = false;
     for id in &removed_ids {
         match db.delete_session(id) {
             Ok(ids) => {
-                agents.forget_session(id);
+                live_changed |= agents.forget_session(id);
                 thread_ids.extend(ids);
             }
             Err(e) => {
@@ -376,6 +382,9 @@ pub async fn delete_workspace(
                 break;
             }
         }
+    }
+    if live_changed {
+        crate::pty::emit_liveness(&app_handle);
     }
     emit_threads_deleted(&bridge, &thread_ids);
     delete_result?;
@@ -802,7 +811,9 @@ pub async fn delete_session(
         return Ok(cleanup_errors);
     }
     refuse_last_root_session(&db, &session_id)?;
-    agents.forget_session(&session_id);
+    if agents.forget_session(&session_id) {
+        crate::pty::emit_liveness(&app);
+    }
     let thread_ids = db.delete_session(&session_id).map_err(|e| e.to_string())?;
     emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
     Ok(cleanup_errors)
@@ -1027,7 +1038,9 @@ pub async fn cleanup_merged_session(
     {
         match db.delete_session(&session_id) {
             Ok(thread_ids) => {
-                agents.forget_session(&session_id);
+                if agents.forget_session(&session_id) {
+                    crate::pty::emit_liveness(&app);
+                }
                 emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
             }
             Err(e) => {

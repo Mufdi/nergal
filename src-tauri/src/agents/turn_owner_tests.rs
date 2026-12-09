@@ -39,13 +39,17 @@ fn a_turn_owner_from_a_stale_pty_or_a_dead_session_is_ignored() {
 fn the_turn_owner_goes_with_the_live_entry() {
     type Teardown = fn(&AgentRuntimeState, &str);
     let teardowns: [(&str, Teardown); 4] = [
-        ("mark_dead", |s, id| s.mark_dead(id)),
-        ("mark_dead_if the current pty", |s, id| {
-            s.mark_dead_if(id, "pty-1")
+        ("mark_dead", |s, id| {
+            s.mark_dead(id);
         }),
-        ("forget_session", |s, id| s.forget_session(id)),
+        ("mark_dead_if the current pty", |s, id| {
+            s.mark_dead_if(id, "pty-1");
+        }),
+        ("forget_session", |s, id| {
+            s.forget_session(id);
+        }),
         ("a new reservation of the session", |s, id| {
-            s.mark_live(id, "pty-2")
+            s.mark_live(id, "pty-2");
         }),
     ];
     for (name, teardown) in teardowns {

@@ -303,6 +303,83 @@ impl Database {
         Ok(out)
     }
 
+    /// The newest message of every thread that has one, in a single query. A
+    /// tie on `created_at` resolves to the later rowid so the pick is stable.
+    pub fn cross_session_last_messages(
+        &self,
+    ) -> Result<std::collections::HashMap<String, CrossSessionMessage>> {
+        let sql = format!(
+            "SELECT {cols} FROM cross_session_messages m
+             WHERE m.rowid = (
+               SELECT m2.rowid FROM cross_session_messages m2
+               WHERE m2.thread_id = m.thread_id
+               ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1)",
+            cols = Self::CROSS_MSG_COLS
+                .split(", ")
+                .map(|c| format!("m.{c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], Self::row_to_cross_session_message)?;
+        let mut out = std::collections::HashMap::new();
+        for r in rows {
+            let m = r?;
+            out.insert(m.thread_id.clone(), m);
+        }
+        Ok(out)
+    }
+
+    pub fn cross_session_unseen_messages(&self) -> Result<Vec<CrossSessionMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, thread_id, to_session, created_at FROM cross_session_messages
+             WHERE human_seen_at IS NULL",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(CrossSessionMessage {
+                id: row.get(0)?,
+                thread_id: row.get(1)?,
+                from_session: String::new(),
+                to_session: row.get(2)?,
+                body: String::new(),
+                depth: 0,
+                dedup_key: String::new(),
+                agent_consumed_at: None,
+                human_seen_at: None,
+                created_at: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    /// Marks the threads human-seen in one transaction and returns only those
+    /// with rows that actually changed, so a repeat call is a no-op the caller
+    /// can tell apart (it must not emit and re-trigger a refresh).
+    pub fn mark_cross_session_threads_seen(
+        &self,
+        thread_ids: &[String],
+        now: u64,
+    ) -> Result<Vec<String>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut changed = Vec::new();
+        for id in thread_ids {
+            let n = tx.execute(
+                "UPDATE cross_session_messages SET human_seen_at = ?1
+                 WHERE thread_id = ?2 AND human_seen_at IS NULL",
+                params![now, id],
+            )?;
+            if n > 0 {
+                changed.push(id.clone());
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     /// Messages awaiting agent delivery for a session (`agent_consumed_at IS
     /// NULL`), oldest-first. Drives both `read_messages` and the idle-drain.
     pub fn cross_session_undelivered_for(&self, session: &str) -> Result<Vec<CrossSessionMessage>> {

@@ -15,91 +15,114 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 import {
-  crossSessionActiveThreadAtom,
-  crossSessionActiveThreadMapAtom,
+  crossSessionActiveConversationAtom,
+  crossSessionActiveConversationMapAtom,
   crossSessionMessagesAtom,
-  selectCrossSessionThreadLive,
+  fetchConversationMessages,
   setupCrossSessionListeners,
 } from "@/stores/crossSession";
 import { configAtom } from "@/stores/config";
 import { activeSessionIdAtom } from "@/stores/workspace";
 
-interface ThreadMessages {
-  threadId: string | null;
-  messages: { id: string }[];
+interface ConversationMessages {
+  key: string | null;
+  threads: { thread: { id: string }; messages: { id: string }[] }[];
+}
+
+function conversationsFor(...keys: string[]) {
+  return keys.map((key) => ({
+    key,
+    participants: key.split("|"),
+    thread_ids: [`t-${key}`],
+    status: "active",
+    last_message_at: 1,
+    last_message_preview: "",
+    last_from: key.split("|")[0],
+    summary: null,
+    unread: false,
+    unread_by: {},
+  }));
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function freshStore(activeSession: string) {
-  invokeImpl.current = () => Promise.resolve([]);
+function freshStore(activeSession: string, ...listedKeys: string[]) {
+  invokeImpl.current = (cmd) =>
+    Promise.resolve(cmd === "cross_session_conversations" ? conversationsFor(...listedKeys) : []);
   const store = createStore();
   store.set(activeSessionIdAtom, activeSession);
   return store;
 }
 
-function messagesOf(store: ReturnType<typeof createStore>): ThreadMessages {
-  return store.get(crossSessionMessagesAtom) as unknown as ThreadMessages;
+function messagesOf(store: ReturnType<typeof createStore>): ConversationMessages {
+  return store.get(crossSessionMessagesAtom) as unknown as ConversationMessages;
 }
 
-describe("per-session open thread", () => {
+describe("per-session open conversation", () => {
   it("switching tabs restores each session's thread", () => {
     const store = freshStore("sw-b");
-    store.set(crossSessionActiveThreadAtom, "sw-t2");
+    store.set(crossSessionActiveConversationAtom, "sw-c|sw-d");
     store.set(activeSessionIdAtom, "sw-a");
-    store.set(crossSessionActiveThreadAtom, "sw-t1");
+    store.set(crossSessionActiveConversationAtom, "sw-a|sw-b");
 
     store.set(activeSessionIdAtom, "sw-b");
-    expect(store.get(crossSessionActiveThreadAtom)).toBe("sw-t2");
+    expect(store.get(crossSessionActiveConversationAtom)).toBe("sw-c|sw-d");
 
     store.set(activeSessionIdAtom, "sw-a");
-    expect(store.get(crossSessionActiveThreadAtom)).toBe("sw-t1");
+    expect(store.get(crossSessionActiveConversationAtom)).toBe("sw-a|sw-b");
   });
 
   it("a session without an open thread shows the list", () => {
     const store = freshStore("ls-a");
-    store.set(crossSessionActiveThreadAtom, "ls-t1");
+    store.set(crossSessionActiveConversationAtom, "ls-a|ls-b");
 
     store.set(activeSessionIdAtom, "ls-c");
 
-    expect(store.get(crossSessionActiveThreadAtom)).toBeNull();
+    expect(store.get(crossSessionActiveConversationAtom)).toBeNull();
   });
 
   it("traffic between other sessions does not change the open thread", async () => {
-    const store = freshStore("tr-a");
+    const store = freshStore("tr-a", "tr-a|tr-b", "tr-b|tr-c");
     store.set(configAtom, { cross_session: { enabled: true } } as never);
-    store.set(crossSessionActiveThreadAtom, "tr-t1");
+    store.set(crossSessionActiveConversationAtom, "tr-a|tr-b");
     const unlisten = await setupCrossSessionListeners(store);
 
-    handlers["crossmsg:new"]({ thread_id: "tr-t2", from: "tr-b", to: "tr-c" });
+    handlers["crossmsg:new"]({
+      thread_id: "tr-t2",
+      from: "tr-b",
+      to: "tr-c",
+      participants: ["tr-b", "tr-c"],
+    });
     await flush();
 
-    expect(store.get(crossSessionActiveThreadAtom)).toBe("tr-t1");
-    const map = store.get(crossSessionActiveThreadMapAtom);
-    expect(map["tr-a"]).toBe("tr-t1");
-    expect(map["tr-b"]).toBe("tr-t2");
-    expect(map["tr-c"]).toBe("tr-t2");
+    expect(store.get(crossSessionActiveConversationAtom)).toBe("tr-a|tr-b");
+    const map = store.get(crossSessionActiveConversationMapAtom);
+    expect(map["tr-a"]).toBe("tr-a|tr-b");
+    expect(map["tr-b"]).toBe("tr-b|tr-c");
+    expect(map["tr-c"]).toBe("tr-b|tr-c");
     unlisten.forEach((fn) => fn());
   });
 
   it("a late fetch for another thread is dropped", async () => {
-    const store = freshStore("lf-b");
+    const store = freshStore("lf-b", "lf-a|lf-b", "lf-b|lf-c");
     let resolveFetch: (value: unknown) => void = () => {};
     invokeImpl.current = (cmd) =>
-      cmd === "cross_session_thread_messages"
+      cmd === "cross_session_conversation_messages"
         ? new Promise((resolve) => {
             resolveFetch = resolve;
           })
         : Promise.resolve([]);
 
-    const pending = selectCrossSessionThreadLive(store, "lf-t2");
+    store.set(crossSessionActiveConversationAtom, "lf-b|lf-c");
+    const pending = fetchConversationMessages(store, "lf-b|lf-c");
     store.set(activeSessionIdAtom, "lf-a");
-    store.set(crossSessionActiveThreadAtom, "lf-t1");
-    store.set(crossSessionMessagesAtom, { threadId: "lf-t1", messages: [{ id: "lf-m1" }] } as never);
+    store.set(crossSessionActiveConversationAtom, "lf-a|lf-b");
+    const own = [{ thread: { id: "lf-t1" }, messages: [{ id: "lf-m1" }] }];
+    store.set(crossSessionMessagesAtom, { key: "lf-a|lf-b", threads: own } as never);
 
-    resolveFetch([{ id: "lf-m2" }]);
+    resolveFetch([{ thread: { id: "lf-t2" }, messages: [{ id: "lf-m2" }] }]);
     await pending;
 
-    expect(messagesOf(store)).toEqual({ threadId: "lf-t1", messages: [{ id: "lf-m1" }] });
+    expect(messagesOf(store)).toEqual({ key: "lf-a|lf-b", threads: own });
   });
 });

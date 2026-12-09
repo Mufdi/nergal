@@ -159,7 +159,10 @@ impl World {
     }
 
     fn pty_ends(&self) {
-        let released = self.state.mark_dead_if_notes(SESSION, &self.pty);
+        let released = self
+            .state
+            .mark_dead_if_notes(SESSION, &self.pty)
+            .unwrap_or_default();
         self.requeue(&released);
     }
 
@@ -228,7 +231,9 @@ fn a_killed_and_relaunched_agent_gets_the_message_again() {
         "the new owner's turn end does not mark it processed"
     );
     assert_eq!(
-        w.state.mark_dead_if_notes(SESSION, &w.pty),
+        w.state
+            .mark_dead_if_notes(SESSION, &w.pty)
+            .unwrap_or_default(),
         Vec::<String>::new()
     );
 }

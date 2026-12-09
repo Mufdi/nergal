@@ -64,3 +64,7 @@ flowchart LR
 - [A real idle is dropped because an informational notification of the same session used the window] → With the default level no informational kind fires, so only `idle` uses the window.
 - [`isFocused()` is wrong under WebKitGTK] → The user reported notifications while focused. The walk checks it; if the frontend check is unreliable, the backend `is_focused` becomes the single source.
 - [The setting is lost on save] → `notification_level` is a normal frontend-saved key, not backend-owned, so `save_config` keeps it.
+
+## Revision 1: walk feedback (2026-12-09)
+
+- The notification level moves from the Interface group to its own "Notifications" section of the Settings navigation, at the user's request: it is not an appearance setting.

@@ -86,10 +86,11 @@ No desktop notification SHALL be sent while the main Nergal window has the focus
 
 ### Requirement: Notification level setting
 
-Settings SHALL offer a "Notifications" control with three options: "All", "Only when an agent waits for you" and "None". Changing it SHALL save `notification_level` to disk at once, without the Settings Save button, and SHALL apply to the next notification, from the frontend and the backend, without a restart. An unknown stored value SHALL read as `waiting`.
+Settings SHALL offer a "Notifications" control, in its own "Notifications" section of the Settings navigation (not inside another section), with three options: "All", "Only when an agent waits for you" and "None". Changing it SHALL save `notification_level` to disk at once, without the Settings Save button, and SHALL apply to the next notification, from the frontend and the backend, without a restart. An unknown stored value SHALL read as `waiting`.
 
 #### Scenario: Change the level
 
-- **WHEN** the user picks "None" in Settings
+- **GIVEN** the Settings navigation lists a "Notifications" section
+- **WHEN** the user opens it and picks "None"
 - **THEN** the config SHALL hold `notification_level: "none"`
 - **AND** the next plan-ready event SHALL send no desktop notification

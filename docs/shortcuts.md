@@ -73,7 +73,8 @@ input path writes `Ctrl+Enter` as `CSI 27;5;13~` itself
 (`claude_code_key_override` in `src-tauri/src/pty.rs`); other agents and shells
 keep the encoder's output. Two mitigations, layered:
 
-1. **`leader .` passthrough** — the next keystroke after `leader .` forwards
+1. **`leader .` passthrough** — the next keystroke after `leader .` (Ctrl may
+   stay held) forwards
    verbatim to the active PTY, so a shadowed agent shortcut is always at most
    one extra prefix away. This is the general-purpose escape hatch and works
    regardless of ownership mode.

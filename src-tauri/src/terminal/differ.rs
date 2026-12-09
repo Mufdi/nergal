@@ -136,6 +136,11 @@ impl Hash for CellSnapshot {
         self.underline.hash(state);
         self.reverse.hash(state);
         self.hyperlink.hash(state);
+        self.dim.hash(state);
+        self.strike.hash(state);
+        self.hidden.hash(state);
+        self.underline_style.hash(state);
+        self.underline_color.hash(state);
     }
 }
 

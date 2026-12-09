@@ -20,6 +20,7 @@ use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::sixel_cursor::{SixelModes, needs_extra_row};
 use super::types::{
     CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, TerminalKeyEvent,
+    UnderlineStyle,
 };
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
@@ -910,8 +911,9 @@ impl TerminalSession {
                         underline: attrs.underline_color(),
                     });
                 }
+                let is_placeholder = parsed.is_some();
                 let snap = CellSnapshot {
-                    ch: if parsed.is_some() {
+                    ch: if is_placeholder {
                         " ".to_owned()
                     } else {
                         cell.str().to_owned()
@@ -920,10 +922,23 @@ impl TerminalSession {
                     bg: color_to_rgba(attrs.background(), &self.palette),
                     bold: attrs.intensity() == termwiz::cell::Intensity::Bold,
                     italic: attrs.italic(),
-                    underline: attrs.underline() != termwiz::cell::Underline::None,
+                    underline: !is_placeholder
+                        && attrs.underline() != termwiz::cell::Underline::None,
                     reverse: attrs.reverse(),
                     hyperlink: attrs.hyperlink().map(|h| h.uri().to_owned()),
-                    ..Default::default()
+                    dim: !is_placeholder && attrs.intensity() == termwiz::cell::Intensity::Half,
+                    strike: !is_placeholder && attrs.strikethrough(),
+                    hidden: !is_placeholder && attrs.invisible(),
+                    underline_style: if is_placeholder {
+                        None
+                    } else {
+                        underline_style(attrs.underline())
+                    },
+                    underline_color: if is_placeholder {
+                        None
+                    } else {
+                        color_to_rgba(attrs.underline_color(), &self.palette)
+                    },
                 };
                 row_cells.push(snap);
             }
@@ -981,12 +996,13 @@ impl TerminalSession {
         // line.
         let cursor_visible = self.scroll_offset == 0
             && cursor_pos.visibility == termwiz::surface::CursorVisibility::Visible;
+        let (shape, blink) = cursor_style(cursor_pos.shape);
         let cursor = CursorSnapshot {
             x: cursor_pos.x,
             y: cursor_pos.y.max(0) as usize,
             visible: cursor_visible,
-            shape: CursorStyle::Block,
-            blink: false,
+            shape,
+            blink,
         };
 
         let raw_title = self.terminal.get_title();
@@ -1123,6 +1139,29 @@ fn push_image_cell_hashed(
         .entry(MergeKey::ending(&runs[index]))
         .or_default()
         .push(index);
+}
+
+fn underline_style(underline: termwiz::cell::Underline) -> Option<UnderlineStyle> {
+    use termwiz::cell::Underline;
+    match underline {
+        Underline::None | Underline::Single => None,
+        Underline::Double => Some(UnderlineStyle::Double),
+        Underline::Curly => Some(UnderlineStyle::Curly),
+        Underline::Dotted => Some(UnderlineStyle::Dotted),
+        Underline::Dashed => Some(UnderlineStyle::Dashed),
+    }
+}
+
+fn cursor_style(shape: termwiz::surface::CursorShape) -> (CursorStyle, bool) {
+    use termwiz::surface::CursorShape;
+    match shape {
+        CursorShape::Default | CursorShape::SteadyBlock => (CursorStyle::Block, false),
+        CursorShape::BlinkingBlock => (CursorStyle::Block, true),
+        CursorShape::SteadyUnderline => (CursorStyle::Underline, false),
+        CursorShape::BlinkingUnderline => (CursorStyle::Underline, true),
+        CursorShape::SteadyBar => (CursorStyle::Bar, false),
+        CursorShape::BlinkingBar => (CursorStyle::Bar, true),
+    }
 }
 
 fn color_to_rgba(color: termwiz::color::ColorAttribute, palette: &ColorPalette) -> Option<[u8; 4]> {

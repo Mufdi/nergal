@@ -13,11 +13,20 @@ pub struct CellSnapshot {
     pub underline: bool,
     pub reverse: bool,
     pub hyperlink: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
     pub dim: bool,
+    #[serde(skip_serializing_if = "is_false")]
     pub strike: bool,
+    #[serde(skip_serializing_if = "is_false")]
     pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub underline_style: Option<UnderlineStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<[u8; 4]>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]

@@ -16,7 +16,7 @@ import { invoke } from "@/lib/tauri";
 import { Channel } from "@tauri-apps/api/core";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
-import type { CellSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
+import type { CellSnapshot, CursorSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
 import { appStore } from "@/stores/jotaiStore";
 import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
@@ -34,7 +34,10 @@ import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./i
 import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
 import { createGifPlayer, type GifPlayer } from "./gifPlayer";
 import { disposeResources, hideResources } from "./entryLifecycle";
-import { orderSelection, paintSelection, paintSelectionRows } from "./imageSelection";
+import { orderSelection, paintSelectionRows } from "./imageSelection";
+import { createCursorBlink, type CursorBlink } from "./cursorBlink";
+import { cellPlan, cursorPlan, type CellGeometry } from "./textDecorations";
+import { repaintRows as repaintRowsPure, selectionRowExtent } from "./repaintRows";
 import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
@@ -103,7 +106,8 @@ interface Entry {
   lastRequested: Sent | null;
   totalRows: number;
   grid: CellSnapshot[][];
-  cursor: { x: number; y: number; visible: boolean };
+  cursor: CursorSnapshot;
+  cursorBlink: CursorBlink;
   title: string | null;
   scrollOffset: number;
   isAltScreen: boolean;
@@ -198,6 +202,16 @@ let terminalReadyListener: ((key: string) => void) | null = null;
 refreshTermTheme();
 void syncDefaultColors();
 
+let reducedMotion: MediaQueryList | undefined;
+
+function blinkShouldRun(entry: Entry): boolean {
+  return hasInputFocus(entry) && entryOnScreen(entry) && entry.cursor.visible && !reducedMotion?.matches;
+}
+
+function reconcileBlink(entry: Entry): void {
+  entry.cursorBlink.reconcile(entry.cursor.blink === true);
+}
+
 // Window-level so a middle/right release off the pane still reaches the app
 // (CC pastes on release); one listener for all terminals instead of one per
 // press, which leaked when a release never arrived.
@@ -210,7 +224,17 @@ if (typeof window !== "undefined") {
     }
   });
   window.addEventListener("blur", () => {
-    for (const entry of entries.values()) entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+    for (const entry of entries.values()) {
+      entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+      reconcileBlink(entry);
+    }
+  });
+  window.addEventListener("focus", () => {
+    for (const entry of entries.values()) reconcileBlink(entry);
+  });
+  reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", () => {
+    for (const entry of entries.values()) reconcileBlink(entry);
   });
 }
 
@@ -339,6 +363,7 @@ export function setRegionVisible(region: Region, visible: boolean): void {
     if (entry.region !== region) continue;
     if (!visible) hideResources(entry);
     else if (entry.container.style.display !== "none") paintAll(entry);
+    reconcileBlink(entry);
   }
 }
 
@@ -347,6 +372,7 @@ function hideEntry(entry: Entry): void {
   reportUnfocused(entry);
   entry.container.style.display = "none";
   hideResources(entry);
+  reconcileBlink(entry);
 }
 
 function isAssigned(key: string): boolean {
@@ -572,6 +598,7 @@ async function showTerminal(opts: {
       fit(entry);
       paintAll(entry);
       if (mayFocus()) focusCanvas(entry);
+      reconcileBlink(entry);
     });
     return;
   }
@@ -673,6 +700,12 @@ async function showTerminal(opts: {
           shouldRun: (hash) => isAnimationVisible(entry, hash),
           onFrame: (hash) => repaintImageRows(entry, hash),
         });
+        const cursorBlink = createCursorBlink({
+          shouldRun: () => blinkShouldRun(entry),
+          repaint: () => repaintRows(entry, [entry.cursor.y]),
+          setInterval: (fn, ms) => window.setInterval(fn, ms),
+          clearInterval: (id) => window.clearInterval(id),
+        });
         const entry: Entry = {
           animations,
           images: createImageCache<DrawableBitmap>({
@@ -710,6 +743,7 @@ async function showTerminal(opts: {
           totalRows: rows,
           grid: emptyGrid(cols, rows),
           cursor: { x: 0, y: 0, visible: true },
+          cursorBlink,
           title: null,
           scrollOffset: 0,
           isAltScreen: false,
@@ -789,6 +823,7 @@ async function showTerminal(opts: {
         if (region === "quake" && activeIds.get(region) !== key) {
           container.style.display = "none";
         }
+        reconcileBlink(entry);
       } catch (err) {
         container?.remove();
         throw err;
@@ -931,6 +966,7 @@ function hasInputFocus(entry: Entry): boolean {
 // held slot must be dropped with it or the real release would act twice.
 function sendFocus(entry: Entry, focused: boolean): void {
   if (!focused) entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+  reconcileBlink(entry);
   invoke("terminal_focus", { sessionId: entry.sessionId, focused }).catch(
     (err: unknown) => console.error("terminal_focus failed", err),
   );
@@ -1482,6 +1518,7 @@ function focusCanvas(entry: Entry): void {
   // Input focus lives on the hidden textarea so IME/composition events
   // reach us; the canvas is purely visual + mouse.
   entry.textarea.focus({ preventScroll: true });
+  reconcileBlink(entry);
 }
 
 // ── Private: resize + layout ──
@@ -1613,6 +1650,8 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
 
   const previousCursor = entry.cursor;
   const touchedRows = new Set<number>();
+  const previousSelection = entry.selection;
+  const previousScrollDelta = entry.scrollOffset - entry.selectionScrollOffset;
 
   for (const row of update.rows) {
     if (row.index >= entry.grid.length) continue;
@@ -1641,24 +1680,30 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
   entry.mouseTracking = update.mouseTracking;
   syncSelectionToContent(entry);
 
+  const selectionMoved = entry.selection !== previousSelection || entry.scrollOffset - entry.selectionScrollOffset !== previousScrollDelta;
+  if (selectionMoved) {
+    if (previousSelection) for (const y of selectionRowExtent(previousSelection, previousScrollDelta, entry.rows)) touchedRows.add(y);
+    if (entry.selection) {
+      for (const y of selectionRowExtent(entry.selection, entry.scrollOffset - entry.selectionScrollOffset, entry.rows)) touchedRows.add(y);
+    }
+  }
+
   // The cursor area needs repainting whenever the cursor moves, even if the
   // underlying row did not otherwise change.
   if (
     previousCursor.x !== update.cursor.x ||
     previousCursor.y !== update.cursor.y ||
-    previousCursor.visible !== update.cursor.visible
+    previousCursor.visible !== update.cursor.visible ||
+    previousCursor.shape !== update.cursor.shape ||
+    previousCursor.blink !== update.cursor.blink
   ) {
     touchedRows.add(previousCursor.y);
     touchedRows.add(update.cursor.y);
+    entry.cursorBlink.activity();
   }
 
-  for (const y of touchedRows) {
-    if (y >= 0 && y < entry.rows) paintRow(entry, y);
-  }
-  // `paintRow` overwrites the row entirely, so any selection tint on those
-  // rows needs to be re-applied before the cursor draws on top.
-  paintSelection(entry);
-  paintCursor(entry);
+  repaintRows(entry, touchedRows);
+  reconcileBlink(entry);
 }
 
 function normalizeRow(cells: CellSnapshot[], cols: number): CellSnapshot[] {
@@ -1674,9 +1719,25 @@ function normalizeRow(cells: CellSnapshot[], cols: number): CellSnapshot[] {
 function paintAll(entry: Entry): void {
   entry.ctx.fillStyle = TERM_THEME.background;
   entry.ctx.fillRect(0, 0, entry.canvas.width, entry.canvas.height);
-  for (let y = 0; y < entry.rows; y += 1) paintRow(entry, y);
-  paintSelection(entry);
+  const all: number[] = [];
+  for (let y = 0; y < entry.rows; y += 1) {
+    paintRow(entry, y);
+    all.push(y);
+  }
+  paintOverlays(entry, all);
   paintCursor(entry);
+}
+
+function paintOverlays(entry: Entry, ys: number[]): void {
+  paintSelectionRows(entry, ys);
+}
+
+function repaintRows(entry: Entry, ys: Iterable<number>): void {
+  repaintRowsPure(ys, entry.rows, entry.cursor.y, {
+    paintRow: (y) => paintRow(entry, y),
+    paintOverlays: (rows) => paintOverlays(entry, rows),
+    paintCursor: () => paintCursor(entry),
+  });
 }
 
 function paintRow(entry: Entry, y: number): void {
@@ -1709,24 +1770,46 @@ function paintRow(entry: Entry, y: number): void {
     const cell = row[x];
     const dxCell = x * metrics.cellWidth;
     const span = isWideCell(cell.ch) ? 2 : 1;
-    const cellPx = metrics.cellWidth * span;
 
-    let fg = rgbaToCss(cell.fg, TERM_THEME.foreground);
-    if (cell.reverse) fg = rgbaToCss(cell.bg, TERM_THEME.background);
+    const geometry: CellGeometry = {
+      origin: dxCell,
+      cellWidth: metrics.cellWidth,
+      cellHeight: metrics.cellHeight,
+      baseline: metrics.baseline,
+      thickness: Math.max(1, Math.floor(metrics.cellHeight / 16)),
+      span,
+    };
+    const plan = cellPlan(cell, geometry, { fg: TERM_THEME.foreground, bg: TERM_THEME.background });
+    ctx.globalAlpha = plan.alpha;
 
-    if (cell.ch && cell.ch !== " ") {
-      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, fg, cell.bold, cell.italic);
+    if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
+      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, plan.glyphColor, cell.bold, cell.italic);
     }
 
-    if (cell.underline) {
-      ctx.fillStyle = fg;
-      ctx.fillRect(
-        dxCell,
-        dyCell + metrics.baseline + 1,
-        cellPx,
-        Math.max(1, Math.floor(metrics.cellHeight / 16)),
-      );
+    if (plan.underline) {
+      ctx.fillStyle = plan.underlineColor;
+      if (plan.underline.kind === "segments") {
+        for (const seg of plan.underline.segments) ctx.fillRect(dxCell + seg.x, dyCell + seg.y, seg.w, seg.h);
+      } else {
+        ctx.strokeStyle = plan.underlineColor;
+        ctx.lineWidth = geometry.thickness;
+        const offset = geometry.thickness % 2 === 1 ? 0.5 : 0;
+        ctx.beginPath();
+        plan.underline.points.forEach((pt, i) => {
+          const px = dxCell + pt.x;
+          const py = dyCell + pt.y + offset;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
     }
+
+    if (plan.strike) {
+      ctx.fillStyle = plan.glyphColor;
+      ctx.fillRect(dxCell + plan.strike.x, dyCell + plan.strike.y, plan.strike.w, plan.strike.h);
+    }
+    ctx.globalAlpha = 1;
 
     // Wezterm emits a blank placeholder in the column right after a
     // wide cell. Skip it so we do not paint over the right half of the
@@ -1786,15 +1869,7 @@ function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
 function repaintImageRows(entry: Entry, hash: string): void {
   const rows = entry.rowsByHash.get(hash);
   if (!rows) return;
-  const repainted: number[] = [];
-  for (const y of rows) {
-    if (y >= entry.rows) continue;
-    paintRow(entry, y);
-    repainted.push(y);
-  }
-  if (repainted.length === 0) return;
-  paintSelectionRows(entry, repainted);
-  if (repainted.includes(entry.cursor.y)) paintCursor(entry);
+  repaintRows(entry, rows);
 }
 
 function isAnimationVisible(entry: Entry, hash: string): boolean {
@@ -1817,22 +1892,21 @@ function repaintAnimatedImages(): void {
 }
 
 function paintCursor(entry: Entry): void {
-  if (!entry.cursor.visible) return;
+  if (!entry.cursor.visible || !entry.cursorBlink.visible()) return;
   const { ctx, metrics, cursor, cols, rows } = entry;
   if (cursor.x < 0 || cursor.x >= cols || cursor.y < 0 || cursor.y >= rows) return;
 
-  const dx = cursor.x * metrics.cellWidth;
-  const dy = cursor.y * metrics.cellHeight;
+  const cell = entry.grid[cursor.y]?.[cursor.x] ?? emptyCell();
+  const plan = cursorPlan(cursor.shape ?? "block", cell, cursor.x, cursor.y, metrics);
 
   ctx.fillStyle = TERM_THEME.cursor;
-  ctx.fillRect(dx, dy, metrics.cellWidth, metrics.cellHeight);
+  ctx.fillRect(plan.rect.x, plan.rect.y, plan.rect.w, plan.rect.h);
 
-  const cell = entry.grid[cursor.y]?.[cursor.x];
-  if (cell?.ch && cell.ch !== " ") {
+  if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
     entry.atlas.drawGlyph(
       ctx,
-      dx,
-      dy,
+      plan.rect.x,
+      plan.rect.y,
       cell.ch,
       TERM_THEME.cursorAccent,
       cell.bold,

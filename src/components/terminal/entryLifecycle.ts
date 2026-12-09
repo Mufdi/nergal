@@ -6,6 +6,7 @@ export interface HideTarget {
 export interface DisposeTarget {
   images: { dispose(): void };
   animations: { stopAll(): void };
+  cursorBlink: { dispose(): void };
 }
 
 export function hideResources(entry: HideTarget): void {
@@ -16,4 +17,5 @@ export function hideResources(entry: HideTarget): void {
 export function disposeResources(entry: DisposeTarget): void {
   entry.animations.stopAll();
   entry.images.dispose();
+  entry.cursorBlink.dispose();
 }

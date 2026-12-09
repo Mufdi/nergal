@@ -15,12 +15,50 @@ export interface CursorBlink {
   visible(): boolean;
 }
 
-export function createCursorBlink(_deps: CursorBlinkDeps): CursorBlink {
+export function createCursorBlink(deps: CursorBlinkDeps): CursorBlink {
+  let timer: number | null = null;
+  let phaseVisible = true;
+
+  function clear(): void {
+    if (timer === null) return;
+    deps.clearInterval(timer);
+    timer = null;
+  }
+
+  function stop(): void {
+    clear();
+    if (phaseVisible) return;
+    phaseVisible = true;
+    deps.repaint();
+  }
+
+  function tick(): void {
+    if (!deps.shouldRun()) {
+      stop();
+      return;
+    }
+    phaseVisible = !phaseVisible;
+    deps.repaint();
+  }
+
   return {
-    reconcile() {},
-    activity() {},
-    stop() {},
-    dispose() {},
-    visible: () => true,
+    reconcile(wantsBlink) {
+      const run = wantsBlink && deps.shouldRun();
+      if (run && timer === null) {
+        phaseVisible = true;
+        timer = deps.setInterval(tick, BLINK_MS);
+      } else if (!run && timer !== null) {
+        stop();
+      }
+    },
+    activity() {
+      if (timer === null) return;
+      phaseVisible = true;
+      clear();
+      timer = deps.setInterval(tick, BLINK_MS);
+    },
+    stop,
+    dispose: clear,
+    visible: () => phaseVisible,
   };
 }

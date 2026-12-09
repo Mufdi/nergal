@@ -90,6 +90,7 @@ pub struct GridSnapshot {
     pub is_alt_screen: bool,
     pub mouse_tracking: bool,
     pub images: Vec<Vec<ImageRun>>,
+    pub wrapped: Vec<bool>,
 }
 
 /// Delta-ish payload sent over each terminal's attached grid-update channel.
@@ -119,6 +120,8 @@ pub struct GridRow {
     pub cells: Vec<CellSnapshot>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageRun>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrapped: bool,
 }
 
 /// `col` is the terminal column (wezterm's `cell_index()`), not an index into

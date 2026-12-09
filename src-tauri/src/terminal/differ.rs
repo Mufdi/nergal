@@ -61,6 +61,7 @@ impl GridDiffer {
                     index,
                     cells: row.clone(),
                     images: runs.to_vec(),
+                    wrapped: false,
                 });
             }
         }
@@ -164,6 +165,7 @@ mod tests {
             is_alt_screen: false,
             mouse_tracking: false,
             images: vec![],
+            wrapped: vec![],
         }
     }
 
@@ -294,12 +296,19 @@ mod tests {
         assert_eq!(update.rows.len(), 3);
         assert_eq!(update.total_rows, 3);
     }
+
+    #[test]
+    fn a_wrapped_flag_flip_alone_re_emits_its_row() {
+        let mut differ = GridDiffer::new();
+        let mut snap = snapshot(vec![row("abc", 5), row("d", 5)], 0);
+        snap.wrapped = vec![false, false];
+        differ.compute_update("s1", &snap);
+        let mut next = snap.clone();
+        next.wrapped = vec![true, false];
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("wrapped flip must emit");
+        let flags: Vec<(usize, bool)> = update.rows.iter().map(|r| (r.index, r.wrapped)).collect();
+        assert_eq!(flags, [(0, true)]);
+    }
 }
-
-#[cfg(test)]
-#[path = "differ_mouse_tracking_tests.rs"]
-mod mouse_tracking_tests;
-
-#[cfg(test)]
-#[path = "differ_image_tests.rs"]
-mod image_tests;

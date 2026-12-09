@@ -11,6 +11,7 @@ mod session_layout;
 pub(crate) mod shared;
 mod ship_pr;
 mod tasks_costs;
+mod terminal_links;
 mod workspaces_sessions;
 
 pub use annotations::*;
@@ -25,4 +26,5 @@ pub use plans::*;
 pub use session_layout::*;
 pub use ship_pr::*;
 pub use tasks_costs::*;
+pub use terminal_links::*;
 pub use workspaces_sessions::*;

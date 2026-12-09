@@ -163,6 +163,7 @@ export interface GridRow {
   index: number;
   cells: CellSnapshot[];
   images?: ImageRun[];
+  wrapped?: boolean;
 }
 
 export interface GridUpdate {

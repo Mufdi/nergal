@@ -989,6 +989,7 @@ impl TerminalSession {
             images.push(runs);
         }
 
+        let rows_len = rows.len();
         let cursor_pos = self.terminal.cursor_pos();
         // The cursor lives at the bottom of the live screen; when the user
         // scrolls back through history its physical row falls outside the
@@ -1022,6 +1023,7 @@ impl TerminalSession {
             scroll_offset: self.scroll_offset,
             is_alt_screen,
             mouse_tracking: self.terminal.is_mouse_grabbed(),
+            wrapped: vec![false; rows_len],
             images,
         }
     }
@@ -1793,3 +1795,7 @@ mod apc_guard_session_tests;
 #[cfg(test)]
 #[path = "session_kitty_replace_tests.rs"]
 mod kitty_replace_tests;
+
+#[cfg(test)]
+#[path = "session_links_tests.rs"]
+mod links_tests;

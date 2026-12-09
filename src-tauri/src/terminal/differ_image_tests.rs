@@ -34,6 +34,7 @@ fn snapshot(row0_runs: Vec<ImageRun>) -> GridSnapshot {
         is_alt_screen: false,
         mouse_tracking: false,
         images: vec![row0_runs, vec![]],
+        wrapped: vec![],
     }
 }
 
@@ -80,6 +81,7 @@ fn grid_row_json_omits_images_when_empty() {
         index: 0,
         cells: vec![],
         images: vec![],
+        wrapped: false,
     };
     let json = serde_json::to_value(&row).unwrap();
     assert!(json.get("images").is_none(), "{json}");
@@ -91,6 +93,7 @@ fn grid_row_json_includes_camel_case_images_when_present() {
         index: 0,
         cells: vec![],
         images: vec![run("a", 1.0)],
+        wrapped: false,
     };
     let json = serde_json::to_value(&row).unwrap();
     let image = &json["images"][0];

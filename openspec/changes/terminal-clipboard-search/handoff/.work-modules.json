@@ -1,0 +1,32 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "terminal-wezterm, keyboard-shortcuts",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-685",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 0,
+    "verdict": null
+  },
+  "interview_answers": {
+    "osc52_write": "A program writing OSC 52 copies to the system clipboard through the existing arboard path. Cap 1 MiB decoded, larger payloads are dropped. Same Copied to clipboard toast as copy-on-select.",
+    "osc52_read": "Denied by the user: the ? query stays unanswered.",
+    "osc52_primary": "Reversible default: writes to the primary selection (p) are ignored.",
+    "osc52_toggle": "Reversible default: always on, no settings toggle; the cap and a visible toast per write are the guard.",
+    "triple_click": "Selects the whole logical line and copies it, mirroring double-click. Uses the wrapped row flag from terminal-links (FRI-681); falls back to the visual row.",
+    "search_shortcut": "Superseded 2026-12-09 by the user: global ctrl+shift+f (event.code KeyF); outside a terminal it focuses the focused pane terminal and opens the bar. open-files moves from ctrl+shift+f to leader shift+f.",
+    "search_scope": "Screen and scrollback, searched in the backend over stable row indexes because the frontend holds only the viewport. Case-insensitive by default with a toggle; regex out of scope.",
+    "search_ui": "Reversible default: React find bar mounted per terminal entry inside entry.container so it follows the terminal between panes and quake; Enter and Shift+Enter navigate, Esc closes.",
+    "search_scroll": "Reversible default: the current match is centered in the viewport.",
+    "viewport_top": "Reversible default: GridUpdate carries viewportTop so highlights of the snapshot track scrolling without a new search.",
+    "search_model": "Snapshot search: matches are computed when the query changes or on Enter/Shift+Enter. New output never updates matches, the counter or the viewport on its own. If the content moved (resize reflow, scrollback eviction), Enter re-searches before navigating.",
+    "anchor_full_ring": "Reversible default: the scroll anchor with a full scrollback ring is out of scope (pre-existing), tracked as a follow-up."
+  },
+  "events": []
+}

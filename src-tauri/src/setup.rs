@@ -87,6 +87,16 @@ const HOOKS: &[HookDef] = &[
         timeout: None,
         if_condition: None,
     },
+    // Cross-session notes clear when the turn that processed them ends; without this the
+    // Claude Code turn counter never advances and a processed message is requeued on exit.
+    HookDef {
+        event: "UserPromptSubmit",
+        matcher: None,
+        command: "nergal hook send user-prompt",
+        is_async: true,
+        timeout: None,
+        if_condition: None,
+    },
     HookDef {
         event: "UserPromptSubmit",
         matcher: None,
@@ -143,14 +153,6 @@ const OBSOLETE_HOOKS: &[ObsoleteHook] = &[
     ObsoleteHook {
         event: "TaskCreated",
         command: "nergal hook send task-created",
-        only_without_matcher: false,
-    },
-    // Send-gate Running edge, removed with the guard (2026-06-11): CC queues
-    // mid-turn prompts natively, and the hook invaded the user's global
-    // settings while only working for Claude Code.
-    ObsoleteHook {
-        event: "UserPromptSubmit",
-        command: "nergal hook send user-prompt",
         only_without_matcher: false,
     },
 ];

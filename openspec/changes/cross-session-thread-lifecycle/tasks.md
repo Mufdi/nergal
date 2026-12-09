@@ -56,6 +56,9 @@ Read `implementation.md` first: it holds the verified facts, execution order and
 - [x] 7.9 Test (Red): walk B1 regression (2026-12-08): after empty drains, a not-ready drain or a drain skipped while a wake is in flight, a message processed by the next turn stays consumed after the tab closes (Claude Code and Codex); a failed paste and a failed submit give their reserved turn back; a property over any mix of empty drains, not-ready drains and turns.
 - [x] 7.10 `drain_idle` reserves the processing turn only when it pastes (after the in-flight mark and a non-empty pending list); a failed paste or submit releases it through `AgentRuntimeState::release_wake_turn`.
 
+- [x] 7.11 Test (Red): walk B1 second regression (2026-12-08): setup adds an async `nergal hook send user-prompt` under `UserPromptSubmit` beside `inject-edits`, idempotently and in the wrapper form; the hook status reports not registered until then; a Claude Code `UserPromptSubmit` payload parses.
+- [x] 7.12 Restore `nergal hook send user-prompt` in `HOOKS` (async) and drop it from `OBSOLETE_HOOKS`, so the Claude Code turn counter advances.
+
 ## 8. Verification
 
 - [ ] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`

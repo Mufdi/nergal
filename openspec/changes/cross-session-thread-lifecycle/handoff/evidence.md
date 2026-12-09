@@ -136,3 +136,16 @@ Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
 - Red (test-writer, sonnet): `src-tauri/src/mcp/delivery_wake_reserve_drain_tests.rs`, 10 tests including a proptest over empty drains, not-ready drains and turns; locked (`4d940984`). Against signature stubs: 7 failed on the pending assertion, 3 passed (not-ready drain already returns before the reservation; the two "release does nothing" cases are trivially true on a no-op).
 - Fix (orchestrator, main thread, S): reservation moved after the in-flight mark and the non-empty check; `AgentRuntimeState::release_wake_turn` gives the turn back only while it is the latest reservation; `SessionDelivery::wake_turn_release_handle` (default no-op, `AppBridge` real) called on a paste `Err` and on `on_settled(false)`.
 - Gates: `cargo test --lib`: 2376 passed, 5 ignored. `cargo clippy --all-targets -- -D warnings`: clean (pre-existing `pulldown-cmark` note). `cargo fmt --check`: clean. `work-gates.sh main`: 6a/6b/6c/6d PASS, 22 locks unchanged, deps WARN (proptest dev-dependency only). Frontend untouched.
+
+## Walk B1 second regression — tasks 7.11–7.12 (2026-12-08)
+
+- Walk 3: D1–D3 (FRI-669) PASS. B1 FAIL again for Claude Code only: a processed message came back once the session really died (toast expired, or app closed); with the toast cancelled the PTY lived and nothing repeated.
+- Root cause: no installed hook forwards `UserPromptSubmit`. `nergal hook send user-prompt` had been in `OBSOLETE_HOOKS` since 2026-06-11 (send-gate removal); the only entry left, `inject-edits`, sends nothing. Evidence on the user's machine: the `UserPromptSubmit` hooks list holds only the wrapper `inject-edits` command. The Claude Code turn counter stayed at 0, so wake notes (`clear_after >= 1`) never cleared. Notes from `read_messages` (`clear_after = 0`) did clear, which matches the session that did not repeat. Codex unaffected (root-status stream).
+- Why earlier tests missed it: the clear-rule tests call `begin_turn` directly; none checked that the installed hook set produces the event.
+- User decision: restore the async hook (alternatives in design Revision 4).
+- Red (test-writer, sonnet): 4 tests appended to `src-tauri/src/setup_status_tests.rs` (add beside `inject-edits`, idempotent, status unregistered until setup, wrapper form) fail today; 1 pin in `src-tauri/src/hooks/events_review_tests.rs` (a full Claude Code payload parses) passes. Locked.
+- Locked-test ruling (orchestrator, formatting only): `cargo fmt` reflowed one assertion in `setup_status_tests.rs`; re-locked, no assertion changed.
+- Fix: `nergal hook send user-prompt` (async) back in `HOOKS`, removed from `OBSOLETE_HOOKS`.
+- Gates: `cargo test --lib` 2381 passed, 5 ignored; clippy clean (pre-existing `pulldown-cmark` note); fmt clean; `work-gates.sh main`: 6a–6d PASS, 24 locks unchanged.
+- Upgrade path: the startup dialog "Connect Nergal to Claude Code" appears because the hook status compares the settings with `HOOKS`; the user picks Configure.
+- Locked-test ruling (orchestrator, fixture literal only): a pre-existing test in `setup_status_tests.rs` held a real home path in an unasserted fixture command; the git path hook blocked the commit. Rewritten to the file's `/home/u/` placeholder; re-locked.

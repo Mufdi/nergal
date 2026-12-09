@@ -20,3 +20,5 @@ fe8f54685317f91de25740a3f27fdcaa236f9213  src-tauri/src/mcp/summary/thread_rerev
 23155a35c4c7f119da605830994af97e13aedba1  src-tauri/src/db/cross_session_wake_reserve_tests.rs
 c5cc68460013f3e9956d5cfbe4b07ca859f88e45  src-tauri/src/pty_requeue_poll_tests.rs
 4d940984b9b2306f1affa37665fc0d1e29199fcf  src-tauri/src/mcp/delivery_wake_reserve_drain_tests.rs
+27715ae58b7dba45d1b4ff618c0fb6f3ecc23413  src-tauri/src/setup_status_tests.rs
+5514e177a675a1e8cfa107ec69f8ab101a5513e1  src-tauri/src/hooks/events_review_tests.rs

@@ -39,3 +39,23 @@ fn only_a_top_level_session_end_that_is_not_clear_or_resume_disarms_the_protocol
         );
     }
 }
+
+#[test]
+fn claude_code_user_prompt_submit_payload_deserializes() {
+    let ev: HookEvent = serde_json::from_str(
+        r#"{
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-1",
+            "transcript_path": "/tmp/t.jsonl",
+            "cwd": "/tmp/work",
+            "permission_mode": "default",
+            "prompt": "do the thing",
+            "nergal_session_id": "ng-1"
+        }"#,
+    )
+    .unwrap();
+    match ev {
+        HookEvent::UserPromptSubmit { session_id } => assert_eq!(session_id, "cc-1"),
+        other => panic!("expected UserPromptSubmit, got {other:?}"),
+    }
+}

@@ -28,6 +28,7 @@ import {
 import { linearVerbZone, resolveLinearTabVerb } from "@/stores/linearTabVerb";
 import { linearVerbsBlocked } from "@/stores/linearVaultKey";
 import { resolveVaultRowVerb } from "@/stores/linearVaultRow";
+import { LINEAR_VERBS } from "@/lib/linearVerbs";
 import {
   LinearIssueBody,
   LinearIssueHistoryNav,
@@ -88,9 +89,9 @@ export function LinearTaskDetail() {
 
   // Contextual issue verbs: bare letters scoped to the Linear zone. The open
   // detail issue wins; otherwise the panel's data-nav-selected row (rows expose
-  // data-issue-id). KeyC = close-out (free in VERB_KEYS, Decision 6).
+  // data-issue-id).
   useEffect(() => {
-    const VERB_KEYS = ["KeyS", "KeyW", "KeyP", "KeyB", "KeyR", "KeyC", "KeyT", "KeyO"];
+    const VERB_KEYS = LINEAR_VERBS.map((v) => v.code);
     function onKey(e: KeyboardEvent) {
       if (linearVerbsBlocked({ vaultDetailOpen })) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;

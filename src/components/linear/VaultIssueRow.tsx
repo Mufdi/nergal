@@ -1,4 +1,5 @@
 import { PanelRight } from "lucide-react";
+import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
@@ -86,7 +87,7 @@ export function VaultIssueRow({
           <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
         </Tooltip>
       </span>
-      <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-data-[nav-selected=true]:flex">
+      <span className={ROW_ACTIONS_CLASS}>
         <Tooltip>
           <TooltipTrigger
             render={

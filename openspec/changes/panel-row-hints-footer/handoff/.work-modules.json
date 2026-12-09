@@ -1,0 +1,28 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "linear-task-panel, clickup-task-panel",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-673",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE",
+    "note": "R1 13 findings (2 high) all applied; low risk, stop after R1"
+  },
+  "interview_answers": {
+    "clickup": "Include ClickUp as an exception to the freeze (user, 2026-12-09)."
+  },
+  "events": [
+    {
+      "ts": "2026-12-09",
+      "type": "validated",
+      "note": "validate OK, iprev R1 applied"
+    }
+  ]
+}

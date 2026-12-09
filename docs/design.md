@@ -304,7 +304,9 @@ hint bars. Always pair with the actual keybinding string from
 `stores/shortcuts.ts` so the registry is the single source of truth.
 
 **`HintBar` / `Hint`** (`@/components/ui/hint-bar.tsx`): the shared key-hint
-strip for git panel views and the keyboard-armed sidebar workspaces card. `HintBar` wraps (`flex-wrap`), `text-[10px]`
+strip for git panel views, the keyboard-armed sidebar workspaces card and the
+Linear and ClickUp panel footers (on while a list shows and its keys are
+active, via `PanelHintFooter`). `HintBar` wraps (`flex-wrap`), `text-[10px]`
 labels at full `text-muted-foreground` with `border-t border-border/40
 bg-card/95`; `Hint keys={...}` renders one `Kbd size="md"` per key plus its
 label. Placement rule: a `shrink-0` sibling placed after the scroll container
@@ -529,6 +531,8 @@ left bar** via `box-shadow`, not a full background highlight. This is the
 
 **Hover-revealed actions**: wrap actions in `hidden group-hover:flex` and
 hide the meta info on hover with `group-hover:hidden`. Used in SessionRow.
+Panel row actions (Linear, ClickUp) show on hover only; the keyboard cursor
+relies on the panel's footer hints instead.
 
 ### 3.13 Choice cards (radio-as-button)
 

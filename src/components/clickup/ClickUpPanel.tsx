@@ -31,6 +31,9 @@ import {
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { invoke } from "@/lib/tauri";
 import { focusIfPanelZone } from "@/lib/panelFocus";
+import { CLICKUP_LIST_NAME_CLASS, ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
+import { clickupHints } from "@/lib/clickupHints";
+import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
 import { configAtom } from "@/stores/config";
 import { Select } from "@/components/ui/select";
 import { StatusIcon } from "@/components/clickup/StatusIcon";
@@ -661,6 +664,8 @@ export function ClickUpPanel() {
     );
   }
 
+  const holdingForUser = assignedToMe && userId === null;
+
   return (
     <TooltipProvider delay={0}>
     <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none" data-focus-zone="clickup">
@@ -863,7 +868,7 @@ export function ClickUpPanel() {
         {/* "My tasks" can't be filtered until we know who "me" is — the mirror
             read returns before the user_id resolves, so without this gate the
             panel briefly flashes every task. Hold a progress bar instead. */}
-        {assignedToMe && userId === null
+        {holdingForUser
           && syncStatus?.state !== "error" && syncStatus?.state !== "no_token" ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
             <ProgressBar className="max-w-32" />
@@ -895,6 +900,9 @@ export function ClickUpPanel() {
           ))
         )}
       </div>
+      {!holdingForUser && visibleCount > 0 && detailTaskId === null && (
+        <PanelHintFooter hints={clickupHints()} />
+      )}
     </div>
     </TooltipProvider>
   );
@@ -1298,16 +1306,13 @@ function TaskRow({
         })}
       </span>
 
-      {/* The keyboard cursor (data-nav-selected) mirrors the mouse hover:
-          list name yields, action buttons appear — same affordance, and it
-          doubles as the "which row am I on" signal. */}
       {showListName && (
-        <span className="max-w-20 shrink-0 truncate text-[10px] text-muted-foreground/70 group-hover:hidden group-data-[nav-selected=true]:hidden">
+        <span className={CLICKUP_LIST_NAME_CLASS}>
           {task.list_name}
         </span>
       )}
 
-      <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-data-[nav-selected=true]:flex">
+      <span className={ROW_ACTIONS_CLASS}>
         <RowAction label={ACTION_LABELS.openAsTab} onClick={() => actions.openTab(task.id)}>
           <PanelRight size={10} />
         </RowAction>

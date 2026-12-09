@@ -27,6 +27,16 @@
   src: url("../assets/fonts/IoskeleyMonoTerm-Regular.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("../assets/fonts/SymbolsNerdFontMono-Regular.woff2") format("woff2");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD, U+23FB-23FE, U+2665, U+26A1, U+2B58;
+}
+/* Symbols Nerd Font is MIT-licensed; see assets/fonts/SymbolsNerdFont-MIT.txt */
+
 /* Canonical Tailwind v4 dark variant bound to data-theme attribute.
    Matches both the element itself (when it carries data-theme="v1-dark")
    and any descendant — same shape as the `[data-theme=dark], [data-theme=dark] *`

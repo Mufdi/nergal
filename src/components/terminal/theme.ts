@@ -28,7 +28,50 @@ export function refreshTermTheme(): void {
     TERM_THEME.cursorAccent = surface;
   }
   if (fg) TERM_THEME.foreground = fg;
-  if (fontFamily) TERM_FONT.family = fontFamily;
+  if (fontFamily) TERM_FONT.family = terminalFontStack(fontFamily);
+}
+
+export const SYMBOLS_FONT_FAMILY = "Symbols Nerd Font Mono";
+
+const GENERIC_FAMILIES = new Set(["monospace", "sans-serif", "serif", "system-ui", "ui-monospace"]);
+
+export function withSymbolsFallback(stack: string): string {
+  if (stack.includes(SYMBOLS_FONT_FAMILY)) return stack;
+  const parts = stack.split(",").map((s) => s.trim()).filter(Boolean);
+  const quoted = `"${SYMBOLS_FONT_FAMILY}"`;
+  const last = parts[parts.length - 1];
+  if (last && GENERIC_FAMILIES.has(last.toLowerCase())) {
+    return [...parts.slice(0, -1), quoted, last].join(", ");
+  }
+  return [...parts, quoted].join(", ");
+}
+
+const NERD_FONT_BASES: Record<string, string> = {
+  "jetbrains mono": "JetBrainsMono",
+  "fira code": "FiraCode",
+  "cascadia code": "CaskaydiaCove",
+  "cascadia mono": "CaskaydiaMono",
+};
+
+const unquote = (family: string) => family.trim().replace(/^["']|["']$/g, "");
+
+export function nerdFontVariants(family: string): string[] {
+  const base = NERD_FONT_BASES[unquote(family).toLowerCase()];
+  if (!base) return [];
+  return [`${base} Nerd Font Mono`, `${base} NFM`];
+}
+
+export function terminalFontStack(stack: string): string {
+  const parts = stack.split(",").map((s) => s.trim()).filter(Boolean);
+  const present = new Set(parts.map((p) => unquote(p).toLowerCase()));
+  const expanded: string[] = [];
+  for (const part of parts) {
+    expanded.push(part);
+    for (const variant of nerdFontVariants(part)) {
+      if (!present.has(variant.toLowerCase())) expanded.push(`"${variant}"`);
+    }
+  }
+  return withSymbolsFallback(expanded.join(", "));
 }
 
 /// Mutable so a theme switch can repoint the font family. The atlas keys
@@ -36,7 +79,7 @@ export function refreshTermTheme(): void {
 /// changing the family requires recreating the atlas (handled in
 /// terminalService's MutationObserver).
 export const TERM_FONT = {
-  family: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+  family: terminalFontStack("'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace"),
   size: 13,
   /// Line-height multiplier applied to the base size. Gives a tiny bit of
   /// breathing room so adjacent lines don't visually touch.

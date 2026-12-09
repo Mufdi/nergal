@@ -1,0 +1,38 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "terminal-wezterm",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-681",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE-capped"
+  },
+  "interview_answers": {
+    "osc8": "Plain click keeps opening an OSC 8 link. Hovering any cell underlines the whole contiguous same-URI run on the row and shows the pointer. OSC 8 id= grouping is not available because the snapshot carries the URI only.",
+    "detected_links": "Plain-text http(s) URLs and file paths open with Ctrl+click, not plain click. While Ctrl is held, hover underlines them and shows the pointer. Detection is a pure frontend helper over rendered row text. Wrapped rows are joined using a new per-row wrapped flag in the grid payload.",
+    "scheme_allowlist": "http, https, mailto, file. Anything else is a no-op with a console warning. The shell plugin default scope already refuses file:// and allows tel:; the frontend allowlist closes tel.",
+    "file_paths": "Forms: src/foo.ts, ./a/b.rs:42, src/foo.ts:42:7, absolute paths, file:// URIs. Relative paths resolve against the session last reported cwd, then the session directory. Only existing regular files open, in the right panel file view at the line.",
+    "outside_workspace": "Reversible default chosen by the planner: paths outside the session workspace are not links, because the file tab reads through the session-confined read_file_content. file:// from OSC 8 opens in-app only, never through the OS handler.",
+    "existence_check": "New backend command resolve_terminal_path reusing fs_guard::resolve_within_base.",
+    "open_existing_tab_line": "Reversible default: openTabAction merges data.line into an existing file tab so a second Ctrl+click moves to the new line.",
+    "free_shell_panes": "Reversible default: URLs only, no path detection, because there is no session workspace.",
+    "file_tab_identity": "A Ctrl+click opens or re-uses the file tab by session plus relative path, canonical absolute path or alias; new tabs use the file browser identity file:<rel>."
+  },
+  "events": [
+    {
+      "event": "iprev-cap",
+      "detail": "round 3 REVISE, all findings addressed, no round 4 (cap 3, risk low)"
+    },
+    {
+      "event": "validated",
+      "detail": "openspec validate terminal-links"
+    }
+  ]
+}

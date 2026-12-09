@@ -29,14 +29,14 @@ const names: Record<string, string> = { A: "alpha", B: "bravo", C: "charlie" };
 const nameOf = (id: string) => names[id] ?? id;
 
 describe("rowLabel", () => {
-  it("shows the other participant's name", () => {
-    expect(rowLabel(conv(), "A", nameOf)).toBe("bravo");
-    expect(rowLabel(conv(), "B", nameOf)).toBe("alpha");
+  it("lists the other participant first and the active session last", () => {
+    expect(rowLabel(conv(), "A", nameOf)).toBe("bravo, alpha");
+    expect(rowLabel(conv(), "B", nameOf)).toBe("alpha, bravo");
   });
 
-  it("joins every other participant of a 3-way conversation", () => {
+  it("lists every participant of a 3-way conversation, active last", () => {
     const c = conv({ key: "A|B|C", participants: ["A", "B", "C"] });
-    expect(rowLabel(c, "A", nameOf)).toBe("bravo, charlie");
+    expect(rowLabel(c, "A", nameOf)).toBe("bravo, charlie, alpha");
   });
 
   it("shows all names when the active session is not a participant", () => {

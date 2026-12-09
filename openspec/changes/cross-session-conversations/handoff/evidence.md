@@ -8,3 +8,14 @@
 - Deviation accepted: `mark_dead_if_notes` → `Option<Vec<String>>` needed `.unwrap_or_default()` at call sites in 5 unlocked older suites; `forget_session` → bool needed a statement closure in turn_owner_tests.rs.
 - After review fixes: clippy clean; `cargo fmt --check` clean; cargo test 2457 passed; tsc clean; vitest 160 files / 1691 tests passed; work gates all PASS (Red locks 13/13; FRI-659 locks 5/5 still PASS).
 - Walk pending (tasks 5.4, 5.5).
+
+## Walk revision 1 (2026-12-09) — Red locks
+
+Ruling: walk feedback changed the contract (Revision 1 in design.md). The test-writer added new Red tests and edited only the locked assertions that contradict the new contract (crossSessionPanel.test.ts rowLabel now lists every participant with the active session last; crossSessionBlink.test.ts timings 4 s → 10 s). Locks re-hashed with `git hash-object`.
+
+## Walk revision 1 (2026-12-09) — build, gates, review
+
+- Builder (sonnet): `npx tsc --noEmit` clean; `pnpm test` 171 files / 1780 tests passed; `pnpm build` OK.
+- Ruling: `src/stores/leader.test.ts` "does not enter raw mode when Ctrl is held with period" flipped: it contradicted the new lean Red test (Ctrl held from the leader press). The leader-cancel check still runs first, so a leader rebound to `Ctrl+.` still cancels.
+- Review (sonnet, code-reviewer): 1 medium (font load probe was empty text, so a unicode-range face never loaded), 4 low (stale metrics on atlas rebuild, picker cursor off-screen + unclamped index, glow overlay painted over row content, test-only `listen` stub in production code), 2 nits (G picker focus return; comments OK). All fixed: PUA probe `` + logged catch; remeasure before rebuilding the atlas; scrollIntoView + clamp; `isolate` row + `-z-10` overlay; stub moved to `src/test/setup.ts` (vitest setupFiles), `src/lib/tauri.ts` reverted; panel root refocused when the G picker is cancelled.
+- After fixes: tsc clean, 1780 tests passed, gates PASS, locks unchanged.

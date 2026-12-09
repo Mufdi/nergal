@@ -54,13 +54,19 @@ The panel list SHALL show one row per conversation. A conversation SHALL be ever
 
 ### Requirement: Conversation row content
 
-Each row SHALL show the name of every participant other than the active session (liveness from the same live-session set as the colors) (all names when the active session is not a participant), a liveness dot per shown participant (filled when its session has a live terminal), the relative time of the conversation's last message, and one summary line. The summary line SHALL be a preview of the last message (first 120 characters counted as Unicode scalar values, newlines collapsed) while the conversation is active, and the newest non-empty thread summary when it is closed; with no summary it SHALL fall back to the preview. Tooltips SHALL give the absolute time and the full participant names.
+Each row SHALL show the name of every participant, the other participants first and the active session last (liveness from the same live-session set as the colors), a liveness dot per participant (filled when its session has a live terminal), the relative time of the conversation's last message, and one summary line. The summary line SHALL be a preview of the last message (first 120 characters counted as Unicode scalar values, newlines collapsed) while the conversation is active, and the newest non-empty thread summary when it is closed; with no summary it SHALL fall back to the preview. Tooltips SHALL give the absolute time and the full participant names.
 
 #### Scenario: Active conversation previews the last message
 
 - **GIVEN** the last message of conversation `{A, B}` is "Deploy finished, tests green" and a thread is active
 - **WHEN** session `A` is active and the row renders
-- **THEN** the row SHALL show `B`, its liveness dot, the last message time and the line "Deploy finished, tests green"
+- **THEN** the row SHALL show the names `B, A`, one liveness dot for each, the last message time and the line "Deploy finished, tests green"
+
+#### Scenario: A group conversation lists every participant
+
+- **GIVEN** conversation `{A, B, C}` and session `A` is active
+- **WHEN** the row renders
+- **THEN** the row SHALL show the names `B, C, A` and three liveness dots
 
 #### Scenario: Closed conversation shows the summary
 
@@ -70,7 +76,7 @@ Each row SHALL show the name of every participant other than the active session 
 
 ### Requirement: Conversation detail
 
-Opening a conversation SHALL show the messages of all its threads, the backend resolving the threads from the conversation key at fetch time. Threads SHALL be ordered by their last message, oldest first, so the newest message is always at the bottom, with a separator before each thread that shows when the thread started and its status, plus its summary when closed. The view SHALL open scrolled to the newest message. A new message SHALL keep the view at the bottom only when it was already within 8 px of the bottom. Own messages SHALL use a stronger primary background than today; a received message SHALL use a tinted background of its sender's session color.
+Opening a conversation SHALL show the messages of all its threads, the backend resolving the threads from the conversation key at fetch time. Threads SHALL be ordered by their last message, oldest first, so the newest message is always at the bottom, with a separator before each thread that shows when the thread started and its status, plus its summary when closed. The view SHALL open scrolled to the newest message. A new message SHALL keep the view at the bottom only when it was already within 8 px of the bottom. Own messages SHALL use a stronger primary background than today; a received message SHALL use a tinted background of its sender's session color. Every message SHALL show its local clock time (`HH:MM`, 24 h) in its footer, before the delivery status on own messages.
 
 #### Scenario: Opens at the newest message
 
@@ -78,6 +84,12 @@ Opening a conversation SHALL show the messages of all its threads, the backend r
 - **WHEN** the user opens it
 - **THEN** the newest message SHALL be visible and the view SHALL be scrolled to the bottom
 - **AND** one separator SHALL precede each of the 2 threads
+
+#### Scenario: A message shows its clock time
+
+- **GIVEN** an own message created at 15:32 local time and seen by the human
+- **WHEN** the detail renders
+- **THEN** its footer SHALL read `15:32 · ✓✓ seen`
 
 ### Requirement: Session colors
 
@@ -104,7 +116,7 @@ The system SHALL give each live session (a session with a live terminal, as repo
 
 ### Requirement: Go to the other session
 
-In the conversation detail, the bare key `G` (`event.code` `KeyG` or `event.key` `g`, since WebKitGTK may leave `code` empty; no modifiers including Shift; not in an input; target inside the panel zone; not when `e.defaultPrevented` or a leader chord is pending) SHALL switch to the other participant's session through the same open path the sidebar uses (transcript for a completed session, resume for an idle one). When there are several other participants it SHALL pick the author of the newest message among them. The detail header SHALL show the `G` hint with the target's name.
+In the conversation detail, the bare key `G` (`event.code` `KeyG` or `event.key` `g`, since WebKitGTK may leave `code` empty; no modifiers including Shift; not in an input; target inside the panel zone; not when `e.defaultPrevented` or a leader chord is pending) SHALL switch to the other participant's session through the same open path the sidebar uses (transcript for a completed session, resume for an idle one). With exactly one other participant it SHALL switch at once. With several other participants it SHALL open a dialog that lists each of them (name and session color; `↑/↓` move, `Enter` goes, `Esc` cancels) and switch to the one picked. The detail header SHALL show the `G` hint with the target's name when there is one other participant, and the label "go to…" when there are several.
 
 #### Scenario: G jumps to the other side
 
@@ -117,6 +129,13 @@ In the conversation detail, the bare key `G` (`event.code` `KeyG` or `event.key`
 - **GIVEN** the other session `B` is completed
 - **WHEN** the user presses `G`
 - **THEN** `B`'s transcript tab SHALL open, as from the sidebar
+
+#### Scenario: G in a group conversation asks where to go
+
+- **GIVEN** session `A` is active and the detail of conversation `{A, B, C}` is open
+- **WHEN** the user presses `G`
+- **THEN** a dialog SHALL list `B` and `C` and no session SHALL switch yet
+- **AND** picking `C` and pressing `Enter` SHALL make `C` the active session
 
 ### Requirement: Keyboard hints in the panel
 

@@ -74,3 +74,10 @@ Slots are sticky: a live session keeps its slot; a newly live session takes the 
 ### D11. Seen marking only when something changes (review)
 
 `mark_conversation_seen` runs one transaction and returns only the threads whose rows changed; the command emits `crossmsg:human-seen` once with those ids and nothing when none changed. The panel calls it only when the open conversation has unread messages for the active session. Without this, the emit → refresh → new `threads` identity → mark-seen cycle looped.
+
+## Revision 1: walk feedback (2026-12-09)
+
+- Rows list every participant, the active session last, with one liveness dot each. The user found a 3-session conversation shown with 2 names and 2 dots, because the label dropped the active session.
+- `G` in a group opens a picker instead of guessing the newest author: the user could not tell where `G` would go. The picker reuses the Clear chats dialog component (`↑/↓`, `Enter`, `Esc`).
+- Each message shows its local clock time (`HH:MM`) in the footer. The list keeps the relative time with the absolute time in its tooltip.
+- The old-plus-new thread case of the walk no longer happens (one thread per pair now); grouping stays for existing data.

@@ -1,5 +1,5 @@
 import { useAtomValue, useAtom, useStore } from "jotai";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, MessagesSquare } from "lucide-react";
 import {
   crossSessionConversationsAtom,
@@ -22,14 +22,17 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { leaderPendingAtom } from "@/stores/leader";
 import { useOpenSession } from "@/components/layout/useSidebarController";
+import { PickerDialog } from "@/components/ui/PickerDialog";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   conversationSelector,
-  goToHintVisible,
-  goToTarget,
+  goToHintLabel,
+  goToTargets,
   isGoToKey,
+  messageFooter,
   rowLabel,
+  rowParticipants,
   scrollActionFor,
   shouldMarkSeen,
   shouldStickToBottom,
@@ -89,10 +92,12 @@ export function CrossSessionPanel() {
   const allMessages = useMemo(() => threads.flatMap((t) => t.messages), [threads]);
 
   const knownSessions = useMemo(() => new Set(sessionsById.keys()), [sessionsById]);
-  const target = useMemo(
-    () => (conversation ? goToTarget(conversation, activeSessionId, allMessages, knownSessions) : null),
-    [conversation, activeSessionId, allMessages, knownSessions],
+  const targets = useMemo(
+    () => (conversation ? goToTargets(conversation, activeSessionId, knownSessions) : []),
+    [conversation, activeSessionId, knownSessions],
   );
+  const [goPickerOpen, setGoPickerOpen] = useState(false);
+  const goPickedRef = useRef(false);
 
   useEffect(() => {
     void loadCrossSessionConversations(store);
@@ -163,8 +168,8 @@ export function CrossSessionPanel() {
     }
   }, [activeKey, threads]);
 
-  const latest = useRef({ conversation, target, sessionsById, openSession });
-  latest.current = { conversation, target, sessionsById, openSession };
+  const latest = useRef({ targets, sessionsById, openSession });
+  latest.current = { targets, sessionsById, openSession };
 
   // Window-level keyboard nav (patterns.md §5.2 + §1.4): the panel div rarely holds DOM
   // focus. Uses `e.key` not `e.code` because native WebKitGTK keydown does not reliably
@@ -212,11 +217,16 @@ export function CrossSessionPanel() {
             store.get(leaderPendingAtom) !== null,
           )
         ) {
-          const { target: goTarget, sessionsById: byId, openSession: openIt } = latest.current;
-          const session = goTarget ? byId.get(goTarget) : undefined;
-          if (session) {
+          const { targets: goTargets, sessionsById: byId, openSession: openIt } = latest.current;
+          if (goTargets.length === 1) {
+            const session = byId.get(goTargets[0]);
+            if (session) {
+              e.preventDefault();
+              openIt(session);
+            }
+          } else if (goTargets.length > 1) {
             e.preventDefault();
-            openIt(session);
+            setGoPickerOpen(true);
           }
         }
         return;
@@ -245,11 +255,13 @@ export function CrossSessionPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [store, back, open]);
 
+  const goHint = goToHintLabel(targets, nameOf);
+
   if (activeKey) {
     const detailHints: SidebarRowHint[] = [
       { keys: ["backspace"], label: "back" },
       { keys: ["arrowup", "arrowdown"], label: "scroll" },
-      ...(goToHintVisible(target) && target ? [{ keys: ["g"], label: `go to ${nameOf(target)}` }] : []),
+      ...(goHint ? [{ keys: ["g"], label: goHint }] : []),
     ];
     return (
       <TooltipProvider delay={0}>
@@ -300,6 +312,27 @@ export function CrossSessionPanel() {
             )}
           </div>
           <PanelHintFooter hints={detailHints} />
+          <PickerDialog
+            open={goPickerOpen}
+            onOpenChange={(open) => {
+              setGoPickerOpen(open);
+              if (!open && !goPickedRef.current) requestAnimationFrame(() => rootRef.current?.focus());
+              goPickedRef.current = false;
+            }}
+            title="Go to session"
+            ariaLabel="Sessions to go to"
+            confirmLabel="go"
+            options={targets.map((id) => ({
+              id,
+              label: nameOf(id),
+              dots: [(colorMap[id] ?? NEUTRAL_SESSION_COLOR).dot],
+            }))}
+            onPick={(option) => {
+              goPickedRef.current = true;
+              const session = sessionsById.get(option.id);
+              if (session) openSession(session);
+            }}
+          />
         </div>
       </TooltipProvider>
     );
@@ -387,15 +420,13 @@ function ThreadBlock({
                 <span className={`font-semibold ${color.text}`}>{nameOf(m.from_session)}</span>
                 <span className="text-muted-foreground/50">→ {nameOf(m.to_session)}</span>
                 <span className="ml-auto whitespace-nowrap text-muted-foreground/60">
-                  hop {m.depth} · {relativeTime(m.created_at)}
+                  hop {m.depth}
                 </span>
               </div>
               <p className="whitespace-pre-wrap break-words text-[12px] leading-snug">{m.body}</p>
-              {own && (
-                <div className="mt-0.5 text-right text-[9px] text-muted-foreground/70">
-                  {seen ? "✓✓ seen" : delivered ? "✓ delivered" : "· queued"}
-                </div>
-              )}
+              <div className="mt-0.5 text-right text-[9px] text-muted-foreground/70">
+                {messageFooter(own, m.created_at, seen ? "seen" : delivered ? "delivered" : "queued")}
+              </div>
             </div>
           </li>
         );
@@ -419,8 +450,7 @@ function ConversationRow({
   nameOf: (id: string) => string;
   onOpen: () => void;
 }) {
-  const others = conversation.participants.filter((p) => p !== activeSessionId);
-  const shown = others.length > 0 ? others : conversation.participants;
+  const shown = rowParticipants(conversation, activeSessionId);
   const unread = shouldMarkSeen(conversation, activeSessionId);
   const line = summaryLine(conversation);
   return (

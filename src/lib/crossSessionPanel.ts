@@ -2,14 +2,50 @@ import type { CrossSessionConversation } from "@/stores/crossSession";
 
 const STICK_THRESHOLD_PX = 8;
 
+export function rowParticipants(
+  conversation: CrossSessionConversation,
+  activeSessionId: string | null,
+): string[] {
+  const { participants } = conversation;
+  if (activeSessionId === null || !participants.includes(activeSessionId)) return [...participants];
+  return [...participants.filter((p) => p !== activeSessionId), activeSessionId];
+}
+
 export function rowLabel(
   conversation: CrossSessionConversation,
   activeSessionId: string | null,
   nameOf: (id: string) => string,
 ): string {
-  const others = conversation.participants.filter((p) => p !== activeSessionId);
-  const shown = others.length > 0 ? others : conversation.participants;
-  return shown.map(nameOf).join(", ");
+  return rowParticipants(conversation, activeSessionId).map(nameOf).join(", ");
+}
+
+export function messageClock(epochSecs: number): string {
+  const d = new Date(epochSecs * 1000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function messageFooter(
+  own: boolean,
+  epochSecs: number,
+  status: "seen" | "delivered" | "queued",
+): string {
+  const clock = messageClock(epochSecs);
+  if (!own) return clock;
+  const label = status === "seen" ? "✓✓ seen" : status === "delivered" ? "✓ delivered" : "· queued";
+  return `${clock} · ${label}`;
+}
+
+export function goToTargets(
+  conversation: CrossSessionConversation,
+  activeSessionId: string | null,
+  knownSessions: ReadonlySet<string>,
+): string[] {
+  return conversation.participants.filter((p) => p !== activeSessionId && knownSessions.has(p));
+}
+
+export function goToHintLabel(targets: readonly string[], nameOf: (id: string) => string): string | null {
+  if (targets.length === 0) return null;
+  return targets.length === 1 ? nameOf(targets[0]) : "go to…";
 }
 
 export function summaryLine(conversation: CrossSessionConversation): string {

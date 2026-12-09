@@ -180,6 +180,65 @@ impl Database {
         Ok(())
     }
 
+    /// Takes the caller's transaction so a failed session/workspace delete rolls
+    /// the thread deletion back too.
+    pub(crate) fn delete_threads_of_sessions(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        session_ids: &[String],
+    ) -> Result<Vec<String>> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let doomed: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| t.participants.iter().any(|p| session_ids.contains(p)))
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(tx, &doomed)?;
+        Ok(doomed)
+    }
+
+    fn delete_threads_by_id(tx: &rusqlite::Transaction<'_>, thread_ids: &[String]) -> Result<()> {
+        for id in thread_ids {
+            tx.execute(
+                "DELETE FROM cross_session_messages WHERE thread_id = ?1",
+                [id],
+            )?;
+            tx.execute("DELETE FROM cross_session_threads WHERE id = ?1", [id])?;
+        }
+        Ok(())
+    }
+
+    /// Removes threads left behind by session deletions that predate thread
+    /// cleanup. An unparsable `participants` column maps to an empty list, so
+    /// the empty check also covers corrupt rows. IMMEDIATE takes the write lock
+    /// up front: a deferred transaction can fail on the read-to-write upgrade
+    /// when another writer commits in between.
+    pub fn sweep_orphan_cross_session_threads(&self) -> Result<Vec<String>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let live: std::collections::HashSet<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM sessions")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let orphans: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| {
+                t.participants.is_empty() || t.participants.iter().any(|p| !live.contains(p))
+            })
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(&tx, &orphans)?;
+        tx.commit()?;
+        Ok(orphans)
+    }
+
     /// Mark every message in a thread human-seen (UI opened the thread) at `now`.
     /// Never touches `agent_consumed_at`, so the agent's delivery is never
     /// cancelled by a user glancing at the panel.
@@ -610,3 +669,11 @@ mod wake_reserve_tests;
 #[cfg(test)]
 #[path = "cross_session_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;
+
+#[cfg(test)]
+#[path = "cross_session_delete_tests.rs"]
+mod delete_tests;
+
+#[cfg(test)]
+#[path = "cross_session_delete_review_tests.rs"]
+mod delete_review_tests;

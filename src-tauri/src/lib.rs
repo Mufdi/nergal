@@ -898,6 +898,18 @@ pub fn run() {
             // instancias; en cold start hay que procesar argv a mano.
             app.deep_link().handle_cli_arguments(std::env::args());
 
+            match db.lock() {
+                Ok(guard) => match guard.sweep_orphan_cross_session_threads() {
+                    Ok(ids) => {
+                        for id in &ids {
+                            tracing::info!(thread_id = %id, "swept orphan cross-session thread");
+                        }
+                    }
+                    Err(e) => tracing::warn!("orphan thread sweep failed: {e}"),
+                },
+                Err(e) => tracing::warn!("orphan thread sweep skipped, db lock poisoned: {e}"),
+            }
+
             let hook_app = app_handle.clone();
             let hook_db = db.clone();
             let hook_plan = plan_state.clone();

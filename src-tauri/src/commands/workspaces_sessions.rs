@@ -225,9 +225,22 @@ pub(crate) fn rows_to_delete_on_partial(outcomes: &[(String, bool, bool)]) -> Ve
         .collect()
 }
 
+pub fn emit_threads_deleted(delivery: &dyn crate::mcp::delivery::SessionDelivery, ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
+    tracing::info!(thread_ids = ?ids, "deleted cross-session threads with their sessions");
+    delivery.emit(
+        "crossmsg:threads-deleted",
+        serde_json::json!({ "thread_ids": ids }),
+    );
+}
+
 #[tauri::command]
 pub async fn delete_workspace(
+    app: tauri::AppHandle,
     db: State<'_, SharedDb>,
+    agents: State<'_, AgentRuntimeState>,
     workspace_id: String,
 ) -> Result<Vec<String>, String> {
     struct SessionCleanup {
@@ -250,7 +263,7 @@ pub async fn delete_workspace(
             // need to re-acquire for the delete.
             return db
                 .delete_workspace(&workspace_id)
-                .map(|()| Vec::new())
+                .map(|_| Vec::new())
                 .map_err(|e| e.to_string());
         };
 
@@ -339,14 +352,33 @@ pub async fn delete_workspace(
     .map_err(|e| e.to_string())?;
 
     let db = db.lock().map_err(|e| e.to_string())?;
+    let bridge = crate::mcp::delivery::AppBridge::new(app);
     if kept.is_empty() {
-        db.delete_workspace(&workspace_id)
+        let deletion = db
+            .delete_workspace(&workspace_id)
             .map_err(|e| e.to_string())?;
+        for id in &deletion.session_ids {
+            agents.forget_session(id);
+        }
+        emit_threads_deleted(&bridge, &deletion.thread_ids);
         return Ok(cleanup_errors);
     }
+    let mut thread_ids: Vec<String> = Vec::new();
+    let mut delete_result: Result<(), String> = Ok(());
     for id in &removed_ids {
-        db.delete_session(id).map_err(|e| e.to_string())?;
+        match db.delete_session(id) {
+            Ok(ids) => {
+                agents.forget_session(id);
+                thread_ids.extend(ids);
+            }
+            Err(e) => {
+                delete_result = Err(e.to_string());
+                break;
+            }
+        }
     }
+    emit_threads_deleted(&bridge, &thread_ids);
+    delete_result?;
     let details: Vec<String> = kept
         .iter()
         .map(|(name, message)| format!("{name}: {message}"))
@@ -639,6 +671,7 @@ pub(crate) fn refuse_launch(
 
 #[tauri::command]
 pub async fn delete_session(
+    app: tauri::AppHandle,
     db: State<'_, SharedDb>,
     agents: State<'_, AgentRuntimeState>,
     session_id: String,
@@ -770,7 +803,8 @@ pub async fn delete_session(
     }
     refuse_last_root_session(&db, &session_id)?;
     agents.forget_session(&session_id);
-    db.delete_session(&session_id).map_err(|e| e.to_string())?;
+    let thread_ids = db.delete_session(&session_id).map_err(|e| e.to_string())?;
+    emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
     Ok(cleanup_errors)
 }
 
@@ -909,7 +943,9 @@ pub struct CleanupResult {
 /// CLI manages its own transcript lifecycle and we'd be overstepping.
 #[tauri::command]
 pub async fn cleanup_merged_session(
+    app: tauri::AppHandle,
     db: State<'_, SharedDb>,
+    agents: State<'_, AgentRuntimeState>,
     session_id: String,
 ) -> Result<CleanupResult, String> {
     // Scoped guard: extract session + repo_path, then drop before the
@@ -988,11 +1024,18 @@ pub async fn cleanup_merged_session(
         .find_session(&session_id)
         .map_err(|e| e.to_string())?
         .is_some()
-        && let Err(e) = db.delete_session(&session_id)
     {
-        let msg = format!("db delete: {e}");
-        tracing::warn!("{msg}");
-        warnings.push(msg);
+        match db.delete_session(&session_id) {
+            Ok(thread_ids) => {
+                agents.forget_session(&session_id);
+                emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
+            }
+            Err(e) => {
+                let msg = format!("db delete: {e}");
+                tracing::warn!("{msg}");
+                warnings.push(msg);
+            }
+        }
     }
 
     Ok(CleanupResult {
@@ -1240,3 +1283,7 @@ mod rename_tests;
 #[cfg(test)]
 #[path = "workspaces_sessions_rename_pending_tests.rs"]
 mod rename_pending_tests;
+
+#[cfg(test)]
+#[path = "threads_deleted_emit_tests.rs"]
+mod threads_deleted_emit_tests;

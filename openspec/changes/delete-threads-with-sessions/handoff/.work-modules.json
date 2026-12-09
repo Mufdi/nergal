@@ -1,0 +1,30 @@
+{
+  "tier": "S",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "cross-session-messaging, cross-session-history-ui",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-659",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE",
+    "note": "R1 11 findings (2 high) all applied; medium risk cap allows stopping after one round with no open high/critical"
+  },
+  "interview_answers": {
+    "policy": "Delete threads and messages with the session or its worktree; never archive (user, 2026-12-03).",
+    "existing_orphans": "Delete them at startup; irreversible, approved (user, 2026-12-09).",
+    "manual_clear": "Out of scope: FRI-657 reuses delete_cross_session_thread."
+  },
+  "events": [
+    {
+      "ts": "2026-12-09",
+      "type": "validated",
+      "note": "A2-A3 ran: openspec validate OK, iprev R1 applied"
+    }
+  ]
+}

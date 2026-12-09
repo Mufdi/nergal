@@ -78,9 +78,13 @@ export const crossSessionMessagesAtom = atom<{
   messages: CrossSessionMessage[];
 }>({ threadId: null, messages: [] });
 
+let threadsRequestToken = 0;
+
 export async function loadCrossSessionThreads(store: Store): Promise<void> {
+  const token = ++threadsRequestToken;
   try {
     const threads = await invoke<CrossSessionThread[]>("cross_session_list_threads");
+    if (token !== threadsRequestToken) return;
     store.set(crossSessionThreadsAtom, threads);
   } catch (err) {
     console.warn("[crosssession] list threads failed:", err);
@@ -189,6 +193,26 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
         store.set(activePanelViewAtom, "crosssession");
         store.set(expandRightPanelAtom, (n) => n + 1);
       }
+    }),
+  );
+
+  unlisteners.push(
+    await listen<{ thread_ids?: string[] }>("crossmsg:threads-deleted", (payload) => {
+      const deleted = new Set(payload?.thread_ids ?? []);
+      if (deleted.size > 0) {
+        store.set(crossSessionActiveThreadMapAtom, (map) => {
+          const next: Record<string, string> = {};
+          for (const [sessionId, threadId] of Object.entries(map)) {
+            if (!deleted.has(threadId)) next[sessionId] = threadId;
+          }
+          return next;
+        });
+        const open = store.get(crossSessionMessagesAtom).threadId;
+        if (open && deleted.has(open)) {
+          store.set(crossSessionMessagesAtom, { threadId: null, messages: [] });
+        }
+      }
+      refresh();
     }),
   );
 

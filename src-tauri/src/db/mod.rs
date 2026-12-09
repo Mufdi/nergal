@@ -9,6 +9,11 @@ use crate::agents::claude_code::cost::CostSummary;
 use crate::models::{BranchOwner, Session, SessionStatus, Workspace};
 use crate::tasks::{Task, TaskStatus};
 
+pub struct WorkspaceDeletion {
+    pub thread_ids: Vec<String>,
+    pub session_ids: Vec<String>,
+}
+
 pub struct ResumePeer {
     pub id: String,
     pub created_at: u64,

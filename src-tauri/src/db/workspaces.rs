@@ -77,10 +77,23 @@ impl Database {
         Ok(result)
     }
 
-    pub fn delete_workspace(&self, id: &str) -> Result<()> {
+    pub fn delete_workspace(&self, id: &str) -> Result<WorkspaceDeletion> {
+        let tx = self.conn.unchecked_transaction()?;
+        let session_ids: Vec<String> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM sessions WHERE workspace_id = ?1")?;
+            let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let thread_ids = self.delete_threads_of_sessions(&tx, &session_ids)?;
         self.conn
             .execute("DELETE FROM workspaces WHERE id = ?1", [id])?;
-        Ok(())
+        tx.commit()?;
+        Ok(WorkspaceDeletion {
+            thread_ids,
+            session_ids,
+        })
     }
 
     /// Rewrite sort_order for every id in `ordered_ids` in a single transaction.

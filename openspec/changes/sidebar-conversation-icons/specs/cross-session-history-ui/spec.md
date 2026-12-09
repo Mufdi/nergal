@@ -31,14 +31,14 @@ The system SHALL show, on a `SessionRow`, one small icon per conversation the se
 
 ### Requirement: New messages blink instead of opening the panel
 
-A new cross-session message SHALL NOT open or switch the right panel. It SHALL make the conversation icon of that conversation blink in the rows of every participant session for 4 seconds; a second message during the blink SHALL restart the 4 seconds. The per-session open-conversation memory SHALL still update as before. The blink SHALL respect reduced-motion (no animation, a static highlight for the same 4 seconds).
+A new cross-session message SHALL NOT open or switch the right panel. It SHALL make the conversation icon of that conversation blink in the rows of every participant session for 10 seconds, and those rows SHALL glow with the color of the conversation icon for the same time; a second message during the blink SHALL restart the 10 seconds. The per-session open-conversation memory SHALL still update as before. The blink SHALL respect reduced-motion (no animation, a static icon and row highlight for the same 10 seconds).
 
 #### Scenario: Message arrives with the panel closed
 
 - **GIVEN** the right panel is collapsed
 - **WHEN** a message arrives in conversation `{A, B}`
 - **THEN** the right panel SHALL stay collapsed
-- **AND** the `{A, B}` icon SHALL blink in the rows of `A` and `B` for 4 seconds
+- **AND** the `{A, B}` icon SHALL blink and the rows of `A` and `B` SHALL glow for 10 seconds
 
 ### Requirement: Clear a session's conversations
 

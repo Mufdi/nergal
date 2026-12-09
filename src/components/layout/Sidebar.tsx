@@ -40,7 +40,7 @@ import { SessionRow } from "@/components/session/SessionRow";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { ProjectPickerModal } from "@/components/session/ProjectPickerModal";
 import { AgentPickerModal } from "@/components/session/AgentPickerModal";
-import { ClearChatsDialog } from "@/components/session/ClearChatsDialog";
+import { PickerDialog } from "@/components/ui/PickerDialog";
 import {
   SIDEBAR_SELECTED_SESSION_SELECTOR as SELECTED_ROW_IN_SIDEBAR,
   clearChatsPlan,
@@ -48,6 +48,7 @@ import {
   type ClearChatsOption,
 } from "@/lib/sidebarConversations";
 import { crossSessionConversationsAtom } from "@/stores/crossSession";
+import { sessionColorMapAtom, NEUTRAL_SESSION_COLOR } from "@/stores/sessionColors";
 import { leaderPendingAtom } from "@/stores/leader";
 import { invoke } from "@/lib/tauri";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -71,6 +72,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const focusZone = useAtomValue(focusZoneAtom);
   const isActive = focusZone === "sidebar";
   const config = useAtomValue(configAtom);
+  const sessionColors = useAtomValue(sessionColorMapAtom);
   const isPulsing = useFocusPulse(isActive);
   const showAccent = config.panel_focus_pulse ? isPulsing : isActive;
   const borderClass = showAccent ? "border-primary" : "border-border";
@@ -325,13 +327,25 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
   return (
     <div className="flex h-full flex-col outline-none" tabIndex={-1} data-focus-zone="sidebar" onMouseDown={handleSidebarFocus} onKeyDown={handleSidebarKeyDown}>
-      <ClearChatsDialog
+      <PickerDialog
         open={clearOpen}
         onOpenChange={(open) => {
           setClearOpen(open);
           if (!open && clearChats) focusSessionRow(clearChats.sessionId);
         }}
-        options={clearChats?.options ?? []}
+        title="Clear chats"
+        description="Pick a conversation to delete"
+        ariaLabel="Conversations to delete"
+        confirmLabel="delete"
+        options={(clearChats?.options ?? []).map((option) => ({
+          ...option,
+          separated: option.destructive,
+          dots: option.destructive
+            ? undefined
+            : option.conversations[0].participants
+                .filter((p) => p !== clearChats?.sessionId)
+                .map((p) => (sessionColors[p] ?? NEUTRAL_SESSION_COLOR).dot),
+        }))}
         onPick={(option) => {
           void deleteConversations(option.conversations);
         }}

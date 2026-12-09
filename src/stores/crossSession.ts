@@ -76,7 +76,7 @@ export interface CrossSessionConversationThread {
 
 export const crossSessionBlinkAtom = atom<Record<string, number>>({});
 
-const BLINK_MS = 4000;
+const BLINK_MS = 10_000;
 const blinkTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function startBlink(store: Store, key: string): void {

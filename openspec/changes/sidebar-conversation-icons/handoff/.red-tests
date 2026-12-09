@@ -1,7 +1,8 @@
 6ee2ea68afdcf8d3021ff74f81b73262ccbd3b5d src-tauri/src/mcp/clear_conversations_tests.rs
-55b4285108668290ee7607cf962836f3ccd748dc src/stores/crossSessionBlink.test.ts
+5f437770f15b95914bc494009c5feb2c5a23c3e9 src/stores/crossSessionBlink.test.ts
 b08a16cb9527788ebf68642ec19d0c69e6663ba3 src/lib/sidebarConversations.test.ts
 e50b1fa8bd91cf460fdd621d37ffdcee16be349e src/lib/sidebarHintsClear.test.ts
 5506146b7e1da9d380a418eacd977128ced89900 src/lib/sidebarConversationsReview.test.ts
 1a4fa33cc5d4e2c2376a8e2d13051a28d61ea640 src/stores/crossSessionBlinkReview.test.ts
 eea8b89ec6be8142426eafd0a62957767dbd28d4 src-tauri/src/mcp/clear_conversations_review_tests.rs
+64bd0d3173d8deaee9189c1a033edfefd5b71a69 src/lib/sidebarGlow.test.ts

@@ -63,44 +63,44 @@ describe("crossmsg:new blink", () => {
     expect(store.get(activePanelViewAtom)).toBe("plan");
   });
 
-  it("sets the blink for the conversation key with a 4 s expiry", async () => {
+  it("sets the blink for the conversation key with a 10 s expiry", async () => {
     const { store } = await setup();
 
     message();
 
-    expect(store.get(crossSessionBlinkAtom)["A|B"]).toBe(START + 4000);
+    expect(store.get(crossSessionBlinkAtom)["A|B"]).toBe(START + 10000);
   });
 
-  it("clears the blink after 4 s", async () => {
+  it("clears the blink after 10 s", async () => {
     const { store } = await setup();
     message();
 
-    vi.advanceTimersByTime(4001);
+    vi.advanceTimersByTime(10001);
 
     expect(blinking(store, "A|B")).toBe(false);
   });
 
-  it("a second message at +3 s extends the blink to +7 s", async () => {
+  it("a second message at +8 s extends the blink to +18 s", async () => {
     const { store } = await setup();
     message();
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(8000);
 
     message();
 
-    expect(store.get(crossSessionBlinkAtom)["A|B"]).toBe(START + 7000);
-    vi.advanceTimersByTime(2000);
+    expect(store.get(crossSessionBlinkAtom)["A|B"]).toBe(START + 18000);
+    vi.advanceTimersByTime(9000);
     expect(blinking(store, "A|B")).toBe(true);
-    vi.advanceTimersByTime(2001);
+    vi.advanceTimersByTime(1001);
     expect(blinking(store, "A|B")).toBe(false);
   });
 
   it("blinks conversations independently", async () => {
     const { store } = await setup();
     message(["A", "B"]);
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(8000);
     message(["A", "C"]);
 
-    vi.advanceTimersByTime(1500);
+    vi.advanceTimersByTime(2500);
 
     expect(blinking(store, "A|B")).toBe(false);
     expect(blinking(store, "A|C")).toBe(true);

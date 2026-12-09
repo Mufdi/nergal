@@ -44,3 +44,8 @@ Bare `X` acts only on the keyboard-selected row while `focusZoneAtom === "sideba
 - `X` matches `KeyX` or `key === "x"` on purpose: WebKitGTK may leave `code` empty (same rule as `G` in FRI-675).
 - The pending-delivery note counts any message with `agent_consumed_at IS NULL`, including old ones to ended sessions: noisy but true; accepted. The query is a scan per refresh; fine at current table sizes.
 - The delete command releases the DB guard before emitting and returns early on empty input.
+
+## Revision 1: walk feedback (2026-12-09)
+
+- The blink lasts 10 s and the whole row glows with the conversation color: at 4 s on the icon alone the user missed it unless they watched the sidebar (user choice "Parpadeo más largo").
+- The Clear chats dialog is restyled: the title touched the close button, and the list's focus ring drew an orange frame around every option. The option list becomes a shared session/conversation picker that the Cross-session `G` picker also uses.

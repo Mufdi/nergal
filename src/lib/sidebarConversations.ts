@@ -74,6 +74,20 @@ export function rowConversationIcons(
   };
 }
 
+export function rowGlowColor(
+  sessionId: string,
+  conversations: readonly CrossSessionConversation[],
+  colors: Readonly<Record<string, SessionColor>>,
+  blinking: ReadonlySet<string>,
+): SessionColor | null {
+  let newest: CrossSessionConversation | null = null;
+  for (const c of conversations) {
+    if (!blinking.has(c.key) || !c.participants.includes(sessionId)) continue;
+    if (!newest || (c.last_message_at ?? 0) >= (newest.last_message_at ?? 0)) newest = c;
+  }
+  return newest ? peerColor(sessionId, newest, colors) : null;
+}
+
 export interface ClearChatsOption {
   id: string;
   label: string;

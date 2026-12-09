@@ -28,7 +28,7 @@ import { programStatusMapAtom } from "@/stores/programStatus";
 import { isAwaitingSession } from "@/lib/sessionIndicatorState";
 import { crossSessionBlinkAtom, crossSessionConversationsAtom } from "@/stores/crossSession";
 import { sessionColorMapAtom } from "@/stores/sessionColors";
-import { blinkingKeys, rowConversationIcons } from "@/lib/sidebarConversations";
+import { blinkingKeys, rowConversationIcons, rowGlowColor } from "@/lib/sidebarConversations";
 import { SessionIndicator } from "./SessionIndicator";
 import claudeIcon from "@/assets/agents/claude.svg";
 import codexIcon from "@/assets/agents/codex.png";
@@ -141,6 +141,10 @@ export function SessionRow({
       (id) => sessionNames.get(id) ?? id.slice(0, 8),
     );
   }, [session.id, conversations, sessionColors, blinkExpiry, sessionNames]);
+  const glowColor = useMemo(
+    () => rowGlowColor(session.id, conversations, sessionColors, blinkingKeys(blinkExpiry, Date.now())),
+    [session.id, conversations, sessionColors, blinkExpiry],
+  );
   const blinkRing = (blinking: boolean) =>
     blinking ? (isAwaiting ? "ring-1 ring-primary" : "ring-1 ring-primary motion-safe:animate-pulse") : "";
 
@@ -164,7 +168,7 @@ export function SessionRow({
         if (openPlacement(e) === "beside") onOpenBeside();
         else onSelect();
       }}
-      className={`group flex w-full items-center gap-1.5 ${shortcutNumber != null ? "pl-3" : "pl-7"} pr-3 py-1 text-left transition-colors cursor-pointer ${
+      className={`group relative isolate flex w-full items-center gap-1.5 ${shortcutNumber != null ? "pl-3" : "pl-7"} pr-3 py-1 text-left transition-colors cursor-pointer ${
         isActive
           ? "bg-secondary/60 text-foreground shadow-[inset_2px_0_0_0_var(--color-primary)]"
           : "hover:bg-secondary/60 hover:text-foreground text-foreground/70"
@@ -175,6 +179,13 @@ export function SessionRow({
   return (
     <ContextMenuRoot {...menu.rootProps}>
     <ContextMenuTrigger render={rowElement}>
+      {glowColor && (
+        <span
+          aria-hidden="true"
+          data-session-glow
+          className={`pointer-events-none absolute inset-0 -z-10 rounded-sm ring-1 ring-inset ring-current ${glowColor.text} ${glowColor.bubble} motion-safe:animate-pulse`}
+        />
+      )}
       {shortcutNumber != null && (
         <Tooltip>
           <TooltipTrigger render={<span className="flex size-4 shrink-0 items-center justify-center rounded-sm bg-muted/50 text-[9px] font-medium tabular-nums text-muted-foreground" />}>

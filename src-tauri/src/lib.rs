@@ -584,6 +584,7 @@ pub fn run() {
             commands::count_spec_annotations_by_prefix,
             // Setup command
             commands::send_notification,
+            commands::set_notification_level,
             commands::setup_hooks,
             commands::setup_hooks_status,
             commands::setup_codex_hooks_status,

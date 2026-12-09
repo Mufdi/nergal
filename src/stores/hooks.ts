@@ -31,7 +31,8 @@ import { KITTY_CAPPED_DESCRIPTION, KITTY_CAPPED_TITLE, kittyCappedNotice } from 
 import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
 import { loadWorktreeRequests } from "./worktreeGate";
-import { notify } from "@/lib/notifications";
+import { notify, pruneNotificationLimits } from "@/lib/notifications";
+import { notificationKindFor } from "@/lib/notificationPolicy";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
 type Store = ReturnType<typeof getDefaultStore>;
@@ -198,12 +199,17 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
           const stoppedAgentId = get(workspacesAtom)
             .flatMap((w) => w.sessions)
             .find((session) => session.id === sid)?.agent_id;
-          notify(stopNotificationTitle(stoppedAgentId), stop_reason ?? "completed");
+          notify(
+            notificationKindFor({ event: "stop", backgroundTasks: event.background_tasks }),
+            sid,
+            stopNotificationTitle(stoppedAgentId),
+            stop_reason ?? "completed",
+          );
           break;
         }
         case "task_completed": {
           set(addActivityAtom, { sessionId: sid, entry: createActivity("task", `Task completed: ${tool_name ?? "unknown"}`) });
-          notify("Task completed", tool_name ?? "unknown");
+          notify(notificationKindFor({ event: "task_completed" }), sid, "Task completed", tool_name ?? "unknown");
           break;
         }
         case "session_start": {
@@ -217,6 +223,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
           set(pendingAttentionAtom, (prev) => clearKey(prev, sid));
           set(pendingAsksAtom, (prev) => clearKey(prev, sid));
           set(addActivityAtom, { sessionId: sid, entry: createActivity("session", "Session ended") });
+          pruneNotificationLimits(sid);
           break;
         }
         case "subagent_start": {
@@ -366,7 +373,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
         set(activePanelViewAtom, "plan");
         set(expandRightPanelAtom, (prev: number) => prev + 1);
       }
-      notify("Plan ready", payload.path.split("/").pop() ?? "Plan");
+      notify(notificationKindFor({ event: "plan" }), sid, "Plan ready", payload.path.split("/").pop() ?? "Plan");
     }),
   );
 
@@ -376,7 +383,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       if (!sid) return;
       set(pendingAsksAtom, (prev) => ({ ...prev, [sid]: true }));
       set(addActivityAtom, { sessionId: sid, entry: createActivity("session", "Claude is asking a question") });
-      notify("Claude needs input", "Answer in the terminal");
+      notify(notificationKindFor({ event: "question" }), sid, "Claude needs input", "Answer in the terminal");
     }),
   );
 
@@ -439,7 +446,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       set(addActivityAtom, { sessionId: sid, entry: createActivity("session", `Permission denied: ${tool}`, reason) });
       if (userWasAsked) {
         set(toastsAtom, { message: `Permission denied: ${tool}`, description: reason, type: "error" });
-        notify("Permission denied", `${tool}: ${reason}`);
+        notify(notificationKindFor({ event: "permission_denied" }), sid, "Permission denied", `${tool}: ${reason}`);
       }
     }),
   );
@@ -457,7 +464,12 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
           sessionId: sid,
           entry: createActivity("session", notificationAttentionMessage(payload.notification_type), detail),
         });
-        notify("Claude needs attention", detail ?? `Type: ${ntype}`);
+        notify(
+          notificationKindFor({ event: "notification", notificationType: payload.notification_type }),
+          sid,
+          "Claude needs attention",
+          detail ?? `Type: ${ntype}`,
+        );
       },
     ),
   );
@@ -470,7 +482,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
         sessionId: sid,
         entry: createActivity("subagent", "Background agent finished", payload.message ?? undefined),
       });
-      notify("Background agent finished", payload.message ?? "");
+      notify(notificationKindFor({ event: "background_agent" }), sid, "Background agent finished", payload.message ?? "");
       if (shouldClearOnBackgroundCompletion(get(pendingAttentionAtom)[sid])) {
         set(pendingAttentionAtom, (prev) => clearKey(prev, sid));
       }

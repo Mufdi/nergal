@@ -1,0 +1,32 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "desktop-notification-policy",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-672",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE",
+    "note": "R1 14 findings (2 high) all applied; low risk cap reached by policy (stop after R1 with no open high)"
+  },
+  "interview_answers": {
+    "events": "Notify when the agent waits for the user (input, attention, plan) and when it is idle for real; not per intermediate turn (user, 2026-12-09).",
+    "idle_rule": "Stop with no pending background_tasks notifies immediately, no grace period (user, 2026-12-09).",
+    "limit": "1 notification per 5 minutes per session (user, 2026-12-09).",
+    "setting": "Settings with 3 levels: All / Only when waiting (default) / None (user, 2026-12-09).",
+    "focus": "User believes notifications pile up while Nergal is focused; validate (user, 2026-12-09)."
+  },
+  "events": [
+    {
+      "ts": "2026-12-09",
+      "type": "validated",
+      "note": "validate OK, iprev R1 applied"
+    }
+  ]
+}

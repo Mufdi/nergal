@@ -79,6 +79,7 @@ export interface Config {
   reading_mode_terminal?: boolean;
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;
+  notification_level?: "all" | "waiting" | "none";
 }
 
 export interface CrossSessionConfig {

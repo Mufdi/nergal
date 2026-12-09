@@ -928,10 +928,7 @@ struct TauriEffects {
 
 impl SyncEffects for TauriEffects {
     fn notify(&mut self, title: &str, body: &str) {
-        // Routed through crate::notify::send: Linux uses notify-send (primary
-        // path per Decision 3a — plugin's Ok(()) indistinguishable from silent
-        // no-display under WebKitGTK); macOS uses the notification plugin.
-        crate::notify::send(&self.app, title, body);
+        crate::notify::send_tracker(&self.app, "clickup", title, body);
     }
 
     fn emit_changed(&mut self) {

@@ -1062,6 +1062,14 @@ function linearSyncStateLabel(s: LinearSyncStatus): string {
   }
 }
 
+type NotificationLevelValue = NonNullable<Config["notification_level"]>;
+
+const NOTIFICATION_LEVEL_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "waiting", label: "Only when an agent waits for you" },
+  { value: "none", label: "None" },
+];
+
 const LINEAR_VIEW_OPTIONS = [
   { value: "mine", label: "My issues" },
   { value: "state", label: "State" },
@@ -1849,6 +1857,24 @@ function AppearanceSection({
   /// customs on every editor open + close with no edits.
   const [draftCustom, setDraftCustom] = useState<CustomTheme | null>(null);
 
+  const pushToast = useSetAtom(toastsAtom);
+  const notificationSaving = useRef(false);
+
+  async function handleNotificationLevel(level: string) {
+    if (notificationSaving.current) return;
+    notificationSaving.current = true;
+    const previous = config.notification_level ?? "waiting";
+    setConfig((prev) => ({ ...prev, notification_level: level as NotificationLevelValue }));
+    try {
+      await invoke("set_notification_level", { level });
+    } catch (e) {
+      setConfig((prev) => ({ ...prev, notification_level: previous }));
+      pushToast({ message: "Could not save notification setting", description: String(e), type: "error" });
+    } finally {
+      notificationSaving.current = false;
+    }
+  }
+
   const customs = config.custom_themes;
   const editingCustom = editingId
     ? customs.find((c) => c.id === editingId)
@@ -2102,6 +2128,19 @@ function AppearanceSection({
           <span className="font-medium">Full-width tables in reading mode</span>
           <span className="text-xs text-muted-foreground">Markdown tables in the right panel use the whole panel width while reading mode narrows the text. The terminal is not affected.</span>
         </label>
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="setting-notification_level">Notifications</Label>
+        <Select
+          id="setting-notification_level"
+          value={config.notification_level ?? "waiting"}
+          onValueChange={handleNotificationLevel}
+          options={NOTIFICATION_LEVEL_OPTIONS}
+        />
+        <p className="text-xs text-muted-foreground">
+          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". Applies immediately.
+        </p>
       </div>
     </div>
   );

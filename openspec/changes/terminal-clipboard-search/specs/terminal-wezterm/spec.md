@@ -170,7 +170,7 @@ The backend SHALL provide a search over one terminal's screen and scrollback, gi
 - **THEN** it SHALL answer `unavailable` and the scroll offset SHALL NOT change
 
 ### Requirement: The find bar drives the search
-The find bar SHALL be a small bar anchored to the top right of the terminal it searches. It SHALL hold a text input, a match counter, a case toggle, previous and next buttons, and a close button. Typing SHALL search after a pause of at most 150 ms, with the query as written. The counter SHALL read `n of m`, or `No results` for a non-empty query with no match. When the search is truncated the counter SHALL read `n of 10000+`. The search is a snapshot: matches are computed when the query or the case toggle changes, and on Enter and Shift+Enter when the snapshot is stale. New output SHALL NOT change the matches, the counter or the viewport. Matches of the snapshot that are inside the visible viewport SHALL be highlighted on the canvas, and the current match SHALL be drawn in a stronger color. Enter SHALL go to the next match and Shift+Enter to the previous, wrapping around. Only a query change, Enter and Shift+Enter SHALL scroll the viewport to a match. For a new query the current match SHALL be the newest match at or above the last visible row, or the first match when every match is below it. The snapshot is stale when the column count or the screen (primary versus alternate) differs from the one it was taken on, or when the scroll command answers `stale`. While it is stale no highlight SHALL show, and Enter or Shift+Enter SHALL run a new search, as for a new query, and go to the match it picks, with no further step. Enter pressed while a typed query is still waiting for its search SHALL run that search at once and go to the match it picks. Only the latest search request SHALL be applied: a response for an older request, for a closed bar or for a removed terminal SHALL be ignored, and at most one search SHALL run at a time. Esc SHALL close the bar, remove every highlight and return keyboard focus to the terminal. `Ctrl+Shift+F` with the bar already open SHALL focus the input and select its text, keeping the query. The bar SHALL keep the input focused against zone changes and clicks on the bar, and a click on the bar SHALL set the focus zone and the focused pane of the terminal it belongs to. A terminal hidden without a blur event SHALL NOT keep the focus guard on. Tab SHALL move focus inside the bar in the center terminal and in the quake shell. While the bar is open the scroll indicator SHALL move below it. Typing, Tab and Esc in the bar SHALL NOT reach the PTY. The bar and its state SHALL belong to one terminal: another terminal's search is not affected.
+The find bar SHALL be a small bar anchored to the top right of the terminal it searches. It SHALL hold a text input, a match counter, a case toggle, previous and next buttons, and a close button. Typing SHALL search after a pause of at most 150 ms, with the query as written. The counter SHALL read `n of m`, or `No results` for a non-empty query with no match. When the search is truncated the counter SHALL read `n of 10000+`. The search is a snapshot: matches are computed when the query or the case toggle changes, and on Enter and Shift+Enter when the snapshot is stale. New output SHALL NOT change the matches, the counter or the viewport. Matches of the snapshot that are inside the visible viewport SHALL be highlighted on the canvas, and the current match SHALL be drawn in a stronger color. Enter SHALL go to the next match and Shift+Enter to the previous, wrapping around. Only a query change, Enter and Shift+Enter SHALL scroll the viewport to a match. For a new query the current match SHALL be the newest match at or above the last visible row, or the first match when every match is below it. The snapshot is stale when the reflow epoch or the screen (primary versus alternate) differs from the one it was taken on, or when the scroll command answers `stale`. The reflow epoch counts column changes, so a column change followed by a return to the same column count is still stale. While it is stale no highlight SHALL show, and Enter or Shift+Enter SHALL run a new search, as for a new query, and go to the match it picks, with no further step. Enter pressed while a typed query is still waiting for its search SHALL run that search at once and go to the match it picks. Only the latest search request SHALL be applied: a response for an older request, for a closed bar or for a removed terminal SHALL be ignored, and at most one search SHALL run at a time. Esc SHALL close the bar, remove every highlight and return keyboard focus to the terminal. `Ctrl+Shift+F` with the bar already open SHALL focus the input and select its text, keeping the query. The bar SHALL keep the input focused against zone changes and clicks on the bar, and a click on the bar SHALL set the focus zone and the focused pane of the terminal it belongs to. A terminal hidden without a blur event SHALL NOT keep the focus guard on. Tab SHALL move focus inside the bar in the center terminal and in the quake shell. While the bar is open the scroll indicator SHALL move below it. Typing, Tab and Esc in the bar SHALL NOT reach the PTY. A click on any control of the bar, or Tab onto one, SHALL keep keyboard focus in the bar, and an explicit request to focus the terminal (`Ctrl+Ñ`, the focus-terminal shortcut, `leader .`) SHALL move focus to the terminal and leave the bar open. When the scroll command answers `unavailable` (alt screen) Enter SHALL still advance the current match and the counter, repaint the current highlight and not scroll. Enter pressed while the search for the typed query is in flight SHALL go to that search's picked match when it arrives and SHALL NOT navigate the previous query's matches. The bar and its state SHALL belong to one terminal: another terminal's search is not affected.
 
 #### Scenario: Type to search and highlight
 - **GIVEN** the find bar is open over a terminal showing `build ok` and `build failed`
@@ -207,9 +207,10 @@ The find bar SHALL be a small bar anchored to the top right of the terminal it s
 - **THEN** the PTY SHALL receive no input
 
 #### Scenario: Case toggle
-- **GIVEN** the screen holds `Error` and `error`, and the query is `error`
+- **GIVEN** the screen holds `Error: boom` and `error again`, and the query is `error`
 - **WHEN** the user turns the case toggle on
 - **THEN** the counter SHALL read `1 of 1`
+- **AND** the one highlighted match SHALL be the one in `error again`
 
 #### Scenario: New output does not touch the snapshot
 - **GIVEN** the find bar shows `1 of 1` for `ok` and the viewport is scrolled to that match
@@ -229,6 +230,32 @@ The find bar SHALL be a small bar anchored to the top right of the terminal it s
 - **WHEN** later output pushes that row out of the scrollback and the user presses Shift+Enter
 - **THEN** the scroll command SHALL answer `stale`
 - **AND** a new search SHALL run and the viewport SHALL go to the match it picks
+
+#### Scenario: Column round trip is still stale
+- **GIVEN** the bar shows `2 of 5` at 80 columns
+- **WHEN** the terminal is resized to 60 columns, receives output, and is resized back to 80 columns
+- **THEN** the highlights SHALL stay hidden and pressing Enter SHALL run a new search
+
+#### Scenario: Click on a bar button keeps the focus
+- **GIVEN** the right panel holds focus and the bar is open
+- **WHEN** the user clicks the next button
+- **THEN** the focus zone SHALL become `terminal` and keyboard focus SHALL stay in the bar, so a following Enter reaches the bar and not the PTY
+
+#### Scenario: Focus the terminal on request
+- **GIVEN** the find input holds focus
+- **WHEN** the user presses `Ctrl+Ñ` or the focus-terminal shortcut
+- **THEN** the terminal SHALL take keyboard focus and the bar SHALL stay open
+
+#### Scenario: Enter while the typed query is searching
+- **GIVEN** the bar shows matches for `dep` and the search for `deploy` is in flight
+- **WHEN** the user presses Enter
+- **THEN** no scroll SHALL happen for the `dep` matches and no second search SHALL start
+- **AND** when the `deploy` search answers, the viewport SHALL go to the match it picks
+
+#### Scenario: Enter on the alternate screen
+- **GIVEN** the bar holds matches taken on the alternate screen and the scroll command answers `unavailable`
+- **WHEN** the user presses Enter
+- **THEN** the counter and the current highlight SHALL advance and the viewport SHALL NOT scroll
 
 #### Scenario: Screen switch hides the highlights
 - **GIVEN** the bar shows `2 of 5` on the primary screen
@@ -284,12 +311,17 @@ The find bar SHALL be a small bar anchored to the top right of the terminal it s
 - **THEN** the matches SHALL come from that shell's own screen and scrollback
 
 ### Requirement: Grid updates report the first visible row
-Each grid update SHALL carry `viewportTop`, the stable row index of the first row of the visible window, so the frontend can place search matches. The differ SHALL treat a change of `viewportTop` as a reason to emit an update.
+Each grid update and snapshot SHALL carry `viewportTop`, the stable row index of the first row of the visible window, so the frontend can place search matches, and `reflowEpoch`, the counter that increases whenever the column count changes. The differ SHALL treat a change of either as a reason to emit an update.
 
 #### Scenario: Viewport top follows scrolling
 - **GIVEN** a terminal at the live bottom with `viewportTop` equal to V
 - **WHEN** the user scrolls 3 lines up
 - **THEN** the next update SHALL carry `viewportTop` equal to V - 3
+
+#### Scenario: Reflow epoch follows column changes
+- **GIVEN** a terminal at 80 columns with `reflowEpoch` equal to E
+- **WHEN** it is resized to 60 columns and back to 80 columns
+- **THEN** the next update SHALL carry `reflowEpoch` equal to E + 2, and a rows-only resize SHALL leave it unchanged
 
 #### Scenario: Viewport top follows output
 - **GIVEN** a terminal pinned to the live bottom with a full scrollback ring that discards its oldest rows

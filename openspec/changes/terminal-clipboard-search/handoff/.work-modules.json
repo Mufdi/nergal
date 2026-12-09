@@ -8,11 +8,11 @@
     "id": "FRI-685",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 3,
+    "verdict": "REVISE-capped"
   },
   "interview_answers": {
     "osc52_write": "A program writing OSC 52 copies to the system clipboard through the existing arboard path. Cap 1 MiB decoded, larger payloads are dropped. Same Copied to clipboard toast as copy-on-select.",
@@ -26,7 +26,17 @@
     "search_scroll": "Reversible default: the current match is centered in the viewport.",
     "viewport_top": "Reversible default: GridUpdate carries viewportTop so highlights of the snapshot track scrolling without a new search.",
     "search_model": "Snapshot search: matches are computed when the query changes or on Enter/Shift+Enter. New output never updates matches, the counter or the viewport on its own. If the content moved (resize reflow, scrollback eviction), Enter re-searches before navigating.",
-    "anchor_full_ring": "Reversible default: the scroll anchor with a full scrollback ring is out of scope (pre-existing), tracked as a follow-up."
+    "anchor_full_ring": "Reversible default: the scroll anchor with a full scrollback ring is out of scope (pre-existing), tracked as a follow-up.",
+    "lock_budget": "Reversible default: at most 10 ms under the session lock to copy 10,000x200 rows; over it, the chunked copy fallback of design D5 ships."
   },
-  "events": []
+  "events": [
+    {
+      "event": "iprev-cap",
+      "detail": "round 3 REVISE, all findings addressed, no round 4 (cap 3, risk low)"
+    },
+    {
+      "event": "validated",
+      "detail": "openspec validate terminal-clipboard-search"
+    }
+  ]
 }

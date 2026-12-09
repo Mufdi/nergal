@@ -149,3 +149,8 @@ Gates 1–3 (clippy, tests, fmt, tsc, vitest) in the merge section above.
 - Gates: `cargo test --lib` 2381 passed, 5 ignored; clippy clean (pre-existing `pulldown-cmark` note); fmt clean; `work-gates.sh main`: 6a–6d PASS, 24 locks unchanged.
 - Upgrade path: the startup dialog "Connect Nergal to Claude Code" appears because the hook status compares the settings with `HOOKS`; the user picks Configure.
 - Locked-test ruling (orchestrator, fixture literal only): a pre-existing test in `setup_status_tests.rs` held a real home path in an unasserted fixture command; the git path hook blocked the commit. Rewritten to the file's `/home/u/` placeholder; re-locked.
+
+## Walk complete (2026-12-08)
+
+- Installed `.deb` from `1e138962`. A1, A2 (8.6) PASS; E1 hook setup prompt PASS; B1, B2, B3 (Claude Code and Codex, tab close and app close) PASS; C1, C2 (deadline lowered to 30 s, restored to 3600 s afterwards) PASS.
+- Final gates on this tree: `cargo test --lib` 2381 passed, clippy and fmt clean, `npx tsc --noEmit` clean, `pnpm test` 1574 passed, `work-gates.sh` PASS.

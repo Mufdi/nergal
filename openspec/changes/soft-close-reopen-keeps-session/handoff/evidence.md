@@ -16,3 +16,4 @@ No important findings: no closed session leaks its PTY, no open session is destr
 3. The button advertised the binding, but in the panel zone it only reopened panel tabs: it now restores the session when no panel tab is waiting (spec scenario added; pinned by `src/stores/reopenLastTabPanelZone.test.ts`).
 4. The explicit "replaced toast" dismissal in `softCloseSessionAction` was unreachable (the subscription already dropped it): removed; the pending filter stays.
 5. The module-level subscriptions leaked under Vite HMR: unsubscribed in `import.meta.hot.dispose`.
+- Walk (2026-12-08, installed `.deb` from `1e138962`): D1 tab reopen, D2 pane reopen, D3 Undo label and Ctrl+Shift+T all PASS.

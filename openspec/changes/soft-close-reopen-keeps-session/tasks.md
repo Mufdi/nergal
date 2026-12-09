@@ -9,4 +9,4 @@
 
 - [x] 2.1 `npx tsc --noEmit && pnpm test`
 - [x] 2.2 `~/.claude/skills/work/scripts/work-gates.sh <base> soft-close-reopen-keeps-session`
-- [ ] 2.3 Manual walk (installed `.deb`): close a session tab, reopen it from the sidebar before the 5 s toast ends, wait 10 s, and confirm the terminal keeps its content and its agent process.
+- [x] 2.3 Manual walk (installed `.deb`): close a session tab, reopen it from the sidebar before the 5 s toast ends, wait 10 s, and confirm the terminal keeps its content and its agent process.

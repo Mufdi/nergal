@@ -61,9 +61,9 @@ Read `implementation.md` first: it holds the verified facts, execution order and
 
 ## 8. Verification
 
-- [ ] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`
-- [ ] 8.2 `npx tsc --noEmit && pnpm test`
-- [ ] 8.3 `~/.claude/skills/work/scripts/work-gates.sh <base> cross-session-thread-lifecycle`
-- [ ] 8.4 Manual walk (installed `.deb`): resume a Claude Code session by hand, send it a message from another session without typing in it, and confirm it arrives.
-- [ ] 8.5 Manual walk: two sessions exchange messages, wait past the deadline (temporarily lower `deadline_secs`), send again, and confirm the same thread reopens and `list_threads` shows a summary (summary backend on).
-- [ ] 8.6 Installed-build check before the walk: send a message to a Claude Code session sitting at its resume dialog and to a Codex session at a startup prompt; record the root status each reports and confirm nothing is pasted. Blocking (security review): a gap becomes a regression test and a fix in group 4 before the walk.
+- [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`
+- [x] 8.2 `npx tsc --noEmit && pnpm test`
+- [x] 8.3 `~/.claude/skills/work/scripts/work-gates.sh <base> cross-session-thread-lifecycle`
+- [x] 8.4 Manual walk (installed `.deb`): resume a Claude Code session by hand, send it a message from another session without typing in it, and confirm it arrives.
+- [x] 8.5 Manual walk: two sessions exchange messages, wait past the deadline (temporarily lower `deadline_secs`), send again, and confirm the same thread reopens and `list_threads` shows a summary (summary backend on).
+- [x] 8.6 Installed-build check before the walk: send a message to a Claude Code session sitting at its resume dialog and to a Codex session at a startup prompt; record the root status each reports and confirm nothing is pasted. Blocking (security review): a gap becomes a regression test and a fix in group 4 before the walk.

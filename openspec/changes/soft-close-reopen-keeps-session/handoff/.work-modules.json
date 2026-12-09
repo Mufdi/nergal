@@ -18,5 +18,11 @@
     "scope": "Found in the FRI-658 walk (2026-12-08); the user asked to fix it before continuing the walk.",
     "undo_shortcut": "No Ctrl+Z binding; show the existing reopen-tab binding in the toast button (user, 2026-12-08)."
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-12-08T23:30:00-03:00",
+      "type": "yield",
+      "note": "iprev 1 round REVISE (5 accepted items applied); adversarial review 0 important + 5 nits fixed; Red 23 tests (12 red); walk D1-D3 pass first time."
+    }
+  ]
 }

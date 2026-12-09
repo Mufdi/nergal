@@ -44,6 +44,11 @@
       "ts": "2026-12-03",
       "type": "validated",
       "note": "openspec validate OK after R5 fixes; R5 confirmed the owner-based redesign holds (all settle/end interleavings end in requeue or duplicate) and raised 2 medium + 4 low, all applied: reader-thread requeue off-thread, explicit no-owner key, sequence-bounded clears, SessionEnd owner check, pid union, invariant scoped to process-group targets; ready_for_wake signature change named in tasks."
+    },
+    {
+      "ts": "2026-12-08T23:30:00-03:00",
+      "type": "yield",
+      "note": "iprev 5 rounds (R1 12 defects); reviewers: adversarial 5 important + re-review 2 important, frontend 3 important, security 2 important; walk defects 2 (wake reservation leaked on empty drains; UserPromptSubmit sender not installed) + 1 pre-existing bug spun off as FRI-669; Red conflicts 6 (G1 depth ruling, fake ready_for_wake, event name, unused import, fmt on locked tests x2, fixture path literal); gate failures: pre-existing fmt on main; walk passes 4 (A1-A2, B1-B3, C1-C2, D/E)."
     }
   ]
 }

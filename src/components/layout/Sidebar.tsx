@@ -26,6 +26,7 @@ import {
 import { Hint, HintBar } from "@/components/ui/hint-bar";
 import {
   workspacesAtom,
+  sessionNameMapAtom,
   activeSessionIdAtom,
   selectedWorkspaceIdAtom,
   type Workspace,
@@ -39,6 +40,15 @@ import { SessionRow } from "@/components/session/SessionRow";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { ProjectPickerModal } from "@/components/session/ProjectPickerModal";
 import { AgentPickerModal } from "@/components/session/AgentPickerModal";
+import { ClearChatsDialog } from "@/components/session/ClearChatsDialog";
+import {
+  SIDEBAR_SELECTED_SESSION_SELECTOR as SELECTED_ROW_IN_SIDEBAR,
+  clearChatsPlan,
+  isClearChatsKey,
+  type ClearChatsOption,
+} from "@/lib/sidebarConversations";
+import { crossSessionConversationsAtom } from "@/stores/crossSession";
+import { leaderPendingAtom } from "@/stores/leader";
 import { invoke } from "@/lib/tauri";
 import * as terminalService from "@/components/terminal/terminalService";
 import { TasksIsland } from "@/components/tasks/TasksIsland";
@@ -68,6 +78,8 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const controller = useSidebarController(collapsed);
   const { workspaces, activeSession } = controller;
 
+  const [clearChats, setClearChats] = useState<{ sessionId: string; options: ClearChatsOption[] } | null>(null);
+  const [clearOpen, setClearOpen] = useState(false);
   const [hintsArmed, setHintsArmed] = useState(false);
   const [widthBand, setWidthBand] = useState<SidebarHintMode>("hidden");
   const prevZoneRef = useRef(focusZone);
@@ -154,6 +166,90 @@ export function Sidebar({ collapsed }: SidebarProps) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  useEffect(() => {
+    function onClearChats(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const selected = document.querySelector<HTMLElement>(SELECTED_ROW_IN_SIDEBAR);
+      const sessionId = selected?.dataset.sessionId ?? null;
+      const allowed = isClearChatsKey(
+        {
+          code: e.code,
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          altKey: e.altKey,
+          metaKey: e.metaKey,
+          shiftKey: e.shiftKey,
+          repeat: e.repeat,
+          defaultPrevented: e.defaultPrevented,
+          targetIsField:
+            !!target &&
+            (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable),
+        },
+        {
+          focusZone: appStore.get(focusZoneAtom),
+          leaderPending: appStore.get(leaderPendingAtom) !== null,
+          dialogOpen: document.querySelector('[data-slot="dialog-content"]') !== null,
+          selectedSessionId: sessionId,
+          targetInMenu: target?.closest('[role="menu"]') != null,
+        },
+      );
+      if (!allowed || !sessionId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void runClearChats(sessionId);
+    }
+    window.addEventListener("keydown", onClearChats, true);
+    return () => window.removeEventListener("keydown", onClearChats, true);
+  }, []);
+
+  function focusSessionRow(sessionId: string) {
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(sessionId)}"]`)?.focus(),
+    );
+  }
+
+  async function deleteConversations(chosen: ClearChatsOption["conversations"]) {
+    try {
+      await invoke("cross_session_clear_conversations", {
+        conversations: chosen.map((c) => c.participants),
+      });
+    } catch (err) {
+      appStore.set(toastsAtom, { type: "error", message: "Could not clear chats", description: String(err) });
+    }
+  }
+
+  async function runClearChats(sessionId: string) {
+    const names = appStore.get(sessionNameMapAtom);
+    const nameOf = (id: string) => names.get(id) ?? id.slice(0, 8);
+    const plan = clearChatsPlan(
+      sessionId,
+      appStore.get(crossSessionConversationsAtom),
+      nameOf,
+      (c) => c.pending_delivery === true,
+    );
+    if (plan.kind === "none") {
+      appStore.set(toastsAtom, { type: "info", message: plan.toast });
+      return;
+    }
+    if (plan.kind === "choose") {
+      setClearChats({ sessionId, options: plan.options });
+      setClearOpen(true);
+      return;
+    }
+    const ok = await swalConfirm({
+      title: "Delete conversation?",
+      body: plan.html,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) {
+      focusSessionRow(sessionId);
+      return;
+    }
+    await deleteConversations([plan.conversation]);
+    focusSessionRow(sessionId);
+  }
+
   function updateSidebarSelection(container: HTMLElement, idx: number) {
     const items = Array.from(container.querySelectorAll<HTMLElement>("[data-nav-item]"));
     for (const item of items) item.removeAttribute("data-nav-selected");
@@ -229,6 +325,17 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
   return (
     <div className="flex h-full flex-col outline-none" tabIndex={-1} data-focus-zone="sidebar" onMouseDown={handleSidebarFocus} onKeyDown={handleSidebarKeyDown}>
+      <ClearChatsDialog
+        open={clearOpen}
+        onOpenChange={(open) => {
+          setClearOpen(open);
+          if (!open && clearChats) focusSessionRow(clearChats.sessionId);
+        }}
+        options={clearChats?.options ?? []}
+        onPick={(option) => {
+          void deleteConversations(option.conversations);
+        }}
+      />
       {collapsed ? (
         <CollapsedSidebar />
       ) : (

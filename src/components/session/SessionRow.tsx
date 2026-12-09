@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import {
   CircleDot,
   GitBranch,
-  MessagesSquare,
+  MessageSquare,
   Columns2,
   Pencil,
   PanelTop,
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-menu";
 import { paneIndexOf, sessionPaneCount } from "@/lib/paneLayout";
-import { paneLayoutAtom, type Session, type Workspace } from "@/stores/workspace";
+import { paneLayoutAtom, sessionNameMapAtom, type Session, type Workspace } from "@/stores/workspace";
 import { openPlacement, sessionQuickAction } from "@/lib/sessionOpenIntent";
 import { SessionMenu, useSessionMenu } from "./SessionMenu";
 import { canDeleteSession } from "@/lib/sessionDelete";
@@ -26,7 +26,9 @@ import { gitInfoMapAtom } from "@/stores/git";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
 import { isAwaitingSession } from "@/lib/sessionIndicatorState";
-import { crossSessionUnreadMapAtom, crossSessionActiveParticipantsAtom } from "@/stores/crossSession";
+import { crossSessionBlinkAtom, crossSessionConversationsAtom } from "@/stores/crossSession";
+import { sessionColorMapAtom } from "@/stores/sessionColors";
+import { blinkingKeys, rowConversationIcons } from "@/lib/sidebarConversations";
 import { SessionIndicator } from "./SessionIndicator";
 import claudeIcon from "@/assets/agents/claude.svg";
 import codexIcon from "@/assets/agents/codex.png";
@@ -126,8 +128,21 @@ export function SessionRow({
     pendingAttention: !!pendingAttention[session.id],
     root: programStatus[session.id],
   });
-  const crossUnread = useAtomValue(crossSessionUnreadMapAtom)[session.id] ?? 0;
-  const inCrossThread = useAtomValue(crossSessionActiveParticipantsAtom).has(session.id);
+  const conversations = useAtomValue(crossSessionConversationsAtom);
+  const sessionColors = useAtomValue(sessionColorMapAtom);
+  const blinkExpiry = useAtomValue(crossSessionBlinkAtom);
+  const sessionNames = useAtomValue(sessionNameMapAtom);
+  const conversationIcons = useMemo(() => {
+    return rowConversationIcons(
+      session.id,
+      conversations,
+      sessionColors,
+      blinkingKeys(blinkExpiry, Date.now()),
+      (id) => sessionNames.get(id) ?? id.slice(0, 8),
+    );
+  }, [session.id, conversations, sessionColors, blinkExpiry, sessionNames]);
+  const blinkRing = (blinking: boolean) =>
+    blinking ? (isAwaiting ? "ring-1 ring-primary" : "ring-1 ring-primary motion-safe:animate-pulse") : "";
 
   function handleRenameSubmit() {
     const trimmed = editName.trim();
@@ -187,28 +202,43 @@ export function SessionRow({
       })()}
       <SessionIndicator sessionId={session.id} sessionStatus={session.status} size="sm" />
 
-      {(inCrossThread || crossUnread > 0) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                className={`flex shrink-0 items-center gap-0.5 rounded-full px-1 py-px ${
-                  crossUnread > 0 ? "bg-primary/20 text-primary" : "bg-muted/50 text-muted-foreground"
-                }`}
-              />
-            }
-          >
-            <MessagesSquare className="size-2.5" />
-            {crossUnread > 0 && (
-              <span className="text-[9px] font-semibold leading-none tabular-nums">{crossUnread}</span>
-            )}
-          </TooltipTrigger>
-          <TooltipContent side="top" className="text-[10px]">
-            {crossUnread > 0
-              ? `${crossUnread} unread cross-session message${crossUnread > 1 ? "s" : ""}`
-              : "In a live cross-session conversation"}
-          </TooltipContent>
-        </Tooltip>
+      {conversationIcons.icons.length > 0 && (
+        <span className="flex shrink-0 items-center gap-0.5">
+          {conversationIcons.icons.map((icon) => {
+            const tip =
+              icon.unread > 0
+                ? `${icon.label}: ${icon.unread} unread message${icon.unread > 1 ? "s" : ""}`
+                : `Conversation with ${icon.label}`;
+            return (
+              <Tooltip key={icon.key}>
+                <TooltipTrigger
+                  render={
+                    <span
+                      role="img"
+                      aria-label={tip}
+                      className={`flex shrink-0 items-center gap-px rounded-full px-0.5 py-px ${icon.color.text} ${blinkRing(icon.blinking)}`}
+                    />
+                  }
+                >
+                  <MessageSquare className={`size-2.5 ${icon.dimmed ? "opacity-40" : ""}`} />
+                  {icon.unread > 0 && (
+                    <span className="text-[9px] font-semibold leading-none tabular-nums">{icon.unread}</span>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-[10px]">{tip}</TooltipContent>
+              </Tooltip>
+            );
+          })}
+          {conversationIcons.overflow > 0 && (
+            <span
+              role="img"
+              className={`rounded-full px-0.5 text-[9px] leading-none tabular-nums text-muted-foreground ${blinkRing(conversationIcons.overflowBlinking === true)}`}
+              aria-label={`${conversationIcons.overflow} more conversations`}
+            >
+              +{conversationIcons.overflow}
+            </span>
+          )}
+        </span>
       )}
 
       {editing ? (

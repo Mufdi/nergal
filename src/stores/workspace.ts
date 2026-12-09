@@ -88,6 +88,10 @@ export interface Workspace {
 
 // Core atoms
 export const workspacesAtom = atom<Workspace[]>([]);
+
+export const sessionNameMapAtom = atom(
+  (get) => new Map(get(workspacesAtom).flatMap((w) => w.sessions.map((s) => [s.id, s.name] as const))),
+);
 export const paneLayoutAtom = atom<PaneLayout>(initialPaneLayout());
 /// The focused pane's session. A write focuses the pane that already holds the
 /// id, else replaces the focused pane's session; `null` clears only a single

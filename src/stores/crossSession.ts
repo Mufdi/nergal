@@ -1,7 +1,6 @@
 import { atom, type getDefaultStore } from "jotai";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { invoke, listen } from "@/lib/tauri";
-import { activePanelViewAtom, expandRightPanelAtom } from "./rightPanel";
 import { configAtom } from "./config";
 import { sessionScopedMapAtom } from "./sessionScope";
 import { liveSessionIdsAtom } from "./sessionColors";
@@ -67,11 +66,36 @@ export interface CrossSessionConversation {
   summary: string | null;
   unread: boolean;
   unread_by: Record<string, number>;
+  pending_delivery?: boolean;
 }
 
 export interface CrossSessionConversationThread {
   thread: CrossSessionThread;
   messages: CrossSessionMessage[];
+}
+
+export const crossSessionBlinkAtom = atom<Record<string, number>>({});
+
+const BLINK_MS = 4000;
+const blinkTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function startBlink(store: Store, key: string): void {
+  const existing = blinkTimers.get(key);
+  if (existing !== undefined) clearTimeout(existing);
+  const expiresAt = Date.now() + BLINK_MS;
+  store.set(crossSessionBlinkAtom, (prev) => ({ ...prev, [key]: expiresAt }));
+  blinkTimers.set(
+    key,
+    setTimeout(() => {
+      blinkTimers.delete(key);
+      store.set(crossSessionBlinkAtom, ({ [key]: _expired, ...rest }) => rest);
+    }, BLINK_MS),
+  );
+}
+
+function clearBlinkTimers(): void {
+  for (const timer of blinkTimers.values()) clearTimeout(timer);
+  blinkTimers.clear();
 }
 
 export const crossSessionConversationsAtom = atom<CrossSessionConversation[]>([]);
@@ -224,10 +248,7 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
     }),
   );
 
-  // A new message: refresh, then SOFT-open the panel to the live conversation. Soft =
-  // expand + select (so it streams in), but only when the right panel is collapsed or
-  // already on Cross-session; never override a panel the user deliberately switched to,
-  // never steal keyboard focus, never lock the panel.
+  // Auto-opening the panel stole it from whatever the user was using; the row icons blink instead.
   unlisteners.push(
     await listen<{ thread_id?: string; from?: string; to?: string; participants?: string[] }>(
       "crossmsg:new",
@@ -247,16 +268,17 @@ export const setupCrossSessionListeners = async (store: Store): Promise<Unlisten
             for (const id of participants) next[id] = key;
             return next;
           });
-          const currentView = store.get(activePanelViewAtom);
-          if (currentView === null || currentView === "crosssession") {
-            store.set(activePanelViewAtom, "crosssession");
-            store.set(expandRightPanelAtom, (n) => n + 1);
-          }
+          startBlink(store, key);
         }
         void refresh();
       },
     ),
   );
+
+  unlisteners.push(() => {
+    clearBlinkTimers();
+    store.set(crossSessionBlinkAtom, {});
+  });
 
   unlisteners.push(await listen("session:liveness", () => void loadLiveSessions(store)));
 

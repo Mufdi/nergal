@@ -832,6 +832,7 @@ pub struct Conversation {
     pub summary: Option<String>,
     pub unread: bool,
     pub unread_by: std::collections::BTreeMap<String, u32>,
+    pub pending_delivery: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -911,6 +912,7 @@ pub fn group_conversations(
                 summary,
                 unread: !unread_by.is_empty(),
                 unread_by,
+                pending_delivery: false,
                 key,
             }
         })
@@ -1026,16 +1028,66 @@ pub fn cross_session_conversations(
     db: tauri::State<'_, crate::db::SharedDb>,
 ) -> Result<Vec<Conversation>, String> {
     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-    let threads = guard
-        .cross_session_all_threads()
-        .map_err(|e| format!("{e:#}"))?;
-    let last = guard
-        .cross_session_last_messages()
-        .map_err(|e| format!("{e:#}"))?;
-    let unseen = guard
-        .cross_session_unseen_messages()
-        .map_err(|e| format!("{e:#}"))?;
-    Ok(group_conversations(&threads, &last, &unseen))
+    conversations_with_pending(&guard).map_err(|e| format!("{e:#}"))
+}
+
+pub(crate) fn conversations_with_pending(db: &crate::db::Database) -> Result<Vec<Conversation>> {
+    let threads = db.cross_session_all_threads()?;
+    let last = db.cross_session_last_messages()?;
+    let unseen = db.cross_session_unseen_messages()?;
+    let pending = db.cross_session_pending_thread_ids()?;
+    let mut rows = group_conversations(&threads, &last, &unseen);
+    mark_pending_delivery(&mut rows, &pending);
+    Ok(rows)
+}
+
+pub(crate) fn mark_pending_delivery(
+    rows: &mut [Conversation],
+    pending_thread_ids: &std::collections::HashSet<String>,
+) {
+    for row in rows {
+        row.pending_delivery = row
+            .thread_ids
+            .iter()
+            .any(|id| pending_thread_ids.contains(id));
+    }
+}
+
+pub fn clear_conversations(
+    db: &crate::db::Database,
+    conversations: &[Vec<String>],
+) -> Result<Vec<String>> {
+    if conversations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let keys: std::collections::HashSet<String> =
+        conversations.iter().map(|c| conversation_key(c)).collect();
+    db.delete_threads_of_conversations(&keys)
+}
+
+pub fn clear_conversations_and_emit(
+    db: &crate::db::Database,
+    delivery: &dyn delivery::SessionDelivery,
+    conversations: &[Vec<String>],
+) -> Result<Vec<String>> {
+    let deleted = clear_conversations(db, conversations)?;
+    crate::commands::emit_threads_deleted(delivery, &deleted);
+    Ok(deleted)
+}
+
+/// Tauri command only: an agent must never delete another session's history.
+#[tauri::command]
+pub fn cross_session_clear_conversations(
+    app: tauri::AppHandle,
+    db: tauri::State<'_, crate::db::SharedDb>,
+    conversations: Vec<Vec<String>>,
+) -> Result<(), String> {
+    let deleted = {
+        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+        clear_conversations(&guard, &conversations).map_err(|e| format!("{e:#}"))?
+    };
+    crate::commands::emit_threads_deleted(&delivery::AppBridge::new(app), &deleted);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1336,3 +1388,15 @@ mod conversations_tests;
 #[cfg(test)]
 #[path = "conversations_review_tests.rs"]
 mod conversations_review_tests;
+
+#[cfg(test)]
+#[path = "clear_conversations_tests.rs"]
+mod clear_conversations_tests;
+
+#[cfg(test)]
+#[path = "pending_delivery_tests.rs"]
+mod pending_delivery_tests;
+
+#[cfg(test)]
+#[path = "clear_conversations_review_tests.rs"]
+mod clear_conversations_review_tests;

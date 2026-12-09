@@ -200,7 +200,41 @@ impl Database {
         Ok(doomed)
     }
 
-    fn delete_threads_by_id(tx: &rusqlite::Transaction<'_>, thread_ids: &[String]) -> Result<()> {
+    /// Resolves the threads at delete time (inside the transaction), so one created after the
+    /// UI rendered is deleted too.
+    pub(crate) fn delete_threads_of_conversations(
+        &self,
+        keys: &std::collections::HashSet<String>,
+    ) -> Result<Vec<String>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let doomed: Vec<String> = self
+            .cross_session_all_threads()?
+            .into_iter()
+            .filter(|t| keys.contains(&crate::mcp::messaging::conversation_key(&t.participants)))
+            .map(|t| t.id)
+            .collect();
+        Self::delete_threads_by_id(&tx, &doomed)?;
+        tx.commit()?;
+        Ok(doomed)
+    }
+
+    pub(crate) fn cross_session_pending_thread_ids(
+        &self,
+    ) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT thread_id FROM cross_session_messages WHERE agent_consumed_at IS NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn delete_threads_by_id(
+        tx: &rusqlite::Transaction<'_>,
+        thread_ids: &[String],
+    ) -> Result<()> {
         for id in thread_ids {
             tx.execute(
                 "DELETE FROM cross_session_messages WHERE thread_id = ?1",

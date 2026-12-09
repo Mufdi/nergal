@@ -8,13 +8,14 @@ import {
 } from "./sidebarHints";
 
 describe("sidebarRowHints", () => {
-  it("lists the five main row actions with their labels", () => {
+  it("lists the main row actions with their labels", () => {
     expect(sidebarRowHints()).toEqual([
       { keys: ["arrowup", "arrowdown"], label: "navigate" },
       { keys: ["enter"], label: "open" },
       { keys: ["ctrl+enter"], label: "open beside" },
       { keys: ["r"], label: "rename" },
       { keys: ["d"], label: "delete" },
+      { keys: ["x"], label: "clear chats" },
     ]);
   });
 });

@@ -552,6 +552,7 @@ pub fn run() {
             mcp::messaging::cross_session_mark_seen,
             mcp::messaging::cross_session_unread_counts,
             mcp::messaging::cross_session_conversations,
+            mcp::messaging::cross_session_clear_conversations,
             mcp::messaging::cross_session_conversation_messages,
             mcp::messaging::cross_session_mark_conversation_seen,
             mcp::messaging::cross_session_live_sessions,

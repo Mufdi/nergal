@@ -20,6 +20,7 @@ export function sidebarRowHints(): SidebarRowHint[] {
     { keys: ["ctrl+enter"], label: "open beside" },
     { keys: ["r"], label: "rename" },
     { keys: ["d"], label: "delete" },
+    { keys: ["x"], label: "clear chats" },
   ];
 }
 

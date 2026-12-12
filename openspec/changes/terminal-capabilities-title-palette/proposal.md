@@ -6,10 +6,11 @@ Nobody can say what the Nergal terminal supports. The answers live in code, in w
 
 ## What Changes
 
-- A new spec `terminal-capabilities` lists every terminal capability by area with a status (supported, partial, not supported) and the answer Nergal gives to each query. It states the statuses the FRI-678 batch reaches, so this change is built last and re-verified before archive.
+- A new spec `terminal-capabilities` lists every terminal capability by area as a table with a status (supported, partial, not supported) and an evidence column that cites the existing or sibling test file (or a code anchor) that covers it, so the spec adds no tests of its own. It states what the sibling changes of the FRI-678 batch deliver, including their limits, and a task re-verifies every row and every cited path before archive.
 - The program title shows next to the session name on the pane label, as muted secondary text. It truncates and shows in full in a tooltip. It never replaces the session name.
 - The 16 ANSI colors come from 16 theme tokens, `--terminal-ansi-0` to `--terminal-ansi-15`. A dark base palette equal to today's colors and a light base palette cover every theme. A theme can override them. Custom themes inherit their base theme's tokens.
-- The frontend pushes the palette to the backend with the default colors. The backend answers `OSC 4` queries from it, resolves indexed cell colors from it, and re-emits every grid when it changes. Colors 16 to 255 stay the standard cube and grayscale.
+- **Behavior change**: the drawn colors now follow an application's `OSC 4` (today only the query answers do, because the session resolves cell colors from a palette copied at construction). Scripts such as base16-shell or pywal in a shell rc will change the drawn colors. Any set of `OSC 4/10/11/12/17/19` also freezes the whole session palette against later theme switches.
+- The frontend pushes the palette to the backend with the default colors; `null` means "use wezterm's default 16". The backend answers `OSC 4` queries from it, resolves indexed cell colors from it, and re-emits every grid when it changes. Colors 16 to 255 stay the standard cube and grayscale.
 
 ## Capabilities
 

@@ -1,1 +1,30 @@
-{"tier":"M","ceremony":"standard","risk_tier":"low","spec_target":"terminal-capabilities, session-panes, terminal-wezterm","tracker":{"system":"linear","id":"FRI-680","pending":[]},"validation":"pending","planning_only":false,"iprev":{"rounds":0,"verdict":null},"interview_answers":{"build_order":"built last in the FRI-678 batch; a Verification task re-checks every capability status against merged code before archive","capabilities_statuses":"written with the statuses the batch reaches (FRI-681..685 features supported)","title_placement":"secondary muted text after the session name on the pane label, name capped at 60%, own tooltip with the full title; never replaces the session name; no title on shell panes; control chars stripped, 200 char cap","palette_tokens":"--terminal-ansi-0..15; dark base equal to wezterm default in the default block, light base (GitHub light) in v1-light, own palettes for dracula, monokai, tokyo-night","palette_transport":"extra optional ansi argument on set_terminal_default_colors; changed palette invalidates every differ and wakes terminals","palette_source":"grid_snapshot resolves with terminal.palette() so app OSC 4 and OSC 4 queries agree","custom_themes":"inherit base theme tokens via data-theme; no new fields","palette_256":"indices 16-255 unchanged"},"events":[]}
+{
+ "tier": "M",
+ "ceremony": "standard",
+ "risk_tier": "low",
+ "spec_target": "terminal-capabilities, session-panes, terminal-wezterm",
+ "tracker": {
+  "system": "linear",
+  "id": "FRI-680",
+  "pending": []
+ },
+ "validation": "pending",
+ "planning_only": false,
+ "iprev": {
+  "rounds": 0,
+  "verdict": null
+ },
+ "interview_answers": {
+  "build_order": "built last in the FRI-678 batch; a Verification task re-checks every capability status against merged code before archive",
+  "capabilities_statuses": "match the sibling plans: kitty keyboard partial, OSC 99 partial, BEL partial (glow only), key hacks only while kitty keys are not active, Claude Code agent toasts dropped by routing",
+  "title_placement": "secondary muted text after the session name on the pane label; the title gives up width before the name (no percentage cap, a fitting name is never truncated); own tooltip with the full title; never replaces the session name; no title on shell panes or aux shells; control and bidi chars stripped, 200 code point cap",
+  "palette_tokens": "--terminal-ansi-0..15; dark base equal to wezterm default in the default block, light base (GitHub light) in v1-light, own palettes for dracula, monokai, tokyo-night",
+  "palette_transport": "ansi is always sent: the palette, or null to clear back to wezterm default; async tauri command; apply_theme_palette takes the cell as a parameter",
+  "palette_source": "grid_snapshot resolves with terminal.palette(); behavior change declared: app OSC 4 now changes drawn cells; any OSC 4/10/11/12/17/19 forks and freezes the whole session palette against theme switches (known limit, reconcile left out)",
+  "custom_themes": "inherit base theme tokens via data-theme; no new fields",
+  "palette_256": "indices 16-255 unchanged",
+  "capabilities_evidence": "each table row cites an existing or sibling test file, or a code: anchor; no new duplicate tests; task 4.1 runs test -f over every cited path after the batch merges",
+  "title_source": "wezterm get_title(): OSC 1 icon title wins until OSC 0 clears it; documented as partial"
+ },
+ "events": []
+}

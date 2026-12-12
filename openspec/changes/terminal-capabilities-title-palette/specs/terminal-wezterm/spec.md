@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The ANSI palette follows the theme
-The terminal SHALL take the 16 ANSI colors (indices 0 to 15) from the active theme. The frontend SHALL read them from the tokens `--terminal-ansi-0` to `--terminal-ansi-15` and push them to the backend with the default colors. Indices 16 to 255 SHALL stay the standard 6x6x6 color cube and the 24-step grayscale. Until the frontend pushes a palette, or when a token does not parse as a color, the terminal SHALL use wezterm's default 16 colors. The backend SHALL resolve palette-indexed cell colors and answer `OSC 4` queries from the same palette, so a query reports the color the canvas draws. When the frontend pushes a changed palette, every live terminal SHALL re-emit its full grid. A color an application sets with `OSC 4` SHALL keep taking precedence for that session. A dark base palette equal to wezterm's default colors SHALL apply to every theme without its own override, and a light base palette SHALL apply to the light theme. A custom theme SHALL inherit the tokens of its base theme.
+The terminal SHALL take the 16 ANSI colors (indices 0 to 15) from the active theme. The frontend SHALL read them from the tokens `--terminal-ansi-0` to `--terminal-ansi-15` and push them to the backend with the default colors. Indices 16 to 255 SHALL stay the standard 6x6x6 color cube and the 24-step grayscale. Until the frontend pushes a palette, and whenever the frontend pushes none because a token does not parse as a color, the terminal SHALL use wezterm's default 16 colors. The backend SHALL resolve palette-indexed cell colors and answer `OSC 4` queries from the same palette, so a query reports the color the canvas draws. When the frontend pushes a changed palette, every live terminal SHALL re-emit its full grid. The drawn colors SHALL follow the live palette of the emulator: a color an application sets with `OSC 4` SHALL change the drawn cells, as it already changes the query answers. Any set of `OSC 4`, `OSC 10`, `OSC 11`, `OSC 12`, `OSC 17` or `OSC 19` forks the whole palette of that session, so from then on the session SHALL keep its forked palette (all 16 indices, the foreground and the background) across theme switches, until the application resets it to the configured palette. A dark base palette equal to wezterm's default colors SHALL apply to every theme without its own override, and a light base palette SHALL apply to the light theme. A custom theme SHALL inherit the tokens of its base theme.
 
 #### Scenario: Indexed color uses the theme palette
 - **GIVEN** the frontend pushed ANSI color 1 as `[207, 34, 46]`
@@ -38,10 +38,20 @@ The terminal SHALL take the 16 ANSI colors (indices 0 to 15) from the active the
 - **WHEN** the frontend pushes a new ANSI color 1
 - **THEN** the session still resolves index 1 to `[17, 34, 51]`
 
+#### Scenario: An application color changes the drawn cells
+- **GIVEN** a session where the application sent `ESC]4;1;rgb:1111/2222/3333ESC\`
+- **WHEN** the session receives `ESC[31mx`
+- **THEN** the cell `x` has `fg` `[17, 34, 51, 255]`
+
+#### Scenario: Any palette set freezes the whole palette
+- **GIVEN** a session where the application sent `ESC]11;rgb:1111/2222/3333ESC\`
+- **WHEN** the frontend pushes a different ANSI color 4 and the session receives `ESC[34mx`
+- **THEN** the cell `x` keeps the ANSI color 4 of the theme from before the push
+
 #### Scenario: Missing token falls back
 - **GIVEN** a theme where `--terminal-ansi-5` is empty
 - **WHEN** the frontend reads the tokens
-- **THEN** it sends no palette and the backend keeps its previous palette or wezterm's default
+- **THEN** it sends no palette (`null`) and the backend uses wezterm's default 16 colors, re-emitting every grid when that changes the stored palette
 
 #### Scenario: Custom theme inherits the base palette
 - **GIVEN** a custom theme with base `v1-light`

@@ -3175,9 +3175,9 @@ pub(crate) fn paste_and_submit_settled(
     Ok(())
 }
 
-/// Encode a frontend key event via wezterm-term and write the resulting
-/// bytes to the PTY. The encoder owns Kitty keyboard protocol, CSI-u,
-/// cursor-mode translations, and everything else — the frontend only
+/// Encode a frontend key event and write the resulting bytes to the PTY. While the app's kitty
+/// flags hold bit 1 or bit 8 the session encodes through `terminal/kitty_keyboard.rs`; otherwise
+/// wezterm-term does, and it also encodes the named keys in both cases. The frontend only
 /// forwards the raw `KeyboardEvent` properties it captured.
 #[tauri::command]
 pub fn terminal_input(
@@ -3611,18 +3611,57 @@ pub async fn terminal_scroll_to_row(
 }
 
 #[tauri::command]
-pub fn set_terminal_default_colors(fg: [u8; 3], bg: [u8; 3]) {
+pub fn set_terminal_default_colors(
+    app: AppHandle,
+    fg: [u8; 3],
+    bg: [u8; 3],
+    ansi: Option<crate::terminal::config::AnsiPalette>,
+) {
     crate::terminal::config::set_colors(&crate::terminal::config::shared_colors(), fg, bg);
+    if !store_theme_palette(&crate::terminal::config::shared_ansi(), ansi) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(pty) = app.try_state::<PtyManager>() else {
+            return;
+        };
+        let handles: Vec<_> = match pty.instances.lock() {
+            Ok(instances) => instances
+                .values()
+                .map(|instance| {
+                    (
+                        Arc::clone(&instance.terminal.differ),
+                        Arc::clone(&instance.terminal.notify),
+                    )
+                })
+                .collect(),
+            Err(_) => return,
+        };
+        let differs: Vec<_> = handles
+            .iter()
+            .map(|(differ, _)| Arc::clone(differ))
+            .collect();
+        invalidate_all(&differs);
+        for (_, notify) in &handles {
+            notify.notify_one();
+        }
+    });
 }
 
 pub(crate) fn store_theme_palette(
-    _cell: &crate::terminal::config::AnsiCell,
-    _ansi: Option<crate::terminal::config::AnsiPalette>,
+    cell: &crate::terminal::config::AnsiCell,
+    ansi: Option<crate::terminal::config::AnsiPalette>,
 ) -> bool {
-    false
+    crate::terminal::config::set_ansi(cell, ansi)
 }
 
-pub(crate) fn invalidate_all(_differs: &[Arc<Mutex<crate::terminal::GridDiffer>>]) {}
+pub(crate) fn invalidate_all(differs: &[Arc<Mutex<crate::terminal::GridDiffer>>]) {
+    for differ in differs {
+        if let Ok(mut differ) = differ.lock() {
+            differ.invalidate();
+        }
+    }
+}
 
 /// Attach the frontend renderer's channel to a session's terminal and return
 /// the current full grid. Invalidates the differ so the next delta is also a

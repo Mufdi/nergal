@@ -486,9 +486,19 @@ function readCacheSnapshot(): ThemeSnapshot | null {
 
 export function resolveThemeSnapshot(
   themeId: string,
-  _customs: CustomTheme[] | undefined,
+  customs: CustomTheme[] | undefined,
 ): ThemeSnapshot {
-  return { id: themeId, base: DEFAULT_THEME_ID, primary: null, fonts: { ...getTheme(DEFAULT_THEME_ID).fonts } };
+  const custom = findCustomTheme(themeId, customs);
+  if (custom) {
+    return {
+      id: custom.id,
+      base: normalizeThemeId(custom.base_id),
+      primary: custom.primary,
+      fonts: { ...custom.fonts },
+    };
+  }
+  const id = normalizeThemeId(themeId);
+  return { id, base: id, primary: null, fonts: { ...getTheme(id).fonts } };
 }
 
 /// Apply the active theme to the DOM. When `themeId` matches a custom in
@@ -496,23 +506,7 @@ export function resolveThemeSnapshot(
 /// `--primary` / `--ring` / `--accent` plus the font stacks.
 export function applyTheme(themeId: string, customs?: CustomTheme[]): void {
   const root = document.documentElement;
-  const custom = findCustomTheme(themeId, customs);
-
-  let snapshot: ThemeSnapshot;
-  if (custom) {
-    const baseId = normalizeThemeId(custom.base_id);
-    snapshot = {
-      id: custom.id,
-      base: baseId,
-      primary: custom.primary,
-      fonts: { ...custom.fonts },
-    };
-  } else {
-    const id = normalizeThemeId(themeId);
-    const theme = getTheme(id);
-    snapshot = { id, base: id, primary: null, fonts: { ...theme.fonts } };
-  }
-
+  const snapshot = resolveThemeSnapshot(themeId, customs);
   applySnapshot(root, snapshot);
   writeCacheSnapshot(snapshot);
 }

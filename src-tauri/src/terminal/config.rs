@@ -26,8 +26,15 @@ pub fn shared_ansi() -> AnsiCell {
     Arc::clone(&SHARED_ANSI)
 }
 
-pub fn set_ansi(_cell: &AnsiCell, _palette: Option<AnsiPalette>) -> bool {
-    false
+pub fn set_ansi(cell: &AnsiCell, palette: Option<AnsiPalette>) -> bool {
+    let Ok(mut slot) = cell.write() else {
+        return false;
+    };
+    if *slot == palette {
+        return false;
+    }
+    *slot = palette;
+    true
 }
 
 pub fn set_colors(cell: &ColorCell, fg: [u8; 3], bg: [u8; 3]) {
@@ -61,7 +68,7 @@ pub struct NergalTerminalConfig {
 
 impl NergalTerminalConfig {
     pub fn new() -> Self {
-        Self::with_colors(shared_colors())
+        Self::with_theme(shared_colors(), shared_ansi())
     }
 
     pub fn with_colors(colors: ColorCell) -> Self {
@@ -133,6 +140,11 @@ impl TerminalConfiguration for NergalTerminalConfig {
         if let Some((fg, bg)) = self.colors.read().ok().and_then(|slot| *slot) {
             palette.foreground = SrgbaTuple::from((fg[0], fg[1], fg[2]));
             palette.background = SrgbaTuple::from((bg[0], bg[1], bg[2]));
+        }
+        if let Some(ansi) = self.ansi.read().ok().and_then(|slot| *slot) {
+            for (index, [r, g, b]) in ansi.into_iter().enumerate() {
+                palette.colors.0[index] = SrgbaTuple::from((r, g, b));
+            }
         }
         palette
     }

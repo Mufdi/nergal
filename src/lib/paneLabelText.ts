@@ -5,14 +5,24 @@ export function paneLabelText(pane: Pane, sessionName: string | null): string | 
   return sessionName;
 }
 
-export function programTitle(_raw: string | null | undefined, _sessionName: string | null): string | null {
-  return null;
+const TITLE_CAP = 200;
+const HIDDEN_CHARS = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+export function programTitle(raw: string | null | undefined, sessionName: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(HIDDEN_CHARS, "").trim();
+  if (!cleaned) return null;
+  const capped = Array.from(cleaned).slice(0, TITLE_CAP).join("").trim();
+  if (!capped || capped === sessionName?.trim()) return null;
+  return capped;
 }
 
 export function paneLabelParts(
-  _pane: Pane,
-  _sessionName: string | null,
-  _rawTitle: string | null | undefined,
+  pane: Pane,
+  sessionName: string | null,
+  rawTitle: string | null | undefined,
 ): { name: string | null; title: string | null } {
-  return { name: null, title: null };
+  const name = paneLabelText(pane, sessionName);
+  if (pane.shellId) return { name, title: null };
+  return { name, title: programTitle(rawTitle, sessionName) };
 }

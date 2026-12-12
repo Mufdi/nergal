@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { TriangleAlert } from "lucide-react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { atom, useAtomValue, useSetAtom } from "jotai";
 import type { Pane } from "@/lib/paneLayout";
 import { workspacesAtom, sessionLaunchModeAtom, freshSessionsAtom } from "@/stores/workspace";
 import { configAtom } from "@/stores/config";
@@ -20,7 +20,8 @@ import * as terminalService from "./terminalService";
 import { paneFrameClass, paneFrameDrawn, paneShowsAccent } from "./paneFrameClass";
 import { TermProgressBar, paneTerminalKey } from "./TerminalProgressBar";
 import { paneLabel } from "@/lib/paneLabel";
-import { paneLabelText } from "@/lib/paneLabelText";
+import { paneLabelParts } from "@/lib/paneLabelText";
+import { terminalTitleAtomFor } from "@/stores/terminalTitles";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -32,9 +33,12 @@ interface TerminalPaneProps {
   fullscreen: boolean;
 }
 
+const NO_TITLE_ATOM = atom<string | null>(null);
+
 export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: TerminalPaneProps) {
   const workspaces = useAtomValue(workspacesAtom);
   const launchModes = useAtomValue(sessionLaunchModeAtom);
+  const rawTitle = useAtomValue(pane.sessionId ? terminalTitleAtomFor(pane.sessionId) : NO_TITLE_ATOM);
   const waiting = useAtomValue(queuedLaunchIdsAtom).has(pane.sessionId ?? "");
   const freshSessions = useAtomValue(freshSessionsAtom);
   const focusZone = useAtomValue(focusZoneAtom);
@@ -135,8 +139,10 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
   }
 
   const labelTextRef = useRef<HTMLSpanElement>(null);
+  const labelTitleRef = useRef<HTMLSpanElement>(null);
+  const parts = paneLabelParts(pane, session?.name ?? null, rawTitle);
   const label = paneLabel({
-    text: paneLabelText(pane, session?.name ?? null),
+    text: parts.name,
     frameDrawn: paneFrameDrawn(multiPane, fullscreen),
     accent: paneShowsAccent({ focused, zoneFocused, pulseEnabled, pulsing }),
   });
@@ -167,7 +173,7 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
           data-pane-label
           data-accent={label.tone === "primary" ? "" : undefined}
           className={cn(
-            "absolute top-0 left-1/2 z-10 flex h-4 max-w-[calc(100%-1.5rem)] -translate-x-1/2 select-none items-center gap-1.5 rounded-b-sm px-2 text-[11px] font-medium leading-4 transition-colors duration-200",
+            "absolute top-0 left-1/2 z-10 flex h-4 max-w-[calc(100%-1.5rem)] -translate-x-1/2 select-none items-center rounded-b-sm px-2 text-[11px] font-medium leading-4 transition-colors duration-200",
             label.tone === "primary" ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
           )}
         >
@@ -182,11 +188,28 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
               if (open && el && el.scrollWidth <= el.clientWidth) details.cancel();
             }}
           >
-            <TooltipTrigger render={<span ref={labelTextRef} className="min-w-0 truncate" />}>{label.text}</TooltipTrigger>
+            <TooltipTrigger render={<span ref={labelTextRef} className={cn("min-w-0 truncate", session && "ml-1.5")} />}>{label.text}</TooltipTrigger>
             <TooltipContent side="bottom" positionerClassName="z-[70]">
               {label.text}
             </TooltipContent>
           </Tooltip>
+          {parts.title && (
+            <Tooltip
+              onOpenChange={(open, details) => {
+                const el = labelTitleRef.current;
+                if (open && el && el.scrollWidth <= el.clientWidth) details.cancel();
+              }}
+            >
+              <TooltipTrigger render={<span className="min-w-0 flex-[1_1_0px] overflow-hidden" />}>
+                <span ref={labelTitleRef} className="ml-1.5 block truncate text-[10px] opacity-70">
+                  {parts.title}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" positionerClassName="z-[70]">
+                {parts.title}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       )}
       <div

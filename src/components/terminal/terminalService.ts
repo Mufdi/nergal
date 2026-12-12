@@ -43,6 +43,8 @@ import { cwdMapAtom } from "@/stores/workspace";
 import { afterResizeFailure, nextResize, pixelGeometry, recordRequest, type Sent } from "./pixelGeometry";
 import { auxButtonToForward, keyboardMenuKey, releasePointerCell, reportsMouse, suppressContextMenu, auxReduce, type AuxHeld, type KeyboardMenuKey } from "./mouseButtons";
 import { SYMBOLS_FONT_FAMILY, TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
+import { readAnsiPalette } from "./ansiPalette";
+import { clearTerminalTitle, programTitleTarget, setTerminalTitle } from "@/stores/terminalTitles";
 import { readingLayout } from "./readingCols";
 import { clampedCell } from "./cellMapping";
 import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./imageCache";
@@ -185,7 +187,7 @@ async function syncDefaultColors(): Promise<void> {
   const bg = cssColorToRgb(TERM_THEME.background);
   if (!fg || !bg) return;
   try {
-    await invoke("set_terminal_default_colors", { fg, bg });
+    await invoke("set_terminal_default_colors", { fg, bg, ansi: readAnsiPalette(TERM_THEME.ansi) });
   } catch (err) {
     console.warn("set_terminal_default_colors failed", err);
   }
@@ -909,6 +911,7 @@ async function showTerminal(opts: {
 /// kill_session_pty tears down both backend-side.
 export function destroy(sessionId: string): void {
   restoreLaunchQueue.drop(sessionId);
+  clearTerminalTitle(sessionId);
   for (const [paneId, key] of [...paneKeys]) if (key === sessionId) paneKeys.delete(paneId);
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;
@@ -1996,6 +1999,8 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
 
   entry.cursor = update.cursor;
   entry.title = update.title;
+  const titleTarget = programTitleTarget(entry.sessionId);
+  if (titleTarget !== null) setTerminalTitle(titleTarget, update.title);
   const scrollChanged = entry.scrollOffset !== update.scrollOffset;
   if (scrollChanged) {
     entry.scrollOffset = update.scrollOffset;

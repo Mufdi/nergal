@@ -182,11 +182,6 @@ pub struct TerminalSession {
     rows: u16,
     pixel_width: u16,
     pixel_height: u16,
-    /// Snapshot of the palette at construction time. Used to resolve
-    /// `PaletteIndex(n)` cell attributes into concrete RGBA when building
-    /// a [`GridSnapshot`] — without this, the frontend would see `None`
-    /// for every ANSI-colored character and render the default foreground.
-    palette: ColorPalette,
     /// How many lines above the live bottom the visible window is currently
     /// scrolled. `0` means pinned to the bottom; positive values reveal
     /// scrollback history.
@@ -268,6 +263,34 @@ fn changes_kitty_flags(action: &termwiz::escape::Action) -> bool {
     )
 }
 
+fn alt_screen_toggle(action: &termwiz::escape::Action) -> Option<bool> {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, DecPrivateMode, DecPrivateModeCode, Mode};
+    let Action::CSI(CSI::Mode(Mode::SetDecPrivateMode(mode) | Mode::ResetDecPrivateMode(mode))) =
+        action
+    else {
+        return None;
+    };
+    let DecPrivateMode::Code(
+        DecPrivateModeCode::EnableAlternateScreen
+        | DecPrivateModeCode::OptEnableAlternateScreen
+        | DecPrivateModeCode::ClearAndEnableAlternateScreen,
+    ) = mode
+    else {
+        return None;
+    };
+    Some(matches!(
+        action,
+        Action::CSI(CSI::Mode(Mode::SetDecPrivateMode(_)))
+    ))
+}
+
+fn clear_kitty_stack() -> termwiz::escape::Action {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Keyboard};
+    Action::CSI(CSI::Keyboard(Keyboard::PopKittyState(128)))
+}
+
 fn clear_modify_other_keys() -> termwiz::escape::Action {
     use termwiz::escape::Action;
     use termwiz::escape::csi::{CSI, Mode, XtermKeyModifierResource};
@@ -329,7 +352,6 @@ impl TerminalSession {
             pixel_height: pixel_height as usize,
             dpi: 0,
         };
-        let palette = config.color_palette();
         let key_sink = SharedSink(Arc::new(Mutex::new(writer)));
         let mut terminal = Terminal::new(
             size,
@@ -350,7 +372,6 @@ impl TerminalSession {
             rows,
             pixel_width,
             pixel_height,
-            palette,
             scroll_offset: 0,
             last_scrollback_rows: 0,
             reflow_epoch: 0,
@@ -563,12 +584,22 @@ impl TerminalSession {
     /// that level, so the shell would keep getting `ESC[27;5;99~` for Ctrl+C. Each action that can
     /// end the active flags runs alone so the decision never depends on how a read was cut.
     fn perform_tracked(&mut self, actions: Vec<termwiz::escape::Action>) {
-        if !actions.iter().any(changes_kitty_flags) {
+        if !actions
+            .iter()
+            .any(|a| changes_kitty_flags(a) || alt_screen_toggle(a).is_some())
+        {
             self.terminal.perform_actions(actions);
             return;
         }
         let mut run = Vec::new();
         for action in actions {
+            if let Some(enter) = alt_screen_toggle(&action) {
+                if !run.is_empty() {
+                    self.terminal.perform_actions(std::mem::take(&mut run));
+                }
+                self.perform_alt_screen_toggle(action, enter);
+                continue;
+            }
             if !changes_kitty_flags(&action) {
                 run.push(action);
                 continue;
@@ -585,6 +616,20 @@ impl TerminalSession {
         }
         if !run.is_empty() {
             self.terminal.perform_actions(run);
+        }
+    }
+
+    /// wezterm clears the kitty stack only on RIS, so flags a program left on the alternate screen
+    /// would reach the next program that enters it. Kitty keeps one stack per screen and a screen
+    /// starts empty; entering or leaving drops whatever the alternate stack still holds. The
+    /// modifyOtherKeys level is not touched here: it follows D8, which reads the current screen.
+    fn perform_alt_screen_toggle(&mut self, action: termwiz::escape::Action, enter: bool) {
+        if !enter && self.terminal.is_alt_screen_active() {
+            self.terminal.perform_actions(vec![clear_kitty_stack()]);
+        }
+        self.terminal.perform_actions(vec![action]);
+        if enter && self.terminal.is_alt_screen_active() {
+            self.terminal.perform_actions(vec![clear_kitty_stack()]);
         }
     }
 
@@ -1061,6 +1106,7 @@ impl TerminalSession {
         self.image_registry.prune();
         let mut hex_by_image: HashMap<*const termwiz::image::ImageData, String> = HashMap::new();
         let (cell_w, cell_h) = self.cell_pixels();
+        let palette = self.terminal.palette();
 
         for line in &visible {
             let mut row_cells: Vec<CellSnapshot> = Vec::with_capacity(cols);
@@ -1101,8 +1147,8 @@ impl TerminalSession {
                     } else {
                         cell.str().to_owned()
                     },
-                    fg: color_to_rgba(attrs.foreground(), &self.palette),
-                    bg: color_to_rgba(attrs.background(), &self.palette),
+                    fg: color_to_rgba(attrs.foreground(), &palette),
+                    bg: color_to_rgba(attrs.background(), &palette),
                     bold: attrs.intensity() == termwiz::cell::Intensity::Bold,
                     italic: attrs.italic(),
                     underline: !is_placeholder
@@ -1120,7 +1166,7 @@ impl TerminalSession {
                     underline_color: if is_placeholder {
                         None
                     } else {
-                        color_to_rgba(attrs.underline_color(), &self.palette)
+                        color_to_rgba(attrs.underline_color(), &palette)
                     },
                 };
                 let screen_end = cell.cell_index() + cell.width().max(1);
@@ -2354,6 +2400,10 @@ mod kitty_keyboard_tests;
 #[cfg(test)]
 #[path = "session_kitty_push_tests.rs"]
 mod kitty_push_tests;
+
+#[cfg(test)]
+#[path = "kitty_keyboard_review_tests.rs"]
+mod kitty_keyboard_review_tests;
 
 #[cfg(test)]
 #[path = "session_search_alt_chunk_tests.rs"]

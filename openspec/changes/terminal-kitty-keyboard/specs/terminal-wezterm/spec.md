@@ -45,7 +45,7 @@ The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <fl
 - **THEN** the terminal SHALL write exactly `ESC[?0u`
 
 ### Requirement: Input encoding via wezterm
-User key events SHALL be encoded to terminal bytes in the backend. The frontend SHALL NOT encode key events locally. With no kitty flags active, the backend SHALL use `wezterm-term`'s input encoder. With kitty flags active, the backend SHALL use the kitty encoder for the keys the requirement "Kitty key encoding while flags are active" lists and `wezterm-term`'s encoder for the rest.
+User key events SHALL be encoded to terminal bytes in the backend. The frontend SHALL NOT encode key events locally. With kitty keys not active, the backend SHALL use `wezterm-term`'s input encoder. While kitty keys are active (flag 1 or flag 8 set on the active screen), the backend SHALL use the kitty encoder for the keys the requirement "Kitty key encoding while flags are active" lists, write plain text, Enter, Tab and Backspace directly, and use `wezterm-term`'s encoder only for arrows, Home, End, Insert, Delete, Page keys and F1 to F12.
 
 #### Scenario: Key event sent to backend
 - **WHEN** the user presses a key while the terminal has focus
@@ -53,7 +53,7 @@ User key events SHALL be encoded to terminal bytes in the backend. The frontend 
 - **AND** the frontend SHALL NOT attempt to compute the terminal byte representation locally
 
 #### Scenario: Backend encodes and writes to PTY
-- **WHEN** `terminal_input` is invoked with no kitty flags active
+- **WHEN** `terminal_input` is invoked while kitty keys are not active
 - **THEN** the backend SHALL map the event to `wezterm_term::KeyCode` + `Modifiers`
 - **AND** SHALL call `Terminal::key_down`, which SHALL encode and write bytes to the PTY writer
 
@@ -66,12 +66,24 @@ User key events SHALL be encoded to terminal bytes in the backend. The frontend 
 ## ADDED Requirements
 
 ### Requirement: Kitty key encoding while flags are active
-While the active kitty flags of the screen are non-zero, the terminal SHALL encode a key with the kitty encoder when it is one of: Escape; Enter, Tab or Backspace with at least one of Shift, Ctrl, Alt or Super; a text key with Ctrl, Alt or Super; F13 to F24; and, when flag 8 is set, Enter, Tab, Backspace, Escape, text and keypad keys. Every other key, including unmodified text, Shift-only text, arrows, Home, End, Insert, Delete, Page keys and F1 to F12 with or without modifiers, SHALL use the legacy encoder. Shift-only text SHALL be sent as the typed text, whatever flags are active. Escape with flag 1 set SHALL encode as `ESC[27u`. Text produced by an IME (event code `IME`) SHALL be sent as plain text.
+Kitty keys are active when the flags of the active screen include bit 1 (disambiguate) or bit 8 (report all keys). Flags that hold neither bit (for example 2, 4 or 16 alone) SHALL behave as flags 0 for every key. While kitty keys are active, the terminal SHALL decide each key in this order:
+1. A lone modifier key sends nothing.
+2. Text from an IME (event code `IME`) and text typed with no Ctrl, Alt or Super SHALL be written as the typed UTF-8 text, never through the modifyOtherKeys form, so Shift+Space and Shift+É stay text. A text key is a single printable character; control characters are not text. The one exception is flag 8: unmodified, non-Shift text SHALL go to the kitty encoder, which leaves ASCII letters, digits and punctuation as text and escapes the space and other characters (`ESC[32;1u`, `ESC[233;1u`).
+3. Escape with no modifier, with flag 1 set and flag 8 not set, SHALL encode as `ESC[27u`.
+4. Enter, Tab, Backspace and Escape with at least one of Shift, Ctrl, Alt or Super, and every Escape under flag 8, SHALL use the kitty encoder. Unmodified Enter, Tab and Backspace SHALL be written as `0x0d`, `0x09` and `0x7f` unless flag 8 is set, in which case they use the kitty encoder.
+5. Text with Ctrl, Alt or Super, and F13 to F24, SHALL use the kitty encoder.
+6. Keypad keys SHALL use the kitty encoder only with flag 8 set; without it, keypad digits are their text and NumpadEnter is Enter, so Ctrl+NumpadEnter encodes exactly like Ctrl+Enter.
+7. Everything else, including arrows, Home, End, Insert, Delete, Page keys and F1 to F12 with or without modifiers, SHALL use the legacy encoder, whatever the flags (Delete stays `ESC[3~` under flag 8).
 
 #### Scenario: Ctrl+Enter, Shift+Enter, Alt+Enter with flags 5
 - **GIVEN** the app pushed flags 5
 - **WHEN** the user presses Ctrl+Enter, Shift+Enter and Alt+Enter
 - **THEN** the PTY SHALL receive `ESC[13;5u`, `ESC[13;2u` and `ESC[13;3u`
+
+#### Scenario: Ctrl+NumpadEnter matches Ctrl+Enter without flag 8
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Ctrl+NumpadEnter and Shift+NumpadEnter
+- **THEN** the PTY SHALL receive `ESC[13;5u` and `ESC[13;2u`
 
 #### Scenario: Alt+a and Ctrl+c with flags 1
 - **GIVEN** the app pushed flags 1
@@ -88,10 +100,15 @@ While the active kitty flags of the screen are non-zero, the terminal SHALL enco
 - **WHEN** the user presses Escape
 - **THEN** the PTY SHALL receive `ESC[27u`
 
+#### Scenario: Escape with a modifier keeps the modifier
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Ctrl+Escape, Alt+Escape and Shift+Escape
+- **THEN** the PTY SHALL receive `ESC[27;5u`, `ESC[27;3u` and `ESC[27;2u`
+
 #### Scenario: Shifted text stays text
 - **GIVEN** the app pushed flags 5
-- **WHEN** the user presses Shift+a
-- **THEN** the PTY SHALL receive `A`
+- **WHEN** the user presses Shift+a and Shift+Space
+- **THEN** the PTY SHALL receive `A` and a space
 
 #### Scenario: Shift+Tab with flags 1
 - **GIVEN** the app pushed flags 1
@@ -114,13 +131,13 @@ While the active kitty flags of the screen are non-zero, the terminal SHALL enco
 - **THEN** the PTY SHALL receive `ESC[13;1u`, `ESC[27;1u`, `ESC[9;1u`, `ESC[127;1u` and `ESC[32;1u`
 
 #### Scenario: Keypad with flag 8
-- **GIVEN** the app pushed flags 9 and NumLock is on
-- **WHEN** the user presses Numpad1 and NumpadEnter
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses Numpad1 (typed key `1`) and NumpadEnter
 - **THEN** the PTY SHALL receive `ESC[57400;129u` and `ESC[57414;1u`
 
 #### Scenario: Keypad without flag 8 is text
 - **GIVEN** the app pushed flags 5
-- **WHEN** the user presses Numpad1 with NumLock on
+- **WHEN** the user presses Numpad1 (typed key `1`)
 - **THEN** the PTY SHALL receive `1`
 
 #### Scenario: IME text is not escaped
@@ -128,13 +145,37 @@ While the active kitty flags of the screen are non-zero, the terminal SHALL enco
 - **WHEN** the frontend sends the composed text `é` with event code `IME`
 - **THEN** the PTY SHALL receive the UTF-8 bytes of `é`
 
-### Requirement: Keys use the legacy encoding when no kitty flags are active
-While the active kitty flags are 0, or when `NERGAL_DISABLE_KITTY_KEYBOARD=1`, every key SHALL encode as it did before kitty support: the wezterm-term encoder, the modifyOtherKeys form after `ESC[>4;2m`, Ctrl+Backspace as `0x17`, and the two key hacks of the requirement "Kitty encoding takes precedence over the legacy key hacks".
+#### Scenario: Flags without disambiguate behave as flags 0
+- **GIVEN** the app pushed flags 2
+- **WHEN** the user presses Ctrl+Enter in a Claude Code session
+- **THEN** the PTY SHALL receive `ESC[27;5;13~` once
+
+### Requirement: Kitty mode takes precedence over modifyOtherKeys
+Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While kitty keys are active, the modifyOtherKeys level SHALL have no effect on any key: text is written as UTF-8 and chords use the kitty form. The level SHALL apply again when kitty keys stop being active, because a full reset (`ESC c`) does not clear it.
+
+#### Scenario: Shift+Space and Shift+accented text under both modes
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
+- **WHEN** the user presses Shift+Space and Shift+É
+- **THEN** the PTY SHALL receive a space and `É`
+- **AND** no `ESC[27;2;32~` or `ESC[27;2;201~` SHALL be written
+
+#### Scenario: Chords under both modes
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
+- **WHEN** the user presses Ctrl+Enter and Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[13;5u` and `ESC[99;5u`
+
+#### Scenario: modifyOtherKeys applies after the kitty flags are popped
+- **GIVEN** the app wrote `ESC[>4;2m`, `ESC[>5u` and `ESC[<u`
+- **WHEN** the user presses Ctrl+Enter in a non-Claude-Code session
+- **THEN** the PTY SHALL receive `ESC[27;5;13~`
+
+### Requirement: Keys use the legacy encoding when kitty keys are not active
+While kitty keys are not active (flags 0, flags without bit 1 or 8, or `NERGAL_DISABLE_KITTY_KEYBOARD=1`), every key SHALL encode as it did before kitty support: the wezterm-term encoder, the modifyOtherKeys form after `ESC[>4;2m`, Ctrl+Backspace as `0x17`, and the key hacks of the requirement "Kitty encoding takes precedence over the legacy key hacks".
 
 #### Scenario: Plain shell chords
 - **GIVEN** no kitty flags are active
-- **WHEN** the user presses Enter, Shift+Enter, Ctrl+Enter, Escape, Ctrl+Backspace, Alt+a and Ctrl+c
-- **THEN** the PTY SHALL receive `0x0d`, `0x0a`, `0x0d`, `0x1b`, `0x17`, `ESC a` and `0x03`
+- **WHEN** the user presses Enter, Ctrl+Enter, Escape, Ctrl+Backspace, Alt+a and Ctrl+c
+- **THEN** the PTY SHALL receive `0x0d`, `0x0d`, `0x1b`, `0x17`, `ESC a` and `0x03`
 
 #### Scenario: Flags return to zero
 - **GIVEN** the app pushed flags 5 and then popped them
@@ -146,8 +187,13 @@ While the active kitty flags are 0, or when `NERGAL_DISABLE_KITTY_KEYBOARD=1`, e
 - **WHEN** the user presses Ctrl+Enter in a non-Claude-Code session
 - **THEN** the PTY SHALL receive `ESC[27;5;13~`
 
+#### Scenario: Kill switch keeps Ctrl+Enter as before
+- **GIVEN** `NERGAL_DISABLE_KITTY_KEYBOARD=1` when the session is created
+- **WHEN** the app writes `ESC[>5u` and the user presses Ctrl+Enter
+- **THEN** the PTY SHALL receive `0x0d` in a plain session and `ESC[27;5;13~` in a Claude Code session
+
 ### Requirement: Kitty encoding takes precedence over the legacy key hacks
-Nergal keeps three key hacks for programs that do not use kitty keys: the Claude Code Ctrl+Enter override (`ESC[27;5;13~`), the Shift+Enter line feed (`0x0a`) and the Ctrl+Backspace to Ctrl+W remap. They SHALL apply only while the active kitty flags are 0. While the flags are non-zero, the kitty rules decide every key and none of the three hacks SHALL fire.
+Nergal keeps three key hacks for programs that do not use kitty keys: the Claude Code Ctrl+Enter override (`ESC[27;5;13~`), the Shift+Enter line feed (`0x0a`) and the Ctrl+Backspace to Ctrl+W remap. They SHALL apply only while kitty keys are not active. While kitty keys are active, the kitty rules decide every key and none of the three hacks SHALL fire.
 
 #### Scenario: Claude Code before it pushes flags
 - **GIVEN** a Claude Code session with kitty flags 0
@@ -165,8 +211,16 @@ Nergal keeps three key hacks for programs that do not use kitty keys: the Claude
 - **WHEN** the user presses Shift+Enter
 - **THEN** the PTY SHALL receive exactly `0x0a`
 
+### Requirement: Keys written in kitty mode keep their typed order
+While kitty keys are active, text, unmodified Enter, Tab and Backspace, and every kitty-encoded key SHALL reach the PTY in the order the user pressed them. Arrows, Home, End, Insert, Delete, Page keys and F1 to F12 go through the wezterm-term writer and MAY overtake or trail a key pressed within the same few milliseconds.
+
+#### Scenario: Text then Shift+Enter then text
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses `h`, `i`, Shift+Enter and `x` in quick succession
+- **THEN** the PTY SHALL receive `h`, `i`, `ESC[13;2u` and `x` in that order
+
 ### Requirement: The first kitty keyboard version reports key presses only
-The terminal SHALL send no key release or repeat event, whatever the flags say. It SHALL send nothing for a modifier key pressed alone. It SHALL set the Caps Lock and Num Lock bits of the modifier field only for keypad digit keys, derived from the typed key. These limits SHALL hold whether or not flag 2 or flag 8 is active.
+The terminal SHALL send no key release or repeat event, whatever the flags say. It SHALL send nothing for a modifier key pressed alone. It SHALL set the Num Lock bit of the modifier field only for keypad digit keys under flag 8, derived from the typed key (a single digit means Num Lock on; a navigation name such as `End` means off and the key uses the legacy encoder), and it SHALL never set the Caps Lock bit. These limits SHALL hold whether or not flag 2 or flag 8 is active.
 
 #### Scenario: Flag 2 gives presses only
 - **GIVEN** the app pushed flags 3
@@ -178,7 +232,7 @@ The terminal SHALL send no key release or repeat event, whatever the flags say. 
 - **WHEN** the user presses and releases Shift alone
 - **THEN** the PTY SHALL receive nothing
 
-#### Scenario: Caps Lock does not change an ordinary chord
-- **GIVEN** the app pushed flags 5 and Caps Lock is on
-- **WHEN** the user presses Ctrl+Enter
-- **THEN** the PTY SHALL receive `ESC[13;5u`
+#### Scenario: Keypad with Num Lock off uses the legacy form
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses Numpad1 with typed key `End`
+- **THEN** the PTY SHALL receive `ESC[F`

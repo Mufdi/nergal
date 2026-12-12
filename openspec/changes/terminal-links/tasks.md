@@ -69,3 +69,7 @@
 - [x] 8.3 Tests: `openFileTab` `taken` branch, `wordRangeIn` (`wordRange.ts`, `wordRange.test.ts`), repeated Ctrl+click on the same line (`openFileTabRepeat.test.ts`), free shell filter.
 - [x] 8.4 Nits: Ctrl state from the event type, no repaint when the hover spans did not change (`spansEqual`), removed unused `LinkHover.osc8Uri`.
 
+
+## 9. Security review fixes
+
+- [x] 9.1 Test (Red) then fix: `resolve_terminal_path_in` rejects `//` and backslash-UNC prefixes and checks absolute paths and the cwd hint against the base by text before `canonicalize` (`src-tauri/src/commands/terminal_links.rs`, `terminal_links_security_tests.rs`); delta spec updated.

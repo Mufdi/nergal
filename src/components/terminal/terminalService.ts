@@ -50,7 +50,7 @@ import { clampedCell } from "./cellMapping";
 import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./imageCache";
 import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
 import { createGifPlayer, type GifPlayer } from "./gifPlayer";
-import { disposeResources, hideResources } from "./entryLifecycle";
+import { createDestroyEpochs, disposeResources, hideResources } from "./entryLifecycle";
 import { orderSelection, paintSelectionRows } from "./imageSelection";
 import { blinkAllowed, createCursorBlink, type CursorBlink } from "./cursorBlink";
 import { cellPlan, cursorPlan, type CellGeometry } from "./textDecorations";
@@ -131,6 +131,7 @@ interface Entry {
   cursor: CursorSnapshot;
   cursorBlink: CursorBlink;
   title: string | null;
+  destroyEpoch: number;
   scrollOffset: number;
   isAltScreen: boolean;
   mouseTracking: boolean;
@@ -179,6 +180,7 @@ interface Entry {
 // ── Module state ──
 
 const entries = new Map<string, Entry>();
+const destroyEpochs = createDestroyEpochs();
 const pending = new Set<string>();
 // The backend draws default-colored cells and answers OSC 10/11 and OSC 4 queries from
 // these, so the agent CLI picks a palette that matches the app theme.
@@ -800,6 +802,7 @@ async function showTerminal(opts: {
           cursor: { x: 0, y: 0, visible: true },
           cursorBlink,
           title: null,
+          destroyEpoch: destroyEpochs.current(ownerSessionId),
           scrollOffset: 0,
           isAltScreen: false,
           mouseTracking: false,
@@ -911,6 +914,7 @@ async function showTerminal(opts: {
 /// kill_session_pty tears down both backend-side.
 export function destroy(sessionId: string): void {
   restoreLaunchQueue.drop(sessionId);
+  destroyEpochs.bump(sessionId);
   clearTerminalTitle(sessionId);
   for (const [paneId, key] of [...paneKeys]) if (key === sessionId) paneKeys.delete(paneId);
   for (const [id, entry] of [...entries]) {
@@ -2000,7 +2004,9 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
   entry.cursor = update.cursor;
   entry.title = update.title;
   const titleTarget = programTitleTarget(entry.sessionId);
-  if (titleTarget !== null) setTerminalTitle(titleTarget, update.title);
+  if (titleTarget !== null && !destroyEpochs.isStale(entry.ownerSessionId, entry.destroyEpoch)) {
+    setTerminalTitle(titleTarget, update.title);
+  }
   const scrollChanged = entry.scrollOffset !== update.scrollOffset;
   if (scrollChanged) {
     entry.scrollOffset = update.scrollOffset;

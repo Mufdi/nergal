@@ -1,9 +1,1 @@
-2b5ee53be5e1df2179f6cf379402c9d20651fcf9  src-tauri/src/notify_args_tests.rs
-eaeb2e56dd4151dcd8a0c307cfb6dfbc448a4d88  src-tauri/src/terminal/alerts_tests.rs
-c8602ab0385318146153e3a6480704c8d5df15f8  src-tauri/src/terminal/session_alerts_tests.rs
-0af08330f0c1c1f8da206c09c3d20d756a3cab62  src-tauri/src/pty_alerts_tests.rs
-b26bc963ae2e1da2384d4b17dbe089de980491c7  src/lib/notificationPolicyProgram.test.ts
-a0c7d9fc34dd1f3202845ac141420704ffd64afb  src/stores/terminalProgress.test.ts
-06d0b567e206c15310f584cd1275c1af5b14e44d  src/stores/terminalAlerts.test.ts
-bd7674fc235297555e2ff5a43efd5222f353d5f6  src/stores/terminalAlertsListener.test.ts
-802ec37e09bd3e85aae0beba8304dbc35678a396  src/components/terminal/terminalProgressBar.test.ts
+

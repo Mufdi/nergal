@@ -32,3 +32,11 @@ Deviations and notes:
 - Nit 5: derived atom caches released on prune (test in Important 1 file).
 - Gates: `pnpm test` 209 files / 2110 tests pass, `tsc --noEmit` clean, `cargo fmt --check` clean. Clippy `-D warnings` currently fails only on `build_terminal_session_with_config` never used (kitty agent work in `pty.rs`, not this change).
 
+
+## Security review fixes
+- Security nit 2 (impersonation): red `always prefixes the session name`, `strips hidden and bidi characters`, `falls back to Terminal` (`programNotificationTitle.test.ts`) and `sanitize_drops_hidden_format_characters` (U+202E and others survived); green after the prefix helper and `is_hidden_format`.
+- Security nit 4 (OSC 99 growth): red `unfinished_osc_99_chunks_are_capped_while_accumulating` and `control_characters_in_a_chunk_do_not_eat_the_visible_budget` (the held buffer grew to 25 000+ characters); green after `append_capped` sanitizes and cuts each chunk.
+- Locked-file ruling needed: the two edited assertions in `src/stores/terminalAlertsListener.test.ts` change that file hash in `handoff/.red-tests`.
+
+## Lock ruling (orchestrator, security review)
+- Two assertions in the locked `src/stores/terminalAlertsListener.test.ts` pinned "program title wins", which the security review replaced with "session name prefixes the program title" (anti-impersonation). The spec delta changed accordingly; the edit is accepted and the file re-locked.

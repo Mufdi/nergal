@@ -39,8 +39,23 @@ fn split_line_suffix(token: &str) -> (&str, Option<u32>) {
     (name, line)
 }
 
-fn confined_hint(canonical_base: &Path, hint: Option<&Path>) -> Option<PathBuf> {
-    let canonical = dunce::canonicalize(hint?).ok()?;
+fn is_network_path(raw: &str) -> bool {
+    raw.starts_with("//") || raw.starts_with("\\\\")
+}
+
+/// Canonicalizing an absolute path touches the filesystem, and on a UNC or
+/// automounted path that opens a network connection chosen by the PTY output.
+/// Confinement is therefore decided on the raw text before any syscall.
+fn lexically_within(base: &Path, canonical_base: &Path, candidate: &Path) -> bool {
+    candidate.starts_with(base) || candidate.starts_with(canonical_base)
+}
+
+fn confined_hint(base: &Path, canonical_base: &Path, hint: Option<&Path>) -> Option<PathBuf> {
+    let hint = hint?;
+    if is_network_path(&hint.to_string_lossy()) || !lexically_within(base, canonical_base, hint) {
+        return None;
+    }
+    let canonical = dunce::canonicalize(hint).ok()?;
     canonical.starts_with(canonical_base).then_some(canonical)
 }
 
@@ -54,6 +69,7 @@ pub fn resolve_terminal_path_in(
     }
     let (name, line) = split_line_suffix(token);
     if name.is_empty()
+        || is_network_path(name)
         || Path::new(name)
             .components()
             .any(|c| matches!(c, Component::ParentDir))
@@ -62,9 +78,11 @@ pub fn resolve_terminal_path_in(
     }
     let canonical_base = dunce::canonicalize(base).ok()?;
     let mut attempts: Vec<PathBuf> = Vec::new();
-    if !Path::new(name).is_absolute()
-        && let Some(hint) = confined_hint(&canonical_base, cwd_hint)
-    {
+    if Path::new(name).is_absolute() {
+        if !lexically_within(base, &canonical_base, Path::new(name)) {
+            return None;
+        }
+    } else if let Some(hint) = confined_hint(base, &canonical_base, cwd_hint) {
         attempts.push(hint.join(name));
     }
     attempts.push(PathBuf::from(name));
@@ -128,3 +146,7 @@ pub async fn resolve_terminal_path(
 #[cfg(test)]
 #[path = "terminal_links_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "terminal_links_security_tests.rs"]
+mod security_tests;

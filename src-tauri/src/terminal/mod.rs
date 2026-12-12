@@ -29,6 +29,8 @@ mod types;
 pub mod write_queue;
 
 #[cfg(test)]
+mod alerts_security_tests;
+#[cfg(test)]
 mod alerts_tests;
 #[cfg(test)]
 mod image_fetch_gif_review_tests;

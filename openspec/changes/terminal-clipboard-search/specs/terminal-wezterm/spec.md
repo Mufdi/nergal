@@ -1,12 +1,16 @@
 ## ADDED Requirements
 
 ### Requirement: OSC 52 writes reach the system clipboard
-When a program in the PTY writes an OSC 52 sequence that sets the clipboard selection, the emulator SHALL hand the decoded text to Nergal, and Nergal SHALL write it to the system clipboard through the same path as copy-on-select. The write SHALL accept the `c` selection and the empty selection. A write to the primary selection (`p`) SHALL be ignored, and so SHALL a write whose decoded text is empty. Any other selection letter reaches the clipboard path as the emulator reports it, which is the clipboard. A payload larger than 1 MiB (1,048,576 bytes) decoded SHALL be dropped without touching the clipboard. A write that reaches the clipboard SHALL raise the toast "Copied to clipboard". A dropped write SHALL raise the toast "Clipboard write blocked: over 1 MiB". Several writes in one chunk of PTY output SHALL produce one clipboard write holding the last text, and writes from different chunks SHALL reach the clipboard in the order the program sent them. An OSC 52 clear (`ESC]52;c BEL`), an empty write (`ESC]52;c;BEL`), and an OSC 52 query (payload `?`), SHALL NOT change the clipboard and SHALL NOT write any reply to the PTY. The toast SHALL NOT take keyboard focus away from whatever held it, be it a terminal or a find bar input. Aux shells and free shells SHALL behave like agent sessions.
+When a program in the PTY writes an OSC 52 sequence that sets the clipboard selection, the emulator SHALL hand the decoded text to Nergal, and Nergal SHALL write it to the system clipboard through the same path as copy-on-select. The write SHALL accept the `c` selection and the empty selection. A write to the primary selection (`p`) SHALL be ignored, and so SHALL a write whose decoded text is empty. Any other selection letter reaches the clipboard path as the emulator reports it, which is the clipboard. A payload larger than 1 MiB (1,048,576 bytes) decoded SHALL be dropped without touching the clipboard. A write that reaches the clipboard SHALL raise a toast that names the writing session, "<session name> wrote to the clipboard" (a terminal with no session name reads "A terminal"), and the toast of one session SHALL NOT be deduplicated against another session or against the "Copied to clipboard" toast of the user's own copy. A dropped write SHALL raise the toast "Clipboard write blocked: over 1 MiB". Several writes in one chunk of PTY output SHALL produce one clipboard write holding the last text, and writes from different chunks SHALL reach the clipboard in the order the program sent them. An OSC 52 clear (`ESC]52;c BEL`), an empty write (`ESC]52;c;BEL`), and an OSC 52 query (payload `?`), SHALL NOT change the clipboard and SHALL NOT write any reply to the PTY. The toast SHALL NOT take keyboard focus away from whatever held it, be it a terminal or a find bar input. Aux shells and free shells SHALL behave like agent sessions.
 
 #### Scenario: Text is copied
 - **WHEN** the PTY output contains `ESC ] 52 ; c ; aGVsbG8= BEL`
 - **THEN** the system clipboard SHALL hold `hello`
-- **AND** the toast "Copied to clipboard" SHALL show
+- **AND** the toast "<session name> wrote to the clipboard" SHALL show
+
+#### Scenario: Writers are not merged
+- **WHEN** sessions `a` and `b` each write through OSC 52 within 1 second
+- **THEN** two toasts SHALL show, "a wrote to the clipboard" and "b wrote to the clipboard"
 
 #### Scenario: Empty selection field is accepted
 - **WHEN** the PTY output contains `ESC ] 52 ; ; aGVsbG8= ESC \`

@@ -40,3 +40,7 @@ Green phase for FRI-680, built on the locked Red commit. Locked tests were not e
 - Importants 3-4: no logic to extract (CSS only); the scenarios carry an EVIDENCE line pointing at tasks 3.5 and 5.5, which stay open for the screenshot walk.
 - Importants 5-8: new tests were green on first run because the behavior already existed (regression guards, no Red possible): `window_title_report_stays_silent`, `window_title_report_alone_writes_nothing`, `blinking_text_snapshots_like_plain_text`, `scrollback_retains_ten_thousand_rows_beyond_the_screen`, `apply_pty_env_keeps_an_inherited_term_program`, `apply_pty_env_does_not_invent_a_term_program`. Evidence cells of the capabilities spec cite them.
 - Nits: the three doc comments fixed. Review nits 4 (late attach) and 5 (palette in the custom theme test) were outside the three the brief named and are not changed.
+
+## Review leftovers
+- Review nit 4 (late attach): red `createDestroyEpochs is not a function` in `destroyEpochs.test.ts`; green after the epoch helper. `destroy` bumps the epoch and `applyUpdate` skips the title when the entry epoch is stale. The wiring is covered by `tsc` only.
+- Review nit 5 (custom theme palette): `themeCustomPalette.test.ts` green on first run, no Red possible because the behavior already existed.

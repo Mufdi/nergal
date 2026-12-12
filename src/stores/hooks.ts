@@ -35,6 +35,7 @@ import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
 import { loadWorktreeRequests } from "./worktreeGate";
 import { handleBell, watchBellActivation } from "./terminalAlerts";
+import { programNotificationTitle } from "@/lib/paneLabelText";
 import { handleTerminalProgress } from "./terminalProgress";
 import type { TerminalAlertPayload, TerminalProgressPayload } from "@/lib/types";
 import { notify, pruneNotificationLimits } from "@/lib/notifications";
@@ -524,7 +525,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       notify(
         "program",
         payload.session_id ?? payload.term_key,
-        payload.title ?? ownerName ?? "Terminal",
+        programNotificationTitle(ownerName, payload.title),
         payload.body || payload.title || "",
       );
     }),
@@ -539,7 +540,8 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
   let clipboardShown: ClipboardLastShown = {};
   unlisteners.push(
     await listen<{ session_id: string | null; outcome: ClipboardOutcome }>("terminal:clipboard", (payload) => {
-      const { toast, next } = clipboardNotice(clipboardShown, payload.outcome, Date.now());
+      const writer = payload.session_id ? get(sessionNameMapAtom).get(payload.session_id) ?? "A terminal" : "A terminal";
+      const { toast, next } = clipboardNotice(clipboardShown, payload.outcome, Date.now(), writer);
       clipboardShown = next;
       if (!toast) return;
       const restore = captureFocus({ activeElement: document.activeElement as HTMLElement | null });

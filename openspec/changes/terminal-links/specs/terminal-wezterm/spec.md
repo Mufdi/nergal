@@ -136,12 +136,16 @@ A file path candidate SHALL have one of these forms: `src/foo.ts`, `./a/b.rs:42`
 - **THEN** it SHALL NOT be a candidate and no resolver call SHALL be made
 
 ### Requirement: File paths in terminal output open in the right panel
-A candidate becomes a link only when the backend reports that it resolves to an existing file inside the session workspace. Relative paths SHALL resolve first against the session's last reported working directory, then against the session directory. A path outside the session workspace, a path containing `..`, a directory, and a missing file SHALL NOT become links. A file link SHALL open in the right panel file view at the given line; a column is ignored. When a tab for that file is already open, the open SHALL only activate it and move its line, SHALL NOT change the tab's session, and SHALL leave a tab with unsaved edits at its current line. Free shell panes have no session workspace, so they detect URLs only, and a `file://` link in one does nothing and logs one console warning.
+A candidate becomes a link only when the backend reports that it resolves to an existing file inside the session workspace. Relative paths SHALL resolve first against the session's last reported working directory, then against the session directory. A path outside the session workspace, a path containing `..`, a directory, and a missing file SHALL NOT become links. An absolute path SHALL be checked against the session directory by its text before the filesystem is touched, and a path that starts with `//` or `\\` (a network path) SHALL be rejected without any filesystem call, so hovering or clicking never opens a network connection. A file link SHALL open in the right panel file view at the given line; a column is ignored. When a tab for that file is already open, the open SHALL only activate it and move its line, SHALL NOT change the tab's session, and SHALL leave a tab with unsaved edits at its current line. Free shell panes have no session workspace, so they detect URLs only, and a `file://` link in one does nothing and logs one console warning.
 
 #### Scenario: Existing relative path with line opens in the app
 - **GIVEN** a session directory `/work/proj` and the file `/work/proj/src/foo.ts` exists
 - **WHEN** the user Ctrl+clicks `src/foo.ts:42:7` in the terminal output
 - **THEN** the right panel SHALL open `/work/proj/src/foo.ts` at line 42
+
+#### Scenario: Network and outside paths are never resolved
+- **WHEN** the terminal output holds `//host/share/x.ts` or an absolute path outside the session directory
+- **THEN** the resolver SHALL report no file and SHALL NOT canonicalize that path
 
 #### Scenario: Already open file moves to the new line
 - **GIVEN** the tab for `src/foo.ts` of this session is open at line 10 with no unsaved edits

@@ -89,11 +89,11 @@ describe("terminal:alert notify", () => {
     stop();
   });
 
-  it("a program title wins over the session name", async () => {
+  it("a program title is always prefixed with the session name", async () => {
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({ title: "Deploy", body: "Done" }));
     await flush();
-    expect(sends()).toEqual([{ title: "Deploy", body: "Done" }]);
+    expect(sends()).toEqual([{ title: "api-refactor · Deploy", body: "Done" }]);
     stop();
   });
 
@@ -101,7 +101,7 @@ describe("terminal:alert notify", () => {
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({ title: "Hello world", body: "" }));
     await flush();
-    expect(sends()).toEqual([{ title: "Hello world", body: "Hello world" }]);
+    expect(sends()).toEqual([{ title: "api-refactor · Hello world", body: "Hello world" }]);
     stop();
   });
 

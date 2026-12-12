@@ -31,3 +31,6 @@ Deviations:
 ## Lock ruling (orchestrator)
 - The review fixer added two cases to the locked `src/lib/openFileTab.test.ts` (cross-session dirty tab) and extended one import; no existing assertion changed. Accepted as review coverage and re-locked.
 - Full suite after both agents: vitest 203 files / 2091 tests, cargo 2600 passed / 6 ignored, clippy clean, fmt clean, tsc clean.
+
+## Security review fixes
+- Security nit 3 (canonicalize before confinement): red `a_double_slash_absolute_path_is_rejected_even_when_it_points_inside_the_base` and `a_double_slash_cwd_hint_is_ignored` (both resolved a file); green after `is_network_path` and `lexically_within` run before any filesystem call. The backslash and outside-base cases were already rejected on Linux and are guards; on Windows the backslash form is a UNC path and is rejected by the same check.

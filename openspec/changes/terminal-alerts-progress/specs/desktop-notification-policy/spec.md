@@ -60,7 +60,7 @@ Settings SHALL offer a "Notifications" control, in its own "Notifications" secti
 ## ADDED Requirements
 
 ### Requirement: Terminal program notifications are limited per terminal
-Program notifications SHALL be limited at the source, per terminal, with the trailing-edge rule of the requirement "Alerts are limited with a trailing edge" in `terminal-wezterm`: one per 2 seconds, the newest one held until the window ends. Two terminals SHALL NOT share the window. A program notification SHALL NOT use the 5-minute `idle` and `info` windows and SHALL NOT reset them. The title SHALL be the program title when given, else the name of the owning session, else `Terminal` for a free shell. The body SHALL be the program body, or the title text when the body is empty. A toast sent by the agent terminal of a Claude Code session SHALL NOT produce a program notification, because its hooks already notify for the same events; a toast from a Codex agent terminal SHALL. The body SHALL have `&`, `<` and `>` replaced by `&amp;`, `&lt;` and `&gt;` before it reaches `notify-send`, so a notification server that renders markup shows the text and no link or image. The desktop notification command SHALL pass the title and body to `notify-send` after a `--` argument, so text that starts with `-` cannot be read as an option.
+Program notifications SHALL be limited at the source, per terminal, with the trailing-edge rule of the requirement "Alerts are limited with a trailing edge" in `terminal-wezterm`: one per 2 seconds, the newest one held until the window ends. Two terminals SHALL NOT share the window. A program notification SHALL NOT use the 5-minute `idle` and `info` windows and SHALL NOT reset them. The title SHALL always start with the name of the owning session (`Terminal` for a free shell), followed by ` · ` and the program title when the program gave one, so a program cannot pose as Nergal or an agent. The body SHALL be the program body, or the title text when the body is empty. A toast sent by the agent terminal of a Claude Code session SHALL NOT produce a program notification, because its hooks already notify for the same events; a toast from a Codex agent terminal SHALL. The body SHALL have `&`, `<` and `>` replaced by `&amp;`, `&lt;` and `&gt;` before it reaches `notify-send`, so a notification server that renders markup shows the text and no link or image. The desktop notification command SHALL pass the title and body to `notify-send` after a `--` argument, so text that starts with `-` cannot be read as an option.
 
 #### Scenario: Burst of notifications
 - **GIVEN** `notification_level` is `waiting` and the window is unfocused
@@ -84,9 +84,10 @@ Program notifications SHALL be limited at the source, per terminal, with the tra
 - **WHEN** a free shell pane sends `ESC ] 9 ; Tests passed BEL`
 - **THEN** the desktop notification SHALL have title `Terminal` and body `Tests passed`
 
-#### Scenario: Program title wins
-- **WHEN** a shell terminal sends `ESC ] 777 ; notify ; Deploy ; Done BEL`
-- **THEN** the desktop notification SHALL have title `Deploy` and body `Done`
+#### Scenario: Program title is prefixed with the session name
+- **GIVEN** session `S1` is named `api-refactor`
+- **WHEN** its shell terminal sends `ESC ] 777 ; notify ; Claude Code ; Done BEL`
+- **THEN** the desktop notification SHALL have title `api-refactor · Claude Code` and body `Done`
 
 #### Scenario: Claude Code terminal toast does not duplicate a hook notification
 - **GIVEN** a Claude Code session with `notification_level` `all`

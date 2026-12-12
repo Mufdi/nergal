@@ -213,6 +213,14 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Inner> {
 }
 
 impl AlertRelay {
+    #[cfg(test)]
+    pub(crate) fn pending_osc99_chars(&self) -> usize {
+        lock(&self.shared)
+            .pending99
+            .as_ref()
+            .map_or(0, |c| c.title.chars().count() + c.body.chars().count())
+    }
+
     pub fn new() -> Self {
         Self::with_clock(Arc::new(Instant::now))
     }
@@ -434,9 +442,9 @@ impl AlertRelay {
                 since: now,
             });
         if kind == "title" {
-            chunk.title.push_str(&payload);
+            append_capped(&mut chunk.title, &payload, TITLE_MAX);
         } else {
-            chunk.body.push_str(&payload);
+            append_capped(&mut chunk.body, &payload, BODY_MAX);
         }
         if !done {
             inner.pending99 = Some(chunk);
@@ -498,9 +506,31 @@ fn is_conemu_command(text: &str) -> bool {
         .is_ok_and(|n| CONEMU_COMMANDS.contains(&n))
 }
 
+fn append_capped(dst: &mut String, payload: &str, max_chars: usize) {
+    let room = max_chars.saturating_sub(dst.chars().count());
+    dst.push_str(&sanitize(payload, room));
+}
+
+/// Format characters (Unicode `Cf`) render as nothing or reorder the text
+/// around them, which lets a program disguise or spoof a notification.
+fn is_hidden_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
+}
+
 pub fn sanitize(text: &str, max_chars: usize) -> String {
     text.chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !is_hidden_format(*c))
         .take(max_chars)
         .collect()
 }

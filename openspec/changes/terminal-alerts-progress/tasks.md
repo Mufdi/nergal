@@ -67,3 +67,9 @@
 - [x] 9.5 Progress timers are cancelled through `onSessionPruned`, the same mechanism as bell timers; `sessionScopedMapAtom` no longer takes an `onPrune` for progress.
 - [x] 9.6 In `src/components/terminal/TerminalPane.tsx` the bar renders before the label pill so the pill paints over it.
 - [x] 9.7 Test (Red) in `src/stores/terminalAlertsReview.test.ts`: the `terminal:alert` listener in `src/stores/hooks.ts` drops a toast whose owner session is closed.
+
+## 10. Security review fixes
+
+- [x] 10.1 Test (Red) then fix: a program notification title always starts with the session name (`programNotificationTitle` in `src/lib/paneLabelText.ts`, used by `src/stores/hooks.ts`; `programNotificationTitle.test.ts`). Two assertions of the locked `terminalAlertsListener.test.ts` ("program title wins") changed to the prefixed title because they encoded the old rule.
+- [x] 10.2 Test (Red) then fix: Rust `sanitize` drops hidden format characters (`alerts_security_tests.rs`, `src-tauri/src/terminal/alerts.rs`).
+- [x] 10.3 Test (Red) then fix: held OSC 99 `d=0` chunks are cut to the 80 and 400 limits while accumulating (`alerts_security_tests.rs`, `pending_osc99_chars` test accessor).

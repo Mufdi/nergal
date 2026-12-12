@@ -46,3 +46,6 @@ Each logic fix started with a test that failed first.
 - Nit 4 (container listeners under the bar): `isFindBarEvent` (`findBarEvent.test.ts`) guards `mousemove` (clears the hover instead of underlining) and `contextmenu` (native menu kept). Pure predicate tested; the DOM wiring is a walk item (9.8).
 - Nit 2 (spike numbers): recorded in design D5 and tasks 3.8b.
 - Missing scenario tests: extracted pure helpers in `findBarEvent.ts` and wired them into the real paths, tested in `findBarEventReview.test.ts` (click on the bar, keys and Tab, Escape refocus, scroll indicator, hidden-terminal focus guard) and `terminalFindShell.test.ts` (aux shell session id). Double click is already covered by `wordRange.test.ts`. Backend resolution of an aux shell id and the DOM wiring need the live app: task 9.8.
+
+## Security review fixes
+- Security nit 1 (OSC 52 toast): red `names the session that wrote to the clipboard` and `does not share dedupe between writers or with the anonymous copy toast` in `src/stores/terminalClipboardWriter.test.ts` (4 failures before, the toast read "Copied to clipboard" and ignored the writer); green after `clipboardNotice` took a `writer` and keyed dedupe by writer plus outcome. `hooks.ts` passes the session name ("A terminal" without one).

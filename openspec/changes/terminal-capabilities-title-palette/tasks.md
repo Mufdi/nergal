@@ -47,3 +47,8 @@
 - [x] 6.3 Label layout scenarios are pure CSS: marked as screenshot/walk checks (3.5, 5.5) in the `session-panes` delta.
 - [x] 6.4 Tests for `ESC[21t` silence, static blink, 10 024 retained rows and the `TERM_PROGRAM` pass-through (`session_review_tests.rs`, `pty_env_tests.rs`); evidence cells updated.
 - [x] 6.5 Fix the stale doc comments of `syncDefaultColors`, `refreshTermTheme` and `applyTheme`.
+
+## 7. Review leftovers
+
+- [x] 7.1 Test (Red) then fix: a late attach does not revive the program title of a destroyed session (`createDestroyEpochs` in `src/components/terminal/entryLifecycle.ts`, wired in `terminalService.ts`; `destroyEpochs.test.ts`).
+- [x] 7.2 The custom theme case also checks that the palette of the base theme equals v1-light (`src/lib/themeCustomPalette.test.ts`, a regression guard that was green on first run).

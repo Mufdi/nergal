@@ -17,6 +17,12 @@ export function programTitle(raw: string | null | undefined, sessionName: string
   return capped;
 }
 
+export function programNotificationTitle(sessionName: string | null | undefined, rawTitle: string | null | undefined): string {
+  const name = sessionName?.trim() || "Terminal";
+  const title = programTitle(rawTitle, name);
+  return title ? `${name} · ${title}` : name;
+}
+
 export function paneLabelParts(
   pane: Pane,
   sessionName: string | null,

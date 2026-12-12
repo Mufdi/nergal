@@ -8,11 +8,11 @@
   "id": "FRI-683",
   "pending": []
  },
- "validation": "pending",
+ "validation": "validated",
  "planning_only": false,
  "iprev": {
-  "rounds": 2,
-  "verdict": "REVISE"
+  "rounds": 3,
+  "verdict": "REVISE-capped"
  },
  "interview_answers": {
   "encoder_source": "Git dependency on wezterm-input-types at the same tag as termwiz (builds standalone, probed). Vendoring and an own encoder were considered and rejected; the wrapper fixes three upstream quirks.",
@@ -25,7 +25,16 @@
   "spec_rename": "Requirement renamed to 'Kitty keyboard protocol is advertised and tracked'; the validator requires the old scenario heading, kept for the kill-switch scenario.",
   "mok_precedence": "While kitty keys are active (flags & 9 != 0) text is written as direct UTF-8 and chords use the kitty form; modifyOtherKeys has no effect. It applies again at flags 0 (RIS does not clear it).",
   "ordering": "Text, plain Enter/Tab/Backspace and kitty keys go through one ordered sink; named keys (arrows, F-keys, Delete) stay on the wezterm writer, residual reorder accepted.",
-  "shell_after_agent": "After the agent exits, the shell prompt receives legacy keys: Ctrl+C is 0x03, Ctrl+R is 0x12, Ctrl+Backspace erases a word. Measured: Claude Code 2.1.341 writes CSI < u and CSI > 4 m on exit (and CSI > 4 m before opening the external editor). Guaranteed independently of the agent: the terminal clears modifyOtherKeys locally when the kitty flags go from active to 0 on the same screen (design D8)."
+  "shell_after_agent": "After the agent exits, the shell prompt receives legacy keys: Ctrl+C is 0x03, Ctrl+R is 0x12, Ctrl+Backspace erases a word. Measured: Claude Code 2.1.341 writes CSI < u and CSI > 4 m on exit (and CSI > 4 m before opening the external editor). Guaranteed independently of the agent: the terminal clears modifyOtherKeys locally on each kitty pop, set or full reset that takes the flags from active to not active, decided per parsed action via perform_tracked (design D8)."
  },
- "events": []
+ "events": [
+  {
+   "type": "iprev-cap",
+   "detail": "3 rounds, REVISE-capped; all round 3 findings applied"
+  },
+  {
+   "type": "validated",
+   "detail": "openspec validate terminal-kitty-keyboard passes"
+  }
+ ]
 }

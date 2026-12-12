@@ -9,7 +9,7 @@
 The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <flags> u`, where `<flags>` is the current flag value of the screen in use (0 when nothing was pushed). It SHALL track `ESC [ > <flags> u` (push), `ESC [ < <n> u` (pop `n` entries, default 1) and `ESC [ = <flags> ; <mode> u` (set) per screen, so the main screen and the alternate screen keep separate stacks. A full reset (`ESC c`) SHALL clear the stacks. Setting the environment variable `NERGAL_DISABLE_KITTY_KEYBOARD` to `1` for the Nergal process SHALL restore the previous behavior for sessions created afterwards: no answer to the query, pushes ignored and every key encoded by the legacy path. There SHALL be no user-facing setting: a config file that still carries the removed `terminal_kitty_keyboard` key SHALL be loaded with that key ignored.
 
 #### Scenario: Session answers the Kitty query with zero flags
-- **WHEN** a session created through the normal app path receives `ESC[?u`
+- **WHEN** a session built by the app's session builder receives `ESC[?u`
 - **THEN** the terminal SHALL write exactly `ESC[?0u` to the PTY
 
 #### Scenario: Push is reported by the query
@@ -29,7 +29,7 @@ The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <fl
 
 #### Scenario: Legacy config key is ignored
 - **GIVEN** a saved config containing `"terminal_kitty_keyboard": true`
-- **WHEN** the config is loaded and a session is created through the normal app path
+- **WHEN** the config is loaded and a session is built by the app's session builder
 - **THEN** the load SHALL succeed
 - **AND** the session SHALL answer `ESC[?u` with `ESC[?0u`
 
@@ -91,7 +91,7 @@ Kitty keys are active when the flags of the active screen include bit 1 (disambi
 
 ### Requirement: Kitty key encoding while flags are active
 While kitty keys are active, the terminal SHALL decide the remaining keys in this order, first match wins:
-1. With flag 8 set, unmodified unshifted text, Enter, Tab and Backspace SHALL use the kitty encoder, which leaves ASCII letters, digits and punctuation as text and escapes the space and other characters (`ESC[32;1u`, `ESC[233;1u`); Shift-only text and IME text stay text.
+1. With flag 8 set, unmodified unshifted text, Enter, Tab and Backspace SHALL use the kitty encoder, which leaves ASCII letters, digits and punctuation as text unless flag 4 is also set (then `a` is `ESC[97;1u`) and escapes the space and other characters (`ESC[32;1u`, `ESC[233;1u`); Shift-only text and IME text stay text.
 2. Escape with no modifier, flag 1 set and flag 8 not set SHALL encode as `ESC[27u`.
 3. Enter, Tab, Backspace and Escape with at least one of Shift, Ctrl, Alt or Super, and every Escape under flag 8, SHALL use the kitty encoder.
 4. Text with Ctrl, Alt or Super, and F13 to F24, SHALL use the kitty encoder.
@@ -164,7 +164,7 @@ While kitty keys are active, the terminal SHALL decide the remaining keys in thi
 - **THEN** the PTY SHALL receive `ESC[27;5;13~` once
 
 ### Requirement: Kitty mode takes precedence over modifyOtherKeys
-Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While kitty keys are active, the modifyOtherKeys level SHALL have no effect on any key: text is written as UTF-8 and chords use the kitty form. The level SHALL apply again only if it is set while kitty keys are not active.
+Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While kitty keys are active, the modifyOtherKeys level SHALL have no effect on any key: text is written as UTF-8 and chords use the kitty form. The level SHALL apply whenever kitty keys are not active on the current screen (including a level set while they were active, seen from another screen), until it is cleared as the requirement "The shell after an agent exits receives legacy keys" says.
 
 #### Scenario: Shift+Space and Shift+accented text under both modes
 - **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
@@ -183,7 +183,7 @@ Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While
 - **THEN** the PTY SHALL receive `0x03`
 
 ### Requirement: The shell after an agent exits receives legacy keys
-The modifyOtherKeys level SHALL end with the kitty lifetime. When the active kitty flags go from active to 0 on the same screen (a pop, a set or a full reset), without the alternate screen having been entered or left in the same step, the terminal SHALL clear the modifyOtherKeys level locally, as if `ESC[>4m` had been received, without writing anything to the PTY. After an agent exits, the shell prompt SHALL therefore receive Ctrl+C as `0x03`, Ctrl+R as `0x12` and Ctrl+Backspace as `0x17`, whether or not the agent reset modifyOtherKeys itself. Claude Code resets it (it writes `ESC[<u` and `ESC[>4m` on exit), so this is a guarantee for crashes and other programs. A program killed without popping keeps its flags until `reset`, as before.
+The modifyOtherKeys level SHALL end with the kitty lifetime, decided per parsed action and never per read chunk. For each kitty pop, kitty set or full reset (`ESC c`) the terminal received, if the active kitty flags go from active to not active across that one action, it SHALL clear the modifyOtherKeys level locally, as if `ESC[>4m` had been received, before the next action runs, and without writing anything to the PTY. Entering or leaving the alternate screen is not such an action and never clears the level. The result is the same however the bytes are split across reads. After an agent exits, the shell prompt SHALL therefore receive Ctrl+C as `0x03`, Ctrl+R as `0x12` and Ctrl+Backspace as `0x17`, whether or not the agent reset modifyOtherKeys itself. Claude Code resets it (it writes `ESC[<u` and `ESC[>4m` on exit), so this is a guarantee for crashes and other programs. A program that is suspended or killed without popping keeps its flags and level until it resumes or `reset`, as before.
 
 #### Scenario: Claude Code exit sequence
 - **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`, and later `ESC[<u` then `ESC[>4m`
@@ -194,6 +194,15 @@ The modifyOtherKeys level SHALL end with the kitty lifetime. When the active kit
 - **GIVEN** the app wrote `ESC[>4;2m`, `ESC[>5u` and `ESC[<u` and never `ESC[>4m`
 - **WHEN** the user presses Ctrl+c
 - **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: Push, set and pop in one write
+- **WHEN** the app writes `ESC[>5u ESC[>4;2m ESC[<u` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: A later set survives an earlier pop
+- **GIVEN** the app wrote `ESC[>5u`
+- **WHEN** the app writes `ESC[<u ESC[>4;2m` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[27;5;99~`
 
 #### Scenario: Full reset clears it too
 - **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
@@ -261,7 +270,7 @@ While kitty keys are active, text, unmodified Enter, Tab and Backspace, and ever
 - **THEN** the PTY SHALL receive `h`, `i`, `ESC[13;2u` and `x` in that order
 
 ### Requirement: The first kitty keyboard version reports key presses only
-The terminal SHALL send no key release or repeat event, whatever the flags say. It SHALL send nothing for a modifier key pressed alone. It SHALL set the Num Lock bit of the modifier field only for keypad digit keys under flag 8, derived from the typed key (a single digit means Num Lock on; a navigation name such as `End` means off and the key uses the legacy encoder), and it SHALL never set the Caps Lock bit. Under flag 8 the terminal deviates from the protocol in two ways: unmodified ASCII letters, digits and punctuation, and Shift-only text, stay text instead of becoming escape codes. These limits SHALL hold whether or not flag 2 or flag 8 is active.
+The terminal SHALL send no key release or repeat event, whatever the flags say. It SHALL send nothing for a modifier key pressed alone. It SHALL set the Num Lock bit of the modifier field only for keypad digit keys under flag 8, derived from the typed key (a single digit means Num Lock on; a navigation name such as `End` means off and the key uses the legacy encoder), and it SHALL never set the Caps Lock bit. Under flag 8 the terminal deviates from the protocol in two ways: unmodified ASCII letters, digits and punctuation (without flag 4), and Shift-only text, stay text instead of becoming escape codes. These limits SHALL hold whether or not flag 2 or flag 8 is active.
 
 #### Scenario: Flag 2 gives presses only
 - **GIVEN** the app pushed flags 3

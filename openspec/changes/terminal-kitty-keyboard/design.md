@@ -72,7 +72,7 @@ Calling the encoder for every key would change keys that already work and would 
 |---|---|---|
 | 1 | Lone modifier | nothing (dropped by `map_event`) |
 | 2 | Code `IME`; or text with no Ctrl/Alt/Super that is Shift-only, or any such text when flag 8 is not set | text: direct UTF-8 write, termwiz and modifyOtherKeys never consulted |
-| 3 | Unshifted text with no Ctrl/Alt/Super, flag 8 set, not `IME` | kitty encoder (ASCII letters stay text, space and non-ASCII escape) |
+| 3 | Unshifted text with no Ctrl/Alt/Super, flag 8 set, not `IME` | kitty encoder (ASCII letters stay text unless flag 4 is also set, then `ESC[97;1u`; space and non-ASCII escape) |
 | 4 | Escape with no modifier, flag 1 set, flag 8 not set | wrapper bytes `ESC[27u` |
 | 5 | Escape with a modifier, or any Escape under flag 8 | kitty encoder |
 | 6 | Enter, Tab, Backspace with Shift, Ctrl, Alt or Super | kitty encoder (NumpadEnter is Enter unless flag 8, see below) |
@@ -85,7 +85,7 @@ Calling the encoder for every key would change keys that already work and would 
 
 "Text" is a single printable character from `text` or `key`; control characters are not text, matching `map_event`.
 
-NumpadEnter: `phys_code_for` yields keypad codes only when flag 8 is set. Without flag 8 NumpadEnter maps to Enter with no `phys_code`, so Ctrl/Shift+NumpadEnter encode as `ESC[13;5u`/`;2u`, the parity `claude_code_key_override` keeps today (`pty.rs:3055-3060`). With flag 8 it is `ESC[57414;1u` and `ESC[57414;5u`, which is what a report-all-keys app asked for.
+NumpadEnter: `phys_code_for` yields keypad codes only when flag 8 is set. Without flag 8 NumpadEnter maps to Enter with no `phys_code`, so Ctrl/Shift+NumpadEnter encode as `ESC[13;5u`/`;2u`, the parity `claude_code_key_override` keeps today (`claude_code_key_override`). With flag 8 it is `ESC[57414;1u` and `ESC[57414;5u`, which is what a report-all-keys app asked for.
 
 Escape precedence: flag 8 beats the Escape wrapper. The wrapper exists only because the encoder returns `\x1b` for plain Escape with flag 1; under flag 8 the encoder already returns `ESC[27;1u`.
 
@@ -101,7 +101,7 @@ Alternative: route everything through the encoder while flags are non-zero (what
 
 `TerminalSession::kitty_flags()` returns `u16` bits from `self.terminal.get_keyboard_encoding()`: `Kitty(flags)` gives `flags.bits()`, any other encoding gives 0. `kitty_keys_active(flags)` is the single predicate used by `key_down` and by `pty.rs`. The kill switch keeps the config off, so the stack stays empty and the flags read 0: one mechanism, no second check.
 
-Kill switch: `NERGAL_DISABLE_KITTY_KEYBOARD=1`, through a pure `kitty_keyboard_enabled(value: Option<&str>) -> bool` like `KittySwitches::from_values` (`terminal/kitty_gate.rs:236`). It is separate from `NERGAL_DISABLE_KITTY` (graphics) because the protocols fail independently. Default for tests: `NergalTerminalConfig::new()` and `with_colors` both set `kitty_keyboard = true` without reading the environment, so `cargo test` does not depend on the runner's environment. Only production, `build_terminal_session` (`pty.rs:186`), applies `.with_kitty_keyboard(kitty_keyboard_enabled(std::env::var("NERGAL_DISABLE_KITTY_KEYBOARD").ok().as_deref()))`. The switch affects sessions created after the app starts with the variable set.
+Kill switch: `NERGAL_DISABLE_KITTY_KEYBOARD=1`, through a pure `kitty_keyboard_enabled(value: Option<&str>) -> bool` like `KittySwitches::from_values` (`terminal/kitty_gate.rs:236`). It is separate from `NERGAL_DISABLE_KITTY` (graphics) because the protocols fail independently. Default for tests: `NergalTerminalConfig::new()` and `with_colors` both set `kitty_keyboard = true` without reading the environment, so `cargo test` does not depend on the runner's environment. Only production, `build_terminal_session` (`build_terminal_session` in `pty.rs`), applies `.with_kitty_keyboard(kitty_keyboard_enabled(std::env::var("NERGAL_DISABLE_KITTY_KEYBOARD").ok().as_deref()))`. The switch affects sessions created after the app starts with the variable set.
 
 ### D5. Hack precedence: kitty wins whenever kitty keys are active
 
@@ -127,12 +127,17 @@ Alternative: return bytes from `key_down` and let `pty.rs` write them to `instan
 
 ### D8. The kitty lifetime owns modifyOtherKeys (invariant `shell_after_agent`)
 
-Invariant: after the agent exits, the shell prompt receives legacy keys: Ctrl+C is `0x03`, Ctrl+R is `0x12`, Ctrl+Backspace erases a word (`0x17`). Claude Code already resets (see Empirical probes), but the guarantee must not depend on the agent. Concrete rule in `TerminalSession::advance_bytes` (`session.rs`): sample `(kitty_flags(), alt_screen_active)` before and after feeding each chunk to wezterm-term. If the flags were active (`kitty_keys_active`) and are now not active, and the alternate-screen state did not change, feed `ESC[>4m` to the terminal locally with `self.terminal.advance_bytes` (nothing is written to the PTY and no reply can result). This covers pop to empty, `ESC[=0;1u` and `ESC c` (which does not clear modifyOtherKeys itself).
-- A program that uses modifyOtherKeys alone (vim) never makes the flags active, so it is untouched.
-- A screen switch changes which stack is read, so a transition caused by entering or leaving the alternate screen is not a pop and does not fire.
-- If a chunk pops and sets modifyOtherKeys again, the order inside the chunk is preserved because the sample is taken after the chunk; a program that sets it after the pop in the same chunk keeps it.
-- A killed program leaves flags and level set until `reset`, exactly as without this rule.
-Cost: two cheap reads per chunk. Alternative considered: inject on agent process exit (the PTY lifecycle is tracked in `pty.rs`); rejected because the shell under the agent outlives it and other programs (nvim) can leak the same way, so the terminal-state rule is simpler and local to one file.
+Invariant: after the agent exits, the shell prompt receives legacy keys: Ctrl+C is `0x03`, Ctrl+R is `0x12`, Ctrl+Backspace erases a word (`0x17`). Claude Code already resets (see Empirical probes), but the guarantee must not depend on the agent.
+
+Rule, decided per parsed action, never per read chunk. `TerminalSession` already parses each read into a `Vec<Action>` (`self.parser.parse_as_vec`, `advance_bytes`). Every place that hands actions to `self.terminal.perform_actions` in `session.rs` (`perform_with_sixel_rows`, both of its calls, and the `apply_items` path) goes through one helper `perform_tracked(actions)`. The helper splits the batch around boundary actions: `Action::CSI(CSI::Keyboard(Keyboard::PopKittyState(_) | Keyboard::SetKittyState { .. }))` and `Action::Esc(Esc::Code(EscCode::FullReset))`. Actions before a boundary run as one `perform_actions` call; the boundary runs alone: read `kitty_keys_active(self.kitty_flags())` before and after it, and when it went active to not active, run `self.terminal.perform_actions(vec![Action::CSI(CSI::Mode(Mode::XtermKeyMode { resource: XtermKeyModifierResource::OtherKeys, value: None }))])` before the next action. That is exactly what `CSI > 4 m` parses to (`termwiz/src/escape/csi.rs:2043-2053`) and it sets `modify_other_keys = None` (`terminalstate/mod.rs:1944-1952`). It writes nothing to the PTY, produces no reply and is not the disallowed `Terminal::advance_bytes` (`src-tauri/clippy.toml`, `docs/architecture.md:68`), so no `#[allow]` is needed. Batches without a boundary action take the existing single `perform_actions` call: no extra cost in the common case. Both exits of `advance_bytes` (the plain-batch early return and the `apply_items` path) reach `perform_tracked` because it replaces the inner calls, not the exits.
+
+Properties:
+- Deterministic: the cut points depend only on the parsed action stream, so any split of the same bytes into reads gives the same result. Fish popping and vim setting `CSI > 4;2 m` right after, in one read or two, leaves vim's level set (the clear runs after the pop and before the set). A program that pushes, sets the level, pops and exits within one read is cleared at the pop.
+- Screen switches are not boundary actions, so entering or leaving the alternate screen never clears the level. `ESC c` is a boundary because it clears the flags but not the level; a pop on the alternate stack counts like any pop, reading the flags of the current screen.
+- A program using modifyOtherKeys alone (vim) never makes the flags active, so it is untouched.
+- A program killed or suspended without popping keeps flags and level until it resumes or `reset`, exactly as without this rule (see Risks, Ctrl+Z).
+- Test trap removed: because the decision is per action, a test may write `ESC[>4;2m ESC[>5u ESC[<u` in one `advance_bytes` call.
+Alternative considered: inject on agent process exit (the PTY lifecycle is tracked in `pty.rs`); rejected because the shell under the agent outlives it and other programs (nvim) can leak the same way, so the terminal-state rule is simpler and local to one file.
 
 ### D9. Keypad navigation keys with Num Lock off
 
@@ -163,7 +168,7 @@ flowchart TD
 
 The matrix is split by layer so every expectation is reachable at the layer that produces it.
 
-**Layer A, session** (`TerminalSession::key_down` and `advance_bytes`, captured writer, context set by writing the push sequence; tests in `session_kitty_keyboard_tests.rs` and pure `route`/`encode` tests in `kitty_keyboard_tests.rs`). Test hygiene: one session per cell (legacy routes reach the sink through the asynchronous ThreadedWriter, so late bytes of one cell would leak into the next), a drain that waits a short grace period after the last byte, and a fixed wait for every "writes nothing" assertion. It never sees the `pty.rs` hacks, so Shift+Enter is `\r` at flags 0 here (the existing `shift_enter_matches_plain_enter_by_default` asserts it). Contexts: **S0** flags 0; **F1** `ESC[>1u` (neovim, helix); **F5** `ESC[>5u` (Codex); **F9** `ESC[>9u` (kitty-style editors). Flags 2 alone behave as S0 (one extra assertion per hack-free row set: Ctrl+Enter `\r`, Ctrl+Backspace `0x17`).
+**Layer A, session** (`TerminalSession::key_down` and `advance_bytes`, captured writer, context set by writing the push sequence; tests in `session_kitty_keyboard_tests.rs` and pure `route`/`encode` tests in `kitty_keyboard_tests.rs`). Test hygiene: one session per cell (legacy routes reach the sink through the asynchronous ThreadedWriter, so late bytes of one cell would leak into the next), a drain that waits a short grace period after the last byte, and a fixed wait for every "writes nothing" assertion. It never sees the `pty.rs` hacks, so Shift+Enter is `\r` at flags 0 here (the existing `shift_enter_matches_plain_enter_by_default` asserts it). Contexts: **S0** flags 0; **F1** `ESC[>1u` (neovim, helix); **F5** `ESC[>5u` (Codex); **F9** `ESC[>9u` (kitty-style editors); **F13** `ESC[>13u` (flags 8+4+1) for rows 13, 14, 21 only (`a` is `ESC[97;1u`, Shift+a stays `A`, `é` is `ESC[233;1u`). Flags 2 alone behave as S0 (one extra assertion per hack-free row set: Ctrl+Enter `\r`, Ctrl+Backspace `0x17`).
 
 | # | Key | S0 | F1 | F5 | F9 |
 |---|---|---|---|---|---|
@@ -237,9 +242,10 @@ Stack and switch tests (`session_kitty_keyboard_tests.rs`): query at start `ESC[
 | Risk | Mitigation |
 |---|---|
 | A TUI crashes or is killed without popping flags; the shell then receives `ESC[99;5u` for Ctrl+C and cannot interrupt. | `reset` (RIS) clears the stack (spec scenario). The kill switch restores the old behavior. Not mitigated automatically because fish 4 legitimately holds flags at the prompt. |
-| An agent leaves modifyOtherKeys 2 on after it exits (Claude Code does not: it writes `CSI > 4 m`; a crash or another program might) and RIS does not clear it. | D8: the terminal clears the level when the kitty flags go from active to 0 on the same screen; Red rows M5 and the `shell_after_agent` scenarios; walk 7.7 confirms in a real shell after `/exit`. A program killed without popping keeps flags and level until `reset`. |
+| An agent leaves modifyOtherKeys 2 on after it exits (Claude Code does not: it writes `CSI > 4 m`; a crash or another program might) and RIS does not clear it. | D8: the terminal clears the level on each pop, set or `ESC c` that takes the kitty flags from active to not active; Red rows M5 and the `shell_after_agent` scenarios; walk 7.7 confirms in a real shell after `/exit`. A program killed without popping keeps flags and level until `reset`. |
 | Claude Code mishandles `ESC[13;2u` for Shift+Enter. | Fallback in D5; the walk checks Shift+Enter, Ctrl+Enter and newline insertion in a real Claude Code session, plus Shift+Tab (also sent through `sendSpecialKeyToActive`, now `ESC[9;2u`). |
 | AltGr characters (`@ # [ ] { }` and `~` on a Spanish layout) arrive with `altKey` set in some WebKitGTK builds and would take the Kitty route (`ESC[64;3u`). | Not expected (today they leave as `ESC @`, no reports); the walk types them in Claude Code. |
+| Ctrl+Z reaches Claude Code and Codex as `ESC[122;5u` under flags 5. If the agent suspends without popping, the job-control shell keeps flags 5 and Ctrl+C is `ESC[99;5u` until `fg`; D8 does not fire because the flags stay active. | Accepted (same family as a killed program, cured by `fg` or `reset`); the walk checks that Ctrl+Z suspends, Ctrl+C works in the shell and `fg` returns. |
 | Codex input changes because its push is no longer ignored. | The matrix covers flags 5; the walk checks typing, Enter, Shift+Enter, Esc, Ctrl+C and Ctrl+T (alternate screen with its own stack at flags 0). |
 | Alt+key in nvim and helix arrives as `CSI u`. | Both enable flag 1 only when they support it; neither was available on the dev host. |
 | A named key (arrow, F-key) overtakes or trails a key pressed in the same few milliseconds (D7). | Accepted; bounded to the named-key set; text and Enter are ordered. |

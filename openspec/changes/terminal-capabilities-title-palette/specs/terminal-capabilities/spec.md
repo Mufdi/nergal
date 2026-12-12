@@ -32,7 +32,7 @@ The terminal SHALL answer these queries on the PTY, and SHALL stay silent on the
 | Capability strings `DCS + q` for `TN`, `Co`, `RGB` | supported | ext: term/src/terminalstate/mod.rs `xt_get_tcap` |
 | Mode query `CSI ? 2026 $ p` answers `ESC[?2026;2$y` (always "reset", although Nergal tracks the mode itself) | partial | `src-tauri/src/terminal/session.rs` test `synchronized_output_query_reports_recognized_but_reset` |
 | Size reports `CSI 14 t`, `CSI 16 t`, `CSI 18 t` | supported | `src-tauri/src/terminal/pixel_geometry_tests.rs` |
-| Window title report `CSI 21 t` | not supported | ext: term/src/config.rs `enable_title_reporting` (default off, not overridden in `src-tauri/src/terminal/config.rs`) |
+| Window title report `CSI 21 t` | not supported | ext: term/src/config.rs `enable_title_reporting` (default off, not overridden in `src-tauri/src/terminal/config.rs`); `src-tauri/src/terminal/session_review_tests.rs` `window_title_report_stays_silent` |
 | Nergal session status `OSC 7501` | supported | `src-tauri/src/terminal/session_status_tests.rs` |
 | Kitty graphics query | supported | `src-tauri/src/terminal/session_apc_guard_tests.rs`, `src-tauri/src/terminal/session_kitty_tests.rs` |
 
@@ -154,7 +154,7 @@ The terminal SHALL handle these sequences as follows.
 
 | Capability | Status | Evidence |
 |---|---|---|
-| `OSC 0` and `OSC 2` window titles reach the pane label of a session pane | supported | `src-tauri/src/terminal/session.rs` test `icon_title_wins_until_cleared` (this change, task 3.1b) |
+| `OSC 0` and `OSC 2` window titles reach the pane label of a session pane | supported | `src-tauri/src/terminal/session.rs` test `icon_title_wins_until_cleared` (this change, task 3.1b); `src-tauri/src/terminal/session_review_tests.rs` `fresh_session_reports_no_title` (wezterm's seeded `wezterm` title never reaches the label); `src/lib/paneLabelFresh.test.ts` |
 | `OSC 1` icon title: wezterm reports it ahead of the window title, so it shows on the label until `OSC 0` or an empty `OSC 1` clears it | partial | ext: term/src/terminalstate/mod.rs `get_title`; `src/lib/paneLabelText.test.ts` (this change) |
 | `OSC 52` clipboard write, capped at 1 MiB | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`, `src-tauri/src/pty_clipboard_tests.rs` (terminal-clipboard-search) |
 | `OSC 52` clipboard read (`?` query) gets no answer | not supported | `src-tauri/src/terminal/session_clipboard_tests.rs` (terminal-clipboard-search) |
@@ -187,7 +187,7 @@ The canvas SHALL draw as follows.
 | The 16 ANSI colors follow the theme | supported | the palette scenarios of this change (`src-tauri/src/terminal/session_compat_tests.rs`) |
 | Synchronized output `2026` draws one frame | supported | `src-tauri/src/terminal/emitter_sync_tests.rs` |
 | Emoji width by a regular expression, not the full Unicode width table | partial | code: `src/components/terminal/fontAtlas.ts` `EMOJI_RE` |
-| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` `CellSnapshot` (no blink field; `CursorSnapshot.blink` is the cursor only) |
+| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` `CellSnapshot` (no blink field; `CursorSnapshot.blink` is the cursor only); `src-tauri/src/terminal/session_review_tests.rs` `blinking_text_snapshots_like_plain_text` |
 | Font ligatures | not supported | code: `src/components/terminal/fontAtlas.ts` `atlasKey` (one glyph per character) |
 
 #### Scenario: Blinking text stays static
@@ -208,7 +208,7 @@ The terminal SHALL handle modes as follows.
 | Pixel mouse coordinates `?1016`: reported with pixel offsets always 0 | partial | code: `src-tauri/src/terminal/session.rs` `mouse_button` |
 | Any-motion tracking `?1003`: no motion without a button is forwarded | not supported | code: `src/components/terminal/terminalService.ts` `mousemove` listener |
 | The urxvt mouse encoding `?1015`: wezterm has no such encoding (`MouseEncoding` is X10, UTF-8, SGR and SGR pixels) and ignores the mode | not supported | ext: term/src/terminalstate/mod.rs `MouseEncoding` |
-| Scrollback of 10 000 rows above the screen | supported | code: `src-tauri/src/terminal/config.rs` `scrollback_size` |
+| Scrollback of 10 000 rows above the screen | supported | code: `src-tauri/src/terminal/config.rs` `scrollback_size`; `src-tauri/src/terminal/session_review_tests.rs` `scrollback_retains_ten_thousand_rows_beyond_the_screen` |
 
 #### Scenario: Bracketed paste
 - **GIVEN** a session that received `ESC[?2004h`
@@ -259,7 +259,7 @@ The terminal SHALL start each PTY with the environment below.
 |---|---|---|
 | `TERM=xterm-256color` and `COLORTERM=truecolor` | supported | `src-tauri/src/pty_env_tests.rs` |
 | `NERGAL_SESSION_ID` for agent sessions | supported | `src-tauri/src/pty_env_tests.rs` |
-| `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`: Nergal sets neither and removes neither, so a value inherited from the environment that launched Nergal passes through to the PTY | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env` |
+| `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`: Nergal sets neither and removes neither, so a value inherited from the environment that launched Nergal passes through to the PTY | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env`; `src-tauri/src/pty_env_tests.rs` `apply_pty_env_keeps_an_inherited_term_program`, `apply_pty_env_does_not_invent_a_term_program` |
 
 #### Scenario: Environment of a new session
 - **WHEN** an agent session starts

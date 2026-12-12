@@ -39,3 +39,11 @@
 - [x] 5.4 `openspec validate terminal-capabilities-title-palette` passes after the 4.1 edits.
 - [ ] 5.5 Manual walk: switch between `v1-light`, Dracula and the default dark theme with `ls --color` and a git diff open in a session; the 16 colors change at once, including text already on screen. In a session run `printf '\e]2;Fix login\e\\'`; the label shows the session name then `Fix login` muted, and a long title truncates with a tooltip. Rename the session and confirm the title stays and the name changes. Run `printf '\e]4;1;rgb:11/22/33\e\\'` and then `printf '\e[31mx\e[0m'`: the `x` draws with the app color; switch themes and confirm that session keeps its palette (known limit).
 - [x] 5.6 Scan the change directory for machine-specific absolute paths (the global git-local-path-check hook does it on commit) and audit added code comments for WHY-only.
+
+## 6. Review fixes
+
+- [x] 6.1 Test (Red) then fix: a fresh session reports no title until a program sets one (`session_review_tests.rs` `fresh_session_reports_no_title`, `output_without_a_title_sequence_reports_no_title`; `src/lib/paneLabelFresh.test.ts`); `session.rs` tracks `title_set` from OSC 0/1/2 and the Sun variants.
+- [x] 6.2 MODIFIED `Color queries report the theme colors` in the `terminal-wezterm` delta so the archived spec holds one rule: any `OSC 4/10/11/12/17/19` set forks the session palette.
+- [x] 6.3 Label layout scenarios are pure CSS: marked as screenshot/walk checks (3.5, 5.5) in the `session-panes` delta.
+- [x] 6.4 Tests for `ESC[21t` silence, static blink, 10 024 retained rows and the `TERM_PROGRAM` pass-through (`session_review_tests.rs`, `pty_env_tests.rs`); evidence cells updated.
+- [x] 6.5 Fix the stale doc comments of `syncDefaultColors`, `refreshTermTheme` and `applyTheme`.

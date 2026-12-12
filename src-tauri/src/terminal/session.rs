@@ -201,6 +201,7 @@ pub struct TerminalSession {
     status_scanner: ProgramStatusScanner,
     status_reply: Option<Box<dyn Write + Send>>,
     query_seen: bool,
+    title_set: bool,
     parser: termwiz::escape::parser::Parser,
     kitty_gate: KittyGate,
     sixel_modes: SixelModes,
@@ -283,6 +284,22 @@ fn alt_screen_toggle(action: &termwiz::escape::Action) -> Option<bool> {
         action,
         Action::CSI(CSI::Mode(Mode::SetDecPrivateMode(_)))
     ))
+}
+
+fn is_title_osc(action: &termwiz::escape::Action) -> bool {
+    use termwiz::escape::osc::OperatingSystemCommand as Osc;
+    matches!(
+        action,
+        termwiz::escape::Action::OperatingSystemCommand(osc)
+            if matches!(
+                **osc,
+                Osc::SetIconNameAndWindowTitle(_)
+                    | Osc::SetWindowTitle(_)
+                    | Osc::SetWindowTitleSun(_)
+                    | Osc::SetIconName(_)
+                    | Osc::SetIconNameSun(_)
+            )
+    )
 }
 
 fn clear_kitty_stack() -> termwiz::escape::Action {
@@ -382,6 +399,7 @@ impl TerminalSession {
             status_scanner: ProgramStatusScanner::default(),
             status_reply: None,
             query_seen: false,
+            title_set: false,
             parser: termwiz::escape::parser::Parser::new(),
             kitty_gate: KittyGate::default(),
             sixel_modes: SixelModes::default(),
@@ -534,6 +552,9 @@ impl TerminalSession {
         let actions = self.parser.parse_as_vec(&guarded);
         for action in &actions {
             self.alerts.observe(action);
+            if is_title_osc(action) {
+                self.title_set = true;
+            }
         }
         // Without a kitty action there is nothing to pair, judge or stack-check, and a pending
         // terminator swallow is the only gate state a plain batch could change.
@@ -1245,8 +1266,9 @@ impl TerminalSession {
             blink,
         };
 
+        // wezterm seeds its title with "wezterm"; only a title the program set is the program's.
         let raw_title = self.terminal.get_title();
-        let title = if raw_title.is_empty() {
+        let title = if raw_title.is_empty() || !self.title_set {
             None
         } else {
             Some(raw_title.to_owned())
@@ -2408,3 +2430,7 @@ mod kitty_keyboard_review_tests;
 #[cfg(test)]
 #[path = "session_search_alt_chunk_tests.rs"]
 mod search_alt_chunk_tests;
+
+#[cfg(test)]
+#[path = "session_review_tests.rs"]
+mod review_tests;

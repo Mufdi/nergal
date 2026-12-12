@@ -127,3 +127,19 @@ fn apply_pty_env_without_a_session_leaves_the_session_id_absent() {
     apply_pty_env(&mut cmd, on(), None);
     assert_eq!(cmd.get_env(SESSION), None);
 }
+
+#[test]
+fn apply_pty_env_keeps_an_inherited_term_program() {
+    let mut cmd = clean_builder();
+    cmd.env("TERM_PROGRAM", "ghostty");
+    apply_pty_env(&mut cmd, on(), Some("s1"));
+    assert_eq!(cmd.get_env("TERM_PROGRAM"), Some(OsStr::new("ghostty")));
+}
+
+#[test]
+fn apply_pty_env_does_not_invent_a_term_program() {
+    let mut cmd = clean_builder();
+    cmd.env_remove("TERM_PROGRAM");
+    apply_pty_env(&mut cmd, on(), None);
+    assert_eq!(cmd.get_env("TERM_PROGRAM"), None);
+}

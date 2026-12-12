@@ -501,9 +501,8 @@ export function resolveThemeSnapshot(
   return { id, base: id, primary: null, fonts: { ...getTheme(id).fonts } };
 }
 
-/// Apply the active theme to the DOM. When `themeId` matches a custom in
-/// `customs`, it inherits surface tokens from `custom.base_id` and overrides
-/// `--primary` / `--ring` / `--accent` plus the font stacks.
+/// Apply the active theme to the DOM and the cache. Custom-theme inheritance
+/// is resolved by `resolveThemeSnapshot`.
 export function applyTheme(themeId: string, customs?: CustomTheme[]): void {
   const root = document.documentElement;
   const snapshot = resolveThemeSnapshot(themeId, customs);

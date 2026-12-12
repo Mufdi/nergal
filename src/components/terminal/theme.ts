@@ -16,9 +16,9 @@ export const TERM_THEME = {
   ansi: [] as string[],
 };
 
-/// Re-read `--terminal-surface`, `--terminal-foreground`, and
-/// `--theme-font-terminal` from the document root and update [`TERM_THEME`]
-/// + [`TERM_FONT`] in place. Call once at module load and again whenever
+/// Re-read `--terminal-surface`, `--terminal-foreground`, the 16
+/// `--terminal-ansi-N` tokens and `--theme-font-terminal` from the document
+/// root and update [`TERM_THEME`] + [`TERM_FONT`] in place. Call once at module load and again whenever
 /// `data-theme` flips so the canvas tracks the active theme.
 /// Falls back silently when tokens are empty (e.g. headless tests).
 export function refreshTermTheme(): void {

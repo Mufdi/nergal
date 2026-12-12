@@ -32,3 +32,11 @@ Green phase for FRI-680, built on the locked Red commit. Locked tests were not e
 - work-gates.sh: 5 SKIP, 6a/6b/6c/6d PASS, Red locks PASS (6). B5 security REQUIRED by path match: covered by the batch security review.
 - Full: clippy clean, cargo 2675 passed / 6 ignored, fmt clean, tsc clean, vitest 212 / 2138.
 - Shared session.rs/pty.rs in this commit also carry the FRI-683 review-fix hunks (alt-screen stack clearing, terminal_input doc).
+
+## Review fixes
+
+- Important 1: Red `fresh_session_reports_no_title` and `output_without_a_title_sequence_reports_no_title` failed with `left: Some("wezterm")`; after `session.rs` tracks `title_set` (OSC 0/1/2 and Sun variants) both pass, and `a_title_set_by_the_program_is_reported_even_when_it_equals_the_default` keeps a program-set `wezterm` visible. TS: `src/lib/paneLabelFresh.test.ts`.
+- Important 2: MODIFIED block of `Color queries report the theme colors` in the `terminal-wezterm` delta; `openspec validate` passes.
+- Importants 3-4: no logic to extract (CSS only); the scenarios carry an EVIDENCE line pointing at tasks 3.5 and 5.5, which stay open for the screenshot walk.
+- Importants 5-8: new tests were green on first run because the behavior already existed (regression guards, no Red possible): `window_title_report_stays_silent`, `window_title_report_alone_writes_nothing`, `blinking_text_snapshots_like_plain_text`, `scrollback_retains_ten_thousand_rows_beyond_the_screen`, `apply_pty_env_keeps_an_inherited_term_program`, `apply_pty_env_does_not_invent_a_term_program`. Evidence cells of the capabilities spec cite them.
+- Nits: the three doc comments fixed. Review nits 4 (late attach) and 5 (palette in the custom theme test) were outside the three the brief named and are not changed.

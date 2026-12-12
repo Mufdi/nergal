@@ -1,3 +1,33 @@
+## MODIFIED Requirements
+
+### Requirement: Color queries report the theme colors
+The terminal SHALL answer `OSC 10 ; ?` with the foreground and `OSC 11 ; ?` with the background that the canvas paints for the active theme. When the theme changes, every live session whose application has not forked its palette SHALL answer the new colors without a restart. Until the frontend reports colors, the terminal SHALL answer wezterm's default palette. Any set of `OSC 4`, `OSC 10`, `OSC 11`, `OSC 12`, `OSC 17` or `OSC 19` by an application forks the palette of that session, so from then on that session SHALL keep answering `OSC 10` and `OSC 11` with its forked colors across theme switches, until the application resets it (see "The ANSI palette follows the theme").
+
+#### Scenario: Light theme reports a white background
+- **GIVEN** the frontend reported foreground `#18181b` and background `#ffffff`
+- **WHEN** a session receives `ESC ] 11 ; ? ESC \`
+- **THEN** it answers `ESC ] 11 ; rgb:ffff/ffff/ffff ESC \`
+
+#### Scenario: Theme switch reaches a live session
+- **GIVEN** a live session after the frontend reported background `#ffffff`
+- **WHEN** the frontend reports background `#09090b`
+- **THEN** the same session answers `OSC 11` with `rgb:0909/0909/0b0b`
+
+#### Scenario: Colors set by an application keep precedence
+- **GIVEN** the frontend reported background `#ffffff` and the application sent `ESC ] 11 ; rgb:1111/2222/3333 ESC \`
+- **WHEN** the frontend reports background `#09090b` and the session receives `OSC 11 ; ?`
+- **THEN** it answers `rgb:1111/2222/3333`
+
+#### Scenario: Default cells stay unresolved
+- **GIVEN** the frontend reported colors
+- **WHEN** the session snapshots a cell with default colors
+- **THEN** the cell's `fg` and `bg` are absent, so the canvas paints the theme
+
+#### Scenario: Colors are normalized before they are sent
+- **WHEN** the theme token is `#fff`, `#FFFFFF` or `rgb(255, 255, 255)`
+- **THEN** the frontend sends the RGB triple `[255, 255, 255]`
+- **AND** a token it cannot parse sends nothing
+
 ## ADDED Requirements
 
 ### Requirement: The ANSI palette follows the theme

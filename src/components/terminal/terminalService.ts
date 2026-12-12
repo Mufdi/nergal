@@ -180,8 +180,8 @@ interface Entry {
 
 const entries = new Map<string, Entry>();
 const pending = new Set<string>();
-// The backend answers OSC 10/11 color queries from these, so the agent CLI can pick a
-// light or dark palette that matches the app theme.
+// The backend draws default-colored cells and answers OSC 10/11 and OSC 4 queries from
+// these, so the agent CLI picks a palette that matches the app theme.
 async function syncDefaultColors(): Promise<void> {
   const fg = cssColorToRgb(TERM_THEME.foreground);
   const bg = cssColorToRgb(TERM_THEME.background);

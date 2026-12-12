@@ -4,8 +4,9 @@
 //! the [`TerminalHandle`] wraps it with a [`GridDiffer`] and an async
 //! emitter task that ships grid updates to the frontend over a per-terminal channel.
 //! [`NergalTerminalConfig`] is the [`TerminalConfiguration`] impl — it
-//! leaves Kitty keyboard protocol unadvertised and bumps scrollback to 10k
-//! rows.
+//! advertises the Kitty keyboard protocol (encoded by `kitty_keyboard`,
+//! switchable off with `NERGAL_DISABLE_KITTY_KEYBOARD=1`) and bumps
+//! scrollback to 10k rows.
 
 #![allow(dead_code, unused_imports)]
 

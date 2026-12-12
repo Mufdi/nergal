@@ -54,6 +54,28 @@ pub fn map_event(event: &TerminalKeyEvent) -> Option<(KeyCode, Modifiers)> {
         return Some((KeyCode::Char('w'), Modifiers::CTRL));
     }
 
+    // With Num Lock off the browser reports a keypad code whose `key` names the navigation key it
+    // acts as; the text fallback below would otherwise write the first letter of that name.
+    if event.code.starts_with("Numpad") && event.code != "NumpadEnter" {
+        let nav = match event.key.as_str() {
+            "Home" => Some(KeyCode::Home),
+            "End" => Some(KeyCode::End),
+            "ArrowUp" => Some(KeyCode::UpArrow),
+            "ArrowDown" => Some(KeyCode::DownArrow),
+            "ArrowLeft" => Some(KeyCode::LeftArrow),
+            "ArrowRight" => Some(KeyCode::RightArrow),
+            "PageUp" => Some(KeyCode::PageUp),
+            "PageDown" => Some(KeyCode::PageDown),
+            "Insert" => Some(KeyCode::Insert),
+            "Delete" => Some(KeyCode::Delete),
+            "Clear" => return None,
+            _ => None,
+        };
+        if let Some(key) = nav {
+            return Some((key, mods));
+        }
+    }
+
     // Physical key mappings first — these must not be shadowed by `text`
     // because some of them (Backspace, Enter) carry no printable `key`.
     let key = match event.code.as_str() {

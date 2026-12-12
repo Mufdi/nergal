@@ -15,6 +15,7 @@ use super::image_fetch::{ImageRegistry, hash_to_hex};
 use super::input::map_event;
 use super::kitty_apc::{KittyKeyReader, pair};
 use super::kitty_gate::{GateGeometry, GateItem, GateLimits, KittyGate, PlaceKey};
+use super::kitty_keyboard::{Route, encode, kitty_keys_active, route, text_bytes};
 use super::kitty_placeholder::{PlaceholderCell, parse_cell, resolve_line};
 use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
@@ -212,10 +213,68 @@ pub struct TerminalSession {
     virtual_images: VirtualImages,
     apc_guard: ApcGuard,
     alerts: AlertRelay,
+    key_sink: SharedSink,
     #[cfg(test)]
     guarded_tap: Option<Vec<u8>>,
     #[cfg(test)]
     bypass_apc_guard: bool,
+}
+
+/// The writer is shared with wezterm-term so keys the session encodes itself and the replies
+/// wezterm writes reach the PTY through one handle; the mutex is held for one write and flush.
+#[derive(Clone)]
+struct SharedSink(Arc<Mutex<Box<dyn Write + Send>>>);
+
+impl SharedSink {
+    fn send(&self, bytes: &[u8]) -> std::io::Result<()> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.write_all(bytes)?;
+        inner.flush()
+    }
+}
+
+impl Write for SharedSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.flush()
+    }
+}
+
+fn changes_kitty_flags(action: &termwiz::escape::Action) -> bool {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Keyboard};
+    use termwiz::escape::esc::{Esc, EscCode};
+    matches!(
+        action,
+        Action::CSI(CSI::Keyboard(
+            Keyboard::PushKittyState { .. }
+                | Keyboard::PopKittyState(_)
+                | Keyboard::SetKittyState { .. }
+        )) | Action::Esc(Esc::Code(EscCode::FullReset))
+    )
+}
+
+fn clear_modify_other_keys() -> termwiz::escape::Action {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Mode, XtermKeyModifierResource};
+    Action::CSI(CSI::Mode(Mode::XtermKeyMode {
+        resource: XtermKeyModifierResource::OtherKeys,
+        value: None,
+    }))
 }
 
 impl TerminalSession {
@@ -271,12 +330,13 @@ impl TerminalSession {
             dpi: 0,
         };
         let palette = config.color_palette();
+        let key_sink = SharedSink(Arc::new(Mutex::new(writer)));
         let mut terminal = Terminal::new(
             size,
             Arc::new(config),
             "nergal",
             env!("CARGO_PKG_VERSION"),
-            writer,
+            Box::new(key_sink.clone()),
         );
         let clipboard_inbox = Arc::new(Mutex::new(ClipboardInbox::default()));
         let clipboard_handler: Arc<dyn Clipboard> =
@@ -308,6 +368,7 @@ impl TerminalSession {
             virtual_images: VirtualImages::default(),
             apc_guard: ApcGuard::new(),
             alerts,
+            key_sink,
             #[cfg(test)]
             guarded_tap: None,
             #[cfg(test)]
@@ -479,7 +540,7 @@ impl TerminalSession {
             for action in &actions {
                 self.sixel_modes.observe(action);
             }
-            self.terminal.perform_actions(actions);
+            self.perform_tracked(actions);
             return;
         }
         let cell_height = self.cell_pixels().1;
@@ -495,7 +556,43 @@ impl TerminalSession {
                 batch.push(Action::Control(termwiz::escape::ControlCode::LineFeed));
             }
         }
-        self.terminal.perform_actions(batch);
+        self.perform_tracked(batch);
+    }
+
+    /// An agent that leaves its kitty flags can leave modifyOtherKeys on, and RIS does not clear
+    /// that level, so the shell would keep getting `ESC[27;5;99~` for Ctrl+C. Each action that can
+    /// end the active flags runs alone so the decision never depends on how a read was cut.
+    fn perform_tracked(&mut self, actions: Vec<termwiz::escape::Action>) {
+        if !actions.iter().any(changes_kitty_flags) {
+            self.terminal.perform_actions(actions);
+            return;
+        }
+        let mut run = Vec::new();
+        for action in actions {
+            if !changes_kitty_flags(&action) {
+                run.push(action);
+                continue;
+            }
+            if !run.is_empty() {
+                self.terminal.perform_actions(std::mem::take(&mut run));
+            }
+            let was_active = kitty_keys_active(self.kitty_flags());
+            self.terminal.perform_actions(vec![action]);
+            if was_active && !kitty_keys_active(self.kitty_flags()) {
+                self.terminal
+                    .perform_actions(vec![clear_modify_other_keys()]);
+            }
+        }
+        if !run.is_empty() {
+            self.terminal.perform_actions(run);
+        }
+    }
+
+    pub fn kitty_flags(&self) -> u16 {
+        match self.terminal.get_keyboard_encoding() {
+            termwiz::input::KeyboardEncoding::Kitty(flags) => flags.bits(),
+            _ => 0,
+        }
     }
 
     fn cell_pixels(&self) -> (u32, u32) {
@@ -710,14 +807,33 @@ impl TerminalSession {
         self.rows
     }
 
-    /// Translate and encode a frontend key event. wezterm owns the actual
-    /// byte encoding (CSI-u, Kitty keyboard protocol, etc.) and writes the
-    /// result into the writer registered at construction time.
+    /// Translate and encode a frontend key event into the writer registered at construction
+    /// time. While the app's kitty flags are active the session encodes through `kitty_keyboard`;
+    /// otherwise wezterm-term does.
     ///
     /// Returns `Ok(false)` when the event carries no mappable key (e.g. a
     /// dead key stroke or a browser-only synthetic event); callers can
     /// treat that as a silent no-op.
     pub fn key_down(&mut self, event: &TerminalKeyEvent) -> Result<bool> {
+        let flags = self.kitty_flags();
+        if !kitty_keys_active(flags) {
+            return self.legacy_key_down(event);
+        }
+        let bytes = match route(event, flags) {
+            Route::Legacy => return self.legacy_key_down(event),
+            Route::Text => text_bytes(event),
+            Route::Direct(bytes) => Some(bytes.to_vec()),
+            Route::Escape => Some(b"\x1b[27u".to_vec()),
+            Route::Kitty => encode(event, flags),
+        };
+        let Some(bytes) = bytes else {
+            return Ok(false);
+        };
+        self.key_sink.send(&bytes)?;
+        Ok(true)
+    }
+
+    fn legacy_key_down(&mut self, event: &TerminalKeyEvent) -> Result<bool> {
         let Some((key, mods)) = map_event(event) else {
             return Ok(false);
         };
@@ -1918,18 +2034,18 @@ mod tests {
     }
 
     #[test]
-    fn kitty_keyboard_query_is_not_answered_by_default() {
-        assert!(answer_to(b"\x1b[?u").is_empty());
+    fn kitty_keyboard_query_is_answered_by_default() {
+        assert_eq!(answer_to(b"\x1b[?u"), b"\x1b[?0u");
     }
 
     #[test]
-    fn kitty_flags_push_does_not_change_ctrl_enter() {
+    fn kitty_flags_push_makes_ctrl_enter_distinct() {
         let (mut s, w) = session_with_writer(80, 24);
         s.advance_bytes(b"\x1b[>1u");
         let mut ctrl_enter = evt("Enter", "Enter");
         ctrl_enter.ctrl = true;
         s.key_down(&ctrl_enter).unwrap();
-        assert_eq!(w.drain(), b"\r", "termwiz has no kitty encoder");
+        assert_eq!(w.drain(), b"\x1b[13;5u");
     }
 
     #[test]
@@ -2219,6 +2335,10 @@ mod search_chunk_tests;
 #[cfg(test)]
 #[path = "session_kitty_keyboard_tests.rs"]
 mod kitty_keyboard_tests;
+
+#[cfg(test)]
+#[path = "session_kitty_push_tests.rs"]
+mod kitty_push_tests;
 
 #[cfg(test)]
 #[path = "session_search_alt_chunk_tests.rs"]

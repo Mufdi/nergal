@@ -3378,6 +3378,7 @@ dependencies = [
  "vtparse",
  "walkdir",
  "webkit2gtk",
+ "wezterm-input-types",
  "wezterm-term",
  "which",
  "windows 0.62.2",

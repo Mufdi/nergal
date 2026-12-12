@@ -67,11 +67,21 @@ Nergal's default (`keyboard_ownership: "nergal"`) claims `Ctrl+B/W/S/L`,
 agent bindings (background-command, delete-word, save-session, clear-line,
 scroll-history, and Claude Code's send-now since v2.1.275 — whatever the active
 CLI does with them). Send-now stays reachable through `leader .` then
-`Ctrl+Enter`, or CC's own `Ctrl+X Ctrl+S`. Claude Code only enables
-modifyOtherKeys in terminals it recognizes, so for Claude Code sessions the PTY
+`Ctrl+Enter`, or CC's own `Ctrl+X Ctrl+S`. While the app has not pushed kitty
+keyboard flags (flags 0, or flags that hold neither bit 1 nor bit 8), Claude
+Code does not enable modifyOtherKeys, so for Claude Code sessions the PTY
 input path writes `Ctrl+Enter` as `CSI 27;5;13~` itself
-(`claude_code_key_override` in `src-tauri/src/pty.rs`); other agents and shells
-keep the encoder's output. Two mitigations, layered:
+(`claude_code_key_override` in `src-tauri/src/pty.rs`), writes `Shift+Enter` as
+LF, and Ctrl+Backspace is Ctrl+W; other agents and shells keep the encoder's
+output. Once the app pushes kitty flags with bit 1 or bit 8 (Claude Code and
+Codex push flags 5) those overrides stop and the session encodes keys itself
+(`src-tauri/src/terminal/kitty_keyboard.rs`): modified Enter, Tab, Backspace
+and Escape, Ctrl/Alt chords and F13+ go out as kitty `CSI u`, text and plain
+Enter/Tab/Backspace stay as plain bytes, and arrows and F1-F12 keep the legacy
+xterm forms. modifyOtherKeys has no effect while the flags are active and is
+cleared locally when the flags go inactive. Key release events are not sent.
+`NERGAL_DISABLE_KITTY_KEYBOARD=1` restores the previous behavior for new
+sessions. Two mitigations, layered:
 
 1. **`leader .` passthrough** — the next keystroke after `leader .` (Ctrl may
    stay held) forwards

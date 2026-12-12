@@ -4,8 +4,8 @@ use termwiz::color::SrgbaTuple;
 use wezterm_term::TerminalConfiguration;
 use wezterm_term::color::ColorPalette;
 
-pub fn kitty_keyboard_enabled(_disabled: Option<&str>) -> bool {
-    true
+pub fn kitty_keyboard_enabled(disabled: Option<&str>) -> bool {
+    disabled != Some("1")
 }
 
 pub type DefaultColors = ([u8; 3], [u8; 3]);
@@ -29,11 +29,11 @@ pub fn set_colors(cell: &ColorCell, fg: [u8; 3], bg: [u8; 3]) {
 /// - **CSI-u key encoding off** (same as wezterm default). Turning it on
 ///   wraps Ctrl+Backspace in `\x1b[8;5u`, which breaks the shells' default
 ///   `^H -> backward-kill-word` binding.
-/// - **Kitty keyboard protocol always off**. termwiz never encodes
-///   kitty keys, so answering `CSI ? u` makes apps believe kitty is active
-///   and skip their modifyOtherKeys request, leaving Ctrl+Enter as `\r`.
-///   Staying silent makes Claude Code fall back to modifyOtherKeys, which
-///   termwiz does encode (`CSI 27;5;13~`).
+/// - **Kitty keyboard protocol on by default**. termwiz never encodes kitty
+///   keys, so `TerminalSession::key_down` routes them through
+///   `kitty_keyboard`, which wraps the wezterm encoder. The switch exists
+///   so `NERGAL_DISABLE_KITTY_KEYBOARD=1` can restore the unadvertised
+///   behavior: no answer to `CSI ? u`, pushes ignored.
 /// - Scrollback defaults to 10_000 rows (wezterm default is 3_500; nergal
 ///   sessions tend to produce longer tool-output transcripts).
 #[derive(Debug)]
@@ -42,6 +42,7 @@ pub struct NergalTerminalConfig {
     scrollback_size: usize,
     color_palette: ColorPalette,
     colors: ColorCell,
+    kitty_keyboard: bool,
 }
 
 impl NergalTerminalConfig {
@@ -55,10 +56,12 @@ impl NergalTerminalConfig {
             scrollback_size: 10_000,
             color_palette: ColorPalette::default(),
             colors,
+            kitty_keyboard: true,
         }
     }
 
-    pub fn with_kitty_keyboard(self, _enabled: bool) -> Self {
+    pub fn with_kitty_keyboard(mut self, enabled: bool) -> Self {
+        self.kitty_keyboard = enabled;
         self
     }
 
@@ -89,7 +92,7 @@ impl TerminalConfiguration for NergalTerminalConfig {
     }
 
     fn enable_kitty_keyboard(&self) -> bool {
-        false
+        self.kitty_keyboard
     }
 
     fn enable_kitty_graphics(&self) -> bool {

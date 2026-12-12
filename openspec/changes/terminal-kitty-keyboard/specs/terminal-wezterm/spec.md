@@ -183,7 +183,7 @@ Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While
 - **THEN** the PTY SHALL receive `0x03`
 
 ### Requirement: The shell after an agent exits receives legacy keys
-The modifyOtherKeys level SHALL end with the kitty lifetime, decided per parsed action and never per read chunk. For each kitty pop, kitty set or full reset (`ESC c`) the terminal received, if the active kitty flags go from active to not active across that one action, it SHALL clear the modifyOtherKeys level locally, as if `ESC[>4m` had been received, before the next action runs, and without writing anything to the PTY. Entering or leaving the alternate screen is not such an action and never clears the level. The result is the same however the bytes are split across reads. After an agent exits, the shell prompt SHALL therefore receive Ctrl+C as `0x03`, Ctrl+R as `0x12` and Ctrl+Backspace as `0x17`, whether or not the agent reset modifyOtherKeys itself. Claude Code resets it (it writes `ESC[<u` and `ESC[>4m` on exit), so this is a guarantee for crashes and other programs. A program that is suspended or killed without popping keeps its flags and level until it resumes or `reset`, as before.
+The modifyOtherKeys level SHALL end with the kitty lifetime, decided per parsed action and never per read chunk. For each kitty push, pop, set or full reset (`ESC c`) the terminal received, if the active kitty flags go from active to not active across that one action, it SHALL clear the modifyOtherKeys level locally, as if `ESC[>4m` had been received, before the next action runs, and without writing anything to the PTY. Entering or leaving the alternate screen is not such an action and never clears the level. The result is the same however the bytes are split across reads. After an agent exits, the shell prompt SHALL therefore receive Ctrl+C as `0x03`, Ctrl+R as `0x12` and Ctrl+Backspace as `0x17`, whether or not the agent reset modifyOtherKeys itself. Claude Code resets it (it writes `ESC[<u` and `ESC[>4m` on exit), so this is a guarantee for crashes and other programs. A program that is suspended or killed without popping keeps its flags and level until it resumes or `reset`, as before.
 
 #### Scenario: Claude Code exit sequence
 - **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`, and later `ESC[<u` then `ESC[>4m`
@@ -197,6 +197,10 @@ The modifyOtherKeys level SHALL end with the kitty lifetime, decided per parsed 
 
 #### Scenario: Push, set and pop in one write
 - **WHEN** the app writes `ESC[>5u ESC[>4;2m ESC[<u` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: Pushing inactive flags over active ones
+- **WHEN** the app writes `ESC[>5u ESC[>4;2m ESC[>2u` in a single write and the user presses Ctrl+c
 - **THEN** the PTY SHALL receive `0x03`
 
 #### Scenario: A later set survives an earlier pop

@@ -10,6 +10,7 @@ use crate::agents::state::TurnStream;
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
 use crate::terminal::kitty_gate::KittySwitches;
+use crate::terminal::kitty_keyboard::kitty_keys_active;
 use crate::terminal::write_queue::PtyWriteQueue;
 use crate::terminal::{NergalTerminalConfig, TerminalHandle, TerminalKeyEvent, TerminalSession};
 
@@ -163,9 +164,8 @@ pub struct PtyManager {
     draft_clean: dashmap::DashMap<String, bool>,
 }
 
-/// Single construction point for app sessions. Kitty keyboard stays
-/// unadvertised until the encoder implements it (FRI-503); advertising it
-/// without an encoder makes Claude Code skip modifyOtherKeys.
+/// Single construction point for app sessions and the only reader of the kitty keyboard kill
+/// switch.
 ///
 /// wezterm and the OSC 7501 reply share one write queue: Claude Code ignores the
 /// protocol when the DA1 answer reaches it before the 7501 reply.
@@ -176,17 +176,11 @@ fn build_terminal_session(
     pixel_height: Option<u16>,
     writer: SharedWriter,
 ) -> TerminalSession {
-    let queue = PtyWriteQueue::spawn(Box::new(SharedWriterAdapter(writer)));
-    let mut session = TerminalSession::with_config_and_pixels(
-        cols,
-        rows,
-        pixel_width,
-        pixel_height,
-        Box::new(queue.writer()),
-        NergalTerminalConfig::new(),
+    let disabled = std::env::var("NERGAL_DISABLE_KITTY_KEYBOARD").ok();
+    let config = NergalTerminalConfig::new().with_kitty_keyboard(
+        crate::terminal::config::kitty_keyboard_enabled(disabled.as_deref()),
     );
-    session.set_status_reply(Box::new(queue.writer()));
-    session
+    build_terminal_session_with_config(cols, rows, pixel_width, pixel_height, writer, config)
 }
 
 fn build_terminal_session_with_config(
@@ -195,9 +189,19 @@ fn build_terminal_session_with_config(
     pixel_width: Option<u16>,
     pixel_height: Option<u16>,
     writer: SharedWriter,
-    _config: NergalTerminalConfig,
+    config: NergalTerminalConfig,
 ) -> TerminalSession {
-    build_terminal_session(cols, rows, pixel_width, pixel_height, writer)
+    let queue = PtyWriteQueue::spawn(Box::new(SharedWriterAdapter(writer)));
+    let mut session = TerminalSession::with_config_and_pixels(
+        cols,
+        rows,
+        pixel_width,
+        pixel_height,
+        Box::new(queue.writer()),
+        config,
+    );
+    session.set_status_reply(Box::new(queue.writer()));
+    session
 }
 
 fn status_payload(
@@ -3225,9 +3229,11 @@ pub fn terminal_input(
     terminal_input_for_agent(&state, &session_id, &event, claude_code)
 }
 
-/// Claude Code turns on modifyOtherKeys only in terminals it recognizes, and Nergal is not one of
-/// them, so the encoder would hand it Ctrl+Enter as `\r` and send-now would never fire. Its key
-/// parser reads the modifyOtherKeys form even when it never asked for the mode.
+/// While the app has no kitty flags pushed, Claude Code does not turn on modifyOtherKeys (it only
+/// does so in terminals it recognizes), so the encoder would hand it Ctrl+Enter as `\r` and
+/// send-now would never fire. Its key parser reads the modifyOtherKeys form even when it never
+/// asked for the mode. Once it pushes kitty flags the session encodes Ctrl+Enter itself and this
+/// override is skipped.
 pub fn claude_code_key_override(event: &TerminalKeyEvent) -> Option<&'static [u8]> {
     let is_enter = matches!(event.code.as_str(), "Enter" | "NumpadEnter");
     (is_enter && event.ctrl && !event.shift && !event.alt && !event.meta)
@@ -3275,20 +3281,25 @@ pub fn terminal_input_for_agent(
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let handle = &instance.terminal;
 
-    // Shift+Enter → LF. Without this, both Enter and Shift+Enter encode to
-    // `\r` (wezterm only diverges when the app opts into Kitty via
-    // `CSI > 1 u`, which the CLIs we wrap don't reliably do on Linux).
+    let mut session = handle.session.lock().map_err(|e| e.to_string())?;
+
+    // Without kitty flags wezterm encodes Enter and Shift+Enter both as `\r`, so Shift+Enter
+    // becomes LF. Once the app pushed kitty flags it asked for `ESC[13;2u`, which the session
+    // encodes, and the hack must not turn it into a different key.
     let shift_enter = (event.code == "Enter" || event.code == "NumpadEnter")
         && event.shift
         && !event.ctrl
         && !event.alt
         && !event.meta;
-    let direct: Option<&[u8]> = if shift_enter {
+    let direct: Option<&[u8]> = if kitty_keys_active(session.kitty_flags()) {
+        None
+    } else if shift_enter {
         Some(b"\n")
     } else {
         cc_override
     };
     if let Some(bytes) = direct {
+        drop(session);
         let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
         w.write_all(bytes).map_err(|e| e.to_string())?;
         w.flush().map_err(|e| e.to_string())?;
@@ -3297,7 +3308,6 @@ pub fn terminal_input_for_agent(
         return Ok(());
     }
 
-    let mut session = handle.session.lock().map_err(|e| e.to_string())?;
     session.key_down(event).map_err(|e| e.to_string())?;
 
     // Nudge the emitter: key events often trigger local echo / cursor moves
@@ -4008,9 +4018,20 @@ mod tests {
 
         let sink = Sink(Arc::new(Mutex::new(Vec::new())));
         let shared: SharedWriter = Arc::new(Mutex::new(Box::new(sink.clone())));
-        let mut session = build_terminal_session(80, 24, None, None, shared);
+        let mut session = build_terminal_session_with_config(
+            80,
+            24,
+            None,
+            None,
+            shared,
+            NergalTerminalConfig::new(),
+        );
         session.advance_bytes(b"\x1b[?u");
-        assert!(sink.0.lock().unwrap().is_empty());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while sink.0.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*sink.0.lock().unwrap(), b"\x1b[?0u");
     }
 
     // ── session_ptys reserve/release (fix-pty-double-spawn) ──

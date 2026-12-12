@@ -28,7 +28,7 @@ The terminal SHALL answer these queries on the PTY, and SHALL stay silent on the
 | Tertiary device attributes: `CSI = c` answers `ESC P ! \| 00000000 ESC \` | supported | ext: term/src/terminalstate/mod.rs `Device::RequestTertiaryDeviceAttributes` |
 | Terminal name and version: `CSI > q` answers `ESC P > \| nergal <version> ESC \` | supported | `src-tauri/src/terminal/session.rs` test `xtversion_reports_nergal` |
 | Device status `CSI 5 n` answers `ESC[0n` | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`; ext: term/src/terminalstate/mod.rs `Device::StatusReport` |
-| Cursor position `CSI 6 n` answers `ESC[<row>;<col>R` | supported | ext: term/src/terminalstate/mod.rs `Device::StatusReport` |
+| Cursor position `CSI 6 n` answers `ESC[<row>;<col>R` | supported | ext: term/src/terminalstate/mod.rs `Cursor::RequestActivePositionReport` |
 | Capability strings `DCS + q` for `TN`, `Co`, `RGB` | supported | ext: term/src/terminalstate/mod.rs `xt_get_tcap` |
 | Mode query `CSI ? 2026 $ p` answers `ESC[?2026;2$y` (always "reset", although Nergal tracks the mode itself) | partial | `src-tauri/src/terminal/session.rs` test `synchronized_output_query_reports_recognized_but_reset` |
 | Size reports `CSI 14 t`, `CSI 16 t`, `CSI 18 t` | supported | `src-tauri/src/terminal/pixel_geometry_tests.rs` |
@@ -49,7 +49,7 @@ The terminal SHALL answer these queries on the PTY, and SHALL stay silent on the
 - **THEN** it writes `ESC[?2026;2$y`
 
 ### Requirement: Color queries
-The terminal SHALL answer color queries from the colors the canvas draws.
+The terminal SHALL answer an `OSC 4` query for indices 0 to 255 with the color the canvas draws for that index. The `OSC 10` and `OSC 11` answers SHALL be the foreground and background of the theme, or the colors an application set; after an application sets any palette color those two answers stay frozen while the canvas still draws default cells from the theme CSS. The `OSC 12` answer is wezterm's default cursor color.
 
 | Capability | Status | Evidence |
 |---|---|---|
@@ -154,11 +154,11 @@ The terminal SHALL handle these sequences as follows.
 
 | Capability | Status | Evidence |
 |---|---|---|
-| `OSC 0` and `OSC 2` window titles reach the pane label of a session pane | supported | `src/lib/paneLabelText.test.ts` (this change) |
+| `OSC 0` and `OSC 2` window titles reach the pane label of a session pane | supported | `src-tauri/src/terminal/session.rs` test `icon_title_wins_until_cleared` (this change, task 3.1b) |
 | `OSC 1` icon title: wezterm reports it ahead of the window title, so it shows on the label until `OSC 0` or an empty `OSC 1` clears it | partial | ext: term/src/terminalstate/mod.rs `get_title`; `src/lib/paneLabelText.test.ts` (this change) |
 | `OSC 52` clipboard write, capped at 1 MiB | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`, `src-tauri/src/pty_clipboard_tests.rs` (terminal-clipboard-search) |
 | `OSC 52` clipboard read (`?` query) gets no answer | not supported | `src-tauri/src/terminal/session_clipboard_tests.rs` (terminal-clipboard-search) |
-| `OSC 7` working directory, `OSC 133` prompt marks | not supported | code: `src-tauri/src/terminal/session.rs` (no consumer) |
+| `OSC 7` working directory, `OSC 133` prompt marks | not supported | code: `src-tauri/src/terminal/session.rs` `advance_bytes` (no OSC 7 or OSC 133 handler is installed) |
 | `OSC 1337` inline images | supported | see Image capabilities |
 
 #### Scenario: Title reaches the label
@@ -186,9 +186,9 @@ The canvas SHALL draw as follows.
 | Cursor shapes block, underline, bar, steady and blinking (DECSCUSR) | supported | `src/components/terminal/cursorBlink.test.ts`, `src/components/terminal/textDecorations.test.ts` (terminal-text-attributes-cursor) |
 | The 16 ANSI colors follow the theme | supported | the palette scenarios of this change (`src-tauri/src/terminal/session_compat_tests.rs`) |
 | Synchronized output `2026` draws one frame | supported | `src-tauri/src/terminal/emitter_sync_tests.rs` |
-| Emoji width by a regular expression, not the full Unicode width table | partial | code: `src/components/terminal/fontAtlas.ts` |
-| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` (no blink attribute) |
-| Font ligatures | not supported | code: `src/components/terminal/fontAtlas.ts` |
+| Emoji width by a regular expression, not the full Unicode width table | partial | code: `src/components/terminal/fontAtlas.ts` `EMOJI_RE` |
+| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` `CellSnapshot` (no blink field; `CursorSnapshot.blink` is the cursor only) |
+| Font ligatures | not supported | code: `src/components/terminal/fontAtlas.ts` `atlasKey` (one glyph per character) |
 
 #### Scenario: Blinking text stays static
 - **GIVEN** a session that received `ESC[5mx`
@@ -204,9 +204,10 @@ The terminal SHALL handle modes as follows.
 | Focus reporting `?1004` | supported | `src-tauri/src/terminal/session.rs` test `focus_change_is_reported_only_after_decset_1004` |
 | Alternate screen `?1049` | supported | `src-tauri/src/terminal/session.rs` tests |
 | Mouse reporting `?1000` with the SGR encoding `?1006` | supported | `src-tauri/src/terminal/mouse_tracking_tests.rs` |
-| Button-drag reporting `?1002`: drags are forwarded only on the alternate screen with the left button held | partial | code: `src/components/terminal/terminalService.ts` mousemove handler |
+| Button-drag reporting `?1002`: drags are forwarded only on the alternate screen with the left button held | partial | code: `src/components/terminal/terminalService.ts` `mousemove` listener |
 | Pixel mouse coordinates `?1016`: reported with pixel offsets always 0 | partial | code: `src-tauri/src/terminal/session.rs` `mouse_button` |
-| Any-motion tracking `?1003` and the legacy `?1015` encoding: no motion without a button is forwarded | not supported | code: `src/components/terminal/terminalService.ts` mousemove handler |
+| Any-motion tracking `?1003`: no motion without a button is forwarded | not supported | code: `src/components/terminal/terminalService.ts` `mousemove` listener |
+| The urxvt mouse encoding `?1015`: wezterm has no such encoding (`MouseEncoding` is X10, UTF-8, SGR and SGR pixels) and ignores the mode | not supported | ext: term/src/terminalstate/mod.rs `MouseEncoding` |
 | Scrollback of 10 000 rows above the screen | supported | code: `src-tauri/src/terminal/config.rs` `scrollback_size` |
 
 #### Scenario: Bracketed paste
@@ -244,7 +245,7 @@ The terminal SHALL select and search as follows.
 | Drag selection with copy on selection | supported | `src/components/terminal/imageSelection.test.ts` |
 | Double-click word selection | supported | `src/components/terminal/cellMapping.test.ts` |
 | Triple-click logical line selection | supported | `src/components/terminal/lineSelect.test.ts` (terminal-clipboard-search) |
-| Search of the screen and the scrollback as a snapshot with `Ctrl+Shift+F`; no regex | supported | `src-tauri/src/terminal/session_search_tests.rs`, `src/components/terminal/terminalFind.test.ts` (terminal-clipboard-search) |
+| Search of the screen and the scrollback with `Ctrl+Shift+F`, over a snapshot copied in chunks under the session lock and matched outside it; no regex | supported | `src-tauri/src/terminal/session_search_tests.rs`, `src/components/terminal/terminalFind.test.ts` (terminal-clipboard-search) |
 
 #### Scenario: Triple click selects a line
 - **GIVEN** a row `hello world`

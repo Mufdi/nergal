@@ -8,11 +8,11 @@
   "id": "FRI-680",
   "pending": []
  },
- "validation": "pending",
+ "validation": "validated",
  "planning_only": false,
  "iprev": {
-  "rounds": 0,
-  "verdict": null
+  "rounds": 3,
+  "verdict": "REVISE-capped"
  },
  "interview_answers": {
   "build_order": "built last in the FRI-678 batch; a Verification task re-checks every capability status against merged code before archive",
@@ -27,5 +27,15 @@
   "title_source": "wezterm get_title(): OSC 1 icon title wins until OSC 0 clears it; documented as partial",
   "term_program": "Nergal neither sets nor removes TERM_PROGRAM; an inherited value passes through (documented as not supported, no behavior change)"
  },
- "events": []
+ "events": [
+  {
+   "ts": "2026-12-12T00:00:00Z",
+   "type": "iprev-cap",
+   "note": "3 rounds, all findings of round 3 applied without re-review"
+  },
+  {
+   "ts": "2026-12-12T00:00:01Z",
+   "type": "validated"
+  }
+ ]
 }

@@ -2703,6 +2703,43 @@ pub fn resize_session_terminal(
     resize_pty(&state, &pty_id, cols, rows, pixel_width, pixel_height)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ClipboardOutcome {
+    Copied,
+    Blocked,
+}
+
+pub(crate) enum ClipboardJob {
+    Osc52 {
+        text: String,
+    },
+    Blocked,
+    User {
+        text: String,
+        done: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+}
+
+pub(crate) fn clipboard_events(
+    _write: &crate::terminal::session::ClipboardWrite,
+) -> Vec<ClipboardOutcome> {
+    Vec::new()
+}
+
+pub(crate) fn start_clipboard_worker<W, E>(
+    _write: W,
+    _emit: E,
+) -> std::sync::mpsc::Sender<ClipboardJob>
+where
+    W: Fn(&str) -> Result<(), String> + Send + 'static,
+    E: Fn(ClipboardOutcome) + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || for _job in rx {});
+    tx
+}
+
 /// Write `text` to the OS clipboard from a blocking worker thread. The
 /// clipboard plugin's own `write_text` is an `async fn` that invokes
 /// `arboard::Clipboard::set_text` synchronously, and on Wayland that call
@@ -4277,3 +4314,7 @@ mod pty_requeue_reader_tests;
 #[cfg(test)]
 #[path = "pty_requeue_poll_tests.rs"]
 mod pty_requeue_poll_tests;
+
+#[cfg(test)]
+#[path = "pty_clipboard_tests.rs"]
+mod pty_clipboard_tests;

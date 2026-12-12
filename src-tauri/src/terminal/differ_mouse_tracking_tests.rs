@@ -17,6 +17,8 @@ fn snapshot(mouse_tracking: bool) -> GridSnapshot {
         mouse_tracking,
         images: vec![],
         wrapped: vec![],
+        viewport_top: 0,
+        reflow_epoch: 0,
     }
 }
 

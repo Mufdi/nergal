@@ -1,0 +1,12 @@
+26f6622bb4c3465405046e56e5c903a16e56d58e  src-tauri/src/terminal/session_clipboard_tests.rs
+e256cf19c64718c63db16134067ae07dd6d996e6  src-tauri/src/pty_clipboard_tests.rs
+f172947abc9c99ade01c06932edcbda39cb2e5d8  src-tauri/src/terminal/session_search_tests.rs
+ee8125bf79f5d1daa5f6585e5041152f983e0ec2  src-tauri/src/terminal/differ_viewport_tests.rs
+3ec7e640bc101edae024de85a40e34c288bbe49f  src/stores/terminalClipboard.test.ts
+d99df3435e4d48e87f6d13f4a4b7e535d599067e  src/stores/focusRestore.test.ts
+151f00a2e4e443e3a1d28b38d083bdb3546b348d  src/components/terminal/lineSelect.test.ts
+da70e308e6b3946e3cee8c8fb646659fdf9f07b7  src/components/terminal/mouseUpAction.test.ts
+504eec5cc8d44f14b29b2ccc4ecee16ed0b7e533  src/components/terminal/findState.test.ts
+54ce03477c5405128a9ddf54cb33d33651df70f6  src/components/terminal/findPaint.test.ts
+e65c918541762accb05d3225b6734beedc9473a8  src/components/terminal/terminalFind.test.ts
+9740a4d6abe4a210d0bf0e6dba1178f76b0c0501  src/stores/terminalFindShortcut.test.ts

@@ -91,6 +91,8 @@ pub struct GridSnapshot {
     pub mouse_tracking: bool,
     pub images: Vec<Vec<ImageRun>>,
     pub wrapped: Vec<bool>,
+    pub viewport_top: i64,
+    pub reflow_epoch: u64,
 }
 
 /// Delta-ish payload sent over each terminal's attached grid-update channel.
@@ -111,6 +113,8 @@ pub struct GridUpdate {
     pub scroll_offset: usize,
     pub is_alt_screen: bool,
     pub mouse_tracking: bool,
+    pub viewport_top: i64,
+    pub reflow_epoch: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -162,4 +166,35 @@ pub struct TerminalKeyEvent {
     pub alt: bool,
     #[serde(default)]
     pub meta: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSegment {
+    pub stable_row: i64,
+    pub start_col: usize,
+    pub end_col: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatch {
+    pub segments: Vec<SearchSegment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub matches: Vec<SearchMatch>,
+    pub truncated: bool,
+    pub alt_screen: bool,
+    pub epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollOutcome {
+    Scrolled,
+    Stale,
+    Unavailable,
 }

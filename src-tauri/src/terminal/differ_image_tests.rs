@@ -35,6 +35,8 @@ fn snapshot(row0_runs: Vec<ImageRun>) -> GridSnapshot {
         mouse_tracking: false,
         images: vec![row0_runs, vec![]],
         wrapped: vec![],
+        viewport_top: 0,
+        reflow_epoch: 0,
     }
 }
 

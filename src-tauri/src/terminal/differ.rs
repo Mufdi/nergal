@@ -91,6 +91,8 @@ impl GridDiffer {
                 scroll_offset: snapshot.scroll_offset,
                 is_alt_screen: snapshot.is_alt_screen,
                 mouse_tracking: snapshot.mouse_tracking,
+                viewport_top: snapshot.viewport_top,
+                reflow_epoch: snapshot.reflow_epoch,
             })
         } else {
             None
@@ -168,6 +170,8 @@ mod tests {
             mouse_tracking: false,
             images: vec![],
             wrapped: vec![],
+            viewport_top: 0,
+            reflow_epoch: 0,
         }
     }
 
@@ -322,3 +326,7 @@ mod mouse_tracking_tests;
 #[cfg(test)]
 #[path = "differ_image_tests.rs"]
 mod image_tests;
+
+#[cfg(test)]
+#[path = "differ_viewport_tests.rs"]
+mod viewport_tests;

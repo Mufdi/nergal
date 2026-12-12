@@ -19,8 +19,8 @@ use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::sixel_cursor::{SixelModes, needs_extra_row};
 use super::types::{
-    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, TerminalKeyEvent,
-    UnderlineStyle,
+    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, ScrollOutcome, SearchResult,
+    TerminalKeyEvent, UnderlineStyle,
 };
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
@@ -1036,7 +1036,50 @@ impl TerminalSession {
             mouse_tracking: self.terminal.is_mouse_grabbed(),
             wrapped,
             images,
+            viewport_top: 0,
+            reflow_epoch: 0,
         }
+    }
+
+    pub fn take_clipboard_writes(&mut self) -> ClipboardWrite {
+        ClipboardWrite::default()
+    }
+
+    pub fn collect_logical_lines(&self) -> LogicalLines {
+        LogicalLines {
+            alt_screen: false,
+            epoch: 0,
+        }
+    }
+
+    pub fn scroll_to_stable_row(&mut self, _stable: i64, _epoch: u64) -> ScrollOutcome {
+        ScrollOutcome::Unavailable
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClipboardWrite {
+    pub text: Option<String>,
+    pub dropped: bool,
+}
+
+pub struct LogicalLines {
+    pub alt_screen: bool,
+    pub epoch: u64,
+}
+
+impl LogicalLines {
+    pub fn texts(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+pub fn find_matches(_lines: &LogicalLines, _query: &str, _case_sensitive: bool) -> SearchResult {
+    SearchResult {
+        matches: Vec::new(),
+        truncated: false,
+        alt_screen: false,
+        epoch: 0,
     }
 }
 
@@ -1810,3 +1853,11 @@ mod kitty_replace_tests;
 #[cfg(test)]
 #[path = "session_links_tests.rs"]
 mod links_tests;
+
+#[cfg(test)]
+#[path = "session_clipboard_tests.rs"]
+mod clipboard_tests;
+
+#[cfg(test)]
+#[path = "session_search_tests.rs"]
+mod search_tests;

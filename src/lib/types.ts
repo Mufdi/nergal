@@ -176,7 +176,28 @@ export interface GridUpdate {
   scrollOffset: number;
   isAltScreen: boolean;
   mouseTracking: boolean;
+  viewportTop: number;
+  reflowEpoch: number;
 }
+
+export interface SearchSegment {
+  stableRow: number;
+  startCol: number;
+  endCol: number;
+}
+
+export interface SearchMatch {
+  segments: SearchSegment[];
+}
+
+export interface SearchResult {
+  matches: SearchMatch[];
+  truncated: boolean;
+  altScreen: boolean;
+  epoch: number;
+}
+
+export type ScrollOutcome = "scrolled" | "stale" | "unavailable";
 
 export interface TerminalKeyEvent {
   code: string;

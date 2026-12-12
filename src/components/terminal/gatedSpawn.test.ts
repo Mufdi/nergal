@@ -49,6 +49,8 @@ function grid(chars: string[]): GridUpdate {
     scrollOffset: 0,
     isAltScreen: false,
     mouseTracking: false,
+    viewportTop: 0,
+    reflowEpoch: 0,
   };
 }
 

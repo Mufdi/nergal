@@ -48,6 +48,8 @@ const SHELL_PROMPT: GridUpdate = {
   scrollOffset: 0,
   isAltScreen: false,
   mouseTracking: false,
+  viewportTop: 0,
+  reflowEpoch: 0,
 };
 
 function run(key: string, body: (report: SpawnReport) => Promise<void>, onFailure = vi.fn()) {

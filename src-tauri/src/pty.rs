@@ -3615,6 +3615,15 @@ pub fn set_terminal_default_colors(fg: [u8; 3], bg: [u8; 3]) {
     crate::terminal::config::set_colors(&crate::terminal::config::shared_colors(), fg, bg);
 }
 
+pub(crate) fn store_theme_palette(
+    _cell: &crate::terminal::config::AnsiCell,
+    _ansi: Option<crate::terminal::config::AnsiPalette>,
+) -> bool {
+    false
+}
+
+pub(crate) fn invalidate_all(_differs: &[Arc<Mutex<crate::terminal::GridDiffer>>]) {}
+
 /// Attach the frontend renderer's channel to a session's terminal and return
 /// the current full grid. Invalidates the differ so the next delta is also a
 /// full resend — ensuring the frontend syncs deterministically on mount/reload.
@@ -4722,3 +4731,7 @@ mod alerts_tests;
 #[cfg(test)]
 #[path = "pty_alert_route_tests.rs"]
 mod alert_route_tests;
+
+#[cfg(test)]
+#[path = "pty_theme_palette_tests.rs"]
+mod theme_palette_tests;

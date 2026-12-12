@@ -1,5 +1,5 @@
 use super::*;
-use crate::terminal::config::{ColorCell, NergalTerminalConfig, set_colors};
+use crate::terminal::config::{AnsiCell, ColorCell, NergalTerminalConfig, set_ansi, set_colors};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -183,4 +183,100 @@ fn full_reset_split_across_calls_clears_the_mode() {
     s.advance_bytes(b"\x1b");
     s.advance_bytes(b"c");
     assert!(s.sync_output_since().is_none());
+}
+
+const RED_ANSI: [u8; 3] = [207, 34, 46];
+const BLUE_ANSI: [u8; 3] = [5, 80, 174];
+const OTHER_BLUE_ANSI: [u8; 3] = [9, 9, 9];
+
+fn ansi_palette(index: usize, color: [u8; 3]) -> [[u8; 3]; 16] {
+    let mut palette = [[0u8; 3]; 16];
+    palette[index] = color;
+    palette
+}
+
+fn themed_session(ansi: &AnsiCell) -> (TerminalSession, CapturedWriter) {
+    let w = CapturedWriter::default();
+    let s = TerminalSession::with_config(
+        80,
+        24,
+        Box::new(w.clone()),
+        NergalTerminalConfig::with_theme(private_cell(), Arc::clone(ansi)),
+    );
+    (s, w)
+}
+
+fn private_ansi() -> AnsiCell {
+    Arc::new(RwLock::new(None))
+}
+
+fn first_fg(s: &mut TerminalSession) -> Option<[u8; 4]> {
+    s.grid_snapshot().rows[0][0].fg
+}
+
+#[test]
+fn indexed_color_uses_the_theme_palette() {
+    let ansi = private_ansi();
+    set_ansi(&ansi, Some(ansi_palette(1, RED_ANSI)));
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b[31mx");
+    assert_eq!(first_fg(&mut s), Some([207, 34, 46, 255]));
+}
+
+#[test]
+fn cube_and_grayscale_ignore_the_theme_palette() {
+    let ansi = private_ansi();
+    set_ansi(&ansi, Some(ansi_palette(1, RED_ANSI)));
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b[38;5;196mx\x1b[38;5;244my");
+    let row = &s.grid_snapshot().rows[0];
+    assert_eq!(row[0].fg, Some([255, 0, 0, 255]));
+    assert_eq!(row[1].fg, Some([128, 128, 128, 255]));
+}
+
+#[test]
+fn osc_4_query_answers_the_drawn_theme_color() {
+    let ansi = private_ansi();
+    set_ansi(&ansi, Some(ansi_palette(4, BLUE_ANSI)));
+    let (mut s, w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b]4;4;?\x1b\\");
+    let answer = w.drain();
+    assert!(answer.contains("4;rgb:0505/5050/aeae"), "{answer:?}");
+}
+
+#[test]
+fn no_palette_keeps_wezterms_default_red() {
+    let ansi = private_ansi();
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b[31mx");
+    assert_eq!(first_fg(&mut s), Some([0xcc, 0x55, 0x55, 255]));
+}
+
+#[test]
+fn an_application_osc_4_keeps_precedence_over_a_later_theme_push() {
+    let ansi = private_ansi();
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b]4;1;rgb:1111/2222/3333\x1b\\");
+    set_ansi(&ansi, Some(ansi_palette(1, RED_ANSI)));
+    s.advance_bytes(b"\x1b[31mx");
+    assert_eq!(first_fg(&mut s), Some([17, 34, 51, 255]));
+}
+
+#[test]
+fn an_application_osc_4_changes_the_drawn_cells() {
+    let ansi = private_ansi();
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b]4;1;rgb:1111/2222/3333\x1b\\\x1b[31mx");
+    assert_eq!(first_fg(&mut s), Some([17, 34, 51, 255]));
+}
+
+#[test]
+fn any_application_palette_set_freezes_the_whole_palette() {
+    let ansi = private_ansi();
+    set_ansi(&ansi, Some(ansi_palette(4, BLUE_ANSI)));
+    let (mut s, _w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b]11;rgb:1111/2222/3333\x1b\\");
+    set_ansi(&ansi, Some(ansi_palette(4, OTHER_BLUE_ANSI)));
+    s.advance_bytes(b"\x1b[34mx");
+    assert_eq!(first_fg(&mut s), Some([5, 80, 174, 255]));
 }

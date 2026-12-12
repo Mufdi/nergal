@@ -1874,6 +1874,21 @@ mod tests {
     }
 
     #[test]
+    fn icon_title_wins_until_cleared() {
+        let mut s = session(20, 3);
+        s.advance_bytes(b"\x1b]1;foo\x07\x1b]2;bar\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("foo"));
+
+        s.advance_bytes(b"\x1b]0;baz\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("baz"));
+
+        s.advance_bytes(b"\x1b]1;qux\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("qux"));
+        s.advance_bytes(b"\x1b]1;\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("baz"));
+    }
+
+    #[test]
     fn ctrl_backspace_emits_ctrl_w_for_word_delete() {
         // The map_event layer remaps Ctrl+Backspace to Ctrl+W so it lands
         // on every shell's default `backward-kill-word` binding without

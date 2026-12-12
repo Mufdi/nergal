@@ -17,6 +17,19 @@ pub fn shared_colors() -> ColorCell {
     Arc::clone(&SHARED_COLORS)
 }
 
+pub type AnsiPalette = [[u8; 3]; 16];
+pub type AnsiCell = Arc<RwLock<Option<AnsiPalette>>>;
+
+static SHARED_ANSI: LazyLock<AnsiCell> = LazyLock::new(|| Arc::new(RwLock::new(None)));
+
+pub fn shared_ansi() -> AnsiCell {
+    Arc::clone(&SHARED_ANSI)
+}
+
+pub fn set_ansi(_cell: &AnsiCell, _palette: Option<AnsiPalette>) -> bool {
+    false
+}
+
 pub fn set_colors(cell: &ColorCell, fg: [u8; 3], bg: [u8; 3]) {
     if let Ok(mut slot) = cell.write() {
         *slot = Some((fg, bg));
@@ -42,6 +55,7 @@ pub struct NergalTerminalConfig {
     scrollback_size: usize,
     color_palette: ColorPalette,
     colors: ColorCell,
+    ansi: AnsiCell,
     kitty_keyboard: bool,
 }
 
@@ -51,13 +65,28 @@ impl NergalTerminalConfig {
     }
 
     pub fn with_colors(colors: ColorCell) -> Self {
+        Self::with_theme(colors, Arc::new(RwLock::new(None)))
+    }
+
+    pub fn with_theme(colors: ColorCell, ansi: AnsiCell) -> Self {
         Self {
             generation: AtomicUsize::new(0),
             scrollback_size: 10_000,
             color_palette: ColorPalette::default(),
             colors,
+            ansi,
             kitty_keyboard: true,
         }
+    }
+
+    #[cfg(test)]
+    pub fn ansi_cell(&self) -> &AnsiCell {
+        &self.ansi
+    }
+
+    #[cfg(test)]
+    pub fn colors_cell(&self) -> &ColorCell {
+        &self.colors
     }
 
     pub fn with_kitty_keyboard(mut self, enabled: bool) -> Self {
@@ -106,5 +135,17 @@ impl TerminalConfiguration for NergalTerminalConfig {
             palette.background = SrgbaTuple::from((bg[0], bg[1], bg[2]));
         }
         palette
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_config_shares_the_process_wide_theme_cells() {
+        let config = NergalTerminalConfig::new();
+        assert!(Arc::ptr_eq(config.colors_cell(), &shared_colors()));
+        assert!(Arc::ptr_eq(config.ansi_cell(), &shared_ansi()));
     }
 }

@@ -1,0 +1,6 @@
+146e462b191bbdc84a505e4f1d828df378339183  src-tauri/src/pty_theme_palette_tests.rs
+b80a4fdfe74d0ab0981a8599307276208d55bd05  src/components/terminal/ansiPalette.test.ts
+fe22fd04d6184e1012507487e64c3b097172cb0b  src/lib/themeTokens.test.ts
+5c853919895dbcedce8c791aa93d6e48c3f3838d  src/stores/terminalTitles.test.ts
+e773a6dc2dec9bafea017d51657754d9a9e0195b  src-tauri/src/terminal/session_compat_tests.rs
+1c206e834b2a4d06ab99d965be60a81f46e6ef16  src/lib/paneLabelText.test.ts

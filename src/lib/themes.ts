@@ -484,6 +484,13 @@ function readCacheSnapshot(): ThemeSnapshot | null {
   }
 }
 
+export function resolveThemeSnapshot(
+  themeId: string,
+  _customs: CustomTheme[] | undefined,
+): ThemeSnapshot {
+  return { id: themeId, base: DEFAULT_THEME_ID, primary: null, fonts: { ...getTheme(DEFAULT_THEME_ID).fonts } };
+}
+
 /// Apply the active theme to the DOM. When `themeId` matches a custom in
 /// `customs`, it inherits surface tokens from `custom.base_id` and overrides
 /// `--primary` / `--ring` / `--accent` plus the font stacks.

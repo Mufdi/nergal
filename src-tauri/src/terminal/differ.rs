@@ -13,6 +13,8 @@ pub struct GridDiffer {
     last_cursor: Option<CursorSnapshot>,
     last_title: Option<String>,
     last_mouse_tracking: Option<bool>,
+    last_viewport_top: Option<i64>,
+    last_reflow_epoch: Option<u64>,
     emitted_first: bool,
 }
 
@@ -23,6 +25,8 @@ impl GridDiffer {
             last_cursor: None,
             last_title: None,
             last_mouse_tracking: None,
+            last_viewport_top: None,
+            last_reflow_epoch: None,
             emitted_first: false,
         }
     }
@@ -35,6 +39,8 @@ impl GridDiffer {
         self.last_cursor = None;
         self.last_title = None;
         self.last_mouse_tracking = None;
+        self.last_viewport_top = None;
+        self.last_reflow_epoch = None;
         self.emitted_first = false;
     }
 
@@ -71,8 +77,13 @@ impl GridDiffer {
         let title_changed = self.last_title != snapshot.title;
         let mouse_tracking_changed = self.last_mouse_tracking != Some(snapshot.mouse_tracking);
 
+        let viewport_changed = self.last_viewport_top != Some(snapshot.viewport_top);
+        let reflow_changed = self.last_reflow_epoch != Some(snapshot.reflow_epoch);
+
         if !self.emitted_first
             || !changed_rows.is_empty()
+            || viewport_changed
+            || reflow_changed
             || cursor_changed
             || title_changed
             || mouse_tracking_changed
@@ -80,6 +91,8 @@ impl GridDiffer {
             self.last_cursor = Some(snapshot.cursor);
             self.last_title = snapshot.title.clone();
             self.last_mouse_tracking = Some(snapshot.mouse_tracking);
+            self.last_viewport_top = Some(snapshot.viewport_top);
+            self.last_reflow_epoch = Some(snapshot.reflow_epoch);
             self.emitted_first = true;
             Some(GridUpdate {
                 session_id: session_id.to_owned(),

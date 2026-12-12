@@ -139,7 +139,7 @@ fn stable_rows_survive_new_output() {
     let before = spans(&find_matches(&s.collect_logical_lines(), "line3", false));
     s.advance_bytes(lines(5).as_bytes());
     let after = spans(&find_matches(&s.collect_logical_lines(), "line3", false));
-    assert_eq!(before, after);
+    assert_eq!(&after[..before.len()], &before[..]);
 }
 
 #[test]

@@ -1391,21 +1391,24 @@ fn spawn_pty(
                         let _ = tx.send(());
                     }
 
-                    let (reports, query_seen, kitty_capped) = match reader_session.lock() {
+                    let (reports, query_seen, kitty_capped, clipboard) = match reader_session.lock()
+                    {
                         Ok(mut guard) => {
                             let reports = guard.advance_bytes(&buf[..n]);
                             (
                                 reports,
                                 guard.take_query_seen(),
                                 guard.take_kitty_capped_notice(),
+                                guard.take_clipboard_writes(),
                             )
                         }
                         Err(err) => {
                             tracing::error!(error = %err, "session mutex poisoned; dropping chunk");
-                            (Vec::new(), false, false)
+                            (Vec::new(), false, false, Default::default())
                         }
                     };
                     reader_notify.notify_one();
+                    send_clipboard_jobs(&eof_app, clipboard);
                     if kitty_capped {
                         use tauri::Emitter;
                         let _ = eof_app.emit(
@@ -2721,23 +2724,82 @@ pub(crate) enum ClipboardJob {
     },
 }
 
-pub(crate) fn clipboard_events(
-    _write: &crate::terminal::session::ClipboardWrite,
-) -> Vec<ClipboardOutcome> {
-    Vec::new()
+fn send_clipboard_jobs(app: &AppHandle, write: crate::terminal::session::ClipboardWrite) {
+    let outcomes = clipboard_events(&write);
+    if outcomes.is_empty() {
+        return;
+    }
+    let worker = clipboard_worker(app);
+    let mut text = write.text;
+    for outcome in outcomes {
+        let job = match (outcome, text.take()) {
+            (ClipboardOutcome::Copied, Some(text)) => ClipboardJob::Osc52 { text },
+            _ => ClipboardJob::Blocked,
+        };
+        let _ = worker.send(job);
+    }
 }
 
+pub(crate) fn clipboard_events(
+    write: &crate::terminal::session::ClipboardWrite,
+) -> Vec<ClipboardOutcome> {
+    let mut outcomes = Vec::new();
+    if write.text.is_some() {
+        outcomes.push(ClipboardOutcome::Copied);
+    }
+    if write.dropped {
+        outcomes.push(ClipboardOutcome::Blocked);
+    }
+    outcomes
+}
+
+/// One thread serves every clipboard write so an OSC 52 write and a user copy land in the
+/// order they were queued, whatever the clipboard backend's latency.
 pub(crate) fn start_clipboard_worker<W, E>(
-    _write: W,
-    _emit: E,
+    write: W,
+    emit: E,
 ) -> std::sync::mpsc::Sender<ClipboardJob>
 where
     W: Fn(&str) -> Result<(), String> + Send + 'static,
     E: Fn(ClipboardOutcome) + Send + 'static,
 {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || for _job in rx {});
+    std::thread::spawn(move || {
+        for job in rx {
+            match job {
+                ClipboardJob::Osc52 { text } => match write(&text) {
+                    Ok(()) => emit(ClipboardOutcome::Copied),
+                    Err(err) => tracing::warn!(error = %err, "OSC 52 clipboard write failed"),
+                },
+                ClipboardJob::Blocked => emit(ClipboardOutcome::Blocked),
+                ClipboardJob::User { text, done } => {
+                    let _ = done.send(write(&text));
+                }
+            }
+        }
+    });
     tx
+}
+
+fn write_system_clipboard(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn clipboard_worker(app: &AppHandle) -> &'static std::sync::mpsc::Sender<ClipboardJob> {
+    static WORKER: std::sync::OnceLock<std::sync::mpsc::Sender<ClipboardJob>> =
+        std::sync::OnceLock::new();
+    WORKER.get_or_init(|| {
+        let app = app.clone();
+        start_clipboard_worker(write_system_clipboard, move |outcome| {
+            use tauri::Emitter;
+            let _ = app.emit(
+                "terminal:clipboard",
+                serde_json::json!({ "outcome": outcome }),
+            );
+        })
+    })
 }
 
 /// Write `text` to the OS clipboard from a blocking worker thread. The
@@ -2749,14 +2811,14 @@ where
 /// IPC. `spawn_blocking` gives us a dedicated thread so nothing else is
 /// affected.
 #[tauri::command]
-pub async fn terminal_clipboard_write(text: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-        clipboard.set_text(text).map_err(|e| e.to_string())?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn terminal_clipboard_write(app: AppHandle, text: String) -> Result<(), String> {
+    let (done, answered) = std::sync::mpsc::channel();
+    clipboard_worker(&app)
+        .send(ClipboardJob::User { text, done })
+        .map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || answered.recv().map_err(|e| e.to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Paste user-clipboard `text` into the session's PTY, shaped by what the
@@ -3347,6 +3409,81 @@ pub fn terminal_scroll_to_bottom(
         .invalidate();
     handle.wake();
     Ok(())
+}
+
+struct TerminalParts {
+    session: Arc<Mutex<TerminalSession>>,
+    differ: Arc<Mutex<crate::terminal::GridDiffer>>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+fn terminal_handle_parts(state: &PtyManager, session_id: &str) -> Result<TerminalParts, String> {
+    let pty_id = {
+        let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
+        session_ptys
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| "no PTY for session".to_string())?
+    };
+    let instances = state.instances.lock().map_err(|e| e.to_string())?;
+    let handle = &instances
+        .get(&pty_id)
+        .ok_or("PTY instance not found")?
+        .terminal;
+    Ok(TerminalParts {
+        session: Arc::clone(&handle.session),
+        differ: Arc::clone(&handle.differ),
+        notify: Arc::clone(&handle.notify),
+    })
+}
+
+/// Searches the screen and scrollback of one terminal. Copies the text under the session lock
+/// and matches after releasing it, so a large scrollback never stalls the PTY reader.
+#[tauri::command]
+pub async fn terminal_search(
+    state: State<'_, PtyManager>,
+    session_id: String,
+    query: String,
+    case_sensitive: bool,
+) -> Result<crate::terminal::SearchResult, String> {
+    let session = terminal_handle_parts(&state, &session_id)?.session;
+    tokio::task::spawn_blocking(move || {
+        let lines = crate::terminal::session::collect_logical_lines_in_chunks(&session)?;
+        Ok(crate::terminal::session::find_matches(
+            &lines,
+            &query,
+            case_sensitive,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn terminal_scroll_to_row(
+    state: State<'_, PtyManager>,
+    session_id: String,
+    stable_row: i64,
+    epoch: u64,
+) -> Result<crate::terminal::ScrollOutcome, String> {
+    let TerminalParts {
+        session,
+        differ,
+        notify,
+    } = terminal_handle_parts(&state, &session_id)?;
+    tokio::task::spawn_blocking(move || {
+        let outcome = session
+            .lock()
+            .map_err(|e| e.to_string())?
+            .scroll_to_stable_row(stable_row, epoch);
+        if outcome == crate::terminal::ScrollOutcome::Scrolled {
+            differ.lock().map_err(|e| e.to_string())?.invalidate();
+            notify.notify_one();
+        }
+        Ok(outcome)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

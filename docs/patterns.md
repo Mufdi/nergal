@@ -49,7 +49,7 @@ reference.
 | Layer | Keys | Meaning | Rule |
 |-------|------|---------|------|
 | **Core** | `Ctrl+{key}` | Global + OS-mirroring | if the OS / a browser / an editor already binds it, match them (`Ctrl+1..9` sessions, `Ctrl+B` sidebar, `Ctrl+K` palette, `Ctrl+,` settings, `Ctrl+S` save, `Ctrl+W` close, `Ctrl+Enter` fullscreen, `Ctrl+Tab` cycle, `Ctrl+Space` leader; deliberate exceptions: `Ctrl+Ñ` focus terminal and its sibling `Ctrl+{` focus right panel, the key right of Ñ, `code: Quote`) |
-| **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, files, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
+| **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
 | **Leader** | `Ctrl+Space` then `{key}` | **ACTION verb** / secondary surface (the long tail) | two discrete presses, 2 s timeout, which-key popover after a 150 ms hesitation; flat namespace in v1 (`leader p`, `leader m`, …) — see §1.3 |
 | **App-scope** | a subset of Core/Surfaces keys | yields to the agent CLI when disputed | `Ctrl+B/W/S/L`, `Alt+↑/↓` — gated by `keyboard_ownership`, §1.4 |
 
@@ -66,7 +66,7 @@ tier and dissolving the Windows `AltGr ≡ Ctrl+Alt` collision class.
 `Ctrl+Space` (rebindable; OS-reserved combos rejected by validation)
 opens a tmux/vim-style second-key namespace for anything that doesn't earn a
 Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
-`leader b`, cross-session `leader x`), git actions (`leader p/m/r`), session
+`leader b`, cross-session `leader x`, files `leader shift+f`), git actions (`leader p/m/r`), session
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 (`leader s` scratchpad, `leader o` ports, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
@@ -76,6 +76,10 @@ tab in a new pane, `leader u` close the focused pane, which is also how a pane
 session goes back to a tab).
 New features are **born in the leader**; promotion to `Ctrl+Shift` requires
 daily-use evidence (see `docs/shortcuts.md`).
+
+`Ctrl+Shift+F` is find in the focused terminal (center pane or quake shell): it
+opens the find bar and focuses its input, moving focus to the terminal first when
+it sat elsewhere. The Files panel moved to `leader Shift+F`.
 
 `leader .` is explicit passthrough: the *next* keystroke forwards verbatim to
 the active PTY (session or quake shell, by focus zone), so every agent
@@ -660,6 +664,16 @@ and right clicks go to the app and the native context menu is suppressed.
 Shift bypasses reporting and opens the context menu (wezterm/xterm convention).
 A view scrolled back into history sends no press: its rows are not the live
 screen. The release of a button pressed at the live bottom still goes out. Canonical: `reportsMouse` + `auxReduce` in `mouseButtons.ts`.
+
+### 15.1 Find bar and triple click
+
+`Ctrl+Shift+F` opens a find bar over the focused terminal. Search is a snapshot:
+output that arrives while the bar is open never moves the viewport or changes the
+match list or counter; Enter searches again once a column resize or an alt-screen
+switch makes the snapshot stale. The bar's own keys (`Enter`, `Shift+Enter`, `Esc`,
+`Tab`) stay inside it and never reach the PTY. A triple click selects and copies
+the whole logical line (the chain of wrapped rows) and is not reported to a
+mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts`.
 
 ---
 

@@ -9,6 +9,14 @@ export interface FocusDocument {
   activeElement: FocusableElement | null;
 }
 
-export function captureFocus(_doc: FocusDocument): () => void {
-  return () => {};
+const NOOP = () => {};
+
+export function captureFocus(doc: FocusDocument): () => void {
+  const active = doc.activeElement;
+  if (!active) return NOOP;
+  const isTerminalInput =
+    active.tagName === "TEXTAREA" && active.getAttribute("aria-label") === "Terminal input";
+  const isFindInput = active.closest("[data-terminal-find]") !== null;
+  if (!isTerminalInput && !isFindInput) return NOOP;
+  return () => active.focus({ preventScroll: true });
 }

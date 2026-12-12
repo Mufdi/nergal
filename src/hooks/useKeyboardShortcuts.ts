@@ -89,7 +89,7 @@ export function useKeyboardShortcuts() {
           const inQuakeZone = !!rawTarget?.closest("[data-focus-zone='quake']") || appStore.get(focusZoneAtom) === "quake";
           const region = inQuakeZone ? "quake" : "center";
           terminalService.sendSpecialKeyToActive(e.code, e.key, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, region);
-          terminalService.focusActive(region);
+          terminalService.focusActive(region, { force: true });
           cancelLeaderPending();
           return;
         }
@@ -142,6 +142,7 @@ export function useKeyboardShortcuts() {
       // - Anywhere else → consume silently (no browser focus traversal).
       if (e.code === "Tab" && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
+        if (target?.closest("[data-terminal-find]")) return;
         const terminalZone = target?.closest("[data-focus-zone='terminal']");
         if (terminalZone) {
           e.preventDefault();

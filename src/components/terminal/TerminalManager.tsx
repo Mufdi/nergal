@@ -73,6 +73,15 @@ export function TerminalManager() {
     return () => terminalService.setCenterFocusListener(null);
   }, [focusPaneByKey]);
 
+  const setFocusZone = useSetAtom(focusZoneAtom);
+  useEffect(() => {
+    terminalService.setFindZoneListener((region, key) => {
+      if (region === "center") focusPaneByKey(key);
+      setFocusZone(region === "quake" ? "quake" : "terminal");
+    });
+    return () => terminalService.setFindZoneListener(null);
+  }, [focusPaneByKey, setFocusZone]);
+
   useEffect(() => {
     setShellDisposer(terminalService.disposeShellPane);
     return () => setShellDisposer(null);

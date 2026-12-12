@@ -10,6 +10,8 @@ export const TERM_THEME = {
   cursor: "#f97316",
   cursorAccent: "#0a0a0b",
   selectionBackground: "rgba(80, 130, 245, 0.35)",
+  findMatchBackground: "rgba(250, 204, 21, 0.28)",
+  findCurrentBackground: "rgba(249, 115, 22, 0.55)",
 };
 
 /// Re-read `--terminal-surface`, `--terminal-foreground`, and

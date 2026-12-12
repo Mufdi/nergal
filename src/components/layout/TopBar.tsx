@@ -247,7 +247,7 @@ const PANEL_BUTTONS: {
   icon: ComponentType<{ size?: number | string; className?: string }>;
 }[] = [
   { type: "plan", label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
-  { type: "file", label: "Files", shortcut: "Ctrl+Shift+F", icon: Files },
+  { type: "file", label: "Files", shortcut: "Ctrl+Space Shift+F", icon: Files },
   { type: "diff", label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
   { type: "spec", label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
   { type: "git", label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
-use wezterm_term::TerminalConfiguration;
 use wezterm_term::color::ColorPalette;
+use wezterm_term::{Clipboard, ClipboardSelection, TerminalConfiguration};
 use wezterm_term::{Terminal, TerminalSize};
 
 use super::apc_guard::ApcGuard;
@@ -19,9 +19,45 @@ use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::sixel_cursor::{SixelModes, needs_extra_row};
 use super::types::{
-    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, ScrollOutcome, SearchResult,
-    TerminalKeyEvent, UnderlineStyle,
+    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, ScrollOutcome, SearchMatch,
+    SearchResult, SearchSegment, TerminalKeyEvent, UnderlineStyle,
 };
+
+const OSC52_MAX_BYTES: usize = 1_048_576;
+const SEARCH_MAX_QUERY_CHARS: usize = 256;
+const SEARCH_MAX_MATCHES: usize = 10_000;
+
+#[derive(Default)]
+struct ClipboardInbox {
+    text: Option<String>,
+    dropped: bool,
+}
+
+struct OscClipboard(Arc<Mutex<ClipboardInbox>>);
+
+impl Clipboard for OscClipboard {
+    fn set_contents(
+        &self,
+        selection: ClipboardSelection,
+        data: Option<String>,
+    ) -> anyhow::Result<()> {
+        let Some(text) = data else {
+            return Ok(());
+        };
+        if selection == ClipboardSelection::PrimarySelection || text.is_empty() {
+            return Ok(());
+        }
+        let Ok(mut inbox) = self.0.lock() else {
+            return Ok(());
+        };
+        if text.len() > OSC52_MAX_BYTES {
+            inbox.dropped = true;
+        } else {
+            inbox.text = Some(text);
+        }
+        Ok(())
+    }
+}
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
 
@@ -158,6 +194,10 @@ pub struct TerminalSession {
     /// same content when new PTY output pushes lines into scrollback while
     /// the user is scrolled up.
     last_scrollback_rows: usize,
+    /// Bumped when the column count changes: a column change rewraps the scrollback, so a
+    /// stable row index then names different content.
+    reflow_epoch: u64,
+    clipboard_inbox: Arc<Mutex<ClipboardInbox>>,
     sync_since: SyncState,
     sync_tail: Vec<u8>,
     image_registry: ImageRegistry,
@@ -229,13 +269,17 @@ impl TerminalSession {
             dpi: 0,
         };
         let palette = config.color_palette();
-        let terminal = Terminal::new(
+        let mut terminal = Terminal::new(
             size,
             Arc::new(config),
             "nergal",
             env!("CARGO_PKG_VERSION"),
             writer,
         );
+        let clipboard_inbox = Arc::new(Mutex::new(ClipboardInbox::default()));
+        let clipboard_handler: Arc<dyn Clipboard> =
+            Arc::new(OscClipboard(Arc::clone(&clipboard_inbox)));
+        terminal.set_clipboard(&clipboard_handler);
         Self {
             terminal,
             cols,
@@ -245,6 +289,8 @@ impl TerminalSession {
             palette,
             scroll_offset: 0,
             last_scrollback_rows: 0,
+            reflow_epoch: 0,
+            clipboard_inbox,
             sync_since: Arc::new(Mutex::new(None)),
             sync_tail: Vec::new(),
             image_registry: ImageRegistry::default(),
@@ -631,6 +677,9 @@ impl TerminalSession {
             dpi: 0,
         };
         self.terminal.resize(size);
+        if cols != self.cols {
+            self.reflow_epoch += 1;
+        }
         self.cols = cols;
         self.rows = rows;
         self.pixel_width = pixel_width;
@@ -872,6 +921,7 @@ impl TerminalSession {
         let end = total_rows.saturating_sub(self.scroll_offset);
         let start = end.saturating_sub(physical_rows);
         let screen = self.terminal.screen();
+        let viewport_top = screen.phys_to_stable_row_index(start) as i64;
         let visible = screen.lines_in_phys_range(start..end);
         let mut rows: Vec<Vec<CellSnapshot>> = Vec::with_capacity(visible.len());
         let mut images: Vec<Vec<ImageRun>> = Vec::with_capacity(visible.len());
@@ -1036,24 +1086,102 @@ impl TerminalSession {
             mouse_tracking: self.terminal.is_mouse_grabbed(),
             wrapped,
             images,
-            viewport_top: 0,
-            reflow_epoch: 0,
+            viewport_top,
+            reflow_epoch: self.reflow_epoch,
         }
     }
 
     pub fn take_clipboard_writes(&mut self) -> ClipboardWrite {
-        ClipboardWrite::default()
-    }
-
-    pub fn collect_logical_lines(&self) -> LogicalLines {
-        LogicalLines {
-            alt_screen: false,
-            epoch: 0,
+        let Ok(mut inbox) = self.clipboard_inbox.lock() else {
+            return ClipboardWrite::default();
+        };
+        let taken = std::mem::take(&mut *inbox);
+        ClipboardWrite {
+            text: taken.text,
+            dropped: taken.dropped,
         }
     }
 
-    pub fn scroll_to_stable_row(&mut self, _stable: i64, _epoch: u64) -> ScrollOutcome {
-        ScrollOutcome::Unavailable
+    /// The only part of a search that runs under the session lock, so it copies raw text and
+    /// leaves case folding and matching to `find_matches`.
+    pub fn collect_logical_lines(&self) -> LogicalLines {
+        let screen = self.terminal.screen();
+        let mut builder = LineBuilder::default();
+        screen.for_each_phys_line(|phys, line| {
+            builder.push_row(screen.phys_to_stable_row_index(phys) as i64, line);
+        });
+        LogicalLines {
+            lines: builder.finish(),
+            alt_screen: self.terminal.is_alt_screen_active(),
+            epoch: self.reflow_epoch,
+        }
+    }
+
+    fn collect_chunk(&self, state: &mut ChunkState, chunk_rows: usize) -> ChunkStep {
+        if self.reflow_epoch != state.epoch {
+            return ChunkStep::EpochChanged;
+        }
+        let screen = self.terminal.screen();
+        let total = screen.scrollback_rows();
+        if total == 0 {
+            return ChunkStep::Done;
+        }
+        let oldest = screen.phys_to_stable_row_index(0) as i64;
+        let newest = (screen.phys_to_stable_row_index(total - 1) as i64).min(state.last_stable);
+        let start_stable = state.next_stable.max(oldest);
+        if start_stable > newest {
+            return ChunkStep::Done;
+        }
+        let Some(start) = screen.stable_row_to_phys(start_stable as isize) else {
+            return ChunkStep::Done;
+        };
+        let last = (newest - oldest) as usize;
+        let mut end = (start + chunk_rows.max(1)).min(last + 1);
+        let mut rows = screen.lines_in_phys_range(start..end);
+        while end <= last && rows.last().is_some_and(|row| row.last_cell_was_wrapped()) {
+            rows.extend(screen.lines_in_phys_range(end..end + 1));
+            end += 1;
+        }
+        for (offset, line) in rows.iter().enumerate() {
+            state
+                .builder
+                .push_row(screen.phys_to_stable_row_index(start + offset) as i64, line);
+        }
+        state.next_stable = screen.phys_to_stable_row_index(end) as i64;
+        if end > last {
+            ChunkStep::Done
+        } else {
+            ChunkStep::More
+        }
+    }
+
+    pub fn scroll_to_stable_row(&mut self, stable: i64, epoch: u64) -> ScrollOutcome {
+        if self.terminal.is_alt_screen_active() {
+            return ScrollOutcome::Unavailable;
+        }
+        if epoch != self.reflow_epoch {
+            return ScrollOutcome::Stale;
+        }
+        let screen = self.terminal.screen();
+        let total = screen.scrollback_rows();
+        let physical_rows = screen.physical_rows;
+        if total == 0 {
+            return ScrollOutcome::Stale;
+        }
+        let oldest = screen.phys_to_stable_row_index(0) as i64;
+        let newest = screen.phys_to_stable_row_index(total - 1) as i64;
+        if stable < oldest || stable > newest {
+            return ScrollOutcome::Stale;
+        }
+        let Some(phys) = screen.stable_row_to_phys(stable as isize) else {
+            return ScrollOutcome::Stale;
+        };
+        let end = (phys + physical_rows - physical_rows / 2)
+            .max(physical_rows)
+            .min(total);
+        self.scroll_offset = total - end;
+        self.last_scrollback_rows = total;
+        ScrollOutcome::Scrolled
     }
 }
 
@@ -1063,27 +1191,225 @@ pub struct ClipboardWrite {
     pub dropped: bool,
 }
 
+#[derive(Default)]
+struct LogicalLine {
+    text: String,
+    /// A multi-char cell maps every one of its chars to the cell's column.
+    cols: Vec<u16>,
+    row_starts: Vec<(i64, usize)>,
+    chars: usize,
+}
+
+impl LogicalLine {
+    fn trim_trailing_blanks(&mut self) {
+        let trimmed = self.text.trim_end_matches(' ');
+        let kept = trimmed.chars().count();
+        self.text.truncate(trimmed.len());
+        self.cols.truncate(kept);
+        self.chars = kept;
+    }
+}
+
+#[derive(Default)]
+struct LineBuilder {
+    lines: Vec<LogicalLine>,
+    open: Option<LogicalLine>,
+}
+
+impl LineBuilder {
+    fn push_row(&mut self, stable_row: i64, line: &termwiz::surface::line::Line) {
+        let current = self.open.get_or_insert_with(LogicalLine::default);
+        current.row_starts.push((stable_row, current.chars));
+        for cell in line.visible_cells() {
+            let col = cell.cell_index().min(u16::MAX as usize) as u16;
+            for ch in cell.str().chars() {
+                current.text.push(ch);
+                current.cols.push(col);
+            }
+        }
+        current.chars = current.cols.len();
+        if !line.last_cell_was_wrapped() {
+            self.close_open();
+        }
+    }
+
+    fn close_open(&mut self) {
+        let Some(mut done) = self.open.take() else {
+            return;
+        };
+        done.trim_trailing_blanks();
+        if !done.text.is_empty() {
+            self.lines.push(done);
+        }
+    }
+
+    fn finish(mut self) -> Vec<LogicalLine> {
+        self.close_open();
+        self.lines
+    }
+}
+
+struct ChunkState {
+    epoch: u64,
+    next_stable: i64,
+    last_stable: i64,
+    builder: LineBuilder,
+}
+
+enum ChunkStep {
+    More,
+    Done,
+    EpochChanged,
+}
+
+const SEARCH_CHUNK_ROWS: usize = 500;
+const SEARCH_MAX_RESTARTS: usize = 2;
+
+/// Copies the scrollback in chunks of rows, locking the session once per chunk, so a search
+/// over a full ring never holds the lock long enough to stall the PTY reader. `between` runs
+/// with the lock released after each chunk.
+pub fn collect_logical_lines_chunked(
+    session: &Mutex<TerminalSession>,
+    chunk_rows: usize,
+    between: &mut dyn FnMut(usize),
+) -> Result<LogicalLines, String> {
+    for _ in 0..=SEARCH_MAX_RESTARTS {
+        let (epoch, alt_screen, first, last) = {
+            let guard = session.lock().map_err(|e| e.to_string())?;
+            let screen = guard.terminal.screen();
+            let total = screen.scrollback_rows();
+            if total == 0 {
+                return Ok(guard.collect_logical_lines());
+            }
+            (
+                guard.reflow_epoch,
+                guard.terminal.is_alt_screen_active(),
+                screen.phys_to_stable_row_index(0) as i64,
+                screen.phys_to_stable_row_index(total - 1) as i64,
+            )
+        };
+        let mut state = ChunkState {
+            epoch,
+            next_stable: first,
+            last_stable: last,
+            builder: LineBuilder::default(),
+        };
+        let mut chunks = 0;
+        let step = loop {
+            let step = session
+                .lock()
+                .map_err(|e| e.to_string())?
+                .collect_chunk(&mut state, chunk_rows);
+            chunks += 1;
+            match step {
+                ChunkStep::More => between(chunks),
+                other => break other,
+            }
+        };
+        if matches!(step, ChunkStep::Done) {
+            return Ok(LogicalLines {
+                lines: state.builder.finish(),
+                alt_screen,
+                epoch,
+            });
+        }
+    }
+    Ok(session
+        .lock()
+        .map_err(|e| e.to_string())?
+        .collect_logical_lines())
+}
+
+pub fn collect_logical_lines_in_chunks(
+    session: &Mutex<TerminalSession>,
+) -> Result<LogicalLines, String> {
+    collect_logical_lines_chunked(session, SEARCH_CHUNK_ROWS, &mut |_| {})
+}
+
 pub struct LogicalLines {
+    lines: Vec<LogicalLine>,
     pub alt_screen: bool,
     pub epoch: u64,
 }
 
 impl LogicalLines {
     pub fn texts(&self) -> Vec<String> {
-        Vec::new()
+        self.lines.iter().map(|line| line.text.clone()).collect()
     }
 }
 
-pub fn find_matches(_lines: &LogicalLines, _query: &str, _case_sensitive: bool) -> SearchResult {
-    SearchResult {
+fn fold_char(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(single), None) => single,
+        _ => c,
+    }
+}
+
+/// Takes no session so the session lock is never held while matching.
+pub fn find_matches(lines: &LogicalLines, query: &str, case_sensitive: bool) -> SearchResult {
+    let mut result = SearchResult {
         matches: Vec::new(),
         truncated: false,
-        alt_screen: false,
-        epoch: 0,
+        alt_screen: lines.alt_screen,
+        epoch: lines.epoch,
+    };
+    let query_chars = query.chars().count();
+    if query_chars == 0 || query_chars > SEARCH_MAX_QUERY_CHARS {
+        return result;
     }
+    let needle: String = if case_sensitive {
+        query.to_owned()
+    } else {
+        query.chars().map(fold_char).collect()
+    };
+
+    for line in &lines.lines {
+        let folded: Option<String> =
+            (!case_sensitive).then(|| line.text.chars().map(fold_char).collect());
+        let haystack = folded.as_deref().unwrap_or(&line.text);
+        let mut search_from = 0;
+        let mut cursor_byte = 0;
+        let mut cursor_char = 0;
+        while let Some(offset) = haystack[search_from..].find(&needle) {
+            let byte = search_from + offset;
+            cursor_char += haystack[cursor_byte..byte].chars().count();
+            cursor_byte = byte;
+            if result.matches.len() >= SEARCH_MAX_MATCHES {
+                result.truncated = true;
+                return result;
+            }
+            result.matches.push(SearchMatch {
+                segments: segments_for(line, cursor_char, cursor_char + query_chars),
+            });
+            search_from = byte + needle.len();
+        }
+    }
+    result
 }
 
-#[cfg(test)]
+fn segments_for(line: &LogicalLine, start: usize, end: usize) -> Vec<SearchSegment> {
+    let mut segments = Vec::new();
+    for (i, &(stable_row, row_start)) in line.row_starts.iter().enumerate() {
+        let row_end = line
+            .row_starts
+            .get(i + 1)
+            .map_or(line.chars, |next| next.1)
+            .min(line.chars);
+        let from = start.max(row_start);
+        let to = end.min(row_end);
+        if from >= to {
+            continue;
+        }
+        segments.push(SearchSegment {
+            stable_row,
+            start_col: line.cols[from] as usize,
+            end_col: line.cols[to - 1] as usize,
+        });
+    }
+    segments
+}
+
 fn push_image_cell(runs: &mut Vec<ImageRun>, col: usize, image: &termwiz::image::ImageCell) {
     let mut open_runs = OpenRuns::new();
     for (index, run) in runs.iter().enumerate() {
@@ -1861,3 +2187,11 @@ mod clipboard_tests;
 #[cfg(test)]
 #[path = "session_search_tests.rs"]
 mod search_tests;
+
+#[cfg(test)]
+#[path = "session_search_spike_tests.rs"]
+mod search_spike_tests;
+
+#[cfg(test)]
+#[path = "session_search_chunk_tests.rs"]
+mod search_chunk_tests;

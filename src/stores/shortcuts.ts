@@ -7,6 +7,7 @@ import { cycleTabForFocusedPane, focusedShellId, nextTabForPane, paneWalk, type 
 import { closeFocusedPaneAction, closeShellPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction, openShellPaneAction } from "./panes";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import * as terminalService from "@/components/terminal/terminalService";
+import { findTarget } from "@/components/terminal/findState";
 import {
   activeTabsAtom,
   activeTabAtom,
@@ -230,9 +231,9 @@ function focusZone(zone: FocusZone) {
   if (!el) return;
 
   if (zone === "terminal") {
-    terminalService.focusActive();
+    terminalService.focusActive("center", { force: true });
   } else if (zone === "quake") {
-    terminalService.focusActive("quake");
+    terminalService.focusActive("quake", { force: true });
   } else {
     // Blur the terminal's input textarea first so it doesn't immediately
     // recapture focus after we move it to the target zone.
@@ -271,6 +272,19 @@ function focusPanelIfOpen() {
 /// Ctrl+} cycle: hidden→open+focus; visible+unfocused→focus;
 /// visible+focused→hide (focus returns to the agent terminal). Visibility
 /// is per-session, like the right panel's collapsed state.
+function openTerminalFind() {
+  const s = store();
+  const zone = s.get(focusZoneAtom);
+  const target = findTarget({
+    zone,
+    quakeEntryExists: terminalService.hasFindEntry("quake"),
+    centerEntryExists: terminalService.hasFindEntry("center"),
+  });
+  if (!target) return;
+  if (target === "center" && zone !== "terminal") s.set(focusZoneAtom, "terminal");
+  terminalService.openTerminalFind(target);
+}
+
 export function toggleQuake() {
   const s = store();
   const sid = s.get(activeSessionIdAtom);
@@ -593,7 +607,8 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   { id: "close-tab", label: "Close Active Tab (panel tab or session, by focused zone)", keys: "ctrl+w", category: "panel", keywords: ["tab", "close", "session"], scope: "app", handler: closeCurrentTab },
   { id: "reopen-tab", label: "Reopen Last Closed (session if pending, else panel tab)", keys: REOPEN_TAB_DEFAULT_KEYS, category: "panel", keywords: ["tab", "reopen", "undo", "session"], handler: reopenLastTab },
   { id: "open-plan", label: "Open Plan Panel", keys: "ctrl+shift+p", category: "panel", keywords: ["plan", "panel"], handler: () => togglePanel("plan", "Plan") },
-  { id: "open-files", label: "Open Files Panel", keys: "ctrl+shift+f", category: "panel", keywords: ["files", "modified", "panel"], handler: () => togglePanel("file", "Files") },
+  { id: "open-files", label: "Open Files Panel", keys: "leader shift+f", category: "panel", group: "surfaces", keywords: ["files", "modified", "panel"], handler: () => togglePanel("file", "Files") },
+  { id: "terminal-find", label: "Find in Terminal", keys: "ctrl+shift+f", category: "action", keywords: ["find", "search", "terminal", "scrollback"], handler: openTerminalFind },
   { id: "open-diff", label: "Open Diff Panel", keys: "ctrl+shift+d", category: "panel", keywords: ["diff", "changes", "panel"], handler: () => togglePanel("diff", "Diff") },
   { id: "open-spec", label: "Open Spec Panel", keys: "ctrl+shift+s", category: "panel", keywords: ["spec", "openspec", "panel"], handler: () => togglePanel("spec", "Spec") },
   { id: "open-git", label: "Open Git Panel", keys: "ctrl+shift+g", category: "panel", keywords: ["git", "branch", "panel"], handler: () => togglePanel("git", "Git") },

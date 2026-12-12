@@ -27,6 +27,8 @@ import {
 } from "./activity";
 import { buildToolUseEntry, handbackReport, notificationAttentionMessage, shouldLogGenericActivity, shouldClearOnBackgroundCompletion, shouldClearOnTurnEvent } from "@/lib/agentTelemetry";
 import { toastsAtom } from "./toast";
+import { captureFocus } from "./focusRestore";
+import { clipboardNotice, type ClipboardLastShown, type ClipboardOutcome } from "./terminalClipboard";
 import { KITTY_CAPPED_DESCRIPTION, KITTY_CAPPED_TITLE, kittyCappedNotice } from "./kittyCapped";
 import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
@@ -504,6 +506,19 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       kittyNotified = next;
       if (notify)
         set(toastsAtom, { message: KITTY_CAPPED_TITLE, description: KITTY_CAPPED_DESCRIPTION, type: "info" });
+    }),
+  );
+
+  let clipboardShown: ClipboardLastShown = {};
+  unlisteners.push(
+    await listen<{ outcome: ClipboardOutcome }>("terminal:clipboard", (payload) => {
+      const { toast, next } = clipboardNotice(clipboardShown, payload.outcome, Date.now());
+      clipboardShown = next;
+      if (!toast) return;
+      const restore = captureFocus({ activeElement: document.activeElement as HTMLElement | null });
+      set(toastsAtom, toast);
+      restore();
+      requestAnimationFrame(restore);
     }),
   );
 

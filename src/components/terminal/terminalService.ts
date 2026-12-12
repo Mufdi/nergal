@@ -17,6 +17,11 @@ import { Channel } from "@tauri-apps/api/core";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
 import type { CellSnapshot, CursorSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
+import { createFindMount, type FindMount } from "./findMount";
+import { shouldFocusTextarea } from "./findState";
+import { paintFindMatches } from "./findPaint";
+import { tripleClickSelection } from "./lineSelect";
+import { mouseUpAction, suppressReleaseOnPress } from "./mouseUpAction";
 import { appStore } from "@/stores/jotaiStore";
 import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
@@ -155,6 +160,15 @@ interface Entry {
   wheelAccum: number;
   auxHeld: AuxHeld | null;
   pendingKeyboardMenu: KeyboardMenuKey | null;
+  viewportTop: number;
+  /// Mirrors the backend reflow epoch so a find snapshot taken before a column change is
+  /// recognised as stale.
+  reflowEpoch: number;
+  find: FindMount | null;
+  /// Viewport rows that held a find highlight at the last repaint, so a change can clear them.
+  findRows: Set<number>;
+  /// A triple click selects on press; the matching release must not reach a mouse-reporting app.
+  suppressRelease: boolean;
 }
 
 // ── Module state ──
@@ -209,6 +223,7 @@ const paneHosts = new Map<string, HTMLDivElement>();
 /// moved on lands in the pane that holds the key at that moment.
 const paneKeys = new Map<string, string>();
 let centerFocusListener: ((key: string) => void) | null = null;
+let findZoneListener: ((region: Region, key: string) => void) | null = null;
 let deferredFocusGuard: (() => boolean) | null = null;
 let terminalReadyListener: ((key: string) => void) | null = null;
 
@@ -388,8 +403,10 @@ export function setRegionVisible(region: Region, visible: boolean): void {
   if (wasHidden === !visible) return;
   for (const entry of entries.values()) {
     if (entry.region !== region) continue;
-    if (!visible) hideResources(entry);
-    else if (entry.container.style.display !== "none") paintAll(entry);
+    if (!visible) {
+      entry.find?.controller.releaseFocus();
+      hideResources(entry);
+    } else if (entry.container.style.display !== "none") paintAll(entry);
     reconcileBlink(entry);
   }
 }
@@ -397,6 +414,7 @@ export function setRegionVisible(region: Region, visible: boolean): void {
 function hideEntry(entry: Entry): void {
   if (entry.container.style.display === "none") return;
   reportUnfocused(entry);
+  entry.find?.controller.releaseFocus();
   entry.container.style.display = "none";
   hideResources(entry);
   reconcileBlink(entry);
@@ -790,6 +808,11 @@ async function showTerminal(opts: {
           wheelAccum: 0,
           auxHeld: null,
           pendingKeyboardMenu: null,
+          viewportTop: 0,
+          reflowEpoch: 0,
+          find: null,
+          findRows: new Set(),
+          suppressRelease: false,
         };
 
         wireInput(entry);
@@ -881,6 +904,7 @@ export function destroy(sessionId: string): void {
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;
     entry.unlisten();
+    entry.find?.dispose();
     disposeResources(entry);
     entry.container.remove();
     entries.delete(id);
@@ -898,6 +922,7 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   const entry = entries.get(key);
   if (!entry) return;
   entry.unlisten();
+  entry.find?.dispose();
   disposeResources(entry);
   entry.container.remove();
   entries.delete(key);
@@ -914,9 +939,12 @@ export function fitActive(region: Region): void {
 /// With no live terminal in the focused pane (empty, still spawning, or a
 /// completed session) the other panes' inputs are blurred, so keys typed in
 /// that window never reach a pane that is not focused.
-export function focusActive(region: Region = "center"): void {
+export function focusActive(region: Region = "center", options: { force?: boolean } = {}): void {
   const entry = activeEntry(region);
   if (entry) {
+    const force = options.force ?? false;
+    if (!shouldFocusTextarea({ ownsFocus: entry.find?.controller.findOwnsFocus() ?? false, force })) return;
+    if (force) entry.find?.controller.releaseFocus();
     focusCanvas(entry);
     return;
   }
@@ -1013,6 +1041,83 @@ function reportUnfocused(entry: Entry): void {
 export function reportRegionUnfocused(region: Region): void {
   const entry = activeEntry(region);
   if (entry && !hasInputFocus(entry)) reportUnfocused(entry);
+}
+
+function findView(entry: Entry) {
+  return {
+    viewportTop: entry.viewportTop,
+    rows: entry.rows,
+    reflowEpoch: entry.reflowEpoch,
+    isAltScreen: entry.isAltScreen,
+  };
+}
+
+function findRowsNow(entry: Entry): Set<number> {
+  return new Set(entry.find?.controller.segments().map((segment) => segment.row));
+}
+
+function repaintFindRows(entry: Entry): void {
+  const next = findRowsNow(entry);
+  const stale = entry.findRows;
+  entry.findRows = next;
+  repaintRows(entry, new Set([...stale, ...next]));
+}
+
+function onFindChange(entry: Entry): void {
+  const find = entry.find;
+  if (!find) return;
+  find.render();
+  entry.scrollIndicator.style.top = find.controller.isOpen() ? "44px" : "8px";
+  repaintFindRows(entry);
+}
+
+function syncFindView(entry: Entry, viewportMoved: boolean, touchedRows: Set<number>): void {
+  const find = entry.find;
+  if (!find) return;
+  const before = entry.findRows;
+  find.controller.setView(findView(entry));
+  const after = findRowsNow(entry);
+  entry.findRows = after;
+  if (!viewportMoved) return;
+  for (const y of before) touchedRows.add(y);
+  for (const y of after) touchedRows.add(y);
+}
+
+function closeFind(entry: Entry): void {
+  entry.find?.controller.close();
+  entry.textarea.focus({ preventScroll: true });
+}
+
+function ensureFind(entry: Entry): FindMount {
+  if (entry.find) return entry.find;
+  const mount = createFindMount({
+    sessionId: entry.sessionId,
+    container: entry.container,
+    invoke: (command, args) => invoke(command, args),
+    isRegistered: () => entries.get(entry.sessionId) === entry,
+    isOnScreen: () => entryOnScreen(entry),
+    onChange: () => onFindChange(entry),
+    onClose: () => closeFind(entry),
+    onHostMouseDown: () => findZoneListener?.(entry.region, entry.sessionId),
+  });
+  entry.find = mount;
+  mount.controller.setView(findView(entry));
+  return mount;
+}
+
+export function hasFindEntry(region: Region): boolean {
+  const entry = activeEntry(region);
+  return entry !== undefined && entryOnScreen(entry);
+}
+
+export function openTerminalFind(region: Region): void {
+  const entry = activeEntry(region);
+  if (!entry) return;
+  ensureFind(entry).controller.open();
+}
+
+export function setFindZoneListener(fn: ((region: Region, key: string) => void) | null): void {
+  findZoneListener = fn;
 }
 
 // ── Private: input wiring ──
@@ -1145,8 +1250,14 @@ function wireInput(entry: Entry): void {
     if (e.button !== 0) return;
     e.preventDefault();
     focusCanvas(entry);
+    entry.suppressRelease = suppressReleaseOnPress(e.detail);
     const cell = mouseToCell(entry, e);
     if (!cell) return;
+
+    if (e.detail === 3) {
+      selectLine(entry, cell);
+      return;
+    }
 
     // Always start selection bookkeeping, even over a TUI in alt screen. A real
     // drag becomes an auto-copy (the plain select-to-copy the user expects); a
@@ -1229,15 +1340,18 @@ function wireInput(entry: Entry): void {
 
   entry.canvas.addEventListener("mouseup", (e) => {
     if (e.button !== 0) return;
-    if (!entry.isDragging) {
-      if (entry.isAltScreen && e.button === 0) {
-        const cell = mouseToCell(entry, e);
-        if (cell) sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
-      }
-      return;
+    const action = mouseUpAction({
+      isDragging: entry.isDragging,
+      isAltScreen: entry.isAltScreen,
+      suppressRelease: entry.suppressRelease,
+    });
+    if (action === "finish-drag") {
+      entry.isDragging = false;
+      finishSelectionDrag(e);
+    } else if (action === "send-release") {
+      const cell = mouseToCell(entry, e);
+      if (cell) sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
     }
-    entry.isDragging = false;
-    finishSelectionDrag(e);
   });
 
   // A right click forwarded to the app (paste on release) must not also open
@@ -1287,11 +1401,7 @@ function wireInput(entry: Entry): void {
     paintAll(entry);
     const text = serializeSelection(entry);
     if (!text) return;
-    appStore.set(toastsAtom, { message: "Copied to clipboard", type: "success" });
-    invoke("terminal_clipboard_write", { text }).catch((err: unknown) => {
-      console.error("auto-copy failed", err);
-    });
-    entry.textarea.focus({ preventScroll: true });
+    copyWithToast(entry, text);
   });
 
   // ── Wheel: scrollback (primary screen) or PTY forward (alt screen) ──
@@ -1339,6 +1449,24 @@ function wireInput(entry: Entry): void {
     },
     { passive: false },
   );
+}
+
+function copyWithToast(entry: Entry, text: string): void {
+  appStore.set(toastsAtom, { message: "Copied to clipboard", type: "success" });
+  invoke("terminal_clipboard_write", { text }).catch((err: unknown) => {
+    console.error("auto-copy failed", err);
+  });
+  entry.textarea.focus({ preventScroll: true });
+}
+
+function selectLine(entry: Entry, cell: CellCoord): void {
+  const line = tripleClickSelection(entry.grid, entry.wrapped, cell.row, entry.cols, entry.scrollOffset);
+  entry.selection = { anchor: line.anchor, head: line.head };
+  entry.selectionScrollOffset = line.scrollOffset;
+  entry.selectionAnchorText = rowText(entry, line.anchorRow);
+  entry.selectionVisible = true;
+  paintAll(entry);
+  if (line.text) copyWithToast(entry, line.text);
 }
 
 function rowText(entry: Entry, row: number): string | null {
@@ -1879,6 +2007,10 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
   }
   entry.isAltScreen = update.isAltScreen;
   entry.mouseTracking = update.mouseTracking;
+  const viewportMoved = entry.viewportTop !== update.viewportTop;
+  entry.viewportTop = update.viewportTop;
+  entry.reflowEpoch = update.reflowEpoch;
+  syncFindView(entry, viewportMoved, touchedRows);
   syncSelectionToContent(entry);
 
   if (entry.linkHover) {
@@ -1945,6 +2077,7 @@ function paintAll(entry: Entry): void {
 }
 
 function paintOverlays(entry: Entry, ys: number[]): void {
+  paintFindMatches({ ctx: entry.ctx, metrics: entry.metrics, grid: entry.grid, find: entry.find?.controller ?? null }, ys);
   paintSelectionRows(entry, ys);
 }
 

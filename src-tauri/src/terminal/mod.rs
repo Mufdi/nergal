@@ -43,5 +43,6 @@ pub use emitter::TerminalHandle;
 pub use input::map_event;
 pub use session::{MouseMods, PrimaryButton, PrimaryKind, TerminalSession};
 pub use types::{
-    CellSnapshot, CursorSnapshot, GridRow, GridSnapshot, GridUpdate, ImageRun, TerminalKeyEvent,
+    CellSnapshot, CursorSnapshot, GridRow, GridSnapshot, GridUpdate, ImageRun, ScrollOutcome,
+    SearchResult, TerminalKeyEvent,
 };

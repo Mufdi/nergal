@@ -17,49 +17,74 @@ export interface ViewportSegment {
   current: boolean;
 }
 
-export function stepIndex(current: number, _delta: 1 | -1, _total: number): number {
-  return current;
+export function stepIndex(current: number, delta: 1 | -1, total: number): number {
+  if (total <= 0) return 0;
+  return (current + delta + total) % total;
 }
 
-export function counterText(_state: {
+export function counterText(state: {
   query: string;
   total: number;
   current: number;
   truncated: boolean;
 }): string {
-  return "";
+  if (state.query === "") return "";
+  if (state.total === 0) return "No results";
+  return `${state.current + 1} of ${state.total}${state.truncated ? "+" : ""}`;
 }
 
 export function viewportSegments(
-  _snapshot: FindSnapshot | null,
-  _viewportTop: number,
-  _rows: number,
-  _usable: boolean,
+  snapshot: FindSnapshot | null,
+  viewportTop: number,
+  rows: number,
+  usable: boolean,
 ): ViewportSegment[] {
-  return [];
+  if (!snapshot || !usable) return [];
+  const out: ViewportSegment[] = [];
+  snapshot.matches.forEach((match, index) => {
+    for (const segment of match.segments) {
+      const row = segment.stableRow - viewportTop;
+      if (row < 0 || row >= rows) continue;
+      out.push({
+        row,
+        startCol: segment.startCol,
+        endCol: segment.endCol,
+        current: index === snapshot.current,
+      });
+    }
+  });
+  return out;
 }
 
 export function snapshotUsable(
-  _snapshot: Pick<FindSnapshot, "epoch" | "altScreen">,
-  _view: { reflowEpoch: number; isAltScreen: boolean },
+  snapshot: Pick<FindSnapshot, "epoch" | "altScreen">,
+  view: { reflowEpoch: number; isAltScreen: boolean },
 ): boolean {
-  return true;
+  return snapshot.epoch === view.reflowEpoch && snapshot.altScreen === view.isAltScreen;
 }
 
-export function pickCurrent(_matches: SearchMatch[], _viewportTop: number, _rows: number): number {
-  return 0;
+export function pickCurrent(matches: SearchMatch[], viewportTop: number, rows: number): number {
+  const lastVisible = viewportTop + rows - 1;
+  let picked = -1;
+  for (let i = 0; i < matches.length; i += 1) {
+    const first = matches[i].segments[0];
+    if (first && first.stableRow <= lastVisible) picked = i;
+    else break;
+  }
+  return Math.max(picked, 0);
 }
 
 export type FindTargetKind = "quake" | "center";
 
-export function findTarget(_inputs: {
+export function findTarget(inputs: {
   zone: string;
   quakeEntryExists: boolean;
   centerEntryExists: boolean;
 }): FindTargetKind | null {
-  return "center";
+  if (inputs.zone === "quake" && inputs.quakeEntryExists) return "quake";
+  return inputs.centerEntryExists ? "center" : null;
 }
 
-export function shouldFocusTextarea(_state: { ownsFocus: boolean; force: boolean }): boolean {
-  return true;
+export function shouldFocusTextarea(state: { ownsFocus: boolean; force: boolean }): boolean {
+  return state.force || !state.ownsFocus;
 }

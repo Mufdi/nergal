@@ -1,4 +1,5 @@
 import type { CellSnapshot } from "@/lib/types";
+import { chainText, rowChain } from "./linkDetect";
 
 export interface LogicalLine {
   first: number;
@@ -15,26 +16,28 @@ export interface TripleClickSelection {
 }
 
 export function logicalLineSelection(
-  _wrapped: boolean[],
-  _grid: CellSnapshot[][],
+  wrapped: boolean[],
+  grid: CellSnapshot[][],
   row: number,
   _cols: number,
 ): LogicalLine {
-  return { first: row, last: row, text: "" };
+  const { first, last } = rowChain(wrapped, row, grid.length);
+  return { first, last, text: chainText(grid, first, last).text.trimEnd() };
 }
 
 export function tripleClickSelection(
-  _grid: CellSnapshot[][],
-  _wrapped: boolean[],
+  grid: CellSnapshot[][],
+  wrapped: boolean[],
   row: number,
-  _cols: number,
+  cols: number,
   scrollOffset: number,
 ): TripleClickSelection {
+  const { first, last, text } = logicalLineSelection(wrapped, grid, row, cols);
   return {
-    anchor: { row, col: 0 },
-    head: { row, col: 0 },
-    anchorRow: row,
+    anchor: { row: first, col: 0 },
+    head: { row: last, col: cols - 1 },
+    anchorRow: first,
     scrollOffset,
-    text: "",
+    text,
   };
 }

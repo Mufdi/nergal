@@ -531,6 +531,8 @@ pub fn run() {
             pty::set_terminal_default_colors,
             pty::terminal_scroll,
             pty::terminal_scroll_to_bottom,
+            pty::terminal_search,
+            pty::terminal_scroll_to_row,
             pty::terminal_mouse_button,
             pty::terminal_focus,
             pty::terminal_paste,

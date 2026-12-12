@@ -6,10 +6,12 @@ export interface MouseUpState {
   suppressRelease: boolean;
 }
 
-export function mouseUpAction(_state: MouseUpState): MouseUpAction {
+export function mouseUpAction(state: MouseUpState): MouseUpAction {
+  if (state.isDragging) return "finish-drag";
+  if (state.isAltScreen && !state.suppressRelease) return "send-release";
   return "none";
 }
 
-export function suppressReleaseOnPress(_detail: number): boolean {
-  return true;
+export function suppressReleaseOnPress(detail: number): boolean {
+  return detail === 3;
 }

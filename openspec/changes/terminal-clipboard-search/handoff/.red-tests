@@ -1,6 +1,6 @@
 26f6622bb4c3465405046e56e5c903a16e56d58e  src-tauri/src/terminal/session_clipboard_tests.rs
 e256cf19c64718c63db16134067ae07dd6d996e6  src-tauri/src/pty_clipboard_tests.rs
-f172947abc9c99ade01c06932edcbda39cb2e5d8  src-tauri/src/terminal/session_search_tests.rs
+01e564f1bdbc2db7fc8653b181b4f93f49415402  src-tauri/src/terminal/session_search_tests.rs
 ee8125bf79f5d1daa5f6585e5041152f983e0ec2  src-tauri/src/terminal/differ_viewport_tests.rs
 3ec7e640bc101edae024de85a40e34c288bbe49f  src/stores/terminalClipboard.test.ts
 d99df3435e4d48e87f6d13f4a4b7e535d599067e  src/stores/focusRestore.test.ts

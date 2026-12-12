@@ -14,7 +14,7 @@ shortcut.
 | Layer | Keys | Allocation rule |
 |-------|------|------------------|
 | **Core** | bare `Ctrl+{key}` | Reserved for OS/browser/editor-mirroring globals only (session switch, palette, save, close, fullscreen, the leader key itself). Effectively closed — don't add here. Two deliberate exceptions jump straight to a zone: `Ctrl+Ñ` focus terminal (`code: Semicolon`) and its sibling `Ctrl+{` focus right panel (`code: Quote`, the key right of Ñ). |
-| **Surfaces** | `Ctrl+Shift+{letter}` | Panels/nouns the user opens dozens of times a session. Nearly saturated (`u` is reserved by IBus, see below); a new panel almost never gets a free slot. |
+| **Surfaces** | `Ctrl+Shift+{letter}` | Panels/nouns the user opens dozens of times a session. Nearly saturated (`u` is reserved by IBus, see below); a new panel almost never gets a free slot. `Ctrl+Shift+F` is find in the focused terminal; the Files panel lives at `leader Shift+F`. |
 | **Leader** | `Ctrl+Space` then `{key}` | **Default home for new features.** Flat namespace in v1 — a family gets a direct letter (`leader p`), not a sub-prefix (`leader g p`); depth-2 groups are a documented future evolution, not implemented. |
 | **App-scope** | a marked subset of Core/Surfaces | Not a separate keyspace — a `scope: "app"` tag on an existing Core/Surfaces entry that yields to the agent CLI under `keyboard_ownership: "agent"` while terminal/quake holds focus. |
 

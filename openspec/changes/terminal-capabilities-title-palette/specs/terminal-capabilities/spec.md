@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Every capability has one status and cited evidence
-Each capability table in this spec SHALL have the columns `Capability`, `Status` and `Evidence`. The `Status` cell SHALL hold exactly one of `supported` (the terminal does all of it), `partial` (it does part of it; the `Capability` cell names the missing part) or `not supported` (it ignores the input or gives no answer). The `Evidence` cell SHALL name at least one existing test file, or a `code:` anchor (`path:symbol`) when no test covers the capability. A test file of a sibling change of the FRI-678 batch counts as evidence once that change is merged. A capability that changes status SHALL change its row in the same change. The spec adds no test of its own: it points at the tests that already cover each row.
+Each capability table in this spec SHALL have the columns `Capability`, `Status` and `Evidence`. The `Status` cell SHALL hold exactly one of `supported` (the terminal does all of it), `partial` (it does part of it; the `Capability` cell names the missing part) or `not supported` (it ignores the input or gives no answer). The `Evidence` cell SHALL name at least one existing test file, or an anchor when no test covers the capability. A repo anchor is `code: <repo path>` followed by a symbol in backticks and SHALL be checked with `test -f` on the path. An anchor into the pinned wezterm checkout is `ext: term/src/<file>.rs` followed by a symbol in backticks; it is not checked with `test -f` but resolved by finding the symbol in that file of the checkout pinned in `src-tauri/Cargo.lock`. A test file of a sibling change of the FRI-678 batch counts as evidence once that change is merged. A capability that changes status SHALL change its row in the same change. The spec adds no test of its own: it points at the tests that already cover each row.
 
 #### Scenario: Every row has a valid status
 - **GIVEN** the tables of this spec
@@ -13,21 +13,26 @@ Each capability table in this spec SHALL have the columns `Capability`, `Status`
 - **WHEN** each test path and each `code:` path in the `Evidence` column is checked with `test -f`
 - **THEN** every path exists
 
+#### Scenario: Every external anchor resolves
+- **GIVEN** the `ext:` anchors of this spec
+- **WHEN** each symbol is searched in its file of the pinned wezterm checkout
+- **THEN** every symbol is found
+
 ### Requirement: Device and terminal queries
 The terminal SHALL answer these queries on the PTY, and SHALL stay silent on the rows marked `not supported`.
 
 | Capability | Status | Evidence |
 |---|---|---|
-| Primary device attributes: `CSI c` answers `ESC[?65;4;6;18;22c` | supported | code: wezterm-term `Device::RequestPrimaryDeviceAttributes`; `src-tauri/src/terminal/session_status_tests.rs` (DA1 ordering) |
-| Secondary device attributes: `CSI > c` answers `ESC[>1;277;0c` | supported | code: wezterm-term `Device::RequestSecondaryDeviceAttributes` |
-| Tertiary device attributes: `CSI = c` answers `ESC P ! \| 00000000 ESC \` | supported | code: wezterm-term `Device::RequestTertiaryDeviceAttributes` |
+| Primary device attributes: `CSI c` answers `ESC[?65;4;6;18;22c` | supported | ext: term/src/terminalstate/mod.rs `Device::RequestPrimaryDeviceAttributes`; `src-tauri/src/terminal/session_status_tests.rs` (DA1 ordering) |
+| Secondary device attributes: `CSI > c` answers `ESC[>1;277;0c` | supported | ext: term/src/terminalstate/mod.rs `Device::RequestSecondaryDeviceAttributes` |
+| Tertiary device attributes: `CSI = c` answers `ESC P ! \| 00000000 ESC \` | supported | ext: term/src/terminalstate/mod.rs `Device::RequestTertiaryDeviceAttributes` |
 | Terminal name and version: `CSI > q` answers `ESC P > \| nergal <version> ESC \` | supported | `src-tauri/src/terminal/session.rs` test `xtversion_reports_nergal` |
-| Device status `CSI 5 n` answers `ESC[0n` | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`; code: wezterm-term `Device::StatusReport` |
-| Cursor position `CSI 6 n` answers `ESC[<row>;<col>R` | supported | code: wezterm-term `Device::StatusReport` |
-| Capability strings `DCS + q` for `TN`, `Co`, `RGB` | supported | code: wezterm-term `xt_get_tcap` |
+| Device status `CSI 5 n` answers `ESC[0n` | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`; ext: term/src/terminalstate/mod.rs `Device::StatusReport` |
+| Cursor position `CSI 6 n` answers `ESC[<row>;<col>R` | supported | ext: term/src/terminalstate/mod.rs `Device::StatusReport` |
+| Capability strings `DCS + q` for `TN`, `Co`, `RGB` | supported | ext: term/src/terminalstate/mod.rs `xt_get_tcap` |
 | Mode query `CSI ? 2026 $ p` answers `ESC[?2026;2$y` (always "reset", although Nergal tracks the mode itself) | partial | `src-tauri/src/terminal/session.rs` test `synchronized_output_query_reports_recognized_but_reset` |
 | Size reports `CSI 14 t`, `CSI 16 t`, `CSI 18 t` | supported | `src-tauri/src/terminal/pixel_geometry_tests.rs` |
-| Window title report `CSI 21 t` | not supported | code: wezterm-term `enable_title_reporting` default off, `src-tauri/src/terminal/config.rs` |
+| Window title report `CSI 21 t` | not supported | ext: term/src/config.rs `enable_title_reporting` (default off, not overridden in `src-tauri/src/terminal/config.rs`) |
 | Nergal session status `OSC 7501` | supported | `src-tauri/src/terminal/session_status_tests.rs` |
 | Kitty graphics query | supported | `src-tauri/src/terminal/session_apc_guard_tests.rs`, `src-tauri/src/terminal/session_kitty_tests.rs` |
 
@@ -65,18 +70,23 @@ The terminal SHALL answer color queries from the colors the canvas draws.
 - **THEN** it answers `ESC]4;1;rgb:cfcf/2222/2e2e ESC\`
 
 ### Requirement: Keyboard capabilities
-The terminal SHALL encode keys as follows. "Kitty keys are active" means the program pushed kitty flags that hold bit 1 or bit 8.
+The terminal SHALL encode keys as follows. "Kitty keys are active" means the program pushed kitty flags that hold bit 1 (disambiguate) or bit 8 (report all keys); flags that hold neither behave as flags 0 for every key. Text from an IME and text typed with no Ctrl, Alt or Super is written as UTF-8 and never through the modifyOtherKeys form.
 
 | Capability | Status | Evidence |
 |---|---|---|
 | Legacy xterm key encoding with modifiers | supported | `src-tauri/src/terminal/input.rs` tests |
 | Function keys F1 to F24 (F13 and up use the kitty code while kitty keys are active) | supported | code: `src-tauri/src/terminal/input.rs` `map_event`; `src-tauri/src/terminal/kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
-| modifyOtherKeys after `CSI > 4 ; 2 m`; the kitty rules win while kitty keys are active | supported | `src-tauri/src/terminal/session.rs` tests on modifyOtherKeys; `src-tauri/src/terminal/session_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
+| modifyOtherKeys after `CSI > 4 ; 2 m`; the kitty rules win while kitty keys are active, and the level is cleared locally when the active kitty flags go from active to 0 on the same screen (pop, set or full reset) | supported | `src-tauri/src/terminal/session.rs` tests on modifyOtherKeys; `src-tauri/src/terminal/session_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
 | Kitty keyboard protocol: flag push, pop and query, key encoding. Not covered: key release events, modifier-only keys, the Caps Lock bit, and the Num Lock bit except for keypad digits under flag 8 | partial | `src-tauri/src/terminal/kitty_keyboard_tests.rs`, `src-tauri/src/terminal/session_kitty_keyboard_tests.rs`, `src-tauri/src/pty_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
 | Kill switch `NERGAL_DISABLE_KITTY_KEYBOARD=1` removes the kitty answer and ignores pushes | supported | `src-tauri/src/terminal/session_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
 | While kitty keys are NOT active: Ctrl+Enter as `ESC[27;5;13~` in Claude Code sessions, Shift+Enter as a line feed, Ctrl+Backspace as Ctrl+W | supported | `src-tauri/src/pty_cc_send_now_tests.rs`, `src-tauri/src/pty_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
 | While kitty keys ARE active, those three hacks do not fire; the kitty rules decide the key | supported | `src-tauri/src/pty_kitty_keyboard_tests.rs` (terminal-kitty-keyboard) |
 | Plain CSI-u encoding without a request from the program | not supported | code: `src-tauri/src/terminal/config.rs` `enable_csi_u_key_encoding` |
+
+#### Scenario: Shell after the agent exits
+- **GIVEN** a session whose agent wrote `ESC[>4;2m` and `ESC[>5u` and then exited with only `ESC[<u`
+- **WHEN** the user presses Ctrl+C at the shell prompt
+- **THEN** the PTY receives `0x03`
 
 #### Scenario: Claude Code before kitty flags
 - **GIVEN** a Claude Code session with kitty flags 0
@@ -124,7 +134,7 @@ The terminal SHALL handle alert sequences as follows. Desktop notifications foll
 | `BEL`: makes the sidebar row of a background session glow for 10 seconds. Not covered: a desktop notification and a sound | partial | `src/stores/terminalAlerts.test.ts` (terminal-alerts-progress) |
 | `OSC 9 ; 4 ; <state> ; <value>` progress bar on the row, the pane header and the quake shell tab | supported | `src/stores/terminalProgress.test.ts`, `src/components/terminal/terminalProgressBar.test.ts` (terminal-alerts-progress) |
 
-Claude Code may never emit `OSC 9;4`, because it can gate it on terminal detection; Nergal does not set `TERM_PROGRAM`.
+Claude Code may never emit `OSC 9;4`, because it can gate it on terminal detection; Nergal does not set `TERM_PROGRAM` (a value inherited from the launching terminal passes through, so detection may see that terminal instead).
 
 #### Scenario: OSC 9 from a shell
 - **GIVEN** `notification_level` is `waiting` and the window is unfocused
@@ -145,7 +155,7 @@ The terminal SHALL handle these sequences as follows.
 | Capability | Status | Evidence |
 |---|---|---|
 | `OSC 0` and `OSC 2` window titles reach the pane label of a session pane | supported | `src/lib/paneLabelText.test.ts` (this change) |
-| `OSC 1` icon title: wezterm reports it ahead of the window title, so it shows on the label until `OSC 0` or an empty `OSC 1` clears it | partial | code: wezterm-term `get_title`; `src/lib/paneLabelText.test.ts` (this change) |
+| `OSC 1` icon title: wezterm reports it ahead of the window title, so it shows on the label until `OSC 0` or an empty `OSC 1` clears it | partial | ext: term/src/terminalstate/mod.rs `get_title`; `src/lib/paneLabelText.test.ts` (this change) |
 | `OSC 52` clipboard write, capped at 1 MiB | supported | `src-tauri/src/terminal/session_clipboard_tests.rs`, `src-tauri/src/pty_clipboard_tests.rs` (terminal-clipboard-search) |
 | `OSC 52` clipboard read (`?` query) gets no answer | not supported | `src-tauri/src/terminal/session_clipboard_tests.rs` (terminal-clipboard-search) |
 | `OSC 7` working directory, `OSC 133` prompt marks | not supported | code: `src-tauri/src/terminal/session.rs` (no consumer) |
@@ -248,8 +258,13 @@ The terminal SHALL start each PTY with the environment below.
 |---|---|---|
 | `TERM=xterm-256color` and `COLORTERM=truecolor` | supported | `src-tauri/src/pty_env_tests.rs` |
 | `NERGAL_SESSION_ID` for agent sessions | supported | `src-tauri/src/pty_env_tests.rs` |
-| `TERM_PROGRAM` is not set | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env` |
+| `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`: Nergal sets neither and removes neither, so a value inherited from the environment that launched Nergal passes through to the PTY | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env` |
 
 #### Scenario: Environment of a new session
 - **WHEN** an agent session starts
-- **THEN** its environment holds `TERM=xterm-256color`, `COLORTERM=truecolor` and `NERGAL_SESSION_ID`, and holds no `TERM_PROGRAM`
+- **THEN** its environment holds `TERM=xterm-256color`, `COLORTERM=truecolor` and `NERGAL_SESSION_ID`, and Nergal assigns no `TERM_PROGRAM`
+
+#### Scenario: Inherited terminal identity passes through
+- **GIVEN** Nergal was launched from a terminal that exported `TERM_PROGRAM=WezTerm`
+- **WHEN** an agent session starts
+- **THEN** the PTY environment still holds `TERM_PROGRAM=WezTerm`, so an agent that detects its terminal from that variable sees the launching terminal and not Nergal

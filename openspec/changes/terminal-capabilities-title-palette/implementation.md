@@ -18,7 +18,7 @@
 - The label: `paneLabelText(pane, sessionName)` returns `"Shell"` for a shell pane and the name otherwise (`src/lib/paneLabelText.ts:3-6`); `paneLabel` computes visibility and tone (`src/lib/paneLabel.ts`); `TerminalPane.tsx:137-185` renders the tab with a `Tooltip` that cancels when the text does not overflow (`:172-178`). Tests: `src/lib/paneLabelText.test.ts`, `src/lib/paneLabel.test.ts`.
 - `openspec/specs/session-panes/spec.md` requirement `Pane session label` starts at line 415 and ends before `Plain shell pane` (`:468`); `The shell pane label` at `:643` says a shell pane reads `Shell`.
 - Existing capability-relevant tests to cite in the matrix: kitty keyboard silence `session.rs:1474` and the `Kitty keyboard protocol not advertised` requirement (`openspec/specs/terminal-wezterm/spec.md:176`), which FRI-683 modifies; modifyOtherKeys `session.rs:1489-1496`; `2026` query `session.rs:1526`; color query tests `session_compat_tests.rs`.
-- `TERM` and `COLORTERM` are set at `pty.rs:1286-1287`; no `TERM_PROGRAM` assignment exists in `src-tauri/src`.
+- `TERM` and `COLORTERM` are set at `pty.rs:1286-1287`; no `TERM_PROGRAM` assignment or removal exists in `src-tauri/src`, so a value inherited from the launching terminal reaches the PTY (`pty_env_tests.rs` uses `clean_builder()` and does not exercise inheritance).
 - wezterm `enable_title_reporting` is off by default, so `CSI 21t` stays silent (checkout `terminalstate/mod.rs:2050-2060`).
 
 ## Execution order
@@ -35,7 +35,7 @@
 ### 1. Backend palette
 - `config.rs`: add `AnsiCell = Arc<RwLock<Option<[[u8;3];16]>>>`, a static `SHARED_ANSI`, `shared_ansi()`, `set_ansi(cell, palette) -> bool` (returns true when the stored value changed). Add `with_theme(colors, ansi)`; keep `with_colors(colors)` delegating with a private empty ANSI cell. In `color_palette()`, after the fg/bg override, write indices 0-15 from the ANSI slot when set (`SrgbaTuple::from((r,g,b))` as for fg/bg).
 - `session.rs`: drop the `palette` field and its construction; in `grid_snapshot` bind `let palette = self.terminal.palette();` once before the row loop and pass `&palette` to `color_to_rgba`. Check the borrow: `self.image_registry` is mutated inside the loop, `palette` is an owned clone, so no conflict.
-- `pty.rs`: `#[tauri::command(async)] set_terminal_default_colors(state: State<'_, PtyManager>, fg, bg, ansi: Option<[[u8;3];16]>)` (async so it never runs on the main thread: PTY writers hold `instances` during a blocking `write_all`, `pty.rs:333-334`). Set colors, then `set_ansi` (`None` clears the slot); if it returned true, lock `instances`, collect each `terminal.differ` and wake handle, release the lock, then `invalidate()` and `wake()` each. The logic lives in a pure `apply_theme_palette(cell: &AnsiCell, ansi: Option<[[u8;3];16]>, differs: &[Differ handles]) -> bool` that takes the cell as a parameter.
+- `pty.rs`: plain `#[tauri::command] set_terminal_default_colors(state: State<'_, PtyManager>, fg, bg, ansi: Option<[[u8;3];16]>)` (sync on purpose: the pushes at startup, `terminalService.ts:233-234` then `main.tsx:18`, must apply in arrival order). Inline: `set_colors`, then `store_theme_palette(cell, ansi) -> bool` (`None` clears the slot). If it returned true or fg/bg changed: `tauri::async_runtime::spawn_blocking` a closure that locks `instances`, collects each `terminal.differ` and wake handle, releases the lock, then `invalidate_all(handles)`. Follow the `spawn_blocking` convention of `terminal_search` and `terminal_scroll_to_row` (`pty.rs:3441-3485`).
 - Tests: every Rust test of this change builds sessions with `NergalTerminalConfig::with_theme(private_colors, private_ansi)` (private cells, as `session_compat_tests.rs:55-60` does for colors) and never writes `SHARED_ANSI`, because tests that assume the default red (`session.rs:1347`) run in parallel.
 - Cross-platform: nothing OS-specific.
 
@@ -48,10 +48,10 @@
 - `src/lib/themes.ts`: extract `resolveThemeSnapshot(themeId, customs)` (pure) from `applyTheme` (`themes.ts:490-513`) for the custom-theme test.
 
 ### 4. Title
-- `src/stores/terminalTitles.ts`: `terminalTitlesAtom`, `terminalTitleAtomFor(sessionId)` (`selectAtom`), `setTerminalTitle(sessionId, title|null)` (no-op when equal), `clearTerminalTitle`, and the pure `programTitleTarget(entryKey)` (key without `::`, else `null`).
+- `src/stores/terminalTitles.ts`: `terminalTitlesAtom`, `terminalTitleAtomFor(sessionId)` (`selectAtom`, memoized in a module `Map` and deleted from it by `clearTerminalTitle`), `setTerminalTitle(sessionId, title|null)` (no-op when equal), `clearTerminalTitle`, and the pure `programTitleTarget(entryKey)` (key without `::`, else `null`).
 - `src/lib/paneLabelText.ts`: add `programTitle(raw, sessionName)` and `paneLabelParts(pane, sessionName, rawTitle)` per design D2 (C0, DEL, C1 and bidi controls removed, `Array.from` cap of 200 code points); a shell pane gets no title.
-- `terminalService.ts:1635` (`applyUpdate`): `const target = programTitleTarget(entry.key)`; write the store only when `target !== null`; clear in `destroy` (`:813`). `dropShellEntry` needs no clear.
-- `TerminalPane.tsx`: read `terminalTitleAtomFor(pane.sessionId)`, render the secondary span with its own `Tooltip` and overflow check; name span `min-w-0 shrink truncate`, title span `min-w-0 truncate` with a far larger shrink weight; no percentage cap.
+- `terminalService.ts:1635` (`applyUpdate`): `const target = programTitleTarget(entry.sessionId)`; write the store only when `target !== null`; clear in `destroy` (`:813`). `dropShellEntry` needs no clear.
+- `TerminalPane.tsx`: read `terminalTitleAtomFor(pane.sessionId)`, render the secondary span with its own `Tooltip` and overflow check; name span `shrink-0 max-w-full truncate`; title wrapper `min-w-0 flex-[0_1_auto] overflow-hidden` with an inner `ml-1.5 block truncate` span (no row `gap`); no percentage cap.
 
 ### 5. Capabilities spec re-check
 - The spec cites its evidence per row. After the sibling changes merge, check every cited path with `test -f`, read every row against the merged code and the merged specs, and edit the delta spec where reality differs. Rows that depend on an unbuilt sibling are written from its plan as it stands (terminal-kitty-keyboard after review round 1 at commit 9e9ba211, terminal-alerts-progress final at 83e608b2, terminal-clipboard-search Red at 79a491fe): its partial limits and its routing rules.
@@ -64,10 +64,11 @@
 | 1 | `State<PtyManager>` locking order deadlocks with a session lock | Never hold `instances` while locking a differ; collect handles first |
 | 1 | Existing `set_colors` tests break | Signatures unchanged; run `session_compat_tests.rs` |
 | 1 | Parallel tests race on the shared ANSI static | Private cells everywhere in tests; helper takes the cell as a parameter |
-| 1 | Palette push freezes the UI behind a full PTY | `#[tauri::command(async)]`, handles collected under the lock |
+| 1 | Palette push freezes the UI behind a full PTY | Sync command stores inline; `spawn_blocking` collects handles under the lock and invalidates |
+| 1 | Startup pushes apply out of order | Sync command keeps arrival order (an async command would not) |
 | 2 | Dark base differs from today's colors | Extract values from `ColorPalette::default()` in code, not by eye |
 | 3 | Startup order: palette pushed before sessions exist | Slot is process-wide and read at construction and per snapshot |
-| 4 | Label overflows narrow panes, or the title cuts a fitting name | Title shrink weight far above the name's, no percentage cap; screenshot at the minimum pane width and with a long name plus a short title |
+| 4 | Label overflows narrow panes, or the title cuts a fitting name | Strict priority (name `shrink-0`, separator inside the title wrapper), no percentage cap; screenshot at the minimum pane width and with a long name plus a short title |
 | 4 | Spinner title re-renders every pane | Per-owner derived atom |
 | 5 | Spec over-promises | Re-check task is a gate before archive |
 

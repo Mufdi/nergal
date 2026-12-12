@@ -18,7 +18,7 @@
 - [x] 3.3 Wrap the writer in a shared sink and keep a handle in `TerminalSession` (`src-tauri/src/terminal/session.rs`, `with_config_and_pixels`).
 - [x] 3.4 Add `kitty_flags()` and the kitty branch of `key_down` in `src-tauri/src/terminal/session.rs`, using `map_event` on both paths.
 - [x] 3.5 Add the keypad navigation mapping to `map_event` in `src-tauri/src/terminal/input.rs` (design D9).
-- [x] 3.6 Implement D8: `perform_tracked` in `src-tauri/src/terminal/session.rs`, used by `perform_with_sixel_rows` and the `apply_items` path; boundary actions (kitty pop, kitty set, `ESC c`) run alone and an active-to-not-active transition runs `perform_actions` with the `XtermKeyMode { OtherKeys, None }` action. Do not call `Terminal::advance_bytes` (disallowed by clippy).
+- [x] 3.6 Implement D8: `perform_tracked` in `src-tauri/src/terminal/session.rs`, used by `perform_with_sixel_rows` and the `apply_items` path; boundary actions (kitty push, kitty pop, kitty set, `ESC c`) run alone and an active-to-not-active transition runs `perform_actions` with the `XtermKeyMode { OtherKeys, None }` action. Do not call `Terminal::advance_bytes` (disallowed by clippy). Entering or leaving the alternate screen also empties its kitty stack (`perform_alt_screen_toggle`).
 
 ## 4. Hack precedence (`src-tauri/src/pty.rs`)
 

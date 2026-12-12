@@ -69,12 +69,12 @@ scroll-history, and Claude Code's send-now since v2.1.275 — whatever the activ
 CLI does with them). Send-now stays reachable through `leader .` then
 `Ctrl+Enter`, or CC's own `Ctrl+X Ctrl+S`. While the app has not pushed kitty
 keyboard flags (flags 0, or flags that hold neither bit 1 nor bit 8), Claude
-Code does not enable modifyOtherKeys, so for Claude Code sessions the PTY
-input path writes `Ctrl+Enter` as `CSI 27;5;13~` itself
-(`claude_code_key_override` in `src-tauri/src/pty.rs`), writes `Shift+Enter` as
-LF, and Ctrl+Backspace is Ctrl+W; other agents and shells keep the encoder's
-output. Once the app pushes kitty flags with bit 1 or bit 8 (Claude Code and
-Codex push flags 5) those overrides stop and the session encodes keys itself
+Code does not enable modifyOtherKeys, so in every session the PTY input path
+writes `Shift+Enter` as LF and Ctrl+Backspace is Ctrl+W (the legacy encoder
+output); for Claude Code sessions it also writes `Ctrl+Enter` as `CSI 27;5;13~`
+itself (`claude_code_key_override` in `src-tauri/src/pty.rs`), while other
+agents and shells keep the encoder's `\r`. Once the app pushes kitty flags
+with bit 1 or bit 8 (Claude Code and Codex push flags 5) those overrides stop and the session encodes keys itself
 (`src-tauri/src/terminal/kitty_keyboard.rs`): modified Enter, Tab, Backspace
 and Escape, Ctrl/Alt chords and F13+ go out as kitty `CSI u`, text and plain
 Enter/Tab/Backspace stay as plain bytes, and arrows and F1-F12 keep the legacy

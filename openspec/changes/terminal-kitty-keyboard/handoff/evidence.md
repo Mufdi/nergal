@@ -25,3 +25,14 @@ Implementation notes and deviations:
 - work-gates.sh: 5 Deps WARN (new git dep wezterm-input-types from the same wezterm tag already in the lockfile, default-features off; no new advisory source), 6a/6b/6c/6d PASS, Red locks PASS (3). B5 security REQUIRED by path match: covered by the batch security review.
 - Task 6.1 (windows-check) unchecked again: only CI can run it (no MSVC/macOS SDK locally); verify on the PR.
 - Builder: clippy clean, cargo 2657 passed / 6 ignored, fmt clean, tsc clean, vitest 209 / 2110.
+
+## Review fixes
+New tests: `src-tauri/src/terminal/kitty_keyboard_review_tests.rs` (locked files untouched).
+
+- Important 1 (Num Lock bit outside flag 8): red `the_num_lock_bit_is_only_set_for_keypad_digits_under_flag_8` gave `ESC[49;133u` / `ESC[49;131u` for Ctrl / Alt + Numpad1 at flags 1 and 5. Fix: `encode` sets `NUM_LOCK` only when `flags & ALL_KEYS != 0`. Green; flags 9 and 13 still give `ESC[57400;133u` (Ctrl) and `ESC[57400;131u` (Alt).
+- Important 2 (push, set, pop in one write): `push_set_and_pop_in_one_write_...` and `..._byte_by_byte_...` for `ESC[>5u ESC[>4;2m ESC[<u` then Ctrl+c give `0x03`. They passed on first run (the implementation already handled it); added as the missing explicit scenario coverage.
+- Nit 5 (alternate screen stack leak): red `flags_left_on_the_alternate_screen_do_not_reach_the_next_program_that_enters_it` and `entering_the_alternate_screen_again_starts_with_an_empty_stack` gave flags 1, want 0. Fix: `perform_alt_screen_toggle` in `session.rs` pops 128 entries on the alternate screen before leaving it and right after entering it; the main stack and the modifyOtherKeys level are untouched. Green. Recorded in design D8 and in the spec (requirement text plus scenario "Flags left on the alternate screen do not reach the next program"); `openspec validate` valid.
+- Nit 1: `docs/shortcuts.md` now says Shift+Enter as LF and Ctrl+Backspace as Ctrl+W apply to every session at flags 0, and only the Ctrl+Enter override is Claude Code only (the review said both hacks apply everywhere; the Ctrl+Enter override is gated on `claude_code` in `terminal_input_for_agent`).
+- Nit 2: `terminal_input` doc in `pty.rs` now names `kitty_keyboard.rs` as the encoder while kitty keys are active.
+- Nit 3: the generator comment in the locked `session_kitty_keyboard_tests.rs` ("leaving the active state by a push is not a boundary") is stale since design D8 treats a push as a boundary; it cannot be edited, so tasks.md 3.6 now lists the push as a boundary action.
+- Nit 4: `Route::Escape` stays because the locked `kitty_keyboard_tests.rs` pins it (`Cell::E`); the dead `"Delete"` arm of `key_code` is removed (Delete is in `NAMED_LEGACY_CODES`, so it never reaches the encoder).

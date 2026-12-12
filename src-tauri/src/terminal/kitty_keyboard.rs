@@ -137,7 +137,7 @@ pub fn encode(event: &TerminalKeyEvent, flags: u16) -> Option<Vec<u8>> {
     let key = key_code(event)?;
     let modifiers = modifiers_for(event);
     let mut leds = KeyboardLedStatus::default();
-    if is_keypad_digit(event) {
+    if flags & ALL_KEYS != 0 && is_keypad_digit(event) {
         leds |= KeyboardLedStatus::NUM_LOCK;
     }
     let raw = phys_code_for(&event.code, flags).map(|phys| RawKeyEvent {
@@ -250,7 +250,6 @@ fn key_code(event: &TerminalKeyEvent) -> Option<KeyCode> {
         "Tab" => KeyCode::Char('\t'),
         "Backspace" => KeyCode::Char('\x08'),
         "Escape" => KeyCode::Char('\x1b'),
-        "Delete" => KeyCode::Char('\x7f'),
         code => match function_number(code) {
             Some(n) => KeyCode::Function(n),
             None => KeyCode::Char(text_char(event)?),

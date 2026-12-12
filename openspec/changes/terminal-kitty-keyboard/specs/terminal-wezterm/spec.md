@@ -6,7 +6,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Kitty keyboard protocol is advertised and tracked
-The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <flags> u`, where `<flags>` is the current flag value of the screen in use (0 when nothing was pushed). It SHALL track `ESC [ > <flags> u` (push), `ESC [ < <n> u` (pop `n` entries, default 1) and `ESC [ = <flags> ; <mode> u` (set) per screen, so the main screen and the alternate screen keep separate stacks. A full reset (`ESC c`) SHALL clear the stacks. Setting the environment variable `NERGAL_DISABLE_KITTY_KEYBOARD` to `1` for the Nergal process SHALL restore the previous behavior for sessions created afterwards: no answer to the query, pushes ignored and every key encoded by the legacy path. There SHALL be no user-facing setting: a config file that still carries the removed `terminal_kitty_keyboard` key SHALL be loaded with that key ignored.
+The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <flags> u`, where `<flags>` is the current flag value of the screen in use (0 when nothing was pushed). It SHALL track `ESC [ > <flags> u` (push), `ESC [ < <n> u` (pop `n` entries, default 1) and `ESC [ = <flags> ; <mode> u` (set) per screen, so the main screen and the alternate screen keep separate stacks, and the alternate screen's stack SHALL be emptied whenever the alternate screen is entered or left. A full reset (`ESC c`) SHALL clear the stacks. Setting the environment variable `NERGAL_DISABLE_KITTY_KEYBOARD` to `1` for the Nergal process SHALL restore the previous behavior for sessions created afterwards: no answer to the query, pushes ignored and every key encoded by the legacy path. There SHALL be no user-facing setting: a config file that still carries the removed `terminal_kitty_keyboard` key SHALL be loaded with that key ignored.
 
 #### Scenario: Session answers the Kitty query with zero flags
 - **WHEN** a session built by the app's session builder receives `ESC[?u`
@@ -25,6 +25,11 @@ The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <fl
 #### Scenario: The alternate screen has its own stack
 - **GIVEN** the app wrote `ESC[?1049h` then `ESC[>1u`
 - **WHEN** the app writes `ESC[?1049l` and the session receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?0u`
+
+#### Scenario: Flags left on the alternate screen do not reach the next program
+- **GIVEN** the app wrote `ESC[?1049h` then `ESC[>1u` and the program never popped
+- **WHEN** the app writes `ESC[?1049h` again and the session receives `ESC[?u`
 - **THEN** the terminal SHALL write exactly `ESC[?0u`
 
 #### Scenario: Legacy config key is ignored

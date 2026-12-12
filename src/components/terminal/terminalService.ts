@@ -24,7 +24,14 @@ import { toastsAtom } from "@/stores/toast";
 import { FREE_SHELL_OWNER, freeShellKey, freeShellSpawnArgs, isShellAssigned } from "@/lib/shellPane";
 import { imageLayers } from "./imageLayers";
 
-import { FontAtlas, isWideCell, measureFont, type FontMetrics } from "./fontAtlas";
+import { FontAtlas, measureFont, type FontMetrics } from "./fontAtlas";
+import { cellSpan, ownerCol } from "./cellSpan";
+import { linkAtCell, rowChain, type LinkKind, type LinkSpan } from "./linkDetect";
+import { cellInSpans, hoverAfter, hoverNeedsRefresh, hyperlinkRun, resolveHover, spanRows, type CacheState } from "./linkHover";
+import { clickRoute, handleDeferredPath, openTerminalUri, type ClickCandidate } from "./linkClick";
+import { createResolveCache } from "./linkResolveCache";
+import { openFileTab, type ResolvedPath } from "@/lib/openFileTab";
+import { cwdMapAtom } from "@/stores/workspace";
 import { afterResizeFailure, nextResize, pixelGeometry, recordRequest, type Sent } from "./pixelGeometry";
 import { auxButtonToForward, keyboardMenuKey, releasePointerCell, reportsMouse, suppressContextMenu, auxReduce, type AuxHeld, type KeyboardMenuKey } from "./mouseButtons";
 import { SYMBOLS_FONT_FAMILY, TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
@@ -72,6 +79,11 @@ export type Region = "center" | "quake";
 
 type DrawableBitmap = ImageBitmap | AnimatedBitmap;
 type BitmapCache = ImageCache<DrawableBitmap>;
+
+interface LinkHover {
+  spans: LinkSpan[];
+  osc8Uri: string | null;
+}
 
 interface Entry {
   images: BitmapCache;
@@ -126,7 +138,11 @@ interface Entry {
   // unrelated content.
   selectionVisible: boolean;
   isDragging: boolean;
-  hoveredHyperlink: string | null;
+  wrapped: boolean[];
+  linkHover: LinkHover | null;
+  lastPointer: { cell: CellCoord; ctrl: boolean } | null;
+  /// Bumped by every mousedown so a deferred Ctrl+click answer can tell a newer click arrived.
+  clickSeq: number;
   composing: boolean;
   /// Last composition result + timestamp. Some browsers fire a trailing
   /// keydown with the composed char after `compositionend`; we suppress
@@ -227,8 +243,19 @@ if (typeof window !== "undefined") {
     for (const entry of entries.values()) {
       entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
       reconcileBlink(entry);
+      applyHoverExit(entry, "blur");
     }
   });
+  // Capture: leader raw mode stops propagation of bare modifiers before a bubble listener sees them.
+  const onCtrlChange = (e: KeyboardEvent) => {
+    if (e.code !== "ControlLeft" && e.code !== "ControlRight") return;
+    for (const entry of entries.values()) {
+      if (!entry.lastPointer || entry.isDragging) continue;
+      refreshLinkHover(entry, entry.lastPointer.cell, e.ctrlKey);
+    }
+  };
+  window.addEventListener("keydown", onCtrlChange, { capture: true });
+  window.addEventListener("keyup", onCtrlChange, { capture: true });
   window.addEventListener("focus", () => {
     for (const entry of entries.values()) reconcileBlink(entry);
   });
@@ -754,7 +781,10 @@ async function showTerminal(opts: {
           selectionAnchorText: null,
           selectionVisible: true,
           isDragging: false,
-          hoveredHyperlink: null,
+          wrapped: new Array<boolean>(rows).fill(false),
+          linkHover: null,
+          lastPointer: null,
+          clickSeq: 0,
           composing: false,
           lastComposed: null,
           wheelAccum: 0,
@@ -938,7 +968,7 @@ function sendMouseButton(
   kind: "press" | "release" | "move",
   col: number,
   row: number,
-  mods: MouseEvent,
+  mods: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "altKey">,
 ): void {
   invoke("terminal_mouse_button", {
     sessionId: entry.sessionId,
@@ -1099,6 +1129,8 @@ function wireInput(entry: Entry): void {
   // ── Mouse: lives on the visible canvas ──
 
   entry.canvas.addEventListener("mousedown", (e) => {
+    entry.clickSeq += 1;
+    applyHoverExit(entry, "mousedown");
     const aux = auxButtonToForward(e.button, reportsMouse(entry.mouseTracking, entry.scrollOffset, e.shiftKey));
     if (aux) {
       e.preventDefault();
@@ -1141,19 +1173,19 @@ function wireInput(entry: Entry): void {
     }
 
     const cell = mouseToCell(entry, e);
-    if (!cell) return;
+    if (!cell) {
+      applyHoverExit(entry, "margin");
+      return;
+    }
 
     if (entry.isAltScreen && (e.buttons & 1) === 1) {
       sendMouseButton(entry, "left", "move", cell.col, cell.row, e);
     }
 
-    // Hover: detect hyperlink under the cursor and flip the pointer.
-    const hyperlink = entry.grid[cell.row]?.[cell.col]?.hyperlink ?? null;
-    if (hyperlink !== entry.hoveredHyperlink) {
-      entry.hoveredHyperlink = hyperlink;
-      entry.canvas.style.cursor = hyperlink ? "pointer" : "default";
-    }
+    refreshLinkHover(entry, cell, e.ctrlKey);
   });
+
+  entry.container.addEventListener("mouseleave", () => applyHoverExit(entry, "mouseleave"));
 
   // Resolve a finished selection drag: plain click → hyperlink, real drag →
   // auto-copy. Shared by the canvas mouseup and the window-level mouseup that
@@ -1166,18 +1198,7 @@ function wireInput(entry: Entry): void {
     if (isClick) {
       entry.selection = null;
       const cell = mouseToCell(entry, e);
-      const hyperlink = cell ? entry.grid[cell.row]?.[cell.col]?.hyperlink : null;
-      if (hyperlink) {
-        openShell(hyperlink).catch((err: unknown) => {
-          console.error("shell.open hyperlink failed", err);
-        });
-      } else if (entry.isAltScreen && cell) {
-        // No drag over a TUI → it was a click meant for the app. Deliver a full
-        // press+release now (a TUI with mouse reporting on responds; wezterm
-        // no-ops when it's off). Selection only happens on a real drag.
-        sendMouseButton(entry, "left", "press", cell.col, cell.row, e);
-        sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
-      }
+      if (cell) routeClick(entry, cell, e);
       paintAll(entry);
       return;
     }
@@ -1355,21 +1376,191 @@ function syncSelectionToContent(entry: Entry): void {
   };
 }
 
+const resolveCache = createResolveCache<ResolvedPath>({ now: () => Date.now() });
+
+function linkCwdHint(entry: Entry): string | null {
+  return appStore.get(cwdMapAtom)[entry.ownerSessionId] ?? null;
+}
+
+function resolveKey(entry: Entry, token: string): string {
+  return `${entry.ownerSessionId}\u0000${linkCwdHint(entry) ?? ""}\u0000${token}`;
+}
+
+function invokeResolve(owner: string, cwdHint: string | null, token: string): Promise<ResolvedPath | null> {
+  return invoke<ResolvedPath | null>("resolve_terminal_path", { sessionId: owner, cwdHint, token }).catch(
+    (err: unknown) => {
+      console.error("resolve_terminal_path failed", err);
+      return null;
+    },
+  );
+}
+
+interface LinkTarget {
+  osc8Uri: string | null;
+  osc8Spans: LinkSpan[] | null;
+  detected: { kind: LinkKind; text: string; spans: LinkSpan[] } | null;
+  cacheState: CacheState;
+}
+
+function linkTargetAt(entry: Entry, cell: CellCoord, withDetection: boolean): LinkTarget {
+  const row = entry.grid[cell.row];
+  const target: LinkTarget = { osc8Uri: null, osc8Spans: null, detected: null, cacheState: "unknown" };
+  if (!row) return target;
+  const col = ownerCol(row, cell.col);
+  const run = hyperlinkRun(row, col);
+  if (run) {
+    target.osc8Uri = row[col].hyperlink;
+    target.osc8Spans = [{ row: cell.row, ...run }];
+    return target;
+  }
+  if (!withDetection) return target;
+  const match = linkAtCell(entry.grid, entry.wrapped, cell.row, cell.col);
+  if (!match) return target;
+  if (match.kind === "path") {
+    if (entry.ownerSessionId === FREE_SHELL_OWNER) return target;
+    target.cacheState = resolveCache.get(resolveKey(entry, match.text)).state;
+  }
+  target.detected = match;
+  return target;
+}
+
+function computeLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): LinkHover | null {
+  const target = linkTargetAt(entry, cell, ctrl);
+  const spans = resolveHover({
+    cell,
+    ctrl,
+    osc8: target.osc8Spans,
+    detected: target.detected,
+    cacheState: target.cacheState,
+  });
+  const { detected } = target;
+  if (detected?.kind === "path" && target.cacheState === "unknown" && ctrl) requestResolve(entry, detected.text);
+  return spans.length > 0 ? { spans, osc8Uri: target.osc8Uri } : null;
+}
+
+function requestResolve(entry: Entry, token: string): void {
+  const key = resolveKey(entry, token);
+  const owner = entry.ownerSessionId;
+  void resolveCache.request(key, () => invokeResolve(owner, linkCwdHint(entry), token)).then((answer) => {
+    resolveCache.put(key, answer);
+    if (entries.get(entry.sessionId) !== entry || !entry.lastPointer || entry.isDragging) return;
+    refreshLinkHover(entry, entry.lastPointer.cell, entry.lastPointer.ctrl);
+  });
+}
+
+function setLinkHover(entry: Entry, next: LinkHover | null): number[] {
+  const rows = new Set([...spanRows(entry.linkHover?.spans), ...spanRows(next?.spans)]);
+  entry.linkHover = next;
+  entry.canvas.style.cursor = next ? "pointer" : "default";
+  return [...rows];
+}
+
+function refreshLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): void {
+  entry.lastPointer = { cell, ctrl };
+  const ys = setLinkHover(entry, computeLinkHover(entry, cell, ctrl));
+  if (ys.length > 0) repaintRows(entry, ys);
+}
+
+function applyHoverExit(entry: Entry, event: "margin" | "mousedown" | "drag-start" | "mouseleave" | "blur"): void {
+  const after = hoverAfter(event);
+  if (after.clearPointer) entry.lastPointer = null;
+  if (after.hover === "clear") {
+    const ys = setLinkHover(entry, null);
+    if (ys.length > 0) repaintRows(entry, ys);
+  }
+}
+
+function routeClick(entry: Entry, cell: CellCoord, e: MouseEvent): void {
+  const target = linkTargetAt(entry, cell, e.ctrlKey);
+  const candidate: ClickCandidate | null = target.detected
+    ? { kind: target.detected.kind, cached: target.detected.kind === "path" ? target.cacheState : "unknown" }
+    : null;
+  const { route } = clickRoute({
+    osc8Uri: target.osc8Uri,
+    ctrl: e.ctrlKey,
+    shift: e.shiftKey,
+    candidate,
+    altScreen: entry.isAltScreen,
+  });
+  const ctx = { ownerSessionId: entry.ownerSessionId, isFreeShell: entry.ownerSessionId === FREE_SHELL_OWNER };
+  const uriDeps = {
+    shellOpen: (uri: string) => openShell(uri),
+    resolveFile: (owner: string, path: string) => invokeResolve(owner, null, path),
+    openFileTab,
+    warn: (message: string) => console.warn(message),
+  };
+  const report = (err: unknown) => console.error("terminal link open failed", err);
+
+  switch (route) {
+    case "open-osc8":
+      if (target.osc8Uri) void openTerminalUri(target.osc8Uri, ctx, uriDeps).catch(report);
+      return;
+    case "open-detected": {
+      const detected = target.detected;
+      if (!detected) return;
+      if (detected.kind !== "path") {
+        void openTerminalUri(detected.text, ctx, uriDeps).catch(report);
+        return;
+      }
+      void openDetectedPath(entry, detected.text);
+      return;
+    }
+    case "defer-path": {
+      const detected = target.detected;
+      if (!detected) return;
+      void handleDeferredPath(
+        {
+          token: detected.text,
+          ownerSessionId: entry.ownerSessionId,
+          cell: { row: cell.row, col: cell.col },
+          modifiers: { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+          clickSeqAtClick: entry.clickSeq,
+        },
+        {
+          resolve: (owner, token) => invokeResolve(owner, linkCwdHint(entry), token),
+          isStillRegistered: () => entries.get(entry.sessionId) === entry,
+          isAltScreenNow: () => entry.isAltScreen,
+          clickSeqNow: () => entry.clickSeq,
+          sendMouseButton: (kind, at, m) =>
+            sendMouseButton(entry, "left", kind, at.col, at.row, { shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt }),
+          openFileTab,
+          cachePut: (token, value) => resolveCache.put(resolveKey(entry, token), value),
+        },
+      ).catch(report);
+      return;
+    }
+    case "forward-to-app":
+      sendMouseButton(entry, "left", "press", cell.col, cell.row, e);
+      sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
+      return;
+    case "none":
+      return;
+  }
+}
+
+async function openDetectedPath(entry: Entry, token: string): Promise<void> {
+  const resolved = await invokeResolve(entry.ownerSessionId, linkCwdHint(entry), token);
+  resolveCache.put(resolveKey(entry, token), resolved);
+  if (!resolved || entries.get(entry.sessionId) !== entry) return;
+  openFileTab({ resolved, sessionId: entry.ownerSessionId, line: resolved.line });
+}
+
 function wordRangeAt(entry: Entry, cell: CellCoord): { startCol: number; endCol: number } | null {
   const row = entry.grid[cell.row];
   if (!row) return null;
   const ch = row[cell.col]?.ch;
-  if (!ch || ch === " ") return null;
-  let startCol = cell.col;
+  if (ch === undefined || ch === " ") return null;
+  let startCol = ownerCol(row, cell.col);
+  if (row[startCol]?.ch === "") return null;
   while (startCol > 0) {
     const prev = row[startCol - 1]?.ch;
-    if (!prev || prev === " ") break;
+    if (prev === undefined || prev === " ") break;
     startCol -= 1;
   }
   let endCol = cell.col;
   while (endCol < entry.cols - 1) {
     const next = row[endCol + 1]?.ch;
-    if (!next || next === " ") break;
+    if (next === undefined || next === " ") break;
     endCol += 1;
   }
   return { startCol, endCol };
@@ -1590,6 +1781,7 @@ function fit(entry: Entry): void {
     entry.cols = cols;
     entry.rows = rows;
     entry.grid = reshapeGrid(entry.grid, cols, rows);
+    entry.wrapped = resizeWrapped(entry.wrapped, rows);
   }
   if (entry.canvas.width !== pixelWidth || entry.canvas.height !== pixelHeight) {
     sizeCanvas(entry.canvas, cols, rows, entry.metrics);
@@ -1636,10 +1828,17 @@ function reshapeGrid(
   return next;
 }
 
+function resizeWrapped(prev: boolean[], rows: number): boolean[] {
+  const next = prev.slice(0, rows);
+  while (next.length < rows) next.push(false);
+  return next;
+}
+
 function applyUpdate(entry: Entry, update: GridUpdate): void {
   if (update.totalRows !== entry.totalRows) {
     entry.totalRows = update.totalRows;
     entry.grid = reshapeGrid(entry.grid, entry.cols, update.totalRows);
+    entry.wrapped = resizeWrapped(entry.wrapped, update.totalRows);
   }
   if (update.cols !== entry.cols) {
     // The backend's cols won the race; we rely on the next fit() cycle.
@@ -1656,6 +1855,7 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
   for (const row of update.rows) {
     if (row.index >= entry.grid.length) continue;
     entry.grid[row.index] = normalizeRow(row.cells, entry.cols);
+    entry.wrapped[row.index] = row.wrapped === true;
     touchedRows.add(row.index);
   }
 
@@ -1672,13 +1872,29 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
 
   entry.cursor = update.cursor;
   entry.title = update.title;
-  if (entry.scrollOffset !== update.scrollOffset) {
+  const scrollChanged = entry.scrollOffset !== update.scrollOffset;
+  if (scrollChanged) {
     entry.scrollOffset = update.scrollOffset;
     entry.scrollIndicator.style.display = update.scrollOffset > 0 ? "block" : "none";
   }
   entry.isAltScreen = update.isAltScreen;
   entry.mouseTracking = update.mouseTracking;
   syncSelectionToContent(entry);
+
+  if (entry.linkHover) {
+    const first = entry.linkHover.spans[0];
+    const needs = hoverNeedsRefresh({
+      spans: entry.linkHover.spans,
+      chain: first ? rowChain(entry.wrapped, first.row, entry.grid.length) : null,
+      touchedRows: update.rows.map((r) => r.index),
+      scrollChanged,
+      isDragging: entry.isDragging,
+    });
+    if (needs) {
+      const next = entry.lastPointer ? computeLinkHover(entry, entry.lastPointer.cell, entry.lastPointer.ctrl) : null;
+      for (const y of setLinkHover(entry, next)) touchedRows.add(y);
+    }
+  }
 
   const selectionMoved = entry.selection !== previousSelection || entry.scrollOffset - entry.selectionScrollOffset !== previousScrollDelta;
   if (selectionMoved) {
@@ -1754,7 +1970,7 @@ function paintRow(entry: Entry, y: number): void {
 
   for (let x = 0; x < cols; x += 1) {
     const cell = row[x];
-    const span = isWideCell(cell.ch) ? 2 : 1;
+    const span = cellSpan(row, x);
     let bg = rgbaToCss(cell.bg, TERM_THEME.background);
     if (cell.reverse) bg = rgbaToCss(cell.fg, TERM_THEME.foreground);
     if (bg !== TERM_THEME.background) {
@@ -1769,7 +1985,7 @@ function paintRow(entry: Entry, y: number): void {
   for (let x = 0; x < cols; x += 1) {
     const cell = row[x];
     const dxCell = x * metrics.cellWidth;
-    const span = isWideCell(cell.ch) ? 2 : 1;
+    const span = cellSpan(row, x);
 
     const geometry: CellGeometry = {
       origin: dxCell,
@@ -1779,11 +1995,12 @@ function paintRow(entry: Entry, y: number): void {
       thickness: Math.max(1, Math.floor(metrics.cellHeight / 16)),
       span,
     };
-    const plan = cellPlan(cell, geometry, { fg: TERM_THEME.foreground, bg: TERM_THEME.background });
+    const hovered = !cell.underline && cellInSpans(entry.linkHover?.spans, y, x);
+    const plan = cellPlan(hovered ? { ...cell, underline: true } : cell, geometry, { fg: TERM_THEME.foreground, bg: TERM_THEME.background });
     ctx.globalAlpha = plan.alpha;
 
     if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
-      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, plan.glyphColor, cell.bold, cell.italic);
+      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, plan.glyphColor, cell.bold, cell.italic, span);
     }
 
     if (plan.underline) {
@@ -1811,9 +2028,8 @@ function paintRow(entry: Entry, y: number): void {
     }
     ctx.globalAlpha = 1;
 
-    // Wezterm emits a blank placeholder in the column right after a
-    // wide cell. Skip it so we do not paint over the right half of the
-    // emoji we just drew.
+    // The snapshot carries an empty continuation cell after a wide cell. Skip it
+    // so we do not paint over the right half of the glyph we just drew.
     if (span === 2) x += 1;
   }
 
@@ -1899,8 +2115,9 @@ function paintCursor(entry: Entry): void {
   const cell = entry.grid[cursor.y]?.[cursor.x] ?? emptyCell();
   const plan = cursorPlan(cursor.shape ?? "block", cell, cursor.x, cursor.y, metrics);
 
+  const span = cellSpan(entry.grid[cursor.y] ?? [], cursor.x);
   ctx.fillStyle = TERM_THEME.cursor;
-  ctx.fillRect(plan.rect.x, plan.rect.y, plan.rect.w, plan.rect.h);
+  ctx.fillRect(plan.rect.x, plan.rect.y, plan.drawGlyph ? plan.rect.w * span : plan.rect.w, plan.rect.h);
 
   if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
     entry.atlas.drawGlyph(
@@ -1911,6 +2128,7 @@ function paintCursor(entry: Entry): void {
       TERM_THEME.cursorAccent,
       cell.bold,
       cell.italic,
+      span,
     );
   }
 }

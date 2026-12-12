@@ -53,7 +53,8 @@ impl GridDiffer {
 
         for (index, row) in snapshot.rows.iter().enumerate() {
             let runs = snapshot.images.get(index).map_or(&[][..], Vec::as_slice);
-            let hash = hash_row(row, runs);
+            let wrapped = snapshot.wrapped.get(index).copied().unwrap_or(false);
+            let hash = hash_row(row, runs, wrapped);
             let was_different = !self.emitted_first || self.row_hashes[index] != hash;
             if was_different {
                 self.row_hashes[index] = hash;
@@ -61,7 +62,7 @@ impl GridDiffer {
                     index,
                     cells: row.clone(),
                     images: runs.to_vec(),
-                    wrapped: false,
+                    wrapped,
                 });
             }
         }
@@ -103,10 +104,11 @@ impl Default for GridDiffer {
     }
 }
 
-fn hash_row(row: &[CellSnapshot], runs: &[ImageRun]) -> u64 {
+fn hash_row(row: &[CellSnapshot], runs: &[ImageRun], wrapped: bool) -> u64 {
     let mut hasher = DefaultHasher::new();
     row.hash(&mut hasher);
     runs.hash(&mut hasher);
+    wrapped.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -312,3 +314,11 @@ mod tests {
         assert_eq!(flags, [(0, true)]);
     }
 }
+
+#[cfg(test)]
+#[path = "differ_mouse_tracking_tests.rs"]
+mod mouse_tracking_tests;
+
+#[cfg(test)]
+#[path = "differ_image_tests.rs"]
+mod image_tests;

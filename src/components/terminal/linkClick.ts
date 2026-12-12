@@ -1,5 +1,6 @@
 import type { ResolvedPath } from "@/lib/openFileTab";
 import type { LinkKind } from "./linkDetect";
+import { parseAllowedUri } from "./linkUri";
 
 export type ClickRoute = "open-osc8" | "open-detected" | "defer-path" | "forward-to-app" | "none";
 
@@ -8,23 +9,29 @@ export interface ClickCandidate {
   cached: "hit" | "miss" | "unknown";
 }
 
-export function clickRoute(_args: {
+export function clickRoute(args: {
   osc8Uri: string | null;
   ctrl: boolean;
   shift: boolean;
   candidate: ClickCandidate | null;
   altScreen: boolean;
 }): { route: ClickRoute; consumed: boolean } {
-  return { route: "none", consumed: false };
+  if (args.osc8Uri !== null) return { route: "open-osc8", consumed: true };
+  const { candidate } = args;
+  if (args.ctrl && !args.shift && candidate) {
+    if (candidate.kind !== "path" || candidate.cached === "hit") return { route: "open-detected", consumed: true };
+    if (candidate.cached === "unknown") return { route: "defer-path", consumed: true };
+  }
+  return { route: args.altScreen ? "forward-to-app" : "none", consumed: false };
 }
 
-export function shouldForwardDeferred(_args: {
+export function shouldForwardDeferred(args: {
   stillRegistered: boolean;
   isAltScreenNow: boolean;
   clickSeqAtClick: number;
   clickSeqNow: number;
 }): boolean {
-  return false;
+  return args.stillRegistered && args.isAltScreenNow && args.clickSeqAtClick === args.clickSeqNow;
 }
 
 export interface Cell {
@@ -56,7 +63,24 @@ export interface DeferredPathDeps {
   cachePut: (token: string, resolved: ResolvedPath | null) => void;
 }
 
-export async function handleDeferredPath(_ctx: DeferredPathCtx, _deps: DeferredPathDeps): Promise<void> {}
+export async function handleDeferredPath(ctx: DeferredPathCtx, deps: DeferredPathDeps): Promise<void> {
+  const resolved = await deps.resolve(ctx.ownerSessionId, ctx.token);
+  deps.cachePut(ctx.token, resolved);
+  if (!deps.isStillRegistered()) return;
+  if (resolved) {
+    deps.openFileTab({ resolved, sessionId: ctx.ownerSessionId, line: resolved.line });
+    return;
+  }
+  const forward = shouldForwardDeferred({
+    stillRegistered: true,
+    isAltScreenNow: deps.isAltScreenNow(),
+    clickSeqAtClick: ctx.clickSeqAtClick,
+    clickSeqNow: deps.clickSeqNow(),
+  });
+  if (!forward) return;
+  deps.sendMouseButton("press", ctx.cell, ctx.modifiers);
+  deps.sendMouseButton("release", ctx.cell, ctx.modifiers);
+}
 
 export interface OpenUriDeps {
   shellOpen: (uri: string) => Promise<void> | void;
@@ -66,7 +90,23 @@ export interface OpenUriDeps {
 }
 
 export async function openTerminalUri(
-  _uri: string,
-  _ctx: { ownerSessionId: string; isFreeShell: boolean },
-  _deps: OpenUriDeps,
-): Promise<void> {}
+  uri: string,
+  ctx: { ownerSessionId: string; isFreeShell: boolean },
+  deps: OpenUriDeps,
+): Promise<void> {
+  const parsed = parseAllowedUri(uri);
+  if (parsed.kind === "web") {
+    await deps.shellOpen(parsed.uri);
+    return;
+  }
+  if (parsed.kind === "file") {
+    if (ctx.isFreeShell) {
+      deps.warn("terminal link blocked: file links need a session");
+      return;
+    }
+    const resolved = await deps.resolveFile(ctx.ownerSessionId, parsed.path);
+    if (resolved) deps.openFileTab({ resolved, sessionId: ctx.ownerSessionId, line: resolved.line });
+    return;
+  }
+  deps.warn(`terminal link blocked: scheme ${parsed.scheme}`);
+}

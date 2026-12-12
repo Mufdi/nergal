@@ -675,6 +675,7 @@ pub fn run() {
             commands::open_branch_session,
             commands::delete_local_branch,
             commands::list_directory,
+            commands::resolve_terminal_path,
             commands::search_files,
             commands::read_file_content,
             commands::write_file_content,

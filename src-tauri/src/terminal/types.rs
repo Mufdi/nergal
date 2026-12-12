@@ -124,8 +124,9 @@ pub struct GridRow {
     pub wrapped: bool,
 }
 
-/// `col` is the terminal column (wezterm's `cell_index()`), not an index into
-/// the row's `cells`, which skips wide-character continuation cells.
+/// `col` is the terminal column (wezterm's `cell_index()`), which is also the
+/// index into the row's `cells`: each wide character is followed by an empty
+/// continuation cell.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageRun {

@@ -165,6 +165,14 @@ export const openTabAction = atom(
 
       const existingById = state.tabs.find((t) => t.id === partial.id);
       if (existingById) {
+        const nextLine = partial.data?.line;
+        if (partial.type === "file" && typeof nextLine === "number" && !existingById.dirty) {
+          // Only `line`: `sessionId` keys the editor's unsaved-edit stash, so replacing it would drop edits.
+          const tabs = state.tabs.map((t) =>
+            t.id === existingById.id ? { ...t, data: { ...t.data, line: nextLine } } : t,
+          );
+          return { ...prev, [sessionId]: { ...state, tabs, activeTabId: focused(existingById.id) } };
+        }
         return { ...prev, [sessionId]: { ...state, activeTabId: focused(existingById.id) } };
       }
 

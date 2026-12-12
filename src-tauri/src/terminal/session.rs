@@ -875,6 +875,7 @@ impl TerminalSession {
         let visible = screen.lines_in_phys_range(start..end);
         let mut rows: Vec<Vec<CellSnapshot>> = Vec::with_capacity(visible.len());
         let mut images: Vec<Vec<ImageRun>> = Vec::with_capacity(visible.len());
+        let mut wrapped: Vec<bool> = Vec::with_capacity(visible.len());
         self.image_registry.prune();
         let mut hex_by_image: HashMap<*const termwiz::image::ImageData, String> = HashMap::new();
         let (cell_w, cell_h) = self.cell_pixels();
@@ -940,7 +941,17 @@ impl TerminalSession {
                         color_to_rgba(attrs.underline_color(), &self.palette)
                     },
                 };
+                let screen_end = cell.cell_index() + cell.width().max(1);
+                let continuation = (screen_end > row_cells.len() + 1).then(|| CellSnapshot {
+                    ch: String::new(),
+                    ..snap.clone()
+                });
                 row_cells.push(snap);
+                if let Some(continuation) = continuation {
+                    while row_cells.len() < screen_end {
+                        row_cells.push(continuation.clone());
+                    }
+                }
             }
             let virtual_images = &self.virtual_images;
             let tiles = resolve_line(
@@ -987,9 +998,9 @@ impl TerminalSession {
             }
             rows.push(row_cells);
             images.push(runs);
+            wrapped.push(line.last_cell_was_wrapped());
         }
 
-        let rows_len = rows.len();
         let cursor_pos = self.terminal.cursor_pos();
         // The cursor lives at the bottom of the live screen; when the user
         // scrolls back through history its physical row falls outside the
@@ -1023,7 +1034,7 @@ impl TerminalSession {
             scroll_offset: self.scroll_offset,
             is_alt_screen,
             mouse_tracking: self.terminal.is_mouse_grabbed(),
-            wrapped: vec![false; rows_len],
+            wrapped,
             images,
         }
     }

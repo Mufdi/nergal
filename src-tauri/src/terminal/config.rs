@@ -4,6 +4,10 @@ use termwiz::color::SrgbaTuple;
 use wezterm_term::TerminalConfiguration;
 use wezterm_term::color::ColorPalette;
 
+pub fn kitty_keyboard_enabled(_disabled: Option<&str>) -> bool {
+    true
+}
+
 pub type DefaultColors = ([u8; 3], [u8; 3]);
 pub type ColorCell = Arc<RwLock<Option<DefaultColors>>>;
 
@@ -52,6 +56,10 @@ impl NergalTerminalConfig {
             color_palette: ColorPalette::default(),
             colors,
         }
+    }
+
+    pub fn with_kitty_keyboard(self, _enabled: bool) -> Self {
+        self
     }
 
     pub fn with_scrollback(mut self, rows: usize) -> Self {

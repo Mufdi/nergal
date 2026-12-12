@@ -224,4 +224,38 @@ mod tests {
         let e = evt("BracketRight", "Dead");
         assert!(map_event(&e).is_none());
     }
+
+    #[test]
+    fn keypad_keys_with_num_lock_off_map_to_the_navigation_key_they_type() {
+        let cases = [
+            ("Numpad7", "Home", KeyCode::Home),
+            ("Numpad1", "End", KeyCode::End),
+            ("Numpad9", "PageUp", KeyCode::PageUp),
+            ("Numpad3", "PageDown", KeyCode::PageDown),
+            ("Numpad0", "Insert", KeyCode::Insert),
+            ("NumpadDecimal", "Delete", KeyCode::Delete),
+            ("Numpad8", "ArrowUp", KeyCode::UpArrow),
+            ("Numpad2", "ArrowDown", KeyCode::DownArrow),
+            ("Numpad4", "ArrowLeft", KeyCode::LeftArrow),
+            ("Numpad6", "ArrowRight", KeyCode::RightArrow),
+        ];
+        for (code, key, want) in cases {
+            assert_eq!(
+                map_event(&evt(code, key)).map(|(k, _)| k),
+                Some(want),
+                "{code} typed {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn keypad_five_with_num_lock_off_maps_to_nothing() {
+        assert_eq!(map_event(&evt("Numpad5", "Clear")), None);
+    }
+
+    #[test]
+    fn keypad_digit_with_num_lock_on_stays_text() {
+        let (kc, _) = map_event(&evt("Numpad1", "1")).unwrap();
+        assert_eq!(kc, KeyCode::Char('1'));
+    }
 }

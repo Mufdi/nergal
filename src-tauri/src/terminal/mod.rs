@@ -18,6 +18,7 @@ pub(crate) mod image_fetch;
 mod input;
 pub(crate) mod kitty_apc;
 pub mod kitty_gate;
+pub(crate) mod kitty_keyboard;
 pub(crate) mod kitty_placeholder;
 pub(crate) mod kitty_virtual;
 pub mod program_status;
@@ -32,6 +33,8 @@ mod alerts_tests;
 mod image_fetch_gif_review_tests;
 #[cfg(test)]
 mod image_fetch_tests;
+#[cfg(test)]
+pub(crate) mod kitty_keyboard_tests;
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
 mod pixel_geometry_tests;

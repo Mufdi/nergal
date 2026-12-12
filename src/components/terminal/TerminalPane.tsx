@@ -18,6 +18,7 @@ import { PulseDots } from "@/components/ui/PulseDots";
 import { NergalMark } from "@/components/layout/NergalLogo";
 import * as terminalService from "./terminalService";
 import { paneFrameClass, paneFrameDrawn, paneShowsAccent } from "./paneFrameClass";
+import { TermProgressBar, paneTerminalKey } from "./TerminalProgressBar";
 import { paneLabel } from "@/lib/paneLabel";
 import { paneLabelText } from "@/lib/paneLabelText";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
@@ -183,6 +184,10 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
           </Tooltip>
         </div>
       )}
+      <TermProgressBar
+        termKey={paneTerminalKey(pane)}
+        className={cn("absolute inset-x-0 z-10", paneFrameDrawn(multiPane, fullscreen) ? "top-0" : "bottom-0")}
+      />
       <div
         className={cn(
           paneFrameClass({ focused, zoneFocused, pulseEnabled, pulsing, multiPane, fullscreen }),

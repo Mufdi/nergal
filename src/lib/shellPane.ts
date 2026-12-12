@@ -14,8 +14,8 @@ export function freeShellKey(shellId: string): string {
   return `${FREE_SHELL_OWNER}${KEY_SEPARATOR}${shellId}`;
 }
 
-export function auxTermKey(_sessionId: string, _shellId: string): string {
-  return "";
+export function auxTermKey(sessionId: string, shellId: string): string {
+  return `${sessionId}${KEY_SEPARATOR}${shellId}`;
 }
 
 export function parseFreeShellKey(termId: string): string | null {

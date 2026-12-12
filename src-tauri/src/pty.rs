@@ -1366,8 +1366,15 @@ fn spawn_pty(
     let writer: SharedWriter = Arc::new(Mutex::new(raw_writer));
     let foreground_handle = ForegroundHandle::from_master(pair.master.as_ref());
 
-    let session =
+    let mut session =
         build_terminal_session(cols, rows, pixel_width, pixel_height, Arc::clone(&writer));
+    session.set_alert_identity(crate::terminal::alerts::AlertIdentity {
+        term_key: session_id.to_owned(),
+        owner: crate::terminal::alerts::owner_of(session_id).map(str::to_owned),
+        pty_id: pty_id.clone(),
+    });
+    let alert_relay = session.alerts();
+    spawn_alert_pump(app.clone(), alert_relay.clone());
     let mut terminal = TerminalHandle::new(session);
     terminal.spawn_emitter(session_id.to_owned());
 
@@ -1434,6 +1441,7 @@ fn spawn_pty(
                 Err(_) => break,
             }
         }
+        on_reader_eof(&alert_relay, agent_session);
         if agent_session {
             // PTY closed (shell exited / killed / crashed): a definitive session end
             // that an abnormal exit may have hidden from the SessionEnd hook. Snapshot
@@ -4456,33 +4464,94 @@ mod pty_requeue_poll_tests;
 #[path = "pty_clipboard_tests.rs"]
 mod pty_clipboard_tests;
 
-#[allow(dead_code)]
-pub(crate) fn alert_payload(
-    _identity: &crate::terminal::alerts::AlertIdentity,
-    _alert: &crate::terminal::alerts::OutAlert,
+fn alert_payload(
+    identity: &crate::terminal::alerts::AlertIdentity,
+    alert: &crate::terminal::alerts::OutAlert,
 ) -> serde_json::Value {
-    serde_json::Value::Null
+    use crate::terminal::alerts::OutAlert;
+    let (kind, title, body) = match alert {
+        OutAlert::Notify { title, body } => ("notify", title.as_deref(), body.as_str()),
+        _ => ("bell", None, ""),
+    };
+    serde_json::json!({
+        "term_key": identity.term_key,
+        "session_id": identity.owner,
+        "pty_id": identity.pty_id,
+        "kind": kind,
+        "title": title,
+        "body": body,
+    })
 }
 
-#[allow(dead_code)]
-pub(crate) fn progress_payload(
-    _identity: &crate::terminal::alerts::AlertIdentity,
-    _update: &crate::terminal::alerts::ProgressUpdate,
+fn progress_payload(
+    identity: &crate::terminal::alerts::AlertIdentity,
+    update: &crate::terminal::alerts::ProgressUpdate,
 ) -> serde_json::Value {
-    serde_json::Value::Null
+    use crate::terminal::alerts::ProgressState;
+    let state = update.state.map(|s| match s {
+        ProgressState::Normal => "normal",
+        ProgressState::Error => "error",
+        ProgressState::Indeterminate => "indeterminate",
+        ProgressState::Paused => "paused",
+    });
+    serde_json::json!({
+        "term_key": identity.term_key,
+        "session_id": identity.owner,
+        "pty_id": identity.pty_id,
+        "state": state,
+        "value": update.value,
+    })
 }
 
-#[allow(dead_code)]
-pub(crate) fn drops_agent_toast(
-    _term_key: &str,
-    _owner: Option<&str>,
-    _agent_id: Option<&crate::agents::AgentId>,
+/// A Claude Code agent terminal already notifies through its installed hooks, so its own
+/// OSC toasts would show twice; Codex has no such hook and keeps them.
+fn drops_agent_toast(
+    term_key: &str,
+    owner: Option<&str>,
+    agent_id: Option<&crate::agents::AgentId>,
 ) -> bool {
-    false
+    owner == Some(term_key) && agent_id == Some(&crate::agents::AgentId::claude_code())
 }
 
-#[allow(dead_code)]
-pub(crate) fn on_reader_eof(_relay: &crate::terminal::alerts::AlertRelay, _agent_session: bool) {}
+fn on_reader_eof(relay: &crate::terminal::alerts::AlertRelay, _agent_session: bool) {
+    relay.close();
+}
+
+fn spawn_alert_pump(app: AppHandle, relay: crate::terminal::alerts::AlertRelay) {
+    use crate::terminal::alerts::OutAlert;
+    use tauri::Emitter;
+    std::thread::spawn(move || {
+        let Some(identity) = relay.identity() else {
+            return;
+        };
+        while let Some(batch) = relay.wait_drain() {
+            for alert in batch {
+                match &alert {
+                    OutAlert::Progress(update) => {
+                        let _ = app.emit("terminal:progress", progress_payload(&identity, update));
+                    }
+                    OutAlert::Notify { .. } => {
+                        let agent = identity.owner.as_deref().and_then(|owner| {
+                            app.try_state::<crate::agents::state::AgentRuntimeState>()
+                                .and_then(|agents| agents.resolve(owner))
+                        });
+                        if drops_agent_toast(
+                            &identity.term_key,
+                            identity.owner.as_deref(),
+                            agent.as_ref(),
+                        ) {
+                            continue;
+                        }
+                        let _ = app.emit("terminal:alert", alert_payload(&identity, &alert));
+                    }
+                    OutAlert::Bell => {
+                        let _ = app.emit("terminal:alert", alert_payload(&identity, &alert));
+                    }
+                }
+            }
+        }
+    });
+}
 
 #[cfg(test)]
 #[path = "pty_alerts_tests.rs"]

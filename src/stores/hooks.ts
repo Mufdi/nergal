@@ -5,7 +5,7 @@ import { settleOnAgentReady } from "@/lib/agentReady";
 import { settleOnAgentStatus } from "@/lib/agentStatusReady";
 import { restoreLaunchQueue } from "./restoreQueue";
 import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
-import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, type AgentStatus } from "./workspace";
+import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, sessionNameMapAtom, type AgentStatus } from "./workspace";
 import { stopNotificationTitle } from "@/lib/stopNotification";
 import { taskMapAtom } from "./tasks";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
@@ -33,6 +33,9 @@ import { KITTY_CAPPED_DESCRIPTION, KITTY_CAPPED_TITLE, kittyCappedNotice } from 
 import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
 import { loadWorktreeRequests } from "./worktreeGate";
+import { handleBell, watchBellActivation } from "./terminalAlerts";
+import { handleTerminalProgress } from "./terminalProgress";
+import type { TerminalAlertPayload, TerminalProgressPayload } from "@/lib/types";
 import { notify, pruneNotificationLimits } from "@/lib/notifications";
 import { notificationKindFor } from "@/lib/notificationPolicy";
 import type { UnlistenFn } from "@tauri-apps/api/event";
@@ -508,6 +511,28 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
         set(toastsAtom, { message: KITTY_CAPPED_TITLE, description: KITTY_CAPPED_DESCRIPTION, type: "info" });
     }),
   );
+
+  unlisteners.push(
+    await listen<TerminalAlertPayload>("terminal:alert", (payload) => {
+      if (payload.kind === "bell") {
+        handleBell(store, payload);
+        return;
+      }
+      const ownerName = payload.session_id ? get(sessionNameMapAtom).get(payload.session_id) : undefined;
+      notify(
+        "program",
+        payload.session_id ?? payload.term_key,
+        payload.title ?? ownerName ?? "Terminal",
+        payload.body || payload.title || "",
+      );
+    }),
+  );
+  unlisteners.push(
+    await listen<TerminalProgressPayload>("terminal:progress", (payload) => {
+      handleTerminalProgress(store, payload);
+    }),
+  );
+  unlisteners.push(watchBellActivation(store));
 
   let clipboardShown: ClipboardLastShown = {};
   unlisteners.push(

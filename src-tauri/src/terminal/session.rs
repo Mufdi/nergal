@@ -8,6 +8,7 @@ use wezterm_term::color::ColorPalette;
 use wezterm_term::{Clipboard, ClipboardSelection, TerminalConfiguration};
 use wezterm_term::{Terminal, TerminalSize};
 
+use super::alerts::{AlertIdentity, AlertRelay};
 use super::apc_guard::ApcGuard;
 use super::config::NergalTerminalConfig;
 use super::image_fetch::{ImageRegistry, hash_to_hex};
@@ -210,6 +211,7 @@ pub struct TerminalSession {
     kitty_keys: KittyKeyReader,
     virtual_images: VirtualImages,
     apc_guard: ApcGuard,
+    alerts: AlertRelay,
     #[cfg(test)]
     guarded_tap: Option<Vec<u8>>,
     #[cfg(test)]
@@ -280,6 +282,8 @@ impl TerminalSession {
         let clipboard_handler: Arc<dyn Clipboard> =
             Arc::new(OscClipboard(Arc::clone(&clipboard_inbox)));
         terminal.set_clipboard(&clipboard_handler);
+        let alerts = AlertRelay::new();
+        terminal.set_notification_handler(alerts.bell_handler());
         Self {
             terminal,
             cols,
@@ -303,6 +307,7 @@ impl TerminalSession {
             kitty_keys: KittyKeyReader::new(),
             virtual_images: VirtualImages::default(),
             apc_guard: ApcGuard::new(),
+            alerts,
             #[cfg(test)]
             guarded_tap: None,
             #[cfg(test)]
@@ -349,8 +354,12 @@ impl TerminalSession {
         self.kitty_gate.take_capped_notice()
     }
 
-    pub fn alerts(&self) -> super::alerts::AlertRelay {
-        super::alerts::AlertRelay::new()
+    pub fn alerts(&self) -> AlertRelay {
+        self.alerts.clone()
+    }
+
+    pub fn set_alert_identity(&mut self, identity: AlertIdentity) {
+        self.alerts.set_identity(identity);
     }
 
     pub fn set_status_reply(&mut self, writer: Box<dyn Write + Send>) {
@@ -441,6 +450,9 @@ impl TerminalSession {
         }
         let records = self.kitty_keys.feed(&guarded);
         let actions = self.parser.parse_as_vec(&guarded);
+        for action in &actions {
+            self.alerts.observe(action);
+        }
         // Without a kitty action there is nothing to pair, judge or stack-check, and a pending
         // terminator swallow is the only gate state a plain batch could change.
         if self.kitty_gate.passes_plain_batches()

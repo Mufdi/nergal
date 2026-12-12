@@ -21,15 +21,22 @@ use tauri::Manager;
 use crate::config::{Config, NotificationLevel};
 
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 pub(crate) fn escape_notify_body(body: &str) -> String {
-    body.to_string()
+    body.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 pub(crate) fn notify_send_args(title: &str, body: &str) -> Vec<std::ffi::OsString> {
-    vec![title.into(), body.into()]
+    vec![
+        "--app-name=nergal".into(),
+        "--expire-time=4000".into(),
+        "--urgency=normal".into(),
+        "--".into(),
+        title.into(),
+        escape_notify_body(body).into(),
+    ]
 }
 
 /// Fire a desktop notification. Non-fatal: failures are `tracing::warn!`-ed
@@ -45,11 +52,7 @@ pub fn send(app: &tauri::AppHandle, title: &str, body: &str) {
         let _ = app;
         use crate::platform_spawn::SpawnReaped;
         if let Err(e) = std::process::Command::new("notify-send")
-            .arg("--app-name=nergal")
-            .arg("--expire-time=4000")
-            .arg("--urgency=normal")
-            .arg(title)
-            .arg(body)
+            .args(notify_send_args(title, body))
             .spawn_reaped()
         {
             tracing::warn!("notify-send failed: {e}");

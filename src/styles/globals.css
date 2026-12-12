@@ -1139,6 +1139,12 @@ mark[data-ws-hidden] {
 .nergal-progress-indeterminate {
   animation: nergal-progress-indeterminate 1.1s ease-in-out infinite;
 }
+@media (prefers-reduced-motion: reduce) {
+  .nergal-terminal-progress .nergal-progress-indeterminate {
+    animation: none;
+    width: 50% !important;
+  }
+}
 
 /* Pulsing-dots in-progress indicator (replaces the spinner in action labels +
    icon slots). Each dot carries a staggered animation-delay for the wave. */

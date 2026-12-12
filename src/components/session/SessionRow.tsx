@@ -27,7 +27,9 @@ import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
 import { programStatusMapAtom } from "@/stores/programStatus";
 import { isAwaitingSession } from "@/lib/sessionIndicatorState";
 import { crossSessionBlinkAtom, crossSessionConversationsAtom } from "@/stores/crossSession";
-import { sessionColorMapAtom } from "@/stores/sessionColors";
+import { NEUTRAL_SESSION_COLOR, sessionColorMapAtom } from "@/stores/sessionColors";
+import { bellGlowActive, terminalBellAtom } from "@/stores/terminalAlerts";
+import { RowProgressBar } from "@/components/terminal/TerminalProgressBar";
 import { blinkingKeys, rowConversationIcons, rowGlowColor } from "@/lib/sidebarConversations";
 import { SessionIndicator } from "./SessionIndicator";
 import claudeIcon from "@/assets/agents/claude.svg";
@@ -141,10 +143,13 @@ export function SessionRow({
       (id) => sessionNames.get(id) ?? id.slice(0, 8),
     );
   }, [session.id, conversations, sessionColors, blinkExpiry, sessionNames]);
-  const glowColor = useMemo(
+  const conversationGlow = useMemo(
     () => rowGlowColor(session.id, conversations, sessionColors, blinkingKeys(blinkExpiry, Date.now())),
     [session.id, conversations, sessionColors, blinkExpiry],
   );
+  const bellMap = useAtomValue(terminalBellAtom);
+  const glowColor =
+    conversationGlow ?? (bellGlowActive(bellMap, session.id, Date.now()) ? NEUTRAL_SESSION_COLOR : null);
   const blinkRing = (blinking: boolean) =>
     blinking ? (isAwaiting ? "ring-1 ring-primary" : "ring-1 ring-primary motion-safe:animate-pulse") : "";
 
@@ -186,6 +191,7 @@ export function SessionRow({
           className={`pointer-events-none absolute inset-0 -z-10 rounded-sm ring-1 ring-inset ring-current ${glowColor.text} ${glowColor.bubble} motion-safe:animate-pulse`}
         />
       )}
+      <RowProgressBar ownerId={session.id} className="absolute inset-x-0 bottom-0" />
       {shortcutNumber != null && (
         <Tooltip>
           <TooltipTrigger render={<span className="flex size-4 shrink-0 items-center justify-center rounded-sm bg-muted/50 text-[9px] font-medium tabular-nums text-muted-foreground" />}>

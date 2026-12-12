@@ -17,6 +17,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import * as terminalService from "./terminalService";
 import { TerminalPane } from "./TerminalPane";
 import { fullscreenPaneModes } from "./paneFullscreen";
+import { findZoneTarget } from "./findBarEvent";
 
 /// Thin React wrapper over the canvas terminal service. The service owns all
 /// DOM containers, PTY subscriptions, and render state outside React's
@@ -76,8 +77,9 @@ export function TerminalManager() {
   const setFocusZone = useSetAtom(focusZoneAtom);
   useEffect(() => {
     terminalService.setFindZoneListener((region, key) => {
-      if (region === "center") focusPaneByKey(key);
-      setFocusZone(region === "quake" ? "quake" : "terminal");
+      const { paneKey, zone } = findZoneTarget(region, key);
+      if (paneKey !== null) focusPaneByKey(paneKey);
+      setFocusZone(zone);
     });
     return () => terminalService.setFindZoneListener(null);
   }, [focusPaneByKey, setFocusZone]);

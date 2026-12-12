@@ -157,6 +157,11 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
         terminalService.focusActive();
       }}
     >
+      {/* Before the label in DOM order so the pill paints over the bar at equal z-index. */}
+      <TermProgressBar
+        termKey={paneTerminalKey(pane)}
+        className={cn("absolute inset-x-0 z-10", paneFrameDrawn(multiPane, fullscreen) ? "top-0" : "bottom-0")}
+      />
       {label.visible && (
         <div
           data-pane-label
@@ -184,10 +189,6 @@ export function TerminalPane({ pane, index, focused, multiPane, fullscreen }: Te
           </Tooltip>
         </div>
       )}
-      <TermProgressBar
-        termKey={paneTerminalKey(pane)}
-        className={cn("absolute inset-x-0 z-10", paneFrameDrawn(multiPane, fullscreen) ? "top-0" : "bottom-0")}
-      />
       <div
         className={cn(
           paneFrameClass({ focused, zoneFocused, pulseEnabled, pulsing, multiPane, fullscreen }),

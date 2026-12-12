@@ -17,6 +17,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
 import type { CellSnapshot, CursorSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
+import { closeFindAndRefocus, isFindBarEvent, scrollIndicatorTop } from "./findBarEvent";
 import { createFindMount, type FindMount } from "./findMount";
 import { shouldFocusTextarea } from "./findState";
 import { paintFindMatches } from "./findPaint";
@@ -1075,7 +1076,7 @@ function onFindChange(entry: Entry): void {
   const find = entry.find;
   if (!find) return;
   find.render();
-  entry.scrollIndicator.style.top = find.controller.isOpen() ? "44px" : "8px";
+  entry.scrollIndicator.style.top = scrollIndicatorTop(find.controller.isOpen());
   repaintFindRows(entry);
 }
 
@@ -1092,8 +1093,7 @@ function syncFindView(entry: Entry, viewportMoved: boolean, touchedRows: Set<num
 }
 
 function closeFind(entry: Entry): void {
-  entry.find?.controller.close();
-  entry.textarea.focus({ preventScroll: true });
+  closeFindAndRefocus(entry.find?.controller, entry.textarea);
 }
 
 function ensureFind(entry: Entry): FindMount {
@@ -1282,6 +1282,10 @@ function wireInput(entry: Entry): void {
 
   // On the container so a drag into the centered canvas's margins keeps extending the selection.
   entry.container.addEventListener("mousemove", (e) => {
+    if (isFindBarEvent(e.target)) {
+      applyHoverExit(entry, "margin");
+      return;
+    }
     if (entry.isDragging && entry.selection) {
       const cell = pointerCell(entry, e);
       const delta = entry.scrollOffset - entry.selectionScrollOffset;
@@ -1368,6 +1372,7 @@ function wireInput(entry: Entry): void {
   // container because the keyboard-opened menu fires on the focused textarea,
   // a sibling of the canvas.
   entry.container.addEventListener("contextmenu", (e) => {
+    if (isFindBarEvent(e.target)) return;
     const suppress = suppressContextMenu({
       tracking: entry.mouseTracking,
       offset: entry.scrollOffset,

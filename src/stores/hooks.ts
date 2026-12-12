@@ -1,4 +1,5 @@
 import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
+import { isSessionClosed } from "./sessionScope";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import { settleOnAgentReady } from "@/lib/agentReady";
@@ -518,6 +519,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
         handleBell(store, payload);
         return;
       }
+      if (payload.session_id !== null && isSessionClosed(payload.session_id)) return;
       const ownerName = payload.session_id ? get(sessionNameMapAtom).get(payload.session_id) : undefined;
       notify(
         "program",
@@ -536,7 +538,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
 
   let clipboardShown: ClipboardLastShown = {};
   unlisteners.push(
-    await listen<{ outcome: ClipboardOutcome }>("terminal:clipboard", (payload) => {
+    await listen<{ session_id: string | null; outcome: ClipboardOutcome }>("terminal:clipboard", (payload) => {
       const { toast, next } = clipboardNotice(clipboardShown, payload.outcome, Date.now());
       clipboardShown = next;
       if (!toast) return;

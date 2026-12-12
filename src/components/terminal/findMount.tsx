@@ -2,6 +2,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "jotai";
 import { appStore } from "@/stores/jotaiStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { barHasFocus, findHostMouseDown } from "./findBarEvent";
 import { TerminalFindBar } from "./TerminalFindBar";
 import { FindController } from "./terminalFind";
 
@@ -27,9 +28,10 @@ export function createFindMount(options: FindMountOptions): FindMount {
   host.setAttribute("data-terminal-find", "");
   host.style.cssText = "position:absolute;top:6px;right:12px;z-index:3;display:none;";
   host.addEventListener("mousedown", (e) => {
-    e.stopPropagation();
-    options.onHostMouseDown();
-    controller.requestFocus();
+    findHostMouseDown(e, {
+      onHostMouseDown: options.onHostMouseDown,
+      requestFocus: () => controller.requestFocus(),
+    });
   });
   options.container.appendChild(host);
 
@@ -42,7 +44,7 @@ export function createFindMount(options: FindMountOptions): FindMount {
   const controller = new FindController({
     sessionId: options.sessionId,
     invoke: options.invoke,
-    isBarFocused: () => options.isOnScreen() && host.contains(document.activeElement),
+    isBarFocused: () => barHasFocus(options.isOnScreen(), host.contains(document.activeElement)),
     isRegistered: options.isRegistered,
     onChange: options.onChange,
     focusInputElement: () => {

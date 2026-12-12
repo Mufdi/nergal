@@ -1134,7 +1134,9 @@ impl TerminalSession {
     }
 
     fn collect_chunk(&self, state: &mut ChunkState, chunk_rows: usize) -> ChunkStep {
-        if self.reflow_epoch != state.epoch {
+        if self.reflow_epoch != state.epoch
+            || self.terminal.is_alt_screen_active() != state.alt_screen
+        {
             return ChunkStep::EpochChanged;
         }
         let screen = self.terminal.screen();
@@ -1267,6 +1269,7 @@ impl LineBuilder {
 
 struct ChunkState {
     epoch: u64,
+    alt_screen: bool,
     next_stable: i64,
     last_stable: i64,
     builder: LineBuilder,
@@ -1306,6 +1309,7 @@ pub fn collect_logical_lines_chunked(
         };
         let mut state = ChunkState {
             epoch,
+            alt_screen,
             next_stable: first,
             last_stable: last,
             builder: LineBuilder::default(),
@@ -2211,3 +2215,11 @@ mod search_spike_tests;
 #[cfg(test)]
 #[path = "session_search_chunk_tests.rs"]
 mod search_chunk_tests;
+
+#[cfg(test)]
+#[path = "session_kitty_keyboard_tests.rs"]
+mod kitty_keyboard_tests;
+
+#[cfg(test)]
+#[path = "session_search_alt_chunk_tests.rs"]
+mod search_alt_chunk_tests;

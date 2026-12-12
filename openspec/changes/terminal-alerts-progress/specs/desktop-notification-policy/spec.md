@@ -40,6 +40,23 @@ Every desktop notification SHALL have a kind. `waiting` kinds: `input` (a questi
 - **WHEN** a terminal program sends `ESC ] 9 ; Build finished BEL`
 - **THEN** no desktop notification SHALL be sent
 
+### Requirement: Notification level setting
+
+Settings SHALL offer a "Notifications" control, in its own "Notifications" section of the Settings navigation (not inside another section), with three options: "All", "Agent waits or a program notifies" and "None". The second option SHALL be described, in the control's help text, as also letting a program running in any shell notify, because `program` is a `waiting` kind. Changing it SHALL save `notification_level` to disk at once, without the Settings Save button, and SHALL apply to the next notification, from the frontend and the backend, without a restart. An unknown stored value SHALL read as `waiting`.
+
+#### Scenario: Change the level
+
+- **GIVEN** the Settings navigation lists a "Notifications" section
+- **WHEN** the user opens it and picks "None"
+- **THEN** the config SHALL hold `notification_level: "none"`
+- **AND** the next plan-ready event SHALL send no desktop notification
+
+#### Scenario: The waiting option names program notifications
+
+- **WHEN** the user opens the "Notifications" control
+- **THEN** the second option SHALL read "Agent waits or a program notifies"
+- **AND** the help text SHALL say that a program running in any shell can also notify
+
 ## ADDED Requirements
 
 ### Requirement: Terminal program notifications are limited per terminal

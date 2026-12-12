@@ -189,6 +189,17 @@ fn build_terminal_session(
     session
 }
 
+fn build_terminal_session_with_config(
+    cols: u16,
+    rows: u16,
+    pixel_width: Option<u16>,
+    pixel_height: Option<u16>,
+    writer: SharedWriter,
+    _config: NergalTerminalConfig,
+) -> TerminalSession {
+    build_terminal_session(cols, rows, pixel_width, pixel_height, writer)
+}
+
 fn status_payload(
     session_id: &str,
     change: &crate::agents::state::StatusChange,
@@ -1415,7 +1426,7 @@ fn spawn_pty(
                         }
                     };
                     reader_notify.notify_one();
-                    send_clipboard_jobs(&eof_app, clipboard);
+                    send_clipboard_jobs(&eof_app, &eof_session, clipboard);
                     if kitty_capped {
                         use tauri::Emitter;
                         let _ = eof_app.emit(
@@ -2730,9 +2741,33 @@ pub(crate) enum ClipboardJob {
         text: String,
         done: std::sync::mpsc::Sender<Result<(), String>>,
     },
+    FromSession {
+        session_id: String,
+        job: Box<ClipboardJob>,
+    },
 }
 
-fn send_clipboard_jobs(app: &AppHandle, write: crate::terminal::session::ClipboardWrite) {
+impl ClipboardJob {
+    fn inner(&self) -> &ClipboardJob {
+        match self {
+            ClipboardJob::FromSession { job, .. } => job.inner(),
+            other => other,
+        }
+    }
+
+    fn session(&self) -> Option<&str> {
+        match self {
+            ClipboardJob::FromSession { session_id, .. } => Some(session_id),
+            _ => None,
+        }
+    }
+}
+
+fn send_clipboard_jobs(
+    app: &AppHandle,
+    session_id: &str,
+    write: crate::terminal::session::ClipboardWrite,
+) {
     let outcomes = clipboard_events(&write);
     if outcomes.is_empty() {
         return;
@@ -2744,7 +2779,10 @@ fn send_clipboard_jobs(app: &AppHandle, write: crate::terminal::session::Clipboa
             (ClipboardOutcome::Copied, Some(text)) => ClipboardJob::Osc52 { text },
             _ => ClipboardJob::Blocked,
         };
-        let _ = worker.send(job);
+        let _ = worker.send(ClipboardJob::FromSession {
+            session_id: session_id.to_owned(),
+            job: Box::new(job),
+        });
     }
 }
 
@@ -2761,8 +2799,47 @@ pub(crate) fn clipboard_events(
     outcomes
 }
 
+pub(crate) fn clipboard_payload(
+    session_id: Option<&str>,
+    outcome: ClipboardOutcome,
+) -> serde_json::Value {
+    serde_json::json!({ "session_id": session_id, "outcome": outcome })
+}
+
+/// Jobs that queued up behind a slow write collapse before they run: a later user copy or OSC 52
+/// write overwrites every earlier OSC 52 write, so running those would only delay the user's copy
+/// and hold up to 1 MiB each. Blocked notices dedupe per session because the toast dedupes anyway.
+fn coalesce_clipboard_jobs(
+    pending: std::collections::VecDeque<ClipboardJob>,
+) -> std::collections::VecDeque<ClipboardJob> {
+    let mut seen_user = false;
+    let mut seen_osc = false;
+    let mut blocked_sessions: std::collections::HashSet<Option<String>> = Default::default();
+    let mut kept = std::collections::VecDeque::new();
+    for job in pending.into_iter().rev() {
+        let keep = match job.inner() {
+            ClipboardJob::User { .. } => {
+                seen_user = true;
+                true
+            }
+            ClipboardJob::Osc52 { .. } => {
+                let keep = !seen_user && !seen_osc;
+                seen_osc = true;
+                keep
+            }
+            ClipboardJob::Blocked => blocked_sessions.insert(job.session().map(str::to_owned)),
+            ClipboardJob::FromSession { .. } => true,
+        };
+        if keep {
+            kept.push_front(job);
+        }
+    }
+    kept
+}
+
 /// One thread serves every clipboard write so an OSC 52 write and a user copy land in the
 /// order they were queued, whatever the clipboard backend's latency.
+#[cfg(test)]
 pub(crate) fn start_clipboard_worker<W, E>(
     write: W,
     emit: E,
@@ -2771,22 +2848,54 @@ where
     W: Fn(&str) -> Result<(), String> + Send + 'static,
     E: Fn(ClipboardOutcome) + Send + 'static,
 {
-    let (tx, rx) = std::sync::mpsc::channel();
+    start_session_clipboard_worker(write, move |_, outcome| emit(outcome))
+}
+
+pub(crate) fn start_session_clipboard_worker<W, E>(
+    write: W,
+    emit: E,
+) -> std::sync::mpsc::Sender<ClipboardJob>
+where
+    W: Fn(&str) -> Result<(), String> + Send + 'static,
+    E: Fn(Option<&str>, ClipboardOutcome) + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel::<ClipboardJob>();
     std::thread::spawn(move || {
-        for job in rx {
-            match job {
-                ClipboardJob::Osc52 { text } => match write(&text) {
-                    Ok(()) => emit(ClipboardOutcome::Copied),
-                    Err(err) => tracing::warn!(error = %err, "OSC 52 clipboard write failed"),
+        let mut pending = std::collections::VecDeque::new();
+        loop {
+            let job = match pending.pop_front() {
+                Some(job) => job,
+                None => match rx.recv() {
+                    Ok(job) => job,
+                    Err(_) => break,
                 },
-                ClipboardJob::Blocked => emit(ClipboardOutcome::Blocked),
-                ClipboardJob::User { text, done } => {
-                    let _ = done.send(write(&text));
-                }
-            }
+            };
+            run_clipboard_job(job, None, &write, &emit);
+            pending.extend(rx.try_iter());
+            pending = coalesce_clipboard_jobs(pending);
         }
     });
     tx
+}
+
+fn run_clipboard_job<W, E>(job: ClipboardJob, session: Option<&str>, write: &W, emit: &E)
+where
+    W: Fn(&str) -> Result<(), String>,
+    E: Fn(Option<&str>, ClipboardOutcome),
+{
+    match job {
+        ClipboardJob::FromSession { session_id, job } => {
+            run_clipboard_job(*job, Some(&session_id), write, emit);
+        }
+        ClipboardJob::Osc52 { text } => match write(&text) {
+            Ok(()) => emit(session, ClipboardOutcome::Copied),
+            Err(err) => tracing::warn!(error = %err, "OSC 52 clipboard write failed"),
+        },
+        ClipboardJob::Blocked => emit(session, ClipboardOutcome::Blocked),
+        ClipboardJob::User { text, done } => {
+            let _ = done.send(write(&text));
+        }
+    }
 }
 
 fn write_system_clipboard(text: &str) -> Result<(), String> {
@@ -2800,12 +2909,9 @@ fn clipboard_worker(app: &AppHandle) -> &'static std::sync::mpsc::Sender<Clipboa
         std::sync::OnceLock::new();
     WORKER.get_or_init(|| {
         let app = app.clone();
-        start_clipboard_worker(write_system_clipboard, move |outcome| {
+        start_session_clipboard_worker(write_system_clipboard, move |session, outcome| {
             use tauri::Emitter;
-            let _ = app.emit(
-                "terminal:clipboard",
-                serde_json::json!({ "outcome": outcome }),
-            );
+            let _ = app.emit("terminal:clipboard", clipboard_payload(session, outcome));
         })
     })
 }
@@ -3643,6 +3749,10 @@ mod launch_rename_input_tests;
 mod cc_send_now_tests;
 
 #[cfg(test)]
+#[path = "pty_kitty_keyboard_tests.rs"]
+mod kitty_keyboard_tests;
+
+#[cfg(test)]
 #[path = "pty_launch_quote_tests.rs"]
 mod launch_quote_tests;
 
@@ -4464,6 +4574,12 @@ mod pty_requeue_poll_tests;
 #[path = "pty_clipboard_tests.rs"]
 mod pty_clipboard_tests;
 
+#[cfg(test)]
+#[path = "pty_clipboard_queue_tests.rs"]
+mod pty_clipboard_queue_tests;
+
+/// `session_id` is the owner session the alert belongs to, not the terminal key: an aux
+/// shell `S1::x1` reports `S1`. Terminal commands (`terminal_input` ...) take `term_key`.
 fn alert_payload(
     identity: &crate::terminal::alerts::AlertIdentity,
     alert: &crate::terminal::alerts::OutAlert,
@@ -4517,6 +4633,29 @@ fn on_reader_eof(relay: &crate::terminal::alerts::AlertRelay, _agent_session: bo
     relay.close();
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AlertRoute {
+    Alert,
+    Progress,
+    Drop,
+}
+
+/// Only a toast is subject to the agent filter: bells and progress from a Claude Code
+/// terminal carry no hook equivalent and must keep flowing.
+fn alert_route(
+    term_key: &str,
+    owner: Option<&str>,
+    agent_id: Option<&crate::agents::AgentId>,
+    alert: &crate::terminal::alerts::OutAlert,
+) -> AlertRoute {
+    use crate::terminal::alerts::OutAlert;
+    match alert {
+        OutAlert::Progress(_) => AlertRoute::Progress,
+        OutAlert::Notify { .. } if drops_agent_toast(term_key, owner, agent_id) => AlertRoute::Drop,
+        OutAlert::Notify { .. } | OutAlert::Bell => AlertRoute::Alert,
+    }
+}
+
 fn spawn_alert_pump(app: AppHandle, relay: crate::terminal::alerts::AlertRelay) {
     use crate::terminal::alerts::OutAlert;
     use tauri::Emitter;
@@ -4526,25 +4665,27 @@ fn spawn_alert_pump(app: AppHandle, relay: crate::terminal::alerts::AlertRelay) 
         };
         while let Some(batch) = relay.wait_drain() {
             for alert in batch {
-                match &alert {
-                    OutAlert::Progress(update) => {
-                        let _ = app.emit("terminal:progress", progress_payload(&identity, update));
-                    }
-                    OutAlert::Notify { .. } => {
-                        let agent = identity.owner.as_deref().and_then(|owner| {
-                            app.try_state::<crate::agents::state::AgentRuntimeState>()
-                                .and_then(|agents| agents.resolve(owner))
-                        });
-                        if drops_agent_toast(
-                            &identity.term_key,
-                            identity.owner.as_deref(),
-                            agent.as_ref(),
-                        ) {
-                            continue;
+                let agent = match &alert {
+                    OutAlert::Notify { .. } => identity.owner.as_deref().and_then(|owner| {
+                        app.try_state::<crate::agents::state::AgentRuntimeState>()
+                            .and_then(|agents| agents.resolve(owner))
+                    }),
+                    _ => None,
+                };
+                match alert_route(
+                    &identity.term_key,
+                    identity.owner.as_deref(),
+                    agent.as_ref(),
+                    &alert,
+                ) {
+                    AlertRoute::Drop => {}
+                    AlertRoute::Progress => {
+                        if let OutAlert::Progress(update) = &alert {
+                            let _ =
+                                app.emit("terminal:progress", progress_payload(&identity, update));
                         }
-                        let _ = app.emit("terminal:alert", alert_payload(&identity, &alert));
                     }
-                    OutAlert::Bell => {
+                    AlertRoute::Alert => {
                         let _ = app.emit("terminal:alert", alert_payload(&identity, &alert));
                     }
                 }
@@ -4556,3 +4697,7 @@ fn spawn_alert_pump(app: AppHandle, relay: crate::terminal::alerts::AlertRelay) 
 #[cfg(test)]
 #[path = "pty_alerts_tests.rs"]
 mod alerts_tests;
+
+#[cfg(test)]
+#[path = "pty_alert_route_tests.rs"]
+mod alert_route_tests;

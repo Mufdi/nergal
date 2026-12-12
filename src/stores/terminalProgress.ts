@@ -1,7 +1,7 @@
 import { createStore, type Atom, type PrimitiveAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import type { TerminalProgressPayload, TerminalProgressState } from "@/lib/types";
-import { isSessionClosed, sessionScopedMapAtom } from "./sessionScope";
+import { isSessionClosed, onSessionPruned, sessionScopedMapAtom } from "./sessionScope";
 
 type Store = ReturnType<typeof createStore>;
 
@@ -19,18 +19,18 @@ export type ProgressBucket = Record<string, ProgressEntry>;
 export type TerminalProgressRecord = Record<string, ProgressBucket>;
 
 const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const timerOwners = new Map<string, string>();
 
 function cancelExpiry(termKey: string): void {
   const timer = expiryTimers.get(termKey);
   if (timer === undefined) return;
   clearTimeout(timer);
   expiryTimers.delete(termKey);
+  timerOwners.delete(termKey);
 }
 
 export const terminalProgressAtom: PrimitiveAtom<TerminalProgressRecord> =
-  sessionScopedMapAtom<ProgressBucket>({}, (bucket) => {
-    for (const termKey of Object.keys(bucket)) cancelExpiry(termKey);
-  });
+  sessionScopedMapAtom<ProgressBucket>({});
 
 function withoutEntry(
   prev: TerminalProgressRecord,
@@ -85,10 +85,12 @@ export function progressExpired(updatedAt: number, now: number): boolean {
 
 function scheduleExpiry(store: Store, owner: string, termKey: string, delay: number): void {
   cancelExpiry(termKey);
+  timerOwners.set(termKey, owner);
   expiryTimers.set(
     termKey,
     setTimeout(() => {
       expiryTimers.delete(termKey);
+      timerOwners.delete(termKey);
       const entry = store.get(terminalProgressAtom)[owner]?.[termKey];
       if (!entry) return;
       const now = Date.now();
@@ -153,3 +155,17 @@ export function termProgressAtomFor(termKey: string): Atom<ProgressEntry | null>
   }
   return termAtom;
 }
+
+function belongsToSession(termKey: string, sessionId: string): boolean {
+  return termKey === sessionId || termKey.startsWith(`${sessionId}::`);
+}
+
+onSessionPruned((sessionId) => {
+  for (const [termKey, owner] of [...timerOwners]) {
+    if (owner === sessionId) cancelExpiry(termKey);
+  }
+  rowAtoms.delete(sessionId);
+  for (const termKey of [...termAtoms.keys()]) {
+    if (belongsToSession(termKey, sessionId)) termAtoms.delete(termKey);
+  }
+});

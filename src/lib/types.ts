@@ -340,6 +340,7 @@ export type TerminalProgressState = "normal" | "error" | "indeterminate" | "paus
 
 export interface TerminalAlertPayload {
   term_key: string;
+  /** Owner session (an aux shell `S1::x1` reports `S1`), never a key for `terminal_*` commands: use `term_key`. */
   session_id: string | null;
   pty_id: string;
   kind: "notify" | "bell";

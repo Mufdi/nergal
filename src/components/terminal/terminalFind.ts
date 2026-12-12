@@ -69,6 +69,7 @@ export class FindController {
     if (!this.opened) return;
     this.opened = false;
     this.query = "";
+    this.caseSensitive = false;
     this.discardSearches();
     this.snapshot = null;
     this.scrollStale = false;
@@ -83,6 +84,10 @@ export class FindController {
   setQuery(query: string): void {
     this.query = query;
     this.afterDraftChange();
+  }
+
+  isCaseSensitive(): boolean {
+    return this.caseSensitive;
   }
 
   setCaseSensitive(caseSensitive: boolean): void {

@@ -1,0 +1,59 @@
+interface ClosestTarget {
+  closest(selector: string): unknown;
+}
+
+function hasClosest(target: unknown): target is ClosestTarget {
+  return typeof (target as ClosestTarget | null)?.closest === "function";
+}
+
+export function isFindBarEvent(target: EventTarget | null): boolean {
+  return hasClosest(target) && target.closest("[data-terminal-find]") !== null;
+}
+
+export type FindBarKeyAction = "next" | "previous" | "close" | "cycle" | null;
+
+export function findBarKeyAction(e: { code: string; shiftKey: boolean }): FindBarKeyAction {
+  switch (e.code) {
+    case "Enter":
+    case "NumpadEnter":
+      return e.shiftKey ? "previous" : "next";
+    case "Escape":
+      return "close";
+    case "Tab":
+      return "cycle";
+    default:
+      return null;
+  }
+}
+
+export function findHostMouseDown(
+  e: { stopPropagation(): void },
+  deps: { onHostMouseDown(): void; requestFocus(): void },
+): void {
+  e.stopPropagation();
+  deps.onHostMouseDown();
+  deps.requestFocus();
+}
+
+export function closeFindAndRefocus(
+  find: { close(): void } | undefined,
+  textarea: { focus(options: { preventScroll: boolean }): void },
+): void {
+  find?.close();
+  textarea.focus({ preventScroll: true });
+}
+
+export function scrollIndicatorTop(findOpen: boolean): string {
+  return findOpen ? "44px" : "8px";
+}
+
+export function barHasFocus(onScreen: boolean, hostContainsActive: boolean): boolean {
+  return onScreen && hostContainsActive;
+}
+
+export function findZoneTarget(
+  region: "center" | "quake",
+  key: string,
+): { paneKey: string | null; zone: "terminal" | "quake" } {
+  return region === "quake" ? { paneKey: null, zone: "quake" } : { paneKey: key, zone: "terminal" };
+}

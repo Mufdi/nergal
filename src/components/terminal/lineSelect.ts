@@ -22,7 +22,8 @@ export function logicalLineSelection(
   _cols: number,
 ): LogicalLine {
   const { first, last } = rowChain(wrapped, row, grid.length);
-  return { first, last, text: chainText(grid, first, last).text.trimEnd() };
+  const head = last > first ? chainText(grid, first, last - 1).text : "";
+  return { first, last, text: head + chainText(grid, last, last).text.trimEnd() };
 }
 
 export function tripleClickSelection(

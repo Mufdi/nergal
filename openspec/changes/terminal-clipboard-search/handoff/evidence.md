@@ -33,3 +33,16 @@ Test: `search_spike_lock_budget` in `src-tauri/src/terminal/session_search_spike
 - Red conflict: `stable_rows_survive_new_output` asserted identical match lists although the appended output legitimately adds a match. Ruled against the spec scenario (only the old stable row must stay valid): the test now asserts the old matches are an unchanged prefix of the new list. Re-locked. Passes.
 - work-gates.sh: 5 SKIP, 6a PASS, 6b PASS, 6c PASS, 6d PASS, Red locks PASS (12 files). B5 security REQUIRED by path match: covered by the batch security review (OSC 52 clipboard write is a real boundary).
 - Builder: clippy clean, cargo 2540 passed + the ruled test, fmt clean, tsc clean, vitest 192 files / 2014 tests.
+
+## Review fixes
+
+Each logic fix started with a test that failed first.
+
+- Important 1 (case toggle): `terminalFindCase.test.ts` red with `controller.isCaseSensitive is not a function` (2 failed). Fix: `close()` resets `caseSensitive` with the query, `isCaseSensitive()` added, `TerminalFindBar` initializes its toggle from it. Green: 2 passed.
+- Important 2 (clipboard queue): `pty_clipboard_queue_tests.rs` red, 3 failed: writes `[slow, a, b, c]` instead of `[slow, c]`; `[slow, a, b, mine, d, e]` instead of `[slow, mine, e]`; five `Blocked` events instead of one. Fix: the worker drains and coalesces pending jobs after every write (`coalesce_clipboard_jobs`). Green: 3 passed, and the locked `pty_clipboard_tests.rs` still pass. Design D1 updated.
+- Nit 1 (`session_id`): `outcomes_carry_the_session_that_produced_them` and `the_event_payload_has_session_id_and_outcome` did not compile before `start_session_clipboard_worker`, `ClipboardJob::FromSession` and `clipboard_payload` existed; green after. Listener type in `src/stores/hooks.ts` updated.
+- Nit 3 (alt screen per chunk): `session_search_alt_chunk_tests.rs` red (`assertion failed: chunked.alt_screen`); `ChunkState` now carries `alt_screen` and a change restarts like an epoch change. Green.
+- Nit 5 (`trimEnd`): `lineSelectTrim.test.ts` red for a wrapped row with real blanks followed by an empty row (blanks lost); fix trims only the last row. Green.
+- Nit 4 (container listeners under the bar): `isFindBarEvent` (`findBarEvent.test.ts`) guards `mousemove` (clears the hover instead of underlining) and `contextmenu` (native menu kept). Pure predicate tested; the DOM wiring is a walk item (9.8).
+- Nit 2 (spike numbers): recorded in design D5 and tasks 3.8b.
+- Missing scenario tests: extracted pure helpers in `findBarEvent.ts` and wired them into the real paths, tested in `findBarEventReview.test.ts` (click on the bar, keys and Tab, Escape refocus, scroll indicator, hidden-terminal focus guard) and `terminalFindShell.test.ts` (aux shell session id). Double click is already covered by `wordRange.test.ts`. Backend resolution of an aux shell id and the DOM wiring need the live app: task 9.8.

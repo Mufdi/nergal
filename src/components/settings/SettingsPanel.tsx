@@ -1066,7 +1066,7 @@ type NotificationLevelValue = NonNullable<Config["notification_level"]>;
 
 const NOTIFICATION_LEVEL_OPTIONS = [
   { value: "all", label: "All" },
-  { value: "waiting", label: "Only when an agent waits for you" },
+  { value: "waiting", label: "Agent waits or a program notifies" },
   { value: "none", label: "None" },
 ];
 
@@ -2151,7 +2151,7 @@ function NotificationsSection({
           options={NOTIFICATION_LEVEL_OPTIONS}
         />
         <p className="text-xs text-muted-foreground">
-          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". Applies immediately.
+          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". "Agent waits or a program notifies" also lets a program running in any shell notify. Applies immediately.
         </p>
       </div>
     </div>

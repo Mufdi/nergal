@@ -45,6 +45,7 @@ import { activeSessionIdAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
+import { isFindBarEvent } from "@/components/terminal/findBarEvent";
 
 export function useKeyboardShortcuts() {
   const registry = useAtomValue(resolvedShortcutsAtom);
@@ -142,7 +143,7 @@ export function useKeyboardShortcuts() {
       // - Anywhere else → consume silently (no browser focus traversal).
       if (e.code === "Tab" && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
-        if (target?.closest("[data-terminal-find]")) return;
+        if (isFindBarEvent(target)) return;
         const terminalZone = target?.closest("[data-focus-zone='terminal']");
         if (terminalZone) {
           e.preventDefault();

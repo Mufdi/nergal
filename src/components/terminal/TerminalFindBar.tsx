@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { findBarKeyAction } from "./findBarEvent";
 import type { FindController } from "./terminalFind";
 
 interface TerminalFindBarProps {
@@ -27,7 +28,7 @@ function ActionTooltip({ label, keys, children }: { label: string; keys?: string
 
 export function TerminalFindBar({ controller, counter, onClose, registerInput }: TerminalFindBarProps) {
   const [query, setQuery] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [caseSensitive, setCaseSensitive] = useState(controller.isCaseSensitive());
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,21 +48,12 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
 
   function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
-    switch (e.code) {
-      case "Enter":
-      case "NumpadEnter":
-        e.preventDefault();
-        controller.enter(e.shiftKey);
-        break;
-      case "Escape":
-        e.preventDefault();
-        onClose();
-        break;
-      case "Tab":
-        e.preventDefault();
-        cycleTab(e);
-        break;
-    }
+    const action = findBarKeyAction(e);
+    if (action === null) return;
+    e.preventDefault();
+    if (action === "close") onClose();
+    else if (action === "cycle") cycleTab(e);
+    else controller.enter(action === "previous");
   }
 
   return (

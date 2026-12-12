@@ -19,3 +19,16 @@ Deviations and notes:
 - work-gates.sh: 5 SKIP, 6a PASS, 6b PASS, 6c PASS, 6d PASS, Red locks PASS (9). B5 security REQUIRED by path match: covered by the batch security review (notify-send argv and body escaping are real boundaries).
 - Full suite: vitest 203 files / 2091 tests, cargo 2600 passed / 6 ignored, clippy clean, fmt clean, tsc clean.
 - Note: its two lines in src/components/terminal/terminalService.ts (import + reopenSessionState call) landed in the FRI-681 review-fix commit, which edited the same file.
+
+## Review fixes
+
+- Important 1 (progress routing): new `src/stores/terminalAlertsReview.test.ts`. Pre-fix the prune-release case failed (red: 2 failed, 3 passed in the file, the routing cases already held); green after `onSessionPruned` release in `terminalProgress.ts`. 4 routing cases now guard `termProgressAtomFor`, `rowProgressAtomFor` and `paneTerminalKey`.
+- Important 2 (agent terminal BEL and progress): new `src-tauri/src/pty_alert_route_tests.rs`. Red: compile error (`alert_route`, `AlertRoute` missing). Green: `cargo test --lib alert` 55 passed after extracting `alert_route` and using it in `spawn_alert_pump`.
+- Important 3 (Settings copy): label now "Agent waits or a program notifies" with help text; delta spec MODIFIES "Notification level setting" (copy only, no test per rule).
+- Nit 1: locked tests pin `session_id` in both payloads, so the name stays; doc notes on `alert_payload` and `TerminalAlertPayload`.
+- Nit 2: progress timers now cancel through `onSessionPruned` like bells (single mechanism); existing prune-timer tests in `terminalProgress.test.ts` stay green.
+- Nit 3: bar rendered before the label pill in `TerminalPane.tsx` (pill paints above at equal z-index). Visual, covered by task 6.4 screenshot check.
+- Nit 4: red `drops a toast whose owner session is closed` (a notification was sent); green after the `isSessionClosed` guard in `hooks.ts`.
+- Nit 5: derived atom caches released on prune (test in Important 1 file).
+- Gates: `pnpm test` 209 files / 2110 tests pass, `tsc --noEmit` clean, `cargo fmt --check` clean. Clippy `-D warnings` currently fails only on `build_terminal_session_with_config` never used (kitty agent work in `pty.rs`, not this change).
+

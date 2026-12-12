@@ -57,3 +57,13 @@
 - [ ] 8.9 Manual: run Claude Code in a session, record in `handoff/evidence.md` whether it emits OSC 9;4 or OSC toasts (design D9) and that no duplicate notification appears. Run Codex, trigger an approval request and confirm one notification. Let a Codex turn end with the window unfocused and record whether `idle` and the OSC 9 `program` notification both show (design Risks); record it in `handoff/evidence.md`.
 - [ ] 8.10 Manual: a notification body `a & <b>x</b>` shows as that literal text.
 - [ ] 8.11 Audit added comments (WHY only) and scan the change dir and untracked files for real machine paths.
+
+## 9. Review fixes
+
+- [x] 9.1 Test (Red) in `src/stores/terminalAlertsReview.test.ts`: aux shell progress `S1::x1` is absent from the pane header key `S1` and present on its own key and the row; a free shell shows on its own key and has no row; pruning a session releases its derived atoms. Implemented in `src/stores/terminalProgress.ts` (`onSessionPruned` hook).
+- [x] 9.2 Test (Red) in `src-tauri/src/pty_alert_route_tests.rs`: a Claude Code main terminal still routes BEL and progress, drops its toast; other terminals keep toasts. Extracted `alert_route` and used it in `spawn_alert_pump` in `src-tauri/src/pty.rs`.
+- [x] 9.3 Settings label "Agent waits or a program notifies" plus help text in `src/components/settings/SettingsPanel.tsx`; delta spec `desktop-notification-policy` MODIFIES "Notification level setting".
+- [x] 9.4 Payload owner field keeps the name `session_id` (pinned by locked tests); doc notes added in `src-tauri/src/pty.rs` and `src/lib/types.ts`.
+- [x] 9.5 Progress timers are cancelled through `onSessionPruned`, the same mechanism as bell timers; `sessionScopedMapAtom` no longer takes an `onPrune` for progress.
+- [x] 9.6 In `src/components/terminal/TerminalPane.tsx` the bar renders before the label pill so the pill paints over it.
+- [x] 9.7 Test (Red) in `src/stores/terminalAlertsReview.test.ts`: the `terminal:alert` listener in `src/stores/hooks.ts` drops a toast whose owner session is closed.

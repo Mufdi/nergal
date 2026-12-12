@@ -47,7 +47,7 @@ import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
 import { createGifPlayer, type GifPlayer } from "./gifPlayer";
 import { disposeResources, hideResources } from "./entryLifecycle";
 import { orderSelection, paintSelectionRows } from "./imageSelection";
-import { createCursorBlink, type CursorBlink } from "./cursorBlink";
+import { blinkAllowed, createCursorBlink, type CursorBlink } from "./cursorBlink";
 import { cellPlan, cursorPlan, type CellGeometry } from "./textDecorations";
 import { repaintRows as repaintRowsPure, selectionRowExtent } from "./repaintRows";
 import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
@@ -138,7 +138,7 @@ interface Entry {
   // change to key off of) and shift the selection to follow it.
   selectionAnchorText: string | null;
   // False once the anchor text disappears from the viewport in alt screen;
-  // toggled back on when the content scrolls back into view. paintSelection
+  // toggled back on when the content scrolls back into view. paintSelectionRows
   // skips while false instead of leaving a stale highlight on top of
   // unrelated content.
   selectionVisible: boolean;
@@ -236,7 +236,12 @@ void syncDefaultColors();
 let reducedMotion: MediaQueryList | undefined;
 
 function blinkShouldRun(entry: Entry): boolean {
-  return hasInputFocus(entry) && entryOnScreen(entry) && entry.cursor.visible && !reducedMotion?.matches;
+  return blinkAllowed({
+    focused: hasInputFocus(entry),
+    onScreen: entryOnScreen(entry),
+    cursorVisible: entry.cursor.visible,
+    reducedMotion: reducedMotion?.matches === true,
+  });
 }
 
 function reconcileBlink(entry: Entry): void {
@@ -2144,6 +2149,10 @@ function paintRow(entry: Entry, y: number): void {
         ctx.strokeStyle = plan.underlineColor;
         ctx.lineWidth = geometry.thickness;
         const offset = geometry.thickness % 2 === 1 ? 0.5 : 0;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(dxCell, dyCell, geometry.cellWidth * geometry.span, geometry.cellHeight);
+        ctx.clip();
         ctx.beginPath();
         plan.underline.points.forEach((pt, i) => {
           const px = dxCell + pt.x;
@@ -2152,6 +2161,7 @@ function paintRow(entry: Entry, y: number): void {
           else ctx.lineTo(px, py);
         });
         ctx.stroke();
+        ctx.restore();
       }
     }
 

@@ -136,10 +136,12 @@ export function cursorPlan(
   const x = col * metrics.cellWidth;
   const y = row * metrics.cellHeight;
   switch (shape) {
-    case "underline":
-      return { rect: { x, y: y + metrics.cellHeight - 2, w: metrics.cellWidth, h: 2 }, drawGlyph: false };
+    case "underline": {
+      const h = Math.max(1, Math.floor(metrics.cellHeight / 8));
+      return { rect: { x, y: y + metrics.cellHeight - h, w: metrics.cellWidth, h }, drawGlyph: false };
+    }
     case "bar":
-      return { rect: { x, y, w: 1, h: metrics.cellHeight }, drawGlyph: false };
+      return { rect: { x, y, w: Math.max(1, Math.floor(metrics.cellWidth / 6)), h: metrics.cellHeight }, drawGlyph: false };
     case "block":
       return { rect: { x, y, w: metrics.cellWidth, h: metrics.cellHeight }, drawGlyph: !cell.hidden };
   }

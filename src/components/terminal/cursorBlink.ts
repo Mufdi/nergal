@@ -1,5 +1,9 @@
 export const BLINK_MS = 530;
 
+export function blinkAllowed(state: { focused: boolean; onScreen: boolean; cursorVisible: boolean; reducedMotion: boolean }): boolean {
+  return state.focused && state.onScreen && state.cursorVisible && !state.reducedMotion;
+}
+
 export interface CursorBlinkDeps {
   shouldRun(): boolean;
   repaint(): void;

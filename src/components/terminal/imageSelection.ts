@@ -53,15 +53,3 @@ export function paintSelectionRows(entry: SelectionPaintTarget, rows: Iterable<n
     ctx.fillRect(from * metrics.cellWidth, displayRow * metrics.cellHeight, (to - from + 1) * metrics.cellWidth, metrics.cellHeight);
   }
 }
-
-export function paintSelection(entry: SelectionPaintTarget): void {
-  if (!entry.selection) return;
-  const { startRow, endRow } = orderSelection(entry.selection);
-  const delta = entry.scrollOffset - entry.selectionScrollOffset;
-  const visible: number[] = [];
-  for (let row = startRow; row <= endRow; row += 1) {
-    const displayRow = row + delta;
-    if (displayRow >= 0 && displayRow < entry.rows) visible.push(displayRow);
-  }
-  paintSelectionRows(entry, visible);
-}

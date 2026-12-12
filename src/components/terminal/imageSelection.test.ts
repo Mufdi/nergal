@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TERM_THEME } from "./theme";
-import { paintSelection, paintSelectionRows, type SelectionPaintTarget } from "./imageSelection";
+import { paintSelectionRows, type SelectionPaintTarget } from "./imageSelection";
 
 const CELL_W = 10;
 const CELL_H = 20;
@@ -28,25 +27,6 @@ function target() {
 }
 
 describe("imageSelection", () => {
-  it("paintSelection tints rows 2 to 10 with the selection span of each row", () => {
-    const t = target();
-
-    paintSelection(t.entry);
-
-    expect(t.fills.map((f) => [f.y / CELL_H, f.x, f.w])).toEqual([
-      [2, 30, 770],
-      [3, 0, 800],
-      [4, 0, 800],
-      [5, 0, 800],
-      [6, 0, 800],
-      [7, 0, 800],
-      [8, 0, 800],
-      [9, 0, 800],
-      [10, 0, 60],
-    ]);
-    expect(t.fills.every((f) => f.style === TERM_THEME.selectionBackground)).toBe(true);
-  });
-
   it("100 repaints of the GIF rows never tint a selected row outside the GIF", () => {
     const t = target();
 

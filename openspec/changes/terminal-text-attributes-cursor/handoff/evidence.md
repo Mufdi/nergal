@@ -18,3 +18,12 @@ Deviations from the plan:
 ## Gates (orchestrator, base 91db0cf7)
 - work-gates.sh: 5 Deps SKIP, 6a PASS, 6b PASS, 6c PASS (gitleaks clean), 6d PASS, 2 Red locks PASS (5 files). B5 security REQUIRED by path match on terminal/session.rs (terminal session, not auth): covered by one security review over the whole FRI-678 batch diff (links opener, OSC 52, path resolver are the real boundaries).
 - Builder ran: clippy clean, cargo test 2480 passed / 5 ignored, fmt clean, tsc clean, vitest 175 files / 1826 tests passed.
+
+## Review fixes
+- Important (cursor thickness): new `src/components/terminal/cursorPlanSizes.test.ts` (18 x 40, 8 x 20, 4 x 6). Red before the fix: 2 failed (18 x 40 and 4 x 6; 8 x 20 passed by coincidence). `cursorPlan` now uses `max(1, floor(cellHeight / 8))` for the underline and `max(1, floor(cellWidth / 6))` for the bar; green after.
+- Nit 3: the blink predicate moved to a pure `blinkAllowed` in `cursorBlink.ts` (same four conditions, `blinkShouldRun` delegates to it); `blinkAllowed.test.ts` has one case per condition, so deleting any clause fails its row.
+- Nit 2: dead `paintSelection` and its test removed from `imageSelection.ts`/`imageSelection.test.ts`; the `selectionVisible` comment now names `paintSelectionRows`; `selectionRowExtent` is the only extent calculation left.
+- Nit 4: the curly stroke in `paintRow` is wrapped in `ctx.save()`, a clip to the cell rect, `ctx.restore()`.
+- Nit 5: `src-tauri/src/terminal/types.rs` doc comment no longer promises bitflags (D1 chose separate fields).
+- Nit 1: tasks 1.1, 1.4, 2.1, 2.3, 2.5, 2.7 marked `[x]` after confirming the tests exist (session.rs, differ.rs, session_placeholder_tests.rs, textDecorations/cursorBlink/repaintRows/entryLifecycle tests).
+- Verification: tsc clean; vitest src/components/terminal 194 files / 2021 tests passed.

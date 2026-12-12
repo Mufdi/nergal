@@ -1,8 +1,8 @@
 use serde::Serialize;
 
-/// Renderable snapshot of a single cell. Intentionally minimal for Phase 1 —
-/// the richer IPC payload (hyperlinks, attribute bitflags, truecolor) lands in
-/// Phase 2 alongside the grid-update event.
+/// Renderable snapshot of a single cell. Text attributes are separate fields
+/// rather than packed bitflags so the frontend reads each one directly and the
+/// serialized payload omits the ones at their default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CellSnapshot {
     pub ch: String,

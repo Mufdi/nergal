@@ -335,3 +335,22 @@ export interface CodexHooksStatus {
   codex_installed: boolean;
   error: string | null;
 }
+
+export type TerminalProgressState = "normal" | "error" | "indeterminate" | "paused";
+
+export interface TerminalAlertPayload {
+  term_key: string;
+  session_id: string | null;
+  pty_id: string;
+  kind: "notify" | "bell";
+  title: string | null;
+  body: string;
+}
+
+export interface TerminalProgressPayload {
+  term_key: string;
+  session_id: string | null;
+  pty_id: string;
+  state: TerminalProgressState | null;
+  value: number | null;
+}

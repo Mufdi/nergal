@@ -4455,3 +4455,35 @@ mod pty_requeue_poll_tests;
 #[cfg(test)]
 #[path = "pty_clipboard_tests.rs"]
 mod pty_clipboard_tests;
+
+#[allow(dead_code)]
+pub(crate) fn alert_payload(
+    _identity: &crate::terminal::alerts::AlertIdentity,
+    _alert: &crate::terminal::alerts::OutAlert,
+) -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[allow(dead_code)]
+pub(crate) fn progress_payload(
+    _identity: &crate::terminal::alerts::AlertIdentity,
+    _update: &crate::terminal::alerts::ProgressUpdate,
+) -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+#[allow(dead_code)]
+pub(crate) fn drops_agent_toast(
+    _term_key: &str,
+    _owner: Option<&str>,
+    _agent_id: Option<&crate::agents::AgentId>,
+) -> bool {
+    false
+}
+
+#[allow(dead_code)]
+pub(crate) fn on_reader_eof(_relay: &crate::terminal::alerts::AlertRelay, _agent_session: bool) {}
+
+#[cfg(test)]
+#[path = "pty_alerts_tests.rs"]
+mod alerts_tests;

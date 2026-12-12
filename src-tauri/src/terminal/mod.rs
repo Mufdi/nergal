@@ -9,6 +9,7 @@
 
 #![allow(dead_code, unused_imports)]
 
+pub(crate) mod alerts;
 pub(crate) mod apc_guard;
 pub(crate) mod config;
 mod differ;
@@ -26,12 +27,16 @@ mod types;
 pub mod write_queue;
 
 #[cfg(test)]
+mod alerts_tests;
+#[cfg(test)]
 mod image_fetch_gif_review_tests;
 #[cfg(test)]
 mod image_fetch_tests;
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
 mod pixel_geometry_tests;
+#[cfg(test)]
+mod session_alerts_tests;
 #[cfg(test)]
 mod session_sixel_cursor_tests;
 #[cfg(test)]

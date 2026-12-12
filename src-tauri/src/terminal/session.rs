@@ -349,6 +349,10 @@ impl TerminalSession {
         self.kitty_gate.take_capped_notice()
     }
 
+    pub fn alerts(&self) -> super::alerts::AlertRelay {
+        super::alerts::AlertRelay::new()
+    }
+
     pub fn set_status_reply(&mut self, writer: Box<dyn Write + Send>) {
         self.status_reply = Some(writer);
     }

@@ -36,3 +36,9 @@ export const pruneSessionStateAction = atom(null, (get, set, sessionId: string) 
     set(mapAtom, rest);
   }
 });
+
+export function isSessionClosed(_sessionId: string): boolean {
+  return false;
+}
+
+export function reopenSessionState(_sessionId: string): void {}

@@ -48,7 +48,7 @@ Every terminal SHALL install an alert handler on its wezterm-term `Terminal` for
 - **THEN** the notify alert SHALL carry owner `null` and terminal key `free::x9`
 
 ### Requirement: Alerts are limited with a trailing edge
-The terminal SHALL apply flood limits when alerts are drained, from a drain loop that wakes at the next deadline, so a held alert is delivered even when no more PTY bytes arrive. Notify alerts SHALL pass at most one per 2 seconds per terminal: the first passes at once, later ones in the window replace one held alert, and the held alert (the newest) SHALL pass when the window ends. Bell alerts SHALL pass at most one per second, extras dropped. Progress alerts SHALL pass at most one per 100 ms; a held progress update (the newest) SHALL pass when the 100 ms ends, and a change of state or a removal SHALL pass at once and discard the held update. When the terminal closes, a held toast SHALL pass at once, before the progress removal, and a held progress update SHALL be discarded.
+The terminal SHALL apply flood limits when alerts are drained, from a drain loop that wakes at the next deadline, so a held alert is delivered even when no more PTY bytes arrive. Notify alerts SHALL pass at most one per 2 seconds per terminal: the first passes at once, later ones in the window replace one held alert, and the held alert (the newest) SHALL pass when the window ends. Bell alerts SHALL pass at most one per second, extras dropped. Progress alerts SHALL pass at most one per 100 ms whatever their type: the first outside the window passes at once, any later event, a state change or a removal included, replaces the held one, and the held event (the newest) SHALL pass when the window ends. Not-yet-drained raw progress events SHALL be coalesced the same way, so a flood cannot grow the queue. The final drain after the terminal closes SHALL release every held and every not-yet-drained toast at once, in order, before the progress removal, and SHALL discard a held progress update.
 
 #### Scenario: Burst keeps the last toast
 - **WHEN** a shell terminal receives `ESC ] 9 ; Step 1 done BEL` at t=0 and `ESC ] 9 ; Build finished BEL` at t=1.0 s
@@ -62,17 +62,21 @@ The terminal SHALL apply flood limits when alerts are drained, from a drain loop
 - **WHEN** 50 BEL bytes arrive within 200 ms
 - **THEN** the terminal SHALL pass one bell alert
 
-#### Scenario: A removal discards the held update
+#### Scenario: A removal replaces the held update
 - **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 99 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 100 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 0 BEL` at t=20 ms
-- **THEN** the alerts SHALL be 99 and the removal, and nothing SHALL pass after the removal
+- **THEN** the alerts SHALL be 99 at t=0 and the removal at t=100 ms, and nothing SHALL pass after the removal
 
-#### Scenario: A state change discards the held update
+#### Scenario: A state change replaces the held update
 - **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 50 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 60 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 2 BEL` at t=20 ms
-- **THEN** the last alert SHALL be the error state and nothing SHALL pass after it
+- **THEN** the alerts SHALL be 50 at t=0 and the error state at t=100 ms, and nothing SHALL pass after it
 
-#### Scenario: A held toast passes when the terminal closes
-- **WHEN** a shell terminal receives two OSC 9 toasts within 100 ms and then its PTY closes
-- **THEN** the first toast SHALL pass at once, the second SHALL pass at close, with no wait for the 2-second window
+#### Scenario: Alternating states cannot flood
+- **WHEN** a terminal receives 1000 alternations of `ESC ] 9 ; 4 ; 3 BEL` and `ESC ] 9 ; 4 ; 0 BEL` within 50 ms, ending with the removal
+- **THEN** at most 2 progress alerts SHALL pass and the last SHALL be the removal
+
+#### Scenario: Toasts not yet drained pass when the terminal closes
+- **WHEN** a shell terminal receives two OSC 9 toasts within 100 ms, no drain runs between them, and its PTY closes
+- **THEN** the final drain SHALL pass both toasts in order, then the progress removal if a state existed, with no wait for the 2-second window
 
 #### Scenario: Fast progress ends on the last value
 - **WHEN** 100 sequences `ESC ] 9 ; 4 ; 1 ; N BEL` with N from 1 to 100 arrive within 50 ms and no more bytes follow

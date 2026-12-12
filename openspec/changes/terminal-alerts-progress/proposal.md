@@ -10,10 +10,10 @@ Programs ask a terminal for attention in four ways: OSC 9 and OSC 777;notify not
 - Fix a pre-existing bug in `notify.rs`: `notify-send` received title and body without `--`, so text starting with `-` was parsed as an option. Program text from any process in the PTY would have widened the exposure.
 - Filter ConEmu OSC 9 commands (`9;9;<cwd>`, `9;12` and others) so prompt integrations do not notify.
 - Add a new notification kind `program` to `desktop-notification-policy`. It notifies at levels `all` and `waiting`, never at `none`, never while the Nergal window has the focus.
-- Rate-limit program notifications at the source: one per terminal every 2 seconds with a trailing edge, so the newest message is not lost. A pump thread per terminal delivers held alerts.
+- Rate-limit alerts at the source: toasts one per terminal every 2 seconds with a trailing edge, so the newest message is not lost; progress one per 100 ms, where the newest event replaces the held one whatever its type. A pump thread per terminal delivers held alerts.
 - Parse OSC 99 (kitty notifications) in Nergal for the basic form: plain-text title and body, no buttons, icons or multi-chunk payloads. Termwiz does not parse OSC 99; it reaches Nergal as an unspecified OSC.
 - Treat BEL as an attention signal, not a sound. A bell in a session that is not the active one makes its sidebar row glow for 10 seconds.
-- Parse OSC 9;4 progress (ConEmu and Windows Terminal semantics). Termwiz hands it over as an unspecified OSC, so it never becomes a notification. Keep per-session progress state and draw a thin bar on the sidebar row and the pane header. Clear it on `st=0`, after 15 seconds without an update, or when the PTY exits.
+- Parse OSC 9;4 progress (ConEmu and Windows Terminal semantics). Termwiz hands it over as an unspecified OSC, so it never becomes a notification. Keep per-session progress state and draw a thin bar on the sidebar row, the pane header, and the tab chip of an auxiliary shell in the quake strip. Clear it on `st=0`, after 15 seconds without an update, or when the PTY exits.
 - Known limit: Claude Code may only emit OSC 9;4 for terminals it recognises. Nergal does not fake `TERM_PROGRAM`.
 
 ## Capabilities
@@ -31,5 +31,5 @@ None.
 ## Impact
 
 - Rust: `src-tauri/src/terminal/session.rs` (alert relay, observer over parsed actions), a new `src-tauri/src/terminal/alerts.rs`, `src-tauri/src/pty.rs` (`spawn_pty` identity, pump thread, EOF close), `src-tauri/src/notify.rs` (argv fix).
-- Frontend: `src/stores/hooks.ts` (two new listeners), new stores `terminalAlerts.ts` and `terminalProgress.ts`, `src/lib/notificationPolicy.ts` (new kind), `SessionRow.tsx`, `TerminalPane.tsx`, `src/styles/globals.css`.
+- Frontend: `src/stores/hooks.ts` (two new listeners), new stores `terminalAlerts.ts` and `terminalProgress.ts`, `src/stores/sessionScope.ts` (closed-session set), `src/lib/notificationPolicy.ts` (new kind), `src/lib/shellPane.ts` (`auxTermKey`), `SessionRow.tsx`, `TerminalPane.tsx`, `src/components/quake/QuakeTerminal.tsx`, new `TerminalProgressBar.tsx`, `src/styles/globals.css`.
 - No new dependency, no schema change, no new setting. The notification level setting already covers the new kind.

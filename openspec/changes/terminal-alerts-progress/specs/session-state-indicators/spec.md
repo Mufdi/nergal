@@ -91,8 +91,28 @@ Progress SHALL be kept per terminal key under its owning session (`free::<shell>
 
 #### Scenario: Late alerts after the session closed
 - **GIVEN** session `S1` was pruned
-- **WHEN** a removal alert and a bell alert for `S1` arrive
+- **WHEN** a removal alert, a progress update and a bell alert for `S1` arrive
 - **THEN** no entry for `S1` SHALL exist in the progress or bell state
+
+#### Scenario: Late alerts after a tab close
+- **GIVEN** session `S1` was closed with its tab, `finalizeSessionCloseAction` ran, and `S1` is still in the workspace list
+- **WHEN** a progress update and a bell alert for `S1` arrive late from its killed PTY
+- **THEN** no entry for `S1` SHALL exist in the progress or bell state
+
+#### Scenario: The first alert of a live session creates its entry
+- **GIVEN** session `S1` is live and has no progress or bell state
+- **WHEN** `ESC ] 9 ; 4 ; 1 ; 40 BEL` and a bell arrive for `S1`
+- **THEN** the progress state of `S1` SHALL hold 40 percent and the bell state of `S1` SHALL hold an expiry when `S1` is not the active session
+
+#### Scenario: A removal never creates an entry
+- **GIVEN** session `S1` is live and has no progress state
+- **WHEN** a removal alert for `S1` arrives
+- **THEN** no entry for `S1` SHALL exist in the progress state
+
+#### Scenario: A resumed session accepts alerts again
+- **GIVEN** session `S1` was pruned and then resumed in a new terminal
+- **WHEN** a bell alert for `S1` arrives
+- **THEN** the bell state SHALL be created
 
 #### Scenario: Closing the session clears progress and timers
 - **GIVEN** terminals `S1` and `S1::x1` have progress states with running timers

@@ -22,8 +22,9 @@ A `pty.fork()` script ran each program with `TERM=xterm-256color`, no `TERM_PROG
 Consequences:
 1. Claude Code and Codex both ask for flags 5: disambiguate (1) and alternate keys (4). Neither asks for flag 2 (event types) or 8 (all keys). The first version does not need key release events for them.
 2. Today wezterm-term ignores Codex's push because the config is off. Turning the config on changes Codex's key input too. Codex handles kitty `CSI u` natively (crossterm), so Ctrl+Enter, Shift+Enter and Alt+Enter become distinct for it.
-3. Claude Code only enables its kitty and modifyOtherKeys modes when the query is answered. After this change it will push flags 5, and the Ctrl+Enter override and Shift+Enter line feed stop firing for it (they apply only at flags 0). Claude Code accepts both forms, so there is no regression. The builder verifies Claude Code behaviour in a real session (see tasks 8.x).
-4. Claude Code also writes `CSI > 4;2 m` (modifyOtherKeys 2) next to `CSI > 5 u`. wezterm-term then keeps `modify_other_keys = Some(2)` and termwiz encodes Shift+Space as `ESC[27;2;32~` and Shift+É as `ESC[27;2;201~`. Real Claude Code sessions are therefore never "kitty only": D2 bypasses termwiz for text while kitty keys are active, and the matrix has a context for the pair. The scratch probe log from this round was not kept, so whether Claude Code writes `CSI > 4 m` on exit is unverified; the walk checks it (task 8.7) and the Risks table has the fallback.
+3. Claude Code only enables its kitty and modifyOtherKeys modes when the query is answered. After this change it will push flags 5, and the Ctrl+Enter override and Shift+Enter line feed stop firing for it (they apply only at flags 0). Claude Code accepts both forms, so there is no regression. The builder verifies Claude Code behaviour in a real session (see tasks 7.x).
+4. Claude Code also writes `CSI > 4;2 m` (modifyOtherKeys 2) next to `CSI > 5 u`. wezterm-term then keeps `modify_other_keys = Some(2)` and termwiz encodes Shift+Space as `ESC[27;2;32~`, Shift+É as `ESC[27;2;201~` and every Ctrl+letter as `ESC[27;5;<c>~` (`termwiz/src/input.rs:300-302`). D2 bypasses termwiz for text while kitty keys are active.
+   Measured on 2.1.341 in a trusted folder (`pty.fork`, `CSI ? u` answered `CSI ? 0 u`, then `/exit` and Enter): startup writes `CSI < u`, `CSI > 5 u`, `CSI > 4;2 m`; exit writes `CSI < u`, `CSI > 4 m` twice and `CSI < u` once more, i.e. Claude Code does reset both modes. Opening the external editor (Ctrl+G) also writes `CSI > 4 m` twice before handing over the terminal, so nano and vim see no modifyOtherKeys. The editor run did not capture the push, so the re-enable after the editor closes is not measured. A crash (`kill -9`) or another program can still leave the level set, and RIS does not clear it (`performer.rs:662-705`; only DECSTR does, `terminalstate/mod.rs:1263`), so D8 makes the invariant independent of the agent.
 5. The probe could not confirm that Claude Code emits OSC 9;4 (`terminal-alerts-progress` D8). It does not matter here.
 
 ### Encoder behavior (probed with a scratch crate against the same git tag)
@@ -79,7 +80,7 @@ Calling the encoder for every key would change keys that already work and would 
 | 8 | Unmodified Enter, Tab, Backspace under flag 8 | kitty encoder |
 | 9 | Text with Ctrl, Alt or Super; F13 to F24 | kitty encoder |
 | 10 | Keypad keys, flag 8 set, typed key a single digit or a keypad operator | kitty encoder with `phys_code` and the Num Lock led for digits |
-| 11 | Keypad keys, flag 8 set, typed key a navigation name (`End`, `Home`, `PageDown`, ...) | legacy termwiz |
+| 11 | Keypad keys, flag 8 set, typed key a navigation name (`End`, `Home`, `PageDown`, ...) | legacy termwiz, through the `map_event` keypad fix of D9 |
 | 12 | Everything else: arrows, Home, End, Insert, Delete, Page keys, F1 to F12, with or without modifiers | legacy termwiz (Delete stays `ESC[3~` even under flag 8) |
 
 "Text" is a single printable character from `text` or `key`; control characters are not text, matching `map_event`.
@@ -104,11 +105,9 @@ Kill switch: `NERGAL_DISABLE_KITTY_KEYBOARD=1`, through a pure `kitty_keyboard_e
 
 ### D5. Hack precedence: kitty wins whenever kitty keys are active
 
-`terminal_input_for_agent` (`pty.rs:3070`) keeps its order: `session_ptys` lookup, `note_input`, then `instances`. `kind` is still classified from the event alone (`cc_override.is_some()` gives `Submit` for Claude Code Ctrl+Enter whatever the flags), so `note_input` does not move and the documented lock order `session_ptys -> instances` holds. After taking `instances` and before the direct writes, it reads `handle.session.lock()` for `kitty_flags()` and drops that guard at once (the session lock is already taken under `instances` further down, so the order is unchanged; the writer lock is never taken under the session lock). Then:
-- kitty keys not active: the three hacks apply as today;
-- active: no hack; the key goes to `session.key_down`, which routes per D2.
-
-TOCTOU: pty.rs reads the flags, `key_down` reads them again. If the app pushes or pops between the two reads, the one key in flight is encoded by the newer state; the worst case is a hack firing, or not firing, for a key typed in the same millisecond as the push. Accepted.
+`terminal_input_for_agent` keeps its order: `session_ptys` lookup, `cc_override` and `kind` (still `Submit` for Claude Code Ctrl+Enter whatever the flags), `note_input`, then `instances`, so the documented order `session_ptys -> instances` holds. After taking `instances` it locks the session once. With that single guard it reads `kitty_flags()`:
+- kitty keys not active and a hack applies (`shift_enter` or `cc_override`): drop the guard, then write the direct bytes through `instance.writer` as today (the writer lock is never taken under the session lock);
+- otherwise: call `key_down` on the same guard, which routes per D2 and reads the same flags, so the decision and the encoding cannot disagree (no TOCTOU). The reader thread needs the session lock to advance, and `key_sink` writes into the non-blocking `PtyWriteQueue`, so holding the guard across `key_down` does not stall it; the legacy path already did this.
 
 Why drop the hacks under kitty: the program asked for kitty keys, so Ctrl+Backspace as `ESC[127;5u` is what it expects and an LF for Shift+Enter would be a different key than the one it registered. Alternative: keep the Claude Code Ctrl+Enter override under kitty. Rejected: the override and the encoder would disagree on one chord for no reason. If the walk shows Claude Code mishandling `ESC[13;2u` for Shift+Enter, the fallback is a one-line restriction of the LF hack to Claude Code sessions; record it in `handoff/evidence.md`.
 
@@ -125,6 +124,19 @@ Lock bits: the encoder adds the Caps Lock (64) and Num Lock (128) bits when `led
 Residual: arrows, Home, End, Insert, Delete, Page keys and F1 to F12 go through `terminal.key_down`, whose writer is a thread hop (`terminalstate/mod.rs:448-509`). A named key pressed within the same few milliseconds as a `key_sink` key can overtake it or trail it. Accepted: typed text is always in the ordered set, a human cannot press two keys inside one thread hop, and key auto-repeat of an arrow is one key kind. The Red test asserts only the ordered set (`h`, `i`, Shift+Enter, `x`). Making the named keys ordered too would need Nergal to track `application_cursor_keys` and `modify_other_keys`, which wezterm-term does not expose; rejected for now. The precedent bug (`pty.rs:170-171`) was reply-versus-reply, not key-versus-key. Tests that pass a captured writer see both paths.
 
 Alternative: return bytes from `key_down` and let `pty.rs` write them to `instance.writer` as the hack path does. Rejected: it splits one encoder's output across two writers and makes the Red tests depend on `PtyManager`.
+
+### D8. The kitty lifetime owns modifyOtherKeys (invariant `shell_after_agent`)
+
+Invariant: after the agent exits, the shell prompt receives legacy keys: Ctrl+C is `0x03`, Ctrl+R is `0x12`, Ctrl+Backspace erases a word (`0x17`). Claude Code already resets (see Empirical probes), but the guarantee must not depend on the agent. Concrete rule in `TerminalSession::advance_bytes` (`session.rs`): sample `(kitty_flags(), alt_screen_active)` before and after feeding each chunk to wezterm-term. If the flags were active (`kitty_keys_active`) and are now not active, and the alternate-screen state did not change, feed `ESC[>4m` to the terminal locally with `self.terminal.advance_bytes` (nothing is written to the PTY and no reply can result). This covers pop to empty, `ESC[=0;1u` and `ESC c` (which does not clear modifyOtherKeys itself).
+- A program that uses modifyOtherKeys alone (vim) never makes the flags active, so it is untouched.
+- A screen switch changes which stack is read, so a transition caused by entering or leaving the alternate screen is not a pop and does not fire.
+- If a chunk pops and sets modifyOtherKeys again, the order inside the chunk is preserved because the sample is taken after the chunk; a program that sets it after the pop in the same chunk keeps it.
+- A killed program leaves flags and level set until `reset`, exactly as without this rule.
+Cost: two cheap reads per chunk. Alternative considered: inject on agent process exit (the PTY lifecycle is tracked in `pty.rs`); rejected because the shell under the agent outlives it and other programs (nvim) can leak the same way, so the terminal-state rule is simpler and local to one file.
+
+### D9. Keypad navigation keys with Num Lock off
+
+With Num Lock off the frontend sends code `Numpad1` with key `End` and no `text` (`isPrintable("End")` is false). `map_event` has no case for `Numpad*` codes, so the `_` branch takes the first char of `key` and writes `E`; Numpad8 writes `A` and NumpadDecimal `D` today. This change fixes it in `map_event` (`input.rs`): a `Numpad*` code whose `key` is `Home`, `End`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `PageUp`, `PageDown`, `Insert` or `Delete` maps to the corresponding `KeyCode`; `Clear` (Numpad5) returns `None`. This changes the S0 column from the "today's bytes" garbage to the correct keys; it is a bug fix recorded here on purpose. The row 29 expectation `ESC[F` therefore holds in every column.
 
 ## Key path
 
@@ -151,7 +163,7 @@ flowchart TD
 
 The matrix is split by layer so every expectation is reachable at the layer that produces it.
 
-**Layer A, session** (`TerminalSession::key_down`, captured writer, context set by writing the push sequence; tests in `session_kitty_keyboard_tests.rs` and pure `route`/`encode` tests in `kitty_keyboard_tests.rs`). It never sees the `pty.rs` hacks, so Shift+Enter is `\r` at flags 0 here (the existing `shift_enter_matches_plain_enter_by_default` asserts it). Contexts: **S0** flags 0; **F1** `ESC[>1u` (neovim, helix); **F5** `ESC[>5u` (Codex); **F9** `ESC[>9u` (kitty-style editors). Flags 2 alone behave as S0 (one extra assertion per hack-free row set: Ctrl+Enter `\r`, Ctrl+Backspace `0x17`).
+**Layer A, session** (`TerminalSession::key_down` and `advance_bytes`, captured writer, context set by writing the push sequence; tests in `session_kitty_keyboard_tests.rs` and pure `route`/`encode` tests in `kitty_keyboard_tests.rs`). Test hygiene: one session per cell (legacy routes reach the sink through the asynchronous ThreadedWriter, so late bytes of one cell would leak into the next), a drain that waits a short grace period after the last byte, and a fixed wait for every "writes nothing" assertion. It never sees the `pty.rs` hacks, so Shift+Enter is `\r` at flags 0 here (the existing `shift_enter_matches_plain_enter_by_default` asserts it). Contexts: **S0** flags 0; **F1** `ESC[>1u` (neovim, helix); **F5** `ESC[>5u` (Codex); **F9** `ESC[>9u` (kitty-style editors). Flags 2 alone behave as S0 (one extra assertion per hack-free row set: Ctrl+Enter `\r`, Ctrl+Backspace `0x17`).
 
 | # | Key | S0 | F1 | F5 | F9 |
 |---|---|---|---|---|---|
@@ -183,24 +195,27 @@ The matrix is split by layer so every expectation is reachable at the layer that
 | 26 | F1, Ctrl+F5 | `ESC O P`, `ESC[15;5~` | same | same | same |
 | 27 | F13 | today's bytes | `ESC[57376;1u` | same | same |
 | 28 | Numpad1 (typed `1`) | `1` | `1` | `1` | `ESC[57400;129u` |
-| 29 | Numpad1 (typed `End`) | today's bytes | same | same | `ESC[F` |
+| 29 | Numpad1 (typed `End`), Numpad8 (typed `ArrowUp`) | `ESC[F`, `ESC[A` | same | same | same |
 | 30 | NumpadEnter | `\r` | `\r` | `\r` | `ESC[57414;1u` |
 | 31 | Ctrl+NumpadEnter, Shift+NumpadEnter | today's bytes | `ESC[13;5u`, `ESC[13;2u` | same | `ESC[57414;5u`, `ESC[57414;2u` |
 | 32 | Shift or Ctrl pressed alone | nothing | nothing | nothing | nothing |
 
 Where a cell says "today's bytes" the builder first records the baseline from the unchanged code in the same test and then asserts it; the S0 column is the regression guard for the whole change.
 
-**Layer A, modifyOtherKeys precedence** (rows are the explicit precedence decision, finding 1). Contexts: **MOK0** `ESC[>4;2m` alone (flags 0); **CC** `ESC[>4;2m` then `ESC[>5u` (what Claude Code writes); **POP** CC followed by `ESC[<u` (flags back to 0, MOK still 2).
+**Layer A, modifyOtherKeys precedence and the `shell_after_agent` invariant.** Contexts: **MOK0** `ESC[>4;2m` alone (flags 0); **CC** `ESC[>4;2m` then `ESC[>5u` (what Claude Code writes); **POP** CC followed by `ESC[<u` and no `ESC[>4m` (the leak case: D8 clears the level); **EXIT** CC followed by `ESC[<u` and `ESC[>4m` (what Claude Code writes); **RIS** CC followed by `ESC c`.
 
-| # | Key | MOK0 | CC | POP |
-|---|---|---|---|---|
-| M1 | Shift+Space | `ESC[27;2;32~` | ` ` | `ESC[27;2;32~` |
-| M2 | Shift+É | `ESC[27;2;201~` | `É` | `ESC[27;2;201~` |
-| M3 | Ctrl+Enter | `ESC[27;5;13~` | `ESC[13;5u` | `ESC[27;5;13~` |
-| M4 | Ctrl+c | `ESC[27;5;99~` | `ESC[99;5u` | `ESC[27;5;99~` |
-| M5 | a, Enter | `a`, `\r` | `a`, `\r` | `a`, `\r` |
+| # | Key | MOK0 | CC | POP | EXIT | RIS |
+|---|---|---|---|---|---|---|
+| M1 | Shift+Space | `ESC[27;2;32~` | ` ` | ` ` | ` ` | ` ` |
+| M2 | Shift+É | `ESC[27;2;201~` | `É` | `É` | `É` | `É` |
+| M3 | Ctrl+Enter | `ESC[27;5;13~` | `ESC[13;5u` | `\r` | `\r` | `\r` |
+| M4 | Ctrl+c | `ESC[27;5;99~` | `ESC[99;5u` | `0x03` | `0x03` | `0x03` |
+| M5 | Ctrl+r, Ctrl+Backspace | `ESC[27;5;114~`, `0x17` | `ESC[114;5u`, `ESC[127;5u` | `0x12`, `0x17` | `0x12`, `0x17` | `0x12`, `0x17` |
+| M6 | a, Enter | `a`, `\r` | `a`, `\r` | `a`, `\r` | `a`, `\r` | `a`, `\r` |
 
-Precedence rule: while kitty keys are active, modifyOtherKeys has no effect (text and plain keys are direct bytes, chords are kitty); when they stop being active it applies again, because RIS does not clear it (`performer.rs:662-705`; only `reset`, through DECSTR, does). Where a cell is a baseline the builder records it from the unchanged code first.
+Extra row M7: CC, then `ESC[?1049h` (alternate screen, empty stack), then Ctrl+Enter in a non-Claude-Code session gives `ESC[27;5;13~`: a screen switch is not a pop, so the level stays set.
+
+Precedence rule: while kitty keys are active, modifyOtherKeys has no effect (text and plain keys are direct bytes, chords are kitty); when the flags go from active to 0 on the same screen, D8 clears the level locally, so POP, EXIT and RIS give legacy keys; a level set while kitty keys are not active applies as before (MOK0). Where a cell is a baseline the builder records it from the unchanged code first.
 
 **Layer B, pty** (`terminal_input_for_agent`, `pty_kitty_keyboard_tests.rs`, hacks live here). Contexts: shell session, Claude Code session (`claude_code = true`), each at flags 0, 2 and 5.
 
@@ -211,17 +226,20 @@ Precedence rule: while kitty keys are active, modifyOtherKeys has no effect (tex
 | P3 | Ctrl+NumpadEnter | `\r` | `ESC[27;5;13~` | `ESC[27;5;13~` | `ESC[13;5u` | `ESC[13;5u` |
 | P4 | Ctrl+Backspace | `0x17` | `0x17` | `0x17` | `ESC[127;5u` | `ESC[127;5u` |
 
+Kill switch at this layer (task 4.1): sessions built with `NergalTerminalConfig::new().with_kitty_keyboard(false)` through `with_config_and_pixels`, as `pty_cc_send_now_tests.rs` builds its session; after `ESC[>5u` a shell session gives `0x0d` for Ctrl+Enter and `0x0a` for Shift+Enter, and a Claude Code session gives `ESC[27;5;13~` for Ctrl+Enter. The env-to-config wiring is a pure `kitty_keyboard_enabled` plus a `build_terminal_session_with_config` variant, so no test touches the process environment.
+
 Plus `InputKind::Submit` recorded for Claude Code Ctrl+Enter at flags 0 and 5, push 5 then pop then Ctrl+Backspace giving `0x17`, and the ordering test (`h`, `i`, Shift+Enter, `x` at F5 arrive in that order).
 
-Stack and switch tests (`session_kitty_keyboard_tests.rs`): query at start `ESC[?0u`; push, query, pop, query; alt screen isolation; `ESC[=1;1u` set then query; `ESC c` clears; push beyond 128 entries does not panic; a session built with `with_kitty_keyboard(false)` is silent after `ESC[>5u` and `ESC[?u`, and every S0-column row and the P-table (shell and Claude Code, so Ctrl+Enter is `ESC[27;5;13~` for Claude Code) hold after `ESC[>5u`. `kitty_keyboard_enabled(None|Some("0")) == true`, `Some("1") == false`.
+Stack and switch tests (`session_kitty_keyboard_tests.rs`): query at start `ESC[?0u`; push, query, pop, query; alt screen isolation; `ESC[=1;1u` set then query; `ESC c` clears; push beyond 128 entries does not panic; a session built with `with_kitty_keyboard(false)` is silent after `ESC[>5u` and `ESC[?u` (fixed wait), and every S0-column row holds after `ESC[>5u`; the pty-layer kill-switch expectations live in the Layer B tests above. `kitty_keyboard_enabled(None|Some("0")) == true`, `Some("1") == false`.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
 | A TUI crashes or is killed without popping flags; the shell then receives `ESC[99;5u` for Ctrl+C and cannot interrupt. | `reset` (RIS) clears the stack (spec scenario). The kill switch restores the old behavior. Not mitigated automatically because fish 4 legitimately holds flags at the prompt. |
-| Claude Code leaves modifyOtherKeys 2 on after `/exit` (unverified) and RIS does not clear it; the shell under it then gets Ctrl+C as `ESC[27;5;99~`. | Walk step 8.7 checks Ctrl+C, Ctrl+R and Ctrl+Backspace in the same shell after `/exit`. Fallback if it fails: ignore `CSI > 4;2 m` for Claude Code sessions in `build_terminal_session`, recorded in `handoff/evidence.md`. Only `reset` clears it otherwise. |
+| An agent leaves modifyOtherKeys 2 on after it exits (Claude Code does not: it writes `CSI > 4 m`; a crash or another program might) and RIS does not clear it. | D8: the terminal clears the level when the kitty flags go from active to 0 on the same screen; Red rows M5 and the `shell_after_agent` scenarios; walk 7.7 confirms in a real shell after `/exit`. A program killed without popping keeps flags and level until `reset`. |
 | Claude Code mishandles `ESC[13;2u` for Shift+Enter. | Fallback in D5; the walk checks Shift+Enter, Ctrl+Enter and newline insertion in a real Claude Code session, plus Shift+Tab (also sent through `sendSpecialKeyToActive`, now `ESC[9;2u`). |
+| AltGr characters (`@ # [ ] { }` and `~` on a Spanish layout) arrive with `altKey` set in some WebKitGTK builds and would take the Kitty route (`ESC[64;3u`). | Not expected (today they leave as `ESC @`, no reports); the walk types them in Claude Code. |
 | Codex input changes because its push is no longer ignored. | The matrix covers flags 5; the walk checks typing, Enter, Shift+Enter, Esc, Ctrl+C and Ctrl+T (alternate screen with its own stack at flags 0). |
 | Alt+key in nvim and helix arrives as `CSI u`. | Both enable flag 1 only when they support it; neither was available on the dev host. |
 | A named key (arrow, F-key) overtakes or trails a key pressed in the same few milliseconds (D7). | Accepted; bounded to the named-key set; text and Enter are ordered. |

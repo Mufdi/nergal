@@ -11,20 +11,21 @@
  "validation": "pending",
  "planning_only": false,
  "iprev": {
-  "rounds": 1,
+  "rounds": 2,
   "verdict": "REVISE"
  },
  "interview_answers": {
   "encoder_source": "Git dependency on wezterm-input-types at the same tag as termwiz (builds standalone, probed). Vendoring and an own encoder were considered and rejected; the wrapper fixes three upstream quirks.",
   "routing": "Kitty encoder only where it adds information (Escape with flag 1, Enter/Tab/Backspace with modifiers, Ctrl/Alt/Super text, F13+, flag 8 keys). Everything else stays on termwiz. Reversible default chosen by the planner.",
-  "hack_precedence": "Hacks apply only while kitty keys are not active (flags & 9 == 0). note_input and the instances lock keep their order; flags are read after taking instances.",
+  "hack_precedence": "Hacks apply only while kitty keys are not active (flags & 9 == 0). One session lock in terminal_input_for_agent decides and encodes (no TOCTOU); note_input and the instances lock keep their order.",
   "key_release": "Not supported: the frontend sends keydown only. Flag 2 apps get presses only. Modifier-only keys stay dropped. Documented limit.",
   "lock_bits": "Caps Lock never set. Num Lock bit only for keypad digits under flag 8, derived from the typed key (no frontend or TerminalKeyEvent change).",
   "kill_switch": "NERGAL_DISABLE_KITTY_KEYBOARD=1, separate from NERGAL_DISABLE_KITTY (graphics), read when the config is built.",
   "stale_flags": "No automatic recovery: fish 4 legitimately holds flags at the prompt. Recovery is reset (RIS clears the stack) or the kill switch.",
   "spec_rename": "Requirement renamed to 'Kitty keyboard protocol is advertised and tracked'; the validator requires the old scenario heading, kept for the kill-switch scenario.",
   "mok_precedence": "While kitty keys are active (flags & 9 != 0) text is written as direct UTF-8 and chords use the kitty form; modifyOtherKeys has no effect. It applies again at flags 0 (RIS does not clear it).",
-  "ordering": "Text, plain Enter/Tab/Backspace and kitty keys go through one ordered sink; named keys (arrows, F-keys, Delete) stay on the wezterm writer, residual reorder accepted."
+  "ordering": "Text, plain Enter/Tab/Backspace and kitty keys go through one ordered sink; named keys (arrows, F-keys, Delete) stay on the wezterm writer, residual reorder accepted.",
+  "shell_after_agent": "After the agent exits, the shell prompt receives legacy keys: Ctrl+C is 0x03, Ctrl+R is 0x12, Ctrl+Backspace erases a word. Measured: Claude Code 2.1.341 writes CSI < u and CSI > 4 m on exit (and CSI > 4 m before opening the external editor). Guaranteed independently of the agent: the terminal clears modifyOtherKeys locally when the kitty flags go from active to 0 on the same screen (design D8)."
  },
  "events": []
 }

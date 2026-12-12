@@ -2,7 +2,7 @@
 
 ### Requirement: Notification kinds and level
 
-Every desktop notification SHALL have a kind. `waiting` kinds: `input` (a question to the user), `attention` (a Claude Code `Notification` of type `permission_prompt` or `agent_needs_input`), `plan` (plan ready for review), `idle` (the agent is idle for real) and `program` (a terminal program asked for a notification through OSC 9, OSC 777;notify or OSC 99). Every other `Notification` type, task completed, background agent finished, permission denied, Linear assignment and ClickUp assignment are `info`. Codex sessions install no `Notification` or permission hooks, so they only produce `idle`, `plan` and `program` notifications. The config field `notification_level` SHALL accept `all`, `waiting` and `none`, and SHALL default to `waiting`. With `all` every kind SHALL notify; with `waiting` only `waiting` kinds SHALL notify; with `none` nothing SHALL notify.
+Every desktop notification SHALL have a kind. `waiting` kinds: `input` (a question to the user), `attention` (a Claude Code `Notification` of type `permission_prompt` or `agent_needs_input`), `plan` (plan ready for review), `idle` (the agent is idle for real) and `program` (a terminal program asked for a notification through OSC 9, OSC 777;notify or OSC 99). Every other `Notification` type, task completed, background agent finished, permission denied, Linear assignment and ClickUp assignment are `info`. Codex sessions install no `Notification` or permission hooks, so they only produce `idle`, `plan` and `program` notifications; a Codex approval request reaches the user only as a `program` notification from its OSC 9. The config field `notification_level` SHALL accept `all`, `waiting` and `none`, and SHALL default to `waiting`. With `all` every kind SHALL notify; with `waiting` only `waiting` kinds SHALL notify; with `none` nothing SHALL notify.
 
 #### Scenario: Default level drops informational notifications
 
@@ -42,8 +42,8 @@ Every desktop notification SHALL have a kind. `waiting` kinds: `input` (a questi
 
 ## ADDED Requirements
 
-### Requirement: Terminal program notifications are limited per session
-Program notifications SHALL be limited at the source, per terminal, with the trailing-edge rule of the requirement "Alerts are limited with a trailing edge" in `terminal-wezterm`: one per 2 seconds, the newest one held until the window ends. Two terminals SHALL NOT share the window. A program notification SHALL NOT use the 5-minute `idle` and `info` windows and SHALL NOT reset them. The title SHALL be the program title when given, else the name of the owning session, else `Terminal` for a free shell. The body SHALL be the program body, or the title text when the body is empty. A toast sent by the agent terminal of an agent session SHALL NOT produce a program notification, because the hooks already notify for the same events. The desktop notification command SHALL pass the title and body to `notify-send` after a `--` argument, so text that starts with `-` cannot be read as an option.
+### Requirement: Terminal program notifications are limited per terminal
+Program notifications SHALL be limited at the source, per terminal, with the trailing-edge rule of the requirement "Alerts are limited with a trailing edge" in `terminal-wezterm`: one per 2 seconds, the newest one held until the window ends. Two terminals SHALL NOT share the window. A program notification SHALL NOT use the 5-minute `idle` and `info` windows and SHALL NOT reset them. The title SHALL be the program title when given, else the name of the owning session, else `Terminal` for a free shell. The body SHALL be the program body, or the title text when the body is empty. A toast sent by the agent terminal of a Claude Code session SHALL NOT produce a program notification, because its hooks already notify for the same events; a toast from a Codex agent terminal SHALL. The body SHALL have `&`, `<` and `>` replaced by `&amp;`, `&lt;` and `&gt;` before it reaches `notify-send`, so a notification server that renders markup shows the text and no link or image. The desktop notification command SHALL pass the title and body to `notify-send` after a `--` argument, so text that starts with `-` cannot be read as an option.
 
 #### Scenario: Burst of notifications
 - **GIVEN** `notification_level` is `waiting` and the window is unfocused
@@ -71,10 +71,19 @@ Program notifications SHALL be limited at the source, per terminal, with the tra
 - **WHEN** a shell terminal sends `ESC ] 777 ; notify ; Deploy ; Done BEL`
 - **THEN** the desktop notification SHALL have title `Deploy` and body `Done`
 
-#### Scenario: Agent terminal toast does not duplicate a hook notification
+#### Scenario: Claude Code terminal toast does not duplicate a hook notification
 - **GIVEN** a Claude Code session with `notification_level` `all`
 - **WHEN** its agent terminal sends `ESC ] 9 ; Needs input BEL`
 - **THEN** no program notification SHALL be sent
+
+#### Scenario: Codex approval request notifies
+- **GIVEN** a Codex session, `notification_level` `waiting`, the window unfocused
+- **WHEN** its agent terminal sends `ESC ] 9 ; approval-requested BEL`
+- **THEN** one desktop notification SHALL be sent with title the session name
+
+#### Scenario: Markup in the body is escaped
+- **WHEN** a shell terminal sends `ESC ] 9 ; a & <b>x</b> BEL`
+- **THEN** the body argument passed to `notify-send` SHALL be `a &amp; &lt;b&gt;x&lt;/b&gt;`
 
 #### Scenario: Program notification does not block an idle notification
 - **GIVEN** `notification_level` is `waiting`, the window is unfocused and a shell of session `A` sent a program notification at 10:00:00

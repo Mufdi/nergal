@@ -37,11 +37,13 @@ Alternatives considered:
 
 `spawn_aux_shell` passes `spawn_pty` the terminal key `aux_term_id(session_id, shell_id)`, `"<session>::<shell>"` (`pty.rs:2186`, `:2282`), and `spawn_pty` names it `session_id` in the reader thread. A free shell pane uses `"free::<shell>"`. The alert payload therefore carries `term_key` (the raw value), `session_id` (the owner: the part before `::`, or `null` when that part is `free`) and `pty_id`. A pure `owner_of(term_key) -> Option<&str>` does the split and is tested. The frontend title lookup, bell glow and prune all use the owner; progress is stored under the owner and the term key (D6).
 
-`spawn_pty` also knows `agent_session`. After `build_terminal_session` it calls `session.set_alert_identity(term_key, owner, pty_id, drop_toasts = agent_session)`, so the relay can label alerts and drop toasts from the agent terminal.
+After `build_terminal_session`, `spawn_pty` calls `session.set_alert_identity(term_key, owner, pty_id)` so the relay can label alerts. The relay never drops toasts for agents; D3 does that in the pump.
 
-### D3. Drop toasts from the agent terminal (reversible default)
+### D3. Drop toasts from a Claude Code agent terminal only (reversible default)
 
-Claude Code with `preferredNotifChannel` set to iterm2, kitty or ghostty, and Codex with `tui.notifications`, emit OSC 9, 99 or 777 for the same events Nergal already notifies through hooks (`input`, `attention`, `idle`). With `program` a waiting kind, each event would notify twice. So toasts from the main terminal of an agent session are dropped; toasts from auxiliary shells and free shells are kept; BEL and progress apply everywhere. To reverse, remove the `drop_toasts` flag in `spawn_pty` (one argument).
+Claude Code with `preferredNotifChannel` set to iterm2, kitty or ghostty emits OSC 9, 99 or 777 for the same events Nergal already notifies through hooks (`input`, `attention`, `idle`). Its hooks are installed (`Notification` row in `setup.rs:59-60`, plus stop, plan and question hooks), so a toast would notify twice. Codex is different: Nergal installs no `Notification` and no permission hook for Codex (`desktop-notification-policy`; the archived `codex-hooks-install` change drops `PermissionRequest`), and with `tui.notifications` Codex emits OSC 9 for `approval-requested`. That toast is the only signal that Codex waits for approval, so it is kept.
+
+Rule: toasts from the main terminal of a session whose agent resolves to Claude Code are dropped; every other toast is kept (Codex main terminal, aux shells, free shells). BEL and progress apply everywhere. The decision is made in the pump thread when it emits a `Notify`, by a pure `drops_agent_toast(term_key, owner, agent_id) -> bool` (`term_key == owner` and `agent_id == claude_code`), using `AgentRuntimeState::resolve(owner)` as `terminal_input` does (`pty.rs`, `agents.resolve(&session_id)`), because the agent registration may land after the PTY spawns. To reverse, make `drops_agent_toast` return `false`.
 
 ### D4. Policy lives in the existing frontend pipeline; flood control lives at the source
 
@@ -53,7 +55,7 @@ Alternatives: a backend `send_program` like `send_tracker` (duplicates policy; t
 
 ### D5. Flood limits: raw queue, limits at drain time, trailing edge, a pump thread
 
-The handler and `observe` only push raw alerts into the relay queue, stamped with the relay clock (`Arc<dyn Fn() -> Instant + Send + Sync>`; tests pass a fake clock). Limits are applied in `drain(now)`: toasts 2 s (first passes, later ones replace one held alert that passes when the window ends), bells 1 s (leading edge), progress 100 ms (newest held and passed at the end; state change and removal pass at once). `drain` also returns the next deadline.
+`observe` returns at once for any action that is not `Action::OperatingSystemCommand`, before it takes the relay lock: the parser emits one `Print` action per character, thousands per chunk. The handler and `observe` only push raw alerts into the relay queue, stamped with the relay clock (`Arc<dyn Fn() -> Instant + Send + Sync>`; tests pass a fake clock). Limits are applied in `drain(now)`: toasts 2 s (first passes, later ones replace one held alert that passes when the window ends), bells 1 s (leading edge), progress 100 ms (newest held and passed at the end). A state change or a removal passes at once and discards the held update, so a build that ends with `9;4;1;99` then `9;4;0` does not bring the bar back. On `close()` the held toast passes at once, then the removal; a held progress update is discarded. `drain` also returns the next deadline.
 
 The reader thread blocks in `read`, so it cannot flush a held alert. A small pump thread per terminal, spawned in `spawn_pty` with the app handle, loops on a `Condvar` with timeout: it wakes when the queue is non-empty or at the deadline, drains, and emits. The reader thread sets `closed` at EOF and the pump exits after its last drain. The reader thread no longer emits alerts itself. Order across `observe` and the handler inside one chunk is not guaranteed; limits are time windows and one chunk is one instant, so it does not matter.
 
@@ -63,7 +65,7 @@ Alternatives: flush from the `spawn_emitter` task (`emitter.rs:60`; it has no ap
 
 `observe` keeps `progress: Option<{state, value, last_report}>` per terminal. A sequence that equals the current state is reported again only when 5 seconds have passed since the last report (heartbeat; the frontend clears 15 s after the last alert, so a program that sits at 99 percent stays visible). `st=0` with no state emits nothing, because some prompts send `9;4;0` on every prompt. At EOF the relay queues a removal if a state exists, outside the `agent_session` branch of the reader thread.
 
-Frontend: `terminalProgressAtom = sessionScopedMapAtom<Record<termKey, Entry>>`, keyed by owner (`free` for free shells). A removal applies only to its own `term_key`. Timers live in a module `Map` keyed by `term_key`; `onPrune(value)` receives the inner record, so it clears the timer of each `term_key` in it. The 15 s expiry is the pure helper `progressExpired(updatedAt, now)`.
+Frontend: `terminalProgressAtom = sessionScopedMapAtom<Record<termKey, Entry>>`, keyed by owner (`free` for free shells); each entry keeps its `pty_id`. A removal applies only to its own `term_key` and only when its `pty_id` matches the stored one, so the late EOF removal of a replaced agent pty cannot clear the new one. A removal or a bell for an owner with no bucket creates nothing, and the listener ignores alerts for sessions that are no longer in `sessionNameMapAtom`, so a late alert after prune cannot resurrect state. Rows read progress through a derived atom per owner (`selectAtom` over `terminalProgressAtom` with a shallow-equal check, created once per row), so a build that updates 10 times a second re-renders one row, not all of them. Timers live in a module `Map` keyed by `term_key`; `onPrune(value)` receives the inner record, so it clears the timer of each `term_key` in it. The bell glow has the same shape: `terminalAlerts.ts` keeps a module `Map<ownerId, timeout>`; each bell restarts the 10 s timer and stores the expiry, the timer deletes the entry, and activation, `onPrune` and a new bell cancel or replace it (the existing glow works the same way through `startBlink` in `crossSession.ts`; a `useMemo` over `Date.now()` alone would never re-render). The 15 s expiry is the pure helper `progressExpired(updatedAt, now)`.
 
 ### D7. Progress UI
 
@@ -71,7 +73,8 @@ A 2 px bar from one component `TerminalProgressBar`, from `docs/design.md` §1.1
 
 Surfaces:
 - Sidebar row (`SessionRow`, `relative isolate`): bottom edge, showing the agent terminal's progress, else the most recently updated aux shell's. Free shells have no row.
-- Pane header: the bar for the pane's own terminal key only. When the frame is drawn (`paneFrameDrawn`), the strip sits at `top-0` of the pane's outer `relative` wrapper over the 2 px top border of the frame, so it covers no content. When the frame is not drawn (single pane or fullscreen) there is no border and no padding; the strip sits at the bottom edge of the wrapper and covers 2 px of the last canvas row. The frame itself is not `relative` (`paneFrameClass.ts`); do not anchor to it.
+- Agent pane and free shell pane header (`TerminalPane.tsx`): the bar for the pane's own terminal key only (`pane.sessionId`, or `freeShellKey(pane.shellId)`). When the frame is drawn (`paneFrameDrawn`), the strip sits at `top-0` of the pane's outer `relative` wrapper over the 2 px top border of the frame, so it covers no content. When the frame is not drawn (single pane or fullscreen) there is no border and no padding; the strip sits at the bottom edge of the wrapper and covers 2 px of the last canvas row. The frame itself is not `relative` (`paneFrameClass.ts`); do not anchor to it.
+- Auxiliary shells (quake and environment shells) are not drawn in `TerminalPane`; `src/components/quake/QuakeTerminal.tsx` draws them through `terminalService.showShell` with a tab strip (`h-7`, one `<span>` per shell, `sh.shellId`). The bar goes on the bottom edge of that shell's tab chip: the chip gets `relative`, the strip is `absolute inset-x-0 bottom-0`. The key is `auxTermKey(ownerSessionId, sh.shellId)` (`"<session>::<shell>"`, the same format as `aux_term_id` in `pty.rs`), with the owner being the session the quake overlay belongs to.
 
 ### D8. OSC 99: basic form
 
@@ -112,12 +115,12 @@ flowchart TD
 
 ## Risks
 
-- `notify-send` may render limited markup in the body. Text is stripped of control characters and cut, not escaped. Accepted; the builder checks on GNOME.
+- `notify-send` passes the body to servers that may render markup: KDE Plasma and dunst accept `<a href>` and `<img>` in the body. The body is therefore escaped (`&`, `<`, `>`) in `notify.rs` for every caller (Red test), after the control-character cleanup and cut.
 - Pump thread per terminal: one extra idle thread per PTY. It sleeps on a `Condvar` and exits at EOF.
 - The pump emits after dropping the relay lock; the handler runs under the session mutex and only takes the relay lock briefly.
 - A program that rings BEL on every error glows a background row at most once per second.
 - The bell and the notification use `activeSessionIdAtom`; the focus of one pane in a split is not modelled.
-- Dropping agent-terminal toasts hides a toast a user might want from an agent that has no hook (OpenCode, Pi are frozen). Reversible by D3.
+- Dropping Claude Code terminal toasts hides a toast the user might want if the hook path is off; reversible by D3. For Codex the toast is kept, so every Codex approval request now notifies when the window is unfocused, which is new behavior and the reason D3 changed.
 
 ## Out of scope
 

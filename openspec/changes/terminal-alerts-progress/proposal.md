@@ -6,7 +6,7 @@ Programs ask a terminal for attention in four ways: OSC 9 and OSC 777;notify not
 
 ## What Changes
 
-- Install an alert handler for BEL and read every toast (OSC 9, OSC 777;notify, OSC 99) from the parsed actions. Toasts from auxiliary and free shells become desktop notifications through the existing pipeline; toasts from the agent terminal of an agent session are dropped, because hooks already notify for the same events.
+- Install an alert handler for BEL and read every toast (OSC 9, OSC 777;notify, OSC 99) from the parsed actions. Toasts from auxiliary and free shells become desktop notifications through the existing pipeline; toasts from a Claude Code agent terminal are dropped, because its hooks already notify for the same events; Codex terminal toasts are kept, because Codex has no such hook.
 - Fix a pre-existing bug in `notify.rs`: `notify-send` received title and body without `--`, so text starting with `-` was parsed as an option. Program text from any process in the PTY would have widened the exposure.
 - Filter ConEmu OSC 9 commands (`9;9;<cwd>`, `9;12` and others) so prompt integrations do not notify.
 - Add a new notification kind `program` to `desktop-notification-policy`. It notifies at levels `all` and `waiting`, never at `none`, never while the Nergal window has the focus.
@@ -25,7 +25,7 @@ None.
 ### Modified Capabilities
 
 - `terminal-wezterm`: ADDED requirements for the alert handler, OSC 99, BEL and OSC 9;4 progress parsing.
-- `desktop-notification-policy`: MODIFIED "Notification kinds and level" (new `program` kind); ADDED "Terminal program notifications are limited per session" (also the `notify-send` `--` rule).
+- `desktop-notification-policy`: MODIFIED "Notification kinds and level" (new `program` kind); ADDED "Terminal program notifications are limited per terminal" (also the `notify-send` `--` rule).
 - `session-state-indicators`: ADDED requirements for the bell glow and the progress bar.
 
 ## Impact

@@ -38,19 +38,21 @@ The terminal changes of the FRI-678 batch are built one after the other on one b
 
 ## Plan
 
-### Phase 1. `notify.rs` argument fix (independent, first)
+### Phase 1. `notify.rs` argument and body fix (independent, first)
+
+- Add pure `escape_notify_body(body) -> String` replacing `&`, `<`, `>` with `&amp;`, `&lt;`, `&gt;` (in that order for `&`), applied inside `notify_send_args` to the body only.
 
 - Extract `pub(crate) fn notify_send_args(title: &str, body: &str) -> Vec<std::ffi::OsString>` returning `["--app-name=nergal", "--expire-time=4000", "--urgency=normal", "--", title, body]`; `send` uses it. Gate with `#[cfg(target_os = "linux")]` like the call site, and keep the test cfg-gated.
 
 ### Phase 2. Backend: `terminal/alerts.rs` (pure, unit-testable)
 
-- Types: `RawAlert` (`Bell`, `Notify{title, body}`, `Progress(ProgressUpdate)`, stamped with the clock time), `OutAlert` (`Bell`, `Notify`, `Progress`), `ProgressUpdate{state: Option<ProgressState>, value: Option<u8>}`, `ProgressState`, `AlertIdentity{term_key, owner: Option<String>, pty_id, drop_toasts}`.
+- Types: `RawAlert` (`Bell`, `Notify{title, body}`, `Progress(ProgressUpdate)`, stamped with the clock time), `OutAlert` (`Bell`, `Notify`, `Progress`), `ProgressUpdate{state: Option<ProgressState>, value: Option<u8>}`, `ProgressState`, `AlertIdentity{term_key, owner: Option<String>, pty_id}`.
 - `AlertRelay` = `Arc<Shared>` with `Mutex<Inner>` + `Condvar` + injected clock `Arc<dyn Fn() -> Instant + Send + Sync>`. `Inner` holds the raw queue, identity, the held toast, held progress, last bell, last toast, `progress` state with `last_report`, the pending OSC 99 chunk, and `closed`.
 - `bell_handler(&self) -> Box<dyn AlertHandler>`: pushes `RawAlert::Bell` for `Alert::Bell`, ignores everything else.
-- `observe(&self, action: &Action)`: `SystemNotification(text)` (drop when the text parses as 1..=12), `RxvtExtension(["notify", title, rest...])` (body = rest joined with `;`, a single field is the body), `Unspecified(params)` dispatched on `params[0]`: `"9"` (`params[1] == "4"` progress; numeric 1..=12 ignored; otherwise rejoin `params[1..]` as a toast), `"99"` (OSC 99 per D8). Toasts are dropped when `identity.drop_toasts`.
+- `observe(&self, action: &Action)`: `SystemNotification(text)` (drop when the text parses as 1..=12), `RxvtExtension(["notify", title, rest...])` (body = rest joined with `;`, a single field is the body), `Unspecified(params)` dispatched on `params[0]`: `"9"` (`params[1] == "4"` progress; numeric 1..=12 ignored; otherwise rejoin `params[1..]` as a toast), `"99"` (OSC 99 per D8). Return at once for any action that is not `Action::OperatingSystemCommand`, before locking.
 - `sanitize(text, max_chars)`: drop `char::is_control`, then `chars().take(max)`; title 80, body 400; empty title and body drops the toast.
 - `owner_of(term_key: &str) -> Option<&str>`: `split_once("::")` first part, `None` when it is `free`; a key with no `::` is its own owner.
-- `drain(&self, now) -> (Vec<OutAlert>, Option<Instant>)` applies the limits of D5 and D6; `wait_drain(&self) -> Option<Vec<OutAlert>>` blocks on the `Condvar` until work or a deadline and returns `None` after `closed` and an empty final drain; `close(&self)` sets `closed` and queues a progress removal if a state exists.
+- `drain(&self, now) -> (Vec<OutAlert>, Option<Instant>)` applies the limits of D5 and D6; `wait_drain(&self) -> Option<Vec<OutAlert>>` blocks on the `Condvar` until work or a deadline and returns `None` after `closed` and an empty final drain; `close(&self)` sets `closed`, flushes the held toast at once, discards a held progress update and queues a progress removal if a state exists. A progress state change or removal discards the held progress update.
 - Edge cases: `pr` parsed as `u32` then clamped to 100; `9;4;2` and `9;4;4` without `pr` keep the stored value; `st=0` with no state emits nothing; an unchanged state emits only after 5 s.
 
 ### Phase 3. Session wiring (`session.rs`)
@@ -61,14 +63,14 @@ The terminal changes of the FRI-678 batch are built one after the other on one b
 
 ### Phase 4. Emit (`pty.rs`)
 
-- In `spawn_pty`, right after `build_terminal_session`: `session.set_alert_identity(AlertIdentity{ term_key: session_id, owner: owner_of(session_id), pty_id, drop_toasts: agent_session })` and take `let relay = session.alerts()` before the session is wrapped in the handle.
-- Spawn the pump thread: `while let Some(batch) = relay.wait_drain() { for alert in batch { emit } }`. Emit `terminal:alert` `{term_key, session_id, pty_id, kind, title, body}` and `terminal:progress` `{term_key, session_id, pty_id, state, value}` through free functions `alert_payload` and `progress_payload`.
+- In `spawn_pty`, right after `build_terminal_session`: `session.set_alert_identity(AlertIdentity{ term_key: session_id, owner: owner_of(session_id), pty_id, })` and take `let relay = session.alerts()` before the session is wrapped in the handle.
+- Pure `drops_agent_toast(term_key, owner, agent_id) -> bool` (true only when `term_key == owner` and the agent is Claude Code). Spawn the pump thread: `while let Some(batch) = relay.wait_drain() { for alert in batch { if Notify and drops_agent_toast(.., agents.resolve(owner)) { continue } emit } }`. Emit `terminal:alert` `{term_key, session_id, pty_id, kind, title, body}` and `terminal:progress` `{term_key, session_id, pty_id, state, value}` through free functions `alert_payload` and `progress_payload`.
 - Reader thread: remove nothing from the existing flow; after the loop (outside `if agent_session {} else {}`) call `relay.close()`.
 
 ### Phase 5. Frontend stores and listeners
 
-- `src/stores/terminalProgress.ts`: `ProgressEntry{state, value, updatedAt}`, `terminalProgressAtom = sessionScopedMapAtom<Record<string, ProgressEntry>>({}, clearTimersOf)`, pure `applyTerminalProgress(prev, payload, now)` (keyed `owner ?? "free"` then `term_key`; a removal touches only its own `term_key`), pure `progressExpired(updatedAt, now)`, pure `rowProgress(record, ownerId)` (agent terminal first, else newest aux), and timers in a module `Map` keyed by `term_key`.
-- `src/stores/terminalAlerts.ts`: `terminalBellAtom = sessionScopedMapAtom<number>()`, `applyBell`, `clearBell`, `bellGlowActive`, `BELL_GLOW_MS = 10_000`.
+- `src/stores/terminalProgress.ts`: `ProgressEntry{state, value, ptyId, updatedAt}`, `terminalProgressAtom = sessionScopedMapAtom<Record<string, ProgressEntry>>({}, clearTimersOf)`, pure `applyTerminalProgress(prev, payload, now)` (keyed `owner ?? "free"` then `term_key`; a removal touches only its own `term_key` and only when `ptyId` matches; a removal or update for a missing bucket creates none), and a per-owner derived atom `rowProgressAtomFor(owner)` built with `selectAtom` and a shallow-equal check, pure `progressExpired(updatedAt, now)`, pure `rowProgress(record, ownerId)` (agent terminal first, else newest aux), and timers in a module `Map` keyed by `term_key`.
+- `src/stores/terminalAlerts.ts`: `terminalBellAtom = sessionScopedMapAtom<number>(...)` with `onPrune` cancelling the owner's timer, a module `Map<ownerId, timeout>` (each bell restarts it, activation and prune cancel it, expiry deletes the entry; model: `startBlink` in `src/stores/crossSession.ts:82-94`), `applyBell`, `clearBell`, `bellGlowActive`, `BELL_GLOW_MS = 10_000`.
 - `src/stores/hooks.ts`: listeners for `terminal:alert` and `terminal:progress` beside `terminal:kitty-capped`. Notify: title from the program, else the owner name from `sessionNameMapAtom`, else `Terminal`. Bell: ignore when `session_id` is null or equals the active session. A subscription on `activeSessionIdAtom` clears that session's bell; check `sessionActivation.ts` for an existing hook first.
 - `src/lib/notificationPolicy.ts`: add `"program"`.
 - `src/lib/types.ts`: payload interfaces.
@@ -77,12 +79,13 @@ The terminal changes of the FRI-678 batch are built one after the other on one b
 
 - `TerminalProgressBar.tsx` with pure `progressBarModel(entry)`.
 - `SessionRow.tsx`: bar at the bottom edge from `rowProgress`; bell glow through the existing `data-session-glow` span with `NEUTRAL_SESSION_COLOR` when no conversation glow is set.
+- `src/components/quake/QuakeTerminal.tsx`: aux shells are drawn here (`terminalService.showShell`, `region: "quake"`, tab strip at the `h-7` row, one `<span key={sh.shellId}>` per shell). Add `relative` to the chip and a `TerminalProgressBar` at its bottom edge with key `auxTermKey(ownerSessionId, sh.shellId)`; add the pure helper `auxTermKey` beside `freeShellKey` in `src/lib/shellPane.ts` (same `"<session>::<shell>"` format as `aux_term_id`).
 - `TerminalPane.tsx`: bar for the pane's own terminal key (the session id for an agent pane, the shell key for a shell pane; resolve it where the pane already knows it and add a pure helper `paneTerminalKey(pane)` with a test); placement per D7.
 - `globals.css`: reduced-motion rule for the stripe.
 
 ### Phase 7. Docs
 
-- Add `terminal:alert` and `terminal:progress` to the event list in `docs/architecture.md`.
+- `docs/architecture.md` has no event list (it only mentions `emit()` near lines 66 and 75). Add a short "Terminal alerts" paragraph after that IPC discussion naming `terminal:alert` and `terminal:progress`, the pump thread and the trailing-edge limits.
 
 ## Per-phase risk
 
@@ -93,7 +96,7 @@ The terminal changes of the FRI-678 batch are built one after the other on one b
 | 2 | The handler runs under the session mutex. | It only locks the relay briefly and never emits. |
 | 3 | A toast in the same chunk as a bell reorders. | Accepted (D5). |
 | 4 | Pump thread leaks. | `close()` at EOF; test that `wait_drain` returns `None` after `close`. |
-| 4 | `drop_toasts` hides a wanted toast. | Reversible (D3). |
+| 4 | `drops_agent_toast` hides a wanted toast. | Reversible (D3); Codex main terminal is never dropped. |
 | 5 | Timers survive a pruned session. | `onPrune` clears the timers of every `term_key` in the stored record; test. |
 | 6 | Bar covers canvas content when no frame is drawn. | 2 px strip on the last row in that case; manual check in task 6.5. |
 

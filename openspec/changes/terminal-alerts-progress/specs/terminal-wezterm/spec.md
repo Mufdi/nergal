@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Terminal alerts reach Nergal
-Every terminal SHALL install an alert handler on its wezterm-term `Terminal` for BEL, and SHALL read toast notifications from the parsed actions: OSC 9 (including text that contains `;`), OSC 777;notify and OSC 99. Each alert SHALL carry the terminal key (`<session>` for the agent terminal, `<session>::<shell>` for an auxiliary shell, `free::<shell>` for a free shell pane), the owning session id (`null` for a free shell) and the pty id. Toast text SHALL have control characters removed; the title SHALL be cut to 80 characters and the body to 400. A toast whose title and body are both empty after cleaning SHALL be dropped. An OSC 9 whose whole text is a number from 1 to 12 is a ConEmu command, not a notification, and SHALL be dropped; so SHALL `OSC 9;<n>;...` for `n` from 1 to 12 except 4. The body of OSC 777;notify SHALL keep `;` characters after the title. A toast from the agent terminal of an agent session SHALL be dropped, because Claude Code and Codex notify through Nergal hooks; toasts from auxiliary shells and free shells SHALL be kept. BEL and progress SHALL apply to every terminal.
+Every terminal SHALL install an alert handler on its wezterm-term `Terminal` for BEL, and SHALL read toast notifications from the parsed actions: OSC 9 (including text that contains `;`), OSC 777;notify and OSC 99. Each alert SHALL carry the terminal key (`<session>` for the agent terminal, `<session>::<shell>` for an auxiliary shell, `free::<shell>` for a free shell pane), the owning session id (`null` for a free shell) and the pty id. Toast text SHALL have control characters removed; the title SHALL be cut to 80 characters and the body to 400. A toast whose title and body are both empty after cleaning SHALL be dropped. An OSC 9 whose whole text is a number from 1 to 12 is a ConEmu command, not a notification, and SHALL be dropped; so SHALL `OSC 9;<n>;...` for `n` from 1 to 12 except 4. The body of OSC 777;notify SHALL keep `;` characters after the title. A toast from the agent terminal of a Claude Code session SHALL be dropped, because Claude Code notifies through Nergal hooks (`Notification`, `Stop`, plan and question hooks). A toast from the agent terminal of a Codex session SHALL be kept: Codex installs no `Notification` or permission hook, so its OSC 9 approval request is the only signal. Toasts from auxiliary shells and free shells SHALL be kept. BEL and progress SHALL apply to every terminal.
 
 #### Scenario: OSC 9 becomes a program notification
 - **GIVEN** an auxiliary shell `S1::x1` of session `S1`
@@ -32,18 +32,23 @@ Every terminal SHALL install an alert handler on its wezterm-term `Terminal` for
 - **WHEN** an OSC 777 notify carries a 200-character title and a 1000-character body
 - **THEN** the reported title SHALL have 80 characters and the body 400
 
-#### Scenario: Agent terminal toasts are dropped
+#### Scenario: Claude Code terminal toasts are dropped
 - **GIVEN** the agent terminal of a Claude Code session
 - **WHEN** it receives `ESC ] 9 ; Needs input BEL`, an OSC 777 notify and an OSC 99 notification
-- **THEN** it SHALL report no notify alert
-- **AND** a BEL and an `OSC 9;4;1;50` on the same terminal SHALL still be reported
+- **THEN** no notify alert SHALL be emitted to the frontend
+- **AND** a BEL and an `OSC 9;4;1;50` on the same terminal SHALL still be emitted
+
+#### Scenario: Codex terminal toasts are kept
+- **GIVEN** the agent terminal of a Codex session
+- **WHEN** it receives `ESC ] 9 ; approval-requested BEL`
+- **THEN** one notify alert SHALL be emitted to the frontend
 
 #### Scenario: Free shell has no owner
 - **WHEN** the terminal `free::x9` receives `ESC ] 9 ; Done BEL`
 - **THEN** the notify alert SHALL carry owner `null` and terminal key `free::x9`
 
 ### Requirement: Alerts are limited with a trailing edge
-The terminal SHALL apply flood limits when alerts are drained, from a drain loop that wakes at the next deadline, so a held alert is delivered even when no more PTY bytes arrive. Notify alerts SHALL pass at most one per 2 seconds per terminal: the first passes at once, later ones in the window replace one held alert, and the held alert (the newest) SHALL pass when the window ends. Bell alerts SHALL pass at most one per second, extras dropped. Progress alerts SHALL pass at most one per 100 ms; a held progress update (the newest) SHALL pass when the 100 ms ends, and a change of state or a removal SHALL pass at once.
+The terminal SHALL apply flood limits when alerts are drained, from a drain loop that wakes at the next deadline, so a held alert is delivered even when no more PTY bytes arrive. Notify alerts SHALL pass at most one per 2 seconds per terminal: the first passes at once, later ones in the window replace one held alert, and the held alert (the newest) SHALL pass when the window ends. Bell alerts SHALL pass at most one per second, extras dropped. Progress alerts SHALL pass at most one per 100 ms; a held progress update (the newest) SHALL pass when the 100 ms ends, and a change of state or a removal SHALL pass at once and discard the held update. When the terminal closes, a held toast SHALL pass at once, before the progress removal, and a held progress update SHALL be discarded.
 
 #### Scenario: Burst keeps the last toast
 - **WHEN** a shell terminal receives `ESC ] 9 ; Step 1 done BEL` at t=0 and `ESC ] 9 ; Build finished BEL` at t=1.0 s
@@ -56,6 +61,18 @@ The terminal SHALL apply flood limits when alerts are drained, from a drain loop
 #### Scenario: Bell burst is debounced
 - **WHEN** 50 BEL bytes arrive within 200 ms
 - **THEN** the terminal SHALL pass one bell alert
+
+#### Scenario: A removal discards the held update
+- **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 99 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 100 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 0 BEL` at t=20 ms
+- **THEN** the alerts SHALL be 99 and the removal, and nothing SHALL pass after the removal
+
+#### Scenario: A state change discards the held update
+- **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 50 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 60 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 2 BEL` at t=20 ms
+- **THEN** the last alert SHALL be the error state and nothing SHALL pass after it
+
+#### Scenario: A held toast passes when the terminal closes
+- **WHEN** a shell terminal receives two OSC 9 toasts within 100 ms and then its PTY closes
+- **THEN** the first toast SHALL pass at once, the second SHALL pass at close, with no wait for the 2-second window
 
 #### Scenario: Fast progress ends on the last value
 - **WHEN** 100 sequences `ESC ] 9 ; 4 ; 1 ; N BEL` with N from 1 to 100 arrive within 50 ms and no more bytes follow

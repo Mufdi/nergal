@@ -1,5 +1,6 @@
 import { appStore } from "@/stores/jotaiStore";
-import { activeTabStateAtom, openTabAction, type Tab } from "@/stores/rightPanel";
+import { activeTabStateAtom, openTabAction, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
+import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
 
 export interface ResolvedPath {
   path: string;
@@ -19,9 +20,53 @@ export function findFileTab(tabs: Tab[], sessionId: string, resolved: ResolvedPa
   );
 }
 
+function baseKey(sessionId: string): string | null {
+  for (const ws of appStore.get(workspacesAtom)) {
+    const session = ws.sessions.find((s) => s.id === sessionId);
+    if (session) return session.worktree_path ?? `workspace:${session.workspace_id}`;
+  }
+  return null;
+}
+
+// A relative path means a different file under another base, so it only counts as the same file
+// when both sessions resolve to one base; an absolute spelling is unambiguous.
+function findDirtyFileTabAnywhere(
+  sessionId: string,
+  resolved: ResolvedPath,
+): { stateKey: string; tab: Tab } | undefined {
+  const ownBase = baseKey(sessionId);
+  for (const [stateKey, state] of Object.entries(appStore.get(tabStateMapAtom))) {
+    for (const tab of state.tabs) {
+      if (tab.type !== "file" || !tab.dirty || typeof tab.data?.path !== "string") continue;
+      const path = tab.data.path;
+      if (path === resolved.path || path === resolved.alias) return { stateKey, tab };
+      if (path !== resolved.rel) continue;
+      const tabSession = tab.data.sessionId;
+      if (tabSession === sessionId) return { stateKey, tab };
+      if (typeof tabSession === "string" && ownBase !== null && baseKey(tabSession) === ownBase) {
+        return { stateKey, tab };
+      }
+    }
+  }
+  return undefined;
+}
+
 export function openFileTab(params: { resolved: ResolvedPath; sessionId: string; line: number | null }): void {
   const { resolved, sessionId } = params;
   const line = params.line ?? undefined;
+  const dirty = findDirtyFileTabAnywhere(sessionId, resolved);
+  if (dirty) {
+    if (dirty.stateKey !== appStore.get(activeSessionIdAtom)) {
+      appStore.set(tabStateMapAtom, (prev) => ({
+        ...prev,
+        [dirty.stateKey]: { ...prev[dirty.stateKey], activeTabId: dirty.tab.id },
+      }));
+      appStore.set(activeSessionIdAtom, dirty.stateKey);
+      return;
+    }
+    appStore.set(openTabAction, { tab: { id: dirty.tab.id, type: "file", label: dirty.tab.label, data: dirty.tab.data } });
+    return;
+  }
   const tabs = appStore.get(activeTabStateAtom).tabs;
   const match = findFileTab(tabs, sessionId, resolved);
   if (match) {

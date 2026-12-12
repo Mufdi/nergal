@@ -9,7 +9,7 @@ vi.mock("@/lib/tauri", () => ({
 import { findFileTab, openFileTab, type ResolvedPath } from "@/lib/openFileTab";
 import { appStore } from "@/stores/jotaiStore";
 import { activeTabStateAtom, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
-import { activeSessionIdAtom } from "@/stores/workspace";
+import { activeSessionIdAtom, workspacesAtom, type Session, type Workspace } from "@/stores/workspace";
 
 const S = "session-open-file-tab";
 const resolved: ResolvedPath = {
@@ -98,3 +98,76 @@ describe("openFileTab", () => {
     expect(fileTabs()[0].data?.line).toBe(42);
   });
 });
+
+describe("openFileTab across sessions", () => {
+  const S2 = "session-other";
+  const session = (id: string, worktree: string | null, workspace = "w1"): Session => ({
+    id,
+    name: id,
+    workspace_id: workspace,
+    worktree_path: worktree,
+    worktree_branch: null,
+    merge_target: null,
+    status: "idle",
+    created_at: 1,
+    updated_at: 1,
+  });
+
+  function seedBoth(active: Tab[], other: Tab[]) {
+    appStore.set(tabStateMapAtom, {
+      [S]: { tabs: active, activeTabId: null, previewTabId: null },
+      [S2]: { tabs: other, activeTabId: null, previewTabId: null },
+    });
+  }
+
+  function seedWorkspaces(a: Session, b: Session) {
+    appStore.set(workspacesAtom, [
+      { id: "w1", name: "w1", repo_path: "repo", sessions: [a, b], created_at: 1, is_git: true } as Workspace,
+    ]);
+  }
+
+  beforeEach(() => {
+    appStore.set(activeSessionIdAtom, S);
+    appStore.set(workspacesAtom, []);
+    seed([]);
+  });
+
+  it("gives a clean tab of another session its own second tab and leaves the first untouched", () => {
+    const other = fileTab("file:src/a.ts", "src/a.ts", S2);
+    seed([other]);
+    openFileTab({ resolved, sessionId: S, line: 42 });
+    const tabs = fileTabs();
+    expect(tabs.map((t) => t.id)).toEqual(["file:src/a.ts", `file:${S}:src/a.ts`]);
+    expect(tabs[0].data).toMatchObject({ sessionId: S2, line: 5 });
+    expect(tabs[1].data).toMatchObject({ sessionId: S, line: 42 });
+    expect(appStore.get(activeTabStateAtom).activeTabId).toBe(`file:${S}:src/a.ts`);
+  });
+
+  it("activates a dirty tab that lives in another session instead of opening a second editor", () => {
+    seedBoth([], [fileTab("file:/work/proj/src/a.ts", "/work/proj/src/a.ts", S2, { dirty: true })]);
+    openFileTab({ resolved, sessionId: S, line: 42 });
+    expect(appStore.get(tabStateMapAtom)[S].tabs).toHaveLength(0);
+    expect(appStore.get(activeSessionIdAtom)).toBe(S2);
+    const state = appStore.get(tabStateMapAtom)[S2];
+    expect(state.tabs).toHaveLength(1);
+    expect(state.activeTabId).toBe("file:/work/proj/src/a.ts");
+    expect(state.tabs[0].data).toMatchObject({ sessionId: S2, line: 5 });
+  });
+
+  it("matches a dirty relative-path tab of another session only when both share one base", () => {
+    const dirty = fileTab("file:src/a.ts", "src/a.ts", S2, { dirty: true });
+    seedWorkspaces(session(S, null), session(S2, null));
+    seedBoth([], [dirty]);
+    openFileTab({ resolved, sessionId: S, line: 42 });
+    expect(appStore.get(tabStateMapAtom)[S].tabs).toHaveLength(0);
+    expect(appStore.get(activeSessionIdAtom)).toBe(S2);
+
+    appStore.set(activeSessionIdAtom, S);
+    seedWorkspaces(session(S, "/wt/one"), session(S2, "/wt/two"));
+    seedBoth([], [dirty]);
+    openFileTab({ resolved, sessionId: S, line: 42 });
+    expect(appStore.get(tabStateMapAtom)[S].tabs).toHaveLength(1);
+    expect(appStore.get(activeSessionIdAtom)).toBe(S);
+  });
+});
+

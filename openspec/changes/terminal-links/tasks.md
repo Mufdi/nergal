@@ -61,3 +61,11 @@
 - [ ] 7.9 Manual walk: print `🚀 https://example.com` and `✅ src/<file>:5`; Ctrl+hover underlines exactly the link cells, not shifted. Hover a link on the prompt row and confirm the caret stays drawn and a selection stays highlighted. Scroll with the wheel over an underlined link and confirm the underline follows or clears. Ctrl+click an existing path twice with the same line after scrolling the editor: the tab activates, no re-scroll.
 - [ ] 7.10 Manual walk: print `中文 https://example.com` with a colored background and confirm both CJK characters draw full width with no gaps or bands, and the link underline is exact.
 - [ ] 7.11 Manual walk: open `src/<file>` from the file browser, type an edit without saving, then Ctrl+click that file's path in the terminal: exactly one tab for the file remains, it activates with the unsaved edit and the line unchanged. Repeat with a clean tab opened from the file browser: Ctrl+click `src/<file>:42` moves that same tab to line 42 and opens no second tab. Press the mouse over the left margin of the pane while a link is underlined, then start a drag from a link: the underline clears at the press and during the drag. In Claude Code or vim with mouse reporting, Ctrl+click the word `and/or`: the app receives the click. Hold Ctrl, Alt+Tab away, release Ctrl, come back while output streams: no underline appears.
+
+## 8. Review fixes
+
+- [x] 8.1 Test (Red) then fix: a detected `file://` candidate is confirmed by the resolver like a path (`src/components/terminal/linkTarget.ts`, `linkTarget.test.ts`) and free shells detect URLs only.
+- [x] 8.2 Test (Red) then fix: a dirty tab of the same file in any session is activated instead of opening a second editor (`src/lib/openFileTab.ts`, `openFileTab.test.ts`); design D8 updated with the fallback id and the cross-session rule.
+- [x] 8.3 Tests: `openFileTab` `taken` branch, `wordRangeIn` (`wordRange.ts`, `wordRange.test.ts`), repeated Ctrl+click on the same line (`openFileTabRepeat.test.ts`), free shell filter.
+- [x] 8.4 Nits: Ctrl state from the event type, no repaint when the hover spans did not change (`spansEqual`), removed unused `LinkHover.osc8Uri`.
+

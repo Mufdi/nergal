@@ -32,7 +32,9 @@ import { imageLayers } from "./imageLayers";
 import { FontAtlas, measureFont, type FontMetrics } from "./fontAtlas";
 import { cellSpan, ownerCol } from "./cellSpan";
 import { linkAtCell, rowChain, type LinkKind, type LinkSpan } from "./linkDetect";
-import { cellInSpans, hoverAfter, hoverNeedsRefresh, hyperlinkRun, resolveHover, spanRows, type CacheState } from "./linkHover";
+import { cellInSpans, hoverAfter, hoverNeedsRefresh, hyperlinkRun, resolveHover, spanRows, spansEqual, type CacheState } from "./linkHover";
+import { normalizeDetected } from "./linkTarget";
+import { wordRangeIn } from "./wordRange";
 import { clickRoute, handleDeferredPath, openTerminalUri, type ClickCandidate } from "./linkClick";
 import { createResolveCache } from "./linkResolveCache";
 import { openFileTab, type ResolvedPath } from "@/lib/openFileTab";
@@ -61,6 +63,7 @@ import { shouldPassThrough } from "./passThrough";
 import { isOnScreen } from "./paneVisibility";
 import { focusedPaneKey } from "@/lib/paneLayout";
 import { paneLayoutAtom } from "@/stores/workspace";
+import { reopenSessionState } from "@/stores/sessionScope";
 
 const ATTACH_ATTEMPTS = 20;
 const ATTACH_RETRY_MS = 100;
@@ -87,7 +90,6 @@ type BitmapCache = ImageCache<DrawableBitmap>;
 
 interface LinkHover {
   spans: LinkSpan[];
-  osc8Uri: string | null;
 }
 
 interface Entry {
@@ -271,7 +273,7 @@ if (typeof window !== "undefined") {
     if (e.code !== "ControlLeft" && e.code !== "ControlRight") return;
     for (const entry of entries.values()) {
       if (!entry.lastPointer || entry.isDragging) continue;
-      refreshLinkHover(entry, entry.lastPointer.cell, e.ctrlKey);
+      refreshLinkHover(entry, entry.lastPointer.cell, e.type === "keydown");
     }
   };
   window.addEventListener("keydown", onCtrlChange, { capture: true });
@@ -856,6 +858,7 @@ async function showTerminal(opts: {
 
         paintAll(entry);
         entries.set(key, entry);
+        reopenSessionState(key);
         let hiddenAtEnd = false;
         if (region === "center") {
           const assigned = assignedPaneOf(key);
@@ -1547,12 +1550,10 @@ function linkTargetAt(entry: Entry, cell: CellCoord, withDetection: boolean): Li
     return target;
   }
   if (!withDetection) return target;
-  const match = linkAtCell(entry.grid, entry.wrapped, cell.row, cell.col);
+  const raw = linkAtCell(entry.grid, entry.wrapped, cell.row, cell.col);
+  const match = raw ? normalizeDetected(raw, entry.ownerSessionId === FREE_SHELL_OWNER) : null;
   if (!match) return target;
-  if (match.kind === "path") {
-    if (entry.ownerSessionId === FREE_SHELL_OWNER) return target;
-    target.cacheState = resolveCache.get(resolveKey(entry, match.text)).state;
-  }
+  if (match.kind === "path") target.cacheState = resolveCache.get(resolveKey(entry, match.text)).state;
   target.detected = match;
   return target;
 }
@@ -1568,7 +1569,7 @@ function computeLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): LinkHov
   });
   const { detected } = target;
   if (detected?.kind === "path" && target.cacheState === "unknown" && ctrl) requestResolve(entry, detected.text);
-  return spans.length > 0 ? { spans, osc8Uri: target.osc8Uri } : null;
+  return spans.length > 0 ? { spans } : null;
 }
 
 function requestResolve(entry: Entry, token: string): void {
@@ -1583,9 +1584,10 @@ function requestResolve(entry: Entry, token: string): void {
 
 function setLinkHover(entry: Entry, next: LinkHover | null): number[] {
   const rows = new Set([...spanRows(entry.linkHover?.spans), ...spanRows(next?.spans)]);
+  const unchanged = spansEqual(entry.linkHover?.spans, next?.spans);
   entry.linkHover = next;
   entry.canvas.style.cursor = next ? "pointer" : "default";
-  return [...rows];
+  return unchanged ? [] : [...rows];
 }
 
 function refreshLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): void {
@@ -1680,23 +1682,7 @@ async function openDetectedPath(entry: Entry, token: string): Promise<void> {
 
 function wordRangeAt(entry: Entry, cell: CellCoord): { startCol: number; endCol: number } | null {
   const row = entry.grid[cell.row];
-  if (!row) return null;
-  const ch = row[cell.col]?.ch;
-  if (ch === undefined || ch === " ") return null;
-  let startCol = ownerCol(row, cell.col);
-  if (row[startCol]?.ch === "") return null;
-  while (startCol > 0) {
-    const prev = row[startCol - 1]?.ch;
-    if (prev === undefined || prev === " ") break;
-    startCol -= 1;
-  }
-  let endCol = cell.col;
-  while (endCol < entry.cols - 1) {
-    const next = row[endCol + 1]?.ch;
-    if (next === undefined || next === " ") break;
-    endCol += 1;
-  }
-  return { startCol, endCol };
+  return row ? wordRangeIn(row, entry.cols, cell.col) : null;
 }
 
 function pointerCell(entry: Entry, e: MouseEvent): CellCoord {

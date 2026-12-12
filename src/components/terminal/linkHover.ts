@@ -26,6 +26,15 @@ export function cellInSpans(spans: LinkSpan[] | null | undefined, row: number, c
   return spans.some((s) => s.row === row && col >= s.startCol && col <= s.endCol);
 }
 
+export function spansEqual(a: LinkSpan[] | null | undefined, b: LinkSpan[] | null | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return (
+    left.length === right.length &&
+    left.every((s, i) => s.row === right[i].row && s.startCol === right[i].startCol && s.endCol === right[i].endCol)
+  );
+}
+
 export function spanRows(spans: LinkSpan[] | null | undefined): number[] {
   if (!spans) return [];
   return [...new Set(spans.map((s) => s.row))].sort((a, b) => a - b);

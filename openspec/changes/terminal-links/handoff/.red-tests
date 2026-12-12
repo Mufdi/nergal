@@ -7,5 +7,5 @@ ec2d1aea2b4d3b7771aed8200364bf52556c799b  src/components/terminal/linkDetect.tes
 e714a993b21e2ac0aade813f1870a6755dbb13f4  src/components/terminal/linkClick.test.ts
 0280597a2f3fc751a4cc942a084613386e3ff2f6  src/components/terminal/linkResolveCache.test.ts
 43253d6f3d74af312418f3d9fb15f4c2bac17af1  src/stores/rightPanelFileLine.test.ts
-479ddc8102b874dc960a543bb4a40d0ab2230791  src/lib/openFileTab.test.ts
+ea3e829563cb692224d3b4ea92c6ef5534dfa016  src/lib/openFileTab.test.ts
 e0808db285d16566a2d9dffb9190986ade779a02  src/components/terminal/fontAtlas.test.ts

@@ -189,7 +189,7 @@ The registry SHALL hold `branch.list` (`workspace_id`, the Nergal branches with 
 
 ### Requirement: Ship and PR commands
 
-The registry SHALL hold `ship.run` (`message?`, `pr_title`, `pr_body`, `auto_merge?`, `target_branch?`), `ship.preview`, `pr.create` (`title`, `body`), `pr.status` (the PR of the session branch and whether `gh` is available), `pr.list` (`workspace_id`), `pr.diff` (`workspace_id`, `pr_number`), `pr.checks` (`session_id`, or `workspace_id` with `pr_number`), `pr.merge` (`workspace_id`, `pr_number`, `strategy?` of `squash`, `merge` or `rebase`, default `squash`), `pr.auto-merge` (`pr_number`) and `git.merge` (`target_branch`, a local squash merge of the session branch into the target). `ship.run`, `pr.create`, `pr.merge`, `pr.auto-merge` and `git.merge` SHALL be destructive (`pr.create` publishes agent-written text to an external service, like a push). A command that needs `gh` SHALL answer `gh_unavailable` before any dialog. `target`, `target_branch` and `branch_name` values SHALL be valid branch names that do not start with `-`, checked before any dialog. `ship.preview`, `pr.status`, `pr.list`, `pr.diff` and `pr.checks` SHALL be read-only. `ship.run` SHALL run commit, push and PR in the order of the ship flow, SHALL emit `ship:progress` for each stage, and SHALL return the PR info. `pr.create` SHALL return the PR URL. A merge that is blocked by a conflict SHALL fail with `failed` and a message that holds `mergeable=false`. When `gh` is not installed, a command that needs it SHALL fail with `gh_unavailable`. `git.merge` SHALL return `{success, conflict, message}`, SHALL report a conflict as `ok` with `conflict: true`, as the dialog does, and SHALL report any other failure (`success: false` and `conflict: false`) as `failed` with the message.
+The registry SHALL hold `ship.run` (`message?`, `pr_title`, `pr_body`, `auto_merge?`, `target_branch?`), `ship.preview`, `pr.create` (`title`, `body`), `pr.status` (the PR of the session branch and whether `gh` is available), `pr.list` (`workspace_id`), `pr.diff` (`workspace_id`, `pr_number`), `pr.checks` (`session_id`, or `workspace_id` with `pr_number`), `pr.merge` (`workspace_id`, `pr_number`, `strategy?` of `squash`, `merge` or `rebase`, default `squash`), `pr.auto-merge` (`pr_number`) and `git.merge` (`target_branch`, a local squash merge of the session branch into the target). `ship.run`, `pr.create`, `pr.merge`, `pr.auto-merge` and `git.merge` SHALL be destructive (`pr.create` publishes agent-written text to an external service, like a push). A command that needs `gh`, except `pr.status`, SHALL answer `gh_unavailable` before any dialog when the `gh` program does not resolve; the check SHALL NOT run `gh auth status` and SHALL NOT start a process. `target`, `target_branch` and `branch_name` values SHALL be valid branch names that do not start with `-`, checked before any dialog. `ship.preview`, `pr.status`, `pr.list`, `pr.diff` and `pr.checks` SHALL be read-only. `ship.run` SHALL run commit, push and PR in the order of the ship flow, SHALL emit `ship:progress` for each stage, and SHALL return the PR info. `pr.create` SHALL return the PR URL. A merge that is blocked by a conflict SHALL fail with `failed` and a message that holds `mergeable=false`. When `gh` is not installed, a command that needs it SHALL fail with `gh_unavailable`. `git.merge` SHALL return `{success, conflict, message}`, SHALL report a conflict as `ok` with `conflict: true`, as the dialog does, and SHALL report any other failure (`success: false` and `conflict: false`) as `failed` with the message.
 
 #### Scenario: Create a PR and get the URL
 
@@ -330,7 +330,7 @@ The registry SHALL hold `conflict.list`, `conflict.versions` (`path`), `conflict
 
 ### Requirement: Plan commands
 
-The registry SHALL hold `plan.get` (the current plan of the session: path, content, whether it has edits, whether a review is pending), `plan.list` (the plans of the session and the plan capability), `plan.load` (`path`, a plan file inside the plans directory the session resolves), `plan.save` (`content`), `plan.diff`, `plan.approve` and `plan.reject` (`feedback`, required, non-empty after trimming). `plan.get`, `plan.list` and `plan.diff` SHALL be read-only. `plan.save` and `plan.approve` SHALL be destructive. `plan.reject` SHALL NOT be destructive. The plan manager entry of a review SHALL be keyed by the Nergal session id, the same key as the FIFO registration and the `plan:ready` payload, so `plan.get`, `plan.save` and `plan.diff` with a Nergal id see the plan the hook stored. `plan.approve` and `plan.reject` SHALL be refused with `plan_draft_unsaved` before any dialog when the plan panel of that session holds unsaved edits, and SHALL proceed when the window is not ready. The `plan.approve` dialog SHALL show the plan file name and its first heading. `plan.approve` and `plan.reject` SHALL resolve the pending plan review of the session through the plan-review FIFO the hook registered, with the same decision payloads the panel sends, SHALL save a dirty edited plan first and SHALL send no decision when that save fails. They SHALL claim the FIFO atomically, so a panel decision and a ctl decision for one review cannot both be written. When no review is pending for the session they SHALL fail with `no_pending_review`. After a decision they SHALL emit `plan:decided` with `{session_id, approved}`. `plan.load` SHALL fail with `path_denied` for a path outside the plans directory.
+The registry SHALL hold `plan.get` (the current plan of the session: path, content, whether it has edits, whether a review is pending), `plan.list` (the plans of the session and the plan capability), `plan.load` (`path`, a plan file inside the plans directory the session resolves), `plan.save` (`content`), `plan.diff`, `plan.approve` and `plan.reject` (`feedback`, required, non-empty after trimming). `plan.get`, `plan.list` and `plan.diff` SHALL be read-only. `plan.load` changes the session browse slot, so it SHALL NOT be read-only (and SHALL NOT be destructive). `plan.save` and `plan.approve` SHALL be destructive. `plan.reject` SHALL NOT be destructive. The plan manager entry of a review SHALL be keyed by the Nergal session id, the same key as the FIFO registration and the `plan:ready` payload, so `plan.get`, `plan.save` and `plan.diff` with a Nergal id see the plan the hook stored. The plan under review SHALL live in its own slot that only the hook writes: `plan.load` and the panel plan list SHALL NOT replace it, and while a review is pending `plan.get`, `plan.save`, `plan.diff` and the decision SHALL use it. The `plan.approve` dialog SHALL show the plan file name, its first heading and a content fingerprint, and the call SHALL release exactly the review and content the dialog showed: when the registration or the plan content changed after the precheck, the call SHALL fail with `plan_changed` and SHALL NOT touch the new FIFO. `plan.approve` SHALL fail with `plan_unknown` before any dialog when the hook resolved no plan. `plan.reject` from an agent SHALL prefix the feedback with `Feedback from <caller label> (an agent, via nergal ctl, not the user):`. Annotations the user drew in the panel and has not sent SHALL NOT be read or cleared by a ctl decision. `plan.approve` and `plan.reject` SHALL resolve the pending plan review of the session through the plan-review FIFO the hook registered, with the same decision payloads the panel sends, SHALL save a dirty edited plan first, SHALL claim the registration only after that save succeeds, and SHALL send no decision (and leave the registration in place) when the save fails. They SHALL claim the FIFO atomically, so a panel decision and a ctl decision for one review cannot both be written. When no review is pending for the session they SHALL fail with `no_pending_review`. After a decision they SHALL emit `plan:decided` with `{session_id, approved}`. `plan.load` SHALL fail with `path_denied` for a path outside the plans directory.
 
 #### Scenario: Approve a pending review
 
@@ -344,11 +344,28 @@ The registry SHALL hold `plan.get` (the current plan of the session: path, conte
 - **WHEN** an agent runs `plan.get session_id=N1`, then `plan.save session_id=N1 content="# X"`, then `plan.approve session_id=N1`
 - **THEN** `plan.get` SHALL return the plan content, the save SHALL change that plan, and the FIFO SHALL receive the approval
 
-#### Scenario: Unsaved panel edits block the decision
+#### Scenario: Browsing a plan does not replace the plan under review
 
-- **GIVEN** the plan panel of `S1` holds unsaved edits
-- **WHEN** an agent runs `plan.approve session_id=S1` in free mode
-- **THEN** the error reason SHALL be `plan_draft_unsaved` and the FIFO SHALL receive nothing
+- **GIVEN** the hook registered a review of plan A for `N1`
+- **WHEN** the plan list loads plan B for `N1` (or an agent runs `plan.load`) and then `plan.get session_id=N1` runs
+- **THEN** `plan.get` SHALL return plan A with `pending_review: true`, and `plan.save` SHALL write plan A
+
+#### Scenario: A second review registered while the dialog is open
+
+- **GIVEN** the `plan.approve` dialog for review R1 (plan A) is open and the user answers R1 elsewhere, then review R2 (plan B) registers
+- **WHEN** the user clicks Allow on the old dialog
+- **THEN** the error reason SHALL be `plan_changed`, the FIFO of R2 SHALL receive nothing and its registration SHALL remain
+
+#### Scenario: No plan was resolved
+
+- **GIVEN** the hook registered a FIFO but resolved no plan
+- **WHEN** an agent runs `plan.approve`
+- **THEN** the error reason SHALL be `plan_unknown` and no dialog SHALL open
+
+#### Scenario: Agent feedback is labeled
+
+- **WHEN** an agent runs `plan.reject session_id=S1 feedback="split step 2"`
+- **THEN** the message written to the FIFO SHALL contain `Feedback from <caller label> (an agent, via nergal ctl, not the user):` before `split step 2`
 
 #### Scenario: Approve asks because it releases the human review
 
@@ -404,7 +421,7 @@ The registry SHALL hold `plan.get` (the current plan of the session: path, conte
 
 ### Requirement: Annotation commands
 
-The registry SHALL hold `annotation.list` (`session_id`), `annotation.add` (`type` of `comment`, `replace`, `delete` or `insert`; `target`; `content`), `annotation.delete` (`id`), `annotation.clear` (`session_id`), `spec-annotation.list` (`spec_key`), `spec-annotation.add` (`spec_key`, `type`, `target`, `content`), `spec-annotation.delete` (`id`), `spec-annotation.clear` (`spec_key`) and `spec-annotation.counts` (`prefix`). `annotation.clear` and `spec-annotation.clear` SHALL be destructive. `annotation.list`, `spec-annotation.list` and `spec-annotation.counts` SHALL be read-only. Annotations added through ctl SHALL be global comments of the plan or spec: the command SHALL generate the `id` and SHALL store empty position metadata, as the panel does for a global comment. A `spec_key` SHALL have the form `<change>/<artifact path>`. A write SHALL emit `ctl:domain-changed` with the domain `annotations`; the webview SHALL write the fetched rows into the in-memory annotation store of that session or spec key, and a clear SHALL empty that in-memory list, so the next Revise does not re-send annotations the agent cleared.
+The registry SHALL hold `annotation.list` (`session_id`), `annotation.add` (`type` of `comment`, `replace`, `delete` or `insert`; `target`; `content`), `annotation.delete` (`id`), `annotation.clear` (`session_id`), `spec-annotation.list` (`spec_key`), `spec-annotation.add` (`spec_key`, `type`, `target`, `content`), `spec-annotation.delete` (`id`), `spec-annotation.clear` (`spec_key`) and `spec-annotation.counts` (`prefix`). `annotation.clear` and `spec-annotation.clear` SHALL be destructive. `annotation.list`, `spec-annotation.list` and `spec-annotation.counts` SHALL be read-only. Annotations added through ctl SHALL be global comments of the plan or spec: the command SHALL generate the `id` and SHALL store empty position metadata, as the panel does for a global comment. A `spec_key` SHALL have the form `<change>/<artifact path>`. A write SHALL emit `ctl:domain-changed` with the domain `annotations`; the webview SHALL merge the fetched rows by id into the in-memory annotation store of that session or spec key without dropping an annotation the user just added and not yet saved, and a clear SHALL empty that in-memory list, so the next Revise does not re-send annotations the agent cleared.
 
 #### Scenario: Add and list a plan annotation
 
@@ -563,7 +580,7 @@ The registry SHALL hold `file.list` (`path`), `file.search` (`query`), `file.rea
 
 ### Requirement: Confinement of agent file access
 
-Every `ctl` command that reads or writes a path given by the caller (`file.*`, `conflict.resolve`, `openspec.*`, `plan.load`) SHALL resolve it through the session path guard, so it SHALL reject a `..` component, SHALL canonicalize the target (or its nearest existing ancestor), and SHALL accept it only inside the canonical session root (for OpenSpec commands, the canonical OpenSpec directory). On top of that, the command SHALL reject with `path_denied` a target whose canonical path is inside a protected root: the Nergal config directory, the Nergal data directory (database, plans archive, deleted-branches record), the per-user IPC directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh` and `~/.gnupg`, and the sentinel `~/.nergal-active`. A write SHALL also be rejected with `path_denied` when any component of the target below the confinement root is `.git` (a repository directory, or the `.git` file of a worktree) or when the target resolves to a symlink whose canonical target breaks these rules. When the confinement root is the user's home directory, a write whose first component below it is a dot-entry (`.bashrc`, `.zshrc`, `.profile`, `.local/bin`, `.agents/skills`, `.cargo/bin`) SHALL be rejected with `path_denied`. The `.git` rule does not cover a repository whose `core.hooksPath` points at a tracked in-tree directory. The protected roots and their resolution SHALL be computable from explicit directories, so tests do not read or change the process environment. These rules SHALL apply to the canonical path, so a symlink inside the session root that points to a protected root SHALL be rejected on read and on write. The rules SHALL NOT change the behavior of the Tauri commands used by the webview.
+Every `ctl` command that reads or writes a path given by the caller (`file.*`, `conflict.resolve`, `openspec.*`, `plan.load`) SHALL resolve it through the session path guard, so it SHALL reject a `..` component, SHALL canonicalize the target (or its nearest existing ancestor), and SHALL accept it only inside the canonical session root (for OpenSpec commands, the canonical OpenSpec directory). On top of that, the command SHALL reject with `path_denied` a target whose canonical path is inside a protected root: the Nergal config directory, the Nergal data directory (database, plans archive, deleted-branches record), the per-user IPC directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh` and `~/.gnupg`, and the sentinel `~/.nergal-active`. A write SHALL also be rejected with `path_denied` when any component of the canonical target below the canonical confinement root is `.git` (so a symlink in the root that points at `.git/hooks` is rejected) (a repository directory, or the `.git` file of a worktree) or when the target resolves to a symlink whose canonical target breaks these rules. When the confinement root is the user's home directory or an ancestor of it, a write whose canonical target lies under the home directory and whose first component below it is a dot-entry (`.bashrc`, `.zshrc`, `.profile`, `.local/bin`, `.agents/skills`, `.cargo/bin`) SHALL be rejected with `path_denied`. The `.git` rule does not cover a repository whose `core.hooksPath` points at a tracked in-tree directory. The protected roots and their resolution SHALL be computable from explicit directories, so tests do not read or change the process environment. These rules SHALL apply to the canonical path, so a symlink inside the session root that points to a protected root SHALL be rejected on read and on write. The rules SHALL NOT change the behavior of the Tauri commands used by the webview.
 
 #### Scenario: Symlink to the Nergal config directory
 
@@ -587,6 +604,18 @@ Every `ctl` command that reads or writes a path given by the caller (`file.*`, `
 - **GIVEN** the session root is the user's home directory
 - **WHEN** an agent runs `file.write` for `.bashrc`, `.local/bin/git` or `.agents/skills/x/SKILL.md` in free mode
 - **THEN** each error reason SHALL be `path_denied`, and `file.write path=notes/a.md` SHALL succeed
+
+#### Scenario: A symlink into .git is a .git write
+
+- **GIVEN** a session without a worktree whose root holds a symlink `hooks` to `.git/hooks`
+- **WHEN** an agent runs `file.write path=hooks/pre-commit content=x` in free mode
+- **THEN** the error reason SHALL be `path_denied`
+
+#### Scenario: A root above the home directory is covered
+
+- **GIVEN** the session root is the parent of the user's home directory
+- **WHEN** an agent runs `file.write` for `<user>/.bashrc` in free mode
+- **THEN** the error reason SHALL be `path_denied`
 
 #### Scenario: A dot-directory workspace is not blocked
 
@@ -618,7 +647,7 @@ Every `ctl` command that reads or writes a path given by the caller (`file.*`, `
 
 ### Requirement: Global search and transcript read
 
-The registry SHALL hold `search.global` and `session.transcript`. `search.global` SHALL take `{text, scopes?, case_sensitive?, titles_only?, max_results?, active_workspace_id?, vault_subdir?}`, SHALL reject a `vault_subdir` that is absolute, starts with `~`, or has a `..` component with `invalid_args`, SHALL keep the canonical scoped directory inside the vault root, and SHALL run the same search engine and scope resolution as the global search command, with `scopes` defaulting to `[{"kind":"all"}]` and `max_results` limited to 1 to 200. It SHALL be read-only. `session.transcript` SHALL take `{session_id, tail?}` where `session_id` is the Nergal session id (as `session.list` reports it) and SHALL be resolved to the agent's conversation id through the session record; a session whose agent is not Claude Code SHALL fail with `not_applicable`, and one with no recorded conversation id with `no_transcript`. It SHALL read the JSONL transcript the same way the transcript viewer does (entries typed `assistant`, `user` or `human`), SHALL return the last `tail` entries (default 50, at most 500) with each entry's content cut to 8000 characters, and SHALL be read-only. A `session_id` with a path separator SHALL fail with `invalid_args` and SHALL read nothing.
+The registry SHALL hold `search.global` and `session.transcript`. `search.global` SHALL take `{text, scopes?, case_sensitive?, titles_only?, max_results?, active_workspace_id?, vault_subdir?}`, SHALL reject a `vault_subdir` that is absolute, starts with `~`, or has a `..` component with `invalid_args`, SHALL keep the canonical scoped directory inside the vault root, SHALL drop an OpenSpec scope directory that lies inside a protected root, and SHALL run the same search engine and scope resolution as the global search command, with `scopes` defaulting to `[{"kind":"all"}]` and `max_results` limited to 1 to 200. It SHALL be read-only. `session.transcript` SHALL take `{session_id, tail?}` where `session_id` is the Nergal session id (as `session.list` reports it) and SHALL be resolved to the agent's conversation id through the session record; a session whose agent is not Claude Code SHALL fail with `not_applicable`, and one with no recorded conversation id with `no_transcript`. It SHALL read the JSONL transcript the same way the transcript viewer does (entries typed `assistant`, `user` or `human`), SHALL return the last `tail` entries (default 50, at most 500) with each entry's content cut to 8000 characters, and SHALL be read-only. A `session_id` with a path separator SHALL fail with `invalid_args` and SHALL read nothing.
 
 #### Scenario: Vault subdirectory outside the vault
 
@@ -661,7 +690,7 @@ The registry SHALL hold `search.global` and `session.transcript`. `search.global
 
 ### Requirement: Blocking work and result size
 
-Every command of this change that runs `git`, `gh` or filesystem work SHALL run it off the async runtime on a blocking thread. Read-only commands SHALL time out after 60 seconds with `command_timeout`. Local reads (git, files, tasks, annotations, plans) SHALL share a pool of 8 concurrent permits and reads that call `gh` SHALL use a separate pool of 4, so a hung `gh` call cannot block a local read; a read that finds its pool full SHALL wait for a permit within the same 60 seconds. A `gh` read SHALL be killed after 55 seconds. Inside a ctl call, `git` SHALL run with `GIT_TERMINAL_PROMPT=0` and, unless the user configured `GIT_SSH_COMMAND` or `core.sshCommand`, with `ssh -o BatchMode=yes`, and `gh` with `GH_PROMPT_DISABLED=1`; the Tauri UI path SHALL NOT change. A command that changes state SHALL be awaited until the operation ends, SHALL NOT be abandoned at a timeout, and SHALL be logged when it ends, whether or not the CLI has stopped waiting. A CLI that stopped waiting (`client_timeout`) SHALL be told in the help text that the operation may have completed. A text field in a result SHALL be cut at 1 MiB with a `truncated: true` flag on the result. `file.read` SHALL read at most the requested page from disk and SHALL NOT load the whole file.
+Every command of this change that runs `git`, `gh` or filesystem work SHALL run it off the async runtime on a blocking thread. Read-only commands SHALL time out after 60 seconds with `command_timeout`. Local reads (git, files, tasks, annotations, plans) SHALL share a pool of 8 concurrent permits and reads that call `gh` SHALL use a separate pool of 4, so a hung `gh` call cannot block a local read; a read that finds its pool full SHALL wait for a permit within the same 60 seconds. A `gh` read SHALL be killed after 55 seconds. Inside a ctl call, `git` SHALL run with `GIT_TERMINAL_PROMPT=0` and, unless the user configured `GIT_SSH_COMMAND` or `core.sshCommand`, with `ssh -o BatchMode=yes` only when neither the process environment (`GIT_SSH_COMMAND`, `GIT_SSH`) nor the repository or user git config (`core.sshCommand`) names an SSH command, and `gh` with `GH_PROMPT_DISABLED=1`, and SHALL be detached from the controlling terminal; the Tauri UI path SHALL NOT change. Precheck work that touches the disk or a process SHALL run through the same pools, never on the connection task. A `gh` read SHALL drain stdout and stderr while it waits, so output larger than a pipe buffer completes. A command that changes state SHALL be awaited until the operation ends, SHALL NOT be abandoned at a timeout, and SHALL be logged when it ends, whether or not the CLI has stopped waiting. A CLI that stopped waiting (`client_timeout`) SHALL be told in the help text that the operation may have completed. A text field in a result SHALL be cut at 1 MiB with a `truncated: true` flag on the result. `file.read` SHALL read at most the requested page from disk and SHALL NOT load the whole file.
 
 #### Scenario: Read times out without blocking the daemon
 
@@ -680,6 +709,17 @@ Every command of this change that runs `git`, `gh` or filesystem work SHALL run 
 - **GIVEN** the 4 permits of the network pool are held by hung `gh` reads
 - **WHEN** an agent runs `git.status`
 - **THEN** it SHALL answer without waiting, and the hung `gh` reads SHALL be killed at their deadline
+
+#### Scenario: Every effect command has an execution allowance
+
+- **WHEN** the registry test runs
+- **THEN** every command of this change that is not read-only SHALL have an execution allowance in the foundation's allowance list, so over MCP an Allow that arrives too late returns `confirmation_expired` and an effect that outlives the client budget returns `still_running` and finishes in the background
+
+#### Scenario: Large gh output completes
+
+- **GIVEN** a `gh` stub that prints 1 MiB to stdout and exits at once
+- **WHEN** a ctl read with a 55 s deadline runs it
+- **THEN** it SHALL return the whole output without timing out
 
 #### Scenario: Large file is paged without loading it
 
@@ -702,7 +742,7 @@ Every command of this change that runs `git`, `gh` or filesystem work SHALL run 
 #### Scenario: No SSH prompt, and a user setting is kept
 
 - **WHEN** a ctl git call runs
-- **THEN** its environment SHALL carry `GIT_SSH_COMMAND` with `BatchMode=yes` unless `GIT_SSH_COMMAND` or `core.sshCommand` is already set, and a UI git call SHALL carry neither variable
+- **THEN** its environment SHALL carry `GIT_SSH_COMMAND` with `BatchMode=yes` unless `GIT_SSH_COMMAND`, `GIT_SSH` or a repository-local or global `core.sshCommand` is set, and a UI git call SHALL carry neither variable
 
 #### Scenario: Large diff is cut
 

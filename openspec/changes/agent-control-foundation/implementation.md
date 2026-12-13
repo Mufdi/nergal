@@ -187,7 +187,7 @@ Tests and tooling
 
 ### 12. Coverage ledger
 
-- `src-tauri/src/ctl/coverage.rs`: `pub enum Coverage { Covered(&'static str), Pending(&'static str), NotAgentFacing(&'static str), Frozen }`, `pub const TAURI_COMMANDS: &[(&str, Coverage)]`, `pub const SHORTCUT_ACTIONS: &[(&str, Coverage)]`. Pending ids use the sub-issue Linear ids from the split (placeholders `FRI-679-2/3/4` until they exist; replace when the issues are created).
+- `src-tauri/src/ctl/coverage.rs`: `pub enum Coverage { Covered(&'static str), Pending(&'static str), NotAgentFacing(&'static str), Frozen }`, `pub const TAURI_COMMANDS: &[(&str, Coverage)]`, `pub const SHORTCUT_ACTIONS: &[(&str, Coverage)]`. Pending ids use the sub-issue Linear ids from the split: `FRI-688` (workspaces, sessions, layout, ui.action, MCP ctl tools, agent skill), `FRI-689` (git, ship, plans, tasks, files) and `FRI-690` (integrations, remaining settings).
 - `coverage.rs` also holds `pub(crate) fn parse_handler_names(src: &str) -> Vec<String>`: cut the text after `generate_handler![` up to its closing `]`, drop `//` comment lines, split on `,` and whitespace, trim, skip empty tokens, keep the last `::` segment. The earlier idea (regex `([a-z_0-9]+),`) misses the final entry when it has no trailing comma.
 - `coverage_tests.rs`: `include_str!("../lib.rs")` through `parse_handler_names`; `include_str!("../../../src/stores/shortcuts.ts")` with regex `id: "([a-z0-9-]+)"`. Assert set equality and uniqueness, at least 250 names, that a fixture without a trailing comma returns its last name, and that each `Covered(name)` is in `registry()`.
 

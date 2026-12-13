@@ -1,0 +1,67 @@
+Read implementation.md first: it holds the verified facts, the file plan and the execution order. This change builds after `browser-child-webview` and `agent-control-foundation`; re-verify every "(planned)" fact against the merged code before task 1.1.
+
+## 1. Gate: hidden child layout
+
+- [ ] 1.1 Gate (throwaway, not committed): on a dev build with phase 1 merged, `hide()` a child that shows a page and measure `[innerWidth, innerHeight]` and the node count of a snapshot. Record the numbers in `design.md` D9. If layout is real, keep `hide()`. If it collapses, add the `Parked` visibility to `browser_webview/registry.rs` and its layout call before task 6.
+
+## 2. Pure Rust core
+
+- [ ] 2.1 Test (Red): in `src-tauri/src/browser_agent/access_tests.rs`, a new session is off; `set("s1", true)` leaves `s2` off; `stop("s1")` sets off and bumps the generation so a captured generation no longer matches; `remove("s1")` forgets it; `indicator` is `Active` for 3 seconds after `touch` and `Idle` at 3.1 seconds with an injected clock ("Default is off", "Permission is per session", "Indicator during an action", "Permission on but idle").
+- [ ] 2.2 Test (Red): in `classify_tests.rs`, a table over the spec scenarios: navigate to `https://example.com` with an empty approved set asks; with the origin approved runs; `http://127.0.0.1:5173/`, `http://app.localhost:3000`, `http://[::1]:8080` never ask; click on a `submit` descriptor on `https://shop.example` asks and on `http://localhost:5173` does not; `type` into `password` or `payment` asks on a remote origin; `type` into a text field and a click on a same-origin link do not ("Navigation to a new origin asks", "Localhost never asks", "Form submit on a remote origin asks", "Password field asks", "Ordinary click does not ask").
+- [ ] 2.3 Test (Red): in `origins_tests.rs`, `seed` with the origins of the open tabs approves `https://docs.example.org`; `allow` adds an origin and a later `https://example.com/about` is approved; `forget` clears ("Allowing adds the origin", "Origins open at enable time are approved").
+- [ ] 2.4 Test (Red): in `shape_tests.rs`, a runtime result with 500 nodes yields 300 and `truncated: true`; a 90-character name is cut at 80; 5000 characters of text are cut at 4000; a 60 KiB result is cut under 48 KiB; `untrusted` is always `true`; a node field outside the whitelist is dropped ("Node limit", "Result marks content as untrusted").
+- [ ] 2.5 Test (Red): in `redact_tests.rs`, `args_summary("browser_type", {"ref":"e3","text":"hunter2"})` equals `{"ref":"e3","text":"<7 chars>"}` and never contains `hunter2`; `browser_navigate` drops the query string of the URL ("Typed text is not logged").
+- [ ] 2.6 Test (Red): in `error_tests.rs`, every reason in the spec has a constructor with a non-empty message and `browser_access_disabled` carries the hint about the toolbar toggle ("A tool call is refused while off").
+- [ ] 2.7 Implement `src-tauri/src/browser_agent/{mod.rs,access.rs,classify.rs,origins.rs,shape.rs,redact.rs,error.rs}` and declare the module in `src-tauri/src/lib.rs`.
+
+## 3. Tools, host trait and dispatch
+
+- [ ] 3.1 Test (Red): in `src-tauri/src/mcp/browser_tools_tests.rs` with `FakeBrowserAgentHost`: permission off returns `browser_access_disabled` and the fake saw no eval; unidentified caller returns `unidentified_caller`; MCP disabled returns the existing `mcp_disabled`; an extra argument returns `invalid_args`; `browser_wait` with `ms: 60000` returns `invalid_args`; `browser_navigate` with `file:///etc/hosts` returns `invalid_args` ("A tool call is refused while off", "Unidentified caller", "MCP server disabled", "Extra argument is rejected", "Wait is bounded", "Navigate refuses a disallowed scheme").
+- [ ] 3.2 Test (Red): same file, target tab rule: with an agent tab `bt-9` and active tab `bt-1` the fake receives evals for `bt-9`; after `new_tab` is closed it falls back to `bt-1`; with no tab `browser_click` returns `no_browser_tab`; an iframe-fallback tab returns `browser_unavailable` ("New tab becomes the target", "Active tab is the default", "No tab and no navigate", "Iframe fallback tab").
+- [ ] 3.3 Test (Red): same file, approval and serialization with the fake: a sensitive call raises one approval request with the origin and action; `deny` returns `approval_denied`, a 60 second fake clock returns `approval_timeout`, `allow` runs the eval; a second call waits for the first and returns `busy` after 5 seconds; `stop` during an approval returns `stopped` and drains the pending wait; an eval that exceeds 10 seconds returns `page_unresponsive` ("Deny returns an error", "Timeout denies", "Busy after the wait", "Second call waits", "Stop closes the approval dialog", "Page does not answer").
+- [ ] 3.4 Test (Red): in `src-tauri/src/mcp/mod.rs` tests and `annotations_tests.rs`, `tools/list` returns 23 names ending with the eight browser tools in the spec order and equals `tool_definitions()`; the annotations table arrays include the eight tools; no tool named `browser_eval`, `browser_execute` or `browser_evaluate` exists; no Nergal tool needs Codex approval under `codex_auto_needs_approval`; the stdio shim's degraded list equals the daemon list ("tools/list carries the eight tools", "tools/list carries the annotations", "no tool needs Codex approval in auto mode").
+- [ ] 3.5 Test (Red): static scan test that `src-tauri/Cargo.toml` lists none of `enigo`, `rdev`, `uinput`, `xdotool` ("No OS input dependency").
+- [ ] 3.6 Implement `browser_agent/host.rs` (`BrowserAgentHost`, `NoopBrowserAgentHost`, test-only `FakeBrowserAgentHost`), `browser_agent/runner.rs`, `src-tauri/src/mcp/browser_tools.rs` (eight definitions with the untrusted-content sentence and annotations), the `dispatch` arm, the `DaemonContext.browser` field and `test_ctx`.
+
+## 4. Runtime script
+
+- [ ] 4.1 Test (Red): in `src/lib/browser/runtimeCore.test.ts`, with hand-made element fakes: role from tag and ARIA (`input[type=text]` is `textbox`, `select` is `combobox`, `button` is `button`); accessible name order (`aria-label`, `aria-labelledby`, `label`, `placeholder`, text); elements with `display:none` or `visibility:hidden` are skipped; refs stay the same across two snapshots and `ref` of a removed element returns `stale_ref`; 500 links give 300 nodes and `truncated`; a disabled button returns `not_actionable` from `click` ("Form page snapshot", "Refs are stable within a document", "Hidden elements are left out", "Stale ref", "Disabled button").
+- [ ] 4.2 Implement `src-tauri/src/browser_agent/runtime.js` (IIFE, random global name placeholder, captured originals, entries `snapshot`, `describe`, `click`, `type`, `select`, `scroll`, `find`, `url`, each returning a JSON string with `{ok, error}`), and a loader in `src/lib/browser/runtimeLoader.ts` for the test.
+- [ ] 4.3 Test (Red): in `browser_agent/inject_tests.rs`, two generated runtime scripts get different global names, neither equal to `__nergal`, and neither script contains the placeholder ("Runtime name is not fixed").
+- [ ] 4.4 Create `scripts/browser-agent-fixture/index.html`: a self-contained page with a controlled-input emulation, a select, a button that writes the state into an `output`, a password field, a form with a submit button and a plain `contenteditable`.
+
+## 5. Navigation guard, commands and wiring
+
+- [ ] 5.1 Test (Red): in `browser_agent/nav_guard_tests.rs`, during an agent action and within 2 seconds after, `check` returns `false` for `https://evil.test/` when unapproved and records `origin_blocked`; outside an action it returns `true` and adds the origin to the approved set; local origins always pass ("Page-initiated navigation to an unapproved origin is blocked", "A link click by the user is not blocked").
+- [ ] 5.2 Implement `NavGuard` and hook it into `browser_webview` creation as the `on_navigation` collaborator; seed `ApprovedOrigins` from the registry when the permission turns on.
+- [ ] 5.3 Test (Red): in `browser_agent/commands_tests.rs`, `browser_agent_access_set` flips the state and emits one `browser:agent-state`; `browser_agent_stop` returns `stopped` to the running call; `browser_approval_respond` with an unknown id is an error; `reset()` drains pending approvals as denied.
+- [ ] 5.4 Implement the Tauri commands (`browser_agent_access_set`, `browser_agent_access_get`, `browser_agent_stop`, `browser_approval_respond`), the managed state, `AppBrowserAgentHost`, the runtime injection in `browser_webview_open`, the `DaemonContext` wiring in `src-tauri/src/lib.rs`, and the desktop notification through `notify::send` when an approval opens while the window is unfocused.
+- [ ] 5.5 Test (Red): in `browser_agent/stop_chord_tests.rs`, the stop chord string parses with the global-shortcut parser. Implement `browser_agent_stop_chord_register` and `_unregister` in `src-tauri/src/browser.rs`, called when state enters `Active` or `Waiting` and when it returns to `Idle` ("Chord released when idle", "Stop from another application").
+
+## 6. Frontend
+
+- [ ] 6.1 Test (Red): in `src/lib/browser/agentIndicator.test.ts`, `indicatorView` shows the pill, strip and chip while `active`, keeps them 3 seconds after the last action, hides them at 3.1 seconds, shows the label "Agent waiting for your approval" in `waiting`, and shows nothing when idle ("Indicator during an action", "Waiting for approval", "Permission on but idle").
+- [ ] 6.2 Test (Red): in `src/lib/browser/approvalCopy.test.ts`, `approvalDialog` for navigate, submit and password requests builds the titles "Open this site", "Submit a form" and "Type into a password field"; the body for an element named `<img src=x onerror=alert(1)>` contains `&lt;img` and no raw `<img`; the body never contains typed text; `enterConfirms` is `false` and `destructive` is `true` ("Navigation to a new origin asks", "Password field asks", "Dialog text is escaped").
+- [ ] 6.3 Test (Red): in `src/lib/ctl/activityToast.test.ts` (FRI-687 file), `shouldToast` returns `false` for an entry with `source: "browser"` ("No toast").
+- [ ] 6.4 Implement `src/stores/browserAgent.ts` (session-scoped map, `browser:agent-state` and `browser:approval-request` listeners, prune hook), `agentIndicator.ts`, `approvalCopy.ts`.
+- [ ] 6.5 Add the "Agent access" toggle with its caption and the pill to `src/components/browser/BrowserToolbar.tsx`, the 2-pixel strip above the page area in `BrowserPanel.tsx`, and `BrowserAgentChip` with a Stop button next to `LocalhostPortChips` in `src/components/layout/StatusBar.tsx`. Copy is English.
+- [ ] 6.6 Add the `browser-agent-stop` entry (`leader k`) to `src/stores/shortcuts.ts` after verifying `src/lib/keymap.ts` `RESERVED_COMBOS` and `docs/shortcuts.md`; update `docs/shortcuts.md`, `docs/patterns.md` and `docs/architecture.md` in the same change.
+
+## 7. Activity log hookup
+
+- [ ] 7.1 Test (Red): in `browser_agent/activity_tests.rs` with the fake recorder, every tool call records one row with transport `mcp`, the tool name, redacted `args_summary`, and `confirmation` and `outcome` that match the scenario: refused when off, `confirmed` and destructive `1` for an allowed submit, `ok` for a snapshot; the emitted payload carries `source: "browser"`; rows are recorded with Agent control off ("A refused call is logged", "An approved sensitive action is logged", "Log works without Agent control").
+- [ ] 7.2 Implement `browser_agent/activity.rs` against the FRI-687 recorder (or the no-op `ActivityRecorder` trait if it has not landed, leaving 7.1 open) and add `source: "browser"` to the `ctl:activity` payload.
+
+## 8. Verification
+
+- [ ] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [ ] 8.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [ ] 8.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
+- [ ] 8.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code or Codex session.
+
+| ID | What to check | Where |
+|---|---|---|
+| W1 | With Agent access on, ask the agent to open the fixture page on localhost, fill the name field, pick a role and click the button, and report what the page shows; the agent reads `submitted=...` and the user's mouse and keyboard stay free (type in another app meanwhile) | Desktop app, Browser panel, session with an agent, fixture page |
+| W2 | While the agent works: the pill, the strip above the page and the status-bar chip show; with the Git panel open instead of the browser the chip still shows; press `leader k` or click Stop and the next agent call fails with `browser_access_disabled` and the toggle is off | Desktop app, Browser toolbar and status bar |
+| W3 | With Agent access on, ask the agent to open `https://example.com` and then submit a login form on a real site: the approval dialogs appear (open site, submit a form, password field), Deny makes the agent report the denial, and a page redirect to a new site is blocked until the agent navigates to it | Desktop app, Browser panel |
+| W4 | With Agent access off, browse manually: URL bar, tabs, back and forward, a site that refuses iframes; then ask the agent to snapshot and confirm it is refused; restart the app and confirm the toggle is off again | Desktop app, Browser panel |

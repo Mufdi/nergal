@@ -108,7 +108,11 @@ The `instructions` of the MCP `initialize` result SHALL gain a paragraph that sa
 
 ### Requirement: MCP calls finish inside the client's timeout
 
-Nergal SHALL register itself with Codex with `tool_timeout_sec` of at least 120 (the 90 second dialog plus a 30 second margin), at a new registration and at every startup reconcile of an existing entry: a missing or lower value SHALL be raised, a higher user value SHALL be kept, other keys the user put in the entry SHALL be kept, and a changed `command` or `args` SHALL be updated in place without rebuilding the table. Nergal SHALL NOT set `MCP_TOOL_TIMEOUT` in the Claude Code environment unless it raises the effective timeout, and SHALL never lower a value the user set or a default, because that variable applies to every MCP server of the session. Claude Code's per-server timeout is documented only for the server configuration of the Agent SDK and is read when the server is first registered, so Nergal does not write it into the `.claude.json` entry. A `ctl` call over MCP SHALL carry a call budget of 120 seconds (injectable in tests). The confirmation wait of a call over MCP SHALL be the smaller of the 90 second dialog timeout and the budget minus the command's own timeout and a 5 second margin, so an Allow always leaves the command time to finish before the client gives up. The stdio shim SHALL stay strictly serial (it reads one request, relays it and waits for the answer before it reads the next), the close watch of the daemon relies on that, and the shim SHALL expose a seam (reader, writer and connection injected) so a test can pin it.
+The stdio shim SHALL be concurrent: it reads requests continuously, opens one daemon connection per request, relays that request on it, and writes each response to stdout when it arrives, matched by JSON-RPC id. A pending `ctl` call SHALL NOT delay any other tool of the same agent. The shim SHALL put the session hint into every request, because a new connection has no `initialize`, and the daemon SHALL latch the hint from any request of a connection. A `notifications/cancelled` for a pending request SHALL abort its task and drop its connection, so the daemon cancels the dialog. Each connection carries exactly one request, so the one-byte close watch of the daemon never consumes a following frame. When the daemon cannot be reached, the shim SHALL answer that request in degraded mode and SHALL try again for the next one.
+
+Nergal SHALL register itself with Codex with `tool_timeout_sec` of at least 120 (the 90 second dialog plus a 30 second margin), at a new registration and at every startup reconcile of an existing entry: a missing or lower value SHALL be raised, a higher user value SHALL be kept, other keys the user put in the entry SHALL be kept, and a changed `command` or `args` SHALL be updated in place without rebuilding the table. Nergal SHALL NOT set `MCP_TOOL_TIMEOUT` in the Claude Code environment unless it raises the effective timeout, and SHALL never lower a value the user set or a default, because that variable applies to every MCP server of the session. Claude Code's per-server timeout is documented only for the server configuration of the Agent SDK and is read when the server is first registered, so Nergal does not write it into the `.claude.json` entry.
+
+A `ctl` call over MCP SHALL carry a call budget of 120 seconds, counted from the moment the shim receives the request (the daemon sees it within milliseconds, because nothing queues). Each command SHALL have an execution allowance: 60 seconds for `session.create`, `session.create-worktree`, `session.resume` and `worktree.approve`, and its own timeout for the others. The confirmation wait of a call over MCP SHALL be the smaller of the 90 second dialog timeout and the budget minus that allowance minus a 5 second margin. After an Allow, the backend executor SHALL run in a task that is not cancelled; when the remaining budget ends first, the call SHALL return `still_running` (with the hint to check `session.list` before it retries) and the task SHALL finish and write its outcome to the activity log. A command that cannot run before the budget ends SHALL return `confirmation_expired` before it starts.
 
 #### Scenario: Codex registration carries the timeout
 
@@ -133,11 +137,29 @@ Nergal SHALL register itself with Codex with `tool_timeout_sec` of at least 120 
 - **WHEN** Nergal starts a Claude Code session
 - **THEN** the session SHALL NOT receive a lower `MCP_TOOL_TIMEOUT` than before
 
+#### Scenario: A dialog does not block other tools
+
+- **GIVEN** a `ctl` call waits on its dialog
+- **WHEN** the same agent calls `whoami` and `read_messages`
+- **THEN** both SHALL answer at once, before the dialog is answered
+
+#### Scenario: Cancel closes the dialog
+
+- **GIVEN** a `ctl` call waits on its dialog
+- **WHEN** the client sends `notifications/cancelled` for it
+- **THEN** the dialog SHALL close and the command SHALL NOT run
+
 #### Scenario: The dialog closes before the client gives up
 
-- **GIVEN** a call budget of 60 seconds in a test and a command whose own timeout is 30 seconds
+- **GIVEN** a call budget of 60 seconds in a test and a build command with an allowance of 30 seconds
 - **WHEN** a destructive `ctl` call over MCP waits on its dialog
 - **THEN** the dialog SHALL time out after 25 seconds at the latest, and the command SHALL NOT run after that
+
+#### Scenario: A slow command returns still_running
+
+- **GIVEN** a call budget of 5 seconds in a test and a command that takes 8 seconds after Allow
+- **WHEN** the call runs over MCP
+- **THEN** it SHALL return `still_running` after 5 seconds, and the activity log SHALL record the outcome when the command ends
 
 #### Scenario: A closed connection cancels the dialog
 
@@ -145,7 +167,7 @@ Nergal SHALL register itself with Codex with `tool_timeout_sec` of at least 120 
 - **WHEN** the client closes the connection
 - **THEN** the dialog SHALL close and the call SHALL be cancelled
 
-#### Scenario: The shim stays serial
+#### Scenario: Requests do not queue
 
 - **WHEN** two requests reach the shim back to back
-- **THEN** it SHALL relay the second only after the answer to the first was written
+- **THEN** the shim SHALL relay both at once on separate connections and write each response when it arrives

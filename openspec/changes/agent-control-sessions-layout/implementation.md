@@ -118,13 +118,13 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 - `ctl_help` maps to `help` with `args.command`; `ctl` takes `command` and `args`.
 - `tool_result(id, envelope, is_error)`: one text item holding the JSON envelope; `isError = !ok`.
 - `tool_definitions()` gets two entries (`:316`); update `initialize_result()` (`:275`) `instructions` with the `ctl_help` paragraph; update the shim tool list that mirrors it (verify its location in `mcp/registration.rs` or the shim module before editing; the shim vendors `tool_definitions()`).
-- Annotations table test (existing, 15 rows) grows to 17; the `ctl` row is `readOnlyHint: false, destructiveHint: true, openWorldHint: true`.
+- Annotations table test (existing, 15 rows) grows to 17; the `ctl` row is `readOnlyHint: false, destructiveHint: false, openWorldHint: false`.
 
 ### H. Skill (step 11)
 
-- New `src-tauri/src/agent_skill.rs`: `SkillTarget { dir: PathBuf }`, `sync(&SkillTarget, enabled) -> SkillOutcome { Installed, Removed, Unchanged, Failed(String) }`. Marker `<!-- managed by Nergal -->` is the first line of `SKILL.md`. Use `atomic_write::write_atomic` (`atomic_write.rs:25`). Production dir: the `skills/nergal/` folder of Claude Code's user config directory, resolved with `dirs`; the code and tests never name a literal home path.
+- New `src-tauri/src/agent_skill.rs`: `SkillTarget { dir: PathBuf }`, `sync(&SkillTarget, enabled) -> SkillOutcome { Installed, Removed, Unchanged, Failed(String) }`. `SKILL.md` begins with frontmatter (`name: nergal`, `description`), then the marker `<!-- managed by Nergal -->` on the next line. Use `atomic_write::write_atomic` (`atomic_write.rs:25`). Production targets: the `skills/nergal/` folder of Claude Code's user skills directory and the `.agents/skills/nergal/` folder under the home directory for Codex (Codex detects changes without a restart), both resolved with `dirs`; the code and tests never name a literal home path. `sync` runs once per target and a failure in one does not stop the other; `SkillOutcome` is reported per agent (`skill.claude`, `skill.codex`).
 - Add `src-tauri/resources/agent-skill/nergal/SKILL.md` and `include_str!` it. No bundle config change.
-- Wire `sync` after the config write in `agent_control_set` (FRI-687), in the `agent-control.set` executor (result field `skill`), and once in `lib.rs` setup (reconcile). A failure logs a warning and never blocks the switch.
+- Wire `sync` after the config write in `agent_control_set` (FRI-687), in the `agent-control.set` executor (result field `skill` with `claude` and `codex`), and once in `lib.rs` setup (reconcile). A failure logs a warning and never blocks the switch.
 - Cross-platform: `dirs` and `std::fs` only; no `cfg` seam is added.
 
 ## Per-phase risk

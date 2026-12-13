@@ -19,7 +19,7 @@
     "planner_defaults_reversible": {
       "session_send_label": "text sent verbatim, no advisory label",
       "session_search_output_other_session": "read-only, no dialog",
-      "codex_skill_install": "not done, MCP instructions only",
+      "codex_skill_install": "installed too, in Codex user skills dir; ctl MCP tool annotated non-destructive so Codex auto preset can call it",
       "directory_overrides": "destructive when non-blank",
       "workspace_session_delete": "always destructive, keeps the Undo window",
       "cross_session_ledger_entries": "re-tagged to FRI-690"

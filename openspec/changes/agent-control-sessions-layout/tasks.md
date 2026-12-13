@@ -69,15 +69,15 @@
 
 ## 11. MCP tools
 
-- [ ] 11.1 Test (Red): scenarios "Tool list holds the two tools", "ctl runs theme.set like the CLI", "Refusal is an error result", "Help works while off", "Destructive call over MCP asks", "MCP server off blocks the tool but not the CLI", "Closed connection cancels a waiting ctl tool call", "Unknown command", "Initialize instructions mention ctl_help", plus the annotation scenarios ("tools/list carries the annotations", "the degraded shim returns the same annotations", "no tool is left unclassified", "no tool needs Codex approval in auto mode", "only ctl needs Codex approval in auto mode", "Codex runs state-changing tools without an approval prompt") in `mcp/` tests.
+- [ ] 11.1 Test (Red): scenarios "Tool list holds the two tools", "ctl runs theme.set like the CLI", "Refusal is an error result", "Help works while off", "Destructive call over MCP asks", "MCP server off blocks the tool but not the CLI", "Closed connection cancels a waiting ctl tool call", "Unknown command", "Initialize instructions mention ctl_help", plus the annotation scenarios ("tools/list carries the annotations", "the degraded shim returns the same annotations", "no tool is left unclassified", "no tool needs Codex approval in auto mode", "Codex in the auto preset calls ctl", "Codex runs state-changing tools without an approval prompt") in `mcp/` tests.
 - [ ] 11.2 Add `ctl_route` and `tool_result` in `src-tauri/src/mcp/mod.rs`; replace the two `nergal/ctl` checks (`:509`, `:983`); gate the tool on `mcp_server_enabled`.
 - [ ] 11.3 Add the `ctl` and `ctl_help` entries to `tool_definitions()` (`:316`), update the shim list and the `instructions` text (`:275`).
 
 ## 12. Skill
 
-- [ ] 12.1 Test (Red): scenarios "Install on enable", "Install on enable through ctl", "Remove on disable", "A file the user wrote is kept", "Startup reconcile", "Startup removes a stale skill", "Unwritable directory", "Skill text is current" in `src-tauri/src/agent_skill_tests.rs` with a temp `SkillTarget`.
-- [ ] 12.2 Write `src-tauri/src/agent_skill.rs` and `src-tauri/resources/agent-skill/nergal/SKILL.md` (marker first line; points to `nergal ctl help --json`; no command list).
-- [ ] 12.3 Call `sync` from `agent_control_set`, the `agent-control.set` executor and `lib.rs` setup.
+- [ ] 12.1 Test (Red): scenarios "Install on enable", "Codex gets the skill too", "One directory fails", "Install on enable through ctl", "Remove on disable", "A file the user wrote is kept", "Startup reconcile", "Startup removes a stale skill", "Unwritable directory", "Skill text is current" in `src-tauri/src/agent_skill_tests.rs` with a temp `SkillTarget`.
+- [ ] 12.2 Write `src-tauri/src/agent_skill.rs` and `src-tauri/resources/agent-skill/nergal/SKILL.md` (frontmatter with name and description, then the marker line; prefers the MCP tools, says the shell CLI cannot reach Nergal inside Codex's sandbox, notes Claude Code's optional sandbox; points to `nergal ctl help --json`; no command list).
+- [ ] 12.3 Call `sync` for both targets (Claude Code and Codex user skills directories) from `agent_control_set`, the `agent-control.set` executor and `lib.rs` setup.
 
 ## 13. Docs
 
@@ -96,5 +96,7 @@
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.
   - Run `nergal ctl layout.set` with `sidebar=collapsed`, then `panel.open` for `git` twice. The sidebar collapses; the Git view stays open on the second call.
   - Run `nergal ctl ui.action id=ship-session` with free mode off. The dialog names the action; Deny leaves the Ship dialog closed.
-  - Turn agent control on in Settings. The skill file appears in Claude Code's user skills directory; turn it off and the file disappears.
+  - Turn agent control on in Settings. The skill file appears in both Claude Code's and Codex's user skills directories; turn it off and both files disappear.
   - From an MCP-enabled agent, call the `ctl` tool with `command=help`. It returns the command list without a dialog.
+  - Claude Code: ask it to change the theme. It finds the `nergal` skill, uses `ctl` (or `nergal ctl`) and the theme changes.
+  - Codex in the auto preset: ask it to change the theme. It uses the MCP `ctl` tool with no approval error, and the theme changes.

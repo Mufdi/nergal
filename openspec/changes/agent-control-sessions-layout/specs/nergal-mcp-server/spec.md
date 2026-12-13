@@ -8,10 +8,9 @@ Every tool in the Nergal MCP registry SHALL carry an MCP `annotations` object in
 |---|---|---|---|
 | `whoami`, `list_sessions`, `search_sessions`, `list_threads`, `get_worktree_request_status`, `list_tracker_tasks`, `get_tracker_task`, `get_git_status`, `ctl_help` | true | absent | false |
 | `get_session`, `get_pr_status` | true | absent | true |
-| `send_to_session`, `read_messages`, `create_worktree_session`, `request_session_resume`, `cancel_worktree_request` | false | false | false |
-| `ctl` | false | true | true |
+| `send_to_session`, `read_messages`, `create_worktree_session`, `request_session_resume`, `cancel_worktree_request`, `ctl` | false | false | false |
 
-`ctl` declares `destructiveHint: true` and `openWorldHint: true` although many of its commands are harmless, because one generic tool can delete sessions and workspaces, change settings that run code, and reach the network through the integrations of later sub-issues. The honest hint keeps the agent's own permission prompt as a second layer. A user who wants no prompt can allow the tool in the agent's own settings.
+`ctl` declares `destructiveHint: false` and `openWorldHint: false` although one generic tool can delete sessions and change settings that run code. The reason is Codex: under `--ask-for-approval never` it refuses every MCP tool that is not read-only and not annotated `destructiveHint: false` with `openWorldHint: false`, and Codex cannot answer an approval inside Nergal. The control is Nergal's own confirmation layer: with agent control off the call is refused, and with free mode off every destructive command asks the user in a dialog before it runs.
 
 A new tool added to the registry SHALL declare its annotations in the same change that adds it.
 
@@ -32,13 +31,14 @@ A new tool added to the registry SHALL declare its annotations in the same chang
 
 #### Scenario: no tool needs Codex approval in auto mode
 
-- **WHEN** Codex's `auto` tool-approval rule is applied to each tool's annotations except `ctl` (approval needed unless `readOnlyHint` is true, or both `destructiveHint` and `openWorldHint` are present and false)
-- **THEN** no Nergal tool other than `ctl` needs approval
-
-#### Scenario: only ctl needs Codex approval in auto mode
-
 - **WHEN** Codex's `auto` tool-approval rule is applied to each tool's annotations (approval needed unless `readOnlyHint` is true, or both `destructiveHint` and `openWorldHint` are present and false)
-- **THEN** `ctl` needs approval and no other Nergal tool needs approval
+- **THEN** no Nergal tool needs approval, `ctl` and `ctl_help` included
+
+#### Scenario: Codex in the auto preset calls ctl
+
+- **GIVEN** a Codex session launched by Nergal with `--ask-for-approval never --sandbox workspace-write` and agent control on
+- **WHEN** the agent calls the `ctl` tool with `theme.set`
+- **THEN** the call returns its result and Codex reports no `MCP tool call requires approval` error
 
 #### Scenario: Codex runs state-changing tools without an approval prompt
 

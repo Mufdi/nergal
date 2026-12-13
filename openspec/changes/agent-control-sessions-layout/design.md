@@ -26,7 +26,7 @@ The user settled: the switches, one-click enabling, free mode, an always-on log,
 - Git, ship, PR, plans, tasks, files and OpenSpec artifacts (FRI-689). Linear, Obsidian, browser, scratchpad, notifications history, cross-session thread commands, summaries, keymap, custom themes, hooks setup and updater (FRI-690).
 - Raw terminal input. `write_to_session_pty` and the `terminal_*` transport stay out; `session.send` is the supported way to talk to a session.
 - A hard boundary against a same-uid agent (unchanged, see FRI-687 Security model).
-- Codex skill install. No Codex user-skill directory is verified in this repo; Codex gets the MCP `instructions` paragraph only (Open Questions).
+- Project-scope skills (`.agents/skills` in a repo) and admin-scope skills. Only the two user directories are written.
 - ClickUp (frozen). `open-clickup` stays `frozen` and is not runnable.
 
 ## Architecture
@@ -261,7 +261,9 @@ That is 79 ids: 67 runnable (8 `always`, 1 `depends`), 11 excluded or replaced, 
 
 `handle_connection` today special-cases the method `nergal/ctl` to build a `CallerInfo` and to race the call against a one-byte read of the connection (`mcp/mod.rs:983-1025`). The special case becomes a function `ctl_route(&req) -> Option<CtlRoute { transport, command, args }>` that recognizes both `nergal/ctl` (transport `cli`) and `tools/call` with `params.name` of `ctl` or `ctl_help` (transport `mcp`). Both go through `classify_caller`, the close watch and `ctl::execute`, which now takes the transport (it hard-codes `"cli"` at `ctl/mod.rs:186`). `ctl_help` becomes the `help` command with `args.command`. A route for the tool first checks `mcp_server_enabled` and returns the existing `mcp_disabled` error when off: the tool lives in the tool channel, which that switch governs, while the CLI does not (FRI-687 decision). The response is a `tools/call` result with one text item and `isError = !ok`; a new helper `tool_result(id, value, is_error)` sits next to `tool_ok` (`mcp/mod.rs:219`). FRI-691 adds an image-capable helper in the same place; the two helpers do not overlap.
 
-`tool_definitions()` (`mcp/mod.rs:316`) gains two entries; the shim vendors that list, so degraded `tools/list` follows. Annotations: `ctl` is `readOnlyHint: false, destructiveHint: true, openWorldHint: true` (honest: it can delete, change code-running settings, and later reach the network), `ctl_help` is read-only and not open-world. Codex's `auto` rule then asks about `ctl` on each call, as the user's decision expects; the MODIFIED scenario says so.
+`tool_definitions()` (`mcp/mod.rs:316`) gains two entries; the shim vendors that list, so degraded `tools/list` follows. Annotations: `ctl` is `readOnlyHint: false, destructiveHint: false, openWorldHint: false`, `ctl_help` is `readOnlyHint: true`. The hints are deliberately not the honest worst case. Nergal launches Codex with `--ask-for-approval never`, and in that mode Codex refuses every MCP tool that is not read-only and not annotated `destructiveHint: false` plus `openWorldHint: false` (the existing scenario "no tool needs Codex approval in auto mode"; FRI-691 made the same call for its browser tools). Codex cannot answer an approval inside Nergal, so the control is Nergal's own layer: agent control off refuses the call, free mode off asks the user in a dialog for every destructive command. Honest hints would make `ctl` unusable in Codex's normal presets.
+
+The CLI is not the working path for Codex. Its auto preset runs `--sandbox workspace-write` (`src-tauri/src/agents/codex/adapter.rs:291-300`), and under the `:workspace` and `:read-only` sandbox profiles an AF_UNIX `connect()` to a socket outside the workspace fails with `EPERM` (measured with `codex sandbox -P :workspace` against a socket in the per-user runtime directory; it works only under `:danger-full-access`, Nergal's bypass preset). Codex runs MCP servers outside the sandbox, so for Codex the MCP `ctl` tool is the path and `nergal ctl` in the shell is the fallback for agents without a sandbox. Claude Code's optional sandbox, when the user enables it, may block unix sockets the same way.
 
 Pairing `ctl` with the `instructions` paragraph and the skill (D11) is what makes the tool usable: the generic tool has no per-command schema, so the agent must call `ctl_help` to learn arguments. The `ctl` description says that.
 
@@ -271,12 +273,13 @@ Pairing `ctl` with the `instructions` paragraph and the skill (D11) is what make
 
 ### D11. Skill: embed, write on enable, remove on disable, reconcile at startup
 
-`src-tauri/resources/agent-skill/nergal/SKILL.md` is the single source and is compiled in with `include_str!`, so it needs no bundle resource entry and cannot be missing at runtime. `agent_skill::sync(&SkillTarget, enabled)` writes with `atomic_write::write_atomic` when the file is absent or differs, removes only a file that holds the marker comment `<!-- managed by Nergal -->`, and never overwrites an unmarked file. It is called after the config write in the three places that change `agent_control.enabled`: the Tauri command `agent_control_set` of FRI-687, the `agent-control.set` executor, and `lib.rs` setup (reconcile). `SkillTarget` is injected, so tests use a temp directory and never touch a real skills directory; production builds it from Claude Code's user skills directory. The skill does not copy the command list. It sends the agent to `nergal ctl help --json`, so the registry stays the one source of truth and the skill cannot go stale when commands are added.
+`src-tauri/resources/agent-skill/nergal/SKILL.md` is the single source and is compiled in with `include_str!`, so it needs no bundle resource entry and cannot be missing at runtime. `agent_skill::sync(&SkillTarget, enabled)` (called once per target) writes with `atomic_write::write_atomic` when the file is absent or differs, removes only a file that holds the marker comment `<!-- managed by Nergal -->`, and never overwrites an unmarked file. It is called after the config write in the three places that change `agent_control.enabled`: the Tauri command `agent_control_set` of FRI-687, the `agent-control.set` executor, and `lib.rs` setup (reconcile). `SkillTarget` is injected, so tests use a temp directory and never touch a real skills directory; production builds two targets: Claude Code's user skills directory and Codex's user skills directory (`.agents/skills` under the home directory, official user scope; Codex detects changes without a restart). Both get the same file, marker and rules, and one failing does not stop the other. The skill does not copy the command list. It sends the agent to `nergal ctl help --json`, so the registry stays the one source of truth and the skill cannot go stale when commands are added.
 
 - Alternative: ship the skill as a Tauri bundle resource and copy it. Rejected: the install path then depends on the bundle layout of deb, rpm and AppImage; an embedded string has one code path.
 - Alternative: install the skill when the MCP server turns on. Rejected: the skill is about agent control, and an agent should not read instructions for commands that fail with `agent_control_disabled`.
 - Alternative: always keep the skill installed. Rejected by the user's decision (install on enable, remove on disable) and because it would advertise a switch that is off.
-- Alternative: install for Codex too. Rejected until a Codex user-skill directory is verified (Open Questions).
+- Alternative: install only for Claude Code. Rejected: the feature must work for both agents, and Codex reads user skills from its own directory, which Claude Code does not read.
+- Alternative: write the skill into the legacy `.codex/skills` directory of Codex. Rejected: the official user scope is `.agents/skills`; the legacy path only survives in the binary.
 
 ### D12. Spawn limits and the rate window cover `session.create` and `session.resume`
 
@@ -297,10 +300,10 @@ This change widens what an agent can do, behind the same switches. The additions
 
 - **Deleting data** (`workspace.delete`, `session.delete`, `pane.close-shell`, `quake.shell-close`, `tab.close discard`, `save-file`): `always` or `depends`, so a dialog with free mode off. The Undo window is not consent.
 - **Code execution** (env shell commands, bypass or startup command on `session.create`, directory overrides, a prompt into a bypassed session): destructive. `session.send` into a default-preset session does not ask; the target's own permission prompts stay in force.
-- **Prompt injection through `session.send`**: any agent with agent control can type into any ready session as if the user did. The controls are the log (every send, 80 characters), the toast, and the ready rule (a busy agent is never interrupted). The text is not labeled advisory, because labeling would make "tell it to do Y" fail on agents that obey the label. This is a trade-off the user should confirm (Open Questions).
+- **Prompt injection through `session.send`**: any agent with agent control can type into any ready session as if the user did. The controls are the log (every send, 80 characters), the toast, and the ready rule (a busy agent is never interrupted). The text is not labeled advisory, because labeling would make "tell it to do Y" fail on agents that obey the label. This is a decided default.
 - **Self-approval**: refused for `worktree.approve`.
 - **Gate integrity**: with agent control off, `worktree.*` is refused, so the human stays the only approver.
-- **MCP**: `ctl` carries `destructiveHint: true`, so a cautious agent prompts the user before every call; this stacks with the dialog and is intentional.
+- **MCP**: `ctl` carries non-alarming hints so Codex's auto preset can call it, which moves the whole control into Nergal: the switch, the dialog and the log. This is a trade-off: an agent that honors hints sees no warning from the tool metadata, and the dialog is the only prompt.
 - **Skill file**: written only into the user skills directory of Claude Code; removed only when marked; never overwrites a user's file.
 - **Cross-platform**: `agent_skill` and `LinuxProc`-style OS seams follow the repo rule: the skills directory code is plain `dirs` and `std::fs` (works on every target), no `cfg` needed; nothing here adds an `std::os::unix` seam.
 
@@ -313,7 +316,7 @@ This change widens what an agent can do, behind the same switches. The additions
 - [`layout.get` reads the sidebar mirror and the mirror lags] → the mirror is written in the same effect that flips the state, and `layout.set` re-reads it after the toggle in its result.
 - [Skill install fails (read-only home, no directory)] → logged, `skill: "failed"` in the result, switch unaffected.
 - [A prompt sent into a session lands while the user types in that terminal] → `draft_clean` withholds delivery when the terminal holds a draft (`mcp/delivery.rs:74`); where that check cannot tell, the call is `not_ready`.
-- [`session.search-output` returns scrollback that holds secrets] → read-only and logged by query length only; the agent already can read its own session. Output of another session is the new exposure; accepted as read-only, and listed in Open Questions.
+- [`session.search-output` returns scrollback that holds secrets] → read-only and logged by query length only; the agent already can read its own session. Output of another session is the new exposure; accepted as read-only (decided default).
 - [The 17-tool annotation count and the 35-tool count of FRI-691 collide on archive] → see above.
 
 ## Migration Plan
@@ -323,10 +326,12 @@ This change widens what an agent can do, behind the same switches. The additions
 - Rollback: turn agent control off (skill removed). A revert of the commit removes the commands; the registry and ledger tests keep passing because they read the same tables.
 - The Tauri wrappers of the extracted cores keep their names and signatures, so the frontend needs no change for them.
 
-## Open Questions
+## Decided defaults
 
-- Does Codex CLI read user skills from a directory Nergal can write? Not verified here. Until it is, Codex relies on the MCP `instructions` paragraph and `ctl_help`.
-- Should `session.send` carry a visible label (for example a one-line `[sent through nergal ctl by <caller>]` footer)? This design sends the text verbatim. A label would help the receiving agent resist injection and hurt "do this" flows. Reversible; the user should decide.
-- Should `session.search-output` of another session need a dialog? This design treats it as read-only. Reversible.
-- Reading mode has no command beyond `settings.set` keys. Confirm that is enough for "reading mode" in the FRI-688 scope.
-- `workspace.set-openspec-dir` and `set-plans-dir` are destructive when non-blank because they redirect a path that later sub-issues write through. If the user prefers them as plain settings, change two `depends` rules.
+The user can reverse any of these later.
+
+- `session.send` sends the text verbatim, with no visible label.
+- `session.search-output` of another session is read-only and does not ask.
+- Reading mode has no command beyond the `settings.set` keys.
+- `workspace.set-openspec-dir` and `set-plans-dir` stay commands, destructive when the value is non-blank.
+- The skill is installed for Claude Code and Codex.

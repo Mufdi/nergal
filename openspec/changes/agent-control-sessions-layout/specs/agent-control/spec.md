@@ -496,27 +496,39 @@ The activity log SHALL cut the arguments `text`, `message` and `prompt` to 80 ch
 
 ### Requirement: Skill for agents
 
-Nergal SHALL keep one skill file for agents in the repository (`src-tauri/resources/agent-skill/nergal/SKILL.md`) and compile it into the binary. The skill SHALL tell an agent when to use `nergal ctl`, to read `nergal ctl help --json` as the source of truth, the two switches, the exit codes, how identity works, the confirmation behavior and `--timeout`, and SHALL carry examples for "create a worktree session and tell it to do Y", "change the theme", "send a prompt to a session", "open a view" and "approve a worktree request". It SHALL NOT copy the command list.
+Nergal SHALL keep one skill file for agents in the repository (`src-tauri/resources/agent-skill/nergal/SKILL.md`) and compile it into the binary. The skill SHALL tell an agent to prefer the MCP tools `ctl` and `ctl_help` when the `nergal` MCP server is present and to use `nergal ctl` from the shell otherwise. It SHALL say that inside Codex's sandbox the shell CLI cannot reach Nergal, so Codex uses the MCP tool, and that Claude Code's optional sandbox may block unix sockets too, in which case the MCP tool applies. The skill SHALL also tell an agent when to use agent control, to read `nergal ctl help --json` as the source of truth, the two switches, the exit codes, how identity works, the confirmation behavior and `--timeout`, and SHALL carry examples for "create a worktree session and tell it to do Y", "change the theme", "send a prompt to a session", "open a view" and "approve a worktree request". It SHALL NOT copy the command list.
 
-When agent control turns on, by any path, Nergal SHALL write the skill into the user skills directory of Claude Code, and when it turns off SHALL remove it. The written file SHALL start with a marker comment that says Nergal manages it. Removal SHALL delete only a file that carries the marker and SHALL leave any other file in that directory alone. A write SHALL be idempotent and atomic. At startup Nergal SHALL reconcile: install when agent control is on and the file is absent or differs, remove when it is off and a marked file exists. A failure SHALL be logged and SHALL NOT fail the switch change; the `agent-control.set` result SHALL carry `skill: "installed"|"removed"|"unchanged"|"failed"`. A file without the marker SHALL NOT be overwritten and SHALL return `skill: "failed"` with a note.
+When agent control turns on, by any path, Nergal SHALL write the same skill into both user skills directories, the one of Claude Code and the one of Codex (`.agents/skills` under the home directory), and when it turns off SHALL remove it from both. Each directory SHALL be handled on its own: a failure in one SHALL NOT stop the other. The written file SHALL begin with YAML frontmatter that states `name` and `description` (both agents require them) and SHALL carry a marker comment on the line after the frontmatter that says Nergal manages it. Removal SHALL delete only a file that carries the marker and SHALL leave any other file in that directory alone. A write SHALL be idempotent and atomic. At startup Nergal SHALL reconcile: install when agent control is on and the file is absent or differs, remove when it is off and a marked file exists. A failure SHALL be logged and SHALL NOT fail the switch change; the `agent-control.set` result SHALL carry `skill` with the values `installed`, `removed`, `unchanged` or `failed` for each agent (`claude` and `codex`). A file without the marker SHALL NOT be overwritten and SHALL return `skill: "failed"` with a note.
 
 #### Scenario: Install on enable
 
-- **GIVEN** agent control is off and the skills directory has no `nergal` skill
+- **GIVEN** agent control is off and neither skills directory has a `nergal` skill
 - **WHEN** the user turns agent control on in Settings
-- **THEN** the skill file SHALL exist and start with the marker comment
+- **THEN** the skill file SHALL exist in both directories, begin with frontmatter holding `name` and `description`, and carry the marker comment
+
+#### Scenario: Codex gets the skill too
+
+- **GIVEN** agent control is off
+- **WHEN** the user turns agent control on
+- **THEN** a Codex session launched afterwards SHALL find the `nergal` skill in Codex's user skills directory, and Claude Code SHALL find it in its own
+
+#### Scenario: One directory fails
+
+- **GIVEN** Codex's skills directory cannot be created and Claude Code's can
+- **WHEN** agent control turns on
+- **THEN** `skill.claude` SHALL be `installed` and `skill.codex` SHALL be `failed`
 
 #### Scenario: Install on enable through ctl
 
 - **GIVEN** agent control is off
 - **WHEN** an agent runs `agent-control.set enabled=true` and the user clicks "Allow"
-- **THEN** the result SHALL hold `skill: "installed"`
+- **THEN** the result SHALL hold `skill.claude` and `skill.codex` as `installed`
 
 #### Scenario: Remove on disable
 
 - **GIVEN** agent control is on and the skill is installed
 - **WHEN** the user turns agent control off
-- **THEN** the skill file SHALL be gone
+- **THEN** the skill file SHALL be gone from both directories
 
 #### Scenario: A file the user wrote is kept
 
@@ -540,12 +552,12 @@ When agent control turns on, by any path, Nergal SHALL write the skill into the 
 
 - **GIVEN** the skills directory cannot be created
 - **WHEN** agent control turns on
-- **THEN** the switch SHALL turn on, a warning SHALL be logged, and the result of `agent-control.set` SHALL hold `skill: "failed"`
+- **THEN** the switch SHALL turn on, a warning SHALL be logged, and the result of `agent-control.set` SHALL hold `failed` for that directory while the other directory is still written
 
 #### Scenario: Skill text is current
 
 - **WHEN** the test suite runs
-- **THEN** the embedded text SHALL name `nergal ctl help --json`, SHALL name exit codes 0 to 4, and SHALL hold no absolute home path
+- **THEN** the embedded text SHALL name `nergal ctl help --json`, SHALL name exit codes 0 to 4, SHALL name the MCP tools `ctl` and `ctl_help`, SHALL state that the shell CLI cannot reach Nergal inside Codex's sandbox, and SHALL hold no absolute home path
 
 ### Requirement: Coverage of sessions, workspaces and layout
 

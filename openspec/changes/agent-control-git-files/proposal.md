@@ -24,7 +24,7 @@ Ceremony: **deep**. It adds 74 commands, extracts a dozen cores from Tauri comma
 - Cores without `tauri::State` are extracted from the Tauri commands, so the command and the executor run the same code. The Tauri command becomes a thin wrapper. The pattern is `approve_worktree_core`.
 - Blocking work: `git`, `gh` and filesystem work run on `spawn_blocking`. Reads have a timeout and a permit cap. Mutating commands are awaited to the end and never abandoned.
 - A new `ctl/confine.rs` confines file and artifact paths. It builds on `fs_guard::resolve_within_base` and adds protected roots (Nergal config and data, agent config dirs, `.git`).
-- `git` and `gh` run with prompts disabled (`GIT_TERMINAL_PROMPT=0`, `GH_PROMPT_DISABLED=1`), so a credential prompt can never hang an agent call.
+- Inside a ctl call, `git` and `gh` run without prompts (`GIT_TERMINAL_PROMPT=0`, SSH `BatchMode`, `GH_PROMPT_DISABLED=1`), scoped to ctl so the UI path is unchanged, and `gh` reads are killed at a deadline. A prompt can never hang an agent call.
 - Plan decisions emit `plan:decided`, and git, task, annotation and plan writes emit `ctl:domain-changed`. The frontend refreshes the open panels from these events.
 - `branch.open-session` and `session.cleanup-merged` need the webview. They use the foundation precheck, bridge and activation helper.
 - The coverage ledger moves every `Pending("FRI-689")` entry to `Covered`, `NotAgentFacing` or `Pending("FRI-688")` (view-opening shortcuts that `ui.action` covers). The search entry moves from FRI-690 to this change.
@@ -47,6 +47,7 @@ None.
 
 - Rust: `src-tauri/src/ctl/commands/` gains `git.rs`, `branch.rs`, `ship.rs`, `conflict.rs`, `plan.rs`, `annotation.rs`, `task.rs`, `openspec.rs`, `file.rs`, `search.rs`, `blocking.rs`, `resolve.rs`; `ctl/confine.rs` and `ctl/registry.rs` change; `ctl/host.rs` gains narrow methods. Cores are extracted in `commands/git.rs`, `ship_pr.rs`, `branches.rs`, `conflicts.rs`, `plans.rs`, `annotations.rs`, `tasks_costs.rs`, `files.rs`, `openspec.rs` and `workspaces_sessions.rs`. `worktree.rs` sets the no-prompt environment. `agents/claude_code/adapter.rs` gains a read-only FIFO peek. `ctl/coverage.rs` changes.
 - Frontend: `src/lib/ctl/domainRefresh.ts` (new), `stores/hooks.ts` (`plan:decided`), `src/lib/ctl/frontend-commands.json` and `handlers.ts` (one internal handler for the session-removed transition).
+- Also: `hooks/server.rs` keys the plan manager by the Nergal session id (fixes the panel and the ctl plan commands), `worktree.rs` gains `GhBin` and a thread-scoped no-prompt guard, and new `Precheck` variants resolve the target and fill the dialog details before any confirmation.
 - No new crate, no migration, no new keybinding, no change to the hook socket.
 - Depends on FRI-687 (registry, `CtlHost`, bridge, confirm gate, spawn guard, activity log, ledger). It is being built now, so every foundation fact below is marked for re-verification after the merge. FRI-688 adds `session.*` mutations, layout and `ui.action`. This change does not duplicate them.
 - Security posture: the uid wall stays the only hard boundary. File and artifact writes are confined to the session root. Plan approval is destructive because it releases the human review gate of an agent.

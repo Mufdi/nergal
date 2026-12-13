@@ -2,7 +2,13 @@
 
 ### Requirement: Agent control decides a plan review through the same FIFO
 
-`plan.approve` and `plan.reject` SHALL call the same core as the Tauri command `submit_plan_decision`: the save of a dirty plan, the atomic claim of the registered FIFO, the decision payload (`{"approved":true}`, or `{"approved":false,"message":<deny text>}` with the `YOUR PLAN WAS NOT APPROVED.` preamble) and the bounded write. The caller SHALL NOT supply the FIFO path: the core SHALL read the registration of the session. A review that was released or answered SHALL return `no_pending_review`. The read of the registration SHALL NOT consume it.
+`plan.approve` and `plan.reject` SHALL call the same core as the Tauri command `submit_plan_decision`: the save of a dirty plan, the atomic claim of the registered FIFO, the decision payload (`{"approved":true}`, or `{"approved":false,"message":<deny text>}` with the `YOUR PLAN WAS NOT APPROVED.` preamble) and the bounded write. The caller SHALL NOT supply the FIFO path: the core SHALL read the registration of the session. A review that was released or answered SHALL return `no_pending_review`. The read of the registration SHALL NOT consume it. The plan manager entry written by the plan-review hook SHALL be keyed by the Nergal session id (the key of the FIFO registration and of the `plan:ready` payload), so the panel's `get_plan` and `save_plan` and the ctl plan commands read and write the same plan.
+
+#### Scenario: Panel and ctl see one plan
+
+- **GIVEN** a plan review stored by the hook for Nergal session `N1` whose Claude Code session id is `C1`
+- **WHEN** the panel calls `save_plan` with `N1` and then `plan.get session_id=N1` runs
+- **THEN** `plan.get` SHALL return the saved content, and the entry SHALL NOT exist under `C1`
 
 #### Scenario: The FIFO path comes from the registration
 

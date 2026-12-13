@@ -1,0 +1,29 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "agent-control, nergal-mcp-server, agent-spawned-worktrees, keyboard-shortcuts",
+  "tracker": { "system": "linear", "id": "FRI-688", "pending": [] },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": { "rounds": 0, "verdict": null },
+  "interview_answers": {
+    "agent_control_default": "off",
+    "enabling_agent_control_or_free_mode_via_ctl": "always asks one click",
+    "free_mode": "off = destructive actions confirm; on = no confirmations",
+    "activity_log": "always on",
+    "external_terminals": "same OS user may use nergal ctl",
+    "agent_created_worktree_sessions": "auto-approved with agent control on, get their initial prompt",
+    "mcp_exposure": "one generic tool ctl plus read-only ctl_help, honest annotations",
+    "agent_skill": "ships in this sub-issue",
+    "planner_defaults_reversible": {
+      "session_send_label": "text sent verbatim, no advisory label",
+      "session_search_output_other_session": "read-only, no dialog",
+      "codex_skill_install": "not done, MCP instructions only",
+      "directory_overrides": "destructive when non-blank",
+      "workspace_session_delete": "always destructive, keeps the Undo window",
+      "cross_session_ledger_entries": "re-tagged to FRI-690"
+    }
+  },
+  "events": []
+}

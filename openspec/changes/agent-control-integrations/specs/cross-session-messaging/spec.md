@@ -16,6 +16,12 @@ With agent control on, the history that the cross-session panel reads (threads, 
 - **WHEN** an agent runs `nergal ctl crosssession.clear --args '{"conversations":[["A","B"]]}'`
 - **THEN** the threads SHALL be deleted and the `crossmsg:threads-deleted` event SHALL be emitted with their ids
 
+#### Scenario: Send maps every status
+
+- **GIVEN** a send whose result status is each of `thread_not_found`, `not_a_participant`, `hop_limit_reached` and `duplicate_suppressed`
+- **WHEN** an agent runs `nergal ctl crosssession.send`
+- **THEN** the first three SHALL fail with that reason and `duplicate_suppressed` SHALL be a success result
+
 #### Scenario: Send keeps the hop cap
 
 - **GIVEN** a thread already at its hop cap

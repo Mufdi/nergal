@@ -2,7 +2,7 @@
 
 ### Requirement: History reads and clearing are available through ctl
 
-With agent control on, the history that the cross-session panel reads (threads, thread messages, conversations, conversation messages, unread counts, live sessions) SHALL be readable through `nergal ctl` for all sessions, marking a thread human-seen SHALL leave `agent_consumed_at` unchanged, and clearing conversations SHALL be a destructive ctl call that asks the user unless free mode is on. The MCP tools `list_threads` and `read_messages` SHALL stay scoped to the caller's own threads, and no MCP tool SHALL clear history. `nergal ctl crosssession.send` SHALL apply every rule of `send_to_session`, including the `cross_session.enabled` switch, the hop cap, the dedup and the readiness-aware delivery, and SHALL send as the caller's own session.
+With agent control on, the history that the cross-session panel reads (threads, thread messages, conversations, conversation messages, unread counts, live sessions) SHALL be readable through `nergal ctl` for all sessions, marking a thread human-seen SHALL leave `agent_consumed_at` unchanged, and clearing conversations SHALL be a destructive ctl call that asks the user unless free mode is on. The dedicated MCP tools `list_threads` and `read_messages` SHALL stay scoped to the caller's own threads and no dedicated MCP tool SHALL clear history; the generic MCP `ctl` tool runs these commands through the same ctl dialog as the CLI. `nergal ctl crosssession.send` SHALL apply every rule of `send_to_session`, including the `cross_session.enabled` switch, the hop cap, the dedup and the readiness-aware delivery, and SHALL send as the caller's own session.
 
 #### Scenario: ctl reads what MCP does not
 

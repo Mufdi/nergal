@@ -4,15 +4,15 @@ Linear: FRI-690 (parent FRI-679)
 
 After `agent-control-foundation` (FRI-687) and its siblings FRI-688, FRI-689 and FRI-691, an agent can control sessions, layout, git, files and the browser. It still cannot reach the integrations and the settings that remain: Linear, Obsidian, the scratchpad, cross-session history, AI summaries, keymap, custom themes, agent defaults, hook setup, the updater and the provider status. FRI-679 promises that an agent controls all of Nergal from the CLI. This change covers the rest and closes the coverage ledger, with a test that the ledger holds no `pending` entry. It is sub-issue 4 of FRI-679.
 
-Ceremony: **deep**. The change adds 103 commands across the daemon, the keyring, the network, the vault filesystem and the frontend stores. It also changes how Linear writes are authorized under agent control.
+Ceremony: **deep**. The change adds 102 commands across the daemon, the keyring, the network, the vault filesystem and the frontend stores. It also changes how Linear writes are authorized under agent control.
 
 Decisions of the user (2026-12-13): a Linear write that today needs the human closure token is treated like any other destructive ctl action. With free mode off, the one-click ctl confirmation replaces the token. With free mode on, it runs with no confirmation. Outside ctl, the Linear MCP path keeps the closure-token flow unchanged.
 
 ## What Changes
 
-- 103 new commands in the registry of FRI-687, each with a destructive rule (full table in `design.md`):
+- 102 new commands in the registry of FRI-687, each with a destructive rule (full table in `design.md`):
   - Linear (35): workspace management (the legacy single-key commands stay GUI-only), sync, teams, issues, session binding, send an issue as a prompt, spawn a worktree with an issue, state, assignee, cycle, duplicate, closed-out markers, comment, close-out, vault notes.
-  - Obsidian (14), scratchpad (10), AI summaries (5), agents (5), hook setup (3), updater and diagnostics (6), provider status (1), remaining browser panel commands (4), cross-session history (9), keymap (4), custom themes (3), notification history (2), session cost and worktree status (2).
+  - Obsidian (14), scratchpad (9), AI summaries (5), agents (5), hook setup (3), updater and diagnostics (6), provider status (1), remaining browser panel commands (4), cross-session history (9), keymap (4), custom themes (3), notification history (2), session cost and worktree status (2).
 - Linear `linear.comment` and `linear.close-out` are always destructive. They request and spend the closure token inside one call, so the token never reaches the agent and the confirmation dialog is the only human step. The ledger rows of the three token commands point at these two commands.
 - Every remaining non-frozen setting is either on the `settings.set` allowlist or on `NOT_SETTABLE` with a reason and a pointer to the command that owns it. A test walks `Config::default()` and fails on a leaf that is in neither. The allowlist gains per-key range checks, a safe-value list, and a validator hook.
 - `keymap.set` checks the same collision, reserved-combo and locked-shortcut rules as the Settings keymap editor and returns `keymap_collision` with the conflicting action's id.

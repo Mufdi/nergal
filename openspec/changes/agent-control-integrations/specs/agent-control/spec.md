@@ -2,7 +2,7 @@
 
 ### Requirement: Linear workspace, key and sync commands
 
-With agent control on, the registry SHALL hold `linear.status`, `linear.validate-key`, `linear.workspaces`, `linear.add-workspace`, `linear.remove-workspace`, `linear.set-active-workspace`, `linear.sync`, `linear.teams` and `linear.select-teams`. The legacy single-key commands `linear_set_key` and `linear_clear_key` SHALL NOT be exposed: the poller reads the legacy key only when no workspace is active, and clearing it leaves the active workspace's key in place. `linear.status` SHALL return the sync state, the active workspace id, the selected team ids and `key_on_disk` of the active workspace, and SHALL NOT return a key. `key_on_disk` being `true` SHALL mean the key sits in the plaintext fallback file instead of the keyring, and the result SHALL then carry a `warning` that says so. `linear.validate-key` SHALL check the active workspace's key and return the viewer `id` and `name`, and SHALL NOT return the viewer email. `linear.add-workspace` SHALL take the key as `api_key`, and `linear.add-workspace` and `linear.remove-workspace` SHALL be destructive. `linear.add-workspace` SHALL validate the key, store it, then record the workspace, as the Tauri command does. Every result of this change SHALL use snake_case field names, whatever the Tauri command serializes. A call that needs a key and finds none for the active workspace SHALL return `no_linear_key`.
+With agent control on, the registry SHALL hold `linear.status`, `linear.validate-key`, `linear.workspaces`, `linear.add-workspace`, `linear.remove-workspace`, `linear.set-active-workspace`, `linear.sync`, `linear.teams` and `linear.select-teams`. The legacy single-key commands `linear_set_key` and `linear_clear_key` SHALL NOT be exposed: the poller reads the legacy key only when no workspace is active, and clearing it leaves the active workspace's key in place. `linear.status` SHALL return the sync state, the active workspace id, the selected team ids and `key_on_disk` of the active workspace, and SHALL NOT return a key. `key_on_disk` being `true` SHALL mean the key sits in the plaintext fallback file instead of the keyring, and the result SHALL then carry a `warning` that says so. `linear.validate-key` SHALL check the active workspace's key and return the viewer `id` and `name`, and SHALL NOT return the viewer email. `linear.add-workspace` SHALL take the key as `api_key`, and `linear.add-workspace` and `linear.remove-workspace` SHALL be destructive. `linear.add-workspace` SHALL validate the key, store it, then record the workspace, as the Tauri command does. Every result of this change SHALL use snake_case field names, whatever the Tauri command serializes: the integrations dispatcher SHALL convert the keys of a typed result (not the keys inside user content or config values) from camelCase to snake_case. A call that needs a key and finds none for the active workspace SHALL return `no_linear_key`.
 
 #### Scenario: Add a workspace
 
@@ -45,6 +45,11 @@ With agent control on, the registry SHALL hold `linear.status`, `linear.validate
 - **WHEN** an agent runs `nergal ctl linear.remove-workspace org_id=o1`
 - **THEN** the dialog SHALL name `linear.remove-workspace` and the keyring SHALL keep the key until the user clicks "Allow"
 
+#### Scenario: Every read result is snake_case
+
+- **WHEN** the test suite runs each read command of this change against a fixture
+- **THEN** no key of any result SHALL contain an uppercase letter
+
 #### Scenario: Results are snake_case
 
 - **WHEN** an agent runs `nergal ctl linear.status --json`
@@ -58,7 +63,7 @@ With agent control on, the registry SHALL hold `linear.status`, `linear.validate
 
 ### Requirement: Linear read commands
 
-The registry SHALL hold the read commands `linear.issues`, `linear.issue`, `linear.projects`, `linear.states`, `linear.cycles` and `linear.closed-out`. A command that names an issue SHALL take it as `issue`, which SHALL accept the Linear identifier (for example `FRI-690`, case-insensitive) or the internal id, and SHALL return `unknown_issue` when the mirror holds neither. `linear.issues` SHALL take `{team?, state?, assignee?, query?, include_stale?, limit?}` and SHALL return at most `limit` rows (default 50, maximum 200). `linear.issue` SHALL return the same detail the issue tab shows, with comments cut as the MCP `get_tracker_task` cuts them. Every read command SHALL be non-destructive.
+The registry SHALL hold the read commands `linear.issues`, `linear.issue`, `linear.projects`, `linear.states`, `linear.cycles` and `linear.closed-out`. A command that names an issue SHALL take it as `issue`, which SHALL accept the Linear identifier (for example `FRI-690`, case-insensitive) or the internal id, and SHALL return `unknown_issue` when the mirror holds neither. The vault commands are the exception: their `issue` is the identifier of a vault note, validated by the vault note reader, and the mirror is not consulted. `linear.issues` SHALL take `{team?, state?, assignee?, query?, include_stale?, limit?}` and SHALL return at most `limit` rows (default 50, maximum 200). `linear.issue` SHALL return the same detail the issue tab shows, with comments cut as the MCP `get_tracker_task` cuts them. Every read command SHALL be non-destructive.
 
 #### Scenario: Read by identifier
 
@@ -146,7 +151,7 @@ The registry SHALL hold `linear.set-state`, `linear.mark-duplicate`, `linear.set
 
 ### Requirement: Comments and close-out replace the closure token under agent control
 
-`linear.comment` SHALL take `{issue, text}` and `linear.close-out` SHALL take `{session_id?, issue, state?, comment?}`. Both SHALL be destructive with rule `always`, and the confirmation dialog SHALL show the whole text (see "Confirmation shows the whole text"). `session_id` of `linear.close-out` SHALL default to the caller's own session; the command SHALL return `session_required` when there is none, and `session_not_bound` when that session is not bound to the issue, before any dialog. Each SHALL request and spend the closure token inside the one call, with the same validation, sanitizing, write order (state, then comment, then local close-out) and result shape as `linear_request_comment_token`, `linear_request_closure_token` and `linear_execute_gated_write`. No token SHALL appear in the arguments, the result, the log or the dialog. With free mode off the one-click confirmation SHALL replace the human token step: the call SHALL NOT run before the user clicks "Allow". With free mode on the call SHALL run with no dialog. A comment that is blank or longer than 10 000 characters SHALL return `invalid_args` before any dialog. The Tauri commands and the MCP path SHALL keep requiring a token from the human flow, unchanged. The result SHALL carry the outcome of each half, and a comment outcome of `uncertain` SHALL be followed by `linear.verify-comment`. The result SHALL include `comment_sent`, the sanitized text that was actually posted (the sanitizer inserts a zero-width space after `@word`), and `linear.verify-comment` SHALL compare against the sanitized form of the body it receives, so a comment with a mention is never reported as missing.
+`linear.comment` SHALL take `{issue, text}` and `linear.close-out` SHALL take `{session_id?, issue, state?, comment?}`. Both SHALL be destructive with rule `always`, and the confirmation dialog SHALL show the whole text (see "Confirmation shows the whole text"). `session_id` of `linear.close-out` SHALL default to the caller's own session; the command SHALL return `session_required` when there is none, and `session_not_bound` when that session is not bound to the issue, before any dialog. Each SHALL request and spend the closure token inside the one call, with the same validation, sanitizing, write order (state, then comment, then local close-out) and result shape as `linear_request_comment_token`, `linear_request_closure_token` and `linear_execute_gated_write`. No token SHALL appear in the arguments, the result, the log or the dialog. With free mode off the one-click confirmation SHALL replace the human token step: the call SHALL NOT run before the user clicks "Allow". With free mode on the call SHALL run with no dialog. A comment that is blank or longer than 10 000 characters SHALL return `invalid_args` before any dialog. The Tauri commands and the MCP path SHALL keep requiring a token from the human flow, unchanged. The result SHALL carry the outcome of each half in the serialized shape of `linear_execute_gated_write` (`{"status":"posted","id":...}`, `{"status":"uncertain"}`, `{"status":"failed"}`), and a comment outcome of `uncertain` SHALL be followed by `linear.verify-comment`. The result SHALL include `posted_at`, the exact timestamp the core used when it posted (`verify_comment_landed` matches within 5 seconds), and `comment_sent`, the sanitized text that was actually posted (the sanitizer inserts a zero-width space after `@word`), and `linear.verify-comment` SHALL take that `posted_at` and SHALL compare against the sanitized form of the body it receives, so a comment with a mention is never reported as missing.
 
 #### Scenario: Comment asks with free mode off
 
@@ -158,7 +163,7 @@ The registry SHALL hold `linear.set-state`, `linear.mark-duplicate`, `linear.set
 
 - **GIVEN** the dialog of the previous scenario is open
 - **WHEN** the user clicks "Allow"
-- **THEN** exactly one comment SHALL be posted, the result SHALL hold `"comment":{"outcome":"posted"}` and no `token` field, and the activity entry SHALL have confirmation `confirmed`
+- **THEN** exactly one comment SHALL be posted, the result SHALL hold `"comment":{"status":"posted"}` and no `token` field, and the activity entry SHALL have confirmation `confirmed`
 
 #### Scenario: Deny posts nothing
 
@@ -191,9 +196,9 @@ The registry SHALL hold `linear.set-state`, `linear.mark-duplicate`, `linear.set
 
 #### Scenario: Uncertain comment can be verified
 
-- **GIVEN** the comment API call timed out and the result holds `"comment":{"outcome":"uncertain"}`
-- **WHEN** an agent runs `nergal ctl linear.verify-comment issue=FRI-1 body="ok" posted_at=1765000000`
-- **THEN** the result SHALL hold `landed` as `true` or `false` from a fresh read of the issue comments
+- **GIVEN** the comment API call timed out and the result holds `"comment":{"status":"uncertain"}`
+- **WHEN** an agent runs `nergal ctl linear.verify-comment issue=FRI-1 body="ok" posted_at=<the posted_at of the result>`
+- **THEN** the result SHALL hold `landed` as `true` or `false` from a fresh read of the issue comments, and a comment that was posted SHALL verify as `true` with the `posted_at` the post returned
 
 #### Scenario: A mention does not defeat the verify
 
@@ -242,7 +247,7 @@ The registry SHALL hold `linear.vault-list`, `linear.vault-read` and `linear.vau
 
 ### Requirement: Obsidian commands
 
-The registry SHALL hold `obsidian.config-get`, `obsidian.config-set`, `obsidian.uri`, `obsidian.pre-bootstrap`, `obsidian.create-project-note`, `obsidian.templates`, `obsidian.quick-capture`, `obsidian.pin`, `obsidian.unpin`, `obsidian.pins`, `obsidian.read-note`, `obsidian.resolve-note`, `obsidian.reinject-note` and `obsidian.injection-tier`. `obsidian.config-get` SHALL return the resolved config of a workspace and `enabled`. `obsidian.config-set` SHALL take `{workspace_id, config}`, SHALL be destructive with rule `always`, SHALL reject unknown config fields, and SHALL merge: only the fields present in `config` change and every other field, including `default_pinned_note_paths`, keeps its value. Every absolute path field of the resulting config (`session_log_path`, `moc_path`, `quick_capture_path`, `templates_path`, `search_subdir`, `default_pinned_note_paths`) SHALL resolve inside the resulting vault root and SHALL pass "Vault file access rules"; otherwise the call SHALL return `path_denied` before the dialog, because background writers append to those paths on every session end. The dialog details SHALL list each path field of the resulting config. `obsidian.uri`, `obsidian.pre-bootstrap`, `obsidian.templates`, `obsidian.pins`, `obsidian.read-note`, `obsidian.resolve-note` and `obsidian.injection-tier` SHALL be non-destructive reads. `obsidian.create-project-note` and `obsidian.quick-capture` SHALL write only inside the workspace vault, SHALL never overwrite an existing note, and SHALL be non-destructive. `obsidian.pin`, `obsidian.unpin` and `obsidian.reinject-note` SHALL take `session_id` and a note path, SHALL reject a path outside the session's vault with `path_denied`, and SHALL be non-destructive. The command `obsidian_open_uri` stays a human-only action because it opens another application.
+The registry SHALL hold `obsidian.config-get`, `obsidian.config-set`, `obsidian.uri`, `obsidian.pre-bootstrap`, `obsidian.create-project-note`, `obsidian.templates`, `obsidian.quick-capture`, `obsidian.pin`, `obsidian.unpin`, `obsidian.pins`, `obsidian.read-note`, `obsidian.resolve-note`, `obsidian.reinject-note` and `obsidian.injection-tier`. `obsidian.config-get` SHALL return the resolved config of a workspace and `enabled`. `obsidian.config-set` SHALL take `{workspace_id, config}`, SHALL be destructive with rule `always`, SHALL reject unknown config fields, and SHALL merge: only the fields present in `config` change and every other field, including `default_pinned_note_paths`, keeps its value. The call SHALL check each field it carries by the type of the field, and SHALL check the resulting config again in the executor after the dialog, against the stored row read at that moment (the base of the merge is the stored row, not the config resolved with the global override file). `vault_root` is an absolute folder: it SHALL pass "Vault file access rules" as a root. `session_log_path` and `quick_capture_path` are note files: absolute, inside the vault root, extension `.md` after the normalization the app already applies. `moc_path` and `templates_path` are folders: absolute, inside the vault root, with no `.md` requirement and no `.obsidian` or `.git` component. `search_subdir` is relative to the vault: no leading `/`, no `..` and no `.obsidian` or `.git` component. Each entry of `default_pinned_note_paths` is a note path, vault-relative or absolute, and SHALL resolve inside the vault with the `.md` rule. `vault_name` and the two booleans SHALL NOT be checked. A failing field SHALL return `path_denied` naming the field, before the dialog and again before the write. When `vault_root` is in the call, every stored path field SHALL be checked against the new root; otherwise a stored value that the call does not carry SHALL NOT block the call, even when it lies outside the vault. The dialog details SHALL list each path field of the resulting config. `obsidian.uri`, `obsidian.pre-bootstrap`, `obsidian.templates`, `obsidian.pins`, `obsidian.read-note`, `obsidian.resolve-note` and `obsidian.injection-tier` SHALL be non-destructive reads. `obsidian.create-project-note` SHALL take `{workspace_id, target_path}` only and SHALL NOT take `suggested_layout`: it SHALL return `no_vault` when the workspace has no stored config row with a `vault_root`, and SHALL NOT copy a sibling workspace's vault or write any config field. `obsidian.create-project-note` and `obsidian.quick-capture` SHALL write only inside the workspace vault, SHALL never overwrite an existing note, and SHALL be non-destructive. `obsidian.pin`, `obsidian.unpin` and `obsidian.reinject-note` SHALL take `session_id` and a note path, SHALL reject a path outside the session's vault with `path_denied`, and SHALL be non-destructive. The command `obsidian_open_uri` stays a human-only action because it opens another application.
 
 #### Scenario: Read the config
 
@@ -282,8 +287,37 @@ The registry SHALL hold `obsidian.config-get`, `obsidian.config-set`, `obsidian.
 #### Scenario: Project note never overwrites
 
 - **GIVEN** the target note already exists with the body `keep me`
-- **WHEN** an agent runs `nergal ctl obsidian.create-project-note workspace_id=W1 target_path=Projects/Alpha/index.md suggested_layout=false`
+- **WHEN** an agent runs `nergal ctl obsidian.create-project-note workspace_id=W1 target_path=Projects/Alpha/index.md`
 - **THEN** the note body SHALL still be `keep me` and the result SHALL hold `"created":false`
+
+#### Scenario: Project note never touches the config
+
+- **GIVEN** workspace `W2` has no stored obsidian config and a sibling workspace has a vault
+- **WHEN** an agent runs `nergal ctl obsidian.create-project-note workspace_id=W2 target_path=Projects/Beta/index.md`
+- **THEN** the error reason SHALL be `no_vault` and the stored config of `W2` SHALL NOT exist
+
+#### Scenario: Folder fields accept folders
+
+- **GIVEN** the vault root is `/srv/notes`
+- **WHEN** an agent sets `moc_path` to `/srv/notes/MOCs` and `templates_path` to `/srv/notes/Templates`
+- **THEN** both SHALL be stored and neither SHALL be refused for lacking `.md`
+
+#### Scenario: A relative search subdir with dot-dot is refused
+
+- **WHEN** an agent sets `search_subdir` to `../repo`
+- **THEN** the error reason SHALL be `path_denied` naming `search_subdir`
+
+#### Scenario: A stored value outside the vault does not block an unrelated change
+
+- **GIVEN** the stored `moc_path` lies outside the vault
+- **WHEN** an agent sets only `render_wikilinks` to `false`
+- **THEN** the call SHALL succeed
+
+#### Scenario: The vault root changes during the dialog
+
+- **GIVEN** the dialog for a `moc_path` change is open and the user then changes `vault_root` in Settings
+- **WHEN** the user clicks "Allow"
+- **THEN** the executor SHALL check the path against the new root and SHALL return `path_denied` when it is outside
 
 #### Scenario: Pin outside the vault
 
@@ -293,7 +327,7 @@ The registry SHALL hold `obsidian.config-get`, `obsidian.config-set`, `obsidian.
 
 ### Requirement: Vault file access rules
 
-Every ctl command that reads or writes a vault file (`obsidian.read-note`, `obsidian.pin`, `obsidian.reinject-note`, `obsidian.create-project-note`, `obsidian.quick-capture`, `linear.vault-read`, `linear.vault-write`) SHALL resolve the target to its canonical path and SHALL require that path to be inside the canonical vault root of the workspace or session. It SHALL require the file extension `.md`, SHALL refuse any path with a `.obsidian` or `.git` component, and SHALL refuse a target, or a vault root, that is inside a protected root of agent file access (the Nergal config and data directories, the IPC directory, and the agent, SSH and config directories of the user), and SHALL refuse a vault root that contains a protected root (a vault root of the home directory or `/` is refused for every ctl vault command). The check SHALL be the one of `resolve_confined`, with the `.md`, `.obsidian` and `.git` rules added. A refusal SHALL return `path_denied` with no read and no write. A symlink inside the vault that points outside SHALL be refused.
+Every ctl command that reads or writes a vault file (`obsidian.read-note`, `obsidian.pin`, `obsidian.reinject-note`, `obsidian.create-project-note`, `obsidian.quick-capture`, `linear.vault-read`, `linear.vault-write`) SHALL resolve the target to its canonical path and SHALL require that path to be inside the canonical vault root of the workspace or session. It SHALL require the file extension `.md`, SHALL refuse any path with a `.obsidian` or `.git` component, and SHALL refuse a target, or a vault root, that is inside a protected root of agent file access (the Nergal config and data directories, the IPC directory, and the agent, SSH and config directories of the user), and SHALL refuse a vault root that contains a protected root (a vault root of the home directory or `/` is refused for every ctl vault command). The check SHALL be the one of `resolve_confined`, with the `.md` (note files only), `.obsidian` and `.git` rules added, and with FRI-689's refusal of project-local agent config below the vault root (`.claude/`, `.codex/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`). A refusal SHALL return `path_denied` with no read and no write. A symlink inside the vault that points outside SHALL be refused.
 
 #### Scenario: Traversal is refused
 
@@ -333,7 +367,7 @@ Every ctl command that reads or writes a vault file (`obsidian.read-note`, `obsi
 
 ### Requirement: Scratchpad commands
 
-The registry SHALL hold `scratchpad.path`, `scratchpad.tabs`, `scratchpad.read`, `scratchpad.write`, `scratchpad.create`, `scratchpad.close`, `scratchpad.restore`, `scratchpad.cleanup`, `scratchpad.geometry` and `scratchpad.set-geometry`. `scratchpad.read` SHALL return the content and its `hash`. `scratchpad.write` SHALL take `{tab_id, content, mode?, expected_hash?}` with `mode` of `append` (default) or `replace`; `replace` SHALL be destructive and `append` SHALL NOT, and a call with `expected_hash` that is not the current hash SHALL return `tab_changed` and write nothing. A ctl write SHALL NOT record itself in the own-writes set of the scratchpad watcher, so the watcher emits `scratchpad:tab-changed` and the open editor reloads a clean tab or marks a dirty tab with its conflict flag, as for any outside edit. `scratchpad.create`, `scratchpad.close`, `scratchpad.restore`, `scratchpad.cleanup` and `scratchpad.set-geometry` SHALL refresh the open panel (see "Mutations refresh the open UI"). The `replace` dialog SHALL show the whole new content (see "Confirmation shows the whole text"). `scratchpad.close` SHALL be non-destructive because `scratchpad.restore` undoes it. `scratchpad.cleanup` SHALL be destructive with rule `always` because it deletes closed tabs for good. A `tab_id` that is not a scratchpad tab SHALL return `unknown_tab`. The scratchpad path SHALL stay settable only through `settings.set`.
+The registry SHALL hold `scratchpad.path`, `scratchpad.tabs`, `scratchpad.read`, `scratchpad.write`, `scratchpad.create`, `scratchpad.close`, `scratchpad.restore`, `scratchpad.geometry` and `scratchpad.set-geometry`, and one internal frontend row `scratchpad.editors` (`public: false`, not listed by `help`) that returns the tab ids that have a mounted editor. `scratchpad.read` SHALL return the content and its `hash`. `scratchpad.write` SHALL take `{tab_id, content, mode?, expected_hash?}` with `mode` of `append` (default) or `replace`; `replace` SHALL be destructive and `append` SHALL NOT. A call with `expected_hash` that is not the current hash SHALL return `tab_changed` and write nothing. An open editor keeps its own buffer and autosaves it, so a write to a note that has a mounted editor would be overwritten: `scratchpad.write` SHALL ask `scratchpad.editors` first and SHALL return `note_open` when the tab is mounted, with the hint to close the tab first through `tab.close`. When the frontend is unavailable the check SHALL pass, because no editor exists. An append whose result would exceed 1 MiB (the limit that hides a note from the panel and from `scratchpad.read`) SHALL return `invalid_args` and write nothing, and so SHALL a replace over that size. `scratchpad.close` SHALL be non-destructive because `scratchpad.restore` undoes it. `scratchpad.cleanup` SHALL NOT be a command: `scratchpad_cleanup_tmps` removes the temporary files of atomic writes and runs at startup, and running it at any time could delete the temporary file of a write in flight; its ledger row is `not_agent_facing`. A `tab_id` that is not a scratchpad tab SHALL return `unknown_tab`. The scratchpad path SHALL stay settable only through `settings.set`. `scratchpad.create`, `scratchpad.close`, `scratchpad.restore` and `scratchpad.set-geometry` SHALL refresh the open panel (see "Mutations refresh the open UI"). The `replace` dialog SHALL show the whole new content (see "Confirmation shows the whole text").
 
 #### Scenario: Append does not ask
 
@@ -347,17 +381,23 @@ The registry SHALL hold `scratchpad.path`, `scratchpad.tabs`, `scratchpad.read`,
 - **WHEN** an agent runs `nergal ctl scratchpad.write tab_id=t1 content=b mode=replace`
 - **THEN** a dialog SHALL show and the tab SHALL keep `a` until the user clicks "Allow"
 
-#### Scenario: A write reaches the open editor
+#### Scenario: A write to an open note is refused
 
-- **GIVEN** tab `t1` is open and clean in the editor
+- **GIVEN** tab `t1` has a mounted editor
 - **WHEN** an agent runs `nergal ctl scratchpad.write tab_id=t1 content=b`
-- **THEN** the watcher SHALL emit `scratchpad:tab-changed` for `t1` and the editor SHALL show `ab`
+- **THEN** the error reason SHALL be `note_open`, the hint SHALL name `tab.close`, and the file SHALL be unchanged
 
-#### Scenario: A write over a dirty tab flags a conflict
+#### Scenario: A write to a closed note works
 
-- **GIVEN** tab `t1` has unsaved edits in the editor
+- **GIVEN** tab `t1` has no mounted editor and holds `a`
 - **WHEN** an agent runs `nergal ctl scratchpad.write tab_id=t1 content=b`
-- **THEN** the editor SHALL keep its unsaved text and SHALL mark the tab with the conflict flag
+- **THEN** the tab SHALL hold `ab`
+
+#### Scenario: An append over the size limit is refused
+
+- **GIVEN** tab `t1` holds 1 048 000 bytes
+- **WHEN** an agent appends 1 000 bytes
+- **THEN** the error reason SHALL be `invalid_args` and the tab SHALL keep its content
 
 #### Scenario: A stale hash is refused
 
@@ -370,12 +410,6 @@ The registry SHALL hold `scratchpad.path`, `scratchpad.tabs`, `scratchpad.read`,
 - **GIVEN** tab `t1` exists
 - **WHEN** an agent runs `scratchpad.close tab_id=t1` and then `scratchpad.restore tab_id=t1`
 - **THEN** no dialog SHALL show and the tab SHALL be listed again with its content
-
-#### Scenario: Cleanup asks
-
-- **GIVEN** agent control is on, free mode is off and two closed tabs wait in the temporary folder
-- **WHEN** an agent runs `nergal ctl scratchpad.cleanup`
-- **THEN** a dialog SHALL show and the files SHALL stay until the user clicks "Allow"
 
 #### Scenario: Unknown tab
 
@@ -485,6 +519,12 @@ The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.downl
 - **WHEN** an agent runs `nergal ctl updater.download asset=Nergal_0.6.0_amd64.deb`
 - **THEN** a dialog SHALL show before any byte downloads
 
+#### Scenario: Download over MCP reaches the dialog
+
+- **GIVEN** the MCP call budget is 120 seconds, free mode is off and `updater.check` listed the asset
+- **WHEN** an agent calls `updater.download` through the MCP `ctl` tool
+- **THEN** the dialog SHALL open, and after Allow the answer SHALL be `still_running` while the download finishes in the background
+
 #### Scenario: Diagnostics hide the home directory
 
 - **GIVEN** the log tail holds the line `opened HOMEDIR/work`
@@ -542,7 +582,7 @@ The registry SHALL hold `browser.validate-url`, `browser.ports`, `browser.port-i
 
 ### Requirement: Cross-session history commands
 
-The registry SHALL hold `crosssession.threads`, `crosssession.thread-messages`, `crosssession.conversations`, `crosssession.conversation-messages`, `crosssession.mark-seen`, `crosssession.unread-counts`, `crosssession.live-sessions`, `crosssession.clear` and `crosssession.send`. The read commands SHALL return the same data as the history panel, for all sessions, and SHALL be non-destructive. `crosssession.mark-seen` SHALL take a `thread_id` or `participants`, SHALL mark the thread human-seen, and SHALL NOT change `agent_consumed_at`. `crosssession.clear` SHALL take `{conversations}` and SHALL be destructive with rule `always`. `crosssession.send` SHALL take `{to, text, thread_id?}`, SHALL send as the caller's own session through the logic of the MCP tool `send_to_session` with every rule of that tool, SHALL return `no_session` for a caller that has no session, and SHALL return `cross_session_disabled` when `cross_session.enabled` is off. The MCP tools SHALL stay scoped to the caller's own threads.
+The registry SHALL hold `crosssession.threads`, `crosssession.thread-messages`, `crosssession.conversations`, `crosssession.conversation-messages`, `crosssession.mark-seen`, `crosssession.unread-counts`, `crosssession.live-sessions`, `crosssession.clear` and `crosssession.send`. The read commands SHALL return the same data as the history panel, for all sessions, and SHALL be non-destructive. `crosssession.mark-seen` SHALL take a `thread_id` or `participants`, SHALL mark the thread human-seen, and SHALL NOT change `agent_consumed_at`. `crosssession.clear` SHALL take `{conversations}` and SHALL be destructive with rule `always`. `crosssession.send` SHALL take `{to, text, thread_id?}`, SHALL send as the caller's own session through the logic of the MCP tool `send_to_session` with every rule of that tool, SHALL return `no_session` for a caller that has no session, and SHALL return `cross_session_disabled` when `cross_session.enabled` is off. Of the results of `send_to_session_with`, the statuses `cross_session_disabled`, `empty_message`, `self_send` and `inactive_target` SHALL become a `CtlError` with that reason and the hint, and every other result (delivered, queued, deduplicated or capped with a status) SHALL be returned as a success result carrying its `status`. The dedicated MCP tools `list_threads` and `read_messages` SHALL stay scoped to the caller's own threads and no dedicated MCP tool SHALL clear history; the generic MCP `ctl` tool runs these commands through the same ctl dialog as the CLI.
 
 #### Scenario: Read all conversations
 
@@ -582,7 +622,7 @@ The registry SHALL hold `crosssession.threads`, `crosssession.thread-messages`, 
 
 ### Requirement: Keymap commands
 
-The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.reset-all`, executed by the frontend. `keymap.list` SHALL return, for every shortcut action, `{id, label, default_keys, keys, locked, overridden}`. `keymap.set` SHALL take `{action, keys}` and SHALL apply the validator of the Settings keymap editor: it SHALL return `unknown_shortcut` for an id that is not in the registry, `keymap_locked` for a locked action, `keymap_invalid` for keys that do not parse or break the plain-combo and leader-continuation rules, `keymap_reserved` for an OS-reserved combo, and `keymap_collision` when another action already uses the keys. A `keymap_collision` message SHALL name the conflicting action id. A valid call SHALL save only `keymap_overrides`, and a binding equal to the action's default SHALL remove the override instead of storing it. The locked check SHALL live in the handler, since the editor validator does not know it. The shared validator SHALL keep returning `{ok:true}` for a valid combo, so the existing editor and its tests are unchanged. `keymap.reset` SHALL remove one override and SHALL be non-destructive. `keymap.reset-all` SHALL be destructive with rule `always`.
+The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.reset-all`, executed by the frontend. `keymap.list` SHALL return, for every shortcut action, `{id, label, default_keys, keys, locked, overridden}`. `keymap.set` SHALL take `{action, keys}` and SHALL apply the validator of the Settings keymap editor: it SHALL return `unknown_shortcut` for an id that is not in the registry, `keymap_locked` for a locked action, `keymap_invalid` for keys that do not parse or break the plain-combo and leader-continuation rules, `keymap_reserved` for an OS-reserved combo, and `keymap_collision` when another action already uses the keys. A `keymap_collision` message SHALL name the conflicting action id. A valid call SHALL save only `keymap_overrides`, the stored value SHALL be the canonical form (compared and stored through `comboSignature`, so `alt+ctrl+g` and `ctrl+alt+g` are the same binding), and a binding equal to the action's default under that comparison SHALL remove the override instead of storing it. The locked check SHALL live in the handler, since the editor validator does not know it. The shared validator SHALL keep returning `{ok:true}` for a valid combo, so the existing editor and its tests are unchanged. `keymap.reset` SHALL remove one override and SHALL be non-destructive. `keymap.reset-all` SHALL be destructive with rule `always`.
 
 #### Scenario: Collision names the other action
 
@@ -615,6 +655,17 @@ The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.
 
 - **GIVEN** `open-git` has an override and its default is `leader g`
 - **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys="leader g"`
+- **THEN** `keymap_overrides` SHALL NOT hold `open-git`
+
+#### Scenario: A non-canonical binding is stored canonically
+
+- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=alt+ctrl+y`
+- **THEN** `keymap_overrides` SHALL hold `open-git` as the canonical form of that combo
+
+#### Scenario: A non-canonical default still removes the override
+
+- **GIVEN** the default of `open-git` is `ctrl+alt+g` and an override exists
+- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=Alt+Ctrl+G`
 - **THEN** `keymap_overrides` SHALL NOT hold `open-git`
 
 #### Scenario: Reset one
@@ -721,7 +772,7 @@ An argument whose name has the segment `key`, `token`, `secret` or `password` SH
 
 ### Requirement: Execution is bounded and a started effect finishes
 
-Every command of this change SHALL declare an execution allowance: 20 seconds for a local read or write, 30 seconds for a single network call, 60 seconds for `linear.close-out` and `linear.spawn-worktree`, and 120 seconds for `updater.download`. A blocking call (keyring, network, subprocess, `/proc` scan, file scan) SHALL run on the Local or Network pool of the blocking helpers, and so SHALL every precheck. The MCP path SHALL answer `still_running` when the allowance outlives the call budget and `confirmation_expired` when the confirmation wait ran out, and SHALL leave the started effect running. The caller's departure SHALL be logged as `cancelled` only while a confirmation dialog is open, and a command SHALL NOT report an effect as failed because its caller left.
+Every command of this change SHALL declare an execution allowance: 20 seconds for a local read or write, 30 seconds for a single network call, 60 seconds for `linear.close-out` and `linear.spawn-worktree`, and 30 seconds for `updater.download`, which relies on `still_running` and finishes in the background. A blocking call (keyring, network, subprocess, `/proc` scan, file scan) SHALL run on the Local or Network pool of the blocking helpers, and so SHALL every precheck. The MCP path SHALL answer `still_running` when the allowance outlives the call budget and `confirmation_expired` when the confirmation wait ran out, and SHALL leave the started effect running. The caller's departure SHALL be logged as `cancelled` only while a confirmation dialog is open, and a command SHALL NOT report an effect as failed because its caller left.
 
 #### Scenario: Caller leaves during a network write
 
@@ -749,22 +800,28 @@ Every command of this change SHALL declare an execution allowance: 20 seconds fo
 
 ### Requirement: Confirmation shows the whole text
 
-For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL show the whole text in a scrollable block, and the `ctl:confirm` payload SHALL carry it without the 200 and 1500 character cuts of `confirm_args`. Secret masking SHALL happen inside `confirm_args`. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog.
+For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL carry the whole text in `ConfirmPrompt.full_text`, escaped with `redact::visible` (bidi, zero-width and control characters shown as `\u{...}` escapes) and not cut at the 200 and 1500 character limits. The webview dialog SHALL render `full_text` in a scrollable block with strict whitespace (`pre-wrap break-all`), after the other fields. Secret masking SHALL happen inside `confirm_args`. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog, in free mode as well, because the limit protects the event and the store and not only the dialog. Fields that execute code keep FRI-687's strict rendering and its 300-character refusal.
 
 #### Scenario: A long comment is shown whole
 
 - **GIVEN** agent control is on and free mode is off
 - **WHEN** an agent runs `linear.comment` with a 9 000-character text
-- **THEN** the dialog payload SHALL hold all 9 000 characters
+- **THEN** the dialog payload SHALL hold all 9 000 characters in `full_text` and the dialog SHALL render them in a scrollable block
+
+#### Scenario: Invisible characters are shown
+
+- **GIVEN** a comment text that holds a right-to-left override and a zero-width space
+- **WHEN** an agent runs `linear.comment` with it
+- **THEN** the `full_text` of the dialog SHALL show them as `\u{202e}` and `\u{200b}`
 
 #### Scenario: An oversized text is refused
 
-- **WHEN** an agent runs `linear.comment` with a 20 001-character text
+- **WHEN** an agent runs `linear.comment` with a 20 001-character text, with free mode on or off
 - **THEN** the error reason SHALL be `invalid_args` and no dialog SHALL show
 
 ### Requirement: Mutations refresh the open UI
 
-A successful mutation of this change SHALL emit `ctl:domain-changed` so the open panel refreshes: `linear` for bind, unbind, pin, unpin, closed-out and close-out; `vault-pins` for `obsidian.pin` and `obsidian.unpin`; `scratchpad` for create, close, restore, cleanup and set-geometry. `crosssession.mark-seen` SHALL emit `crossmsg:human-seen` through the app port. A failed command SHALL emit nothing.
+A successful mutation of this change SHALL emit `ctl:domain-changed` so the open panel refreshes: `linear` for bind, unbind, pin, unpin, closed-out and close-out; `vault-pins` for `obsidian.pin` and `obsidian.unpin`; `scratchpad` for create, close, restore and set-geometry. `crosssession.mark-seen` SHALL emit `crossmsg:human-seen` through the app port. A failed command SHALL emit nothing.
 
 #### Scenario: Pinning shows in the panel
 
@@ -774,17 +831,17 @@ A successful mutation of this change SHALL emit `ctl:domain-changed` so the open
 
 #### Scenario: A failure emits nothing
 
-- **WHEN** an agent runs `nergal ctl linear.unbind session_id=missing`
+- **WHEN** an agent runs `nergal ctl linear.unbind session_id=missing issue=FRI-1`
 - **THEN** the call SHALL fail and no `ctl:domain-changed` SHALL be emitted
 
 ### Requirement: Destructive rules of the integration commands
 
-The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `scratchpad.cleanup`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
+The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
 
 #### Scenario: The always set is pinned
 
 - **WHEN** the test suite lists the registry commands with rule `always` that this change adds
-- **THEN** the list SHALL equal the fifteen names above
+- **THEN** the list SHALL equal the fourteen names above
 
 #### Scenario: A read never asks
 
@@ -816,12 +873,12 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 
 #### Scenario: Soft worktree cap of zero is valid
 
-- **WHEN** an agent runs `nergal ctl settings.set key=soft_worktree_cap value=0`
-- **THEN** the disk SHALL hold `soft_worktree_cap: 0` (no warning), and 201 SHALL return `invalid_args`
+- **WHEN** an agent runs `nergal ctl settings.set key=agent_spawned_worktrees.soft_worktree_cap value=0`
+- **THEN** the disk SHALL hold `soft_worktree_cap: 0`, which for agent-spawned worktrees means the default hard cap of eight, and 201 SHALL return `invalid_args`
 
 #### Scenario: Request timeout below the clamp is refused
 
-- **WHEN** an agent runs `nergal ctl settings.set key=request_timeout_secs value=5`
+- **WHEN** an agent runs `nergal ctl settings.set key=agent_spawned_worktrees.request_timeout_secs value=5`
 - **THEN** the error reason SHALL be `invalid_args`
 
 #### Scenario: Enum outside its options

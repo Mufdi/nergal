@@ -176,6 +176,12 @@ pub fn has_escalation_input(args: &Value) -> bool {
         || launch_option(args, "allow_skip_in_cycle").and_then(Value::as_bool) == Some(true)
 }
 
+/// The stored options live in the database, so `execute` decides this rule where it can read
+/// them; the arguments alone never make `session.open` destructive.
+fn decided_from_stored_session(_: &Value, _: &AgentControlConfig) -> bool {
+    false
+}
+
 fn create_worktree_is_destructive(args: &Value, _: &AgentControlConfig) -> bool {
     has_escalation_input(args)
 }
@@ -199,7 +205,8 @@ fn settings_set_is_destructive(args: &Value, _: &AgentControlConfig) -> bool {
 }
 
 fn agent_control_set_is_destructive(args: &Value, stored: &AgentControlConfig) -> bool {
-    turns_on(args, "enabled", stored.enabled) || turns_on(args, "free_mode", stored.free_mode)
+    turns_on(args, "enabled", stored.enabled)
+        || turns_on(args, "free_mode", stored.effective_free_mode())
 }
 
 fn turns_on(args: &Value, name: &str, stored: bool) -> bool {
@@ -332,7 +339,10 @@ static REGISTRY: [CommandSpec; 16] = [
         "session.open",
         "Open a session in the window",
         open_args,
-        DestructiveRule::Never,
+        DestructiveRule::Depends {
+            when: "the session is inactive and its stored launch options use the bypass preset, a startup command or skip-in-cycle",
+            predicate: decided_from_stored_session,
+        },
         false,
         Executor::Backend,
     ),
@@ -426,3 +436,7 @@ pub fn help_json(status: Option<AgentControlConfig>, app_running: bool) -> Value
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "registry_create_args_tests.rs"]
+mod create_args_tests;

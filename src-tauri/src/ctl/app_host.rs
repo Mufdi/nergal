@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::CtlError;
 use super::activity;
-use super::auto_approve::run_auto_approve;
+use super::auto_approve::run_auto_approve_checked;
 use super::bridge::{CallOrigin, CtlBridge};
 use super::cancel::CancelToken;
 use super::commands::session::replay_deferred;
@@ -18,9 +18,8 @@ use crate::config::ConfigHandle;
 use crate::db::{ActivityEntry, SharedDb};
 use crate::mcp::delivery::AppBridge;
 use crate::mcp::worktree_sessions::{
-    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, RequestKind, WorktreeGateState,
+    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, WorktreeGateState,
     approve_worktree_core, build_worktree_session, config_agent_resolver, notify_outcome,
-    refresh_resume_escalation,
 };
 use crate::models::Session;
 
@@ -101,23 +100,21 @@ impl CtlHost for AppCtlHost {
     fn spawn_auto_approve(&self, request_id: String, ticket: Option<SpawnTicket>) {
         let host = self.clone();
         tauri::async_runtime::spawn(async move {
-            let request = host
-                .app
-                .state::<WorktreeGateState>()
-                .get_auto_inflight(&request_id);
-            let Some(mut request) = request else {
-                return;
+            let gate = host.app.state::<WorktreeGateState>();
+            let db = host.app.state::<SharedDb>();
+            let read_target = |id: &str| match db.lock() {
+                Ok(guard) => guard.find_session(id),
+                Err(_) => Err(anyhow::anyhow!("database lock poisoned")),
             };
-            if let RequestKind::Resume { target_session_id } = &request.kind {
-                let db = host.app.state::<SharedDb>();
-                let stored = db
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.find_session(target_session_id).ok().flatten())
-                    .and_then(|session| session.launch_options);
-                refresh_resume_escalation(&mut request, stored.as_ref());
-            }
-            run_auto_approve(&host, &ConfigHandle::app(), &request, ticket).await;
+            run_auto_approve_checked(
+                &host,
+                &ConfigHandle::app(),
+                &gate,
+                &request_id,
+                &read_target,
+                ticket,
+            )
+            .await;
         });
     }
 

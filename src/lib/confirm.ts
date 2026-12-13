@@ -46,6 +46,10 @@ export function confirmDelayRemaining(opts: ConfirmOptions, shownAt: number, now
   return Math.max(0, (opts.confirmDelayMs ?? 0) - (now - shownAt));
 }
 
+export function confirmLocked(opts: ConfirmOptions, shownAt: number, now: number): boolean {
+  return confirmDelayRemaining(opts, shownAt, Math.max(now, shownAt)) > 0;
+}
+
 let active: ActiveConfirm | null = null;
 const queue: ActiveConfirm[] = [];
 const listeners = new Set<() => void>();

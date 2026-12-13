@@ -83,3 +83,25 @@ async fn the_dialog_states_the_caller_kind_and_session_id_apart_from_its_label()
     );
     assert!(prompt.why.contains("Session id: S1"), "{}", prompt.why);
 }
+
+#[tokio::test]
+async fn the_peer_captured_at_connect_time_is_what_the_row_records() {
+    let env = TestEnv::new(ON);
+    let caller = session_caller("api-fix", Some(10));
+
+    execute_with_peer(
+        &env.ctx,
+        &caller,
+        &json!({"command": "session.list", "args": {}}),
+        cancel::CancelToken::never(),
+        Some("pid 10, exe captured-at-connect".into()),
+    )
+    .await;
+
+    let row = env.rows().remove(0);
+    let peer = env
+        .ctx
+        .with_db(|db| db.agent_activity_peer(row.id))
+        .unwrap();
+    assert_eq!(peer.as_deref(), Some("pid 10, exe captured-at-connect"));
+}

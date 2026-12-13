@@ -87,6 +87,16 @@ pub fn peer_description(peer_pid: u32, proc: &dyn ProcInfo) -> String {
     format!("pid {peer_pid}, exe {exe}{foreign}")
 }
 
+/// Taken when the connection is accepted, while the peer is surely the process that
+/// connected; a pid that no longer matches its recorded start is not described.
+pub fn connection_peer(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn ProcInfo) -> String {
+    if peer_is_unchanged(peer_pid, recorded_start, proc) {
+        peer_description(peer_pid, proc)
+    } else {
+        format!("pid {peer_pid} (unverified)")
+    }
+}
+
 /// A reused pid would otherwise label an unrelated process.
 fn peer_is_unchanged(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn ProcInfo) -> bool {
     recorded_start.is_some() && proc.start_time(peer_pid) == recorded_start

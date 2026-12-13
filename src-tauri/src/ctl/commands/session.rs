@@ -9,7 +9,7 @@ use crate::ctl::host::{Activation, ActivationKind, CtlHost, DeferredActivation};
 use crate::ctl::registry::launch_option;
 use crate::ctl::spawn_guard::{SpawnKind, SpawnLimit, SpawnRequest, SpawnTicket};
 use crate::db::SharedDb;
-use crate::mcp::worktree_sessions::{PendingWorktreeRequest, RequestKind, free_disk_bytes};
+use crate::mcp::worktree_sessions::{PendingWorktreeRequest, RequestKind};
 use crate::mcp::{CallerInfo, DaemonContext};
 
 const FRONTEND_WAIT: Duration = Duration::from_secs(10);
@@ -68,7 +68,7 @@ pub async fn list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> 
             })
         })
         .collect();
-    Ok(json!({ "sessions": sessions }))
+    Ok(Value::Array(sessions))
 }
 
 fn limit_error(limit: SpawnLimit) -> CtlError {
@@ -85,10 +85,6 @@ fn limit_error(limit: SpawnLimit) -> CtlError {
             "rate_limited",
             "too many worktree requests from this caller; wait a minute",
         ),
-        SpawnLimit::AutoCap => CtlError::new(
-            "rate_limited",
-            "too many agent-spawned sessions are running; close some first",
-        ),
         SpawnLimit::CountUnavailable => CtlError::new(
             "failed",
             "the worktree count could not be read, so the limit cannot be checked",
@@ -104,7 +100,7 @@ pub struct SpawnInputs {
 
 pub async fn spawn_inputs(ctx: &DaemonContext, repo: &std::path::Path) -> SpawnInputs {
     SpawnInputs {
-        free_disk: free_disk_bytes(repo),
+        free_disk: (ctx.ctl.free_disk)(repo),
         worktree_count: ctx.ctl.host.worktree_count(repo.to_path_buf()).await,
         soft_cap: ctx
             .ctl
@@ -414,3 +410,7 @@ pub async fn replay_deferred(host: &dyn CtlHost, db: &SharedDb) {
 #[cfg(test)]
 #[path = "session_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "session_disk_tests.rs"]
+mod disk_tests;

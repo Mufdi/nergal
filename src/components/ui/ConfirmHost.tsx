@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
-  confirmDelayRemaining,
+  confirmLocked,
   enterKeyConfirms,
   getActiveConfirm,
   resolveConfirm,
@@ -49,13 +49,13 @@ export function ConfirmHost() {
     return () => cancelAnimationFrame(raf);
   }, [active]);
 
-  const [lockedMs, setLockedMs] = useState(0);
+  // Derived during render so the first painted frame of every dialog, including the next one
+  // of the queue, already has Allow locked.
+  const shownAt = useMemo(() => Date.now(), [active]);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    const shownAt = Date.now();
-    const tick = () => setLockedMs(confirmDelayRemaining(active.opts, shownAt, Date.now()));
-    tick();
-    const timer = window.setInterval(tick, 100);
+    const timer = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(timer);
   }, [active]);
 
@@ -118,7 +118,7 @@ export function ConfirmHost() {
               size="sm"
               variant={destructive ? "destructive" : "default"}
               className="focus-visible:ring-0 focus-visible:border-transparent"
-              disabled={lockedMs > 0}
+              disabled={confirmLocked(opts, shownAt, now)}
               onClick={() => resolveConfirm(true)}
             >
               {opts.confirmLabel ?? "Confirm"}

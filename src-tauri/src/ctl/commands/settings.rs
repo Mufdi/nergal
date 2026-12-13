@@ -30,7 +30,7 @@ pub fn list(handle: &ConfigHandle) -> Value {
             })
         })
         .collect();
-    json!({ "settings": entries })
+    Value::Array(entries)
 }
 
 pub fn get(handle: &ConfigHandle, args: &Value) -> Result<Value, CtlError> {

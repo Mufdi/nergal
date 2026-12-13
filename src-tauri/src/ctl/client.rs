@@ -265,8 +265,27 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn render_help(result: &Value) -> String {
+    let mut lines = vec![format!(
+        "app_running: {}",
+        result["app_running"].as_bool().unwrap_or(false)
+    )];
+    for entry in result["commands"].as_array().into_iter().flatten() {
+        let line = format!(
+            "{:<26} {}",
+            entry["name"].as_str().unwrap_or_default(),
+            entry["summary"].as_str().unwrap_or_default()
+        );
+        lines.push(one_line(&line));
+    }
+    lines.join("\n")
+}
+
 fn render(envelope: &Value) -> String {
     if envelope["ok"].as_bool().unwrap_or(false) {
+        if envelope["command"] == "help" && envelope["result"]["commands"].is_array() {
+            return render_help(&envelope["result"]);
+        }
         let command = envelope["command"].as_str().unwrap_or_default();
         let result = serde_json::to_string(&envelope["result"]).unwrap_or_default();
         let mut text = format!("ok {command} {result}");

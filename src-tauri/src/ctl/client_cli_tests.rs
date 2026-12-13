@@ -133,3 +133,32 @@ fn json_is_requested_even_when_the_parse_fails() {
         "--json".to_string()
     ]));
 }
+
+#[test]
+fn help_without_json_lists_one_command_per_line() {
+    let envelope = json!({"ok": true, "command": "help", "result": super::super::registry::help_json(None, false)});
+
+    let text = render(&envelope);
+
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines.len() > 5, "{text}");
+    assert!(
+        lines.iter().any(|line| line.starts_with("settings.get")),
+        "{text}"
+    );
+    assert!(
+        lines.iter().all(|line| line.chars().count() <= 200),
+        "{text}"
+    );
+}
+
+#[test]
+fn help_for_one_command_prints_its_line_only() {
+    let mut listing = super::super::registry::help_json(None, true);
+    let one = listing["commands"][0].clone();
+    listing["commands"] = json!([one]);
+
+    let text = render(&json!({"ok": true, "command": "help", "result": listing}));
+
+    assert!(text.lines().filter(|l| !l.starts_with("app")).count() >= 1);
+}

@@ -272,6 +272,12 @@ pub struct AgentControlConfig {
 }
 
 impl AgentControlConfig {
+    /// Free mode stored next to a disabled agent control (an older config) has no effect, so
+    /// it must not count as already on.
+    pub fn effective_free_mode(self) -> bool {
+        self.enabled && self.free_mode
+    }
+
     /// Free mode is only meaningful while agent control is on: turning agent control off
     /// also turns free mode off, so turning it back on never silently restores free mode.
     pub fn after_set(self, enabled: Option<bool>, free_mode: Option<bool>) -> Self {

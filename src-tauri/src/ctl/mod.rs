@@ -59,7 +59,10 @@ pub struct CtlRuntime {
     pub confirm_gate: Arc<confirm_gate::ConfirmGate>,
     pub spawn_guard: Arc<spawn_guard::SpawnGuard>,
     pub side_effects: Arc<dyn commands::settings::SideEffects>,
+    pub free_disk: Arc<FreeDisk>,
 }
+
+pub type FreeDisk = dyn Fn(&std::path::Path) -> u64 + Send + Sync;
 
 impl CtlRuntime {
     pub fn new(
@@ -74,7 +77,13 @@ impl CtlRuntime {
             confirm_gate: Arc::new(confirm_gate::ConfirmGate::default()),
             spawn_guard: Arc::new(spawn_guard::SpawnGuard::default()),
             side_effects: Arc::new(commands::AppSideEffects::headless()),
+            free_disk: Arc::new(crate::mcp::worktree_sessions::free_disk_bytes),
         }
+    }
+
+    pub fn with_free_disk(mut self, free_disk: Arc<FreeDisk>) -> Self {
+        self.free_disk = free_disk;
+        self
     }
 
     pub fn with_side_effects(
@@ -140,7 +149,19 @@ pub async fn execute(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     params: &Value,
+    cancel: cancel::CancelToken,
+) -> Value {
+    execute_with_peer(ctx, caller, params, cancel, None).await
+}
+
+/// `peer` is the description captured when the connection was accepted; without one the
+/// peer is described now.
+pub async fn execute_with_peer(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    params: &Value,
     mut cancel: cancel::CancelToken,
+    peer: Option<String>,
 ) -> Value {
     let started = Instant::now();
     let requested = params.get("command").and_then(Value::as_str).unwrap_or("");
@@ -194,11 +215,15 @@ pub async fn execute(
             duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         },
     );
-    if let (Some(id), Some(pid)) = (recorded, caller.peer_pid) {
-        let peer = caller::peer_description(pid, &*ctx.ctl.proc_info);
-        if let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer)) {
-            tracing::warn!("agent activity peer not recorded: {e:#}");
-        }
+    let peer = peer.or_else(|| {
+        caller
+            .peer_pid
+            .map(|pid| caller::peer_description(pid, &*ctx.ctl.proc_info))
+    });
+    if let (Some(id), Some(peer)) = (recorded, peer)
+        && let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer))
+    {
+        tracing::warn!("agent activity peer not recorded: {e:#}");
     }
 
     match result {
@@ -226,8 +251,19 @@ async fn run_call(
             confirm,
             confirmation_if_run,
         } => {
-            audit.destructive = destructive;
-            (confirm, confirmation_if_run)
+            let relaunches_escalated =
+                !destructive && spec.name == "session.open" && session_open_escalates(ctx, args);
+            if relaunches_escalated {
+                audit.destructive = true;
+                if stored.free_mode {
+                    (false, authorize::Confirmation::FreeMode)
+                } else {
+                    (true, authorize::Confirmation::Confirmed)
+                }
+            } else {
+                audit.destructive = destructive;
+                (confirm, confirmation_if_run)
+            }
         }
     };
 
@@ -308,13 +344,39 @@ async fn run_call(
         }
         authorized = commands::agent_control::AuthorizedOn {
             enabled: args.get("enabled") == Some(&Value::Bool(true)) && !stored.enabled,
-            free_mode: args.get("free_mode") == Some(&Value::Bool(true)) && !stored.free_mode,
+            free_mode: args.get("free_mode") == Some(&Value::Bool(true))
+                && !stored.effective_free_mode(),
         };
     } else {
         audit.confirmation = Some(confirmation_if_run);
     }
 
     dispatch(ctx, caller, spec, args, authorized).await
+}
+
+/// Opening an inactive session relaunches it with the options it was stored with, the same
+/// effect as a resume request, so it follows the same escalation rule.
+fn session_open_escalates(ctx: &DaemonContext, args: &Value) -> bool {
+    let Some(session_id) = args.get("session_id").and_then(Value::as_str) else {
+        return false;
+    };
+    let live = ctx.agents.live_session_ids().contains(session_id);
+    open_escalates(ctx.with_db(|db| db.find_session(session_id)), live)
+}
+
+/// An unreadable row fails closed: the user is asked rather than the relaunch assumed benign.
+fn open_escalates(found: anyhow::Result<Option<crate::models::Session>>, live: bool) -> bool {
+    if live {
+        return false;
+    }
+    match found {
+        Ok(Some(session)) => session
+            .launch_options
+            .as_ref()
+            .is_some_and(crate::mcp::worktree_sessions::launch_escalates),
+        Ok(None) => false,
+        Err(_) => true,
+    }
 }
 
 /// The label of a session caller is a name its own agent picked, so the dialog also states
@@ -393,6 +455,14 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 #[cfg(test)]
 #[path = "execute_tests.rs"]
 mod execute_tests;
+
+#[cfg(test)]
+#[path = "list_shape_tests.rs"]
+mod list_shape_tests;
+
+#[cfg(test)]
+#[path = "execute_open_tests.rs"]
+mod execute_open_tests;
 
 #[cfg(test)]
 #[path = "execute_audit_tests.rs"]

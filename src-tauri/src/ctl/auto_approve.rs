@@ -7,7 +7,8 @@ use super::spawn_guard::SpawnTicket;
 use crate::config::ConfigHandle;
 use crate::db::ActivityEntry;
 use crate::mcp::worktree_sessions::{
-    NO_LONGER_PENDING, PendingWorktreeRequest, RequestKind, WorktreeRequestState, escalation_inputs,
+    NO_LONGER_PENDING, PendingWorktreeRequest, RequestKind, WorktreeGateState,
+    WorktreeRequestState, escalation_inputs, refresh_resume_escalation,
 };
 use crate::models::Session;
 
@@ -66,6 +67,35 @@ pub fn name_caller(
         entry.caller_label = crate::ctl::redact::bounded_label(&name);
     }
     entry
+}
+
+/// Re-reads, right before the build, what a resume will relaunch with. An unreadable target
+/// fails closed: the request goes to the human gate instead of being approved on a guess.
+pub async fn run_auto_approve_checked(
+    host: &dyn CtlHost,
+    config: &ConfigHandle,
+    gate: &WorktreeGateState,
+    request_id: &str,
+    read_target: &(dyn Fn(&str) -> anyhow::Result<Option<Session>> + Sync),
+    ticket: Option<SpawnTicket>,
+) {
+    let Some(mut request) = gate.get_auto_inflight(request_id) else {
+        return;
+    };
+    if let RequestKind::Resume { target_session_id } = &request.kind {
+        match read_target(target_session_id) {
+            Ok(Some(target)) => {
+                refresh_resume_escalation(&mut request, target.launch_options.as_ref())
+            }
+            Ok(None) | Err(_) => {
+                if gate.demote_auto_to_pending(request_id) {
+                    host.emit("worktree:request", json!({ "request_id": request_id }));
+                }
+                return;
+            }
+        }
+    }
+    run_auto_approve(host, config, &request, ticket).await;
 }
 
 /// Runs an auto-approved request to the end. The switches are re-read right
@@ -161,6 +191,10 @@ pub async fn activate_placed(
 #[cfg(test)]
 #[path = "auto_approve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "auto_approve_checked_tests.rs"]
+mod checked_tests;
 
 #[cfg(test)]
 #[path = "auto_approve_error_tests.rs"]

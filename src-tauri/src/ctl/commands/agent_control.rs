@@ -44,7 +44,7 @@ pub fn set(
         let current = config.agent_control;
         let next = current.after_set(want_enabled, want_free);
         let turns_on_enabled = next.enabled && !current.enabled;
-        let turns_on_free = next.free_mode && !current.free_mode;
+        let turns_on_free = next.free_mode && !current.effective_free_mode();
         if (turns_on_enabled && !authorized.enabled) || (turns_on_free && !authorized.free_mode) {
             stop = Some(Stop::Refused(CtlError::new(
                 "invalid_state",
@@ -95,12 +95,16 @@ pub fn activity_list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlErro
     let entries = ctx
         .with_db(|db| db.list_agent_activity(limit, before_id))
         .map_err(|e| CtlError::new("failed", format!("{e:#}")))?;
-    Ok(json!({ "entries": entries }))
+    Ok(json!(entries))
 }
 
 #[cfg(test)]
 #[path = "agent_control_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_control_legacy_tests.rs"]
+mod legacy_tests;
 
 #[cfg(test)]
 #[path = "agent_control_free_tests.rs"]

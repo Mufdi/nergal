@@ -23,7 +23,12 @@ pub enum SpawnLimit {
     LowDisk,
     Rate,
     CountUnavailable,
-    AutoCap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoDenied {
+    Limit(SpawnLimit),
+    Cap,
 }
 
 #[derive(Default)]
@@ -111,7 +116,9 @@ impl SpawnGuard {
     }
 
     pub fn try_acquire(&self, req: &SpawnRequest<'_>) -> Result<SpawnTicket, SpawnLimit> {
-        self.acquire(req, None)
+        let mut inner = self.lock();
+        inner.limit_for(req)?;
+        Ok(self.issue(&mut inner, req, false))
     }
 
     /// Requests that skip the human gate also share one global budget, so a chain of
@@ -121,24 +128,20 @@ impl SpawnGuard {
         &self,
         req: &SpawnRequest<'_>,
         is_live: &dyn Fn(&str) -> bool,
-    ) -> Result<SpawnTicket, SpawnLimit> {
-        self.acquire(req, Some(is_live))
+    ) -> Result<SpawnTicket, AutoDenied> {
+        let mut inner = self.lock();
+        inner.limit_for(req).map_err(AutoDenied::Limit)?;
+        inner.auto_sessions.retain(|id, registered| {
+            req.now.saturating_duration_since(*registered) < AUTO_SESSION_GRACE || is_live(id)
+        });
+        if inner.auto_in_flight + inner.auto_sessions.len() >= AUTO_SESSIONS_MAX {
+            return Err(AutoDenied::Cap);
+        }
+        Ok(self.issue(&mut inner, req, true))
     }
 
-    fn acquire(
-        &self,
-        req: &SpawnRequest<'_>,
-        auto: Option<&dyn Fn(&str) -> bool>,
-    ) -> Result<SpawnTicket, SpawnLimit> {
-        let mut inner = self.lock();
-        inner.limit_for(req)?;
-        if let Some(is_live) = auto {
-            inner.auto_sessions.retain(|id, registered| {
-                req.now.saturating_duration_since(*registered) < AUTO_SESSION_GRACE || is_live(id)
-            });
-            if inner.auto_in_flight + inner.auto_sessions.len() >= AUTO_SESSIONS_MAX {
-                return Err(SpawnLimit::AutoCap);
-            }
+    fn issue(&self, inner: &mut Inner, req: &SpawnRequest<'_>, auto: bool) -> SpawnTicket {
+        if auto {
             inner.auto_in_flight += 1;
         }
         inner
@@ -157,13 +160,13 @@ impl SpawnGuard {
                 .entry(req.workspace_id.to_string())
                 .or_default() += 1;
         }
-        Ok(SpawnTicket {
+        SpawnTicket {
             inner: self.inner.clone(),
             caller_key: req.caller_key.to_string(),
             workspace_id: req.workspace_id.to_string(),
             creates_worktree,
-            auto: auto.is_some(),
-        })
+            auto,
+        }
     }
 
     pub fn in_flight(&self, caller_key: &str) -> usize {

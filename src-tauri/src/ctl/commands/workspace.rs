@@ -18,5 +18,5 @@ pub fn list(ctx: &DaemonContext) -> Result<Value, CtlError> {
             })
         })
         .collect();
-    Ok(json!({ "workspaces": entries }))
+    Ok(Value::Array(entries))
 }

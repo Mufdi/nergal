@@ -21,7 +21,7 @@ pub struct ActivityEntry {
 const RETAINED_ROWS: i64 = 5000;
 
 /// A log full of `help` calls or refusals must not push a real action out of the user's audit
-/// trail: rows of a mutating command that ran (or failed) are evicted last.
+/// trail: rows of a mutating command that took effect are evicted last; a failed or refused call changed nothing.
 fn mutating_commands() -> Vec<&'static str> {
     crate::ctl::registry::registry()
         .iter()
@@ -89,7 +89,7 @@ impl Database {
             &format!(
                 "DELETE FROM agent_activity WHERE id IN (
                      SELECT id FROM agent_activity
-                     WHERE NOT (command IN ({marks}) AND outcome <> 'refused')
+                     WHERE NOT (command IN ({marks}) AND outcome = 'ok')
                      ORDER BY id ASC LIMIT ?)"
             ),
             rusqlite::params_from_iter(

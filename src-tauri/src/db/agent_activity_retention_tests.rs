@@ -114,3 +114,23 @@ fn only_mutating_rows_evict_each_other_when_nothing_else_remains() {
     assert_eq!(rows.len(), RETAINED_ROWS as usize);
     assert!(rows.iter().all(|entry| entry.id != oldest));
 }
+
+#[test]
+fn a_mutating_command_that_failed_without_effect_counts_as_noise() {
+    let db = Database::open_in_memory().unwrap();
+    let kept = db
+        .insert_agent_activity(&row("settings.set", "ok"))
+        .unwrap();
+
+    for _ in 0..(RETAINED_ROWS + 10) {
+        db.insert_agent_activity(&row("settings.set", "error"))
+            .unwrap();
+    }
+
+    assert!(
+        db.list_agent_activity(10_000, None)
+            .unwrap()
+            .iter()
+            .any(|entry| entry.id == kept)
+    );
+}

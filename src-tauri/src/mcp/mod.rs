@@ -648,7 +648,7 @@ pub async fn dispatch(
                                 .get("launch_options")
                                 .cloned()
                                 .and_then(|v| serde_json::from_value(v).ok());
-                            let cfg = Config::load().agent_spawned_worktrees;
+                            let cfg = ctx.ctl.config.load_read_only().agent_spawned_worktrees;
                             let control = ctx.ctl.config.load_read_only().agent_control;
                             let (ctx, requester, workspace_id, prompt) = (
                                 ctx.clone(),
@@ -689,7 +689,7 @@ pub async fn dispatch(
                                 .get("message")
                                 .and_then(|v| v.as_str())
                                 .map(str::to_string);
-                            let config = Config::load();
+                            let config = ctx.ctl.config.load_read_only();
                             let cfg = config.agent_spawned_worktrees;
                             let cross_enabled = config.cross_session.enabled;
                             let control = ctx.ctl.config.load_read_only().agent_control;
@@ -945,6 +945,13 @@ async fn handle_connection(
     peer_pid: Option<u32>,
 ) {
     let mut conn_identity = ConnIdentity::new(peer_pid);
+    let peer_note = peer_pid.map(|pid| {
+        crate::ctl::caller::connection_peer(
+            pid,
+            conn_identity.recorded_start_time(),
+            &*ctx.ctl.proc_info,
+        )
+    });
     // Per-connection cooperative identity hint, captured from `initialize`.
     // Re-resolved against the live registry on every tool call (lazy
     // re-validation handles the connect-before-register race).
@@ -999,7 +1006,8 @@ async fn handle_connection(
                 },
             );
             let (source, token) = crate::ctl::cancel::channel();
-            let call = crate::ctl::execute(&ctx, &caller, &req.params, token);
+            let call =
+                crate::ctl::execute_with_peer(&ctx, &caller, &req.params, token, peer_note.clone());
             tokio::pin!(call);
             let mut probe = [0u8; 1];
             let envelope = tokio::select! {
@@ -1050,6 +1058,10 @@ async fn write_response(
 #[cfg(test)]
 #[path = "ctl_dispatch_tests.rs"]
 mod ctl_dispatch_tests;
+
+#[cfg(test)]
+#[path = "tool_args_tests.rs"]
+mod tool_args_tests;
 
 #[cfg(test)]
 #[path = "tool_description_tests.rs"]

@@ -52,7 +52,8 @@ fn now_secs() -> u64 {
 }
 
 /// What a request asks for: a brand-new worktree session, or reviving an
-/// existing inactive one. Both flow through the SAME human gate.
+/// existing inactive one. Both go to the human gate unless the auto-approval rules let
+/// them through.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RequestKind {
@@ -172,6 +173,20 @@ impl WorktreeGateState {
         g.auto_claimed.insert(id.to_string()).then_some(req)
     }
 
+    /// Moves an auto-approved request that can no longer be trusted to auto-approve into the
+    /// human gate. Returns false when it was already claimed or resolved.
+    pub(crate) fn demote_auto_to_pending(&self, id: &str) -> bool {
+        let mut g = self.lock();
+        if g.auto_claimed.contains(id) {
+            return false;
+        }
+        let Some(req) = g.auto_inflight.remove(id) else {
+            return false;
+        };
+        g.pending.insert(id.to_string(), req);
+        true
+    }
+
     /// Atomically remove a pending entry. The single winner of an
     /// approve-vs-timeout-vs-cancel race gets `Some`; everyone else gets `None`
     /// and must abort — this is the orphan-prevention guard.
@@ -204,7 +219,7 @@ impl WorktreeGateState {
             .unwrap_or(WorktreeRequestState::NotFound)
     }
 
-    fn list_pending(&self) -> Vec<PendingWorktreeRequest> {
+    pub(crate) fn list_pending(&self) -> Vec<PendingWorktreeRequest> {
         let mut v: Vec<_> = self.lock().pending.values().cloned().collect();
         v.sort_by_key(|r| r.created_at);
         v
@@ -304,6 +319,15 @@ pub(crate) fn escalation_inputs(req: &PendingWorktreeRequest) -> bool {
         || req.allow_skip_in_cycle
 }
 
+pub(crate) fn launch_escalates(lo: &LaunchOptions) -> bool {
+    lo.permission_preset == crate::models::PermissionPreset::Bypass
+        || lo.allow_skip_in_cycle
+        || lo
+            .startup_command
+            .as_deref()
+            .is_some_and(|command| !command.trim().is_empty())
+}
+
 /// A revived session relaunches with the options it was stored with, so a resume escalates
 /// exactly when those do: the requester's text then arrives as the first turn of an agent
 /// running without permission prompts.
@@ -358,7 +382,7 @@ fn try_auto_approve(
                 caller_key: &req.requesting_session,
                 workspace_id: &req.workspace_id,
                 kind,
-                free_disk: free_disk_bytes(&req.repo_path),
+                free_disk: (ctx.ctl.free_disk)(&req.repo_path),
                 worktree_count,
                 soft_cap: cfg.soft_worktree_cap,
                 now: std::time::Instant::now(),
@@ -490,10 +514,10 @@ const NO_RECORDED_THREAD_HINT: &str = "the session has no recorded Codex thread,
 
 /// `request_session_resume` — request reviving an existing, currently-inactive
 /// session (e.g. yesterday's session A holds context session B needs today),
-/// behind the SAME human gate. Non-blocking. On approve the session is resumed
-/// in its own worktree and the optional `message` is delivered to it as a
-/// labeled, advisory relayed prompt. Resume carries NO escalation inputs — it
-/// reuses the target's own stored launch options, so its escalation inputs are those.
+/// behind the human gate unless auto-approval applies. Non-blocking. On approve the session
+/// is resumed in its own worktree and the optional `message` is delivered to it as a
+/// labeled, advisory relayed prompt. It takes no launch options of its own: the revived
+/// session relaunches with its stored ones, and those are its escalation inputs.
 pub fn request_session_resume(
     ctx: &DaemonContext,
     cfg: &AgentWorktreesConfig,

@@ -34,7 +34,7 @@ fn auto_builds_in_flight_count_against_the_global_cap_across_callers() {
         guard
             .try_acquire_auto(&req("fresh", now), &nobody_alive)
             .err(),
-        Some(SpawnLimit::AutoCap)
+        Some(AutoDenied::Cap)
     );
 
     drop(held);
@@ -62,7 +62,7 @@ fn a_live_auto_session_keeps_holding_a_slot_after_its_build_ends() {
         guard
             .try_acquire_auto(&req("fresh", later), &all_alive)
             .err(),
-        Some(SpawnLimit::AutoCap)
+        Some(AutoDenied::Cap)
     );
     assert!(
         guard
@@ -87,7 +87,7 @@ fn a_just_registered_session_counts_even_before_it_shows_as_live() {
         guard
             .try_acquire_auto(&req("fresh", now), &nobody_alive)
             .err(),
-        Some(SpawnLimit::AutoCap)
+        Some(AutoDenied::Cap)
     );
 }
 

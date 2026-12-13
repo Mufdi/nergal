@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmDelayRemaining } from "@/lib/confirm";
+import { confirmDelayRemaining, confirmLocked } from "@/lib/confirm";
 
 describe("confirmDelayRemaining", () => {
   it("keeps Allow locked for the delay a dialog asked for", () => {
@@ -13,5 +13,20 @@ describe("confirmDelayRemaining", () => {
 
   it("a dialog without a delay is never locked", () => {
     expect(confirmDelayRemaining({ title: "t" }, 1000, 1000)).toBe(0);
+  });
+});
+
+describe("confirmLocked", () => {
+  it("is locked on the very first render, before any timer tick", () => {
+    expect(confirmLocked({ title: "t", confirmDelayMs: 700 }, 5000, 5000)).toBe(true);
+  });
+
+  it("stays locked when the clock state is older than the dialog that just appeared", () => {
+    expect(confirmLocked({ title: "t", confirmDelayMs: 700 }, 5000, 4000)).toBe(true);
+  });
+
+  it("unlocks after the delay and never locks a dialog without one", () => {
+    expect(confirmLocked({ title: "t", confirmDelayMs: 700 }, 5000, 5700)).toBe(false);
+    expect(confirmLocked({ title: "t" }, 5000, 5000)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 
 ### Requirement: nergal ctl CLI
 
-The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--args <json-object>] [key=value ...]`. The flags `--json`, `--timeout` and `--args` SHALL work at any position after `ctl`, before or after the command name and the pairs. An argument SHALL be a pair when it contains `=` and does not start with `-`. Each pair SHALL set one top-level argument; the value SHALL be parsed as JSON when it parses, and SHALL be a string otherwise. `--args` SHALL take a JSON object. `--args` and pairs SHALL merge, and a pair SHALL win on the same key. An unknown `--flag`, a second command name, or a missing flag value SHALL be a usage error. With `--json` the CLI SHALL print one JSON envelope on stdout: `{"ok":true,"command":<name>,"result":<value>}` or `{"ok":false,"command":<name>,"error":{"reason":<code>,"message":<text>,"hint":<text|null>}}`. Without `--json` it SHALL print a one-line human summary. The client timeout SHALL default to 100 seconds. When it expires, the CLI SHALL close its connection and exit with reason `client_timeout`. The exit code SHALL be `0` for success, `1` for a command error, `2` for a usage error, `3` when the app is not running, and `4` for a refusal (`agent_control_disabled`, `confirmation_denied`, `confirmation_timeout`, `confirmation_pending`, `confirmation_cooldown`, `rate_limited`, `worktree_limit`).
+The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--args <json-object>] [key=value ...]`. The flags `--json`, `--timeout` and `--args` SHALL work at any position after `ctl`, before or after the command name and the pairs. An argument SHALL be a pair when it contains `=` and does not start with `-`. Each pair SHALL set one top-level argument; the value SHALL be parsed as JSON when it parses, and SHALL be a string otherwise. `--args` SHALL take a JSON object. `--args` and pairs SHALL merge, and a pair SHALL win on the same key. An unknown `--flag`, a second command name, or a missing flag value SHALL be a usage error. With `--json` the CLI SHALL print one JSON envelope on stdout: `{"ok":true,"command":<name>,"result":<value>}` or `{"ok":false,"command":<name>,"error":{"reason":<code>,"message":<text>,"hint":<text|null>}}`. Without `--json` it SHALL print a one-line human summary. The client timeout SHALL default to 100 seconds. When it expires, the CLI SHALL close its connection and exit with reason `client_timeout`. The exit code SHALL be `0` for success, `1` for a command error, `2` for a usage error, `3` when the app is not running or is too old to know `nergal/ctl` (`app_outdated`), and `4` for a refusal (`agent_control_disabled`, `confirmation_denied`, `confirmation_timeout`, `confirmation_pending`, `confirmation_cooldown`, `rate_limited`, `worktree_limit`).
 
 #### Scenario: Pairs merge over --args
 
@@ -31,6 +31,12 @@ The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--arg
 - **WHEN** the user runs `nergal ctl settings.get --jsno`
 - **THEN** the CLI SHALL send nothing to the app and SHALL exit with code `2`
 
+#### Scenario: Running app without the ctl method
+
+- **GIVEN** the running app answers `nergal/ctl` with the JSON-RPC error `METHOD_NOT_FOUND` (an app older than this change)
+- **WHEN** the user runs `nergal ctl help --json`, and then `nergal ctl session.list --json`
+- **THEN** `help` SHALL print the local registry with `app_running: true`, and `session.list` SHALL return `"ok":false` with reason `app_outdated` and exit code `3`
+
 #### Scenario: App not running
 
 - **GIVEN** no process listens on the MCP socket
@@ -50,7 +56,7 @@ The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--arg
 
 ### Requirement: Command registry and help
 
-The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry, and an unknown `<command>` SHALL return `unknown_command`. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. With the app running, the CLI SHALL send one `nergal/ctl` call with the command `help`; the daemon SHALL answer it from the registry plus the stored switches, and SHALL log it as one read-only call (no separate `agent-control.status` call); the CLI SHALL print the command list the daemon returns, so a still-running older app never has `help` announce a command it would answer with `unknown_command`. An entry marked internal (the webview-only commands `session.activate-new` and `session.tabs`) SHALL be omitted from help and SHALL return `unknown_command` when sent as a command. Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
+The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry, and an unknown `<command>` SHALL return `unknown_command`. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. With the app running, the CLI SHALL send one `nergal/ctl` call with the command `help` (an app that does not know the method makes `help` fall back to the local registry and every other command return `app_outdated`, exit code `3`); the daemon SHALL answer it from the registry plus the stored switches, and SHALL log it as one read-only call (no separate `agent-control.status` call); the CLI SHALL print the command list the daemon returns, so a still-running older app never has `help` announce a command it would answer with `unknown_command`. An entry marked internal (the webview-only commands `session.activate-new` and `session.tabs`) SHALL be omitted from help and SHALL return `unknown_command` when sent as a command. Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
 
 #### Scenario: Help lists the first command set
 
@@ -286,7 +292,7 @@ A command is destructive for a call when its rule is `always`, or when its rule 
 
 ### Requirement: Backend to frontend command bridge
 
-A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. Every `ctl:*` event SHALL be delivered to the `main` webview only, request and confirmation ids SHALL be random 128-bit values, and `ctl_respond` SHALL ignore a reply sent from any webview whose label is not `main`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. When the webview reloads, every call and confirmation still waiting SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command. Read commands SHALL NOT depend on the bridge: when the webview is not ready they SHALL answer from the backend and mark the missing fields `null`.
+A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. Request and confirmation ids SHALL be random 128-bit values, and `ctl_respond` SHALL ignore a reply sent from any webview whose label is not `main`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. When the webview reloads, every call and confirmation still waiting SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command. Read commands SHALL NOT depend on the bridge: when the webview is not ready they SHALL answer from the backend and mark the missing fields `null`.
 
 #### Scenario: Frontend answers
 
@@ -576,6 +582,12 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **GIVEN** agent control is on and session `S` exists without a live agent and without a tab
 - **WHEN** an agent runs `nergal ctl session.open session_id=S`
 - **THEN** `S` SHALL be the active session and its agent SHALL start in continue mode
+
+#### Scenario: Deferred session opened while the webview is not ready
+
+- **GIVEN** session `S` has a deferred activation and the webview is not ready
+- **WHEN** an agent runs `nergal ctl session.open session_id=S`
+- **THEN** the result SHALL be `frontend_unavailable` and the deferred activation of `S` SHALL still be queued
 
 #### Scenario: Open a session whose activation is deferred
 

@@ -26,7 +26,7 @@ Every config write made inside the running app SHALL emit the event `config:chan
 
 - **GIVEN** the config directory is not writable
 - **WHEN** a config write fails
-- **THEN** no `config:changed` SHALL be emitted and the `rev` of the next successful write SHALL be the one after the last emitted `rev`
+- **THEN** no `config:changed` SHALL be emitted and the change notifier SHALL NOT have been called
 
 #### Scenario: Out-of-order events keep the newest
 

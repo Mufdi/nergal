@@ -14,11 +14,14 @@ Ceremony: **deep**. The change crosses the Tauri runtime features, a Linux GTK l
 - Each child webview gets its own label (`browser-<tab id>`), no capability, and an isolated profile directory (`data_directory`) per workspace under the app data directory. The profile holds cookies, storage and cache apart from Nergal's own webview.
 - A Linux layout module (`GtkOverlay` + `GtkFixed`, all GTK access on the main thread) positions each child at the pushed rectangle, because tauri 2.11.1 ignores child bounds on Linux. A pure bounds helper and a stub for other targets keep the cross-platform invariant.
 - The panel pushes bounds on every slot, window and mode change (dock and floating). Rust hides the child while a React overlay (modal, palette, menu, which-key) intersects the slot, and shows it again after.
-- Focus and shortcuts are reworked for a native widget: the child takes focus explicitly, Rust reports child focus changes to React, and the OS-level reserved shortcuts register while the child holds focus. `Ctrl+L` joins the reserved set.
-- Navigation, history, reload and hard reload run on the child webview. `on_navigation` enforces the allowed-scheme list. `on_page_load` and title events keep the URL bar and tab labels in step. `target=_blank` opens a new Nergal tab. Downloads are refused.
+- Shortcuts work while the page has focus through a GTK key-press filter on the child (no OS-level global grabs for children): React pushes the bound chord set, Rust swallows matching keys and forwards them, React replays them. Children are created unfocused and focus is restored only when the user had it there.
+- Navigation, history, reload and hard reload run on the child webview through commands. `on_navigation` enforces the allowed-scheme list for the main frame and subframes, and refuses the app origin so a child cannot reach Nergal's own commands. `on_page_load`, `notify::uri` and back-forward list signals keep the URL bar, `pushState` navigation and tab labels in step. `target=_blank` opens a new Nergal tab. Downloads are refused once per profile.
+- Operations are ordered by a per-tab sequence number against a registry that is the source of truth, `open` is idempotent, the host webview is wrapped in a `GtkOverlay` once at startup, and every child is closed when the main webview reloads.
+- The workspace for the profile is derived from the session in the database. Lookups of the main window move from `get_webview_window("main")` to `get_window("main")`, because the first child makes the former return nothing.
+- The Sun and Moon color scheme toggle is hidden for tabs in a child webview, which follow the desktop scheme.
 - The `<iframe>` path stays as the fallback on every target except Linux, and for any tab whose child creation fails. The panel shows a one-time notice when it falls back.
 - `tauri` gains the `unstable` feature (required for `Window::add_child`). The capability file is narrowed so it applies to the main webview only. A test proves a remote origin cannot invoke any command.
-- **BREAKING (behavior)**: the panel no longer draws React elements over the page. Modals and menus hide the page instead of covering it. Browser tabs of other sessions keep their page state across session switches, which the iframe path did not.
+- **BREAKING (behavior)**: the panel no longer draws React elements over the page. Modals, menus, tooltips and floating panels hide the page instead of covering it, and the color scheme toggle is gone for child-webview tabs. Browser tabs of other sessions keep their page state across session switches, which the iframe path did not.
 
 ## Capabilities
 
@@ -32,7 +35,7 @@ None.
 
 ## Impact
 
-- Rust: `src-tauri/Cargo.toml` (`tauri` feature `unstable`; `gtk` dependency for Linux only), new module `src-tauri/src/browser_webview/` (commands, registry, bounds, profile paths, navigation policy, Linux layout shim, stub), `browser.rs` (reserved shortcuts), `lib.rs` (invoke handler list, session-close cleanup), `src-tauri/capabilities/default.json` (scope narrowed).
+- Rust: `src-tauri/Cargo.toml` (`tauri` feature `unstable`; `gtk` dependency for Linux only), new module `src-tauri/src/browser_webview/` (commands, registry, bounds, profile paths, navigation policy, Linux layout shim, stub), `browser.rs` (unchanged for children), `commands/config_misc.rs`, `notify.rs` and `lib.rs` (invoke handler list, session-close cleanup, main-window lookups, host wrap at setup), `src-tauri/capabilities/default.json` (scope narrowed).
 - Frontend: `src/components/browser/` (`BrowserPanel.tsx`, `BrowserHost.tsx`, `BrowserToolbar.tsx`, new webview slot component), `src/stores/browser.ts` (backend selector, history state, new events), `src/stores/shortcuts.ts` (no new binding in this change), new pure helpers under `src/lib/browser/`.
 - Specs: `live-preview-browser`.
 - Dependencies: `gtk = "0.18"` (already in the lock through tauri, Linux only). No new crate otherwise.

@@ -216,7 +216,7 @@ The system SHALL offer a stop control in the pill, in the status-bar chip, as th
 - **THEN** the dialog SHALL close as denied and the pending call SHALL return `stopped`
 
 ### Requirement: Sensitive actions need the user's approval
-Outside `localhost`, the system SHALL ask the user before it runs a sensitive action, using a dialog that names the origin, the action and the element. Sensitive actions SHALL be: (1) `browser_navigate` to an origin that is not approved; (2) a `browser_click` on a submit control of a form or that the runtime reports as a form submit, and a `browser_type` with `submit: true`; (3) `browser_type` into a password field or a field whose `autocomplete` starts with `cc-`. An origin is scheme, host and port. `localhost`, `*.localhost`, `127.0.0.0/8` and `[::1]` origins SHALL always be approved. The approved set of a session SHALL also hold every origin loaded in any tab of that session when the permission is turned on, and every origin the user navigates to afterwards. Allowing a navigation SHALL add its origin to the set. Allowing a submit or a typing action SHALL apply to that one action. The page origin used for the decision SHALL come from the webview's current URL as the backend sees it, not from page script output. The dialog SHALL deny on timeout after 60 seconds, SHALL allow one pending dialog per session, and SHALL deny when the webview is not ready.
+Outside `localhost`, the system SHALL ask the user before it runs a sensitive action, using a dialog that names the origin, the action and the element. Sensitive actions SHALL be: (1) `browser_navigate` to an origin that is not approved; (2) a `browser_click` on a submit control of a form or that the runtime reports as a form submit, and a `browser_type` with `submit: true`; (3) `browser_type` into a password field or a field whose `autocomplete` starts with `cc-`. An origin is scheme, host and port. `localhost`, `*.localhost`, `127.0.0.0/8` and `[::1]` origins SHALL always be approved. The approved set of a session SHALL also hold every origin loaded in any tab of that session when the permission is turned on, and every origin the user navigates to afterwards. Allowing a navigation SHALL add its origin to the set. Allowing a submit or a typing action SHALL apply to that one action. The page origin used for the decision SHALL come from the webview's current URL as the backend tracks it (updated by document loads and by in-page navigation such as `pushState`), not from page script output. The Nergal app origin (the dev server URL and the `tauri` protocol) SHALL never be approvable: `browser_navigate` to it SHALL return `origin_blocked` without a dialog. The dialog SHALL deny on timeout after 60 seconds, SHALL allow one pending dialog per session, and SHALL deny when the webview is not ready.
 
 #### Scenario: Navigation to a new origin asks
 - **GIVEN** the permission is on and `https://example.com` is not approved
@@ -260,6 +260,20 @@ Outside `localhost`, the system SHALL ask the user before it runs a sensitive ac
 - **GIVEN** tab `bt-1` shows `https://docs.example.org` when the user turns the permission on
 - **WHEN** the agent calls `browser_navigate` with `{"url":"https://docs.example.org/page2"}`
 - **THEN** no dialog SHALL open
+
+#### Scenario: App origin is never approvable
+- **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:1420/"}` in a dev build whose UI is served there
+- **THEN** the call SHALL return `origin_blocked` and no dialog SHALL open
+
+#### Scenario: Subframe to another origin is not blocked
+- **GIVEN** an agent action is running and the page embeds an iframe to `https://embed.example`
+- **WHEN** the iframe loads
+- **THEN** the load SHALL proceed, because the guard watches main-frame loads only
+
+#### Scenario: SPA navigation keeps the page origin current
+- **GIVEN** the target tab shows `https://app.example/` and the page calls `history.pushState(null, "", "/pay")`
+- **WHEN** the agent then clicks a submit control
+- **THEN** the classification SHALL use the URL `https://app.example/pay` tracked by the backend
 
 #### Scenario: Page-initiated navigation to an unapproved origin is blocked
 - **GIVEN** an agent action is running and `https://evil.test` is not approved

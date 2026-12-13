@@ -68,12 +68,12 @@ New module declared in `lib.rs` next to `mod browser;`.
 
 ### Phase C. Host trait, tools and dispatch
 
-- `browser_agent/host.rs`: `trait BrowserAgentHost: Send + Sync` with `eval(tab_id, js) -> BoxFuture<Result<String, HostError>>`, `page_url(tab_id) -> Option<Url>`, `ensure_tab(session, url, new_tab) -> Result<TabRef>`, `target_tab(session) -> Option<TabRef>`, `navigate(tab_id, url)`, `history(tab_id, action)`, `wait_load(tab_id, timeout)`, `ask_approval(req) -> Decision`, `emit_state(session, State)`. `NoopBrowserAgentHost` (returns `browser_unavailable`) and a scripted `FakeBrowserAgentHost` for tests.
+- `browser_agent/host.rs`: `trait BrowserAgentHost: Send + Sync` with `eval(tab_id, js) -> BoxFuture<Result<String, HostError>>`, `page_url(tab_id) -> Option<Url>` (the registry URL phase 1 updates from `notify::uri` and back-forward signals), `ensure_tab(session, url, new_tab) -> Result<TabRef>` (the workspace for the profile is derived from the session in the database by phase 1; the host passes only the session id), `target_tab(session) -> Option<TabRef>`, `navigate(tab_id, url)`, `history(tab_id, action)`, `wait_load(tab_id, timeout)`, `ask_approval(req) -> Decision`, `emit_state(session, State)`. `NoopBrowserAgentHost` (returns `browser_unavailable`) and a scripted `FakeBrowserAgentHost` for tests.
 - `browser_agent/runner.rs`: `run_tool(ctx_parts, session, name, args) -> Result<Value, ToolError>` implementing, in order: identity, access, per-session lock (a `tokio::sync::Mutex` per session with a 5 second `timeout` for `busy`), generation capture, target tab, argument validation, classification and approval, the eval call with a 10 second (20 for navigate) `timeout` mapped to `page_unresponsive`, result shaping, indicator `touch`, activity record. After each await it re-checks the generation and returns `stopped` if Stop bumped it.
 - `mcp/browser_tools.rs`: the eight `tool_definitions` entries (`browser_tool_definitions() -> Vec<Value>`, each with the untrusted-content sentence, input schemas with `additionalProperties: false`, `annotations` per the spec table) and `call(ctx, identity, name, args) -> JsonRpcResponse`-ready `Value`.
 - `mcp/mod.rs`: append `browser_tool_definitions()` to `tool_definitions()` after the existing 15; add `pub browser: Arc<dyn BrowserAgentHost>` to `DaemonContext` (`:85-93`) and to `test_ctx` (`:901-910`, `NoopBrowserAgentHost`); add one `dispatch` arm: names starting with `browser_` go to `browser_tools::call` (placed before the catch-all of the `match name`); update `tools_list_returns_directory_and_messaging_tools` (`:930-955`) to the 23-name list.
 - `mcp/annotations_tests.rs:7-26`: add `browser_snapshot` to `READ_ONLY_LOCAL` and the seven action tools to `STATE_CHANGING`.
-- `lib.rs:949-957`: construct `AppBrowserAgentHost { app, registry, access, approvals }` and pass it into `DaemonContext`.
+- `lib.rs:949-957`: construct `AppBrowserAgentHost { app, registry, access, approvals }` (it reaches the main webview with `get_webview("main")` and emits with `emit_to("main", ...)`; it never calls `get_webview_window`, which returns `None` once a child exists) and pass it into `DaemonContext`.
 
 ### Phase D. Runtime script (`browser_agent/runtime.js`)
 
@@ -81,13 +81,13 @@ One IIFE. Rust replaces a placeholder with the per-webview random global name (1
 
 ### Phase E. Navigation guard and page tracking
 
-- `browser_webview` creation (phase 1) takes an optional `on_navigation` collaborator from `browser_agent`: `NavGuard::check(tab_id, url) -> bool`. While the session has an agent action running or finished less than 2 seconds ago, a main-frame navigation to a non-local, unapproved origin returns `false`, stores `origin_blocked` for the running action, and nothing else. Otherwise the origin is added to `ApprovedOrigins` (user navigation).
+- Phase 1's layout module exposes a main-frame load hook (`load-changed` `Started` and `Redirected`, with the view `uri`). `NavGuard::check(tab_id, url) -> Decision::{Allow | Stop}` runs there. While the session has an agent action running or finished less than 2 seconds ago, a load to a non-local, unapproved origin returns `Stop` (the layout module calls `stop_loading()`) and stores `origin_blocked` for the running action. The app origin always returns `Stop` for agent navigation (`is_app_origin` from phase 1). Subframes never reach the guard. Outside an action the origin is added to `ApprovedOrigins` (user navigation). `on_navigation` is not used for the guard (it fires for subframes).
 - When the permission turns on, `access.set` seeds `ApprovedOrigins` from the registry's `last_url` of every tab of the session.
 - `browser_navigate` (agent) runs `validate_url`, `classify`, approval, then `browser_webview_navigate`, `wait_load`.
 
 ### Phase F. Tauri commands and events
 
-Registered next to the phase 1 browser commands in `generate_handler!`: `browser_agent_access_set(session_id, enabled)`, `browser_agent_access_get(session_id)`, `browser_agent_stop(session_id)`, `browser_approval_respond(id, allow)`. Events: `browser:agent-state {session_id, enabled, state: idle|active|waiting, tab_id?}`, `browser:approval-request {id, session_id, origin, action, element, form_target}`. A page reload command path (the `ctl_frontend_ready` pattern, planned) calls `approvals.reset()` so pending waits resolve denied.
+Registered next to the phase 1 browser commands in `generate_handler!`: `browser_agent_access_set(session_id, enabled)`, `browser_agent_access_get(session_id)`, `browser_agent_stop(session_id)`, `browser_approval_respond(id, allow)`. Events (all `emit_to("main", ...)`): `browser:agent-state {session_id, enabled, state: idle|active|waiting, tab_id?}`, `browser:approval-request {id, session_id, origin, action, element, form_target}`. A page reload command path (the `ctl_frontend_ready` pattern, planned) calls `approvals.reset()` so pending waits resolve denied.
 
 ### Phase G. Stop chord
 

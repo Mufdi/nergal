@@ -6,18 +6,18 @@ Every tool in the Nergal MCP registry SHALL carry an MCP `annotations` object in
 
 | Tool | readOnlyHint | destructiveHint | openWorldHint |
 |---|---|---|---|
-| `whoami`, `list_sessions`, `search_sessions`, `list_threads`, `get_worktree_request_status`, `list_tracker_tasks`, `get_tracker_task`, `get_git_status`, `browser_snapshot` | true | absent | false |
+| `whoami`, `list_sessions`, `search_sessions`, `list_threads`, `get_worktree_request_status`, `list_tracker_tasks`, `get_tracker_task`, `get_git_status`, `browser_snapshot`, `browser_screenshot`, `browser_console` | true | absent | false |
 | `get_session`, `get_pr_status` | true | absent | true |
-| `send_to_session`, `read_messages`, `create_worktree_session`, `request_session_resume`, `cancel_worktree_request`, `browser_navigate`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_wait`, `browser_history` | false | false | false |
+| `send_to_session`, `read_messages`, `create_worktree_session`, `request_session_resume`, `cancel_worktree_request`, `browser_navigate`, `browser_history`, `browser_click`, `browser_hover`, `browser_type`, `browser_fill`, `browser_select`, `browser_press_key`, `browser_scroll`, `browser_wait`, `browser_tabs`, `browser_upload`, `browser_dialog`, `browser_drag`, `browser_evaluate` | false | false | false |
 
-The browser tools declare `openWorldHint: false` because they act only on Nergal's own panel. The approval of sensitive actions and the per-session permission of `browser-agent-access` replace the agent's own approval prompt for them.
+The browser tools declare `openWorldHint: false` and, for the state-changing ones, `destructiveHint: false`, although they act on web pages and `browser_evaluate` and `browser_upload` can send data out. They do so because the per-session browser permission of `browser-agent-access` is the user's authorization, the indicator, the Stop control and the activity log are the controls, and Codex's `auto` rule would otherwise refuse the tools with no way to answer inside Nergal. The permission replaces the agent's own approval prompt for them.
 
 A new tool added to the registry SHALL declare its annotations in the same change that adds it.
 
 #### Scenario: tools/list carries the annotations
 
 - **WHEN** a client sends `tools/list` to the daemon
-- **THEN** each of the 23 tools in the response has an `annotations` object equal to its row in the table above, with no other keys
+- **THEN** each of the 33 tools in the response has an `annotations` object equal to its row in the table above, with no other keys
 
 #### Scenario: the degraded shim returns the same annotations
 
@@ -41,5 +41,10 @@ A new tool added to the registry SHALL declare its annotations in the same chang
 
 #### Scenario: Codex runs browser tools without an approval prompt
 
-- **WHEN** the same Codex session calls `browser_navigate`, `browser_click` and `browser_type` while the per-session browser permission is on
-- **THEN** Codex reports no `MCP tool call requires approval` error, and Nergal's own approval dialog handles each sensitive action
+- **WHEN** the same Codex session calls `browser_navigate`, `browser_click`, `browser_type`, `browser_evaluate` and `browser_upload` while the per-session browser permission is on
+- **THEN** Codex reports no `MCP tool call requires approval` error, and Nergal raises no dialog of its own
+
+#### Scenario: an image result is carried as an MCP image item
+
+- **WHEN** `browser_screenshot` succeeds
+- **THEN** the `tools/call` result `content` holds one `text` item with the JSON result followed by one `image` item with `data` (base64) and `mimeType`, and `isError` is false

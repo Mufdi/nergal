@@ -38,6 +38,7 @@ fn dirty_ctx(id: &str) -> DaemonContext {
             .unwrap();
     }
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db,
         agents,
         delivery: Arc::new(crate::mcp::delivery::NoopDelivery),

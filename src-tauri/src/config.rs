@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -257,6 +258,52 @@ pub struct Config {
     pub claude_keep_sessions_in_terminal: bool,
     #[serde(default)]
     pub notification_level: NotificationLevel,
+    /// Backend-owned: written only by `agent_control_set` and `agent-control.set`.
+    #[serde(default)]
+    pub agent_control: AgentControlConfig,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentControlConfig {
+    pub enabled: bool,
+    pub free_mode: bool,
+}
+
+pub type ConfigNotifier = Arc<dyn Fn(&Config, u64) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ConfigHandle {
+    pub path: PathBuf,
+    pub notify: ConfigNotifier,
+}
+
+impl ConfigHandle {
+    pub fn app() -> Self {
+        Self {
+            path: Config::config_path(),
+            notify: Arc::new(|_, _| {}),
+        }
+    }
+
+    pub fn for_tests(path: PathBuf, notify: ConfigNotifier) -> Self {
+        Self { path, notify }
+    }
+
+    pub fn load_read_only(&self) -> Config {
+        Config::load_read_only_from(&self.path)
+    }
+
+    pub fn update<T>(
+        &self,
+        _f: impl FnOnce(&mut Config) -> Result<T, String>,
+    ) -> Result<T, String> {
+        unimplemented!("agent-control-foundation 2.3: locked update over the handle path")
+    }
+}
+
+pub fn set_change_listener(_listener: Option<ConfigNotifier>) {
+    unimplemented!("agent-control-foundation 2.3: clearable global change listener")
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -477,6 +524,7 @@ impl Default for Config {
             reading_mode_full_width_tables: true,
             claude_keep_sessions_in_terminal: true,
             notification_level: NotificationLevel::default(),
+            agent_control: AgentControlConfig::default(),
         }
     }
 }
@@ -501,7 +549,7 @@ impl Config {
     /// silently; an UNPARSEABLE file (crash-truncated write, hand-edit typo)
     /// is backed up to `<path>.corrupt` before falling back to defaults, so
     /// the next `save()` can't permanently overwrite recoverable settings.
-    fn load_from(path: &Path) -> Self {
+    pub(crate) fn load_from(path: &Path) -> Self {
         let mut cfg: Self = match std::fs::read_to_string(path) {
             Ok(contents) => match serde_json::from_str(&contents) {
                 Ok(cfg) => cfg,
@@ -535,7 +583,7 @@ impl Config {
         Self::load_read_only_from(&Self::config_path())
     }
 
-    fn load_read_only_from(path: &Path) -> Self {
+    pub(crate) fn load_read_only_from(path: &Path) -> Self {
         let mut cfg: Self = std::fs::read_to_string(path)
             .ok()
             .and_then(|contents| serde_json::from_str(&contents).ok())
@@ -562,6 +610,48 @@ impl Config {
         let json = serde_json::to_string_pretty(self)?;
         crate::atomic_write::write_atomic(&path, json)?;
         Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn save_to(&self, _path: &Path) -> anyhow::Result<()> {
+        unimplemented!("agent-control-foundation 2.3: save to an explicit path")
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn update_at<T>(
+        _path: &Path,
+        _notify: &dyn Fn(&Config, u64),
+        _f: impl FnOnce(&mut Config) -> Result<T, String>,
+    ) -> Result<T, String> {
+        unimplemented!("agent-control-foundation 2.3: locked load-change-save with rev and notify")
+    }
+
+    pub fn update<T>(_f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        unimplemented!("agent-control-foundation 2.3: update over the app config path")
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn patch_raw_at(
+        _path: &Path,
+        _notify: &dyn Fn(&Config, u64),
+        _f: impl FnOnce(Option<&str>) -> Result<String, String>,
+    ) -> Result<(), String> {
+        unimplemented!("agent-control-foundation 2.3: locked raw patch with notify")
+    }
+
+    pub fn patch_raw(
+        _f: impl FnOnce(Option<&str>) -> Result<String, String>,
+    ) -> Result<(), String> {
+        unimplemented!("agent-control-foundation 2.3: raw patch over the app config path")
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn snapshot_at(_path: &Path) -> (u64, Config) {
+        unimplemented!("agent-control-foundation 2.3: rev and config read under the lock")
+    }
+
+    pub fn snapshot() -> (u64, Config) {
+        unimplemented!("agent-control-foundation 2.3: snapshot over the app config path")
     }
 
     /// Canonicalize a project path so [`Self::agent_overrides`] is keyed
@@ -855,3 +945,11 @@ mod notification_level_tests;
 #[cfg(test)]
 #[path = "config_notification_level_review_tests.rs"]
 mod notification_level_review_tests;
+
+#[cfg(test)]
+#[path = "config_agent_control_tests.rs"]
+mod agent_control_tests;
+
+#[cfg(test)]
+#[path = "config_writers_tests.rs"]
+mod writers_tests;

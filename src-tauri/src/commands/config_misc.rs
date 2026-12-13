@@ -230,6 +230,10 @@ mod config_merge_tests {
 }
 
 #[cfg(test)]
+#[path = "config_misc_agent_control_tests.rs"]
+mod agent_control_tests;
+
+#[cfg(test)]
 #[path = "config_level_tests.rs"]
 mod config_level_tests;
 

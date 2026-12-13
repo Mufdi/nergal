@@ -1,6 +1,7 @@
 import { atom, type getDefaultStore } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { toastsAtom } from "./toast";
+import type { SessionPlacement } from "@/lib/sessionOpenIntent";
 import {
   workspacesAtom,
   activeSessionIdAtom,
@@ -107,6 +108,18 @@ export async function approveWorktreeRequest(
   } finally {
     await loadWorktreeRequests(store);
   }
+}
+
+export type ActivationKind = "create" | "resume";
+
+export function activateApprovedSession(
+  _store: Store,
+  _session: Session,
+  _kind: ActivationKind,
+  _placement: SessionPlacement,
+  _capacity?: number,
+): void {
+  throw new Error("not implemented");
 }
 
 export async function denyWorktreeRequest(store: Store, requestId: string): Promise<void> {

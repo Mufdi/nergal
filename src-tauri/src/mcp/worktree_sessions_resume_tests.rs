@@ -62,6 +62,7 @@ fn ctx_with(delivery: Arc<dyn SessionDelivery>) -> DaemonContext {
         .create_workspace("ws1", "ws", "/tmp/repo")
         .unwrap();
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db,
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery,
@@ -129,7 +130,7 @@ fn a_codex_session_without_a_thread_id_cannot_be_revived_by_an_agent() {
     seed(&ctx, "S", "codex", None);
 
     for message in [Some("hola"), None] {
-        let v = request_session_resume(&ctx, &on(), "R", "S", message, true);
+        let v = request_session_resume(&ctx, &on(), &Default::default(), "R", "S", message, true);
 
         assert_eq!(v["status"], "not_revivable", "{message:?}");
         assert!(v["hint"].as_str().unwrap().contains("Codex thread"));
@@ -142,7 +143,15 @@ fn a_codex_revive_with_a_message_needs_cross_session_messaging() {
     let ctx = ctx();
     seed(&ctx, "S", "codex", Some(U1));
 
-    let v = request_session_resume(&ctx, &on(), "R", "S", Some("hola"), false);
+    let v = request_session_resume(
+        &ctx,
+        &on(),
+        &Default::default(),
+        "R",
+        "S",
+        Some("hola"),
+        false,
+    );
 
     assert_eq!(v["status"], "cross_session_disabled");
     assert!(ctx.worktree_gate.list_pending().is_empty());
@@ -154,7 +163,7 @@ fn a_codex_revive_without_a_message_does_not_need_cross_session_messaging() {
     seed(&ctx, "S", "codex", Some(U1));
 
     for message in [None, Some("   ")] {
-        let v = request_session_resume(&ctx, &on(), "R", "S", message, false);
+        let v = request_session_resume(&ctx, &on(), &Default::default(), "R", "S", message, false);
 
         assert_eq!(v["status"], "pending", "{message:?}");
     }
@@ -166,7 +175,15 @@ fn a_codex_revive_with_a_thread_id_and_cross_session_on_is_pending() {
     let ctx = ctx();
     seed(&ctx, "S", "codex", Some(U1));
 
-    let v = request_session_resume(&ctx, &on(), "R", "S", Some("hola"), true);
+    let v = request_session_resume(
+        &ctx,
+        &on(),
+        &Default::default(),
+        "R",
+        "S",
+        Some("hola"),
+        true,
+    );
 
     assert_eq!(v["status"], "pending");
     assert!(v["pending_request_id"].is_string());
@@ -178,7 +195,15 @@ fn a_claude_code_revive_is_unaffected_by_the_codex_checks() {
     let ctx = ctx();
     seed(&ctx, "S", "claude-code", None);
 
-    let v = request_session_resume(&ctx, &on(), "R", "S", Some("hola"), false);
+    let v = request_session_resume(
+        &ctx,
+        &on(),
+        &Default::default(),
+        "R",
+        "S",
+        Some("hola"),
+        false,
+    );
 
     assert_eq!(v["status"], "pending");
 }
@@ -188,7 +213,15 @@ fn the_human_edit_wins_over_the_requested_message() {
     let mut req = {
         let ctx = ctx();
         seed(&ctx, "S", "codex", Some(U1));
-        request_session_resume(&ctx, &on(), "R", "S", Some("  revisa el PR  "), true);
+        request_session_resume(
+            &ctx,
+            &on(),
+            &Default::default(),
+            "R",
+            "S",
+            Some("  revisa el PR  "),
+            true,
+        );
         ctx.worktree_gate.list_pending().remove(0)
     };
 

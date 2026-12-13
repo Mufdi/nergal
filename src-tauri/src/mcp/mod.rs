@@ -91,6 +91,47 @@ pub struct DaemonContext {
     /// In-memory queue + terminal ledger for agent-spawned-worktree requests.
     /// Shared with the Tauri gate commands (the same underlying maps).
     pub worktree_gate: worktree_sessions::WorktreeGateState,
+    pub ctl: crate::ctl::CtlRuntime,
+}
+
+/// Who a `nergal/ctl` call is attributed to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallerInfo {
+    pub session: Option<String>,
+    pub label: String,
+    pub peer_pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallerKind {
+    Session,
+    External,
+}
+
+impl CallerInfo {
+    pub fn new(
+        _session: Option<String>,
+        _label: impl Into<String>,
+        _peer_pid: Option<u32>,
+    ) -> Self {
+        unimplemented!("agent-control-foundation 7.4: cut the label to 80 characters")
+    }
+
+    pub fn none() -> Self {
+        Self {
+            session: None,
+            label: "external".to_string(),
+            peer_pid: None,
+        }
+    }
+
+    pub fn kind(&self) -> CallerKind {
+        unimplemented!("agent-control-foundation 7.4: session when a session id is known")
+    }
+
+    pub fn key(&self) -> String {
+        unimplemented!("agent-control-foundation 7.4: session id, or one shared external key")
+    }
 }
 
 impl DaemonContext {
@@ -188,6 +229,16 @@ async fn run_blocking_tool(
         ),
         Err(_elapsed) => err(id, INTERNAL_ERROR, "tracker tool timed out", None),
     }
+}
+
+/// Runs a side-effecting tool body on the blocking pool with no timeout, so an
+/// abandoned closure can never leave an orphan request behind.
+#[cfg_attr(not(test), allow(dead_code))]
+async fn run_blocking_effect(
+    _id: Option<Value>,
+    _f: impl FnOnce() -> Value + Send + 'static,
+) -> JsonRpcResponse {
+    unimplemented!("agent-control-foundation 5.7: spawn_blocking, await the join handle, tool_ok")
 }
 
 /// The MCP `initialize` result — the single source the shim mirrors in degraded
@@ -418,6 +469,16 @@ pub fn tool_definitions() -> Vec<Value> {
 /// config per request so this stays pure and unit-testable (async because
 /// `get_pr_status`/`get_git_status` hop to the blocking pool; every other arm
 /// still resolves without an await point).
+pub async fn dispatch_with_caller(
+    ctx: &DaemonContext,
+    identity: Option<&str>,
+    _caller: &CallerInfo,
+    enabled: bool,
+    req: &JsonRpcRequest,
+) -> JsonRpcResponse {
+    dispatch(ctx, identity, enabled, req).await
+}
+
 pub async fn dispatch(
     ctx: &DaemonContext,
     identity: Option<&str>,
@@ -541,11 +602,13 @@ pub async fn dispatch(
                                 .cloned()
                                 .and_then(|v| serde_json::from_value(v).ok());
                             let cfg = Config::load().agent_spawned_worktrees;
+                            let control = ctx.ctl.config.load_read_only().agent_control;
                             tool_ok(
                                 req.id.clone(),
                                 worktree_sessions::create_worktree_session(
                                     ctx,
                                     &cfg,
+                                    &control,
                                     requester,
                                     workspace_id,
                                     prompt,
@@ -572,11 +635,13 @@ pub async fn dispatch(
                             let message = args.get("message").and_then(|v| v.as_str());
                             let config = Config::load();
                             let cfg = config.agent_spawned_worktrees;
+                            let control = ctx.ctl.config.load_read_only().agent_control;
                             tool_ok(
                                 req.id.clone(),
                                 worktree_sessions::request_session_resume(
                                     ctx,
                                     &cfg,
+                                    &control,
                                     requester,
                                     session_id,
                                     message,
@@ -759,6 +824,16 @@ impl ConnIdentity {
         }
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn peer_pid(&self) -> Option<u32> {
+        self.peer_pid
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn recorded_start_time(&self) -> Option<u64> {
+        self.recorded_start_time
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn resolve(
         &mut self,
@@ -873,6 +948,14 @@ async fn write_response(
 }
 
 #[cfg(test)]
+#[path = "ctl_dispatch_tests.rs"]
+mod ctl_dispatch_tests;
+
+#[cfg(test)]
+#[path = "run_blocking_effect_tests.rs"]
+mod run_blocking_effect_tests;
+
+#[cfg(test)]
 #[path = "peer_identity_tests.rs"]
 mod peer_identity_tests;
 
@@ -906,6 +989,7 @@ mod tests {
             agents,
             delivery: Arc::new(crate::mcp::delivery::NoopDelivery),
             worktree_gate: Default::default(),
+            ctl: crate::ctl::CtlRuntime::headless(),
         }
     }
 

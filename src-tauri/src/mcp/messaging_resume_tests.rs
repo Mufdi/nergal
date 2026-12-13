@@ -15,6 +15,7 @@ fn ctx() -> DaemonContext {
         .create_workspace("ws1", "ws", "/tmp/repo")
         .unwrap();
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db,
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: Arc::new(NoopDelivery),

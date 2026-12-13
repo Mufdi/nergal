@@ -418,6 +418,7 @@ mod tests {
         let db = Arc::new(Mutex::new(Database::open_in_memory().unwrap()));
         let agents = AgentRuntimeState::bootstrap().unwrap();
         DaemonContext {
+            ctl: crate::ctl::CtlRuntime::headless(),
             db,
             agents,
             delivery: Arc::new(crate::mcp::delivery::NoopDelivery),

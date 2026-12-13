@@ -22,6 +22,7 @@ export interface ConfirmOptions {
   /// pointer/keyed action on the proceed button. Defaults to `true` (today's
   /// behavior) — every existing caller is unaffected.
   enterConfirms?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface ActiveConfirm {

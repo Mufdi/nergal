@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn a_target_id_with_no_session_row_is_not_revivable() {
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: Arc::new(NoopDelivery),

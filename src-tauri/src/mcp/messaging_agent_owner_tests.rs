@@ -13,6 +13,7 @@ fn a_send_to_an_idle_target_with_no_recorded_owner_asks_the_delivery_whether_it_
     let mock = Arc::new(MockDelivery::new(false));
     mock.set_ready(false);
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: mock.clone(),

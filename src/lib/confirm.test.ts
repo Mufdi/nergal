@@ -34,3 +34,38 @@ describe("confirm() queue", () => {
     expect(getActiveConfirm()).toBeNull();
   });
 });
+
+describe("confirm() abort signal", () => {
+  it("aborting a queued confirm removes it and resolves false without touching the active one", async () => {
+    const first = confirm({ title: "first" });
+    const controller = new AbortController();
+    const queued = confirm({ title: "queued", signal: controller.signal });
+    const third = confirm({ title: "third" });
+
+    controller.abort();
+    expect(await queued).toBe(false);
+    expect(getActiveConfirm()?.opts.title).toBe("first");
+
+    resolveConfirm(true);
+    expect(await first).toBe(true);
+    expect(getActiveConfirm()?.opts.title).toBe("third");
+
+    resolveConfirm(true);
+    expect(await third).toBe(true);
+    expect(getActiveConfirm()).toBeNull();
+  });
+
+  it("aborting the active confirm resolves false and shows the next one", async () => {
+    const controller = new AbortController();
+    const active = confirm({ title: "active", signal: controller.signal });
+    const next = confirm({ title: "next" });
+
+    controller.abort();
+    expect(await active).toBe(false);
+    expect(getActiveConfirm()?.opts.title).toBe("next");
+
+    resolveConfirm(true);
+    expect(await next).toBe(true);
+    expect(getActiveConfirm()).toBeNull();
+  });
+});

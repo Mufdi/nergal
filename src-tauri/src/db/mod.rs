@@ -389,6 +389,8 @@ impl Database {
     }
 }
 
+mod agent_activity;
+pub use agent_activity::ActivityEntry;
 mod annotations;
 mod cross_session;
 pub use cross_session::{CrossSessionSendInput, CrossSessionSendOutcome};

@@ -1,0 +1,149 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::CtlError;
+use super::cancel::CancelToken;
+use super::spawn_guard::SpawnTicket;
+use crate::db::ActivityEntry;
+use crate::mcp::worktree_sessions::{PendingWorktreeRequest, WorktreeRequestState};
+use crate::models::Session;
+
+pub type RequestOutcome = WorktreeRequestState;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmOutcome {
+    Allow,
+    Deny,
+    TimedOut,
+    Cancelled,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConfirmPrompt {
+    pub caller_label: String,
+    pub command: String,
+    pub args_pretty: String,
+    pub why: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationKind {
+    Create,
+    Resume,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Activation {
+    Opened,
+    Deferred,
+}
+
+#[derive(Debug, Clone)]
+pub struct DeferredActivation {
+    pub session: Session,
+    pub kind: ActivationKind,
+}
+
+#[async_trait]
+pub trait CtlHost: Send + Sync {
+    fn frontend_ready(&self) -> bool;
+    async fn frontend_call(
+        &self,
+        command: &str,
+        args: Value,
+        timeout: Duration,
+    ) -> Result<Value, CtlError>;
+    async fn frontend_call_replay(
+        &self,
+        command: &str,
+        args: Value,
+        timeout: Duration,
+    ) -> Result<Value, CtlError>;
+    async fn confirm(
+        &self,
+        prompt: ConfirmPrompt,
+        timeout: Duration,
+        cancel: &mut CancelToken,
+    ) -> ConfirmOutcome;
+    fn emit(&self, event: &str, payload: Value);
+    fn spawn_auto_approve(&self, request_id: String, ticket: Option<SpawnTicket>);
+    async fn build_worktree(&self, req: PendingWorktreeRequest) -> Result<Session, String>;
+    async fn scratchpad_set_path(&self, path: String) -> Result<String, String>;
+    async fn worktree_count(&self, repo: PathBuf) -> Option<usize>;
+    async fn approve_request(&self, request_id: &str) -> Result<Session, String>;
+    fn resolve_request(&self, request_id: &str, outcome: RequestOutcome);
+    fn record_activity(&self, entry: ActivityEntry);
+    fn defer_activation(&self, activation: DeferredActivation);
+    fn take_deferred(&self, session_id: &str) -> Option<DeferredActivation>;
+    fn drain_deferred(&self) -> Vec<DeferredActivation>;
+}
+
+fn unavailable() -> CtlError {
+    CtlError::new("frontend_unavailable", "the Nergal window is not ready")
+}
+
+pub struct NoopHost;
+
+#[async_trait]
+impl CtlHost for NoopHost {
+    fn frontend_ready(&self) -> bool {
+        false
+    }
+
+    async fn frontend_call(&self, _: &str, _: Value, _: Duration) -> Result<Value, CtlError> {
+        Err(unavailable())
+    }
+
+    async fn frontend_call_replay(
+        &self,
+        _: &str,
+        _: Value,
+        _: Duration,
+    ) -> Result<Value, CtlError> {
+        Err(unavailable())
+    }
+
+    async fn confirm(&self, _: ConfirmPrompt, _: Duration, _: &mut CancelToken) -> ConfirmOutcome {
+        ConfirmOutcome::Unavailable
+    }
+
+    fn emit(&self, _: &str, _: Value) {}
+
+    fn spawn_auto_approve(&self, _: String, _: Option<SpawnTicket>) {}
+
+    async fn build_worktree(&self, _: PendingWorktreeRequest) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    async fn scratchpad_set_path(&self, _: String) -> Result<String, String> {
+        Err("no app".into())
+    }
+
+    async fn worktree_count(&self, _: PathBuf) -> Option<usize> {
+        None
+    }
+
+    async fn approve_request(&self, _: &str) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    fn resolve_request(&self, _: &str, _: RequestOutcome) {}
+
+    fn record_activity(&self, _: ActivityEntry) {}
+
+    fn defer_activation(&self, _: DeferredActivation) {}
+
+    fn take_deferred(&self, _: &str) -> Option<DeferredActivation> {
+        None
+    }
+
+    fn drain_deferred(&self) -> Vec<DeferredActivation> {
+        Vec::new()
+    }
+}

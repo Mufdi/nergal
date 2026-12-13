@@ -41,6 +41,15 @@ impl PlanWatcher {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Result<Self> {
+        let watcher = notify::recommended_watcher(|_: Result<notify::Event, notify::Error>| {})?;
+        Ok(Self {
+            watcher,
+            watched: HashSet::new(),
+        })
+    }
+
     /// Idempotent: adding an already-watched path is a no-op. Skips paths
     /// that don't yet exist on disk; callers re-invoke on plans-dir creation
     /// via [`Self::ensure_dir_and_watch`].

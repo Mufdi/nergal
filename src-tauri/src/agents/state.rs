@@ -681,6 +681,13 @@ impl AgentRuntimeState {
         }
     }
 
+    /// The live session whose PTY shell is the nearest ancestor, ignoring any hint.
+    pub fn ancestor_session(&self, _ancestors: &[u32]) -> Option<String> {
+        unimplemented!(
+            "agent-control-foundation 7.4: repeat the live_ptys ancestor scan without the hint check"
+        )
+    }
+
     pub fn mark_dead(&self, session_id: &str) -> bool {
         let was_live = self.live_ptys.remove(session_id).is_some();
         self.bump_codex_thread_epoch(session_id);

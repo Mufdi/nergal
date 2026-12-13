@@ -1,9 +1,11 @@
 pub mod agents;
 mod atomic_write;
 mod browser;
+pub mod cli;
 pub mod clickup;
 mod commands;
 pub mod config;
+pub mod ctl;
 mod db;
 mod feeds;
 mod fs_guard;
@@ -36,6 +38,9 @@ mod log_owner_tests;
 
 #[cfg(test)]
 mod csp_tests;
+
+#[cfg(test)]
+mod lib_ctl_tests;
 
 use agents::claude_code::plan::{PlanWatcher, SharedPlanWatcher};
 use agents::claude_code::transcript::TranscriptWatcher;
@@ -948,6 +953,7 @@ pub fn run() {
                     match crate::platform::PlatformListener::bind(&path) {
                         Ok(listener) => {
                             let ctx = crate::mcp::DaemonContext {
+                                ctl: crate::ctl::CtlRuntime::headless(),
                                 db: mcp_db,
                                 agents: mcp_agents,
                                 delivery: std::sync::Arc::new(

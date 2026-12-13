@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use tauri::AppHandle;
 
 use crate::agents::state::AgentRuntimeState;
-use crate::config::AgentWorktreesConfig;
+use crate::config::{AgentControlConfig, AgentWorktreesConfig};
 use crate::mcp::DaemonContext;
 use crate::mcp::delivery::{AppBridge, SessionDelivery, SettleCallback};
 use crate::models::LaunchOptions;
@@ -117,6 +117,8 @@ struct LedgerEntry {
 struct GateInner {
     pending: HashMap<String, PendingWorktreeRequest>,
     ledger: HashMap<String, LedgerEntry>,
+    #[allow(dead_code)]
+    auto_inflight: HashMap<String, PendingWorktreeRequest>,
     /// Outcome notes that could not be pushed at resolution time because the
     /// requester was working/awaiting (pasting then would corrupt its turn).
     /// Drained on the requester's next working→idle `Stop` (mirrors the
@@ -152,6 +154,16 @@ impl WorktreeGateState {
         self.lock().pending.insert(req.id.clone(), req);
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn insert_auto_inflight(&self, req: PendingWorktreeRequest) {
+        self.lock().auto_inflight.insert(req.id.clone(), req);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn get_auto_inflight(&self, id: &str) -> Option<PendingWorktreeRequest> {
+        self.lock().auto_inflight.get(id).cloned()
+    }
+
     /// Atomically remove a pending entry. The single winner of an
     /// approve-vs-timeout-vs-cancel race gets `Some`; everyone else gets `None`
     /// and must abort — this is the orphan-prevention guard.
@@ -160,7 +172,7 @@ impl WorktreeGateState {
     }
 
     /// Write a terminal state to the ledger (call after `take_pending`).
-    fn resolve(&self, id: &str, state: WorktreeRequestState) {
+    pub(crate) fn resolve(&self, id: &str, state: WorktreeRequestState) {
         self.lock().ledger.insert(
             id.to_string(),
             LedgerEntry {
@@ -170,7 +182,7 @@ impl WorktreeGateState {
         );
     }
 
-    fn status(&self, id: &str) -> WorktreeRequestState {
+    pub(crate) fn status(&self, id: &str) -> WorktreeRequestState {
         let g = self.lock();
         if g.pending.contains_key(id) {
             return WorktreeRequestState::Pending;
@@ -282,6 +294,7 @@ impl WorktreeGateState {
 pub fn create_worktree_session(
     ctx: &DaemonContext,
     cfg: &AgentWorktreesConfig,
+    _control: &AgentControlConfig,
     requesting_session: &str,
     workspace_id: &str,
     prompt: &str,
@@ -383,6 +396,7 @@ const NO_RECORDED_THREAD_HINT: &str = "the session has no recorded Codex thread,
 pub fn request_session_resume(
     ctx: &DaemonContext,
     cfg: &AgentWorktreesConfig,
+    _control: &AgentControlConfig,
     requesting_session: &str,
     session_id: &str,
     message: Option<&str>,
@@ -827,6 +841,8 @@ pub fn approve_worktree_request(
             &db,
             &agents,
             &plan_watcher,
+            BuildStamp::next(),
+            &*config_agent_resolver(crate::config::Config::load()),
         )
         .map(|(session, text)| {
             let delivery = if text.trim().is_empty() {
@@ -915,11 +931,70 @@ pub fn approve_worktree_request(
     }
 }
 
+pub type AgentResolver = dyn Fn(&std::path::Path) -> crate::agents::AgentId + Send + Sync;
+
+/// One unique value per build, so ids and slugs never collide inside one second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuildStamp {
+    pub ts: u64,
+    pub n: u32,
+}
+
+static BUILD_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+impl BuildStamp {
+    pub fn next_with_ts(ts: u64) -> Self {
+        let n = BUILD_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self { ts, n }
+    }
+
+    pub fn next() -> Self {
+        Self::next_with_ts(now_secs())
+    }
+}
+
+pub fn config_agent_resolver(_config: crate::config::Config) -> Arc<AgentResolver> {
+    Arc::new(|_repo| {
+        unimplemented!("agent-control-foundation 5.7: agent_overrides, default_agent, claude-code")
+    })
+}
+
+pub struct ApproveDeps<'a> {
+    pub gate: &'a WorktreeGateState,
+    pub db: &'a crate::db::SharedDb,
+    pub agents: &'a AgentRuntimeState,
+    pub plan_watcher: &'a crate::agents::claude_code::plan::SharedPlanWatcher,
+    pub pty: &'a crate::pty::PtyManager,
+    pub delivery: &'a dyn SessionDelivery,
+    pub agent_worktrees: AgentWorktreesConfig,
+    pub cross_session: crate::config::CrossSessionConfig,
+    pub resolve_agent: Arc<AgentResolver>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ApproveEdits {
+    pub prompt: Option<String>,
+    pub branch: Option<String>,
+    pub preset: Option<String>,
+    pub agent: Option<String>,
+}
+
+pub fn approve_worktree_core(
+    _deps: ApproveDeps<'_>,
+    _request_id: &str,
+    _edits: ApproveEdits,
+    _require_feature_flag: bool,
+) -> Result<crate::models::Session, String> {
+    unimplemented!(
+        "agent-control-foundation 5.6: the body of approve_worktree_request, config-free"
+    )
+}
+
 /// Create the worktree + session row + queue the first prompt. Mirrors
 /// `clickup_spawn_worktree_with_task`. On a create-then-DB-fail, rolls back the
 /// just-created worktree so no orphan dir is left.
 #[allow(clippy::too_many_arguments)] // edits map 1:1 to the gate's editable fields.
-fn build_worktree_session(
+pub(crate) fn build_worktree_session(
     req: &PendingWorktreeRequest,
     edited_prompt: Option<String>,
     edited_branch: Option<String>,
@@ -928,6 +1003,8 @@ fn build_worktree_session(
     db: &crate::db::SharedDb,
     agents: &AgentRuntimeState,
     plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+    _stamp: BuildStamp,
+    _resolve_agent: &AgentResolver,
 ) -> Result<(crate::models::Session, String), String> {
     let ts = now_secs();
     let prompt = edited_prompt
@@ -1337,6 +1414,7 @@ mod tests {
             crate::db::Database::open_in_memory().unwrap(),
         ));
         DaemonContext {
+            ctl: crate::ctl::CtlRuntime::headless(),
             db,
             agents: AgentRuntimeState::bootstrap().unwrap(),
             delivery: Arc::new(crate::mcp::delivery::NoopDelivery),
@@ -1351,7 +1429,17 @@ mod tests {
             enabled: false,
             ..Default::default()
         };
-        let v = create_worktree_session(&ctx, &cfg, "s1", "ws1", "do it", None, None, None);
+        let v = create_worktree_session(
+            &ctx,
+            &cfg,
+            &Default::default(),
+            "s1",
+            "ws1",
+            "do it",
+            None,
+            None,
+            None,
+        );
         assert_eq!(v["status"], "disabled");
         assert!(ctx.worktree_gate.list_pending().is_empty());
     }
@@ -1363,7 +1451,17 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        let v = create_worktree_session(&ctx, &cfg, "s1", "ws1", "   ", None, None, None);
+        let v = create_worktree_session(
+            &ctx,
+            &cfg,
+            &Default::default(),
+            "s1",
+            "ws1",
+            "   ",
+            None,
+            None,
+            None,
+        );
         assert_eq!(v["status"], "invalid_request");
         assert!(ctx.worktree_gate.list_pending().is_empty());
     }
@@ -1375,7 +1473,17 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        let v = create_worktree_session(&ctx, &cfg, "s1", "nope", "do it", None, None, None);
+        let v = create_worktree_session(
+            &ctx,
+            &cfg,
+            &Default::default(),
+            "s1",
+            "nope",
+            "do it",
+            None,
+            None,
+            None,
+        );
         assert_eq!(v["status"], "invalid_workspace");
         assert!(ctx.worktree_gate.list_pending().is_empty());
     }
@@ -1388,7 +1496,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            request_session_resume(&ctx, &off, "s1", "whatever", None, true)["status"],
+            request_session_resume(
+                &ctx,
+                &off,
+                &Default::default(),
+                "s1",
+                "whatever",
+                None,
+                true
+            )["status"],
             "disabled"
         );
         let on = AgentWorktreesConfig {
@@ -1397,7 +1513,7 @@ mod tests {
         };
         // No such session in the empty in-memory DB.
         assert_eq!(
-            request_session_resume(&ctx, &on, "s1", "ghost", None, true)["status"],
+            request_session_resume(&ctx, &on, &Default::default(), "s1", "ghost", None, true)["status"],
             "unknown_session"
         );
         assert!(ctx.worktree_gate.list_pending().is_empty());
@@ -1433,6 +1549,14 @@ mod tests {
         assert!(outcome_note("r1", &WorktreeRequestState::Cancelled).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_sessions_auto_tests.rs"]
+mod auto_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_build_tests.rs"]
+mod build_tests;
 
 #[cfg(test)]
 #[path = "notify_outcome_tests.rs"]

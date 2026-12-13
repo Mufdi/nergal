@@ -23,6 +23,7 @@ fn ctx() -> DaemonContext {
         .create_workspace("ws1", "ws", "/tmp/repo")
         .unwrap();
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db,
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: Arc::new(super::delivery::NoopDelivery),
@@ -105,8 +106,15 @@ fn a_killed_session_without_a_marker_leaves_the_listing_but_still_accepts_a_resu
     assert!(listed.iter().all(|d| d.session_id != "no-marker"));
     assert!(get_session(&ctx, "no-marker").unwrap().is_none());
 
-    let resume =
-        request_session_resume(&ctx, &worktrees_cfg(), "requester", "no-marker", None, true);
+    let resume = request_session_resume(
+        &ctx,
+        &worktrees_cfg(),
+        &Default::default(),
+        "requester",
+        "no-marker",
+        None,
+        true,
+    );
     assert_eq!(resume["status"], "pending");
 }
 
@@ -171,6 +179,7 @@ fn a_resume_request_for_a_registered_but_not_live_session_is_pending_not_already
     let out = request_session_resume(
         &ctx,
         &worktrees_cfg(),
+        &Default::default(),
         "requester",
         "resume-target",
         None,

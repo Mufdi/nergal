@@ -46,6 +46,11 @@ The system SHALL keep one permission per Nergal session that decides whether the
 - **WHEN** the user turns the toolbar toggle on
 - **THEN** the permission of `s1` SHALL be on, no dialog SHALL show, and one `browser:agent-state` event with `enabled: true` SHALL be emitted
 
+#### Scenario: Toggle matches the backend after a reload
+- **GIVEN** the permission of `s1` is on and the frontend reloads
+- **WHEN** the browser toolbar of `s1` renders again
+- **THEN** the toggle SHALL show on (the frontend reads the backend state at startup and on every `browser:agent-state` event), never off while the agent can act
+
 #### Scenario: Toggle copy states the grant
 - **WHEN** the toolbar renders the toggle
 - **THEN** its caption SHALL read "Lets this session's agent control pages here: read, click, type, run scripts and upload files, with no further prompts. Saved logins of this workspace are shared."
@@ -98,7 +103,7 @@ The command registry of `agent-control-foundation` SHALL gain `browser.access-se
 - **THEN** it SHALL show the caller `api-fix`, the target `web-ui` and the sentence of this requirement
 
 ### Requirement: Eighteen browser tools with a fixed contract
-The MCP server SHALL expose these tools, and only these, for the browser: `browser_snapshot {text?}`, `browser_navigate {url, new_tab?}`, `browser_history {action}`, `browser_click {ref, button?, double?}`, `browser_hover {ref}`, `browser_type {ref, text, append?, submit?}`, `browser_fill {fields, submit?}`, `browser_select {ref, value?, values?}`, `browser_press_key {key, ref?}`, `browser_scroll {ref?, direction?}`, `browser_wait {text?, text_gone?, selector?, load?, ms?}`, `browser_tabs {action, url?, tab_id?}`, `browser_screenshot {ref?, full_page?}`, `browser_upload {ref, paths}`, `browser_dialog {action, text?}`, `browser_drag {from_ref, to_ref}`, `browser_console {after?, level?, limit?}` and `browser_evaluate {code, timeout_ms?}`. `action` of `browser_history` SHALL be one of `back`, `forward`, `reload`. `button` SHALL be one of `left`, `right`, `middle`. `direction` SHALL be one of `up`, `down`, `left`, `right`, `top`, `bottom`. `action` of `browser_tabs` SHALL be one of `list`, `open`, `close`, `switch`. `action` of `browser_dialog` SHALL be one of `status`, `accept`, `dismiss`. `ms` SHALL be an integer from 0 to 30000. `fields` SHALL hold 1 to 20 entries `{ref, value}` with `value` a string or a boolean. `paths` SHALL hold 1 to 10 entries. `timeout_ms` SHALL be an integer from 1 to 30000. `limit` SHALL be an integer from 1 to 200. Every tool SHALL return one JSON object with `ok` and either a result or `error: {reason, message, hint}`. A tool failure SHALL be a successful JSON-RPC response whose result has `isError: true` and whose single text item holds that object; a success SHALL have `isError: false`. Two failures stay JSON-RPC errors, as for every other Nergal tool: `mcp_disabled` (code `-32001`) and the unidentified caller (`INVALID_PARAMS`). A tool SHALL reject arguments outside its schema with `invalid_args`. The only tool that runs JavaScript supplied by the caller SHALL be `browser_evaluate`.
+The MCP server SHALL expose these tools, and only these, for the browser: `browser_snapshot {text?}`, `browser_navigate {url, new_tab?}`, `browser_history {action}`, `browser_click {ref, button?, double?}`, `browser_hover {ref}`, `browser_type {ref, text, append?, submit?}`, `browser_fill {fields, submit?}`, `browser_select {ref, value?, values?}`, `browser_press_key {key, ref?}`, `browser_scroll {ref?, direction?}`, `browser_wait {text?, text_gone?, selector?, load?, ms?}`, `browser_tabs {action, url?, tab_id?}`, `browser_screenshot {ref?, full_page?}`, `browser_upload {ref, paths}`, `browser_dialog {action, text?}`, `browser_drag {from_ref, to_ref}`, `browser_console {after?, level?, limit?}` and `browser_evaluate {code, timeout_ms?}`. `action` of `browser_history` SHALL be one of `back`, `forward`, `reload`. `button` SHALL be one of `left`, `right`, `middle`. `direction` SHALL be one of `up`, `down`, `left`, `right`, `top`, `bottom`. `action` of `browser_tabs` SHALL be one of `list`, `open`, `close`, `switch`; `open` SHALL require `url`, `close` and `switch` SHALL require `tab_id`. `action` of `browser_dialog` SHALL be one of `status`, `accept`, `dismiss`. `ms` SHALL be an integer from 0 to 30000. `fields` SHALL hold 1 to 20 entries `{ref, value}` with `value` a string or a boolean. `paths` SHALL hold 1 to 10 entries. `timeout_ms` SHALL be an integer from 1 to 30000. `limit` SHALL be an integer from 1 to 200. Every tool SHALL return one JSON object with `ok` and either a result or `error: {reason, message, hint}`. A tool failure SHALL be a successful JSON-RPC response whose result has `isError: true` and whose single text item holds that object; a success SHALL have `isError: false`. Two failures stay JSON-RPC errors, as for every other Nergal tool: `mcp_disabled` (code `-32001`) and the unidentified caller (`INVALID_PARAMS`). A tool SHALL reject arguments outside its schema with `invalid_args`. The only tool that runs JavaScript supplied by the caller SHALL be `browser_evaluate`.
 
 #### Scenario: tools/list carries the eighteen tools
 - **WHEN** a client sends `tools/list`
@@ -118,8 +123,18 @@ The MCP server SHALL expose these tools, and only these, for the browser: `brows
 #### Scenario: Navigate returns the loaded page
 - **GIVEN** the permission is on
 - **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:8765/"}`
-- **THEN** the call SHALL wait for a page load that finishes after the call started, for at most 20 seconds
+- **THEN** the call SHALL wait for a page load that finishes after the call started, or for the committed URL to change without a load (a fragment or `pushState` change), for at most 20 seconds
 - **AND** SHALL return `{ok:true, tab_id:<id>, url:"http://localhost:8765/", title:<page title>, loaded:true}`
+
+#### Scenario: Navigate to a fragment
+- **GIVEN** the target tab shows `http://localhost:8765/a`
+- **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:8765/a#b"}`
+- **THEN** the call SHALL return `{ok:true, url:"http://localhost:8765/a#b", loaded:true}` within 1 second, with no page load
+
+#### Scenario: Slow subresource does not block navigate
+- **GIVEN** a page that commits at once but keeps an image request open for 60 seconds
+- **WHEN** the agent calls `browser_navigate` to it
+- **THEN** the call SHALL return `{ok:true, loaded:false}` 20 seconds after the commit, and the call SHALL return `page_unresponsive` only when no document commits within 20 seconds
 
 #### Scenario: Navigate refuses a disallowed scheme
 - **GIVEN** the permission of the session is on
@@ -136,12 +151,17 @@ The MCP server SHALL expose these tools, and only these, for the browser: `brows
 - **WHEN** the agent calls `browser_history` with `{"action":"back"}` and then `{"action":"forward"}` and then `{"action":"reload"}`
 - **THEN** the page url SHALL be `/a` after the first call, `/b` after the second, and the third SHALL load `/b` again, each returning `{ok:true, url:<new url>}`
 
+#### Scenario: History across pushState entries
+- **GIVEN** a single-page app whose two entries `/a` and `/b` came from `history.pushState` (no load between them)
+- **WHEN** the agent calls `browser_history` with `{"action":"back"}`
+- **THEN** the call SHALL return `{ok:true, url:".../a"}` within 1 second
+
 #### Scenario: Error envelope
 - **WHEN** any tool fails after the caller is identified and the MCP server is enabled
 - **THEN** the response SHALL be a JSON-RPC result with `isError: true` whose text item is `{ok:false, error:{reason, message, hint}}` where `reason` is one of `browser_access_disabled`, `no_browser_tab`, `tab_not_found`, `browser_unavailable`, `invalid_args`, `stale_ref`, `not_actionable`, `origin_blocked`, `busy`, `page_unresponsive`, `stopped`, `dialog_open`, `no_dialog`, `wait_timeout`, `no_file_chooser`, `path_not_allowed`, `script_error` or `snapshot_failed`, and `message` SHALL be non-empty
 
 ### Requirement: The agent acts on one target tab, and manages tabs
-The tools SHALL act on the target tab of the calling session. The target tab SHALL be the tab set by the last `browser_navigate` with `new_tab: true`, `browser_tabs` `open` or `browser_tabs` `switch` from that session while it still exists; otherwise it SHALL be the tab the user views in that session's browser. The backend SHALL learn the tab the user views and the list of tabs from a mirror that the frontend pushes whenever the browser state of that session changes, so reading, resolving the target and listing do not wait for a round trip to the frontend; only opening and closing a tab go through the frontend. A call with no tab to act on and no navigate SHALL return `no_browser_tab`. A blank tab (`about:blank`) owns no webview, so it SHALL NOT be a target: a page tool aimed at it SHALL return `no_browser_tab` with the hint "the tab is blank; call browser_navigate first", and `browser_navigate` with no target tab, or a blank one, SHALL open a new tab with the URL. `browser_navigate` SHALL NOT turn a blank tab into a page behind the store's back. A tab that renders in the iframe fallback SHALL return `browser_unavailable` for every tool except `browser_navigate` with `new_tab: true` and `browser_tabs`. `browser_tabs` `list` SHALL return `{ok, tabs:[{tab_id, url, title, user_active, agent_target, opened_by_agent}]}`. `open` SHALL create a tab (with `url` when given, waiting for its load like `browser_navigate` and returning `loaded`) through a store action that does not activate it and does not reuse an existing tab with the same URL, make it the target, and SHALL NOT change which tab the user views. `close` SHALL close the tab `tab_id` (any tab of the session). `switch` SHALL make `tab_id` the target and SHALL NOT change which tab the user views. An unknown `tab_id` SHALL return `tab_not_found`. The tools SHALL work when the browser panel is not shown and when another session is active in the app, by keeping the tab's page laid out while it is not displayed. The backend SHALL create or recreate a webview for a tab only when that tab is in the current mirror, so a tab that the frontend no longer has (after a frontend reload, which clears every mirror) never gets a hidden webview. A tab whose webview the live-webview cap closed (state `Dormant`) SHALL be recreated at its last URL for the action. A user opening a tab when every live webview is protected SHALL succeed, and the live count SHALL exceed the cap until a tab closes. The cap SHALL NOT close the target tab of a session or a tab that holds a park lease, and when every live webview is protected so that none can be freed the call SHALL return `browser_unavailable` with a hint to close a tab. A tab that is closed while an action runs on it SHALL end the action with `browser_unavailable` and the message "the tab was closed". While the Nergal window is minimized, on a display server that reports it (X11), the tools SHALL return `browser_unavailable` with the hint "The Nergal window is minimized or hidden; restore it." Wayland does not report a minimized state, so there a page that stops answering because it is not rendered SHALL end the call with `page_unresponsive` and the same hint appended. While a hidden tab is the target, the system SHALL keep its park lease from the start of an action until the indicator returns to idle (not release it after each action), so the page does not flip between hidden and visible between two calls.
+The tools SHALL act on the target tab of the calling session. The target tab SHALL be the tab set by the last `browser_navigate` with `new_tab: true`, `browser_tabs` `open` or `browser_tabs` `switch` from that session while it still exists; otherwise it SHALL be the tab the user views in that session's browser. The backend SHALL learn the tab the user views and the list of tabs from a mirror that the frontend pushes whenever the browser state of that session changes, so reading, resolving the target and listing do not wait for a round trip to the frontend; only opening and closing a tab go through the frontend. A call with no tab to act on and no navigate SHALL return `no_browser_tab`. A blank tab (`about:blank`) owns no webview, so it SHALL NOT be a target: a page tool aimed at it SHALL return `no_browser_tab` with the hint "the tab is blank; call browser_navigate first", and `browser_navigate` with no target tab, or a blank one, SHALL open a new tab with the URL. `browser_navigate` SHALL NOT turn a blank tab into a page behind the store's back. A tab that renders in the iframe fallback SHALL return `browser_unavailable` for every tool except `browser_navigate` with `new_tab: true` and `browser_tabs`. `browser_tabs` `list` SHALL return `{ok, tabs:[{tab_id, url, title, user_active, agent_target, opened_by_agent}]}`. `open` SHALL create a tab (with `url` when given, waiting for its load like `browser_navigate` and returning `loaded`) through a store action that does not activate it (except as the first tab of a session that had none, so the panel has a tab to show) and does not reuse an existing tab with the same URL, make it the target, and SHALL NOT change which tab the user views. `close` SHALL close the tab `tab_id` (any tab of the session). `switch` SHALL make `tab_id` the target and SHALL NOT change which tab the user views. An unknown `tab_id` SHALL return `tab_not_found`. A popup or a `target=_blank` link that the page opens while an agent action runs on a tab SHALL become a tab of the session that the agent can target: it SHALL be opened without activating it, recorded as opened by the agent, made the target, and reported as `opened_tab:{tab_id, url}` in the result of that action; when the user opens a popup, the existing user path applies. The tools SHALL work when the browser panel is not shown and when another session is active in the app, by keeping the tab's page laid out while it is not displayed. The backend SHALL create or recreate a webview for a tab only when that tab is in the current mirror, so a tab that the frontend no longer has (after a frontend reload, which clears every mirror) never gets a hidden webview. A tab whose webview the live-webview cap closed (state `Dormant`) SHALL be recreated at its last URL for the action. A user opening a tab when every live webview is protected SHALL succeed, and the live count SHALL exceed the cap until a tab closes. The cap SHALL NOT close the target tab of a session or a tab that holds a park lease, and when every live webview is protected so that none can be freed the call SHALL return `browser_unavailable` with a hint to close a tab. A tab that is closed while an action runs on it SHALL end the action with `browser_unavailable` and the message "the tab was closed". While the Nergal window is minimized, on a display server that reports it (X11), the tools SHALL return `browser_unavailable` with the hint "The Nergal window is minimized or hidden; restore it." Wayland does not report a minimized state, so there a page that stops answering because it is not rendered SHALL end the call with `page_unresponsive` and the same hint appended. While a hidden tab is the target, the system SHALL keep its park lease from the start of an action until 60 seconds after the last action, or until Stop or the permission turning off (not release it after each action or after the 3-second indicator tail), because a model usually takes longer than 3 seconds between two tool calls and the page must not flip between hidden and visible in between.
 
 #### Scenario: New tab becomes the target
 - **GIVEN** the user views tab `bt-1` and the permission is on
@@ -203,6 +223,25 @@ The tools SHALL act on the target tab of the calling session. The target tab SHA
 - **WHEN** the user switches to `bt-3` (the frontend pushes the mirror) and the agent calls `browser_snapshot`
 - **THEN** the snapshot SHALL describe `bt-3`
 
+#### Scenario: Open needs a URL
+- **WHEN** the agent calls `browser_tabs` with `{"action":"open"}`
+- **THEN** the call SHALL return `invalid_args` and no tab SHALL be created
+
+#### Scenario: First tab of an empty session
+- **GIVEN** the session has no browser tab
+- **WHEN** the agent calls `browser_tabs` with `{"action":"open","url":"http://localhost:5173"}`
+- **THEN** the new tab SHALL also be the tab the browser panel shows, because no tab was viewed before
+
+#### Scenario: Popup opened by the agent becomes its tab
+- **GIVEN** the user views `bt-1` and the fixture page has a link with `target="_blank"`
+- **WHEN** the agent calls `browser_click` on that link
+- **THEN** the result SHALL hold `opened_tab:{tab_id:"bt-5", url:...}`, `bt-5` SHALL be the target with `opened_by_agent:true`, and the tab the user views SHALL still be `bt-1`
+
+#### Scenario: Popup opened by the user stays the user's
+- **GIVEN** no agent action runs
+- **WHEN** the user clicks the same link
+- **THEN** the new tab SHALL open and activate through the existing user path and SHALL NOT be an agent tab
+
 #### Scenario: Open a tab that is already open
 - **GIVEN** the user views `bt-1` at `http://localhost:5173/`
 - **WHEN** the agent calls `browser_tabs` with `{"action":"open","url":"http://localhost:5173/"}`
@@ -245,8 +284,9 @@ The tools SHALL act on the target tab of the calling session. The target tab SHA
 - **THEN** the tab SHALL load and 13 webviews SHALL be live
 
 #### Scenario: Lease spans consecutive actions
-- **GIVEN** the target tab is hidden and the agent calls `browser_snapshot` and then, 1 second later, `browser_click`
-- **THEN** the tab SHALL hold one park lease from the first call until the indicator returns to idle, and the page SHALL see no `visibilitychange` between the two calls
+- **GIVEN** the target tab is hidden and the agent calls `browser_snapshot` and then, 10 seconds later, `browser_click`
+- **THEN** the tab SHALL hold one park lease from the first call until 60 seconds after the click, and the page SHALL see no `visibilitychange` between the two calls
+- **AND** pressing Stop SHALL release the lease at once
 
 #### Scenario: Minimized window
 - **GIVEN** the Nergal window is minimized on X11 and the permission is on
@@ -352,6 +392,10 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **GIVEN** a React form with a controlled input labeled "Name" and a Submit button that shows the state value
 - **WHEN** the agent calls `browser_type` with `{"ref":"e1","text":"Ada Lovelace"}` and then `browser_click` on the Submit ref
 - **THEN** the next snapshot text SHALL contain `submitted=Ada Lovelace`
+
+#### Scenario: Agent text is data, not script
+- **WHEN** the agent calls `browser_type` with text `"); alert(1); ("` followed by U+2028
+- **THEN** the field value SHALL equal that text exactly and no `alert` SHALL run
 
 #### Scenario: Type appends on request
 - **GIVEN** a text input with the value "Ada"
@@ -543,7 +587,7 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **THEN** the chooser handler SHALL return "not handled" so the native dialog opens for the user
 
 ### Requirement: JavaScript dialogs are read and answered by the agent
-While the permission of the session is on and an agent action is running on a tab or ended on it within the last 3 seconds, a page `alert`, `confirm`, `prompt` or `beforeunload` dialog of that tab SHALL be held by Nergal, not shown; a dialog that a page raises at any other time, including a timer while the agent is idle, SHALL show natively to the user. While a dialog is held the browser toolbar SHALL show "A page dialog is held for the agent: <message cut at 80 characters>". `browser_dialog` with `status` SHALL return `{ok, dialog:{type, message, default_text}|null}`. With `accept` it SHALL accept the dialog (`confirm` returns true, `prompt` returns `text` or the default text, `beforeunload` lets the page leave). With `dismiss` it SHALL dismiss it (`confirm` returns false, `prompt` returns null). With no held dialog `accept` and `dismiss` SHALL return `no_dialog`. While a dialog is held the page is blocked, so every tool that needs the page SHALL return `dialog_open` with the dialog's type and message at once instead of waiting; `browser_dialog` SHALL still run, and `browser_navigate`, `browser_history` and `browser_tabs` `close` on that tab SHALL first dismiss the held dialog (as `dismiss`) and report it as `dismissed_dialog:{type, message}` in their result, because the page process waits for the answer and could not navigate otherwise. An action that causes a dialog SHALL return as soon as the dialog appears with `{ok:true, dialog:{...}}`. A navigation, history or reload call that itself raises a dialog (for example `beforeunload`) SHALL return `{ok:true, loaded:false, dialog:{...}}` as soon as the dialog appears. A held dialog SHALL be dismissed after 60 seconds by a timer started when it is held (not only when the next call arrives), when the user presses Stop, and when the permission turns off. With the permission off the engine's native dialogs SHALL show as before.
+While the permission of the session is on and an agent action is running on a tab or ended on it within the last 3 seconds, a page `alert`, `confirm`, `prompt` or `beforeunload` dialog of that tab SHALL be held by Nergal, not shown; a dialog that a page raises at any other time, including a timer while the agent is idle, SHALL show natively to the user. While a dialog is held the browser toolbar SHALL show "A page dialog is held for the agent: <message cut at 80 characters>". `browser_dialog` with `status` SHALL return `{ok, dialog:{type, message, default_text}|null}`. With `accept` it SHALL accept the dialog (`confirm` returns true, `prompt` returns `text` or the default text, `beforeunload` lets the page leave). With `dismiss` it SHALL dismiss it (`confirm` returns false, `prompt` returns null). With no held dialog `accept` and `dismiss` SHALL return `no_dialog`. While a dialog is held the page is blocked, so every tool that needs the page SHALL return `dialog_open` with the dialog's type and message at once instead of waiting; `browser_dialog` SHALL still run, and `browser_navigate`, `browser_history` and `browser_tabs` `close` on that tab SHALL first dismiss the held dialog (as `dismiss`) and report it as `dismissed_dialog:{type, message}` in their result, because the page process waits for the answer and could not navigate otherwise. An action that causes a dialog SHALL return as soon as the dialog appears with `{ok:true, dialog:{...}}`. A navigation, history or reload call that itself raises a dialog (for example `beforeunload`) SHALL return `{ok:true, loaded:false, dialog:{...}}` as soon as the dialog appears. A held dialog SHALL be dismissed after 60 seconds by a timer started when it is held for that dialog (not only when the next call arrives, and a second dialog on the same tab keeps its own 60 seconds), when the user presses Stop, and when the permission turns off. With the permission off the engine's native dialogs SHALL show as before.
 
 #### Scenario: Alert is held and accepted
 - **GIVEN** the permission is on and a click triggers `alert("Saved")`
@@ -593,6 +637,16 @@ While the permission of the session is on and an agent action is running on a ta
 - **GIVEN** the permission is on and the last agent action on the tab ended 10 seconds ago
 - **WHEN** a page timer opens an `alert`
 - **THEN** the dialog handler SHALL return "not handled" and the native dialog SHALL show
+
+#### Scenario: Second dialog keeps its own timer
+- **GIVEN** a dialog on `bt-1` was answered 50 seconds ago and a second one was held 10 seconds ago
+- **WHEN** the first timer would have fired
+- **THEN** the second dialog SHALL still be held and it SHALL be dismissed 60 seconds after it was held
+
+#### Scenario: Native dialog explains a timeout
+- **GIVEN** a native dialog opened on `bt-1` outside the action window and the agent then calls `browser_snapshot`
+- **WHEN** the call times out
+- **THEN** it SHALL return `page_unresponsive` with the hint "a native page dialog may be waiting for the user"
 
 #### Scenario: Held dialog is shown to the user
 - **GIVEN** a click by the agent raised `confirm("Delete?")`
@@ -660,10 +714,15 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"document.title.length"}` (no `return`)
 - **THEN** the call SHALL return `{ok:true, untrusted:true, result:null}`
 
-#### Scenario: Evaluate waits for the first load
-- **GIVEN** the agent just opened a tab and its first load has not finished
+#### Scenario: Evaluate waits for the first commit
+- **GIVEN** the agent just opened a tab and its first document has not committed
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"return location.href"}`
-- **THEN** the call SHALL wait for the load and return the loaded URL, never `about:blank`
+- **THEN** the call SHALL wait for the commit and return the loaded URL, never `about:blank`
+
+#### Scenario: Page that never commits
+- **GIVEN** a server that accepts the connection and never answers
+- **WHEN** the agent calls `browser_snapshot` on that tab
+- **THEN** the call SHALL return `page_unresponsive` with "the page did not commit a document within 5 seconds"
 
 #### Scenario: Unserializable value
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"const a = {}; a.a = a; return a"}`
@@ -683,7 +742,7 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 - **THEN** the call SHALL return `script_error` or a rejected call, and no workspace data SHALL be returned
 
 ### Requirement: One action at a time, with timeouts
-The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs. Page scripts SHALL run through the engine's own script API, which reports an exception or a document change to the caller, and no engine call, `browser_evaluate` included, SHALL run before the tab has finished its first load (a load sequence of at least 1 and not loading); it SHALL wait up to 5 seconds for it. A web process that terminates during an action SHALL end it with `page_unresponsive` and the message "the page crashed", not as a document change. A call that reaches a document where the runtime is not installed yet (a load in progress) SHALL wait for the next load of that tab to finish, for at most 5 seconds, and run once more. An action whose script already started and then lost its document (the page navigated during it) SHALL NOT run again: it SHALL return `page_unresponsive` with the message "the page navigated during the action".
+The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs. Page scripts SHALL run through the engine's own script API, which reports an exception or a document change to the caller, and no engine call, `browser_evaluate` included, SHALL run before the tab has committed a document and the runtime answers (the engine's first `Committed` event, not the end of every subresource); it SHALL wait up to 5 seconds for it and otherwise return `page_unresponsive` with the message "the page did not commit a document within 5 seconds". A web process that terminates during an action SHALL end it with `page_unresponsive` and the message "the page crashed", not as a document change. A call that reaches a document where the runtime is not installed yet (a load in progress) SHALL wait for the next load of that tab to finish, for at most 5 seconds, and run once more. An action whose script already started and then lost its document (the page navigated during it) SHALL NOT run again: it SHALL return `page_unresponsive` with the message "the page navigated during the action".
 
 #### Scenario: Second call waits
 - **GIVEN** a `browser_navigate` call is waiting for a page to load
@@ -698,7 +757,7 @@ The system SHALL run at most one browser action per session at a time. A second 
 #### Scenario: Snapshot during a page transition
 - **GIVEN** a navigation started and the new document has not installed the runtime
 - **WHEN** the agent calls `browser_snapshot`
-- **THEN** the call SHALL wait for the load to finish and return the nodes of the new document
+- **THEN** the call SHALL wait for the commit and return the nodes of the new document
 
 #### Scenario: Page crash during an action
 - **GIVEN** `browser_click` is running and the web process of the tab terminates
@@ -739,7 +798,7 @@ While an agent action runs, and for 3 seconds after the last one, the system SHA
 - **THEN** the pill and the chip SHALL NOT show the "using this page" state, and the toolbar toggle SHALL stay on
 
 ### Requirement: The user can stop the agent
-The system SHALL offer a stop control in the pill, in the status-bar chip, as the in-app shortcut `leader k`, and as an OS-level chord that is registered only while an agent action runs. The chord is a global-shortcut grab, which works on X11 and may not fire on Wayland (the grab is only seen while an X11 application has focus), so the pill, the chip and `leader k` are the guaranteed ways to stop. Stop SHALL also release park leases and protections of that session. Turning the permission off by any route (Stop, the toolbar toggle or `browser.access-set enabled=false`) SHALL behave as Stop. The OS-level chord SHALL stop every session whose indicator is active. The indicator SHALL return to idle by a timer 3 seconds after the last action, which also releases the chord, and not only when the next call arrives. Stop SHALL turn the permission of that session off, cancel the running action and any waiting calls, dismiss every held page dialog and disarm every armed file chooser of the session, and return `stopped` to the agent. After Stop the user SHALL turn the permission on again by hand (or through a new confirmed ctl request).
+The system SHALL offer a stop control in the pill, in the status-bar chip, as the in-app shortcut `leader k`, and as an OS-level chord that is registered only while an agent action runs. The chord is a global-shortcut grab, which works on X11 and may not fire on Wayland (the grab is only seen while an X11 application has focus), so the pill, the chip and `leader k` are the guaranteed ways to stop. Stop SHALL also release park leases and protections of that session. Turning the permission off by any route (Stop, the toolbar toggle or `browser.access-set enabled=false`) SHALL behave as Stop. The OS-level chord SHALL stop every session whose indicator is active. The indicator SHALL return to idle by a timer 3 seconds after the last action, which also releases the chord, and not only when the next call arrives. A call that is waiting for the per-session lock SHALL also end with `stopped` (the permission is checked again after the lock). Stop SHALL turn the permission of that session off, cancel the running action and any waiting calls, dismiss every held page dialog and disarm every armed file chooser of the session, and return `stopped` to the agent. After Stop the user SHALL turn the permission on again by hand (or through a new confirmed ctl request).
 
 #### Scenario: Stop from the chip
 - **GIVEN** the agent runs `browser_wait` with `{"text":"Done","ms":10000}`
@@ -756,6 +815,11 @@ The system SHALL offer a stop control in the pill, in the status-bar chip, as th
 - **GIVEN** the agents of `s1` and `s2` both run an action
 - **WHEN** the user presses the OS-level stop chord
 - **THEN** both actions SHALL return `stopped` and both permissions SHALL be off
+
+#### Scenario: Stop reaches a call waiting for the lock
+- **GIVEN** `browser_wait` runs and a `browser_snapshot` call waits for the session lock
+- **WHEN** the user presses Stop
+- **THEN** both calls SHALL return `stopped` and the snapshot SHALL NOT run
 
 #### Scenario: Toggle off cancels a running action
 - **GIVEN** the agent runs `browser_wait` with `{"text":"Done","ms":10000}`
@@ -795,7 +859,7 @@ Every tool result that carries page content SHALL set `untrusted: true` and SHAL
 - **THEN** their runtime global names SHALL differ and SHALL NOT be `__nergal`
 
 ### Requirement: Browser tool calls are logged
-Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill`, the `value` and `values` of `browser_select` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key`, alone or with only `Shift`, logged as `<1 char>`, and named keys and combinations with `Control`, `Alt` or `Meta` as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
+Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill`, the `value` and `values` of `browser_select` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key`, alone or with only `Shift`, logged as `<1 char>`, and named keys and combinations with `Control`, `Alt` or `Meta` as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without userinfo, query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL have their own retention (2000 rows, pruned by command prefix `browser_`) apart from the ctl rows (5000), so browser traffic and refusals never evict ctl confirmations or destructive rows. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
 
 #### Scenario: Typed text is not logged
 - **WHEN** the agent calls `browser_type` with `{"ref":"e3","text":"hunter2"}`
@@ -820,6 +884,14 @@ Every browser tool call SHALL add one row to the `agent_activity` table of FRI-6
 #### Scenario: URL query is dropped
 - **WHEN** the agent calls `browser_navigate` with `{"url":"https://example.com/a?token=abc#x"}`
 - **THEN** the row's `args_summary` SHALL contain `https://example.com/a` and SHALL NOT contain `token`
+
+#### Scenario: URL userinfo is dropped
+- **WHEN** the agent calls `browser_navigate` with `{"url":"https://user:secret@example.com/a"}`
+- **THEN** the row's `args_summary` SHALL contain `https://example.com/a` and SHALL NOT contain `secret` or `user:`
+
+#### Scenario: Browser rows never evict ctl rows
+- **GIVEN** 10 ctl rows and then 2100 browser rows are logged
+- **THEN** all 10 ctl rows SHALL remain and 2000 browser rows SHALL remain
 
 #### Scenario: Upload paths are logged
 - **WHEN** the agent calls `browser_upload` with `{"ref":"e7","paths":["/work/report.pdf"]}`

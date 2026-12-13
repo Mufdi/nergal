@@ -1,0 +1,22 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "agent-control, ship-flow, local-branches, plan-panel-multi-agent, session-fs-access",
+  "tracker": {"system": "linear", "id": "FRI-689", "pending": []},
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {"rounds": 0, "verdict": null},
+  "interview_answers": {
+    "agent_control_default": "Agent control switch is off by default.",
+    "enable_via_ctl": "Enabling agent control or free mode through ctl always asks one click.",
+    "free_mode": "Free mode OFF: destructive actions confirm. Free mode ON: no confirmations.",
+    "activity_log": "Activity log is always on.",
+    "external_terminals": "External terminals of the same OS user may use nergal ctl.",
+    "planner_default_plan_approve_destructive": "plan.approve is destructive because it releases the human plan-review gate (planner decision, not the user's).",
+    "planner_default_session_default": "session_id defaults to the caller's own session (planner decision).",
+    "planner_default_not_agent_facing": "enqueue_conflict_context, set_pending_annotations, approve_plan and reject_plan are not_agent_facing (planner decision).",
+    "planner_default_fri688_rows": "init_git_repo, set_workspace_openspec_dir, set_workspace_plans_dir and the view-opening shortcuts go to Pending(FRI-688) (planner decision)."
+  },
+  "events": []
+}

@@ -105,3 +105,34 @@ The `instructions` of the MCP `initialize` result SHALL gain a paragraph that sa
 
 - **WHEN** a client sends `initialize`
 - **THEN** the `instructions` text SHALL contain `ctl_help` and `agent control`
+
+### Requirement: MCP clients wait long enough for a confirmation
+
+Nergal SHALL register itself with Codex with `tool_timeout_sec` set above the confirmation timeout plus a margin (the default Codex tool timeout of 60 seconds is shorter than the 90 second dialog), and SHALL start Claude Code sessions with `MCP_TOOL_TIMEOUT` set to the same budget unless the variable is already set. A `ctl` call over MCP SHALL carry a call budget; when the budget has passed by the time the user clicks Allow, the call SHALL return `call_expired` and run nothing. The stdio shim SHALL stay strictly serial (it reads one request, relays it and waits for the answer before it reads the next), and the close watch of the daemon SHALL rely on that: a test SHALL fail when the shim writes a second frame before the first answer arrives.
+
+#### Scenario: Codex registration carries the timeout
+
+- **WHEN** Nergal registers its MCP server with Codex
+- **THEN** the `nergal` server entry SHALL hold `tool_timeout_sec` greater than 90 plus the margin, and a user-set larger value SHALL be kept
+
+#### Scenario: Claude Code launch carries the timeout
+
+- **WHEN** Nergal starts a Claude Code session
+- **THEN** its environment SHALL hold `MCP_TOOL_TIMEOUT` set to the budget, unless the user already set it
+
+#### Scenario: A destructive call outlives a client that gave up
+
+- **GIVEN** a client that stops waiting after the call budget but keeps the connection open
+- **WHEN** the user clicks Allow after the budget has passed
+- **THEN** the call SHALL return `call_expired` and the command SHALL NOT run
+
+#### Scenario: A closed connection cancels the dialog
+
+- **GIVEN** a destructive `ctl` call waits on its dialog
+- **WHEN** the client closes the connection
+- **THEN** the dialog SHALL close and the call SHALL be cancelled
+
+#### Scenario: The shim stays serial
+
+- **WHEN** two requests reach the shim back to back
+- **THEN** it SHALL relay the second only after the answer to the first was written

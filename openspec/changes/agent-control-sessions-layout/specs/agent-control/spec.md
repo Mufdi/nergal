@@ -4,8 +4,8 @@
 
 The system SHALL provide these workspace commands, all gated by agent control like every `ctl` command.
 
-- `workspace.get` (read-only) SHALL take `{"workspace_id": string}` and return the workspace row (`id`, `name`, `repo_path`, `is_git`), its sessions, `openspec_dir` (`{configured, default_dir}`), `plans_dir` (`{configured, default_dir}`) and `env_shell_suggestions`. An unknown id SHALL return `unknown_workspace`.
-- `workspace.create` SHALL take `{"path": string}`. A path that is not a directory SHALL return `invalid_args`. A path that already is a workspace SHALL return that workspace with `created: false` and SHALL NOT create a second row. Otherwise it SHALL create the workspace with the id and name rules of the Tauri command `create_workspace` and return `{workspace, created: true, shown}`, where `shown` tells whether the open window now lists it. A non-git directory SHALL create a workspace with `is_git: false`.
+- `workspace.get` (read-only) SHALL take `{"workspace_id": string}` and return the workspace row (`id`, `name`, `repo_path`, `is_git`), its sessions and `env_shell_suggestions`. The OpenSpec and plans directory getters belong to FRI-689 (`openspec.dirs`), so this command does not return them. An unknown id SHALL return `unknown_workspace`.
+- `workspace.create` SHALL take `{"path": string}`. The path SHALL be absolute, otherwise `invalid_args` with the reason `path_not_absolute`; the daemon never resolves a path against its own working directory. The system SHALL canonicalize the path (symlinks resolved, trailing separator dropped) before it compares or stores it. A path that is not a directory SHALL return `invalid_args`. A path whose canonical form already is a workspace SHALL return that workspace with `created: false` and SHALL NOT create a second row. Otherwise it SHALL create the workspace with the id and name rules of the Tauri command `create_workspace` and return `{workspace, created: true, shown}`, where `shown` tells whether the open window now lists it. A non-git directory SHALL create a workspace with `is_git: false`. A workspace that is inside its delete grace window SHALL return `pending_delete` and create nothing.
 - `workspace.delete` SHALL take `{"workspace_id": string}`, validate it, and schedule the deletion through the same grace window as the sidebar (the workspace leaves the window at once, the PTYs and worktrees go when the window ends, an Undo toast is shown). It SHALL return `{scheduled: true, finalizes_in_ms}` and SHALL NOT wait for the window to end. It SHALL return `frontend_unavailable` and delete nothing when the webview is not ready. Its rule is `always`.
 - `workspace.reorder` SHALL take `{"ordered_ids": string[]}`. The list SHALL hold every workspace id exactly once, otherwise `invalid_order` and no change. It SHALL persist the order and update the sidebar.
 - `workspace.set-openspec-dir` and `workspace.set-plans-dir` SHALL take `{"workspace_id": string, "dir": string|null}`. `null` or a blank string SHALL clear the override. They are destructive when `dir` is a non-blank string.
@@ -74,11 +74,11 @@ The system SHALL provide these workspace commands, all gated by agent control li
 
 The system SHALL provide these session commands.
 
-- `session.create` SHALL take `{"workspace_id": string, "name": string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "env_shells"?: [{"label", "command", "cwd"?}], "prompt"?: string, "placement"?: "focused"|"side"}`. It SHALL create the session with the rules of the Tauri command `create_session` (the first session of a workspace uses the repository root, later sessions of a git workspace get a worktree), SHALL queue `prompt` as the session's first turn when it is non-blank, SHALL open the session with `placement` (default `focused`) and SHALL return `{session_id, name, workspace_id, worktree_path, opened, activation}` as `session.create-worktree` does. A blank `name` SHALL return `invalid_args`, an unknown workspace `unknown_workspace`, an unknown agent `invalid_args`. When the agent is omitted, the agent of the project (`agent_overrides`, then `default_agent`, then Claude Code) SHALL be used. It SHALL check the spawn limits of `session.create-worktree` before the dialog and again before it builds, and SHALL hold a spawn ticket while it builds.
+- `session.create` SHALL take `{"workspace_id": string, "name": string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "env_shells"?: [{"label", "command", "cwd"?}], "prompt"?: string, "placement"?: "focused"|"side"}`. It SHALL create the session with the rules of the Tauri command `create_session` (the first session of a workspace uses the repository root, later sessions of a git workspace get a worktree), SHALL queue `prompt` as the session's first turn when it is non-blank, SHALL open the session with `placement` (default `focused`) and SHALL return `{session_id, name, workspace_id, worktree_path, opened, activation}` as `session.create-worktree` does. A blank `name` SHALL return `invalid_args`, an unknown workspace `unknown_workspace`, an unknown agent `invalid_args`. When the agent is omitted, the agent of the project SHALL be resolved through the same resolver as `resolve_default_agent` (`agent_overrides`, then `default_agent`, then Claude Code), and an explicit agent SHALL be checked against the registered agents. The core SHALL take the resolved agent as an input. Every created session SHALL get a unique id and worktree slug even when two creates run in the same second, and a failed database insert SHALL remove the worktree it just built. It SHALL check the spawn limits of `session.create-worktree` before the dialog and again before it builds, and SHALL hold a spawn ticket while it builds.
 - `session.rename` SHALL take `{"session_id": string, "name": string}`. A blank name or a name over 200 characters SHALL return `invalid_args`. It SHALL rename through the same path as the sidebar (a Codex session also gets its rename delivered) and update the window.
 - `session.delete` SHALL take `{"session_id": string}`, validate it, and schedule the deletion through the same grace window as the sidebar. It SHALL return `{scheduled: true, finalizes_in_ms}`. An unknown id SHALL return `unknown_session`. The last repository-root session of a workspace SHALL return `last_root_session`, as the Tauri command refuses it. It SHALL return `frontend_unavailable` and delete nothing when the webview is not ready. Its rule is `always`.
 - `session.set-env-shells` SHALL take `{"session_id": string, "env_shells": [{"label", "command", "cwd"?}]}`.
-- `session.search-output` (read-only) SHALL take `{"session_id": string, "query": string, "case_sensitive"?: bool, "limit"?: integer}` and search the screen and scrollback of that session's terminal. `limit` SHALL default to 20 and SHALL NOT exceed 100. It SHALL return `{matches: [{row, text}], truncated}` with each `text` cut to 200 characters. A blank query SHALL return `invalid_args`. A session without a terminal SHALL return `not_live`.
+- `session.search-output` (read-only) SHALL take `{"session_id": string, "query": string, "case_sensitive"?: bool, "limit"?: integer}` and search the screen and scrollback of that session's terminal. `limit` SHALL default to 20 and SHALL NOT exceed 100. It SHALL return `{matches: [{row, text}], truncated}` with one entry per terminal row (several hits in one row count once) and `text` set to the whole logical line, cut to 200 characters. `limit` SHALL apply after that row grouping. A blank query SHALL return `invalid_args`, and a query over 256 characters SHALL return `invalid_args` with the reason `query_too_long` instead of an empty list. A session without a terminal SHALL return `not_live`.
 
 #### Scenario: Create a session with a first prompt
 
@@ -143,7 +143,7 @@ The system SHALL provide these session commands.
 
 `session.send` SHALL take `{"session_id": string, "text": string}`. It SHALL paste `text` into the target's agent terminal and submit it, with the delivery primitive of the cross-session wake, and ONLY when the target is ready by the same rule as the wake: the session has a live agent terminal, its last turn has completed, the terminal is in raw mode in the process group that completed the turn, nothing else reads the terminal, and the input draft is clean. In every other case it SHALL deliver nothing, SHALL queue nothing and SHALL return `not_ready` with a hint to retry after the session goes idle. An unknown session SHALL return `unknown_session`, a session without a live terminal `not_live`, a target equal to the caller's own session `self_send`, a blank text or a text over 16000 characters `invalid_args`. Control characters and paste markers SHALL be stripped from `text` before delivery. A second send to a session whose previous send is still settling SHALL return `not_ready`. The result SHALL be `{delivered: true}` once the submit is confirmed, `delivery_failed` when the paste or the submit fails.
 
-The command SHALL be destructive when the target session was launched with `permission_preset: bypass`, because the prompt then runs with no approval. `execute` SHALL learn this in a precheck (after `authorize::decide`, before the dialog) that reads the target's stored launch options; a precheck that marks a call destructive SHALL follow the destructive rule (a dialog unless free mode is on) and SHALL set `destructive` in the activity entry. A target that is not in the database SHALL return `unknown_session` from the same precheck.
+The command SHALL be destructive when the target session escalates: its stored launch options carry a preset that runs without approval (`bypass`, or an agent preset that launches with approval set to never, such as Codex `Accept edits`), `allow_skip_in_cycle`, or a `startup_command`, or the permission mode last reported by its hooks is an auto-run mode. The system SHALL decide this with one shared helper that also serves the resume escalation of the worktree gate. `execute` SHALL learn this in a precheck (after `authorize::decide`, before the dialog); a precheck that marks a call destructive SHALL follow the destructive rule (a dialog unless free mode is on) and SHALL set `destructive` in the activity entry. A target that is not in the database SHALL return `unknown_session` from the same precheck.
 
 #### Scenario: Delivered to an idle agent
 
@@ -188,7 +188,7 @@ The command SHALL be destructive when the target session was launched with `perm
 
 ### Requirement: Resume an inactive session
 
-`session.resume` SHALL take `{"session_id": string, "message"?: string, "placement"?: "focused"|"side"}`. It SHALL revive an existing session that has no live terminal and no open tab, in its own worktree, with the machinery of the gated `request_session_resume` approval, and SHALL open it. A non-blank `message` SHALL reach the revived session as the relayed, advisory-labeled message that gated resume uses, naming the caller as the requester (an external caller is named by its label). A live session SHALL return `session_live` with a hint to use `session.send`. A session whose tab is still open on a dead terminal SHALL return `tab_open` with a hint to close it first. An unknown session SHALL return `unknown_session`. The command SHALL count towards the per-caller rate limit and SHALL NOT be subject to the worktree cap or the disk check. Its rule is `never`: the revived session keeps the launch options it already had.
+`session.resume` SHALL take `{"session_id": string, "message"?: string, "placement"?: "focused"|"side"}`. It SHALL revive an existing session that has no live terminal and no open tab, in its own worktree, with the machinery of the gated `request_session_resume` approval, and SHALL open it. A non-blank `message` SHALL reach the revived session as the relayed, advisory-labeled message that gated resume uses, naming the caller session as the requester. A non-blank `message` from an external caller, or while cross-session messaging is off, SHALL return `message_unavailable` and SHALL NOT revive the session, because the relayed message needs a requester thread. A live session SHALL return `session_live` with a hint to use `session.send`. A session whose tab is still open on a dead terminal SHALL return `tab_open` with a hint to close it first. An unknown session SHALL return `unknown_session`. The command SHALL count towards the per-caller rate limit and towards the global budget of sessions started without a human, and SHALL NOT be subject to the worktree cap or the disk check. Its rule is `depends`: it is destructive when the options the revived session is stored with escalate (the same helper as the gate's resume escalation), because the revived agent then runs without prompts and receives the message as its first turn. A target inside its delete grace window SHALL return `pending_delete`.
 
 #### Scenario: Revive with a message
 
@@ -213,8 +213,8 @@ The command SHALL be destructive when the target session was launched with `perm
 The system SHALL provide `worktree.list`, `worktree.approve` and `worktree.deny` for the requests that wait in the worktree gate.
 
 - `worktree.list` (read-only) SHALL return the pending requests with the same fields the gate shows (`id`, `kind`, `requesting_session`, `workspace_id`, `branch_name`, `prompt`, `agent`, `permission_preset`, `startup_command`, `allow_skip_in_cycle`, `resources`).
-- `worktree.approve` SHALL take `{"request_id": string, "prompt"?: string, "branch"?: string, "preset"?: string, "agent"?: string}`. It SHALL approve with the same core as the gate button, with the same edits, SHALL open the resulting session, and SHALL return `{session_id, name, workspace_id, kind}`. A request that is not pending SHALL return `unknown_request`. A request whose requester is the caller's own session SHALL return `self_approval` and SHALL NOT run, so a requester cannot approve itself. Its rule is `always`. It SHALL respect `agent_spawned_worktrees.enabled` as the gate does.
-- `worktree.deny` SHALL take `{"request_id": string}` and deny with the same core as the gate button. The requester SHALL receive the `denied` outcome. A request that is not pending SHALL return `unknown_request`. Its rule is `never`.
+- `worktree.approve` SHALL take `{"request_id": string, "prompt"?: string, "branch"?: string, "preset"?: string, "agent"?: string}`. It SHALL approve with the same core as the gate button, with the same edits, SHALL open the resulting session, and SHALL return `{session_id, name, workspace_id, kind}`. A request that is not pending SHALL return `unknown_request`. A request whose requester is the caller's own session SHALL return `self_approval` and SHALL NOT run. This is a consistency check, not a security boundary: an agent can file a request from one session and approve it from another, so the dialog is the control. Before it builds, the command SHALL acquire a spawn ticket for the request's kind from the spawn guard and SHALL return `rate_limited`, `worktree_limit`, `disk_low` or `builds_in_flight` when the guard refuses. Its rule is `always`. It SHALL respect `agent_spawned_worktrees.enabled` as the gate does.
+- `worktree.deny` SHALL take `{"request_id": string}` and deny with the same core as the gate button. The requester SHALL receive the `denied` outcome, worded as denied through ctl by the caller's label and not as denied by the user. A request that is not pending SHALL return `unknown_request`. Its rule is `never`.
 
 #### Scenario: Approve a waiting request
 
@@ -257,11 +257,11 @@ The webview SHALL execute these commands through the bridge of FRI-687, so each 
 - `pane.close-shell` SHALL take `{"shell_id": string}` and close that shell pane and dispose its shell. Its rule is `always`.
 - `pane.focus` SHALL take exactly one of `{"index": integer}`, `{"direction": "left"|"right"}` or `{"session_id": string}`. An unknown target SHALL return `no_such_pane`.
 - `pane.open-shell` SHALL open a new shell pane and return its `shell_id`. With no room it SHALL return `no_room`.
-- `panel.open` SHALL take `{"view": "plan"|"file"|"diff"|"spec"|"git"|"browser"|"obsidiannote"|"linear"|"crosssession"|"agentactivity"}` and open that right-panel view for the active session. It SHALL NOT toggle: opening an open view keeps it open. It SHALL expand a collapsed right panel. Another value SHALL return `unknown_view`. It SHALL NOT apply the missing-configuration guards of the matching shortcut (no Linear key, cross-session off): the view shows its own empty state.
+- `panel.open` SHALL take `{"view": "plan"|"file"|"diff"|"spec"|"git"|"browser"|"obsidiannote"|"linear"|"crosssession"}` and open that right-panel view for the active session. It SHALL NOT toggle: opening an open view keeps it open. It SHALL expand a collapsed right panel and SHALL NOT move the keyboard focus of the window. Another value, `agentactivity` included (FRI-687 keeps that view for the human), SHALL return `unknown_view`. It SHALL NOT apply the missing-configuration guards of the matching shortcut (no Linear key, cross-session off): the view shows its own empty state.
 - `panel.close` SHALL close the standalone view of the right panel.
 - `tab.list` (read-only) SHALL return the right-panel document tabs of the active session (`id`, `type`, `label`, `pinned`, `dirty`, `active`) and the count of reopenable closed tabs.
-- `tab.open` SHALL take `{"type": "file"|"diff"|"transcript", "path"?: string, "session_id"?: string}` and open a document tab of the active session. `file` and `diff` SHALL need `path`, `transcript` SHALL need `session_id`, otherwise `invalid_args`.
-- `tab.close` SHALL take `{"tab_id"?: string, "discard"?: bool}` (default: the active tab). A dirty tab SHALL return `tab_dirty` unless `discard` is `true`. It is destructive when `discard` is `true`. A pinned Obsidian note SHALL return `tab_pinned` as the UI does.
+- `tab.open` SHALL take `{"type": "file"|"diff"|"transcript", "path"?: string, "session_id"?: string}` and open a document tab of the active session. `file` and `diff` SHALL need `path`, `transcript` SHALL need `session_id`, otherwise `invalid_args`. A relative `path` SHALL resolve against the working directory of the target session, never against the daemon.
+- `tab.close` SHALL take `{"tab_id"?: string, "discard"?: bool}` (default: the active tab). A dirty tab SHALL return `tab_dirty` unless `discard` is `true`. It is destructive when `discard` is `true`. A pinned Obsidian note SHALL return `tab_pinned` and stay open. The handler SHALL report these outcomes from a dedicated discard action, because the interactive close action returns nothing.
 - `tab.reopen` SHALL reopen the most recently closed document tab, or return `nothing_to_reopen`.
 - `tab.focus` SHALL take exactly one of `{"tab_id": string}` or `{"direction": "next"|"prev"}`.
 - `quake.set` SHALL take `{"open": bool}` for the active session and create the first ad hoc shell when it opens an empty quake terminal. `quake.shell-new` SHALL add a shell and return its id. `quake.shell-focus` SHALL take `{"shell_id"?: string, "direction"?: "next"|"prev"}`. `quake.shell-close` SHALL take `{"shell_id"?: string}` (default: the active shell), kill it and return `no_such_shell` for an unknown id. Its rule is `always`.
@@ -390,7 +390,7 @@ Fullscreen and reading mode have no command of their own: `layout.set` carries f
 
 `ui.actions` (read-only) SHALL list every shortcut action id with its label, its class (`view`, `session`, `zone`, `dialog`, `editor` or `excluded`), whether it is destructive (`always`, `never` or `depends` with a reason) and, for an excluded action, the reason and the command that replaces it.
 
-`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set, the system SHALL make that session the active session first and SHALL return `unknown_session` or `not_open` when it cannot. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint. The result SHALL be `{id, ran: true}`.
+`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set, the system SHALL make that session the active session first and SHALL return `unknown_session` or `not_open` when it cannot. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint, and `open-clickup` SHALL return `frozen`. The handler SHALL run without moving the DOM focus where the action allows it, and SHALL restore the previous focus zone after it runs. The result SHALL be `{id, ran, effect}`: `effect` is `true` when state changed, and `false` with a `reason` when the action had nothing to do (`toggle-ports` with no open port, `close-pane` with one pane, `focus-worktree-gate` with no request).
 
 The classification SHALL live in one table in the backend, with one row per shortcut id. A test SHALL read the shortcut ids from `src/stores/shortcuts.ts` and SHALL fail when an id has no row or a row has no id. The table SHALL mark `close-session`, `close-pane`, `save-file`, `revise-or-resolve`, `ship-session`, `push-session`, `complete-merge` and `clear-completed-tasks` as `always` destructive, and `close-tab` as destructive unless `zone` is `panel`. The actions `leader`, `focus-left`, `focus-right`, `focus-terminal`, `focus-panel`, `nav-up`, `nav-down`, `terminal-find`, `browser-focus-url`, `open-agent-activity` and `command-palette` SHALL be `excluded`. `open-clickup` is frozen and SHALL NOT be runnable. Every other action SHALL be `never` destructive.
 
@@ -460,7 +460,7 @@ The classification SHALL live in one table in the backend, with one row per shor
 
 ### Requirement: Destructive rules of the session and layout commands
 
-In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, or an env shell entry with a non-blank `command`), `session.send` (the target runs with `permission_preset: bypass`, decided in a precheck), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
+In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, or an env shell entry with a non-blank `command`), `session.send` (the target escalates, decided in a precheck), `session.resume` (the stored options escalate, same helper), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
 
 #### Scenario: Flat spelling of an escalation input
 
@@ -498,7 +498,7 @@ The activity log SHALL cut the arguments `text`, `message` and `prompt` to 80 ch
 
 Nergal SHALL keep one skill file for agents in the repository (`src-tauri/resources/agent-skill/nergal/SKILL.md`) and compile it into the binary. The skill SHALL tell an agent to prefer the MCP tools `ctl` and `ctl_help` when the `nergal` MCP server is present and to use `nergal ctl` from the shell otherwise. It SHALL say that inside Codex's sandbox the shell CLI cannot reach Nergal, so Codex uses the MCP tool, and that Claude Code's optional sandbox may block unix sockets too, in which case the MCP tool applies. The skill SHALL also tell an agent when to use agent control, to read `nergal ctl help --json` as the source of truth, the two switches, the exit codes, how identity works, the confirmation behavior and `--timeout`, and SHALL carry examples for "create a worktree session and tell it to do Y", "change the theme", "send a prompt to a session", "open a view" and "approve a worktree request". It SHALL NOT copy the command list.
 
-When agent control turns on, by any path, Nergal SHALL write the same skill into both user skills directories, the one of Claude Code and the one of Codex (`.agents/skills` under the home directory), and when it turns off SHALL remove it from both. Each directory SHALL be handled on its own: a failure in one SHALL NOT stop the other. The written file SHALL begin with YAML frontmatter that states `name` and `description` (both agents require them) and SHALL carry a marker comment on the line after the frontmatter that says Nergal manages it. Removal SHALL delete only a file that carries the marker and SHALL leave any other file in that directory alone. A write SHALL be idempotent and atomic. At startup Nergal SHALL reconcile: install when agent control is on and the file is absent or differs, remove when it is off and a marked file exists. A failure SHALL be logged and SHALL NOT fail the switch change; the `agent-control.set` result SHALL carry `skill` with the values `installed`, `removed`, `unchanged` or `failed` for each agent (`claude` and `codex`). A file without the marker SHALL NOT be overwritten and SHALL return `skill: "failed"` with a note.
+When agent control turns on, by any path, Nergal SHALL write the same skill into both user skills directories, the one of Claude Code and the one of Codex (`.agents/skills` under the home directory), and when it turns off SHALL remove it from both. Each directory SHALL be handled on its own: a failure in one SHALL NOT stop the other. The Claude Code directory SHALL follow the `CLAUDE_CONFIG_DIR` override that Nergal already honors when it reads Claude Code state, and removal SHALL also remove the empty `nergal` folder it leaves behind. The written file SHALL begin with YAML frontmatter that states `name` and `description` (both agents require them) and SHALL carry a marker comment on the line after the frontmatter that says Nergal manages it. Removal SHALL delete only a file that carries the marker and SHALL leave any other file in that directory alone. A write SHALL be idempotent and atomic. At startup Nergal SHALL reconcile: install when agent control is on and the file is absent or differs, remove when it is off and a marked file exists. A failure SHALL be logged and SHALL NOT fail the switch change; the `agent-control.set` result SHALL carry `skill` with the values `installed`, `removed`, `unchanged` or `failed` for each agent (`claude` and `codex`). A file without the marker SHALL NOT be overwritten and SHALL return `skill: "failed"` with a note.
 
 #### Scenario: Install on enable
 
@@ -548,6 +548,12 @@ When agent control turns on, by any path, Nergal SHALL write the same skill into
 - **WHEN** the app starts
 - **THEN** the file SHALL be removed
 
+#### Scenario: Config dir override
+
+- **GIVEN** `CLAUDE_CONFIG_DIR` points to another directory
+- **WHEN** agent control turns on
+- **THEN** the skill SHALL be written under that directory, and removing it SHALL leave no empty `nergal` folder
+
 #### Scenario: Unwritable directory
 
 - **GIVEN** the skills directory cannot be created
@@ -558,6 +564,150 @@ When agent control turns on, by any path, Nergal SHALL write the same skill into
 
 - **WHEN** the test suite runs
 - **THEN** the embedded text SHALL name `nergal ctl help --json`, SHALL name exit codes 0 to 4, SHALL name the MCP tools `ctl` and `ctl_help`, SHALL state that the shell CLI cannot reach Nergal inside Codex's sandbox, and SHALL hold no absolute home path
+
+### Requirement: Dialogs show what the call approves
+
+A destructive call SHALL show the user what it acts on in readable words, not only the raw arguments. A precheck SHALL return `details`, a list of labeled lines that the confirmation dialog shows before the arguments, with free text cut and the escalation fields first (the direction of the FRI-687 review fixes). A call marked destructive by a precheck SHALL show that precheck's reason in the dialog sentence. The details SHALL be: for `worktree.approve`, the requester label, the kind, the preset, the `startup_command`, `allow_skip_in_cycle` and the prompt cut to 200 characters; for `session.delete` and `workspace.delete`, the name, branch, worktree path, whether the terminal is live and, for a workspace, the session count; for `session.send`, the target name, whether it escalates and the text cut to 200 characters; for `session.resume`, the target name, its stored preset and the message cut; for `session.create`, the name, the agent and the escalation inputs.
+
+#### Scenario: Approve shows the escalation
+
+- **GIVEN** free mode is off and request `R1` asks for preset `bypass` with a `startup_command`
+- **WHEN** an agent runs `worktree.approve request_id=R1`
+- **THEN** the dialog SHALL list the requester, the preset `bypass` and the `startup_command` before any JSON argument
+
+#### Scenario: Delete shows names, not ids
+
+- **WHEN** an agent runs `session.delete session_id=S2`
+- **THEN** the dialog SHALL show the session name, its branch and whether its terminal is live
+
+#### Scenario: Forced destructive call shows the precheck reason
+
+- **GIVEN** `session.send` targets a session launched with preset `bypass`
+- **WHEN** the call asks for confirmation
+- **THEN** the dialog sentence SHALL say the target runs without approval prompts
+
+### Requirement: A delivered prompt keeps the target busy until its turn starts
+
+After `session.send` pastes and submits, the system SHALL keep the target not ready until the agent reports the start of that turn, or until 5 seconds pass, by reserving the wake turn the way the idle drain does. A second `session.send`, a cross-session drain or an outcome note that arrives in that window SHALL see the target as not ready.
+
+#### Scenario: Two sends in a row
+
+- **GIVEN** an idle agent and a first `session.send` that returned `delivered`
+- **WHEN** a second `session.send` arrives before the agent reports the turn start
+- **THEN** the second SHALL return `not_ready` with the reason `in_flight`
+
+### Requirement: Sessions inside a delete grace window are not targets
+
+While a session or a workspace is inside its delete grace window, the backend SHALL ask the webview which ids are pending and SHALL return `pending_delete` for `session.send`, `session.open`, `session.resume`, `ui.action` with that `session_id`, `pane.split` and `workspace.create` of that path. The delete handlers SHALL verify that the id is present in the window and SHALL return `unknown_session` or `unknown_workspace` (and `scheduled: false`) when it is not, so a double delete does not answer `scheduled: true`.
+
+#### Scenario: Send to a session being deleted
+
+- **GIVEN** `session.delete` scheduled `S2` and its Undo window is open
+- **WHEN** an agent runs `session.send session_id=S2`
+- **THEN** the error reason SHALL be `pending_delete` and nothing SHALL be pasted
+
+#### Scenario: Double delete
+
+- **GIVEN** `S2` is already inside its grace window
+- **WHEN** an agent runs `session.delete session_id=S2` again
+- **THEN** the result SHALL be `pending_delete` and no second window SHALL start
+
+### Requirement: Layout state is exact after a call
+
+`layout.set` SHALL compute the expected state from the current atom values and SHALL set it directly, so two calls in the same tick do not double toggle. The sidebar mirror SHALL be written by an effect that runs on every change without an early return, and `layout.get` SHALL read the mirror after the commit. A handler that opens a view for an agent SHALL NOT move the DOM focus, and `ui.action zone=` SHALL restore the previous zone when the handler ends.
+
+#### Scenario: Two layout calls in a row
+
+- **WHEN** an agent runs `layout.set sidebar=collapsed` twice without waiting
+- **THEN** the sidebar SHALL be collapsed and `layout.get` SHALL report `collapsed`
+
+#### Scenario: Focus zone is restored
+
+- **GIVEN** the user types in the terminal zone
+- **WHEN** an agent runs `ui.action id=next-tab zone=panel`
+- **THEN** after the action the focus zone SHALL be `terminal` again, and Ctrl+W of the user SHALL act on the terminal zone
+
+### Requirement: Unique ids for sessions created in a burst
+
+`session.create` SHALL build its ids and worktree slug from a stamp that is unique within the process (the build stamp of the worktree gate), and SHALL remove the worktree it built when the database insert fails.
+
+#### Scenario: Two creates in the same second
+
+- **WHEN** two `session.create` calls for one workspace run within one second
+- **THEN** two sessions SHALL exist with different ids and different worktree paths
+
+#### Scenario: Insert failure leaves no worktree
+
+- **GIVEN** the database insert of a new session fails
+- **WHEN** `session.create` ends
+- **THEN** the worktree it built SHALL be removed
+
+#### Scenario: Approve obeys the spawn guard
+
+- **GIVEN** the worktree cap is reached and request `R1` waits at the gate
+- **WHEN** an agent runs `worktree.approve request_id=R1` and the user clicks "Allow"
+- **THEN** the error reason SHALL be `worktree_limit` and no worktree SHALL be built
+
+#### Scenario: Resume of an escalating session asks
+
+- **GIVEN** free mode is off and the stored options of session `S5` hold preset `bypass`
+- **WHEN** an agent runs `session.resume session_id=S5` with no message
+- **THEN** the dialog SHALL appear and show the stored preset
+
+#### Scenario: Message needs a session requester
+
+- **WHEN** an external caller runs `session.resume session_id=S5 message="go"`
+- **THEN** the error reason SHALL be `message_unavailable` and the session SHALL stay dormant
+
+#### Scenario: Codex preset target asks
+
+- **GIVEN** free mode is off and the target session runs under a Codex preset launched with approval set to never
+- **WHEN** an agent runs `session.send` to it
+- **THEN** the dialog SHALL appear
+
+#### Scenario: Relative workspace path
+
+- **WHEN** an agent runs `workspace.create path=.`
+- **THEN** the error reason SHALL be `path_not_absolute` and no workspace SHALL be created
+
+#### Scenario: Equivalent paths are one workspace
+
+- **GIVEN** workspace `W1` exists for `/work/api`
+- **WHEN** an agent runs `workspace.create` with `/work/api/` or with a symlink to it
+- **THEN** the result SHALL be `W1` with `created: false`
+
+#### Scenario: Search over the length limit
+
+- **WHEN** an agent runs `session.search-output` with a query of 300 characters
+- **THEN** the error reason SHALL be `query_too_long`
+
+#### Scenario: Search groups by row
+
+- **GIVEN** a terminal row holds the word `error` three times
+- **WHEN** an agent searches `error`
+- **THEN** the result SHALL hold one match for that row, with the whole line as `text`
+
+#### Scenario: Discard is reported
+
+- **GIVEN** a dirty tab and a pinned note tab
+- **WHEN** an agent runs `tab.close` on each without `discard`
+- **THEN** the results SHALL be `tab_dirty` and `tab_pinned`, and with `discard=true` the dirty tab SHALL close
+
+#### Scenario: Action with no effect
+
+- **GIVEN** no port is open
+- **WHEN** an agent runs `ui.action id=toggle-ports`
+- **THEN** the result SHALL hold `ran: true` and `effect: false` with a reason
+
+#### Scenario: Frozen action
+
+- **WHEN** an agent runs `ui.action id=open-clickup`
+- **THEN** the error reason SHALL be `frozen`
+
+#### Scenario: Deny names the caller
+
+- **WHEN** an agent runs `worktree.deny` on a request filed by session `A`
+- **THEN** `A` SHALL read that ctl denied it, naming the caller, and not that the user denied it
 
 ### Requirement: Coverage of sessions, workspaces and layout
 
@@ -571,7 +721,7 @@ Every Tauri command and shortcut action that the ledger tagged `pending` for FRI
 #### Scenario: Session and workspace commands are covered
 
 - **WHEN** the test suite runs
-- **THEN** the ledger SHALL map `create_workspace` to `workspace.create`, `delete_session` to `session.delete`, `rename_session` to `session.rename`, `deliver_prompt_to_session` to `session.send`, `terminal_search` to `session.search-output` and `approve_worktree_request` to `worktree.approve`
+- **THEN** the ledger SHALL map `create_workspace` to `workspace.create`, `delete_session` to `session.delete`, `rename_session` to `session.rename`, `deliver_prompt_to_session` to `session.send`, `terminal_search` to `session.search-output` (it is `not_agent_facing` today), `create_session` to `session.create` (it is `covered` by `session.create-worktree` today) and `approve_worktree_request` to `worktree.approve`
 
 #### Scenario: Shortcut actions are covered
 

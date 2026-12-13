@@ -19,7 +19,13 @@
 - `tool_ok` is at `src-tauri/src/mcp/mod.rs:219`, `tool_definitions()` at `:316`. `dispatch_with_caller` handles `nergal/ctl` at `:509` through `crate::ctl::execute(ctx, caller, &req.params, CancelToken::never())`. `handle_connection` has the second `nergal/ctl` branch at `:983`: it resolves identity (`conn_identity.resolve`), calls `classify_caller`, builds the cancel token, and races the call against the connection close. A `tools/call` for `ctl` must reach the same code.
 - `tools/call` is gated by `mcp_server_enabled`; the `nergal/ctl` method is not (comment at `mcp/mod.rs:508`).
 - `SessionDelivery::ready_for_wake(&self, &str) -> Option<OwnerKey>` is at `mcp/delivery.rs:51`; `draft_clean` at `:74` (default true; the PTY implementation at `:154` reads the terminal grid); `wake_idle(&self, &str, &str, SettleCallback)` at `:48` (trait) and `:119` (PTY); `try_mark_in_flight(&str) -> bool` at `:379`; `sanitize_for_pty` at `:344` (and a `pub(crate)` copy at `pty.rs:2563`).
-- `approve_worktree_core` is at `mcp/worktree_sessions.rs:923`; `list_worktree_requests` at `:780`, `deny_worktree_request` at `:798`, `approve_worktree_request` at `:826`, `build_worktree_session` at `:1056`, `resume_blocked_reason` at `:1200`, `resume_with_delivery` at `:1264`.
+- (FRI-687 review fixes in progress, re-verify after merge) `approve_worktree_core` is at `mcp/worktree_sessions.rs:959`; `list_worktree_requests` at `:816`, `deny_worktree_request` at `:834`, `approve_worktree_request` at `:862`, `build_worktree_session` at `:1092`, `resume_delivery` at `:1261`, `escalation_inputs` at `:299`, `refresh_resume_escalation` just below it, `try_auto_approve` at `:329`, `outcome_note` at `:609`, `notify_outcome` at `:634`, `BuildStamp` at `:905`. The old `resume_blocked_reason`/`resume_with_delivery` anchors (`:1200`, `:1264`) moved; find them by name.
+- (FRI-687, re-verify after merge) `SpawnGuard::try_acquire` is at `ctl/spawn_guard.rs:113` and `try_acquire_auto` (global budget of sessions started without a human) at `:120`; both return a `SpawnTicket` (`:46`).
+- `reserve_wake_turn` is at `agents/state.rs:517`; the idle drain calls it at `mcp/delivery.rs:505`. `delivery_busy` (`mcp/messaging.rs:43`) turns true only on the `UserPromptSubmit` hook, which is why the reservation is needed.
+- `apply_codex_registration` is at `mcp/registration.rs:124` and sets no timeout; the Codex 0.177.1 binary knows `tool_timeout_sec`. The Claude Code binary knows `MCP_TOOL_TIMEOUT`. `CONFIRM_TIMEOUT` is `ctl/mod.rs:30` (90 s). The shim loop is `mcp/shim.rs:59-119`; the close-watch `tokio::select!` is near `mcp/mod.rs:1004`.
+- `create_session` builds `session_id` and the slug from a second-resolution timestamp and creates the worktree before the insert, with no rollback (`commands/workspaces_sessions.rs:495-540`); `resolve_default_agent` is at `:1279`; `CLAUDE_CONFIG_DIR` is read at `agents/claude_code/conversation.rs:205`.
+- `closeTabAction` (`src/stores/rightPanel.ts:197`) returns nothing and does `if (tab.dirty) return prev`; it has no discard branch. `openPanel`'s focus call is the `requestAnimationFrame(() => focusZone("panel"))` in `togglePanel` (`src/stores/shortcuts.ts:203`).
+- `find_matches` (`src-tauri/src/terminal/session.rs:1554`) returns one `SearchMatch` per hit with `segments`, returns empty for a query over `SEARCH_MAX_QUERY_CHARS` (256) and scans up to `SEARCH_MAX_MATCHES` (10,000) before any limit.
 
 ### Backend commands to extract cores from (verified against the working tree)
 
@@ -65,9 +71,9 @@ The order keeps `cargo test` green after each step and puts the shared files (`r
 ### A. Core extractions (step 2)
 
 - `create_workspace_core(db: &Database, path: &Path) -> Result<Workspace>` takes the body of `workspaces_sessions.rs:130`. The Tauri command stays and calls it. The ctl command checks "path exists" and "path already registered" first, and returns the existing workspace with `created: false` (idempotent, spec scenario).
-- `create_session_core(deps, input) -> Result<Session>` takes the body of `:465`. Inputs: workspace id, name, `LaunchOptions`, env shells. It does not start the PTY; activation does, through the frontend `session.activate-new`, as `session.create-worktree` does (`ctl/auto_approve.rs:95`, FRI-687).
+- `create_session_core(deps, input) -> Result<Session>` takes the body of `:465`. Inputs: workspace id, name, the resolved agent (the resolver behind `resolve_default_agent`, validated against the registered agents), `LaunchOptions`, env shells and a `BuildStamp` for the id and slug. Unlike the other extractions this one changes behavior on purpose: ids no longer collide within a second, and a failed insert removes the worktree. It does not start the PTY; activation does, through the frontend `session.activate-new`, as `session.create-worktree` does (`ctl/auto_approve.rs:95`, FRI-687).
 - `list_worktree_requests_core`, `deny_worktree_core` take the bodies of `mcp/worktree_sessions.rs:780` and `:798`.
-- `resume_session_core` is the resume arm of `approve_worktree_core` (`:923`) without the request bookkeeping; it reuses `resume_blocked_reason` (`:1200`) and `resume_with_delivery` (`:1264`).
+- `resume_session_core` is the resume arm of `approve_worktree_core` (`:923`) without the request bookkeeping; it reuses `resume_blocked_reason` and `resume_delivery` (find by name; line numbers moved). It computes escalation with `refresh_resume_escalation` from the stored launch options.
 - `terminal_search_core(&PtyManager, session_id, query, limit)` takes the body of `pty.rs:3575`.
 - Edge: every wrapper keeps its Tauri signature, so `src/` and `lib.rs` `generate_handler!` stay unchanged. The coverage test parses `lib.rs`, so no handler is added or removed.
 
@@ -88,8 +94,8 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 - `workspace.set-openspec-dir` / `set-plans-dir`: the destructive predicate is "`dir` is non-blank". Blank clears the override. After a set, `ui.openspec-retarget` makes the watcher restart (`watch_openspec_for_session`, `commands/openspec.rs:365`).
 - `workspace.set-env-shells`, `session.set-env-shells`: destructive when any `command` is non-blank; labels and cwd alone are safe.
 - `session.send`: text length 1..=16000 (`invalid_args` otherwise); `self_send` when the caller session equals the target; the readiness decision follows the state diagram in the design; one `try_mark_in_flight` guard, released on settle.
-- `session.resume`: counts towards the rate window of `ctl/spawn_guard.rs` and skips the cap and disk checks.
-- `worktree.approve`: `ApproveEdits` accepts the same optional edits as the gate button (prompt text, permission preset override). Edits that raise the preset are allowed because the call is always destructive and shows them in the dialog sentence.
+- `session.resume`: takes a ticket from `try_acquire_auto` (global budget) and counts towards the rate window, skips the cap and disk checks; `Precheck::ResumeTarget` forces destructive when the stored options escalate and returns `details`; a `message` from an external caller, or with cross-session off, returns `message_unavailable` before reviving; a target in its grace window returns `pending_delete`.
+- `worktree.approve`: acquires a `SpawnTicket` for the request kind before the build (`rate_limited`, `worktree_limit`, `disk_low`, `builds_in_flight`); `Precheck::ApproveRequest` returns the readable `details`. `worktree.deny` passes the caller label to `deny_worktree_core` for the outcome note. `ApproveEdits` accepts the same optional edits as the gate button (prompt text, permission preset override). Edits that raise the preset are allowed because the call is always destructive and shows them in the dialog sentence.
 - `session.search-output`: `limit` default 20, max 100; each hit cut to 200 characters; the log redacts `query` to its length.
 
 ### D. Frontend foundations (step 6)
@@ -97,7 +103,7 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 - `src/stores/layout.ts`: add `sidebarCollapsedAtom`. In `Workspace.tsx`, the effect at `:116-119` writes the flag into it. No behavior change for the user.
 - `src/stores/shortcuts.ts`: extract `openPanel(type, label)` from `togglePanel` (`:165`); `togglePanel` keeps its logic and calls `openPanel` for the open branch. The tests for `togglePanel` stay unchanged.
 - `src/stores/config.ts`: add `settingsSectionRequestAtom`; `SettingsPanel.tsx` reads it, sets `activeSection`, then clears it.
-- `src/lib/ctl/handlers.ts` and `frontend-commands.json`: add the public frontend commands (`layout.get`, `layout.set`, `pane.*`, `panel.*`, `tab.*`, `quake.*`, `zen.set`, `settings.open`, `settings.close`, `palette.set`, `ui.action`) and the six internal `ui.*` commands. The Rust test (names equal to frontend-executor commands) and the vitest (every name has a handler) enforce both lists.
+- `src/lib/ctl/handlers.ts` and `frontend-commands.json`: add the public frontend commands (`layout.get`, `layout.set`, `pane.*`, `panel.*`, `tab.*`, `quake.*`, `zen.set`, `settings.open`, `settings.close`, `palette.set`, `ui.action`) and the seven internal `ui.*` commands. The Rust test (names equal to frontend-executor commands) and the vitest (every name has a handler) enforce both lists.
 - Handlers use the existing atoms and actions listed in the design table; none talks to Tauri directly except the delete handlers, which use the existing grace actions.
 
 ### E. `ui.action` and the classification (step 8)
@@ -109,6 +115,7 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 
 ### F. Ledger (step 9)
 
+- Agreed ownership with the committed FRI-689 (`agent-control-git-files`) and FRI-690 (`agent-control-integrations`) plans: this change covers `init_git_repo`, `set_workspace_openspec_dir`, `set_workspace_plans_dir` (FRI-689 design D10 and task 13.1 expect `Pending("FRI-688")` for them); FRI-689 keeps `get_workspace_openspec_dir`, `get_workspace_plans_dir` (`openspec.dirs`) and the `search` row; FRI-690 takes the nine `cross_session_*` rows. Also reclassify `create_session` (`Covered("session.create")`) and `terminal_search` (`Covered("session.search-output")`).
 - Resolve each `Pending("FRI-688")` of `TAURI_COMMANDS` and `SHORTCUT_ACTIONS` as listed in design D13. Re-tag the nine `cross_session_*` entries to `Pending("FRI-690")`. Move every shortcut entry that `ui.action` makes runnable to `Covered("ui.action")`, including the ones tagged FRI-689 or FRI-690.
 - Merge-conflict risk: FRI-689 (`agent-control-git-files`, untracked plan) and FRI-691 edit the same file. Resolve by keeping each entry's most specific `Covered` value; never delete another plan's entry.
 
@@ -118,11 +125,12 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 - `ctl_help` maps to `help` with `args.command`; `ctl` takes `command` and `args`.
 - `tool_result(id, envelope, is_error)`: one text item holding the JSON envelope; `isError = !ok`.
 - `tool_definitions()` gets two entries (`:316`); update `initialize_result()` (`:275`) `instructions` with the `ctl_help` paragraph; update the shim tool list that mirrors it (verify its location in `mcp/registration.rs` or the shim module before editing; the shim vendors `tool_definitions()`).
+- Registration: `apply_codex_registration` (`mcp/registration.rs:124`) writes `tool_timeout_sec` (CONFIRM_TIMEOUT plus a 30 s margin, so 120) and keeps a larger existing value; the Claude Code launch environment gets `MCP_TOOL_TIMEOUT` (milliseconds) when the user has not set it (find the env builder of the Claude adapter before editing). `ctl_route` stamps the call start; after Allow, `execute` returns `call_expired` when the elapsed time exceeds the budget. The shim must stay serial: add the regression test next to the existing shim tests.
 - Annotations table test (existing, 15 rows) grows to 17; the `ctl` row is `readOnlyHint: false, destructiveHint: false, openWorldHint: false`.
 
 ### H. Skill (step 11)
 
-- New `src-tauri/src/agent_skill.rs`: `SkillTarget { dir: PathBuf }`, `sync(&SkillTarget, enabled) -> SkillOutcome { Installed, Removed, Unchanged, Failed(String) }`. `SKILL.md` begins with frontmatter (`name: nergal`, `description`), then the marker `<!-- managed by Nergal -->` on the next line. Use `atomic_write::write_atomic` (`atomic_write.rs:25`). Production targets: the `skills/nergal/` folder of Claude Code's user skills directory and the `.agents/skills/nergal/` folder under the home directory for Codex (Codex detects changes without a restart), both resolved with `dirs`; the code and tests never name a literal home path. `sync` runs once per target and a failure in one does not stop the other; `SkillOutcome` is reported per agent (`skill.claude`, `skill.codex`).
+- New `src-tauri/src/agent_skill.rs`: `SkillTarget { dir: PathBuf }`, `sync(&SkillTarget, enabled) -> SkillOutcome { Installed, Removed, Unchanged, Failed(String) }`. `SKILL.md` begins with frontmatter (`name: nergal`, `description`), then the marker `<!-- managed by Nergal -->` on the next line. Use `atomic_write::write_atomic` (`atomic_write.rs:25`). Production targets: the `skills/nergal/` folder of Claude Code's user skills directory (honoring `CLAUDE_CONFIG_DIR`, as `agents/claude_code/conversation.rs:205` does; removal also deletes the empty `nergal` folder) and the `.agents/skills/nergal/` folder under the home directory for Codex (Codex detects changes without a restart), both resolved with `dirs`; the code and tests never name a literal home path. `sync` runs once per target and a failure in one does not stop the other; `SkillOutcome` is reported per agent (`skill.claude`, `skill.codex`).
 - Add `src-tauri/resources/agent-skill/nergal/SKILL.md` and `include_str!` it. No bundle config change.
 - Wire `sync` after the config write in `agent_control_set` (FRI-687), in the `agent-control.set` executor (result field `skill` with `claude` and `codex`), and once in `lib.rs` setup (reconcile). A failure logs a warning and never blocks the switch.
 - Cross-platform: `dirs` and `std::fs` only; no `cfg` seam is added.
@@ -142,6 +150,9 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 | 7-8 | `ui.action` handler throws after the dialog was confirmed | Bridge catches and returns `frontend_error`; logged as `error`. |
 | 8 | A new shortcut is added without a row | The coverage test fails with a remediation message. |
 | 9 | Ledger merge conflict with FRI-689 / FRI-691 | Edit entries, never reorder or delete; rebase last-merged plan. |
+| 10 | A Codex or Claude client times out while a dialog is open | `tool_timeout_sec` and `MCP_TOOL_TIMEOUT` above the 90 s dialog; `call_expired` guard; serial-shim test. Residual: a user-lowered timeout still cancels the call on the client side and the dialog can stay open until its own timeout. |
+| 5 | `session.send` double delivery in the 250 ms to turn-start window | `reserve_wake_turn` after the submit; two-sends-in-a-row test. |
+| 2 | The new `create_session_core` behavior change breaks the sidebar flow | Characterization test of the old output first; BuildStamp ids keep the format. |
 | 10 | The `ctl` tool route skips the close watch or the `mcp_server_enabled` gate | One shared `ctl_route`; tests for off-gate (`mcp_disabled`) and for cancel on close. |
 | 10 | Annotations table conflicts with FRI-691 (33 tools) | Whichever archives second rebases to 35; noted in design Risks. |
 | 11 | Skill removal deletes a user's own file | Marker check before delete; test with an unmarked file. |

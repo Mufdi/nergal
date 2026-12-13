@@ -6,7 +6,7 @@
   "tracker": { "system": "linear", "id": "FRI-688", "pending": [] },
   "validation": "pending",
   "planning_only": false,
-  "iprev": { "rounds": 0, "verdict": null },
+  "iprev": { "rounds": 1, "verdict": "REVISE" },
   "interview_answers": {
     "agent_control_default": "off",
     "enabling_agent_control_or_free_mode_via_ctl": "always asks one click",

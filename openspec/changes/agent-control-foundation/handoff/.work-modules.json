@@ -11,8 +11,8 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 0,
-    "verdict": null
+    "rounds": 1,
+    "verdict": "REVISE"
   },
   "interview_answers": {
     "goal": "An agent controls absolutely all of Nergal from the CLI without the user's manual intervention. Examples: create a new worktree in session X and tell it to do Y (enters approved, no manual approval); change the appearance theme or any setting.",

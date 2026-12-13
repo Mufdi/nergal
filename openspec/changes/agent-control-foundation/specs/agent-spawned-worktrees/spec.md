@@ -40,7 +40,7 @@ The system SHALL surface a native confirmation UI for each pending request that 
 
 ### Requirement: Auto-approval under agent control
 
-When `create_worktree_session` or `request_session_resume` enqueues a request while `agent_control.enabled` is `true`, the system SHALL approve it without the gate UI, unless free mode is off and the request carries an escalation input. Escalation inputs are: `permission_preset` `bypass`, a non-blank `startup_command`, or `allow_skip_in_cycle: true`. A resume request carries none. The tool SHALL still return at once with `status: "pending"` and the `pending_request_id`, plus `auto_approve: true` when auto-approval will run and `auto_approve: false` otherwise. The approval SHALL run after the tool returns, through the same approval logic as `approve_worktree_request` with no edits. It SHALL open the new or revived session in the UI as a manual approval does, and SHALL deliver the outcome through the ledger and `SessionDelivery` as today. A request created while agent control was off SHALL stay in the gate when the user later turns agent control on. Each auto-approval SHALL be logged in the agent activity log as the command `worktree.auto-approve` with the requester as caller, and SHALL raise its toast.
+When `create_worktree_session` or `request_session_resume` enqueues a request while `agent_control.enabled` is `true`, the system SHALL approve it without the gate UI, unless free mode is off and the request carries an escalation input. Escalation inputs are: `permission_preset` `bypass`, a non-blank `startup_command`, or `allow_skip_in_cycle: true`. A resume request carries none. The tool SHALL still return at once with `status: "pending"` and the `pending_request_id`, plus `auto_approve: true` when auto-approval will run and `auto_approve: false` otherwise. The approval SHALL run after the tool returns, through the same approval logic as `approve_worktree_request` with no edits. It SHALL open the new or revived session in the UI as a manual approval does, and SHALL deliver the outcome through the ledger and `SessionDelivery` as today. The system SHALL decide `auto_approve` when it creates the request, and SHALL decide `false` (the request waits in the gate) in each of these cases: the webview has not reported ready; the workspace is at its worktree cap (`soft_worktree_cap` when above zero, else 8) or has less than 2 GiB free disk (create requests only); the requesting session already created 6 sessions in the last 60 seconds. An auto-approved request SHALL NOT enter the pending list at all: the gate UI SHALL NOT list it, no timeout sweep SHALL touch it, and `cancel_worktree_request` SHALL leave it unchanged. While it runs, `get_worktree_request_status` SHALL return `pending`. If the webview cannot open the session after the build, the session SHALL be opened when the webview next reports ready, as a fresh session with its first turn. A request created while agent control was off SHALL stay in the gate when the user later turns agent control on. Each auto-approval SHALL be logged in the agent activity log as the command `worktree.auto-approve` with the requester as caller, and SHALL raise its toast.
 
 #### Scenario: Request approved at once
 
@@ -78,3 +78,33 @@ When `create_worktree_session` or `request_session_resume` enqueues a request wh
 - **GIVEN** agent control is on
 - **WHEN** an auto-approved create fails because the slug `docs` already exists under `.worktrees/nergal/`
 - **THEN** the request SHALL resolve `failed` with the collision reason, and the activity entry SHALL have outcome `error`
+
+#### Scenario: Webview not ready sends the request to the gate
+
+- **GIVEN** agent control is on, free mode is off, and the webview never reported ready
+- **WHEN** session `R` calls `create_worktree_session` without launch options
+- **THEN** the tool SHALL return `auto_approve: false`, the request SHALL wait in the gate UI, and no worktree SHALL exist
+
+#### Scenario: Worktree cap sends the request to the gate
+
+- **GIVEN** agent control is on, `soft_worktree_cap` is `3`, and the workspace has 3 worktrees
+- **WHEN** session `R` calls `create_worktree_session` without launch options
+- **THEN** the tool SHALL return `auto_approve: false` and the request SHALL wait in the gate UI
+
+#### Scenario: Spawn rate sends the request to the gate
+
+- **GIVEN** agent control is on and session `R` created 6 sessions in the last 60 seconds
+- **WHEN** `R` calls `create_worktree_session` again
+- **THEN** the tool SHALL return `auto_approve: false`
+
+#### Scenario: Auto-approved request is never listed
+
+- **GIVEN** agent control is on and request `X` is auto-approved but not yet built
+- **WHEN** the gate UI lists the pending requests, or the timeout sweep runs, or `R` calls `cancel_worktree_request` for `X`
+- **THEN** `X` SHALL NOT be listed, SHALL NOT time out, and `get_worktree_request_status` SHALL return `pending` until the build ends
+
+#### Scenario: Two auto-approved creates in the same second
+
+- **GIVEN** agent control is on and the clock reads the same second for both calls
+- **WHEN** session `R` creates two requests with different branch names in workspace `W1`
+- **THEN** both SHALL end `approved` with different session ids

@@ -2,13 +2,13 @@
 
 ### Requirement: Backend config writes reach the UI
 
-Every config write made inside the running app SHALL emit the event `config:changed` with the full config as written. This covers `Config::save` from any caller, `save_config`, and the raw-text write of `set_notification_level`. A write that fails SHALL emit nothing. A CLI process that writes the config (no running app in that process) SHALL emit nothing. The frontend SHALL keep a baseline: the last config it read from disk or received in `config:changed`. On `config:changed` the frontend SHALL set, in its config atom, each key whose value differs between the new config and the baseline, and SHALL then replace the baseline. Keys that did not change on disk SHALL keep the atom's value, so unsaved Settings edits survive.
+Every config write made inside the running app SHALL emit the event `config:changed` with `{rev, config}`: the full config as written and a revision number. `rev` SHALL start at 1 for the first write of the process and grow by one per write, in write order. This covers every config writer of the app (the Tauri commands that save the config, the dedicated setters, the ctl commands) and the raw-text write of `set_notification_level`. A write that fails SHALL emit nothing. A CLI process that writes the config (no running app in that process) SHALL emit nothing. The Tauri command `get_config_snapshot` SHALL return `{rev, config}` read under the same lock as the writes. The frontend SHALL attach its `config:changed` listener before it calls `get_config_snapshot`, and SHALL ignore an event whose `rev` is not greater than the last `rev` it applied. The frontend SHALL keep a baseline: the last config it read from disk or received in `config:changed`. On `config:changed` the frontend SHALL set, in its config atom, each key whose value differs between the new config and the baseline, and SHALL then replace the baseline. Keys that did not change on disk SHALL keep the atom's value, so unsaved Settings edits survive.
 
 #### Scenario: A ctl write shows in the UI
 
 - **GIVEN** the UI shows theme `v1-dark` and the baseline holds `theme_mode: "v1-dark"`
 - **WHEN** the backend saves a config with `theme_mode: "v1-light"`
-- **THEN** one `config:changed` SHALL be emitted and the config atom SHALL hold `theme_mode: "v1-light"`
+- **THEN** one `config:changed` with `rev` greater than the last applied one SHALL be emitted and the config atom SHALL hold `theme_mode: "v1-light"`
 
 #### Scenario: Unsaved edit to another key survives
 
@@ -25,8 +25,35 @@ Every config write made inside the running app SHALL emit the event `config:chan
 #### Scenario: Failed write emits nothing
 
 - **GIVEN** the config directory is not writable
-- **WHEN** `Config::save` fails
-- **THEN** no `config:changed` SHALL be emitted
+- **WHEN** a config write fails
+- **THEN** no `config:changed` SHALL be emitted and `rev` SHALL NOT advance
+
+#### Scenario: Out-of-order events keep the newest
+
+- **GIVEN** the frontend applied `rev` 7 with `panel_glow: true`
+- **WHEN** the event with `rev` 6 and `panel_glow: false` arrives afterwards
+- **THEN** the atom SHALL keep `panel_glow: true` and the last applied `rev` SHALL stay 7
+
+#### Scenario: Early event is not overwritten by a late snapshot
+
+- **GIVEN** the listener is attached and `config:changed` with `rev` 9 was applied
+- **WHEN** `get_config_snapshot` resolves with `rev` 8
+- **THEN** the atom and the baseline SHALL keep the `rev` 9 values
+
+### Requirement: Config writers do not lose each other's updates
+
+Every config write in the app SHALL go through one function that holds a process-wide lock around load, change and save, so that no writer saves a copy it loaded before another writer saved. The raw-text write of `set_notification_level` SHALL hold the same lock. The backend-owned `agent_control` switches SHALL NOT revert to an older value because another writer was running.
+
+#### Scenario: A concurrent writer does not revert the kill switch
+
+- **GIVEN** agent control is on and one thread keeps updating `panel_glow` in a loop
+- **WHEN** another thread turns `agent_control.enabled` off through the config update function
+- **THEN** the disk SHALL hold `agent_control.enabled: false` after both threads finish, and every later `panel_glow` update SHALL have kept it `false`
+
+#### Scenario: No writer bypasses the lock
+
+- **WHEN** the test suite scans the Rust sources outside `config.rs` and the test files
+- **THEN** no source line SHALL call a raw config save, and no code outside `config.rs` SHALL write `config.json` directly
 
 ### Requirement: Frontend saves send only changed keys
 

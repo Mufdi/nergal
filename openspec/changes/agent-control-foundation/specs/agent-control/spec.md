@@ -2,7 +2,7 @@
 
 ### Requirement: nergal ctl CLI
 
-The binary SHALL accept `nergal ctl <command> [--args <json-object>] [key=value ...] [--json] [--timeout <secs>]`. `--args` SHALL take a JSON object. Each `key=value` pair SHALL set one top-level argument; the value SHALL be parsed as JSON when it parses, and SHALL be a string otherwise. `--args` and pairs SHALL merge, and a pair SHALL win on the same key. With `--json` the CLI SHALL print one JSON envelope on stdout: `{"ok":true,"command":<name>,"result":<value>}` or `{"ok":false,"command":<name>,"error":{"reason":<code>,"message":<text>,"hint":<text|null>}}`. Without `--json` it SHALL print a one-line human summary. The client timeout SHALL default to 180 seconds. The exit code SHALL be `0` for success, `1` for a command error, `2` for a usage error, `3` when the app is not running, and `4` for a refusal (`agent_control_disabled`, `confirmation_denied`, `confirmation_timeout`).
+The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--args <json-object>] [key=value ...]`. The flags `--json`, `--timeout` and `--args` SHALL work at any position after `ctl`, before or after the command name and the pairs. An argument SHALL be a pair when it contains `=` and does not start with `-`. Each pair SHALL set one top-level argument; the value SHALL be parsed as JSON when it parses, and SHALL be a string otherwise. `--args` SHALL take a JSON object. `--args` and pairs SHALL merge, and a pair SHALL win on the same key. An unknown `--flag`, a second command name, or a missing flag value SHALL be a usage error. With `--json` the CLI SHALL print one JSON envelope on stdout: `{"ok":true,"command":<name>,"result":<value>}` or `{"ok":false,"command":<name>,"error":{"reason":<code>,"message":<text>,"hint":<text|null>}}`. Without `--json` it SHALL print a one-line human summary. The client timeout SHALL default to 100 seconds. When it expires, the CLI SHALL close its connection and exit with reason `client_timeout`. The exit code SHALL be `0` for success, `1` for a command error, `2` for a usage error, `3` when the app is not running, and `4` for a refusal (`agent_control_disabled`, `confirmation_denied`, `confirmation_timeout`, `confirmation_pending`, `confirmation_cooldown`, `rate_limited`, `worktree_limit`).
 
 #### Scenario: Pairs merge over --args
 
@@ -11,10 +11,25 @@ The binary SHALL accept `nergal ctl <command> [--args <json-object>] [key=value 
 - **THEN** the command SHALL receive `{"key":"panel_glow","value":true}`
 - **AND** stdout SHALL be `{"ok":true,"command":"settings.set","result":{"key":"panel_glow","value":true}}` and the exit code SHALL be `0`
 
+#### Scenario: Flags work before the command
+
+- **WHEN** the CLI parses `nergal ctl --json --timeout 5 settings.get key=panel_glow`
+- **THEN** the invocation SHALL be command `settings.get`, arguments `{"key":"panel_glow"}`, json on, timeout 5
+
 #### Scenario: Non-JSON pair value is a string
 
 - **WHEN** the CLI parses the pair `prompt=fix the build`
 - **THEN** the argument `prompt` SHALL be the string `"fix the build"`
+
+#### Scenario: Help for one command with --json
+
+- **WHEN** the CLI parses `nergal ctl help settings.get --json`
+- **THEN** the invocation SHALL be the local help for the entry `settings.get` with json on, and no pair SHALL be built from `settings.get`
+
+#### Scenario: Unknown flag is a usage error
+
+- **WHEN** the user runs `nergal ctl settings.get --jsno`
+- **THEN** the CLI SHALL send nothing to the app and SHALL exit with code `2`
 
 #### Scenario: App not running
 
@@ -27,9 +42,15 @@ The binary SHALL accept `nergal ctl <command> [--args <json-object>] [key=value 
 - **WHEN** the user runs `nergal ctl settings.get --args '{bad'`
 - **THEN** the CLI SHALL send nothing to the app and SHALL exit with code `2`
 
+#### Scenario: Client timeout closes the connection
+
+- **GIVEN** a destructive call waits on the dialog
+- **WHEN** the user runs the call with `--timeout 1` and one second passes
+- **THEN** the CLI SHALL exit with code `1` and reason `client_timeout`, and SHALL close its connection
+
 ### Requirement: Command registry and help
 
-The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
+The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry, and an unknown `<command>` SHALL return `unknown_command`. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
 
 #### Scenario: Help lists the first command set
 
@@ -56,7 +77,7 @@ The system SHALL keep one command registry. Each entry SHALL have a unique name 
 
 ### Requirement: Caller identity
 
-The system SHALL identify each `ctl` caller with the existing MCP caller identity. A caller that resolves to a live Nergal session SHALL be recorded as kind `session` with that session id and name. Any other caller of the same uid SHALL be recorded as kind `external` with its peer pid and executable name. Both kinds SHALL follow the same authorization rules. A peer of another uid SHALL be rejected at connect, as today.
+The system SHALL identify each `ctl` caller with the existing MCP caller identity. A caller that resolves to a live Nergal session SHALL be recorded as kind `session` with that session id and name. Any other caller of the same uid SHALL be recorded as kind `external`. The peer of the socket is the `nergal ctl` process itself, so the external label SHALL name the first process in the chain peer, parent, grandparent, and so on (at most 16 ancestors) whose executable name is not `nergal`, formatted `external: <exe> (pid <pid>)`. The peer's start time SHALL be revalidated against the one recorded at connect before the chain is read; a mismatch, or a chain made only of `nergal` processes, SHALL give the label `external (pid <peer pid>)`. On targets without `/proc` the label SHALL be `external (pid <peer pid>)`. Both kinds SHALL follow the same authorization rules. A peer of another uid SHALL be rejected at connect, as today.
 
 #### Scenario: Agent inside a Nergal session
 
@@ -66,9 +87,21 @@ The system SHALL identify each `ctl` caller with the existing MCP caller identit
 
 #### Scenario: External terminal of the same user
 
-- **GIVEN** a `zsh` with pid `4242` outside every Nergal PTY runs `nergal ctl session.list`
+- **GIVEN** a `zsh` with pid `4242` outside every Nergal PTY runs `nergal ctl session.list`, so the socket peer is the `nergal` process with pid `5000` whose parent is `4242`
 - **WHEN** the call is logged
 - **THEN** the activity entry SHALL have caller kind `external`, no caller session id, and the caller label `external: zsh (pid 4242)`
+
+#### Scenario: Chain without a foreign process
+
+- **GIVEN** the peer `nergal` process with pid `5000` has only `nergal` ancestors
+- **WHEN** the call is logged
+- **THEN** the caller label SHALL be `external (pid 5000)`
+
+#### Scenario: Reused peer pid is not labeled
+
+- **GIVEN** the start time read for pid `5000` differs from the one recorded at connect
+- **WHEN** the call is logged
+- **THEN** the caller label SHALL be `external (pid 5000)`
 
 ### Requirement: Agent control switch
 
@@ -94,7 +127,7 @@ The config SHALL hold `agent_control.enabled` (default `false`) and `agent_contr
 
 ### Requirement: Agents enable switches only with a confirmation
 
-`agent-control.set` SHALL take `{"enabled"?: bool, "free_mode"?: bool}` with at least one key. A call that turns `enabled` or `free_mode` from `false` to `true` SHALL always raise the confirmation dialog, also in free mode. A call that only turns switches off SHALL run without a dialog. `free_mode: true` SHALL fail with `invalid_state` when agent control stays off after the call. Every switch change made through `ctl` SHALL be logged and SHALL raise a toast that names the caller, whatever the toast rate limit.
+`agent-control.set` SHALL take `{"enabled"?: bool, "free_mode"?: bool}` with at least one key. A call is switch-enabling when, against the stored state at call time, it turns `enabled` or `free_mode` from `false` to `true`. A switch-enabling call SHALL always raise the confirmation dialog, also in free mode. A call that sets a switch to the value it already has, or only turns switches off, SHALL run without a dialog. `free_mode: true` SHALL fail with `invalid_state` when agent control stays off after the call. At most one switch-enabling confirmation SHALL be pending at a time; another switch-enabling call SHALL return `confirmation_pending` without raising a dialog. After the user denies a switch-enabling dialog, or it times out, further switch-enabling calls SHALL return `confirmation_cooldown` for 60 seconds. Every switch change made through `ctl` SHALL be logged and SHALL raise a toast that names the caller, whatever the toast rate limit.
 
 #### Scenario: Agent turns agent control on
 
@@ -121,15 +154,33 @@ The config SHALL hold `agent_control.enabled` (default `false`) and `agent_contr
 - **WHEN** an agent runs `nergal ctl agent-control.set enabled=false`
 - **THEN** no dialog SHALL show and the disk SHALL hold `agent_control.enabled: false`
 
+#### Scenario: Setting a switch to its current value needs no dialog
+
+- **GIVEN** agent control is on
+- **WHEN** an agent runs `nergal ctl agent-control.set enabled=true`
+- **THEN** no dialog SHALL show, the result SHALL be `{"enabled":true,"free_mode":false}`, and no `ctl:switch-changed` event SHALL be emitted
+
 #### Scenario: Free mode alone while off
 
 - **GIVEN** agent control is off
 - **WHEN** an agent runs `nergal ctl agent-control.set free_mode=true`
 - **THEN** the error reason SHALL be `invalid_state` and no dialog SHALL show
 
+#### Scenario: Second switch dialog is refused while one is pending
+
+- **GIVEN** agent control is off and a switch-enabling dialog from session `api-fix` waits for an answer
+- **WHEN** an external caller runs `nergal ctl agent-control.set enabled=true`
+- **THEN** the error reason SHALL be `confirmation_pending`, no second dialog SHALL show, and the exit code SHALL be `4`
+
+#### Scenario: Cooldown after a denied switch dialog
+
+- **GIVEN** the user clicked "Deny" on a switch-enabling dialog 10 seconds ago
+- **WHEN** an agent runs `nergal ctl agent-control.set enabled=true`
+- **THEN** the error reason SHALL be `confirmation_cooldown`, no dialog SHALL show, and after 60 seconds the same call SHALL raise the dialog again
+
 ### Requirement: Destructive commands ask the user unless free mode is on
 
-A command is destructive for a call when its rule is `always`, or when its rule is `depends` and its predicate holds for the arguments. With agent control on and free mode off, a destructive call SHALL raise the confirmation dialog before it runs. The dialog SHALL show the caller label, the command name, the arguments as escaped text and the reason it is destructive, with the buttons "Allow" and "Deny". Enter SHALL NOT allow. "Allow" SHALL run the command; "Deny" SHALL return `confirmation_denied`. No answer within 120 seconds SHALL return `confirmation_timeout` and SHALL close the dialog. With free mode on, a destructive call SHALL run without a dialog, except the switch-enabling calls of "Agents enable switches only with a confirmation". The destructive rules of the first command set SHALL be: `agent-control.set` depends (turns a switch on); `settings.set` depends (the key is `claude_binary`, `default_shell`, `hook_socket_path`, `transcripts_directory`, `summary.agent_command` or `summary.api_base_url`, or the key is `mcp_server_enabled`, `cross_session.enabled` or `agent_spawned_worktrees.enabled` with value `true`); `session.create-worktree` depends (an escalation input is present: `launch_options.permission_preset` is `bypass`, `launch_options.startup_command` is non-blank, or `launch_options.allow_skip_in_cycle` is `true`); every other command never.
+A command is destructive for a call when its rule is `always`, or when its rule is `depends` and its predicate holds for the arguments and the stored switch state. With agent control on and free mode off, a destructive call SHALL raise the confirmation dialog before it runs. The dialog SHALL show the caller label, the command name, the arguments as escaped text and the reason it is destructive, with the buttons "Allow" and "Deny". Enter SHALL NOT allow. "Allow" SHALL run the command; "Deny" SHALL return `confirmation_denied`. No answer within 90 seconds SHALL return `confirmation_timeout` and SHALL close the dialog. When the caller's connection closes while the dialog is open, the system SHALL close the dialog, SHALL NOT run the command, and SHALL log the call with outcome `cancelled`. When the webview is not ready or reloads while a confirmation waits, the call SHALL return `frontend_unavailable` and SHALL NOT run. At most 4 confirmations SHALL be pending at once, and at most 1 destructive confirmation per caller (all external callers share one caller key); a call over a limit SHALL return `confirmation_pending` without a dialog. With free mode on, a destructive call SHALL run without a dialog, except the switch-enabling calls of "Agents enable switches only with a confirmation". The destructive rules of the first command set SHALL be: `agent-control.set` depends (a switch-enabling call); `settings.set` depends (the key is `claude_binary`, `default_shell`, `hook_socket_path`, `transcripts_directory`, `summary.agent_command`, `summary.api_base_url` or `agent_spawned_worktrees.soft_worktree_cap`, or the key is `mcp_server_enabled`, `cross_session.enabled` or `agent_spawned_worktrees.enabled` with value `true`); `session.create-worktree` depends (an escalation input is present: `launch_options.permission_preset` is `bypass`, `launch_options.startup_command` is non-blank, or `launch_options.allow_skip_in_cycle` is `true`); every other command never.
 
 #### Scenario: Destructive setting asks
 
@@ -137,11 +188,47 @@ A command is destructive for a call when its rule is `always`, or when its rule 
 - **WHEN** an agent runs `nergal ctl settings.set key=claude_binary value=/opt/claude/bin/claude`
 - **THEN** the dialog SHALL show the command `settings.set` and the key `claude_binary`, and the config SHALL NOT change before the user clicks "Allow"
 
+#### Scenario: User allows
+
+- **GIVEN** agent control is on, free mode is off, and a dialog for `settings.set key=claude_binary` is open
+- **WHEN** the user clicks "Allow"
+- **THEN** the config SHALL hold the new value, the exit code SHALL be `0`, and the activity entry SHALL have confirmation `confirmed` and outcome `ok`
+
+#### Scenario: User denies a destructive call
+
+- **GIVEN** a dialog for `settings.set key=claude_binary` is open
+- **WHEN** the user clicks "Deny"
+- **THEN** the error reason SHALL be `confirmation_denied`, the config SHALL NOT change, and the activity entry SHALL have confirmation `denied` and outcome `refused`
+
 #### Scenario: Timeout refuses and closes the dialog
 
 - **GIVEN** a destructive call waits on the dialog
-- **WHEN** 120 seconds pass without an answer
-- **THEN** the error reason SHALL be `confirmation_timeout`, the dialog SHALL close, and the activity entry SHALL have confirmation `timed_out`
+- **WHEN** 90 seconds pass without an answer
+- **THEN** the error reason SHALL be `confirmation_timeout`, a `ctl:confirm-cancel` event SHALL close the dialog, and the activity entry SHALL have confirmation `timed_out`
+
+#### Scenario: Caller gives up while the dialog is open
+
+- **GIVEN** a destructive call waits on the dialog
+- **WHEN** the `nergal ctl` process is killed and its connection closes
+- **THEN** a `ctl:confirm-cancel` event SHALL close the dialog, the command SHALL NOT run even if the user had clicked "Allow" a moment later, and the activity entry SHALL have outcome `cancelled`
+
+#### Scenario: Webview unavailable fails closed
+
+- **GIVEN** agent control is on, free mode is off, and the webview never reported ready
+- **WHEN** an agent runs `nergal ctl settings.set key=claude_binary value=/opt/claude/bin/claude`
+- **THEN** the error reason SHALL be `frontend_unavailable`, the config SHALL NOT change, and the activity entry SHALL have confirmation `unavailable`
+
+#### Scenario: Reload drops pending confirmations
+
+- **GIVEN** a destructive call waits on the dialog
+- **WHEN** the webview reloads
+- **THEN** the call SHALL return `frontend_unavailable` at once, the command SHALL NOT run, and the activity entry SHALL have confirmation `unavailable`
+
+#### Scenario: One destructive dialog per caller
+
+- **GIVEN** session `api-fix` has a destructive dialog open
+- **WHEN** `api-fix` runs another destructive command
+- **THEN** the error reason SHALL be `confirmation_pending` and no second dialog SHALL show
 
 #### Scenario: Free mode runs without a dialog
 
@@ -157,7 +244,7 @@ A command is destructive for a call when its rule is `always`, or when its rule 
 
 ### Requirement: Backend to frontend command bridge
 
-A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command.
+A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. When the webview reloads, every call and confirmation still waiting SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command. Read commands SHALL NOT depend on the bridge: when the webview is not ready they SHALL answer from the backend and mark the missing fields `null`.
 
 #### Scenario: Frontend answers
 
@@ -177,9 +264,15 @@ A command with executor `frontend` SHALL run in the webview. The backend SHALL s
 - **WHEN** 10 seconds pass after `ctl:request` for `theme.set`
 - **THEN** the error reason SHALL be `frontend_timeout`, and a later `ctl_respond` for that id SHALL be ignored
 
+#### Scenario: Reload drains waiting calls
+
+- **GIVEN** a `ctl:request` for `theme.set` waits for its answer
+- **WHEN** the webview reloads
+- **THEN** the call SHALL return `frontend_unavailable` without waiting for the 10 seconds
+
 ### Requirement: Activity log
 
-The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. The value of any key whose name contains `key`, `token`, `secret` or `password` (case-insensitive) SHALL be `"***"`; the setting name in `settings.set`'s `key` argument is not a secret and SHALL stay. The whole summary SHALL be at most 400 characters. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
+The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid, cancelled and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`, `cancelled`, `unavailable`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`, `cancelled`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. The value of any argument whose name contains `key`, `token`, `secret` or `password` (case-insensitive) SHALL be `"***"`. For `settings.set`, the `key` argument names the target setting and SHALL stay; when that setting name contains `key`, `token`, `secret` or `password`, the `value` argument SHALL be `"***"`. The whole summary SHALL be at most 400 characters. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
 
 #### Scenario: A refused call is logged
 
@@ -191,6 +284,11 @@ The system SHALL record every `ctl` call in the SQLite table `agent_activity`, a
 
 - **WHEN** a call carries the arguments `{"api_key":"sk-123","prompt":"hola"}`
 - **THEN** its args_summary SHALL be `{"api_key":"***","prompt":"hola"}`
+
+#### Scenario: Value of a secret-looking setting is redacted
+
+- **WHEN** a `settings.set` call carries `{"key":"summary.api_key","value":"sk-123"}`
+- **THEN** its args_summary SHALL be `{"key":"summary.api_key","value":"***"}`
 
 #### Scenario: Long strings are cut
 
@@ -228,7 +326,7 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 ### Requirement: Settings commands
 
-`settings.list` SHALL return every settable key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. An unknown key SHALL return `unknown_setting`. A value that does not deserialize into the config SHALL return `invalid_args` and SHALL NOT write. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` and `custom_themes` SHALL return `not_settable` with the hint `use theme.set`. The key `keymap_overrides` SHALL return `not_settable` until a later change adds collision checks. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. Every successful write SHALL emit `config:changed`.
+`settings.set` SHALL change only the keys of one explicit allowlist of settable leaf paths, kept in the registry with each key's value type, destructive flag and route (plain write or dedicated side-effect logic). A path that is not in the allowlist SHALL return `not_settable` when it exists in the serialized config (including every object key such as `agent_control`, `summary` and `cross_session`, and every descendant of an object) and `unknown_setting` when it does not exist. `settings.list` SHALL return every allowlisted key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. A value of the wrong type for the allowlisted key SHALL return `invalid_args` and SHALL NOT write. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` and `custom_themes` SHALL return `not_settable` with the hint `use theme.set`. The key `keymap_overrides` SHALL return `not_settable` until a later change adds collision checks. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. Every successful write SHALL emit `config:changed`. Every serialized leaf of the default config SHALL be classified as allowlisted or not settable, so a new config field cannot become settable by default.
 
 #### Scenario: Set a plain key
 
@@ -252,6 +350,29 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **WHEN** an agent runs `nergal ctl settings.set key=theme_mode value='"v1-light"'`
 - **THEN** the error reason SHALL be `not_settable` and the hint SHALL be `use theme.set`
 
+#### Scenario: Whole-object write of the switches is refused
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl settings.set key=agent_control value='{"enabled":true,"free_mode":true}'`
+- **THEN** the error reason SHALL be `not_settable`, no dialog SHALL show, and the disk SHALL hold `agent_control.free_mode: false`
+
+#### Scenario: Whole-object write of a code-execution section is refused
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl settings.set key=summary value='{"agent_command":"sh -c id"}'`
+- **THEN** the error reason SHALL be `not_settable` and the disk SHALL keep the old `summary.agent_command`
+
+#### Scenario: Whole-object write of a capability section is refused
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl settings.set key=cross_session value='{"enabled":true}'`
+- **THEN** the error reason SHALL be `not_settable` and `cross_session.enabled` SHALL keep its old value
+
+#### Scenario: Unknown key
+
+- **WHEN** an agent runs `nergal ctl settings.set key=nope value=1`
+- **THEN** the error reason SHALL be `unknown_setting`
+
 ### Requirement: Theme commands
 
 `theme.list` SHALL return `{"current": <id>, "themes": [{"id","label","custom":bool}]}` with every visible built-in theme and every custom theme. `theme.set` SHALL take `{"id": string}`. An id that is not a built-in or custom theme SHALL return `unknown_theme` and SHALL NOT write. A known id SHALL be applied to the UI and to the agents' palette as the Appearance picker does, and SHALL be saved as `theme_mode`.
@@ -269,7 +390,7 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 ### Requirement: Workspace and session read commands
 
-`workspace.list` SHALL return every workspace as `{id, name, repo_path, is_git}`. `session.list` SHALL take `{"workspace_id"?: string}` and SHALL return each session as `{id, name, workspace_id, agent, worktree_path, is_live, is_open}`; `is_open` SHALL be true when the session has a tab.
+`workspace.list` SHALL return every workspace as `{id, name, repo_path, is_git}`. `session.list` SHALL take `{"workspace_id"?: string}` and SHALL return each session as `{id, name, workspace_id, agent, worktree_path, is_live, is_open}`; `is_open` SHALL be true when the session has a tab, false when it has none, and `null` when the webview is not ready. `session.list` SHALL NOT fail because the webview is not ready.
 
 #### Scenario: Filter by workspace
 
@@ -277,9 +398,15 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **WHEN** an agent runs `nergal ctl session.list workspace_id=W1 --json`
 - **THEN** the result SHALL hold exactly the sessions `a` and `b`
 
+#### Scenario: Listing without a ready webview
+
+- **GIVEN** agent control is on and the webview never reported ready
+- **WHEN** an agent runs `nergal ctl session.list --json`
+- **THEN** the result SHALL be `ok`, and every entry SHALL carry `"is_open":null`
+
 ### Requirement: Create a worktree session with its first prompt
 
-`session.create-worktree` SHALL take `{"prompt": string, "workspace_id"?: string, "session_id"?: string, "branch_name"?: string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "placement"?: "focused"|"side"}`. `session_id` SHALL select that session's workspace. With neither, an identified caller SHALL use its own session's workspace; an external caller SHALL get `invalid_args`. The command SHALL create the worktree and the session with the same machinery as the worktree gate approval, SHALL deliver `prompt` as the session's first turn, SHALL open the session with `placement` (default `focused`), and SHALL return `{session_id, name, workspace_id, worktree_path}` after the session is open. It SHALL NOT require `agent_spawned_worktrees.enabled`. It SHALL NOT show the worktree gate. A blank prompt SHALL return `invalid_args`. An unknown or non-git workspace SHALL return `invalid_workspace`. An unknown agent SHALL return `invalid_args`. A slug collision, a create failure and a spawn failure SHALL behave as in the worktree gate approval and SHALL return `failed` with the reason.
+`session.create-worktree` SHALL take `{"prompt": string, "workspace_id"?: string, "session_id"?: string, "branch_name"?: string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "placement"?: "focused"|"side"}`. `session_id` SHALL select that session's workspace. With neither, an identified caller SHALL use its own session's workspace; an external caller SHALL get `invalid_args`. The command SHALL create the worktree and the session with the same machinery as the worktree gate approval, SHALL deliver `prompt` as the session's first turn, SHALL open the session with `placement` (default `focused`), and SHALL return `{session_id, name, workspace_id, worktree_path}` after the session is open. It SHALL NOT require `agent_spawned_worktrees.enabled`. It SHALL NOT show the worktree gate. A blank prompt SHALL return `invalid_args`. An unknown or non-git workspace SHALL return `invalid_workspace`. An unknown agent SHALL return `invalid_args`. When the webview is not ready, it SHALL return `frontend_unavailable` before it creates anything. A slug collision, a create failure and a spawn failure SHALL behave as in the worktree gate approval and SHALL return `failed` with the reason. Each created session SHALL get a unique id even when several are created in the same second. Before it creates anything, the command SHALL check three limits and return a refusal when one fails: the workspace's worktree count SHALL be below the cap (`agent_spawned_worktrees.soft_worktree_cap` when above zero, else 8) with `worktree_limit`, the free disk SHALL be at least 2 GiB with `worktree_limit`, and the caller SHALL have created at most 6 sessions in the last 60 seconds with `rate_limited`.
 
 #### Scenario: Create and tell it what to do
 
@@ -305,6 +432,36 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **WHEN** an agent runs `nergal ctl session.create-worktree workspace_id=W1 prompt=go`
 - **THEN** the session SHALL be created
 
+#### Scenario: Two sessions in the same second
+
+- **GIVEN** agent control is on and the clock reads the same second for both calls
+- **WHEN** an agent runs `session.create-worktree` twice with `branch_name=a` and `branch_name=b`
+- **THEN** both calls SHALL succeed with different session ids
+
+#### Scenario: Worktree cap reached
+
+- **GIVEN** agent control is on, `agent_spawned_worktrees.soft_worktree_cap` is `3`, and workspace `W1` already has 3 worktrees
+- **WHEN** an agent runs `nergal ctl session.create-worktree workspace_id=W1 prompt=go`
+- **THEN** the error reason SHALL be `worktree_limit`, the exit code SHALL be `4`, and no worktree SHALL be created
+
+#### Scenario: Low disk space
+
+- **GIVEN** agent control is on and the workspace volume has 1 GiB free
+- **WHEN** an agent runs `nergal ctl session.create-worktree workspace_id=W1 prompt=go`
+- **THEN** the error reason SHALL be `worktree_limit` and no worktree SHALL be created
+
+#### Scenario: Spawn rate limit
+
+- **GIVEN** agent control is on and session `api-fix` created 6 sessions in the last 60 seconds
+- **WHEN** `api-fix` runs `session.create-worktree` again
+- **THEN** the error reason SHALL be `rate_limited` and no worktree SHALL be created
+
+#### Scenario: Create without a ready webview
+
+- **GIVEN** agent control is on and the webview never reported ready
+- **WHEN** an agent runs `nergal ctl session.create-worktree workspace_id=W1 prompt=go`
+- **THEN** the error reason SHALL be `frontend_unavailable` and no worktree SHALL exist
+
 ### Requirement: Open and close sessions
 
 `session.open` SHALL take `{"session_id": string, "placement"?: "focused"|"side"}` and SHALL activate the session as a sidebar click does: a session without a live agent SHALL resume in continue mode. `session.close` SHALL take `{"session_id": string}` and SHALL soft-close the session as the close-session action does, with its undo toast. An unknown id SHALL return `unknown_session`. `session.close` on a session without a tab SHALL return `not_open`.
@@ -326,6 +483,12 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **WHEN** an agent runs `nergal ctl session.open session_id=nope`
 - **THEN** the error reason SHALL be `unknown_session`
 
+#### Scenario: Close a session without a tab
+
+- **GIVEN** agent control is on and session `S` exists without a tab
+- **WHEN** an agent runs `nergal ctl session.close session_id=S`
+- **THEN** the error reason SHALL be `not_open` and nothing SHALL change
+
 ### Requirement: Agent control settings section
 
 Settings → MCP SHALL show an "Agent control" group with two switches: "Agent control" and "Free mode". "Free mode" SHALL be disabled while "Agent control" is off. Each switch SHALL save at once through `agent_control_set`, without the Settings Save button. Turning "Free mode" on from the UI SHALL first ask the user to confirm. The group SHALL show an "Open agent activity" button. The switches SHALL follow `config:changed`, so a change made through `ctl` shows without reopening Settings.
@@ -344,13 +507,19 @@ Settings → MCP SHALL show an "Agent control" group with two switches: "Agent c
 
 ### Requirement: Coverage ledger
 
-The repository SHALL hold a coverage ledger that puts every Tauri command in the app's invoke handler list and every shortcut action id in exactly one category: `covered` (with the ctl command name), `pending` (with the Linear id of the sub-issue that covers it), `not_agent_facing` (with a reason) or `frozen` (ClickUp). A test SHALL fail when a command or action is missing from the ledger, appears twice, or names a ctl command that is not in the registry.
+The repository SHALL hold a coverage ledger that puts every Tauri command in the app's invoke handler list and every shortcut action id in exactly one category: `covered` (with the ctl command name), `pending` (with the Linear id of the sub-issue that covers it), `not_agent_facing` (with a reason) or `frozen` (ClickUp). A test SHALL fail when a command or action is missing from the ledger, appears twice, or names a ctl command that is not in the registry. The test SHALL read every entry of the invoke handler list, the last one included, whether or not it ends with a comma.
 
 #### Scenario: New Tauri command without a ledger entry
 
 - **GIVEN** a developer adds the Tauri command `foo_bar` to the invoke handler list
 - **WHEN** the test suite runs
 - **THEN** the coverage ledger test SHALL fail and name `foo_bar`
+
+#### Scenario: Last handler entry is read
+
+- **GIVEN** the final entry of the invoke handler list has no trailing comma
+- **WHEN** the test suite runs
+- **THEN** that entry SHALL be among the parsed names and SHALL need a ledger entry
 
 #### Scenario: Covered entry points to a real command
 

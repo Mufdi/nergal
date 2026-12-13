@@ -1,5 +1,8 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
+use super::registry_args::{self as args, no_args, object};
 use crate::config::AgentControlConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +24,13 @@ pub enum DestructiveRule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precheck {
     CreateWorktree,
+    CreateSession,
+    SendTarget,
+    ResumeTarget,
+    OpenTarget,
+    ApproveRequest,
+    DeleteSession,
+    DeleteWorkspace,
 }
 
 pub struct CommandSpec {
@@ -36,19 +46,6 @@ pub struct CommandSpec {
 }
 
 const FRONTEND_WAIT_SECS: u64 = 10;
-
-fn object(properties: Value, required: &[&str]) -> Value {
-    json!({
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": false,
-    })
-}
-
-fn no_args() -> Value {
-    object(json!({}), &[])
-}
 
 fn help_args() -> Value {
     object(
@@ -176,12 +173,6 @@ pub fn has_escalation_input(args: &Value) -> bool {
         || launch_option(args, "allow_skip_in_cycle").and_then(Value::as_bool) == Some(true)
 }
 
-/// The stored options live in the database, so `execute` decides this rule where it can read
-/// them; the arguments alone never make `session.open` destructive.
-fn decided_from_stored_session(_: &Value, _: &AgentControlConfig) -> bool {
-    false
-}
-
 fn create_worktree_is_destructive(args: &Value, _: &AgentControlConfig) -> bool {
     has_escalation_input(args)
 }
@@ -234,24 +225,81 @@ const fn spec(
     }
 }
 
-static REGISTRY: [CommandSpec; 16] = [
+const fn frontend_spec(
+    name: &'static str,
+    summary: &'static str,
+    args_schema: fn() -> Value,
+    destructive: DestructiveRule,
+    read_only: bool,
+) -> CommandSpec {
     spec(
+        name,
+        summary,
+        args_schema,
+        destructive,
+        read_only,
+        Executor::Frontend,
+    )
+}
+
+const fn backend_spec(
+    name: &'static str,
+    summary: &'static str,
+    args_schema: fn() -> Value,
+    destructive: DestructiveRule,
+    read_only: bool,
+) -> CommandSpec {
+    spec(
+        name,
+        summary,
+        args_schema,
+        destructive,
+        read_only,
+        Executor::Backend,
+    )
+}
+
+const fn internal_spec(
+    name: &'static str,
+    summary: &'static str,
+    args_schema: fn() -> Value,
+    read_only: bool,
+) -> CommandSpec {
+    CommandSpec {
+        public: false,
+        ..frontend_spec(
+            name,
+            summary,
+            args_schema,
+            DestructiveRule::Never,
+            read_only,
+        )
+    }
+}
+
+const fn with_precheck(spec: CommandSpec, precheck: Precheck) -> CommandSpec {
+    CommandSpec {
+        precheck: Some(precheck),
+        ..spec
+    }
+}
+
+static REGISTRY: &[CommandSpec] = &[
+    backend_spec(
         "help",
         "List the commands, or describe one",
         help_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "agent-control.status",
         "Show the agent control and free mode switches",
         no_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "agent-control.set",
         "Turn agent control or free mode on or off; turning one on asks the user",
         agent_control_set_args,
@@ -260,25 +308,22 @@ static REGISTRY: [CommandSpec; 16] = [
             predicate: agent_control_set_is_destructive,
         },
         false,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "settings.list",
         "List the settings that settings.set can change",
         no_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "settings.get",
         "Read the whole config or one setting",
         settings_get_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "settings.set",
         "Change one allowlisted setting",
         settings_set_args,
@@ -287,43 +332,37 @@ static REGISTRY: [CommandSpec; 16] = [
             predicate: settings_set_is_destructive,
         },
         false,
-        Executor::Backend,
     ),
-    spec(
+    frontend_spec(
         "theme.list",
         "List the themes and the current one",
         no_args,
         DestructiveRule::Never,
         true,
-        Executor::Frontend,
     ),
-    spec(
+    frontend_spec(
         "theme.set",
         "Apply a theme",
         theme_set_args,
         DestructiveRule::Never,
         false,
-        Executor::Frontend,
     ),
-    spec(
+    backend_spec(
         "workspace.list",
         "List the workspaces",
         no_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "session.list",
         "List the sessions, optionally of one workspace",
         session_list_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
-    CommandSpec {
-        precheck: Some(Precheck::CreateWorktree),
-        ..spec(
+    with_precheck(
+        backend_spec(
             "session.create-worktree",
             "Create a worktree session and send it a first prompt",
             create_worktree_args,
@@ -332,75 +371,469 @@ static REGISTRY: [CommandSpec; 16] = [
                 predicate: create_worktree_is_destructive,
             },
             false,
-            Executor::Backend,
-        )
-    },
-    spec(
-        "session.open",
-        "Open a session in the window",
-        open_args,
-        DestructiveRule::Depends {
-            when: "the session is inactive and its stored launch options use the bypass preset, a startup command or skip-in-cycle",
-            predicate: decided_from_stored_session,
-        },
-        false,
-        Executor::Backend,
+        ),
+        Precheck::CreateWorktree,
     ),
-    spec(
+    with_precheck(
+        backend_spec(
+            "session.open",
+            "Open a session in the window",
+            open_args,
+            DestructiveRule::Depends {
+                when: "the session is inactive and its stored launch options run without approval prompts",
+                predicate: args::decided_by_precheck,
+            },
+            false,
+        ),
+        Precheck::OpenTarget,
+    ),
+    backend_spec(
         "session.close",
         "Close a session's tab",
         close_args,
         DestructiveRule::Never,
         false,
-        Executor::Backend,
     ),
-    spec(
+    backend_spec(
         "activity.list",
         "List the agent activity log, newest first",
         activity_list_args,
         DestructiveRule::Never,
         true,
-        Executor::Backend,
     ),
     CommandSpec {
         public: false,
-        ..spec(
+        ..frontend_spec(
             "session.activate-new",
             "Open a session the backend just created",
             activate_new_args,
             DestructiveRule::Never,
             false,
-            Executor::Frontend,
         )
     },
     CommandSpec {
         public: false,
-        ..spec(
+        ..frontend_spec(
             "session.tabs",
             "List the session ids that have a tab",
             no_args,
             DestructiveRule::Never,
             true,
-            Executor::Frontend,
         )
     },
+    backend_spec(
+        "workspace.get",
+        "Read one workspace with its sessions and env shell suggestions",
+        args::workspace_only_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    backend_spec(
+        "workspace.create",
+        "Add a directory as a workspace; an existing path returns the existing workspace",
+        args::workspace_create_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    with_precheck(
+        backend_spec(
+            "workspace.delete",
+            "Delete a workspace through the sidebar flow, with its Undo window",
+            args::workspace_only_args,
+            DestructiveRule::Always,
+            false,
+        ),
+        Precheck::DeleteWorkspace,
+    ),
+    backend_spec(
+        "workspace.reorder",
+        "Set the order of the workspaces in the sidebar",
+        args::workspace_reorder_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    backend_spec(
+        "workspace.set-openspec-dir",
+        "Set or clear the OpenSpec directory of a workspace",
+        args::workspace_dir_args,
+        DestructiveRule::Depends {
+            when: "the call sets a directory the app reads and writes",
+            predicate: args::dir_is_set,
+        },
+        false,
+    ),
+    backend_spec(
+        "workspace.set-plans-dir",
+        "Set or clear the plans directory of a workspace",
+        args::workspace_dir_args,
+        DestructiveRule::Depends {
+            when: "the call sets a directory the app reads and writes",
+            predicate: args::dir_is_set,
+        },
+        false,
+    ),
+    backend_spec(
+        "workspace.set-env-shells",
+        "Set the env shell suggestions of a workspace",
+        args::workspace_env_shells_args,
+        DestructiveRule::Depends {
+            when: "a suggestion carries a command that runs in a shell",
+            predicate: args::workspace_env_shells_is_destructive,
+        },
+        false,
+    ),
+    backend_spec(
+        "workspace.init-git",
+        "Run git init in a workspace that is not a repository; idempotent",
+        args::workspace_only_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    with_precheck(
+        backend_spec(
+            "session.create",
+            "Create a session in a workspace, with an optional first prompt",
+            args::session_create_args,
+            DestructiveRule::Depends {
+                when: "a launch option bypasses permissions or runs a startup command, or an env shell carries a command",
+                predicate: args::session_create_is_destructive,
+            },
+            false,
+        ),
+        Precheck::CreateSession,
+    ),
+    backend_spec(
+        "session.rename",
+        "Rename a session",
+        args::session_rename_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    with_precheck(
+        backend_spec(
+            "session.delete",
+            "Delete a session through the sidebar flow, with its Undo window",
+            args::session_only_args,
+            DestructiveRule::Always,
+            false,
+        ),
+        Precheck::DeleteSession,
+    ),
+    with_precheck(
+        backend_spec(
+            "session.send",
+            "Type a prompt into a live session that is idle; nothing is queued",
+            args::session_send_args,
+            DestructiveRule::Depends {
+                when: "the target runs without approval prompts",
+                predicate: args::decided_by_precheck,
+            },
+            false,
+        ),
+        Precheck::SendTarget,
+    ),
+    with_precheck(
+        backend_spec(
+            "session.resume",
+            "Revive a session that has no live terminal and no open tab",
+            args::session_resume_args,
+            DestructiveRule::Depends {
+                when: "the revived session runs without approval prompts",
+                predicate: args::decided_by_precheck,
+            },
+            false,
+        ),
+        Precheck::ResumeTarget,
+    ),
+    backend_spec(
+        "session.set-env-shells",
+        "Set the env shells of a session",
+        args::session_env_shells_args,
+        DestructiveRule::Depends {
+            when: "an env shell carries a command that runs in a shell",
+            predicate: args::session_env_shells_is_destructive,
+        },
+        false,
+    ),
+    backend_spec(
+        "session.search-output",
+        "Search the terminal output of a live session",
+        args::session_search_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    backend_spec(
+        "worktree.list",
+        "List the worktree requests waiting for approval",
+        no_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    with_precheck(
+        backend_spec(
+            "worktree.approve",
+            "Approve a worktree request, optionally editing it",
+            args::worktree_approve_args,
+            DestructiveRule::Always,
+            false,
+        ),
+        Precheck::ApproveRequest,
+    ),
+    backend_spec(
+        "worktree.deny",
+        "Deny a worktree request",
+        args::request_only_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "layout.get",
+        "Read the panes, panels, quake, zen and sidebar state of the window",
+        no_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    frontend_spec(
+        "layout.set",
+        "Open or collapse the sidebar and the right panel, or set fullscreen",
+        args::layout_set_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "pane.split",
+        "Show a session in a new pane beside the focused one",
+        args::pane_split_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "pane.close",
+        "Close a session pane; the session keeps running",
+        args::pane_close_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "pane.close-shell",
+        "Close a shell pane, which ends the shell",
+        args::pane_close_shell_args,
+        DestructiveRule::Always,
+        false,
+    ),
+    frontend_spec(
+        "pane.focus",
+        "Focus a pane by index, direction or session",
+        args::pane_focus_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "pane.open-shell",
+        "Open a shell pane beside the focused one",
+        no_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "panel.open",
+        "Open a view of the right panel; never closes one",
+        args::panel_open_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "panel.close",
+        "Close the open view of the right panel",
+        no_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "tab.list",
+        "List the tabs of the right panel",
+        no_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    frontend_spec(
+        "tab.open",
+        "Open a file, diff or transcript tab",
+        args::tab_open_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "tab.reopen",
+        "Reopen the last closed tab",
+        no_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "tab.focus",
+        "Focus a tab by id or by direction",
+        args::tab_focus_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "tab.close",
+        "Close a tab; a tab with unsaved edits needs discard",
+        args::tab_close_args,
+        DestructiveRule::Depends {
+            when: "the call discards unsaved edits",
+            predicate: args::tab_close_is_destructive,
+        },
+        false,
+    ),
+    frontend_spec(
+        "quake.set",
+        "Open or close the quake terminal of the active session",
+        args::open_flag_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "quake.shell-new",
+        "Add a shell to the quake terminal",
+        no_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "quake.shell-focus",
+        "Focus a quake shell by id or direction",
+        args::quake_shell_focus_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "quake.shell-close",
+        "Close a quake shell, which ends it",
+        args::quake_shell_close_args,
+        DestructiveRule::Always,
+        false,
+    ),
+    frontend_spec(
+        "zen.set",
+        "Open or close the Zen view of the active panel",
+        args::open_flag_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "settings.open",
+        "Open the Settings panel, optionally at a section",
+        args::settings_open_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "settings.close",
+        "Close the Settings panel",
+        no_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    frontend_spec(
+        "palette.set",
+        "Open or close the command palette",
+        args::open_flag_args,
+        DestructiveRule::Never,
+        false,
+    ),
+    backend_spec(
+        "ui.actions",
+        "List every keyboard action with its class and destructive rule",
+        no_args,
+        DestructiveRule::Never,
+        true,
+    ),
+    frontend_spec(
+        "ui.action",
+        "Run a keyboard action by id; prefer the typed command when one exists",
+        args::ui_action_args,
+        DestructiveRule::Depends {
+            when: "the action deletes or ships something, or closes a shell or a session tab",
+            predicate: args::ui_action_is_destructive,
+        },
+        false,
+    ),
+    internal_spec(
+        "ui.pending-deletes",
+        "List the ids in their delete grace window",
+        no_args,
+        true,
+    ),
+    internal_spec(
+        "ui.workspace-upsert",
+        "Add or replace a workspace in the sidebar",
+        args::ui_workspace_upsert_args,
+        false,
+    ),
+    internal_spec(
+        "ui.workspaces-reordered",
+        "Apply a workspace order to the sidebar",
+        args::ui_workspaces_reordered_args,
+        false,
+    ),
+    internal_spec(
+        "ui.session-renamed",
+        "Apply a session name to the sidebar",
+        args::ui_session_renamed_args,
+        false,
+    ),
+    internal_spec(
+        "ui.workspace-delete",
+        "Start the delete flow of a workspace",
+        args::workspace_only_args,
+        false,
+    ),
+    internal_spec(
+        "ui.session-delete",
+        "Start the delete flow of a session",
+        args::session_only_args,
+        false,
+    ),
+    internal_spec(
+        "ui.openspec-retarget",
+        "Point the OpenSpec watcher at the directory of a workspace",
+        args::workspace_only_args,
+        false,
+    ),
 ];
 
-#[allow(dead_code)]
-pub fn execution_allowance(_command: &str) -> std::time::Duration {
-    unimplemented!("execution_allowance")
+const CREATING_COMMANDS: [&str; 4] = [
+    "session.create",
+    "session.create-worktree",
+    "session.resume",
+    "worktree.approve",
+];
+
+const CREATING_ALLOWANCE: Duration = Duration::from_secs(60);
+const BUDGET_MARGIN: Duration = Duration::from_secs(5);
+
+pub fn execution_allowance(command: &str) -> Duration {
+    if CREATING_COMMANDS.contains(&command) {
+        return CREATING_ALLOWANCE;
+    }
+    Duration::from_secs(find(command).map_or(FRONTEND_WAIT_SECS, |spec| spec.timeout_secs))
 }
 
-#[allow(dead_code)]
-pub fn confirm_wait(
-    _budget: super::CallBudget,
-    _allowance: std::time::Duration,
-) -> std::time::Duration {
-    unimplemented!("confirm_wait")
+/// An Allow must leave the command its whole allowance inside the client's budget, so the
+/// dialog closes early enough for that.
+pub fn confirm_wait(budget: super::CallBudget, allowance: Duration) -> Duration {
+    super::CONFIRM_TIMEOUT.min(
+        budget
+            .total
+            .saturating_sub(allowance)
+            .saturating_sub(BUDGET_MARGIN),
+    )
 }
 
 pub fn registry() -> &'static [CommandSpec] {
-    &REGISTRY
+    REGISTRY
 }
 
 pub fn find(name: &str) -> Option<&'static CommandSpec> {

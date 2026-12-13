@@ -179,3 +179,7 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 | 10 | Annotations table conflicts with FRI-691 (33 tools) | Whichever archives second rebases to 35; noted in design Risks. |
 | 11 | Skill removal deletes a user's own file | Marker check before delete; test with an unmarked file. |
 | 11 | Startup reconcile removes the skill of a user who edited it | Same marker rule; an edited marked file is rewritten on enable only, removed on disable. |
+
+## Task 0.2 result: Claude Code default MCP tool timeout
+
+The Claude Code MCP documentation (code.claude.com/docs/en/mcp, section on time limits for MCP tool calls) states that when `MCP_TOOL_TIMEOUT` is unset the limit is about 28 hours. That is far above the 120 s call budget, so Nergal sets no `MCP_TOOL_TIMEOUT` at launch. The rule stays: Nergal never lowers a value and would only raise a user value below the budget. `MCP_TIMEOUT` (60 s) is the start-of-response limit for HTTP, SSE and connector servers; the Nergal shim is a stdio server, so it does not apply.

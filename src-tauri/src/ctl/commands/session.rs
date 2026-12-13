@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -7,30 +7,20 @@ use crate::ctl::CtlError;
 use crate::ctl::auto_approve::activate_placed;
 use crate::ctl::host::{Activation, ActivationKind, CtlHost, DeferredActivation};
 use crate::ctl::registry::launch_option;
-use crate::ctl::spawn_guard::{SpawnKind, SpawnLimit, SpawnRequest, SpawnTicket};
+use crate::ctl::spawn_guard::{AutoDenied, SpawnKind, SpawnLimit, SpawnRequest, SpawnTicket};
 use crate::db::SharedDb;
 use crate::mcp::worktree_sessions::{PendingWorktreeRequest, RequestKind};
 use crate::mcp::{CallerInfo, DaemonContext};
 
-const FRONTEND_WAIT: Duration = Duration::from_secs(10);
+use super::common::{FRONTEND_WAIT, failed, required_str};
 
-fn failed(error: impl std::fmt::Display) -> CtlError {
-    CtlError::new("failed", format!("{error:#}"))
-}
-
-fn required_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, CtlError> {
-    args.get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| CtlError::new("invalid_args", format!("`{name}` is required")))
-}
-
-fn placement(args: &Value) -> &str {
+pub(super) fn placement(args: &Value) -> &str {
     args.get("placement")
         .and_then(Value::as_str)
         .unwrap_or("focused")
 }
 
-async fn open_tabs(host: &dyn CtlHost) -> Option<HashSet<String>> {
+pub(super) async fn open_tabs(host: &dyn CtlHost) -> Option<HashSet<String>> {
     if !host.frontend_ready() {
         return None;
     }
@@ -71,7 +61,7 @@ pub async fn list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> 
     Ok(Value::Array(sessions))
 }
 
-fn limit_error(limit: SpawnLimit) -> CtlError {
+pub(super) fn limit_error(limit: SpawnLimit) -> CtlError {
     match limit {
         SpawnLimit::WorktreeCap => CtlError::new(
             "worktree_limit",
@@ -157,6 +147,111 @@ fn resolve_target(
     })
 }
 
+pub(super) fn launch_options_from(
+    args: &Value,
+) -> Result<Option<crate::models::LaunchOptions>, CtlError> {
+    let mut options = serde_json::Map::new();
+    for name in [
+        "permission_preset",
+        "startup_command",
+        "allow_skip_in_cycle",
+    ] {
+        if let Some(value) = launch_option(args, name) {
+            options.insert(name.to_string(), value.clone());
+        }
+    }
+    if options.is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_value(Value::Object(options))
+        .map(Some)
+        .map_err(|e| CtlError::new("invalid_args", format!("launch_options: {e}")))
+}
+
+fn auto_cap_error() -> CtlError {
+    CtlError::new(
+        "rate_limited",
+        "too many sessions started by agents without a dialog are still open",
+    )
+    .with_hint("close some of them, or ask the user to confirm the call in a dialog")
+}
+
+async fn spawn_request_inputs(
+    ctx: &DaemonContext,
+    repo: &std::path::Path,
+    kind: SpawnKind,
+) -> SpawnInputs {
+    if kind == SpawnKind::Create {
+        return spawn_inputs(ctx, repo).await;
+    }
+    SpawnInputs {
+        free_disk: 0,
+        worktree_count: None,
+        soft_cap: 0,
+    }
+}
+
+/// The limits that must pass before any dialog, so a call that cannot succeed never asks.
+pub(crate) async fn check_spawn(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    workspace_id: &str,
+    repo: &std::path::Path,
+    kind: SpawnKind,
+) -> Result<(), CtlError> {
+    let inputs = spawn_request_inputs(ctx, repo, kind).await;
+    ctx.ctl
+        .spawn_guard
+        .check(&SpawnRequest {
+            caller_key: &caller.key(),
+            workspace_id,
+            kind,
+            free_disk: inputs.free_disk,
+            worktree_count: inputs.worktree_count,
+            soft_cap: inputs.soft_cap,
+            now: Instant::now(),
+        })
+        .map_err(limit_error)
+}
+
+/// A call the user confirmed in a dialog takes a plain ticket; any other call shares the
+/// global budget of sessions started without a human, so a chain of agents cannot fan out.
+pub(crate) async fn acquire_ticket(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    workspace_id: &str,
+    repo: &std::path::Path,
+    kind: SpawnKind,
+    confirmed: bool,
+) -> Result<SpawnTicket, CtlError> {
+    let inputs = spawn_request_inputs(ctx, repo, kind).await;
+    let key = caller.key();
+    let request = SpawnRequest {
+        caller_key: &key,
+        workspace_id,
+        kind,
+        free_disk: inputs.free_disk,
+        worktree_count: inputs.worktree_count,
+        soft_cap: inputs.soft_cap,
+        now: Instant::now(),
+    };
+    if confirmed {
+        return ctx
+            .ctl
+            .spawn_guard
+            .try_acquire(&request)
+            .map_err(limit_error);
+    }
+    let live = ctx.agents.live_session_ids();
+    ctx.ctl
+        .spawn_guard
+        .try_acquire_auto(&request, &|id| live.contains(id))
+        .map_err(|denied| match denied {
+            AutoDenied::Limit(limit) => limit_error(limit),
+            AutoDenied::Cap => auto_cap_error(),
+        })
+}
+
 fn build_request(
     caller: &CallerInfo,
     args: &Value,
@@ -178,24 +273,7 @@ fn build_request(
         ));
     }
 
-    let mut options = serde_json::Map::new();
-    for name in [
-        "permission_preset",
-        "startup_command",
-        "allow_skip_in_cycle",
-    ] {
-        if let Some(value) = launch_option(args, name) {
-            options.insert(name.to_string(), value.clone());
-        }
-    }
-    let launch_options: Option<crate::models::LaunchOptions> = if options.is_empty() {
-        None
-    } else {
-        Some(
-            serde_json::from_value(Value::Object(options))
-                .map_err(|e| CtlError::new("invalid_args", format!("launch_options: {e}")))?,
-        )
-    };
+    let launch_options = launch_options_from(args)?;
     let permission_preset = launch_options
         .as_ref()
         .and_then(|lo| serde_json::to_value(lo.permission_preset).ok())
@@ -230,8 +308,6 @@ fn build_request(
     })
 }
 
-/// The checks that must pass before any dialog or build; `execute` runs them
-/// ahead of the confirmation so a call that cannot succeed never asks.
 pub async fn check_create(
     ctx: &DaemonContext,
     caller: &CallerInfo,
@@ -241,19 +317,14 @@ pub async fn check_create(
         // The executor reports the precise reason; a bad target is not a limit.
         return Ok(());
     };
-    let inputs = spawn_inputs(ctx, &target.repo_path).await;
-    ctx.ctl
-        .spawn_guard
-        .check(&SpawnRequest {
-            caller_key: &caller.key(),
-            workspace_id: &target.workspace_id,
-            kind: SpawnKind::Create,
-            free_disk: inputs.free_disk,
-            worktree_count: inputs.worktree_count,
-            soft_cap: inputs.soft_cap,
-            now: Instant::now(),
-        })
-        .map_err(limit_error)
+    check_spawn(
+        ctx,
+        caller,
+        &target.workspace_id,
+        &target.repo_path,
+        SpawnKind::Create,
+    )
+    .await
 }
 
 pub async fn create_worktree(
@@ -261,26 +332,36 @@ pub async fn create_worktree(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<Value, CtlError> {
+    create_worktree_confirmed(ctx, caller, args, false).await
+}
+
+pub async fn create_worktree_confirmed(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    confirmed: bool,
+) -> Result<Value, CtlError> {
     let target = resolve_target(ctx, caller, args)?;
     let request = build_request(caller, args, &target)?;
 
-    let inputs = spawn_inputs(ctx, &target.repo_path).await;
-    let ticket: SpawnTicket = ctx
-        .ctl
-        .spawn_guard
-        .try_acquire(&SpawnRequest {
-            caller_key: &caller.key(),
-            workspace_id: &target.workspace_id,
-            kind: SpawnKind::Create,
-            free_disk: inputs.free_disk,
-            worktree_count: inputs.worktree_count,
-            soft_cap: inputs.soft_cap,
-            now: Instant::now(),
-        })
-        .map_err(limit_error)?;
+    let ticket = acquire_ticket(
+        ctx,
+        caller,
+        &target.workspace_id,
+        &target.repo_path,
+        SpawnKind::Create,
+        confirmed,
+    )
+    .await?;
     let built = ctx.ctl.host.build_worktree(request).await;
+    let session = match built {
+        Ok(session) => {
+            ticket.register_session(&session.id);
+            session
+        }
+        Err(reason) => return Err(failed(reason)),
+    };
     drop(ticket);
-    let session = built.map_err(failed)?;
 
     let activation = activate_placed(
         &*ctx.ctl.host,

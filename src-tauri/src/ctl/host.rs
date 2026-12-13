@@ -24,11 +24,19 @@ pub enum ConfirmOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetailLine {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmPrompt {
     pub caller_label: String,
     pub command: String,
     pub args_pretty: String,
     pub why: String,
+    #[serde(default)]
+    pub details: Vec<DetailLine>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

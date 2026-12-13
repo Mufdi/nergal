@@ -81,7 +81,13 @@ pub fn set(
                     "was_free_mode": previous.free_mode,
                 }),
             );
-            Ok(state_json(next))
+            let mut state = state_json(next);
+            if let Some(targets) = &ctx.ctl.skill_targets
+                && next.enabled != previous.enabled
+            {
+                state["skill"] = crate::agent_skill::sync_both(targets, next.enabled).to_json();
+            }
+            Ok(state)
         }
         (Err(_), Some(Stop::Unchanged(current))) => Ok(state_json(current)),
         (Err(_), Some(Stop::Refused(refusal))) => Err(refusal),

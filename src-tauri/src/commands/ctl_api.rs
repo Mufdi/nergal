@@ -70,11 +70,16 @@ fn set_agent_control(
     free_mode: Option<bool>,
 ) -> Result<AgentControlConfig, String> {
     check_respond_origin(label)?;
-    Config::update(|config| {
+    let before = Config::load().agent_control.enabled;
+    let next = Config::update(|config| {
         let next = next_agent_control(config.agent_control, enabled, free_mode)?;
         config.agent_control = next;
         Ok(next)
-    })
+    })?;
+    if next.enabled != before {
+        crate::agent_skill::sync_production(next.enabled);
+    }
+    Ok(next)
 }
 
 #[tauri::command]

@@ -431,6 +431,8 @@ async fn an_env_shell_command_asks_shows_the_command_and_is_stored_only_after_al
             .is_empty()
     );
 
+    let sl = SlEnv::new(ON);
+    sl.git_workspace("W1");
     let allowed = sl.run(&external(), "workspace.set-env-shells", args).await;
 
     assert_eq!(allowed["ok"], true, "{allowed}");

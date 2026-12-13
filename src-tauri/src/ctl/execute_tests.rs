@@ -469,11 +469,13 @@ async fn help_returns_the_registry_with_agent_control_off_and_logs_one_read_only
     let out = run(&env, &external(), "help", json!({})).await;
 
     assert_eq!(out["ok"], true, "{out}");
-    assert!(
-        out["result"]["commands"]
-            .as_array()
-            .is_some_and(|c| c.len() == 14)
-    );
+    assert!(out["result"]["commands"].as_array().is_some_and(|c| {
+        c.len()
+            == super::registry::registry()
+                .iter()
+                .filter(|s| s.public)
+                .count()
+    }));
     assert_eq!(out["result"]["agent_control"]["enabled"], false);
     let rows = env.rows();
     assert_eq!(rows.len(), 1);

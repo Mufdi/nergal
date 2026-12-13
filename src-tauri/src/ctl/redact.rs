@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 const MAX_STRING: usize = 80;
 const MAX_SUMMARY: usize = 400;
 const MAX_COMMAND: usize = 64;
+const MAX_SHELL_COMMAND: usize = 40;
 const MAX_LABEL: usize = 80;
 const SECRET_SEGMENTS: [&str; 4] = ["key", "token", "secret", "password"];
 
@@ -11,7 +12,7 @@ fn looks_secret(name: &str) -> bool {
         .any(|segment| SECRET_SEGMENTS.contains(&segment.to_ascii_lowercase().as_str()))
 }
 
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -28,14 +29,37 @@ fn scrub(value: &Value) -> Value {
     }
 }
 
+/// The label identifies a shell; its command is code, so the log keeps only the start of it.
+fn scrub_shells(shells: &[Value]) -> Value {
+    Value::Array(
+        shells
+            .iter()
+            .map(|shell| match shell {
+                Value::Object(map) => Value::Object(
+                    map.iter()
+                        .map(|(key, value)| match (key.as_str(), value) {
+                            ("command", Value::String(text)) => {
+                                (key.clone(), Value::String(cut(text, MAX_SHELL_COMMAND)))
+                            }
+                            _ => (key.clone(), scrub(value)),
+                        })
+                        .collect(),
+                ),
+                other => scrub(other),
+            })
+            .collect(),
+    )
+}
+
 fn scrub_map(map: &Map<String, Value>, keep_key: bool) -> Map<String, Value> {
     map.iter()
         .map(|(name, value)| {
             let masked = looks_secret(name) && !(keep_key && name == "key");
-            let value = if masked {
-                Value::String("***".into())
-            } else {
-                scrub(value)
+            let value = match (name.as_str(), value) {
+                _ if masked => Value::String("***".into()),
+                ("env_shells" | "suggestions", Value::Array(shells)) => scrub_shells(shells),
+                ("ordered_ids", Value::Array(ids)) => Value::String(format!("{} ids", ids.len())),
+                _ => scrub(value),
             };
             (name.clone(), value)
         })

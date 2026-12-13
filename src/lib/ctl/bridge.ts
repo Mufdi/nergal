@@ -24,6 +24,9 @@ interface CtlConfirmPayload {
 export function confirmBody(payload: CtlConfirmPayload): string {
   return [
     `<p><strong>${escapeHtml(payload.caller_label)}</strong> wants to run <code>${escapeHtml(payload.command)}</code></p>`,
+    ...(payload.details ?? []).map(
+      (line) => `<p><strong>${escapeHtml(line.label)}:</strong> ${escapeHtml(line.value)}</p>`,
+    ),
     payload.args_pretty ? `<pre class="whitespace-pre-wrap break-all">${escapeHtml(payload.args_pretty)}</pre>` : "",
     ...payload.why.split("\n").map((line) => `<p>${escapeHtml(line)}</p>`),
   ].join("");

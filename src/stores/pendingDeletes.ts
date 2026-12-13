@@ -31,10 +31,34 @@ const FINALIZE_SLACK_MS = 2_000;
 /// outside Jotai — timers are disposable resources, not state. `finalize` is
 /// stored so a shutdown hook can drain it synchronously on app close (BUG-28).
 interface PendingDelete {
+  kind: "session" | "workspace";
   timer: ReturnType<typeof setTimeout>;
   finalize: () => Promise<void>;
 }
 const pending = new Map<string, PendingDelete>();
+
+export const DELETE_FINALIZES_IN_MS = DELETE_GRACE_MS + FINALIZE_SLACK_MS;
+
+export function isPendingDelete(id: string): boolean {
+  return pending.has(id);
+}
+
+/// An id that is listed in the window again was restored (Undo), so it is no
+/// longer inside its grace window even if a stale entry lingers.
+export function pendingDeleteIds(): { sessionIds: string[]; workspaceIds: string[] } {
+  const listed = new Set<string>();
+  for (const ws of appStore.get(workspacesAtom)) {
+    listed.add(ws.id);
+    for (const session of ws.sessions) listed.add(session.id);
+  }
+  const sessionIds: string[] = [];
+  const workspaceIds: string[] = [];
+  for (const [id, entry] of pending) {
+    if (listed.has(id)) continue;
+    (entry.kind === "session" ? sessionIds : workspaceIds).push(id);
+  }
+  return { sessionIds, workspaceIds };
+}
 
 function cancelTimer(key: string): boolean {
   const entry = pending.get(key);
@@ -221,8 +245,9 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
 
   cancelTimer(session.id);
   pending.set(session.id, {
+    kind: "session",
     finalize,
-    timer: setTimeout(() => void finalize(), DELETE_GRACE_MS + FINALIZE_SLACK_MS),
+    timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
   });
 });
 
@@ -335,7 +360,8 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
 
   cancelTimer(workspace.id);
   pending.set(workspace.id, {
+    kind: "workspace",
     finalize,
-    timer: setTimeout(() => void finalize(), DELETE_GRACE_MS + FINALIZE_SLACK_MS),
+    timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
   });
 });

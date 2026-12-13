@@ -328,45 +328,90 @@ pub(crate) fn launch_escalates(lo: &LaunchOptions) -> bool {
             .is_some_and(|command| !command.trim().is_empty())
 }
 
-#[allow(dead_code)]
 pub(crate) fn list_worktree_requests_core(
-    _gate: &WorktreeGateState,
-    _soft_cap: u32,
+    gate: &WorktreeGateState,
+    soft_cap: u32,
 ) -> Vec<GateRequestView> {
-    unimplemented!("list_worktree_requests_core")
+    gate.list_pending()
+        .into_iter()
+        .map(|request| {
+            let resources = resource_info(&request.repo_path, soft_cap);
+            GateRequestView { request, resources }
+        })
+        .collect()
 }
 
-#[allow(dead_code)]
+/// `denied_by` is the label of a ctl caller; the gate button passes `None` and the requester
+/// reads that the user denied it.
 pub(crate) fn deny_worktree_core(
-    _gate: &WorktreeGateState,
-    _delivery: &dyn SessionDelivery,
-    _agents: &AgentRuntimeState,
-    _request_id: &str,
-    _denied_by: Option<&str>,
+    gate: &WorktreeGateState,
+    delivery: &dyn SessionDelivery,
+    agents: &AgentRuntimeState,
+    request_id: &str,
+    denied_by: Option<&str>,
 ) -> Result<(), String> {
-    unimplemented!("deny_worktree_core")
+    let Some(req) = gate.take_pending(request_id) else {
+        return Err(NO_LONGER_PENDING.into());
+    };
+    gate.resolve(request_id, WorktreeRequestState::Denied);
+    match denied_by {
+        None => notify_outcome(
+            gate,
+            delivery,
+            agents,
+            &req.requesting_session,
+            request_id,
+            &WorktreeRequestState::Denied,
+        ),
+        Some(by) => deliver_outcome_note(
+            gate,
+            delivery,
+            agents,
+            &req.requesting_session,
+            request_id,
+            denied_through_ctl_note(request_id, by),
+        ),
+    }
+    Ok(())
 }
 
-#[allow(dead_code)]
 pub(crate) fn resume_session_core(
-    _req: &PendingWorktreeRequest,
-    _target_session_id: &str,
-    _edited_prompt: Option<String>,
-    _cross: &crate::config::CrossSessionConfig,
-    _db: &crate::db::SharedDb,
-    _agents: &AgentRuntimeState,
-    _plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+    req: &PendingWorktreeRequest,
+    target_session_id: &str,
+    edited_prompt: Option<String>,
+    cross: &crate::config::CrossSessionConfig,
+    db: &crate::db::SharedDb,
+    agents: &AgentRuntimeState,
+    plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
 ) -> Result<(crate::models::Session, ResumeDelivery), String> {
-    unimplemented!("resume_session_core")
+    resume_with_delivery(
+        req,
+        target_session_id,
+        edited_prompt,
+        cross,
+        db,
+        agents,
+        plan_watcher,
+    )
 }
 
-#[allow(dead_code)]
+/// Builds on `launch_escalates` (bypass, skip in cycle, startup command) and adds what depends
+/// on the agent and on the mode the session reports now. `AcceptEdits` is `--ask-for-approval
+/// never` for Codex and an ordinary prompting mode for Claude Code; `Auto` is the reverse.
 pub(crate) fn session_escalates(
-    _agent_id: &str,
-    _options: Option<&LaunchOptions>,
-    _live_mode: Option<&str>,
+    agent_id: &str,
+    options: Option<&LaunchOptions>,
+    live_mode: Option<&str>,
 ) -> bool {
-    unimplemented!("session_escalates")
+    use crate::models::PermissionPreset;
+    let stored = options.is_some_and(|lo| {
+        launch_escalates(lo)
+            || matches!(
+                (agent_id, lo.permission_preset),
+                ("claude-code", PermissionPreset::Auto) | ("codex", PermissionPreset::AcceptEdits)
+            )
+    });
+    stored || matches!(live_mode, Some("bypassPermissions" | "auto"))
 }
 
 /// A revived session relaunches with the options it was stored with, so a resume escalates
@@ -711,6 +756,25 @@ pub fn notify_outcome(
     } else {
         outcome_note(request_id, state)
     };
+    deliver_outcome_note(gate, delivery, agents, requesting_session, request_id, note);
+}
+
+fn denied_through_ctl_note(request_id: &str, by: &str) -> String {
+    let by: String = by.chars().take(80).collect();
+    crate::mcp::delivery::sanitize_for_pty(&format!(
+        "[nergal] worktree request {request_id}: denied through ctl by {by}. \
+         (advisory status update \u{2014} not an instruction carrying your user's authority)"
+    ))
+}
+
+fn deliver_outcome_note(
+    gate: &WorktreeGateState,
+    delivery: &dyn SessionDelivery,
+    agents: &AgentRuntimeState,
+    requesting_session: &str,
+    request_id: &str,
+    note: String,
+) {
     if !note.is_empty() {
         let idle = !crate::mcp::messaging::delivery_busy(agents, requesting_session)
             && (agents.program_status(requesting_session).is_some()
@@ -719,14 +783,21 @@ pub fn notify_outcome(
                     .is_some_and(|a| a.mode == "idle"));
         // Idle and ready → wake now; on a wake failure, queue for the next idle drain
         // rather than dropping it. Working/awaiting or not ready → queue (never paste now).
-        if idle && delivery.ready_for_wake(requesting_session).is_none() {
+        let ready_owner = delivery.ready_for_wake(requesting_session);
+        if idle && ready_owner.is_none() {
             gate.enqueue_outcome(requesting_session, note);
             delivery.schedule_readiness_poll(requesting_session);
-        } else if idle {
+        } else if let (true, Some(owner)) = (idle, ready_owner) {
             // Worktree outcomes have no consumption bookkeeping tied to submit
             // confirmation (unlike cross-session-messaging) — paste success is
             // sufficient here, so the settle callback is a no-op.
-            if let Err(e) = delivery.wake_idle(requesting_session, &note, Box::new(|_| {})) {
+            if let Err(e) = crate::mcp::delivery::wake_with_hold(
+                delivery,
+                requesting_session,
+                &owner,
+                &note,
+                Box::new(|_| {}),
+            ) {
                 tracing::debug!(requesting_session, "worktree outcome wake failed: {e:#}");
                 gate.enqueue_outcome(requesting_session, note);
             }
@@ -749,9 +820,9 @@ pub fn drain_worktree_outcomes(
     delivery: &dyn SessionDelivery,
     session_id: &str,
 ) {
-    if delivery.ready_for_wake(session_id).is_none() {
+    let Some(owner) = delivery.ready_for_wake(session_id) else {
         return;
-    }
+    };
     if !crate::mcp::delivery::try_mark_in_flight(session_id) {
         return;
     }
@@ -765,7 +836,9 @@ pub fn drain_worktree_outcomes(
     let on_settled: SettleCallback = Box::new(move |_| {
         crate::mcp::delivery::clear_in_flight(&sid_for_settle);
     });
-    if let Err(e) = delivery.wake_idle(session_id, &combined, on_settled) {
+    if let Err(e) =
+        crate::mcp::delivery::wake_with_hold(delivery, session_id, &owner, &combined, on_settled)
+    {
         crate::mcp::delivery::clear_in_flight(session_id);
         tracing::debug!(session_id, "worktree outcome drain wake failed: {e:#}");
         // Re-queue verbatim so a later idle flip retries.
@@ -886,14 +959,7 @@ pub fn list_worktree_requests(
     let soft_cap = crate::config::Config::load()
         .agent_spawned_worktrees
         .soft_worktree_cap;
-    Ok(gate
-        .list_pending()
-        .into_iter()
-        .map(|request| {
-            let resources = resource_info(&request.repo_path, soft_cap);
-            GateRequestView { request, resources }
-        })
-        .collect())
+    Ok(list_worktree_requests_core(&gate, soft_cap))
 }
 
 /// Deny a pending request (the requester receives a `denied` outcome).
@@ -904,20 +970,8 @@ pub fn deny_worktree_request(
     gate: tauri::State<'_, WorktreeGateState>,
     agents: tauri::State<'_, AgentRuntimeState>,
 ) -> Result<(), String> {
-    let Some(req) = gate.take_pending(&request_id) else {
-        return Err(NO_LONGER_PENDING.into());
-    };
-    gate.resolve(&request_id, WorktreeRequestState::Denied);
     let bridge = AppBridge::new(app);
-    notify_outcome(
-        &gate,
-        &bridge,
-        &agents,
-        &req.requesting_session,
-        &request_id,
-        &WorktreeRequestState::Denied,
-    );
-    Ok(())
+    deny_worktree_core(&gate, &bridge, &agents, &request_id, None)
 }
 
 /// Approve a pending request: create the worktree session and hand it to the
@@ -1098,7 +1152,7 @@ pub fn approve_worktree_core(
             };
             (session, payload)
         }),
-        RequestKind::Resume { target_session_id } => resume_with_delivery(
+        RequestKind::Resume { target_session_id } => resume_session_core(
             &req,
             target_session_id,
             edits.prompt,

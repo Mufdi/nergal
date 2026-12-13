@@ -2,13 +2,13 @@ d4c67e195c87d459732dece6569534ee58d51341  src-tauri/src/agent_skill_tests.rs
 7107d7da97fb3faa531aa737c9b3aa58c5f1a8d7  src-tauri/src/agents/state_hold_tests.rs
 295364beb65d39f99ff44fa6c1239ac52b55bde7  src-tauri/src/agents/state_permission_mode_tests.rs
 52eb0eca1d05ff832ffa564a781f8bfde92c16ed  src-tauri/src/commands/workspaces_sessions_core_tests.rs
-ac1fa60c6b78b99b51d24106a08543b13fd3c3ec  src-tauri/src/ctl/budget_tests.rs
+813877a842bf43033c29c22ec0b320f6812c37db  src-tauri/src/ctl/budget_tests.rs
 a03a8cc99ca244246adbc1694d9e95bae4d4b857  src-tauri/src/ctl/commands/layout_tests.rs
 8488f3c980f0d3341848d6da159540255a013db6  src-tauri/src/ctl/commands/session_commands_tests.rs
 2e9857968cdc4e9430c9a334fb2952a318ab3491  src-tauri/src/ctl/commands/session_resume_tests.rs
 9b09e20d92f490bd3245bf0f5911cba0408ddf9c  src-tauri/src/ctl/commands/session_send_tests.rs
 32aacf0dcee11748ef2298f843f4c3923db6ae16  src-tauri/src/ctl/commands/ui_actions_tests.rs
-e0b5c1cbb037a4f4ce6b094f85a6d4d7dd63e855  src-tauri/src/ctl/commands/workspace_tests.rs
+3ea966edbc42a8d58239b3772e1061a5be997988  src-tauri/src/ctl/commands/workspace_tests.rs
 57627bae0dd05b6f07350ef1673e7d42202a15c0  src-tauri/src/ctl/commands/worktree_tests.rs
 95415d404a2c555c8278e25b4e89ad4e3d957522  src-tauri/src/ctl/coverage_sessions_tests.rs
 31d3f689f94323d70a003feb4a0a80120ac5670f  src-tauri/src/ctl/execute_sessions_tests.rs
@@ -26,7 +26,7 @@ df922a8e3a2b4fa379ebe9dcc4cfc3eb020bddf2  src-tauri/src/mcp/worktree_sessions_es
 f38eb4cfae8ae3450c1e019303d6fcaf849ea384  src-tauri/src/pty_search_core_tests.rs
 bb2d71a5c77363d9a15cea8e9dd23161f971fc4f  src/components/layout/panelRequests.test.ts
 af374e440b2156fcdc912f0581d0fc0ccbf13a01  src/lib/ctl/bridgeConfirmDetails.test.ts
-27b2b81d794294c96b3e6af6aab5516ffc8a5caf  src/lib/ctl/handlersSessionsLayout.test.ts
+843f5f7b476fa368633e1845bcb45d7318656952  src/lib/ctl/handlersSessionsLayout.test.ts
 0f4ffe4d3c76c570da48962b92eb9f94f8854b6c  src/lib/ctl/runRequestReasons.test.ts
 050a16b43acded5958a0ce30d8e1fc1e855f7d05  src/stores/discardTabAction.test.ts
 b1206fb55de2f11bf89955cb0f9064fb0ee75314  src/stores/openPanel.test.ts

@@ -1,4 +1,4 @@
-import { atom } from "jotai";
+import { atom, type Getter, type Setter } from "jotai";
 import { activeSessionIdAtom } from "./workspace";
 import { closedTabsStackAtom, CLOSED_TABS_MAX } from "./shortcuts";
 import { pushBounded } from "@/lib/boundedRecord";
@@ -194,51 +194,48 @@ export const openTabAction = atom(
   },
 );
 
-export const closeTabAction = atom(null, (get, set, tabId: string) => {
+export type DiscardOutcome = "closed" | "tab_dirty" | "tab_pinned" | "no_tab";
+
+function closeTab(get: Getter, set: Setter, tabId: string | undefined, discard: boolean): DiscardOutcome {
   const sessionId = get(activeSessionIdAtom);
-  if (!sessionId) return;
+  if (!sessionId) return "no_tab";
+  const state = get(tabStateMapAtom)[sessionId] ?? defaultTabState;
+  const id = tabId ?? state.activeTabId;
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab) return "no_tab";
 
   // Closing a context-pinned note would silently desync the pin from the
   // agent's context — require an explicit unpin first.
-  const target = (get(tabStateMapAtom)[sessionId] ?? defaultTabState).tabs.find((t) => t.id === tabId);
-  if (target?.type === "obsidiannote") {
-    const pinned = get(pinnedNotesMapAtom)[sessionId] ?? [];
-    if (pinned.includes(target.data?.path as string)) {
-      set(toastsAtom, {
-        message: "Note is pinned to the session",
-        description: "Unpin it first to close the tab.",
-        type: "info",
-      });
-      return;
-    }
+  if (tab.type === "obsidiannote" && (get(pinnedNotesMapAtom)[sessionId] ?? []).includes(tab.data?.path as string)) {
+    return "tab_pinned";
   }
+  if (tab.dirty && !discard) return "tab_dirty";
 
-  set(tabStateMapAtom, (prev) => {
-    const state = prev[sessionId] ?? defaultTabState;
-    const tab = state.tabs.find((t) => t.id === tabId);
-    if (!tab) return prev;
+  const index = state.tabs.findIndex((t) => t.id === tab.id);
+  const next = state.tabs.filter((t) => t.id !== tab.id);
+  set(closedTabsStackAtom, (stack) => pushBounded(stack, tab, CLOSED_TABS_MAX));
+  const activeTabId =
+    state.activeTabId === tab.id ? (next[Math.min(index, next.length - 1)]?.id ?? null) : state.activeTabId;
+  const previewTabId = state.previewTabId === tab.id ? null : state.previewTabId;
+  set(tabStateMapAtom, (prev) => ({ ...prev, [sessionId]: { tabs: next, activeTabId, previewTabId } }));
+  return "closed";
+}
 
-    if (tab.dirty) return prev;
-
-    const index = state.tabs.findIndex((t) => t.id === tabId);
-    const next = state.tabs.filter((t) => t.id !== tabId);
-
-    set(closedTabsStackAtom, (stack) => pushBounded(stack, tab, CLOSED_TABS_MAX));
-
-    let activeTabId = state.activeTabId;
-    if (activeTabId === tabId) {
-      const newActive = next[Math.min(index, next.length - 1)] ?? null;
-      activeTabId = newActive?.id ?? null;
-    }
-
-    let previewTabId = state.previewTabId;
-    if (previewTabId === tabId) {
-      previewTabId = null;
-    }
-
-    return { ...prev, [sessionId]: { tabs: next, activeTabId, previewTabId } };
-  });
+export const closeTabAction = atom(null, (get, set, tabId: string) => {
+  if (closeTab(get, set, tabId, false) === "tab_pinned") {
+    set(toastsAtom, {
+      message: "Note is pinned to the session",
+      description: "Unpin it first to close the tab.",
+      type: "info",
+    });
+  }
 });
+
+export const discardTabAction = atom(
+  null,
+  (get, set, params: { tabId?: string; discard: boolean }): DiscardOutcome =>
+    closeTab(get, set, params.tabId, params.discard),
+);
 
 export const pinTabAction = atom(null, (get, set, tabId: string) => {
   const sessionId = get(activeSessionIdAtom);
@@ -299,21 +296,25 @@ export const setTabPathAction = atom(null, (get, set, params: { tabId: string; p
   });
 });
 
-export const reopenTabAction = atom(null, (get, set) => {
+/// Skips stack entries whose tab is already open in the session, so a second
+/// reopen never duplicates a tab.
+export const reopenTabAction = atom(null, (get, set): Tab | null => {
   const sessionId = get(activeSessionIdAtom);
-  if (!sessionId) return;
+  if (!sessionId) return null;
 
   const stack = get(closedTabsStackAtom);
-  if (stack.length === 0) return;
+  const open = new Set((get(tabStateMapAtom)[sessionId] ?? defaultTabState).tabs.map((t) => t.id));
+  let at = stack.length - 1;
+  while (at >= 0 && open.has(stack[at].id)) at -= 1;
+  if (at < 0) return null;
 
-  const tab = stack[stack.length - 1];
-  set(closedTabsStackAtom, stack.slice(0, -1));
-
+  const tab = { ...stack[at], dirty: false };
+  set(closedTabsStackAtom, stack.filter((_, i) => i !== at));
   set(tabStateMapAtom, (prev) => {
     const state = prev[sessionId] ?? defaultTabState;
-    const tabs = [...state.tabs, { ...tab, dirty: false }];
-    return { ...prev, [sessionId]: { tabs, activeTabId: tab.id, previewTabId: state.previewTabId } };
+    return { ...prev, [sessionId]: { tabs: [...state.tabs, tab], activeTabId: tab.id, previewTabId: state.previewTabId } };
   });
+  return tab;
 });
 
 /// Tracks the current spec artifact being viewed (changeName + artifactPath).
@@ -347,12 +348,3 @@ export const activePanelCategoryAtom = atom<PanelCategory | null>((get) => {
   if (panelView) return PANEL_CATEGORY_MAP[panelView];
   return null;
 });
-
-export type DiscardOutcome = "closed" | "tab_dirty" | "tab_pinned" | "no_tab";
-
-export const discardTabAction = atom(
-  null,
-  (_get, _set, _params: { tabId?: string; discard: boolean }): DiscardOutcome => {
-    throw new Error("not implemented");
-  },
-);

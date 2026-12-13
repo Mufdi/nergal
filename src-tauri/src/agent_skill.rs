@@ -2,16 +2,16 @@ use std::path::{Path, PathBuf};
 
 pub const MARKER: &str = "<!-- managed by Nergal -->";
 
-#[allow(dead_code)]
 pub const SKILL_TEXT: &str = include_str!("../resources/agent-skill/nergal/SKILL.md");
 
-#[allow(dead_code)]
+const SKILL_DIR: &str = "nergal";
+const SKILL_FILE: &str = "SKILL.md";
+
 #[derive(Debug, Clone)]
 pub struct SkillTarget {
     pub dir: PathBuf,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkillOutcome {
     Installed,
@@ -20,33 +20,109 @@ pub enum SkillOutcome {
     Failed(String),
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct SkillTargets {
     pub claude: SkillTarget,
     pub codex: SkillTarget,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillReport {
     pub claude: SkillOutcome,
     pub codex: SkillOutcome,
 }
 
-#[allow(dead_code)]
-pub fn resolve_targets(_home: &Path, _claude_config_dir: Option<&Path>) -> SkillTargets {
-    unimplemented!("resolve_targets")
+impl SkillOutcome {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Removed => "removed",
+            Self::Unchanged => "unchanged",
+            Self::Failed(_) => "failed",
+        }
+    }
 }
 
-#[allow(dead_code)]
-pub fn sync(_target: &SkillTarget, _enabled: bool) -> SkillOutcome {
-    unimplemented!("sync")
+impl SkillReport {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "claude": self.claude.label(),
+            "codex": self.codex.label(),
+        })
+    }
 }
 
-#[allow(dead_code)]
-pub fn sync_both(_targets: &SkillTargets, _enabled: bool) -> SkillReport {
-    unimplemented!("sync_both")
+pub fn resolve_targets(home: &Path, claude_config_dir: Option<&Path>) -> SkillTargets {
+    let claude_root = claude_config_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| home.join(".claude"));
+    SkillTargets {
+        claude: SkillTarget {
+            dir: claude_root.join("skills"),
+        },
+        codex: SkillTarget {
+            dir: home.join(".agents").join("skills"),
+        },
+    }
+}
+
+/// `None` when the home directory is unknown; the skill is skipped rather than written to a guess.
+pub fn production_targets() -> Option<SkillTargets> {
+    let home = dirs::home_dir()?;
+    let override_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty());
+    Some(resolve_targets(&home, override_dir.as_deref()))
+}
+
+pub fn sync(target: &SkillTarget, enabled: bool) -> SkillOutcome {
+    let folder = target.dir.join(SKILL_DIR);
+    let file = folder.join(SKILL_FILE);
+    let existing = match std::fs::read_to_string(&file) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return SkillOutcome::Failed(format!("reading {}: {e}", file.display())),
+    };
+
+    match (enabled, existing) {
+        (true, Some(text)) if text == SKILL_TEXT => SkillOutcome::Unchanged,
+        (true, Some(text)) if !text.contains(MARKER) => SkillOutcome::Failed(format!(
+            "{} exists and is not managed by Nergal; it was left alone",
+            file.display()
+        )),
+        (true, _) => match crate::atomic_write::write_atomic(&file, SKILL_TEXT) {
+            Ok(()) => SkillOutcome::Installed,
+            Err(e) => SkillOutcome::Failed(format!("{e:#}")),
+        },
+        (false, Some(text)) if text.contains(MARKER) => {
+            if let Err(e) = std::fs::remove_file(&file) {
+                return SkillOutcome::Failed(format!("removing {}: {e}", file.display()));
+            }
+            // Fails when the user keeps other files in the folder, which is the intent.
+            let _ = std::fs::remove_dir(&folder);
+            SkillOutcome::Removed
+        }
+        (false, _) => SkillOutcome::Unchanged,
+    }
+}
+
+pub fn sync_both(targets: &SkillTargets, enabled: bool) -> SkillReport {
+    SkillReport {
+        claude: sync(&targets.claude, enabled),
+        codex: sync(&targets.codex, enabled),
+    }
+}
+
+/// A failure never blocks the switch that triggered it.
+pub fn sync_production(enabled: bool) -> Option<SkillReport> {
+    let targets = production_targets()?;
+    let report = sync_both(&targets, enabled);
+    for (agent, outcome) in [("claude", &report.claude), ("codex", &report.codex)] {
+        if let SkillOutcome::Failed(note) = outcome {
+            tracing::warn!("agent skill for {agent}: {note}");
+        }
+    }
+    Some(report)
 }
 
 #[cfg(test)]

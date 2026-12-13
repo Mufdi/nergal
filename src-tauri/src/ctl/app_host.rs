@@ -12,14 +12,18 @@ use super::auto_approve::run_auto_approve_checked;
 use super::bridge::{CallOrigin, CtlBridge};
 use super::cancel::CancelToken;
 use super::commands::session::replay_deferred;
-use super::host::{ConfirmOutcome, ConfirmPrompt, CtlHost, DeferredActivation, RequestOutcome};
+use super::host::{
+    ConfirmOutcome, ConfirmPrompt, CreateSessionRequest, CtlHost, DeferredActivation,
+    RequestOutcome,
+};
 use super::spawn_guard::SpawnTicket;
 use crate::config::ConfigHandle;
 use crate::db::{ActivityEntry, SharedDb};
-use crate::mcp::delivery::AppBridge;
+use crate::mcp::delivery::{AppBridge, SessionDelivery};
 use crate::mcp::worktree_sessions::{
-    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, WorktreeGateState,
-    approve_worktree_core, build_worktree_session, config_agent_resolver, notify_outcome,
+    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, RequestKind, ResumeDelivery,
+    WorktreeGateState, approve_worktree_core, build_worktree_session, config_agent_resolver,
+    deny_worktree_core, notify_outcome, resume_blocked_reason, resume_session_core,
 };
 use crate::models::Session;
 
@@ -32,6 +36,39 @@ pub struct AppCtlHost {
 impl AppCtlHost {
     pub fn new(app: AppHandle, bridge: Arc<CtlBridge>) -> Self {
         Self { app, bridge }
+    }
+
+    async fn approve(
+        &self,
+        request_id: &str,
+        edits: ApproveEdits,
+        require_feature_flag: bool,
+    ) -> Result<Session, String> {
+        let app = self.app.clone();
+        let id = request_id.to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            let gate = app.state::<WorktreeGateState>();
+            let db = app.state::<SharedDb>();
+            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
+            let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
+            let pty = app.state::<crate::pty::PtyManager>();
+            let delivery = AppBridge::new(app.clone());
+            let config = crate::config::Config::load();
+            let deps = ApproveDeps {
+                gate: &gate,
+                db: &db,
+                agents: &agents,
+                plan_watcher: &plan_watcher,
+                pty: &pty,
+                delivery: &delivery,
+                agent_worktrees: config.agent_spawned_worktrees.clone(),
+                cross_session: config.cross_session.clone(),
+                resolve_agent: config_agent_resolver(config),
+            };
+            approve_worktree_core(deps, &id, edits, require_feature_flag)
+        })
+        .await
+        .map_err(|e| format!("approval task failed: {e}"))?
     }
 
     fn emitter(&self) -> impl Fn(&str, Value) + Send + Sync + use<> {
@@ -172,31 +209,8 @@ impl CtlHost for AppCtlHost {
     }
 
     async fn approve_request(&self, request_id: &str) -> Result<Session, String> {
-        let app = self.app.clone();
-        let id = request_id.to_string();
-        tauri::async_runtime::spawn_blocking(move || {
-            let gate = app.state::<WorktreeGateState>();
-            let db = app.state::<SharedDb>();
-            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
-            let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
-            let pty = app.state::<crate::pty::PtyManager>();
-            let delivery = AppBridge::new(app.clone());
-            let config = crate::config::Config::load();
-            let deps = ApproveDeps {
-                gate: &gate,
-                db: &db,
-                agents: &agents,
-                plan_watcher: &plan_watcher,
-                pty: &pty,
-                delivery: &delivery,
-                agent_worktrees: config.agent_spawned_worktrees.clone(),
-                cross_session: config.cross_session.clone(),
-                resolve_agent: config_agent_resolver(config),
-            };
-            approve_worktree_core(deps, &id, ApproveEdits::default(), false)
-        })
-        .await
-        .map_err(|e| format!("approval task failed: {e}"))?
+        self.approve(request_id, ApproveEdits::default(), false)
+            .await
     }
 
     fn resolve_request(&self, request_id: &str, outcome: RequestOutcome) {
@@ -240,5 +254,129 @@ impl CtlHost for AppCtlHost {
 
     fn drain_deferred(&self) -> Vec<DeferredActivation> {
         self.bridge.drain_deferred()
+    }
+
+    async fn create_session(&self, request: CreateSessionRequest) -> Result<Session, String> {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = app.state::<SharedDb>();
+            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
+            let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
+            let pty = app.state::<crate::pty::PtyManager>();
+            let session =
+                crate::commands::create_session_core(&db, &agents, &plan_watcher, request.input)?;
+            if let Some(prompt) = request.first_prompt {
+                crate::pty::queue_session_prompt_inner(
+                    &pty,
+                    session.id.clone(),
+                    crate::mcp::delivery::sanitize_for_pty(&prompt),
+                )?;
+            }
+            Ok(session)
+        })
+        .await
+        .map_err(|e| format!("session create task failed: {e}"))?
+    }
+
+    async fn resume_session(
+        &self,
+        session_id: &str,
+        requester: Option<&str>,
+        message: Option<String>,
+    ) -> Result<Session, String> {
+        let app = self.app.clone();
+        let target = session_id.to_string();
+        let requester = requester.unwrap_or("ctl").to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = app.state::<SharedDb>();
+            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
+            let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
+            let pty = app.state::<crate::pty::PtyManager>();
+            let delivery = AppBridge::new(app.clone());
+            let (is_live, has_pty) = pty.resume_block_state(&agents, &target);
+            if let Some(reason) = resume_blocked_reason(is_live, has_pty) {
+                return Err(reason);
+            }
+            let request = PendingWorktreeRequest {
+                id: uuid::Uuid::new_v4().to_string(),
+                kind: RequestKind::Resume {
+                    target_session_id: target.clone(),
+                },
+                requesting_session: requester,
+                workspace_id: String::new(),
+                repo_path: PathBuf::new(),
+                branch_name: None,
+                prompt: message.unwrap_or_default(),
+                agent: None,
+                permission_preset: None,
+                startup_command: None,
+                allow_skip_in_cycle: false,
+                launch_options: None,
+                created_at: 0,
+                timeout_secs: 0,
+            };
+            let cross = crate::config::Config::load().cross_session;
+            let (session, payload) =
+                resume_session_core(&request, &target, None, &cross, &db, &agents, &plan_watcher)?;
+            match payload {
+                ResumeDelivery::LaunchText(text) => {
+                    crate::pty::queue_session_prompt_inner(&pty, session.id.clone(), text)?;
+                }
+                ResumeDelivery::Stored { thread_id } => {
+                    let thread = db.lock().ok().and_then(|guard| {
+                        guard.get_cross_session_thread(&thread_id).ok().flatten()
+                    });
+                    delivery.emit(
+                        "crossmsg:new",
+                        crate::mcp::messaging::crossmsg_new_payload_or_fallback(
+                            thread.as_ref(),
+                            &thread_id,
+                            &request.requesting_session,
+                            &session.id,
+                        ),
+                    );
+                }
+                ResumeDelivery::Nothing => {}
+            }
+            Ok(session)
+        })
+        .await
+        .map_err(|e| format!("resume task failed: {e}"))?
+    }
+
+    async fn approve_request_gated(
+        &self,
+        request_id: &str,
+        edits: ApproveEdits,
+        ticket: Option<SpawnTicket>,
+    ) -> Result<Session, String> {
+        let session = self.approve(request_id, edits, true).await?;
+        if let Some(ticket) = &ticket {
+            ticket.register_session(&session.id);
+        }
+        Ok(session)
+    }
+
+    fn deny_request(&self, request_id: &str, denied_by: &str) -> Result<(), String> {
+        let gate = self.app.state::<WorktreeGateState>();
+        let agents = self.app.state::<crate::agents::state::AgentRuntimeState>();
+        deny_worktree_core(
+            &gate,
+            &AppBridge::new(self.app.clone()),
+            &agents,
+            request_id,
+            Some(denied_by),
+        )
+    }
+
+    async fn search_output(
+        &self,
+        session_id: &str,
+        query: &str,
+        case_sensitive: bool,
+        limit: usize,
+    ) -> Result<crate::pty::SearchOutput, crate::pty::SearchError> {
+        let pty = self.app.state::<crate::pty::PtyManager>();
+        crate::pty::terminal_search_core(&pty, session_id, query, case_sensitive, limit).await
     }
 }

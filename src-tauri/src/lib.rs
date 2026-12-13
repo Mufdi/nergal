@@ -966,6 +966,9 @@ pub fn run() {
             // (default off) per request. The same-principal wall is enforced
             // inside `serve` via `PeerIdentity` (no raw uid here).
             {
+                crate::agent_skill::sync_production(
+                    crate::config::Config::load().agent_control.enabled,
+                );
                 let mcp_db = db.clone();
                 let mcp_agents = agent_state.clone();
                 let mcp_app = app_handle.clone();
@@ -986,7 +989,8 @@ pub fn run() {
                                 )
                                 .with_side_effects(std::sync::Arc::new(
                                     crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
-                                )),
+                                ))
+                                .with_skill_targets(crate::agent_skill::production_targets()),
                                 db: mcp_db,
                                 agents: mcp_agents,
                                 delivery: std::sync::Arc::new(

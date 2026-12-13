@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { invokeMock, sileoAction } = vi.hoisted(() => ({ invokeMock: vi.fn(), sileoAction: vi.fn(() => "toast-1") }));
 
-vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
+vi.mock("@/lib/tauri", () => ({
+  invoke: invokeMock,
+  listen: () => Promise.resolve(() => {}),
+  generateId: (prefix = "id") => `${prefix}-test`,
+}));
 vi.mock("sileo", () => ({
   sileo: { action: sileoAction, dismiss: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));

@@ -21,7 +21,8 @@ import { planReviewStatusMapAtom, planStateMapAtom } from "@/stores/plan";
 import { defaultRightPanelSizes } from "@/lib/rightPanelWidth";
 import { toggleSidebarAtom, toggleRightPanelAtom, focusZoneAtom } from "@/stores/shortcuts";
 
-import { layoutPresetAtom, PRESET_SIZES, sessionLayoutPresetAtom, terminalFullscreenAtom, type LayoutPreset } from "@/stores/layout";
+import { layoutPresetAtom, PRESET_SIZES, rightCollapsedAtom, sessionLayoutPresetAtom, sidebarCollapsedAtom, terminalFullscreenAtom, type LayoutPreset } from "@/stores/layout";
+import { registerPanels } from "./panelRequests";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { CommandPalette } from "@/components/command/CommandPalette";
 import { WhichKeyPopover } from "@/components/command/WhichKeyPopover";
@@ -70,6 +71,8 @@ export function Workspace() {
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
   const paneCount = useAtomValue(sessionPaneCountAtom);
+  const setSidebarMirror = useSetAtom(sidebarCollapsedAtom);
+  const setRightMirror = useSetAtom(rightCollapsedAtom);
 
   const sidebarPanelRef = usePanelRef();
   const centerPanelRef = usePanelRef();
@@ -111,6 +114,29 @@ export function Workspace() {
       resizeRightToDefault();
     }
   }
+
+  useEffect(
+    () =>
+      registerPanels({
+        sidebar: {
+          isCollapsed: () => sidebarPanelRef.current?.isCollapsed() ?? false,
+          collapse: () => {
+            sidebarAutoCollapsedRef.current = false;
+            sidebarPanelRef.current?.collapse();
+          },
+          expand: () => {
+            sidebarAutoCollapsedRef.current = false;
+            sidebarPanelRef.current?.expand();
+          },
+        },
+        right: {
+          isCollapsed: () => rightPanelRef.current?.isCollapsed() ?? true,
+          collapse: () => rightPanelRef.current?.collapse(),
+          expand: expandRight,
+        },
+      }),
+    [],
+  );
 
   // Redistribute space when sidebar collapses/expands manually
   const prevSidebarCollapsed = useRef(sidebarCollapsed);
@@ -371,7 +397,9 @@ export function Workspace() {
             collapsible
             collapsedSize={32}
             onResize={(size) => {
-              setSidebarCollapsed(size.inPixels <= 32);
+              const collapsed = size.inPixels <= 32;
+              setSidebarCollapsed(collapsed);
+              setSidebarMirror(collapsed);
             }}
           >
             <Sidebar collapsed={sidebarCollapsed} />
@@ -419,7 +447,9 @@ export function Workspace() {
             collapsible
             collapsedSize={COLLAPSED_SIZE_PX}
             onResize={(size) => {
-              setRightCollapsed(size.inPixels <= COLLAPSED_SIZE_PX);
+              const collapsed = size.inPixels <= COLLAPSED_SIZE_PX;
+              setRightCollapsed(collapsed);
+              setRightMirror(collapsed);
             }}
           >
             <RightPanel collapsed={rightCollapsed} />

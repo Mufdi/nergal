@@ -26,7 +26,7 @@ use super::types::{
 };
 
 const OSC52_MAX_BYTES: usize = 1_048_576;
-const SEARCH_MAX_QUERY_CHARS: usize = 256;
+pub(crate) const SEARCH_MAX_QUERY_CHARS: usize = 256;
 const SEARCH_MAX_MATCHES: usize = 10_000;
 
 #[derive(Default)]
@@ -1539,6 +1539,34 @@ pub struct LogicalLines {
 impl LogicalLines {
     pub fn texts(&self) -> Vec<String> {
         self.lines.iter().map(|line| line.text.clone()).collect()
+    }
+
+    /// One entry per logical line that contains the query, however many times: the stable row
+    /// the line starts on and its whole text.
+    pub fn lines_containing(&self, query: &str, case_sensitive: bool) -> Vec<(i64, &str)> {
+        let needle: String = if case_sensitive {
+            query.to_owned()
+        } else {
+            query.chars().map(fold_char).collect()
+        };
+        self.lines
+            .iter()
+            .filter(|line| {
+                if case_sensitive {
+                    line.text.contains(&needle)
+                } else {
+                    line.text
+                        .chars()
+                        .map(fold_char)
+                        .collect::<String>()
+                        .contains(&needle)
+                }
+            })
+            .map(|line| {
+                let row = line.row_starts.first().map_or(0, |(row, _)| *row);
+                (row, line.text.as_str())
+            })
+            .collect()
     }
 }
 

@@ -781,13 +781,22 @@ fn foreign_to_session(
     })
 }
 
-#[allow(dead_code)]
+/// Read from the raw JSON because the `HookEvent` variants drop the field.
 pub(crate) fn record_permission_mode(
-    _agent_state: &AgentRuntimeState,
-    _nergal_sid: &str,
-    _raw: &serde_json::Value,
+    agent_state: &AgentRuntimeState,
+    nergal_sid: &str,
+    raw: &serde_json::Value,
 ) {
-    unimplemented!("record_permission_mode")
+    let carries_mode = matches!(
+        raw.get("hook_event_name").and_then(|v| v.as_str()),
+        Some("UserPromptSubmit" | "Stop" | "PreToolUse")
+    );
+    if !carries_mode {
+        return;
+    }
+    if let Some(mode) = raw.get("permission_mode").and_then(|v| v.as_str()) {
+        agent_state.set_permission_mode(nergal_sid, mode);
+    }
 }
 
 fn handle_hook_line(
@@ -851,6 +860,10 @@ fn handle_hook_line(
         }
         _ => true,
     };
+
+    if let (Some(raw), Some(sid)) = (parsed.as_ref(), nergal_sid.as_deref()) {
+        record_permission_mode(agent_state, sid, raw);
+    }
 
     match serde_json::from_str::<HookEvent>(line) {
         Ok(event) => {

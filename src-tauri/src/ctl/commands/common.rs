@@ -1,0 +1,133 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::ctl::CtlError;
+use crate::ctl::host::DetailLine;
+use crate::ctl::redact;
+use crate::mcp::DaemonContext;
+use crate::models::{Session, Workspace};
+
+pub const FRONTEND_WAIT: Duration = Duration::from_secs(10);
+const DETAIL_MAX: usize = 200;
+
+pub fn failed(error: impl std::fmt::Display) -> CtlError {
+    CtlError::new("failed", format!("{error:#}"))
+}
+
+pub fn required_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, CtlError> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| CtlError::new("invalid_args", format!("`{name}` is required")))
+}
+
+pub fn session_row(ctx: &DaemonContext, session_id: &str) -> Result<Session, CtlError> {
+    ctx.with_db(|db| db.find_session(session_id))
+        .map_err(failed)?
+        .ok_or_else(|| {
+            CtlError::new(
+                "unknown_session",
+                format!("no session with id `{session_id}`"),
+            )
+            .with_hint("run `session.list` to see the ids")
+        })
+}
+
+pub fn workspace_row(ctx: &DaemonContext, workspace_id: &str) -> Result<Workspace, CtlError> {
+    ctx.with_db(|db| db.get_workspaces())
+        .map_err(failed)?
+        .into_iter()
+        .find(|workspace| workspace.id == workspace_id)
+        .ok_or_else(|| {
+            CtlError::new(
+                "unknown_workspace",
+                format!("no workspace with id `{workspace_id}`"),
+            )
+            .with_hint("run `workspace.list` to see the ids")
+        })
+}
+
+pub fn detail(label: &str, value: &str) -> DetailLine {
+    DetailLine {
+        label: label.to_string(),
+        value: redact::cut(&redact::visible(value), DETAIL_MAX),
+    }
+}
+
+#[derive(Default)]
+pub struct PendingDeletes {
+    pub sessions: HashSet<String>,
+    pub workspaces: HashSet<String>,
+}
+
+fn id_set(answer: &Value, field: &str) -> HashSet<String> {
+    answer
+        .get(field)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+/// Without a ready window nothing is in a grace window, so the check passes.
+pub async fn pending_deletes(ctx: &DaemonContext) -> Result<PendingDeletes, CtlError> {
+    let host = &*ctx.ctl.host;
+    if !host.frontend_ready() {
+        return Ok(PendingDeletes::default());
+    }
+    let answer = host
+        .frontend_call("ui.pending-deletes", json!({}), FRONTEND_WAIT)
+        .await?;
+    Ok(PendingDeletes {
+        sessions: id_set(&answer, "session_ids"),
+        workspaces: id_set(&answer, "workspace_ids"),
+    })
+}
+
+pub fn pending_error(what: &str) -> CtlError {
+    CtlError::new(
+        "pending_delete",
+        format!("that {what} is in its delete grace window"),
+    )
+    .with_hint("wait for the delete to finish or let the user press Undo")
+}
+
+pub async fn refuse_pending_session(ctx: &DaemonContext, session_id: &str) -> Result<(), CtlError> {
+    if pending_deletes(ctx).await?.sessions.contains(session_id) {
+        return Err(pending_error("session"));
+    }
+    Ok(())
+}
+
+pub fn require_window(ctx: &DaemonContext) -> Result<(), CtlError> {
+    if ctx.ctl.host.frontend_ready() {
+        return Ok(());
+    }
+    Err(CtlError::new(
+        "frontend_unavailable",
+        "the Nergal window is not ready",
+    ))
+}
+
+pub fn preset_of(options: Option<&crate::models::LaunchOptions>) -> String {
+    options
+        .and_then(|lo| serde_json::to_value(lo.permission_preset).ok())
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| "default".to_string())
+}
+
+pub fn target_escalates(ctx: &DaemonContext, session: &Session, live_mode: bool) -> bool {
+    let mode = if live_mode {
+        ctx.agents.permission_mode(&session.id)
+    } else {
+        None
+    };
+    crate::mcp::worktree_sessions::session_escalates(
+        &session.agent_id,
+        session.launch_options.as_ref(),
+        mode.as_deref(),
+    )
+}

@@ -237,6 +237,81 @@ fn tool_ok(id: Option<Value>, value: Value) -> JsonRpcResponse {
     )
 }
 
+/// A `ctl` envelope as a tool result: a refusal is an error result carrying the reason, never a
+/// protocol error, so the model reads it and adapts.
+fn ctl_tool_result(id: Option<Value>, envelope: Value) -> JsonRpcResponse {
+    let failed = envelope.get("ok").and_then(Value::as_bool) != Some(true);
+    ok(
+        id,
+        json!({
+            "content": [{ "type": "text", "text": envelope.to_string() }],
+            "isError": failed,
+        }),
+    )
+}
+
+const CTL_CALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How a request reaches the ctl executor: the raw `nergal/ctl` method of the CLI, or the
+/// `ctl` and `ctl_help` tools of an agent.
+pub(crate) struct CtlRoute {
+    pub transport: crate::ctl::Transport,
+    pub params: Value,
+}
+
+impl CtlRoute {
+    pub fn respond(&self, id: Option<Value>, envelope: Value) -> JsonRpcResponse {
+        match self.transport {
+            crate::ctl::Transport::Cli => ok(id, envelope),
+            crate::ctl::Transport::Mcp(_) => ctl_tool_result(id, envelope),
+        }
+    }
+}
+
+pub(crate) fn ctl_route(req: &JsonRpcRequest) -> Option<CtlRoute> {
+    if req.method == "nergal/ctl" {
+        return Some(CtlRoute {
+            transport: crate::ctl::Transport::Cli,
+            params: req.params.clone(),
+        });
+    }
+    if req.method != "tools/call" {
+        return None;
+    }
+    let arguments = req
+        .params
+        .get("arguments")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let params = match req.params.get("name").and_then(Value::as_str)? {
+        "ctl" => arguments,
+        "ctl_help" => {
+            let mut args = json!({});
+            if let Some(command) = arguments.get("command") {
+                args["command"] = command.clone();
+            }
+            json!({"command": "help", "args": args})
+        }
+        _ => return None,
+    };
+    Some(CtlRoute {
+        transport: crate::ctl::Transport::Mcp(crate::ctl::CallBudget {
+            total: CTL_CALL_BUDGET,
+        }),
+        params,
+    })
+}
+
+fn mcp_disabled_response(id: Option<Value>) -> JsonRpcResponse {
+    err(
+        id,
+        MCP_DISABLED,
+        "nergal MCP server is disabled",
+        Some(json!({ "reason": "mcp_disabled", "hint": "enable it in nergal Settings → MCP" })),
+    )
+}
+
 /// Run a blocking tracker-tool body (subprocess-based, no internal timeout)
 /// off the tokio worker via `spawn_blocking`, bounded by
 /// `TRACKER_TOOL_TIMEOUT`. `tracker.rs` stays sync and unit-testable; this is
@@ -318,7 +393,11 @@ pub fn initialize_result() -> Value {
     tracker item the session is bound to (what it is working on); \
     `pinned_clickup_task_ids` / `pinned_linear_issue_ids` are extra items kept in \
     context; `pinned_note_paths` are the Obsidian notes in the session's context. \
-    Ids are opaque — resolve titles/status via `get_tracker_task`.",
+    Ids are opaque — resolve titles/status via `get_tracker_task`.\n\
+    - Agent control: `ctl` runs the same commands as `nergal ctl` (sessions, workspaces, \
+    layout, tabs, settings). Call `ctl_help` first for the command list and arguments; it \
+    works even while agent control is off. Sensitive commands ask the user in a dialog, \
+    and a refusal is an error result carrying a `reason` you can act on.",
     })
 }
 
@@ -501,11 +580,37 @@ pub fn tool_definitions() -> Vec<Value> {
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
+        json!({
+            "name": "ctl",
+            "description": "Run one Nergal agent-control command, the same set as the `nergal ctl` CLI: sessions, workspaces, worktree requests, layout, tabs, panels, settings. Call `ctl_help` first to list the commands and their arguments. Sensitive commands open a dialog the user must answer; on refusal the result is an error whose envelope carries a `reason` such as agent_control_disabled, confirmation_denied, confirmation_timeout or not_ready. A call that outlasts its time budget returns still_running while it finishes: check `session.list` before retrying.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "Command name, e.g. session.list." },
+                    "args": { "type": "object", "description": "Arguments of the command, as `ctl_help` documents them." },
+                },
+                "required": ["command"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+        }),
+        json!({
+            "name": "ctl_help",
+            "description": "List the Nergal agent-control commands that `ctl` accepts, with their arguments and whether each one asks the user first. Works while agent control is off and never opens a dialog.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "Show only this command." },
+                },
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+        }),
     ]
 }
 
-/// Routes `nergal/ctl` to the ctl executor, which has its own switch and does not follow
-/// `enabled`; every other method goes through [`dispatch`].
+/// Routes `nergal/ctl` and the `ctl` tools to the ctl executor. The CLI method has its own
+/// switch and does not follow `enabled`; the tools are part of the MCP server and do.
 pub async fn dispatch_with_caller(
     ctx: &DaemonContext,
     identity: Option<&str>,
@@ -513,16 +618,20 @@ pub async fn dispatch_with_caller(
     enabled: bool,
     req: &JsonRpcRequest,
 ) -> JsonRpcResponse {
-    // Agent control has its own switch, so it does not follow `enabled`.
-    if req.method == "nergal/ctl" {
-        let envelope = crate::ctl::execute(
+    if let Some(route) = ctl_route(req) {
+        if !enabled && matches!(route.transport, crate::ctl::Transport::Mcp(_)) {
+            return mcp_disabled_response(req.id.clone());
+        }
+        let envelope = crate::ctl::execute_over(
             ctx,
             caller,
-            &req.params,
+            &route.params,
             crate::ctl::cancel::CancelToken::never(),
+            None,
+            route.transport,
         )
         .await;
-        return ok(req.id.clone(), envelope);
+        return route.respond(req.id.clone(), envelope);
     }
     dispatch(ctx, identity, enabled, req).await
 }
@@ -542,14 +651,7 @@ pub async fn dispatch(
         "tools/list" => ok(req.id.clone(), json!({ "tools": tool_definitions() })),
         "tools/call" => {
             if !enabled {
-                return err(
-                    req.id.clone(),
-                    MCP_DISABLED,
-                    "nergal MCP server is disabled",
-                    Some(
-                        json!({ "reason": "mcp_disabled", "hint": "enable it in nergal Settings → MCP" }),
-                    ),
-                );
+                return mcp_disabled_response(req.id.clone());
             }
             let name = req.params.get("name").and_then(|v| v.as_str());
             let args = req
@@ -986,10 +1088,9 @@ async fn handle_connection(
                 continue;
             }
         };
-        // Latch the hint on the FIRST initialize that carries it — a later
-        // initialize can't silently re-identify the connection.
+        // Latch the first hint the connection carries — a later request can't
+        // silently re-identify it.
         if hint.is_none()
-            && req.method == "initialize"
             && let Some(h) = req
                 .params
                 .get("_nergal_session_hint")
@@ -999,7 +1100,10 @@ async fn handle_connection(
         }
         // JSON-RPC notifications (no id) get no response.
         let is_notification = req.id.is_none();
-        if req.method == "nergal/ctl" {
+        let enabled = Config::load().mcp_server_enabled;
+        let ctl_call = ctl_route(&req)
+            .filter(|route| enabled || matches!(route.transport, crate::ctl::Transport::Cli));
+        if let Some(route) = ctl_call {
             // An outside terminal is a normal ctl caller, not a misconfiguration to warn about.
             conn_identity.warned = true;
             let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
@@ -1017,8 +1121,14 @@ async fn handle_connection(
                 },
             );
             let (source, token) = crate::ctl::cancel::channel();
-            let call =
-                crate::ctl::execute_with_peer(&ctx, &caller, &req.params, token, peer_note.clone());
+            let call = crate::ctl::execute_over(
+                &ctx,
+                &caller,
+                &route.params,
+                token,
+                peer_note.clone(),
+                route.transport,
+            );
             tokio::pin!(call);
             let mut probe = [0u8; 1];
             let envelope = tokio::select! {
@@ -1035,7 +1145,7 @@ async fn handle_connection(
             if is_notification {
                 continue;
             }
-            if write_response(&mut stream, &ok(req.id.clone(), envelope))
+            if write_response(&mut stream, &route.respond(req.id.clone(), envelope))
                 .await
                 .is_err()
             {
@@ -1044,7 +1154,6 @@ async fn handle_connection(
             continue;
         }
         let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
-        let enabled = Config::load().mcp_server_enabled;
         let resp = dispatch(&ctx, identity.as_deref(), enabled, &req).await;
         if is_notification {
             continue;
@@ -1165,6 +1274,8 @@ mod tests {
                 "get_tracker_task",
                 "get_pr_status",
                 "get_git_status",
+                "ctl",
+                "ctl_help",
             ]
         );
         assert_eq!(tools, tool_definitions());

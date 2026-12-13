@@ -11,7 +11,28 @@ export type CtlReply =
 export type CtlHandler = (args: Record<string, unknown>) => unknown | Promise<unknown>;
 export type CtlHandlers = Record<string, CtlHandler>;
 
-const PASSTHROUGH_REASONS = new Set(["not_open", "unknown_theme", "unknown_session"]);
+const PASSTHROUGH_REASONS = new Set([
+  "not_open",
+  "unknown_theme",
+  "unknown_session",
+  "no_room",
+  "last_pane",
+  "shell_pane",
+  "no_such_pane",
+  "unknown_view",
+  "tab_dirty",
+  "tab_pinned",
+  "nothing_to_reopen",
+  "no_such_shell",
+  "not_available",
+  "not_active",
+  "not_in_window",
+  "unknown_workspace",
+  "unknown_action",
+  "no_such_tab",
+  "pending_delete",
+  "invalid_args",
+]);
 
 export async function runCtlRequest(handlers: CtlHandlers, req: CtlRequest): Promise<CtlReply> {
   const handler = Object.prototype.hasOwnProperty.call(handlers, req.command) ? handlers[req.command] : undefined;

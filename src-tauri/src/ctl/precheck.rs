@@ -1,0 +1,253 @@
+use serde_json::Value;
+
+use super::CtlError;
+use super::commands::common::{detail, preset_of, required_str, target_escalates};
+use super::commands::{session, session_ops, workspace, worktree};
+use super::host::DetailLine;
+use super::redact;
+use super::registry::Precheck;
+use super::spawn_guard::SpawnKind;
+use crate::mcp::worktree_sessions::RequestKind;
+use crate::mcp::{CallerInfo, DaemonContext};
+use crate::models::{LaunchOptions, Session};
+
+const COMMAND_DETAIL_MAX: usize = 200;
+
+const WITHOUT_APPROVAL: &str = "The target session runs without approval prompts, so what it receives runs with no further check.";
+
+#[derive(Default)]
+pub struct PrecheckOutcome {
+    pub force_destructive: Option<&'static str>,
+    pub details: Vec<DetailLine>,
+}
+
+fn code_detail(label: &str, command: &str) -> DetailLine {
+    DetailLine {
+        label: label.to_string(),
+        value: redact::cut(&redact::strict(command), COMMAND_DETAIL_MAX),
+    }
+}
+
+fn options_details(options: Option<&LaunchOptions>) -> Vec<DetailLine> {
+    let mut lines = vec![detail("Preset", &preset_of(options))];
+    if let Some(options) = options {
+        if let Some(command) = options
+            .startup_command
+            .as_deref()
+            .filter(|command| !command.trim().is_empty())
+        {
+            lines.push(code_detail("Startup command", command));
+        }
+        if options.allow_skip_in_cycle {
+            lines.push(detail(
+                "Skip in cycle",
+                "bypass can be switched on in the session",
+            ));
+        }
+    }
+    lines
+}
+
+fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> Vec<DetailLine> {
+    let mut lines = vec![
+        detail("Session", &session.name),
+        detail("Agent", &session.agent_id),
+    ];
+    lines.extend(options_details(session.launch_options.as_ref()));
+    if live_mode && let Some(mode) = ctx.agents.permission_mode(&session.id) {
+        lines.push(detail("Mode now", &mode));
+    }
+    lines
+}
+
+pub async fn run(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    check: Precheck,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    match check {
+        Precheck::CreateWorktree => {
+            super::commands::common::require_window(ctx)?;
+            session::check_create(ctx, caller, args).await?;
+            Ok(PrecheckOutcome::default())
+        }
+        Precheck::CreateSession => create_session(ctx, caller, args).await,
+        Precheck::SendTarget => send_target(ctx, caller, args).await,
+        Precheck::ResumeTarget => resume_target(ctx, caller, args).await,
+        Precheck::OpenTarget => Ok(open_target(ctx, args)),
+        Precheck::ApproveRequest => approve_request(ctx, caller, args).await,
+        Precheck::DeleteSession => delete_session(ctx, args).await,
+        Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
+    }
+}
+
+async fn create_session(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let plan = session_ops::plan_create(ctx, args)?;
+    session::check_spawn(
+        ctx,
+        caller,
+        &plan.workspace.id,
+        &plan.workspace.repo_path,
+        plan.kind,
+    )
+    .await?;
+    let mut details = vec![
+        detail("Workspace", &plan.workspace.name),
+        detail("Name", &plan.name),
+        detail("Agent", plan.agent.as_str()),
+    ];
+    details.extend(options_details(plan.launch_options.as_ref()));
+    for shell in plan.env_shells.iter().flatten() {
+        if !shell.command.trim().is_empty() {
+            details.push(code_detail(
+                &format!("Env shell {}", shell.label),
+                &shell.command,
+            ));
+        }
+    }
+    Ok(PrecheckOutcome {
+        force_destructive: None,
+        details,
+    })
+}
+
+async fn send_target(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let target = session_ops::plan_send(ctx, caller, args).await?;
+    let mut details = session_details(ctx, &target, true);
+    details.push(detail("Text", required_str(args, "text")?));
+    Ok(PrecheckOutcome {
+        force_destructive: target_escalates(ctx, &target, true).then_some(WITHOUT_APPROVAL),
+        details,
+    })
+}
+
+async fn resume_target(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let plan = session_ops::plan_resume(ctx, caller, args).await?;
+    session::check_spawn(
+        ctx,
+        caller,
+        &plan.workspace.id,
+        &plan.workspace.repo_path,
+        SpawnKind::Resume,
+    )
+    .await?;
+    let mut details = session_details(ctx, &plan.session, false);
+    if let Some(message) = &plan.message {
+        details.push(detail("Message", message));
+    }
+    Ok(PrecheckOutcome {
+        force_destructive: target_escalates(ctx, &plan.session, false).then_some(WITHOUT_APPROVAL),
+        details,
+    })
+}
+
+/// An unreadable row fails closed: the user is asked rather than the relaunch assumed benign.
+fn open_target(ctx: &DaemonContext, args: &Value) -> PrecheckOutcome {
+    let Some(session_id) = args.get("session_id").and_then(Value::as_str) else {
+        return PrecheckOutcome::default();
+    };
+    if ctx.agents.live_session_ids().contains(session_id) {
+        return PrecheckOutcome::default();
+    }
+    match ctx.with_db(|db| db.find_session(session_id)) {
+        Ok(Some(session)) => PrecheckOutcome {
+            force_destructive: target_escalates(ctx, &session, false).then_some(WITHOUT_APPROVAL),
+            details: session_details(ctx, &session, false),
+        },
+        Ok(None) => PrecheckOutcome::default(),
+        Err(e) => PrecheckOutcome {
+            force_destructive: super::open_escalates(Err(e), false).then_some(WITHOUT_APPROVAL),
+            details: Vec::new(),
+        },
+    }
+}
+
+async fn approve_request(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let request = worktree::plan_approve(ctx, caller, args).await?;
+    let requester = ctx
+        .with_db(|db| db.find_session(&request.requesting_session))
+        .ok()
+        .flatten()
+        .map_or_else(
+            || request.requesting_session.clone(),
+            |session| format!("{} ({})", session.name, request.requesting_session),
+        );
+    let kind = match request.kind {
+        RequestKind::Create => "create a worktree session",
+        RequestKind::Resume { .. } => "revive a session",
+    };
+    let mut details = vec![
+        detail("Requester", &requester),
+        detail("Kind", kind),
+        detail(
+            "Preset",
+            request.permission_preset.as_deref().unwrap_or("default"),
+        ),
+    ];
+    if let Some(command) = request.startup_command.as_deref() {
+        details.push(code_detail("Startup command", command));
+    }
+    if request.allow_skip_in_cycle {
+        details.push(detail(
+            "Skip in cycle",
+            "bypass can be switched on in the session",
+        ));
+    }
+    if let Some(branch) = request.branch_name.as_deref() {
+        details.push(detail("Branch", branch));
+    }
+    details.push(detail("Prompt", &request.prompt));
+    Ok(PrecheckOutcome {
+        force_destructive: None,
+        details,
+    })
+}
+
+async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let target = session_ops::plan_delete(ctx, required_str(args, "session_id")?).await?;
+    let terminal = if ctx.agents.is_live(&target.id) {
+        "live terminal, it will be closed"
+    } else {
+        "not running"
+    };
+    Ok(PrecheckOutcome {
+        force_destructive: None,
+        details: vec![
+            detail("Name", &target.name),
+            detail(
+                "Branch",
+                target.worktree_branch.as_deref().unwrap_or("none"),
+            ),
+            detail("Terminal", terminal),
+        ],
+    })
+}
+
+async fn delete_workspace(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let target = workspace::plan_delete(ctx, required_str(args, "workspace_id")?).await?;
+    Ok(PrecheckOutcome {
+        force_destructive: None,
+        details: vec![
+            detail("Name", &target.name),
+            detail("Sessions", &target.sessions.len().to_string()),
+            detail("Path", &target.repo_path.to_string_lossy()),
+        ],
+    })
+}

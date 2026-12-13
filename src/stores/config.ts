@@ -7,7 +7,13 @@ export const settingsOpenAtom = atom(false);
 /// When set, the SettingsPanel jumps to this section on its next open and
 /// clears the atom. Lets callers deep-link into a section (e.g. the update
 /// toast's "Open About" button) instead of landing on the default.
-export const settingsRequestedSectionAtom = atom<string | null>(null);
+export const settingsSectionRequestAtom = atom<string | null>(null);
+
+export const consumeSettingsSectionRequestAtom = atom(null, (get, set): string | null => {
+  const requested = get(settingsSectionRequestAtom);
+  if (requested !== null) set(settingsSectionRequestAtom, null);
+  return requested;
+});
 
 const DEFAULT_CONFIG: Config = {
   claude_binary: "claude",
@@ -42,9 +48,3 @@ export const configBaselineAtom = atom<Config>(DEFAULT_CONFIG);
 export const configRevAtom = atom<number | null>(null);
 
 export const configLoadedAtom = atom(false);
-
-export const settingsSectionRequestAtom = atom<string | null>(null);
-
-export const consumeSettingsSectionRequestAtom = atom(null, (_get, _set): string | null => {
-  throw new Error("not implemented");
-});

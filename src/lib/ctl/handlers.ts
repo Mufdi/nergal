@@ -14,6 +14,9 @@ import {
 import { activateApprovedSession, type ActivationKind } from "@/stores/worktreeGate";
 import { openSessionAction } from "@/stores/sessionPlacement";
 import { themeList, themeSetPlan } from "./themeHandlers";
+import { internalHandlers } from "./internalHandlers";
+import { layoutHandlers } from "./layoutHandlers";
+import { runUiAction } from "./uiAction";
 import type { CtlHandlers } from "./runRequest";
 
 function placementOf(raw: unknown): SessionPlacement {
@@ -107,4 +110,7 @@ export const ctlHandlers: CtlHandlers = {
   "session.close": closeSession,
   "session.tabs": () => ({ session_ids: appStore.get(sessionTabIdsAtom), active: appStore.get(activeSessionIdAtom) }),
   "session.activate-new": activateNew,
+  ...layoutHandlers,
+  ...internalHandlers,
+  "ui.action": runUiAction,
 };

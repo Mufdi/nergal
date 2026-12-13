@@ -39,6 +39,7 @@ fn prompt() -> ConfirmPrompt {
         command: "settings.set".into(),
         args_pretty: r#"{"key":"claude_binary"}"#.into(),
         why: "changes which binary runs".into(),
+        details: Vec::new(),
     }
 }
 

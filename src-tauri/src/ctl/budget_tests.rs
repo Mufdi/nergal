@@ -110,7 +110,7 @@ async fn the_dialog_of_an_mcp_call_closes_before_the_client_gives_up() {
 
     let out = over_mcp(
         &sl,
-        Duration::from_secs(60),
+        Duration::from_secs(120),
         "session.create",
         json!({"workspace_id": "W1", "name": "x", "permission_preset": "bypass"}),
     )
@@ -118,7 +118,7 @@ async fn the_dialog_of_an_mcp_call_closes_before_the_client_gives_up() {
 
     let waits = sl.host.confirm_timeouts();
     assert_eq!(waits.len(), 1, "{out}");
-    assert!(waits[0] <= Duration::from_secs(25), "{:?}", waits[0]);
+    assert!(waits[0] <= Duration::from_secs(55), "{:?}", waits[0]);
     assert_eq!(reason(&out), "confirmation_timeout", "{out}");
     assert!(
         sl.host.created().is_empty(),
@@ -153,11 +153,11 @@ async fn a_slow_command_returns_still_running_and_finishes_in_the_background() {
     let sl = world();
     sl.fake()
         .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Allow));
-    sl.host.delay_builds(Duration::from_secs(8));
+    sl.host.delay_builds(Duration::from_secs(80));
 
     let out = over_mcp(
         &sl,
-        Duration::from_secs(5),
+        Duration::from_secs(70),
         "session.create",
         json!({"workspace_id": "W1", "name": "slow", "permission_preset": "bypass"}),
     )
@@ -171,7 +171,7 @@ async fn a_slow_command_returns_still_running_and_finishes_in_the_background() {
             .contains("session.list"),
         "{out}"
     );
-    tokio::time::sleep(Duration::from_secs(10)).await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
     assert_eq!(
         *sl.host.finished_builds.lock().unwrap(),
         1,

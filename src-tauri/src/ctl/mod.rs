@@ -10,8 +10,10 @@ pub mod commands;
 pub mod confirm_gate;
 pub mod coverage;
 pub mod host;
+pub mod precheck;
 pub mod redact;
 pub mod registry;
+mod registry_args;
 pub mod schema;
 pub mod spawn_guard;
 
@@ -60,6 +62,7 @@ pub struct CtlRuntime {
     pub spawn_guard: Arc<spawn_guard::SpawnGuard>,
     pub side_effects: Arc<dyn commands::settings::SideEffects>,
     pub free_disk: Arc<FreeDisk>,
+    pub skill_targets: Option<crate::agent_skill::SkillTargets>,
 }
 
 pub type FreeDisk = dyn Fn(&std::path::Path) -> u64 + Send + Sync;
@@ -78,7 +81,13 @@ impl CtlRuntime {
             spawn_guard: Arc::new(spawn_guard::SpawnGuard::default()),
             side_effects: Arc::new(commands::AppSideEffects::headless()),
             free_disk: Arc::new(crate::mcp::worktree_sessions::free_disk_bytes),
+            skill_targets: None,
         }
+    }
+
+    pub fn with_skill_targets(mut self, targets: Option<crate::agent_skill::SkillTargets>) -> Self {
+        self.skill_targets = targets;
+        self
     }
 
     pub fn with_free_disk(mut self, free_disk: Arc<FreeDisk>) -> Self {
@@ -124,7 +133,7 @@ fn outcome_for(reason: &str) -> &'static str {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Audit {
     destructive: bool,
     confirmation: Option<authorize::Confirmation>,
@@ -151,7 +160,7 @@ pub async fn execute(
     params: &Value,
     cancel: cancel::CancelToken,
 ) -> Value {
-    execute_with_peer(ctx, caller, params, cancel, None).await
+    execute_over(ctx, caller, params, cancel, None, Transport::Cli).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,16 +174,86 @@ pub enum Transport {
     Mcp(CallBudget),
 }
 
-#[allow(dead_code)]
-pub async fn execute_over(
-    ctx: &DaemonContext,
-    caller: &CallerInfo,
-    params: &Value,
-    cancel: cancel::CancelToken,
+impl Transport {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Mcp(_) => "mcp",
+        }
+    }
+
+    fn budget(self) -> Option<CallBudget> {
+        match self {
+            Self::Cli => None,
+            Self::Mcp(budget) => Some(budget),
+        }
+    }
+}
+
+type CallResult = Result<Value, CtlError>;
+
+enum CallEnd {
+    Done(CallResult),
+    Detached(tokio::task::JoinHandle<CallResult>),
+}
+
+struct Record {
+    ctx: DaemonContext,
+    caller: CallerInfo,
+    command: String,
+    args: Value,
+    started: Instant,
     peer: Option<String>,
-    _transport: Transport,
-) -> Value {
-    execute_with_peer(ctx, caller, params, cancel, peer).await
+    transport: &'static str,
+    audit: Audit,
+}
+
+impl Record {
+    fn write(self, result: &CallResult) {
+        let (outcome, error_reason) = match result {
+            Ok(_) => ("ok", None),
+            Err(_) if self.audit.cancelled => ("cancelled", Some("confirmation_cancelled")),
+            Err(e) => (outcome_for(e.reason), Some(e.reason)),
+        };
+        let confirmation = self
+            .audit
+            .confirmation
+            .unwrap_or(authorize::Confirmation::NotNeeded);
+        let ctx = &self.ctx;
+        let recorded = activity::record(
+            &ctx.db,
+            &*ctx.ctl.host,
+            ActivityEntry {
+                id: 0,
+                ts_ms: auto_approve::now_ms(),
+                transport: self.transport.into(),
+                caller_kind: match self.caller.kind() {
+                    crate::mcp::CallerKind::Session => "session",
+                    crate::mcp::CallerKind::External => "external",
+                }
+                .into(),
+                caller_session_id: self.caller.session.clone(),
+                caller_label: redact::bounded_label(&self.caller.label),
+                command: self.command.clone(),
+                args_summary: redact::args_summary(&self.command, &self.args),
+                destructive: self.audit.destructive,
+                confirmation: confirmation.as_str().into(),
+                outcome: outcome.into(),
+                error_reason: error_reason.map(str::to_string),
+                duration_ms: i64::try_from(self.started.elapsed().as_millis()).unwrap_or(i64::MAX),
+            },
+        );
+        let peer = self.peer.clone().or_else(|| {
+            self.caller
+                .peer_pid
+                .map(|pid| caller::peer_description(pid, &*ctx.ctl.proc_info))
+        });
+        if let (Some(id), Some(peer)) = (recorded, peer)
+            && let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer))
+        {
+            tracing::warn!("agent activity peer not recorded: {e:#}");
+        }
+    }
 }
 
 /// `peer` is the description captured when the connection was accepted; without one the
@@ -183,10 +262,22 @@ pub async fn execute_with_peer(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     params: &Value,
-    mut cancel: cancel::CancelToken,
+    cancel: cancel::CancelToken,
     peer: Option<String>,
 ) -> Value {
+    execute_over(ctx, caller, params, cancel, peer, Transport::Cli).await
+}
+
+pub async fn execute_over(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    params: &Value,
+    mut cancel: cancel::CancelToken,
+    peer: Option<String>,
+    transport: Transport,
+) -> Value {
     let started = Instant::now();
+    let call_start = tokio::time::Instant::now();
     let requested = params.get("command").and_then(Value::as_str).unwrap_or("");
     let args = match params.get("args") {
         Some(Value::Null) | None => json!({}),
@@ -199,60 +290,68 @@ pub async fn execute_with_peer(
     };
 
     let mut audit = Audit::default();
-    let result = match spec {
-        Some(spec) => run_call(ctx, caller, spec, &args, &mut cancel, &mut audit).await,
-        None => Err(
-            CtlError::new("unknown_command", format!("no command named `{command}`"))
-                .with_hint("run `nergal ctl help` to list the commands"),
-        ),
+    let ended = match spec {
+        Some(spec) => {
+            match run_call(
+                ctx,
+                caller,
+                spec,
+                &args,
+                &mut cancel,
+                &mut audit,
+                (transport, call_start),
+            )
+            .await
+            {
+                Ok(end) => end,
+                Err(error) => CallEnd::Done(Err(error)),
+            }
+        }
+        None => CallEnd::Done(Err(CtlError::new(
+            "unknown_command",
+            format!("no command named `{command}`"),
+        )
+        .with_hint("run `nergal ctl help` to list the commands"))),
     };
 
-    let (outcome, error_reason) = match &result {
-        Ok(_) => ("ok", None),
-        Err(_) if audit.cancelled => ("cancelled", Some("confirmation_cancelled")),
-        Err(e) => (outcome_for(e.reason), Some(e.reason)),
+    let record = Record {
+        ctx: ctx.clone(),
+        caller: caller.clone(),
+        command: command.clone(),
+        args,
+        started,
+        peer,
+        transport: transport.name(),
+        audit,
     };
-    let confirmation = audit
-        .confirmation
-        .unwrap_or(authorize::Confirmation::NotNeeded);
-    let recorded = activity::record(
-        &ctx.db,
-        &*ctx.ctl.host,
-        ActivityEntry {
-            id: 0,
-            ts_ms: auto_approve::now_ms(),
-            transport: "cli".into(),
-            caller_kind: match caller.kind() {
-                crate::mcp::CallerKind::Session => "session",
-                crate::mcp::CallerKind::External => "external",
-            }
-            .into(),
-            caller_session_id: caller.session.clone(),
-            caller_label: redact::bounded_label(&caller.label),
-            command: command.clone(),
-            args_summary: redact::args_summary(&command, &args),
-            destructive: audit.destructive,
-            confirmation: confirmation.as_str().into(),
-            outcome: outcome.into(),
-            error_reason: error_reason.map(str::to_string),
-            duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        },
-    );
-    let peer = peer.or_else(|| {
-        caller
-            .peer_pid
-            .map(|pid| caller::peer_description(pid, &*ctx.ctl.proc_info))
-    });
-    if let (Some(id), Some(peer)) = (recorded, peer)
-        && let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer))
-    {
-        tracing::warn!("agent activity peer not recorded: {e:#}");
-    }
+    let result = match ended {
+        CallEnd::Done(result) => {
+            record.write(&result);
+            result
+        }
+        CallEnd::Detached(task) => {
+            tokio::spawn(async move {
+                let result = task
+                    .await
+                    .unwrap_or_else(|e| Err(CtlError::new("internal", format!("{e}"))));
+                record.write(&result);
+            });
+            Err(CtlError::new(
+                "still_running",
+                "the command is still running after the call budget ended",
+            )
+            .with_hint("check `session.list` before retrying, so the command does not run twice"))
+        }
+    };
 
     match result {
         Ok(value) => json!({"ok": true, "command": command, "result": value}),
         Err(error) => error_envelope(&command, &error),
     }
+}
+
+fn remaining(budget: CallBudget, since: tokio::time::Instant) -> Duration {
+    budget.total.saturating_sub(since.elapsed())
 }
 
 async fn run_call(
@@ -262,9 +361,11 @@ async fn run_call(
     args: &Value,
     cancel: &mut cancel::CancelToken,
     audit: &mut Audit,
-) -> Result<Value, CtlError> {
+    (transport, call_start): (Transport, tokio::time::Instant),
+) -> Result<CallEnd, CtlError> {
     schema::validate(&(spec.args_schema)(), args)
         .map_err(|message| CtlError::new("invalid_args", message))?;
+    commands::check_args(spec.name, args)?;
     if let Some(field) = redact::oversized_executing_field(spec.name, args) {
         return Err(CtlError::new(
             "invalid_args",
@@ -276,41 +377,53 @@ async fn run_call(
     }
 
     let stored = ctx.ctl.config.load_read_only().agent_control;
-    let (confirm, confirmation_if_run) = match authorize::decide(spec, args, stored) {
-        authorize::Decision::Refuse(error) => return Err(error),
-        authorize::Decision::Run {
-            destructive,
-            confirm,
-            confirmation_if_run,
-        } => {
-            let relaunches_escalated =
-                !destructive && spec.name == "session.open" && session_open_escalates(ctx, args);
-            if relaunches_escalated {
-                audit.destructive = true;
-                if stored.free_mode {
-                    (false, authorize::Confirmation::FreeMode)
-                } else {
-                    (true, authorize::Confirmation::Confirmed)
-                }
-            } else {
-                audit.destructive = destructive;
-                (confirm, confirmation_if_run)
-            }
-        }
+    let (destructive, mut confirm, mut confirmation_if_run) =
+        match authorize::decide(spec, args, stored) {
+            authorize::Decision::Refuse(error) => return Err(error),
+            authorize::Decision::Run {
+                destructive,
+                confirm,
+                confirmation_if_run,
+            } => (destructive, confirm, confirmation_if_run),
+        };
+
+    let checked = match spec.precheck {
+        Some(check) => precheck::run(ctx, caller, check, args).await?,
+        None => precheck::PrecheckOutcome::default(),
     };
-
-    if spec.precheck == Some(registry::Precheck::CreateWorktree) {
-        if !ctx.ctl.host.frontend_ready() {
-            return Err(CtlError::new(
-                "frontend_unavailable",
-                "the Nergal window is not ready",
-            ));
+    let mut destructive = destructive;
+    if !destructive && checked.force_destructive.is_some() {
+        destructive = true;
+        if stored.free_mode {
+            confirm = false;
+            confirmation_if_run = authorize::Confirmation::FreeMode;
+        } else {
+            confirm = true;
+            confirmation_if_run = authorize::Confirmation::Confirmed;
         }
-        commands::session::check_create(ctx, caller, args).await?;
     }
+    audit.destructive = destructive;
 
+    let allowance = registry::execution_allowance(spec.name);
     let mut authorized = commands::agent_control::AuthorizedOn::default();
     if confirm {
+        let wait = match transport.budget() {
+            None => CONFIRM_TIMEOUT,
+            Some(budget) => {
+                let left = CallBudget {
+                    total: remaining(budget, call_start),
+                };
+                let wait = registry::confirm_wait(left, allowance);
+                if wait.is_zero() {
+                    return Err(CtlError::new(
+                        "confirmation_expired",
+                        "the call budget is too short to confirm and run this command",
+                    )
+                    .with_hint("retry; if it repeats, run the command through `nergal ctl`"));
+                }
+                wait
+            }
+        };
         let kind = if spec.name == "agent-control.set" {
             confirm_gate::ConfirmKind::Switch
         } else {
@@ -327,10 +440,13 @@ async fn run_call(
             why: format!(
                 "{}\n{}",
                 caller_identity(caller, &*ctx.ctl.proc_info),
-                why_text(spec)
+                checked
+                    .force_destructive
+                    .map_or_else(|| why_text(spec), str::to_string)
             ),
+            details: checked.details,
         };
-        let outcome = ctx.ctl.host.confirm(prompt, CONFIRM_TIMEOUT, cancel).await;
+        let outcome = ctx.ctl.host.confirm(prompt, wait, cancel).await;
         permit.finish(outcome, Instant::now());
         let (confirmation, refusal) = match outcome {
             host::ConfirmOutcome::Allow => (authorize::Confirmation::Confirmed, None),
@@ -388,31 +504,21 @@ async fn run_call(
         ));
     }
 
-    dispatch(ctx, caller, spec, args, authorized).await
-}
-
-/// Opening an inactive session relaunches it with the options it was stored with, the same
-/// effect as a resume request, so it follows the same escalation rule.
-fn session_open_escalates(ctx: &DaemonContext, args: &Value) -> bool {
-    let Some(session_id) = args.get("session_id").and_then(Value::as_str) else {
-        return false;
+    let confirmed = confirm && audit.confirmation == Some(authorize::Confirmation::Confirmed);
+    let Some(budget) = transport.budget() else {
+        return Ok(CallEnd::Done(
+            dispatch(ctx, caller, spec, args, authorized, confirmed).await,
+        ));
     };
-    let live = ctx.agents.live_session_ids().contains(session_id);
-    open_escalates(ctx.with_db(|db| db.find_session(session_id)), live)
-}
-
-/// An unreadable row fails closed: the user is asked rather than the relaunch assumed benign.
-fn open_escalates(found: anyhow::Result<Option<crate::models::Session>>, live: bool) -> bool {
-    if live {
-        return false;
-    }
-    match found {
-        Ok(Some(session)) => session
-            .launch_options
-            .as_ref()
-            .is_some_and(crate::mcp::worktree_sessions::launch_escalates),
-        Ok(None) => false,
-        Err(_) => true,
+    let mut task = tokio::spawn({
+        let (ctx, caller, args) = (ctx.clone(), caller.clone(), args.clone());
+        async move { dispatch(&ctx, &caller, spec, &args, authorized, confirmed).await }
+    });
+    tokio::select! {
+        joined = &mut task => Ok(CallEnd::Done(
+            joined.unwrap_or_else(|e| Err(CtlError::new("internal", format!("{e}")))),
+        )),
+        () = tokio::time::sleep(remaining(budget, call_start)) => Ok(CallEnd::Detached(task)),
     }
 }
 
@@ -458,8 +564,11 @@ async fn dispatch(
     spec: &'static registry::CommandSpec,
     args: &Value,
     authorized: commands::agent_control::AuthorizedOn,
-) -> Result<Value, CtlError> {
-    use commands::{agent_control, session, settings, workspace};
+    confirmed: bool,
+) -> CallResult {
+    use commands::{
+        agent_control, layout, session, session_ops, settings, ui_actions, workspace, worktree,
+    };
     match spec.name {
         "help" => help(ctx, args),
         "agent-control.status" => Ok(agent_control::status(ctx)),
@@ -468,17 +577,39 @@ async fn dispatch(
         "settings.get" => settings::get(&ctx.ctl.config, args),
         "settings.set" => settings::set(&ctx.ctl.config, &*ctx.ctl.side_effects, args),
         "workspace.list" => workspace::list(ctx),
+        "workspace.get" => workspace::get(ctx, args),
+        "workspace.create" => workspace::create(ctx, args).await,
+        "workspace.delete" => workspace::delete(ctx, args).await,
+        "workspace.reorder" => workspace::reorder(ctx, args).await,
+        "workspace.set-openspec-dir" => workspace::set_openspec_dir(ctx, args).await,
+        "workspace.set-plans-dir" => workspace::set_plans_dir(ctx, args),
+        "workspace.set-env-shells" => workspace::set_env_shells(ctx, args),
+        "workspace.init-git" => workspace::init_git(ctx, args).await,
         "session.list" => session::list(ctx, args).await,
-        "session.create-worktree" => session::create_worktree(ctx, caller, args).await,
+        "session.create-worktree" => {
+            session::create_worktree_confirmed(ctx, caller, args, confirmed).await
+        }
+        "session.create" => session_ops::create(ctx, caller, args, confirmed).await,
+        "session.rename" => session_ops::rename(ctx, args).await,
+        "session.delete" => session_ops::delete(ctx, args).await,
+        "session.send" => session_ops::send(ctx, caller, args).await,
+        "session.resume" => session_ops::resume(ctx, caller, args, confirmed).await,
+        "session.set-env-shells" => session_ops::set_env_shells(ctx, args),
+        "session.search-output" => session_ops::search_output(ctx, args).await,
         "session.open" => session::open(ctx, args).await,
         "session.close" => session::close(ctx, args).await,
+        "worktree.list" => worktree::list(ctx),
+        "worktree.approve" => worktree::approve(ctx, caller, args, confirmed).await,
+        "worktree.deny" => worktree::deny(ctx, caller, args),
+        "ui.actions" => Ok(ui_actions::list()),
+        "ui.action" => ui_actions::run(ctx, args).await,
         "activity.list" => agent_control::activity_list(ctx, args),
         _ if spec.executor == registry::Executor::Frontend => {
             ctx.ctl
                 .host
                 .frontend_call(
                     spec.name,
-                    args.clone(),
+                    layout::prepare(spec.name, caller, args),
                     Duration::from_secs(spec.timeout_secs),
                 )
                 .await
@@ -534,3 +665,21 @@ mod execute_sessions_tests;
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+/// An unreadable row fails closed: the user is asked rather than the relaunch assumed benign.
+pub(crate) fn open_escalates(
+    found: anyhow::Result<Option<crate::models::Session>>,
+    live: bool,
+) -> bool {
+    if live {
+        return false;
+    }
+    match found {
+        Ok(Some(session)) => session
+            .launch_options
+            .as_ref()
+            .is_some_and(crate::mcp::worktree_sessions::launch_escalates),
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}

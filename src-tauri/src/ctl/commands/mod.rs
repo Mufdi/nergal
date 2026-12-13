@@ -1,6 +1,8 @@
 pub mod agent_control;
+pub mod common;
 pub mod layout;
 pub mod session;
+pub mod session_ops;
 pub mod settable;
 pub mod settings;
 pub mod ui_actions;
@@ -11,6 +13,37 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::config::{Config, ConfigHandle};
+use crate::ctl::CtlError;
+
+fn absolute_path(command: &str, args: &Value, field: &str) -> Result<(), CtlError> {
+    let Some(path) = args
+        .get(field)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    else {
+        return Ok(());
+    };
+    if std::path::Path::new(path).is_absolute() {
+        return Ok(());
+    }
+    Err(CtlError::new(
+        "path_not_absolute",
+        format!("`{command}` needs an absolute `{field}`"),
+    ))
+}
+
+/// Checks the schema cannot express, run before any dialog or window call.
+pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
+    layout::check_args(command, args)?;
+    match command {
+        "workspace.create" => absolute_path(command, args, "path"),
+        "workspace.set-openspec-dir" | "workspace.set-plans-dir" => {
+            absolute_path(command, args, "dir")
+        }
+        _ => Ok(()),
+    }
+}
 
 pub struct AppSideEffects {
     app: Option<AppHandle>,

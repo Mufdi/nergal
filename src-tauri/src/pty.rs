@@ -3611,25 +3611,59 @@ pub enum SearchError {
     Failed(String),
 }
 
-#[allow(dead_code)]
+const SEARCH_LINE_CHARS: usize = 200;
+
+/// Unlike the panel search, which silently answers nothing for an unusable query, an agent
+/// needs to be told why it got no hits.
 pub fn search_output_from_lines(
-    _lines: &crate::terminal::session::LogicalLines,
-    _query: &str,
-    _case_sensitive: bool,
-    _limit: usize,
+    lines: &crate::terminal::session::LogicalLines,
+    query: &str,
+    case_sensitive: bool,
+    limit: usize,
 ) -> Result<SearchOutput, SearchError> {
-    unimplemented!("search_output_from_lines")
+    if query.trim().is_empty() {
+        return Err(SearchError::BlankQuery);
+    }
+    if query.chars().count() > crate::terminal::session::SEARCH_MAX_QUERY_CHARS {
+        return Err(SearchError::QueryTooLong);
+    }
+    let hits = lines.lines_containing(query, case_sensitive);
+    let truncated = hits.len() > limit;
+    let matches = hits
+        .into_iter()
+        .take(limit)
+        .map(|(row, text)| SearchLine {
+            row,
+            text: text.chars().take(SEARCH_LINE_CHARS).collect(),
+        })
+        .collect();
+    Ok(SearchOutput { matches, truncated })
 }
 
-#[allow(dead_code)]
 pub async fn terminal_search_core(
-    _pty: &PtyManager,
-    _session_id: &str,
-    _query: &str,
-    _case_sensitive: bool,
-    _limit: usize,
+    pty: &PtyManager,
+    session_id: &str,
+    query: &str,
+    case_sensitive: bool,
+    limit: usize,
 ) -> Result<SearchOutput, SearchError> {
-    unimplemented!("terminal_search_core")
+    if query.trim().is_empty() {
+        return Err(SearchError::BlankQuery);
+    }
+    if query.chars().count() > crate::terminal::session::SEARCH_MAX_QUERY_CHARS {
+        return Err(SearchError::QueryTooLong);
+    }
+    let session = terminal_handle_parts(pty, session_id)
+        .map_err(|_| SearchError::NotLive)?
+        .session;
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || {
+        let lines = crate::terminal::session::collect_logical_lines_in_chunks(&session)
+            .map_err(SearchError::Failed)?;
+        search_output_from_lines(&lines, &query, case_sensitive, limit)
+    })
+    .await
+    .map_err(|e| SearchError::Failed(e.to_string()))?
 }
 
 #[tauri::command]

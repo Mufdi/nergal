@@ -157,6 +157,10 @@ part of the nergal/agent dispute this switch arbitrates:
 - **Linux / IBus**: verified free on the dev machine 2026-07-02 — GNOME/IBus
   default to `Super+Space` for input-source switching, not `Ctrl+Space`.
 
+## Agent classification
+
+Every id in `src/stores/shortcuts.ts` has a row in the `ACTIONS` table of `src-tauri/src/ctl/commands/ui_actions.rs` (the `ui.action` command lists and runs them). A row has a class (view, session, zone, dialog, editor or excluded) and a destructive rule (always, never, or depends on the focus zone). A new shortcut id without a row fails the Rust test that parses `shortcuts.ts`; add the row in the same change. Ids that another command replaces (`session-1..9` by `session.open`, `command-palette` by `palette.set`, `terminal-find` by `session.search-output`) are excluded and name that command.
+
 ## Provenance
 
 Audited 2026-07-02 against the four installed agent CLIs: Claude Code 2.1.199,

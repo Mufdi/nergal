@@ -108,6 +108,10 @@ impl Drop for SettleGuard {
     }
 }
 
+/// Longer than the settle plus the submit confirmation, shorter than anything a user would call a
+/// stuck session; a turn start normally ends the hold much sooner.
+const WAKE_HOLD_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Production delivery: writes to the owning agent PTY and emits Tauri events.
 pub struct AppBridge {
     app: AppHandle,
@@ -116,6 +120,30 @@ pub struct AppBridge {
 impl AppBridge {
     pub fn new(app: AppHandle) -> Self {
         Self { app }
+    }
+
+    /// `None` when the session has no terminal to probe.
+    fn readiness_inputs(&self, session_id: &str) -> Option<ReadinessInputs> {
+        let agents = self
+            .app
+            .try_state::<crate::agents::state::AgentRuntimeState>()?;
+        let pty = self.app.try_state::<crate::pty::PtyManager>()?;
+        let probe = pty.foreground_probe(session_id)?;
+        Some(ReadinessInputs {
+            turn_owner: agents.turn_owner(session_id),
+            foreground: probe.group,
+            canonical: probe.canonical,
+            idle: !super::messaging::delivery_busy(agents.inner(), session_id),
+            has_process_groups: crate::pty::HAS_PROCESS_GROUPS,
+            foreign_reader_clear: terminal_clear_of_foreign_readers(
+                agents.inner(),
+                session_id,
+                probe.group,
+            ),
+            draft_clean: pty.draft_clean(session_id),
+            marked_in_flight: is_in_flight(session_id),
+            wake_held: agents.wake_held_at(session_id, std::time::Instant::now()),
+        })
     }
 }
 
@@ -198,23 +226,36 @@ impl SessionDelivery for AppBridge {
     }
 
     fn ready_for_wake(&self, session_id: &str) -> Option<crate::agents::state::OwnerKey> {
-        let (Some(agents), Some(pty)) = (
-            self.app
-                .try_state::<crate::agents::state::AgentRuntimeState>(),
-            self.app.try_state::<crate::pty::PtyManager>(),
-        ) else {
-            return None;
-        };
-        let probe = pty.foreground_probe(session_id)?;
-        let owner = agents.owner_key(session_id);
+        let inputs = self.readiness_inputs(session_id)?;
+        let owner = self
+            .app
+            .try_state::<crate::agents::state::AgentRuntimeState>()?
+            .owner_key(session_id);
         (wake_ready(
-            agents.turn_owner(session_id),
-            probe.group,
-            probe.canonical,
-            !super::messaging::delivery_busy(agents.inner(), session_id),
-            crate::pty::HAS_PROCESS_GROUPS,
-        ) && terminal_clear_of_foreign_readers(agents.inner(), session_id, probe.group))
-        .then_some(owner)
+            inputs.turn_owner,
+            inputs.foreground,
+            inputs.canonical,
+            inputs.idle,
+            inputs.has_process_groups,
+        ) && inputs.foreign_reader_clear
+            && !inputs.wake_held)
+            .then_some(owner)
+    }
+
+    fn hold_wake(&self, session_id: &str, owner: &crate::agents::state::OwnerKey) {
+        if let Some(agents) = self
+            .app
+            .try_state::<crate::agents::state::AgentRuntimeState>()
+        {
+            agents.hold_wake_at(session_id, owner, std::time::Instant::now(), WAKE_HOLD_TTL);
+        }
+    }
+
+    fn not_ready_reason(&self, session_id: &str) -> Option<NotReady> {
+        match self.readiness_inputs(session_id) {
+            Some(inputs) => not_ready(&inputs),
+            None => Some(NotReady::NotRawMode),
+        }
     }
 
     fn emit(&self, event: &str, payload: Value) {
@@ -298,20 +339,52 @@ pub struct ReadinessInputs {
     pub wake_held: bool,
 }
 
-#[allow(dead_code)]
-pub fn not_ready(_inputs: &ReadinessInputs) -> Option<NotReady> {
-    unimplemented!("not_ready")
+/// The first reason a paste would be refused, in the order a caller can act on: a running turn
+/// first, then where the keystrokes would go, then the user's own draft and sends in the air.
+pub fn not_ready(inputs: &ReadinessInputs) -> Option<NotReady> {
+    use crate::agents::state::TurnOwner;
+    if !inputs.idle {
+        return Some(NotReady::Running);
+    }
+    if inputs.has_process_groups {
+        let owned = matches!(
+            (&inputs.turn_owner, inputs.foreground),
+            (Some(TurnOwner::Group(owner)), Some(fg)) if *owner == fg
+        );
+        if !owned {
+            return Some(NotReady::WrongGroup);
+        }
+        if inputs.canonical != Some(false) {
+            return Some(NotReady::NotRawMode);
+        }
+    } else if !(matches!(inputs.turn_owner, Some(TurnOwner::Completed))
+        && inputs.foreground.is_none())
+    {
+        return Some(NotReady::WrongGroup);
+    }
+    if !inputs.foreign_reader_clear {
+        return Some(NotReady::ForeignReader);
+    }
+    if !inputs.draft_clean {
+        return Some(NotReady::DraftDirty);
+    }
+    if inputs.marked_in_flight || inputs.wake_held {
+        return Some(NotReady::InFlight);
+    }
+    None
 }
 
-#[allow(dead_code)]
+/// Every wake goes through here so the hold exists before the paste: the agent reads as idle
+/// until the turn-start hook, and a second wake in that window would paste on top of the first.
 pub fn wake_with_hold(
-    _delivery: &dyn SessionDelivery,
-    _session_id: &str,
-    _owner: &crate::agents::state::OwnerKey,
-    _note: &str,
-    _on_settled: SettleCallback,
+    delivery: &dyn SessionDelivery,
+    session_id: &str,
+    owner: &crate::agents::state::OwnerKey,
+    note: &str,
+    on_settled: SettleCallback,
 ) -> Result<()> {
-    unimplemented!("wake_with_hold")
+    delivery.hold_wake(session_id, owner);
+    delivery.wake_idle(session_id, note, on_settled)
 }
 
 /// A wake is pasted only into the process group that completed the last turn, in raw mode, while
@@ -457,7 +530,10 @@ pub fn deliver_rename(
     agents: &crate::agents::state::AgentRuntimeState,
     session_id: &str,
 ) -> bool {
-    if delivery.ready_for_wake(session_id).is_none() || !delivery.draft_clean(session_id) {
+    let Some(owner) = delivery.ready_for_wake(session_id) else {
+        return false;
+    };
+    if !delivery.draft_clean(session_id) {
         return false;
     }
     if !try_mark_in_flight(session_id) {
@@ -498,7 +574,7 @@ pub fn deliver_rename(
         }
         clear_in_flight(&sid_for_settle);
     });
-    if let Err(e) = delivery.wake_idle(session_id, &text, on_settled) {
+    if let Err(e) = wake_with_hold(delivery, session_id, &owner, &text, on_settled) {
         clear_in_flight(session_id);
         tracing::debug!(session_id, "pending rename paste failed: {e:#}");
         return false;
@@ -560,6 +636,7 @@ pub fn drain_idle(
     let clear_after = delivery.reserve_wake_turn(session_id, &owner);
     let release_handle = delivery.wake_turn_release_handle();
     let owner_for_err = owner.clone();
+    let owner_for_hold = owner.clone();
     let note = wake_note(&pending);
     let emit_handle = delivery.emit_handle();
     let note_handle = delivery.note_handle();
@@ -603,7 +680,7 @@ pub fn drain_idle(
             serde_json::json!({ "session": sid_for_settle, "count": ids.len() }),
         );
     });
-    if let Err(e) = delivery.wake_idle(session_id, &note, on_settled) {
+    if let Err(e) = wake_with_hold(delivery, session_id, &owner_for_hold, &note, on_settled) {
         // Paste failed outright: the callback above never fires (design D4),
         // so the in-flight marker is this branch's responsibility.
         clear_in_flight(session_id);

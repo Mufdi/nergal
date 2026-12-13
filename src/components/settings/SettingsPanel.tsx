@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { configAtom, configBaselineAtom, settingsRequestedSectionAtom } from "@/stores/config";
+import { configAtom, configBaselineAtom, consumeSettingsSectionRequestAtom, settingsSectionRequestAtom } from "@/stores/config";
 import { changedConfigKeys } from "@/lib/configMerge";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableAgentsAtom, type AgentDetection } from "@/stores/agent";
@@ -2961,14 +2961,13 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   // Deep-link into a section when a caller requested one (e.g. the update
   // toast's "Open About"). Consume the request so a later plain open lands on
   // whatever section the user last viewed.
-  const requestedSection = useAtomValue(settingsRequestedSectionAtom);
-  const clearRequestedSection = useSetAtom(settingsRequestedSectionAtom);
+  const requestedSection = useAtomValue(settingsSectionRequestAtom);
+  const consumeRequestedSection = useSetAtom(consumeSettingsSectionRequestAtom);
   useEffect(() => {
-    if (open && requestedSection) {
-      setActiveSection(requestedSection as SectionId);
-      clearRequestedSection(null);
-    }
-  }, [open, requestedSection, clearRequestedSection]);
+    if (!open || !requestedSection) return;
+    const section = consumeRequestedSection();
+    if (section) setActiveSection(section as SectionId);
+  }, [open, requestedSection, consumeRequestedSection]);
 
   const FOCUSABLE_SELECTOR =
     'input:not([type="hidden"]):not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), [role="combobox"]:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), textarea:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), button:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"])';

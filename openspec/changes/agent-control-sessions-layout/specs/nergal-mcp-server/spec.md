@@ -151,15 +151,15 @@ A `ctl` call over MCP SHALL carry a call budget of 120 seconds, counted from the
 
 #### Scenario: The dialog closes before the client gives up
 
-- **GIVEN** a call budget of 60 seconds in a test and a build command with an allowance of 30 seconds
+- **GIVEN** a call budget of 120 seconds and a creating command with an allowance of 60 seconds
 - **WHEN** a destructive `ctl` call over MCP waits on its dialog
-- **THEN** the dialog SHALL time out after 25 seconds at the latest, and the command SHALL NOT run after that
+- **THEN** the dialog SHALL time out after 55 seconds at the latest, and the command SHALL NOT run after that
 
 #### Scenario: A slow command returns still_running
 
-- **GIVEN** a call budget of 5 seconds in a test and a command that takes 8 seconds after Allow
+- **GIVEN** a call budget of 70 seconds in a test and a creating command that takes 80 seconds after Allow
 - **WHEN** the call runs over MCP
-- **THEN** it SHALL return `still_running` after 5 seconds, and the activity log SHALL record the outcome when the command ends
+- **THEN** it SHALL return `still_running` when the budget ends, and the activity log SHALL record the outcome when the command ends
 
 #### Scenario: A closed connection cancels the dialog
 

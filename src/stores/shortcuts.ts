@@ -162,6 +162,39 @@ function switchToSession(index: number) {
   if (alreadyActive) terminalService.focusActive();
 }
 
+export function openPanel(type: Tab["type"], options: { focus?: boolean } = {}): void {
+  const s = store();
+  const tabs = s.get(activeTabsAtom);
+  const lastOfType = [...tabs].reverse().find((t: Tab) => t.type === type);
+  if (lastOfType) {
+    s.set(activeTabIdAtom, lastOfType.id);
+  } else {
+    const sessionId = s.get(activeSessionIdAtom);
+    if (sessionId) {
+      s.set(tabStateMapAtom, (prev) => {
+        const state = prev[sessionId] ?? { tabs: [], activeTabId: null, previewTabId: null };
+        return { ...prev, [sessionId]: { ...state, activeTabId: null } };
+      });
+    }
+  }
+  s.set(activePanelViewAtom, type);
+  s.set(expandRightPanelAtom, (prev: number) => prev + 1);
+  if (options.focus !== false) globalThis.requestAnimationFrame?.(() => focusZone("panel"));
+}
+
+let agentInitiated = false;
+
+/// Runs a keyboard handler on behalf of an agent: handlers that would pull the
+/// keyboard focus into the panel skip that step.
+export function runAgentInitiated<T>(run: () => T): T {
+  agentInitiated = true;
+  try {
+    return run();
+  } finally {
+    agentInitiated = false;
+  }
+}
+
 function togglePanel(type: Tab["type"], _label: string) {
   const s = store();
   const currentView = s.get(activePanelViewAtom);
@@ -185,24 +218,7 @@ function togglePanel(type: Tab["type"], _label: string) {
     return;
   }
 
-  // Try to restore last open tab of this type
-  const tabs = s.get(activeTabsAtom);
-  const lastOfType = [...tabs].reverse().find((t: Tab) => t.type === type);
-  if (lastOfType) {
-    s.set(activeTabIdAtom, lastOfType.id);
-  } else {
-    const sessionId = s.get(activeSessionIdAtom);
-    if (sessionId) {
-      s.set(tabStateMapAtom, (prev) => {
-        const state = prev[sessionId] ?? { tabs: [], activeTabId: null, previewTabId: null };
-        return { ...prev, [sessionId]: { ...state, activeTabId: null } };
-      });
-    }
-  }
-  s.set(activePanelViewAtom, type);
-  s.set(expandRightPanelAtom, (prev: number) => prev + 1);
-  // Move focus to panel after opening
-  requestAnimationFrame(() => focusZone("panel"));
+  openPanel(type, { focus: !agentInitiated });
 }
 
 function getVisibleZones(): FocusZone[] {
@@ -971,7 +987,3 @@ export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) => {
     return override && override !== action.keys ? { ...action, keys: override } : action;
   });
 });
-
-export function openPanel(_type: Tab["type"], _options?: { focus?: boolean }): void {
-  throw new Error("not implemented");
-}

@@ -15,7 +15,7 @@ import {
   configLoadedAtom,
   configRevAtom,
   settingsOpenAtom,
-  settingsRequestedSectionAtom,
+  settingsSectionRequestAtom,
 } from "./stores/config";
 import { applyConfigUpdate, shouldApplyRev, type ConfigUpdate } from "./lib/configMerge";
 import { setupCtlBridge } from "./lib/ctl/bridge";
@@ -201,7 +201,7 @@ export function App() {
             action: {
               label: "Open Keymap",
               onClick: () => {
-                store.set(settingsRequestedSectionAtom, "keymap");
+                store.set(settingsSectionRequestAtom, "keymap");
                 store.set(settingsOpenAtom, true);
               },
             },
@@ -231,7 +231,7 @@ export function App() {
           action: {
             label: "Open About",
             onClick: () => {
-              store.set(settingsRequestedSectionAtom, "about");
+              store.set(settingsSectionRequestAtom, "about");
               store.set(settingsOpenAtom, true);
             },
           },

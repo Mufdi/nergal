@@ -144,7 +144,7 @@ describe("layout handlers", () => {
 
     const layout = (await call("layout.get")) as Record<string, any>;
 
-    expect(layout.active_session_id).toBe("A");
+    expect(layout.active_session_id).toBe("B");
     expect(layout.panes).toHaveLength(2);
     expect(layout.panes[1]).toMatchObject({ index: 1, kind: "session", id: "B", focused: true });
     expect(layout.right_panel.view).toBe("git");

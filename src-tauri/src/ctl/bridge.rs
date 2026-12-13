@@ -158,6 +158,7 @@ impl CtlBridge {
                 "command": prompt.command,
                 "args_pretty": prompt.args_pretty,
                 "why": prompt.why,
+                "details": prompt.details,
             }),
         );
         let outcome = tokio::select! {

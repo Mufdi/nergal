@@ -106,25 +106,38 @@ The `instructions` of the MCP `initialize` result SHALL gain a paragraph that sa
 - **WHEN** a client sends `initialize`
 - **THEN** the `instructions` text SHALL contain `ctl_help` and `agent control`
 
-### Requirement: MCP clients wait long enough for a confirmation
+### Requirement: MCP calls finish inside the client's timeout
 
-Nergal SHALL register itself with Codex with `tool_timeout_sec` set above the confirmation timeout plus a margin (the default Codex tool timeout of 60 seconds is shorter than the 90 second dialog), and SHALL start Claude Code sessions with `MCP_TOOL_TIMEOUT` set to the same budget unless the variable is already set. A `ctl` call over MCP SHALL carry a call budget; when the budget has passed by the time the user clicks Allow, the call SHALL return `call_expired` and run nothing. The stdio shim SHALL stay strictly serial (it reads one request, relays it and waits for the answer before it reads the next), and the close watch of the daemon SHALL rely on that: a test SHALL fail when the shim writes a second frame before the first answer arrives.
+Nergal SHALL register itself with Codex with `tool_timeout_sec` of at least 120 (the 90 second dialog plus a 30 second margin), at a new registration and at every startup reconcile of an existing entry: a missing or lower value SHALL be raised, a higher user value SHALL be kept, other keys the user put in the entry SHALL be kept, and a changed `command` or `args` SHALL be updated in place without rebuilding the table. Nergal SHALL NOT set `MCP_TOOL_TIMEOUT` in the Claude Code environment unless it raises the effective timeout, and SHALL never lower a value the user set or a default, because that variable applies to every MCP server of the session. Claude Code's per-server timeout is documented only for the server configuration of the Agent SDK and is read when the server is first registered, so Nergal does not write it into the `.claude.json` entry. A `ctl` call over MCP SHALL carry a call budget of 120 seconds (injectable in tests). The confirmation wait of a call over MCP SHALL be the smaller of the 90 second dialog timeout and the budget minus the command's own timeout and a 5 second margin, so an Allow always leaves the command time to finish before the client gives up. The stdio shim SHALL stay strictly serial (it reads one request, relays it and waits for the answer before it reads the next), the close watch of the daemon relies on that, and the shim SHALL expose a seam (reader, writer and connection injected) so a test can pin it.
 
 #### Scenario: Codex registration carries the timeout
 
 - **WHEN** Nergal registers its MCP server with Codex
-- **THEN** the `nergal` server entry SHALL hold `tool_timeout_sec` greater than 90 plus the margin, and a user-set larger value SHALL be kept
+- **THEN** the `nergal` entry SHALL hold `tool_timeout_sec` of at least 120
 
-#### Scenario: Claude Code launch carries the timeout
+#### Scenario: Existing Codex entry is reconciled
 
+- **GIVEN** an existing `nergal` entry with the right command and no `tool_timeout_sec`, and a user key `startup_timeout_sec` in it
+- **WHEN** the app starts
+- **THEN** the entry SHALL hold `tool_timeout_sec` of 120 and keep `startup_timeout_sec`
+
+#### Scenario: A higher user value is kept
+
+- **GIVEN** the entry holds `tool_timeout_sec = 600`
+- **WHEN** the app starts
+- **THEN** the value SHALL stay 600
+
+#### Scenario: Claude launch never lowers a timeout
+
+- **GIVEN** the user's environment sets `MCP_TOOL_TIMEOUT` above the budget, or sets none
 - **WHEN** Nergal starts a Claude Code session
-- **THEN** its environment SHALL hold `MCP_TOOL_TIMEOUT` set to the budget, unless the user already set it
+- **THEN** the session SHALL NOT receive a lower `MCP_TOOL_TIMEOUT` than before
 
-#### Scenario: A destructive call outlives a client that gave up
+#### Scenario: The dialog closes before the client gives up
 
-- **GIVEN** a client that stops waiting after the call budget but keeps the connection open
-- **WHEN** the user clicks Allow after the budget has passed
-- **THEN** the call SHALL return `call_expired` and the command SHALL NOT run
+- **GIVEN** a call budget of 60 seconds in a test and a command whose own timeout is 30 seconds
+- **WHEN** a destructive `ctl` call over MCP waits on its dialog
+- **THEN** the dialog SHALL time out after 25 seconds at the latest, and the command SHALL NOT run after that
 
 #### Scenario: A closed connection cancels the dialog
 

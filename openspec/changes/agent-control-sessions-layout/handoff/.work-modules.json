@@ -3,10 +3,17 @@
   "ceremony": "deep",
   "risk_tier": "high",
   "spec_target": "agent-control, nergal-mcp-server, agent-spawned-worktrees, keyboard-shortcuts",
-  "tracker": { "system": "linear", "id": "FRI-688", "pending": [] },
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-688",
+    "pending": []
+  },
   "validation": "pending",
   "planning_only": false,
-  "iprev": { "rounds": 1, "verdict": "REVISE" },
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE"
+  },
   "interview_answers": {
     "agent_control_default": "off",
     "enabling_agent_control_or_free_mode_via_ctl": "always asks one click",
@@ -14,7 +21,7 @@
     "activity_log": "always on",
     "external_terminals": "same OS user may use nergal ctl",
     "agent_created_worktree_sessions": "auto-approved with agent control on, get their initial prompt",
-    "mcp_exposure": "one generic tool ctl plus read-only ctl_help, honest annotations",
+    "mcp_exposure": "one generic tool ctl plus read-only ctl_help; ctl annotated non-destructive and closed-world so Codex auto preset can call it, Nergal dialog is the control",
     "agent_skill": "ships in this sub-issue",
     "planner_defaults_reversible": {
       "session_send_label": "text sent verbatim, no advisory label",

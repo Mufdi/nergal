@@ -42,4 +42,4 @@ None. `agent-control` is created by `agent-control-foundation`; this change buil
 - Repo: `src-tauri/resources/agent-skill/nergal/SKILL.md`, `docs/architecture.md`, `docs/shortcuts.md` (a classification note, no keybinding).
 - Specs: the four deltas above.
 - Order: builds after `agent-control-foundation` merges. It overlaps with `agent-control-git-files` (FRI-689) and `browser-agent-tools` (FRI-691) on `ctl/registry.rs`, `ctl/coverage.rs` and the annotations table; `implementation.md` names each overlap.
-- Security posture: unchanged boundary (the uid wall). New sensitive inputs get the destructive rule: env shell commands, prompts sent into bypassed sessions, session and workspace deletion, gate approval, and directory overrides.
+- Security posture: unchanged boundary (the uid wall). New sensitive inputs get the destructive rule: env shell commands, prompts sent into sessions that run without approval, session and workspace deletion, gate approval, and directory overrides.

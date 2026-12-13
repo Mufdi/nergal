@@ -81,10 +81,107 @@ pub fn bounded_command(name: &str) -> String {
         .collect()
 }
 
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{061C}'
+                | '\u{FEFF}'
+        )
+}
+
+/// A session label is the name its own agent chose; control and bidi characters would let
+/// it disguise itself in the log and the dialog.
 pub fn bounded_label(label: &str) -> String {
-    label.chars().take(MAX_LABEL).collect()
+    label
+        .chars()
+        .filter(|c| !is_unsafe_char(*c))
+        .take(MAX_LABEL)
+        .collect()
+}
+
+fn visible(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| {
+            if is_unsafe_char(c) {
+                format!("\\u{{{:x}}}", c as u32).chars().collect::<Vec<_>>()
+            } else {
+                vec![c]
+            }
+        })
+        .collect()
+}
+
+const CONFIRM_FREE_TEXT: usize = 200;
+const CONFIRM_ESCALATION_TEXT: usize = 500;
+const CONFIRM_BODY: usize = 1500;
+const ESCALATION_KEYS: [&str; 9] = [
+    "enabled",
+    "free_mode",
+    "key",
+    "value",
+    "launch_options",
+    "permission_preset",
+    "allow_skip_in_cycle",
+    "startup_command",
+    "agent",
+];
+
+fn ordered(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
+    let lead = ESCALATION_KEYS
+        .iter()
+        .filter_map(|name| map.get_key_value(*name));
+    let rest = map
+        .iter()
+        .filter(|(name, _)| !ESCALATION_KEYS.contains(&name.as_str()));
+    lead.chain(rest).collect()
+}
+
+fn render(name: &str, value: &Value) -> String {
+    match value {
+        Value::String(text) => {
+            let limit = if ESCALATION_KEYS.contains(&name) {
+                CONFIRM_ESCALATION_TEXT
+            } else {
+                CONFIRM_FREE_TEXT
+            };
+            format!("\"{}\"", cut(&visible(text), limit))
+        }
+        Value::Object(map) => {
+            let pairs: Vec<String> = ordered(map)
+                .into_iter()
+                .map(|(key, inner)| format!("{}: {}", visible(key), render(key, inner)))
+                .collect();
+            format!("{{{}}}", pairs.join(", "))
+        }
+        Value::Array(items) => {
+            let rendered: Vec<String> = items.iter().map(|item| render(name, item)).collect();
+            format!("[{}]", rendered.join(", "))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// Dangerous fields lead and free text is cut, so a long prompt cannot push them out of view.
+pub fn confirm_args(args: &Value) -> String {
+    let text = match args {
+        Value::Object(map) => ordered(map)
+            .into_iter()
+            .map(|(key, value)| format!("{}: {}", visible(key), render(key, value)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        other => render("", other),
+    };
+    cut(&text, CONFIRM_BODY)
 }
 
 #[cfg(test)]
 #[path = "redact_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "redact_confirm_tests.rs"]
+mod confirm_tests;

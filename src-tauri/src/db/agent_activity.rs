@@ -20,6 +20,17 @@ pub struct ActivityEntry {
 
 const RETAINED_ROWS: i64 = 5000;
 
+/// A log full of `help` calls or refusals must not push a real action out of the user's audit
+/// trail: rows of a mutating command that ran (or failed) are evicted last.
+fn mutating_commands() -> Vec<&'static str> {
+    crate::ctl::registry::registry()
+        .iter()
+        .filter(|spec| !spec.read_only)
+        .map(|spec| spec.name)
+        .chain(std::iter::once("worktree.auto-approve"))
+        .collect()
+}
+
 impl Database {
     pub fn insert_agent_activity(&self, entry: &ActivityEntry) -> Result<i64> {
         self.conn.execute(
@@ -41,11 +52,62 @@ impl Database {
             ],
         )?;
         let id = self.conn.last_insert_rowid();
-        self.conn.execute(
-            "DELETE FROM agent_activity WHERE id <= ?1",
-            [id - RETAINED_ROWS],
-        )?;
+        self.prune()?;
         Ok(id)
+    }
+
+    /// The peer process behind a call. It is kept off `ActivityEntry` because it is audit
+    /// evidence, not something the panel lists.
+    pub fn set_agent_activity_peer(&self, id: i64, peer: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE agent_activity SET peer = ?1 WHERE id = ?2",
+            params![peer, id],
+        )?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn agent_activity_peer(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT peer FROM agent_activity WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?)
+    }
+
+    fn prune(&self) -> Result<()> {
+        let total: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM agent_activity", [], |r| r.get(0))?;
+        let over = total - RETAINED_ROWS;
+        if over <= 0 {
+            return Ok(());
+        }
+        let mutating = mutating_commands();
+        let marks = vec!["?"; mutating.len()].join(",");
+        let noise_deleted = self.conn.execute(
+            &format!(
+                "DELETE FROM agent_activity WHERE id IN (
+                     SELECT id FROM agent_activity
+                     WHERE NOT (command IN ({marks}) AND outcome <> 'refused')
+                     ORDER BY id ASC LIMIT ?)"
+            ),
+            rusqlite::params_from_iter(
+                mutating
+                    .iter()
+                    .map(|name| rusqlite::types::Value::from(name.to_string()))
+                    .chain(std::iter::once(rusqlite::types::Value::from(over))),
+            ),
+        )?;
+        let still_over = over - i64::try_from(noise_deleted).unwrap_or(over);
+        if still_over > 0 {
+            self.conn.execute(
+                "DELETE FROM agent_activity WHERE id IN (
+                     SELECT id FROM agent_activity ORDER BY id ASC LIMIT ?1)",
+                [still_over],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn list_agent_activity(
@@ -83,3 +145,7 @@ impl Database {
 #[cfg(test)]
 #[path = "agent_activity_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_activity_retention_tests.rs"]
+mod retention_tests;

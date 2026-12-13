@@ -72,3 +72,7 @@ impl settings::SideEffects for AppSideEffects {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "side_effects_routing_tests.rs"]
+mod side_effects_routing_tests;

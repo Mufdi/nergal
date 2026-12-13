@@ -271,6 +271,19 @@ pub struct AgentControlConfig {
     pub free_mode: bool,
 }
 
+impl AgentControlConfig {
+    /// Free mode is only meaningful while agent control is on: turning agent control off
+    /// also turns free mode off, so turning it back on never silently restores free mode.
+    pub fn after_set(self, enabled: Option<bool>, free_mode: Option<bool>) -> Self {
+        let enabled_next = enabled.unwrap_or(self.enabled);
+        let carried_free = self.free_mode && self.enabled && enabled_next;
+        Self {
+            enabled: enabled_next,
+            free_mode: free_mode.unwrap_or(carried_free),
+        }
+    }
+}
+
 pub type ConfigNotifier = Arc<dyn Fn(&Config, u64) + Send + Sync>;
 
 #[derive(Clone)]
@@ -951,6 +964,10 @@ mod tests {
         assert_eq!(resolved_a, resolved_b);
     }
 }
+
+#[cfg(test)]
+#[path = "config_agent_control_set_tests.rs"]
+mod agent_control_set_tests;
 
 #[cfg(test)]
 #[path = "config_reading_mode_tests.rs"]

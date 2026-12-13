@@ -2,6 +2,7 @@ import { atom, type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { shouldToast } from "@/lib/ctl/activityToast";
+import { switchChangedMessage, type SwitchChangedEvent } from "@/lib/ctl/switchToast";
 import { toastsAtom } from "./toast";
 import { activePanelViewAtom, expandRightPanelAtom, tabStateMapAtom } from "./rightPanel";
 import { activeSessionIdAtom } from "./workspace";
@@ -25,12 +26,6 @@ export interface AgentActivityEntry {
 }
 
 type ActivityEvent = AgentActivityEntry & { read_only: boolean };
-
-interface SwitchChangedEvent {
-  caller_label: string;
-  enabled: boolean;
-  free_mode: boolean;
-}
 
 const PAGE_SIZE = 200;
 const MAX_ENTRIES = 1000;
@@ -64,11 +59,6 @@ export function openAgentActivityView(store: Store): void {
   }
   store.set(activePanelViewAtom, "agentactivity");
   store.set(expandRightPanelAtom, (n) => n + 1);
-}
-
-function switchMessage(event: SwitchChangedEvent): string {
-  if (!event.enabled) return "Agent control disabled";
-  return event.free_mode ? "Free mode enabled" : "Agent control enabled";
 }
 
 export async function setupAgentActivityListeners(store: Store): Promise<UnlistenFn[]> {
@@ -109,7 +99,7 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
   unlisteners.push(
     await listen<SwitchChangedEvent>("ctl:switch-changed", (event) => {
       store.set(toastsAtom, {
-        message: switchMessage(event),
+        message: switchChangedMessage(event),
         description: `by ${event.caller_label}`,
         type: "info",
         action: viewAction,

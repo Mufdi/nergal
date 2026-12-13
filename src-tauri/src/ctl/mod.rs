@@ -171,7 +171,7 @@ pub async fn execute(
     let confirmation = audit
         .confirmation
         .unwrap_or(authorize::Confirmation::NotNeeded);
-    activity::record(
+    let recorded = activity::record(
         &ctx.db,
         &*ctx.ctl.host,
         ActivityEntry {
@@ -194,6 +194,12 @@ pub async fn execute(
             duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         },
     );
+    if let (Some(id), Some(pid)) = (recorded, caller.peer_pid) {
+        let peer = caller::peer_description(pid, &*ctx.ctl.proc_info);
+        if let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer)) {
+            tracing::warn!("agent activity peer not recorded: {e:#}");
+        }
+    }
 
     match result {
         Ok(value) => json!({"ok": true, "command": command, "result": value}),
@@ -249,8 +255,8 @@ async fn run_call(
         let prompt = host::ConfirmPrompt {
             caller_label: redact::bounded_label(&caller.label),
             command: spec.name.to_string(),
-            args_pretty: serde_json::to_string_pretty(args).unwrap_or_default(),
-            why: why_text(spec),
+            args_pretty: redact::confirm_args(args),
+            why: format!("{}\n{}", caller_identity(caller), why_text(spec)),
         };
         let outcome = ctx.ctl.host.confirm(prompt, CONFIRM_TIMEOUT, cancel).await;
         permit.finish(outcome, Instant::now());
@@ -309,6 +315,18 @@ async fn run_call(
     }
 
     dispatch(ctx, caller, spec, args, authorized).await
+}
+
+/// The label of a session caller is a name its own agent picked, so the dialog also states
+/// what the caller really is.
+fn caller_identity(caller: &CallerInfo) -> String {
+    match &caller.session {
+        Some(id) => format!(
+            "Caller kind: session\nSession id: {}",
+            redact::bounded_label(id)
+        ),
+        None => "Caller kind: external\nSession id: none".to_string(),
+    }
 }
 
 fn why_text(spec: &registry::CommandSpec) -> String {
@@ -375,3 +393,7 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 #[cfg(test)]
 #[path = "execute_tests.rs"]
 mod execute_tests;
+
+#[cfg(test)]
+#[path = "execute_audit_tests.rs"]
+mod execute_audit_tests;

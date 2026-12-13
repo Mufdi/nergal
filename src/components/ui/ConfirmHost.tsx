@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
+  confirmDelayRemaining,
   enterKeyConfirms,
   getActiveConfirm,
   resolveConfirm,
@@ -48,6 +49,16 @@ export function ConfirmHost() {
     return () => cancelAnimationFrame(raf);
   }, [active]);
 
+  const [lockedMs, setLockedMs] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const shownAt = Date.now();
+    const tick = () => setLockedMs(confirmDelayRemaining(active.opts, shownAt, Date.now()));
+    tick();
+    const timer = window.setInterval(tick, 100);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
   const opts = active?.opts;
   const destructive = opts?.destructive ?? false;
 
@@ -80,7 +91,7 @@ export function ConfirmHost() {
           </DialogHeader>
           {opts.body && (
             <div
-              className="text-[12px] leading-relaxed text-muted-foreground"
+              className="max-h-[50vh] overflow-y-auto text-[12px] leading-relaxed text-muted-foreground"
               // Body is HTML by contract; callers escape user-controlled input
               // via @/lib/escapeHtml (see ConfirmOptions.body in @/lib/confirm).
               dangerouslySetInnerHTML={{ __html: opts.body }}
@@ -107,6 +118,7 @@ export function ConfirmHost() {
               size="sm"
               variant={destructive ? "destructive" : "default"}
               className="focus-visible:ring-0 focus-visible:border-transparent"
+              disabled={lockedMs > 0}
               onClick={() => resolveConfirm(true)}
             >
               {opts.confirmLabel ?? "Confirm"}

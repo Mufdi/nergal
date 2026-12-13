@@ -7,6 +7,9 @@ pub const MIN_FREE_DISK: u64 = 2 * 1024 * 1024 * 1024;
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const RATE_MAX: usize = 6;
 const IN_FLIGHT_MAX: usize = 2;
+pub const AUTO_SESSIONS_MAX: usize = 10;
+/// A built session needs time to show as live; until then it still holds its slot.
+pub const AUTO_SESSION_GRACE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpawnKind {
@@ -20,6 +23,7 @@ pub enum SpawnLimit {
     LowDisk,
     Rate,
     CountUnavailable,
+    AutoCap,
 }
 
 #[derive(Default)]
@@ -27,6 +31,8 @@ struct Inner {
     windows: HashMap<String, VecDeque<Instant>>,
     in_flight: HashMap<String, usize>,
     building: HashMap<String, usize>,
+    auto_in_flight: usize,
+    auto_sessions: HashMap<String, Instant>,
 }
 
 #[derive(Default)]
@@ -42,6 +48,7 @@ pub struct SpawnTicket {
     caller_key: String,
     workspace_id: String,
     creates_worktree: bool,
+    auto: bool,
 }
 
 pub struct SpawnRequest<'a> {
@@ -104,8 +111,36 @@ impl SpawnGuard {
     }
 
     pub fn try_acquire(&self, req: &SpawnRequest<'_>) -> Result<SpawnTicket, SpawnLimit> {
+        self.acquire(req, None)
+    }
+
+    /// Requests that skip the human gate also share one global budget, so a chain of
+    /// sessions each reviving more sessions cannot fan out past it. A request over the
+    /// budget goes to the gate.
+    pub fn try_acquire_auto(
+        &self,
+        req: &SpawnRequest<'_>,
+        is_live: &dyn Fn(&str) -> bool,
+    ) -> Result<SpawnTicket, SpawnLimit> {
+        self.acquire(req, Some(is_live))
+    }
+
+    fn acquire(
+        &self,
+        req: &SpawnRequest<'_>,
+        auto: Option<&dyn Fn(&str) -> bool>,
+    ) -> Result<SpawnTicket, SpawnLimit> {
         let mut inner = self.lock();
         inner.limit_for(req)?;
+        if let Some(is_live) = auto {
+            inner.auto_sessions.retain(|id, registered| {
+                req.now.saturating_duration_since(*registered) < AUTO_SESSION_GRACE || is_live(id)
+            });
+            if inner.auto_in_flight + inner.auto_sessions.len() >= AUTO_SESSIONS_MAX {
+                return Err(SpawnLimit::AutoCap);
+            }
+            inner.auto_in_flight += 1;
+        }
         inner
             .windows
             .entry(req.caller_key.to_string())
@@ -127,11 +162,25 @@ impl SpawnGuard {
             caller_key: req.caller_key.to_string(),
             workspace_id: req.workspace_id.to_string(),
             creates_worktree,
+            auto: auto.is_some(),
         })
     }
 
     pub fn in_flight(&self, caller_key: &str) -> usize {
         self.lock().in_flight.get(caller_key).copied().unwrap_or(0)
+    }
+}
+
+impl SpawnTicket {
+    pub fn register_session(&self, session_id: &str) {
+        if !self.auto {
+            return;
+        }
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .auto_sessions
+            .insert(session_id.to_string(), Instant::now());
     }
 }
 
@@ -142,6 +191,9 @@ impl Drop for SpawnTicket {
         release(&mut inner.in_flight, &self.caller_key);
         if self.creates_worktree {
             release(&mut inner.building, &self.workspace_id);
+        }
+        if self.auto {
+            inner.auto_in_flight = inner.auto_in_flight.saturating_sub(1);
         }
     }
 }
@@ -158,3 +210,7 @@ fn release(map: &mut HashMap<String, usize>, key: &str) {
 #[cfg(test)]
 #[path = "spawn_guard_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spawn_guard_auto_cap_tests.rs"]
+mod auto_cap_tests;

@@ -7,6 +7,7 @@ use super::host::ConfirmOutcome;
 
 const MAX_PENDING: u32 = 4;
 const SWITCH_COOLDOWN: Duration = Duration::from_secs(60);
+const DESTRUCTIVE_COOLDOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmKind {
@@ -19,6 +20,7 @@ struct Inner {
     switch_pending: bool,
     cooldown_until: Option<Instant>,
     destructive_per_caller: HashMap<String, u32>,
+    destructive_cooldown: HashMap<String, Instant>,
     total: u32,
 }
 
@@ -68,6 +70,13 @@ impl ConfirmGate {
                 inner.switch_pending = true;
             }
             ConfirmKind::Destructive => {
+                inner.destructive_cooldown.retain(|_, until| now < *until);
+                if inner.destructive_cooldown.contains_key(caller_key) {
+                    return Err(CtlError::new(
+                        "confirmation_cooldown",
+                        "a recent sensitive call from this caller was not allowed; wait before asking again",
+                    ));
+                }
                 if inner
                     .destructive_per_caller
                     .get(caller_key)
@@ -91,17 +100,22 @@ impl ConfirmGate {
 }
 
 impl ConfirmPermit {
-    /// A switch dialog that was shown and not allowed starts the cooldown;
-    /// `Unavailable` means nothing was shown, so it does not.
+    /// `Unavailable` means nothing was shown, so it starts no cooldown.
     pub fn finish(self, outcome: ConfirmOutcome, now: Instant) {
-        if self.kind == ConfirmKind::Switch
-            && matches!(
-                outcome,
-                ConfirmOutcome::Deny | ConfirmOutcome::TimedOut | ConfirmOutcome::Cancelled
-            )
-        {
-            let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            inner.cooldown_until = Some(now + SWITCH_COOLDOWN);
+        if !matches!(
+            outcome,
+            ConfirmOutcome::Deny | ConfirmOutcome::TimedOut | ConfirmOutcome::Cancelled
+        ) {
+            return;
+        }
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        match self.kind {
+            ConfirmKind::Switch => inner.cooldown_until = Some(now + SWITCH_COOLDOWN),
+            ConfirmKind::Destructive => {
+                inner
+                    .destructive_cooldown
+                    .insert(self.caller_key.clone(), now + DESTRUCTIVE_COOLDOWN);
+            }
         }
     }
 }
@@ -127,3 +141,7 @@ impl Drop for ConfirmPermit {
 #[cfg(test)]
 #[path = "confirm_gate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "confirm_gate_destructive_cooldown_tests.rs"]
+mod destructive_cooldown_tests;

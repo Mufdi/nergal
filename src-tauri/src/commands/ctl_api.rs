@@ -23,10 +23,12 @@ pub fn ctl_respond(
 
 #[tauri::command]
 pub async fn ctl_frontend_ready(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     bridge: State<'_, Arc<CtlBridge>>,
     boot_id: String,
 ) -> Result<(), String> {
+    check_respond_origin(webview.label())?;
     let queued = bridge.set_ready(boot_id);
     for entry in queued {
         bridge.defer_activation(entry);
@@ -39,21 +41,37 @@ pub async fn ctl_frontend_ready(
     Ok(())
 }
 
+fn next_agent_control(
+    current: AgentControlConfig,
+    enabled: Option<bool>,
+    free_mode: Option<bool>,
+) -> Result<AgentControlConfig, String> {
+    let next = current.after_set(enabled, free_mode);
+    if free_mode == Some(true) && !next.enabled {
+        return Err("free mode cannot be on while agent control is off".to_string());
+    }
+    Ok(next)
+}
+
 /// The UI is the one place that may turn either switch on without a dialog:
 /// the user is the one clicking.
 #[tauri::command]
 pub fn agent_control_set(
+    webview: tauri::Webview,
     enabled: Option<bool>,
     free_mode: Option<bool>,
 ) -> Result<AgentControlConfig, String> {
+    set_agent_control(webview.label(), enabled, free_mode)
+}
+
+fn set_agent_control(
+    label: &str,
+    enabled: Option<bool>,
+    free_mode: Option<bool>,
+) -> Result<AgentControlConfig, String> {
+    check_respond_origin(label)?;
     Config::update(|config| {
-        let next = AgentControlConfig {
-            enabled: enabled.unwrap_or(config.agent_control.enabled),
-            free_mode: free_mode.unwrap_or(config.agent_control.free_mode),
-        };
-        if next.free_mode && !next.enabled {
-            return Err("free mode cannot be on while agent control is off".to_string());
-        }
+        let next = next_agent_control(config.agent_control, enabled, free_mode)?;
         config.agent_control = next;
         Ok(next)
     })
@@ -78,3 +96,7 @@ pub fn get_config_snapshot() -> Value {
     let (rev, config) = Config::snapshot();
     json!({ "rev": rev, "config": config })
 }
+
+#[cfg(test)]
+#[path = "ctl_api_tests.rs"]
+mod tests;

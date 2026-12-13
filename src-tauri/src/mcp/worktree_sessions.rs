@@ -20,7 +20,7 @@
 //!   are abandoned (no push attempted, poll returns `not_found`). Persisting a
 //!   pending request could let a stale approval create an orphan post-restart.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -69,7 +69,7 @@ pub enum RequestKind {
 /// (security review): `agent`, `permission_preset`, the verbatim shell
 /// `startup_command` (runs as a PTY prelude — arbitrary code), and
 /// `allow_skip_in_cycle` (adds bypass to the Shift+Tab mode cycle). Resume
-/// requests carry no escalation inputs (they reuse the target's own options).
+/// requests carry the escalation inputs of the target's stored launch options.
 #[derive(Debug, Clone, Serialize)]
 pub struct PendingWorktreeRequest {
     pub id: String,
@@ -120,6 +120,7 @@ struct GateInner {
     /// Auto-approved requests are held here, not in `pending`, so the gate UI,
     /// the timeout sweep, the per-session cap and `cancel` never see them.
     auto_inflight: HashMap<String, PendingWorktreeRequest>,
+    auto_claimed: HashSet<String>,
     /// Outcome notes that could not be pushed at resolution time because the
     /// requester was working/awaiting (pasting then would corrupt its turn).
     /// Drained on the requester's next working→idle `Stop` (mirrors the
@@ -163,6 +164,14 @@ impl WorktreeGateState {
         self.lock().auto_inflight.get(id).cloned()
     }
 
+    /// The single winner builds an auto-approved request; the entry stays so
+    /// `status` keeps reporting `pending` until `resolve`.
+    pub(crate) fn claim_auto_inflight(&self, id: &str) -> Option<PendingWorktreeRequest> {
+        let mut g = self.lock();
+        let req = g.auto_inflight.get(id).cloned()?;
+        g.auto_claimed.insert(id.to_string()).then_some(req)
+    }
+
     /// Atomically remove a pending entry. The single winner of an
     /// approve-vs-timeout-vs-cancel race gets `Some`; everyone else gets `None`
     /// and must abort — this is the orphan-prevention guard.
@@ -174,6 +183,7 @@ impl WorktreeGateState {
     pub(crate) fn resolve(&self, id: &str, state: WorktreeRequestState) {
         let mut g = self.lock();
         g.auto_inflight.remove(id);
+        g.auto_claimed.remove(id);
         g.ledger.insert(
             id.to_string(),
             LedgerEntry {
@@ -286,10 +296,33 @@ impl WorktreeGateState {
     }
 }
 
+pub(crate) const NO_LONGER_PENDING: &str = "request is no longer pending";
+
 pub(crate) fn escalation_inputs(req: &PendingWorktreeRequest) -> bool {
     req.permission_preset.as_deref() == Some("bypass")
         || req.startup_command.is_some()
         || req.allow_skip_in_cycle
+}
+
+/// A revived session relaunches with the options it was stored with, so a resume escalates
+/// exactly when those do: the requester's text then arrives as the first turn of an agent
+/// running without permission prompts.
+pub(crate) fn refresh_resume_escalation(
+    req: &mut PendingWorktreeRequest,
+    stored: Option<&LaunchOptions>,
+) {
+    if !matches!(req.kind, RequestKind::Resume { .. }) {
+        return;
+    }
+    req.permission_preset = stored
+        .filter(|lo| lo.permission_preset == crate::models::PermissionPreset::Bypass)
+        .map(|_| "bypass".to_string());
+    req.startup_command = stored
+        .and_then(|lo| lo.startup_command.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    req.allow_skip_in_cycle = stored.is_some_and(|lo| lo.allow_skip_in_cycle);
 }
 
 /// Decides whether a request is approved without the gate: the switch is on,
@@ -317,17 +350,21 @@ fn try_auto_approve(
         ),
         RequestKind::Resume { .. } => (SpawnKind::Resume, Some(0)),
     };
+    let live = ctx.agents.live_session_ids();
     ctx.ctl
         .spawn_guard
-        .try_acquire(&SpawnRequest {
-            caller_key: &req.requesting_session,
-            workspace_id: &req.workspace_id,
-            kind,
-            free_disk: free_disk_bytes(&req.repo_path),
-            worktree_count,
-            soft_cap: cfg.soft_worktree_cap,
-            now: std::time::Instant::now(),
-        })
+        .try_acquire_auto(
+            &SpawnRequest {
+                caller_key: &req.requesting_session,
+                workspace_id: &req.workspace_id,
+                kind,
+                free_disk: free_disk_bytes(&req.repo_path),
+                worktree_count,
+                soft_cap: cfg.soft_worktree_cap,
+                now: std::time::Instant::now(),
+            },
+            &|id| live.contains(id),
+        )
         .ok()
 }
 
@@ -456,7 +493,7 @@ const NO_RECORDED_THREAD_HINT: &str = "the session has no recorded Codex thread,
 /// behind the SAME human gate. Non-blocking. On approve the session is resumed
 /// in its own worktree and the optional `message` is delivered to it as a
 /// labeled, advisory relayed prompt. Resume carries NO escalation inputs — it
-/// reuses the target's own launch options.
+/// reuses the target's own stored launch options, so its escalation inputs are those.
 pub fn request_session_resume(
     ctx: &DaemonContext,
     cfg: &AgentWorktreesConfig,
@@ -525,7 +562,7 @@ pub fn request_session_resume(
         .unwrap_or_default();
 
     let id = uuid::Uuid::new_v4().to_string();
-    let req = PendingWorktreeRequest {
+    let mut req = PendingWorktreeRequest {
         id: id.clone(),
         kind: RequestKind::Resume {
             target_session_id: session_id.to_string(),
@@ -545,6 +582,7 @@ pub fn request_session_resume(
             .request_timeout_secs
             .clamp(MIN_REQUEST_TIMEOUT_SECS, MAX_REQUEST_TIMEOUT_SECS),
     };
+    refresh_resume_escalation(&mut req, session.launch_options.as_ref());
     submit(ctx, control, cfg, req)
 }
 
@@ -802,7 +840,7 @@ pub fn deny_worktree_request(
     agents: tauri::State<'_, AgentRuntimeState>,
 ) -> Result<(), String> {
     let Some(req) = gate.take_pending(&request_id) else {
-        return Err("request is no longer pending".into());
+        return Err(NO_LONGER_PENDING.into());
     };
     gate.resolve(&request_id, WorktreeRequestState::Denied);
     let bridge = AppBridge::new(app);
@@ -937,11 +975,11 @@ pub fn approve_worktree_core(
         cross_session,
         resolve_agent,
     } = deps;
-    // Atomically claim the request. Losing the race (timeout/cancel/already
-    // approved) means it is gone — never proceed to create.
+    // Losing the race (timeout/cancel/already approved or claimed) means it is gone —
+    // never proceed to create.
     let Some(req) = gate
         .take_pending(request_id)
-        .or_else(|| gate.get_auto_inflight(request_id))
+        .or_else(|| gate.claim_auto_inflight(request_id))
     else {
         return Err("request is no longer pending".into());
     };
@@ -1608,6 +1646,14 @@ mod tests {
         assert!(outcome_note("r1", &WorktreeRequestState::Cancelled).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_sessions_resume_escalation_tests.rs"]
+mod resume_escalation_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_claim_tests.rs"]
+mod worktree_sessions_claim_tests;
 
 #[cfg(test)]
 #[path = "worktree_sessions_auto_tests.rs"]

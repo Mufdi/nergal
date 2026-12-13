@@ -7,7 +7,7 @@ use super::spawn_guard::SpawnTicket;
 use crate::config::ConfigHandle;
 use crate::db::ActivityEntry;
 use crate::mcp::worktree_sessions::{
-    PendingWorktreeRequest, RequestKind, WorktreeRequestState, escalation_inputs,
+    NO_LONGER_PENDING, PendingWorktreeRequest, RequestKind, WorktreeRequestState, escalation_inputs,
 };
 use crate::models::Session;
 
@@ -53,6 +53,21 @@ fn activity(req: &PendingWorktreeRequest, free_mode: bool, error: Option<&str>) 
     }
 }
 
+/// The activity row is built where only the session id is at hand; the name is what the
+/// user recognizes in the toast and in the log.
+pub fn name_caller(
+    mut entry: ActivityEntry,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> ActivityEntry {
+    if let Some(id) = entry.caller_session_id.as_deref()
+        && entry.caller_label == crate::ctl::redact::bounded_label(id)
+        && let Some(name) = lookup(id)
+    {
+        entry.caller_label = crate::ctl::redact::bounded_label(&name);
+    }
+    entry
+}
+
 /// Runs an auto-approved request to the end. The switches are re-read right
 /// before the build: the user may have turned them off since the tool call.
 pub async fn run_auto_approve(
@@ -84,10 +99,22 @@ pub async fn run_auto_approve(
                 RequestKind::Create => ActivationKind::Create,
                 RequestKind::Resume { .. } => ActivationKind::Resume,
             };
+            if let Some(ticket) = &ticket {
+                ticket.register_session(&session.id);
+            }
             activate_with_retry(host, &session, kind).await;
             host.record_activity(activity(req, control.free_mode, None));
         }
-        Err(reason) => host.record_activity(activity(req, control.free_mode, Some(&reason))),
+        Err(reason) if reason == NO_LONGER_PENDING => {}
+        Err(reason) => {
+            host.resolve_request(
+                &req.id,
+                WorktreeRequestState::Failed {
+                    reason: reason.clone(),
+                },
+            );
+            host.record_activity(activity(req, control.free_mode, Some(&reason)));
+        }
     }
     drop(ticket);
 }
@@ -134,3 +161,7 @@ pub async fn activate_placed(
 #[cfg(test)]
 #[path = "auto_approve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "auto_approve_error_tests.rs"]
+mod error_tests;

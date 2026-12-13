@@ -66,14 +66,15 @@ pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
             }
             continue;
         }
+        if !only_positionals && token.starts_with('-') && token.len() > 1 {
+            return Err(UsageError(format!("unknown flag {token}")));
+        }
         if let Some((key, raw)) = token.split_once('=')
             && !key.is_empty()
+            && !key.starts_with('-')
         {
-            let parsed = if only_positionals {
-                Value::String(raw.to_string())
-            } else {
-                serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()))
-            };
+            let parsed =
+                serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()));
             pairs.insert(key.to_string(), parsed);
         } else if command.is_none() {
             command = Some(token.clone());
@@ -134,12 +135,20 @@ pub fn usage_envelope(err: &UsageError) -> Value {
     )
 }
 
-fn offline_help(app_running: bool) -> Value {
-    json!({
-        "ok": true,
-        "command": "help",
-        "result": super::registry::help_json(None, app_running),
-    })
+fn offline_help(app_running: bool, topic: Option<&str>) -> Value {
+    let mut listing = super::registry::help_json(None, app_running);
+    if let Some(topic) = topic {
+        let Some(spec) = super::registry::find(topic).filter(|spec| spec.public) else {
+            return failure(
+                "help",
+                "unknown_command",
+                &format!("no command named `{topic}`"),
+                "Run `nergal ctl help` for the command list.",
+            );
+        };
+        listing["commands"] = json!([spec.to_json()]);
+    }
+    json!({"ok": true, "command": "help", "result": listing})
 }
 
 async fn exchange(
@@ -158,7 +167,7 @@ async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) ->
     let is_help = inv.command == "help";
     let Ok(mut stream) = crate::platform::PlatformStream::connect(socket).await else {
         return if is_help {
-            offline_help(false)
+            offline_help(false, inv.help_topic.as_deref())
         } else {
             failure(
                 &inv.command,
@@ -210,7 +219,7 @@ async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) ->
     let code = reply["error"]["code"].as_i64().unwrap_or_default();
     if code == -32601 {
         if is_help {
-            return offline_help(true);
+            return offline_help(true, inv.help_topic.as_deref());
         }
         return failure(
             &inv.command,
@@ -244,9 +253,27 @@ pub async fn run_invocation(
     }
 }
 
+pub fn wants_json(argv: &[String]) -> bool {
+    argv.iter()
+        .take_while(|token| token.as_str() != "--")
+        .any(|token| token == "--json")
+}
+
+const SUMMARY_LIMIT: usize = 200;
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn render(envelope: &Value) -> String {
     if envelope["ok"].as_bool().unwrap_or(false) {
-        return serde_json::to_string_pretty(&envelope["result"]).unwrap_or_default();
+        let command = envelope["command"].as_str().unwrap_or_default();
+        let result = serde_json::to_string(&envelope["result"]).unwrap_or_default();
+        let mut text = format!("ok {command} {result}");
+        if text.chars().count() > SUMMARY_LIMIT {
+            text = text.chars().take(SUMMARY_LIMIT).collect::<String>() + "…";
+        }
+        return one_line(&text);
     }
     let error = &envelope["error"];
     let mut text = format!(
@@ -255,9 +282,9 @@ fn render(envelope: &Value) -> String {
         error["message"].as_str().unwrap_or_default()
     );
     if let Some(hint) = error["hint"].as_str().filter(|h| !h.is_empty()) {
-        text.push_str(&format!("\nhint: {hint}"));
+        text.push_str(&format!(" (hint: {hint})"));
     }
-    text
+    one_line(&text)
 }
 
 pub fn run(argv: Vec<String>) -> i32 {
@@ -279,7 +306,7 @@ pub fn run(argv: Vec<String>) -> i32 {
         Err(usage) => (None, usage_envelope(&usage)),
     };
 
-    let as_json = inv.as_ref().is_some_and(|i| i.json);
+    let as_json = inv.as_ref().map_or_else(|| wants_json(&argv), |i| i.json);
     let ok = envelope["ok"].as_bool().unwrap_or(false);
     if as_json {
         println!("{}", serde_json::to_string(&envelope).unwrap_or_default());
@@ -294,3 +321,7 @@ pub fn run(argv: Vec<String>) -> i32 {
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "client_cli_tests.rs"]
+mod cli_tests;

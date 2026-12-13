@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { listeners, toasts } = vi.hoisted(() => ({
+  listeners: new Map<string, (payload: unknown) => void>(),
+  toasts: [] as Array<{ message: string; description?: string; action?: { label: string; onClick: () => void } }>,
+}));
+
+vi.mock("@/lib/tauri", () => ({
+  invoke: vi.fn(),
+  listen: vi.fn(async (name: string, handler: (payload: unknown) => void) => {
+    listeners.set(name, handler);
+    return () => {};
+  }),
+}));
+vi.mock("./toast", async () => {
+  const { atom } = await import("jotai");
+  return { toastsAtom: atom(null, (_get, _set, toast: (typeof toasts)[number]) => void toasts.push(toast)) };
+});
+
+import { appStore } from "./jotaiStore";
+import { agentActivityAtom, setupAgentActivityListeners, type AgentActivityEntry } from "./agentActivity";
+import { activePanelViewAtom } from "./rightPanel";
+
+const entry = (id: number, over: Partial<AgentActivityEntry> = {}): AgentActivityEntry & { read_only: boolean } => ({
+  id,
+  ts_ms: id,
+  transport: "cli",
+  caller_kind: "session",
+  caller_session_id: "S1",
+  caller_label: "api-fix",
+  command: "theme.set",
+  args_summary: "{}",
+  destructive: false,
+  confirmation: "not_needed",
+  outcome: "ok",
+  error_reason: null,
+  duration_ms: 1,
+  read_only: false,
+  ...over,
+});
+
+beforeEach(async () => {
+  listeners.clear();
+  toasts.length = 0;
+  appStore.set(agentActivityAtom, [entry(1)]);
+  appStore.set(activePanelViewAtom, "git" as never);
+  await setupAgentActivityListeners(appStore);
+});
+
+describe("agent activity listeners", () => {
+  it("a mutating call toasts with a View button that opens the view with that entry first", () => {
+    listeners.get("ctl:activity")?.(entry(2));
+
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: "Agent: theme.set", description: "api-fix" });
+    toasts[0].action?.onClick();
+    expect(appStore.get(activePanelViewAtom)).toBe("agentactivity");
+    expect(appStore.get(agentActivityAtom)[0].id).toBe(2);
+  });
+
+  it("a switch change toasts the switch that changed", () => {
+    listeners.get("ctl:switch-changed")?.({
+      caller_label: "api-fix",
+      was_enabled: true,
+      was_free_mode: true,
+      enabled: true,
+      free_mode: false,
+    });
+
+    expect(toasts[0]).toMatchObject({ message: "Free mode disabled", description: "by api-fix" });
+  });
+});

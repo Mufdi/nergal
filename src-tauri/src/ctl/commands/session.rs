@@ -85,6 +85,10 @@ fn limit_error(limit: SpawnLimit) -> CtlError {
             "rate_limited",
             "too many worktree requests from this caller; wait a minute",
         ),
+        SpawnLimit::AutoCap => CtlError::new(
+            "rate_limited",
+            "too many agent-spawned sessions are running; close some first",
+        ),
         SpawnLimit::CountUnavailable => CtlError::new(
             "failed",
             "the worktree count could not be read, so the limit cannot be checked",

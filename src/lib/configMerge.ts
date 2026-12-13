@@ -31,7 +31,7 @@ function configRecord(c: Config): Record<string, unknown> {
 export function mergeConfigChange(current: Config, baseline: Config, disk: Config): Config {
   const merged: Record<string, unknown> = { ...configRecord(current) };
   for (const key of Object.keys(configRecord(disk))) {
-    if (deepEqual(configRecord(current)[key], configRecord(baseline)[key])) {
+    if (!deepEqual(configRecord(disk)[key], configRecord(baseline)[key])) {
       merged[key] = configRecord(disk)[key];
     }
   }

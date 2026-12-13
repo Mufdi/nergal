@@ -2,6 +2,7 @@ import { useAtom, useSetAtom, useStore } from "jotai";
 import { configAtom, settingsOpenAtom } from "@/stores/config";
 import { openAgentActivityView } from "@/stores/agentActivity";
 import { confirm } from "@/lib/confirm";
+import { freeModeDisabled, nextAgentControl } from "@/lib/agentControlSwitches";
 import type { AgentControlConfig } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { toastsAtom } from "@/stores/toast";
@@ -100,7 +101,7 @@ export function McpSection() {
   const agentControl: AgentControlConfig = config.agent_control ?? { enabled: false, free_mode: false };
   async function setAgentControl(patch: Partial<AgentControlConfig>) {
     const previous = agentControl;
-    setConfig((p) => ({ ...p, agent_control: { ...previous, ...patch } })); // optimistic
+    setConfig((p) => ({ ...p, agent_control: nextAgentControl(previous, patch) })); // optimistic
     try {
       await invoke("agent_control_set", { enabled: patch.enabled ?? null, freeMode: patch.free_mode ?? null });
     } catch (e) {
@@ -213,14 +214,14 @@ export function McpSection() {
           <Switch
             id="setting-agent_control_free_mode"
             checked={agentControl.free_mode}
-            disabled={!agentControl.enabled}
+            disabled={freeModeDisabled(agentControl)}
             onCheckedChange={(enabled) => void toggleFreeMode(enabled)}
             aria-label="Enable free mode"
             className="mt-1"
           />
           <label
             htmlFor="setting-agent_control_free_mode"
-            className={`flex flex-col gap-0.5 ${agentControl.enabled ? "cursor-pointer" : "opacity-60"}`}
+            className={`flex flex-col gap-0.5 ${freeModeDisabled(agentControl) ? "opacity-60" : "cursor-pointer"}`}
           >
             <span className="font-medium">Free mode</span>
             <span className="text-xs text-muted-foreground">

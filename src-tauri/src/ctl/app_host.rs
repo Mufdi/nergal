@@ -18,8 +18,9 @@ use crate::config::ConfigHandle;
 use crate::db::{ActivityEntry, SharedDb};
 use crate::mcp::delivery::AppBridge;
 use crate::mcp::worktree_sessions::{
-    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, WorktreeGateState,
+    ApproveDeps, ApproveEdits, BuildStamp, PendingWorktreeRequest, RequestKind, WorktreeGateState,
     approve_worktree_core, build_worktree_session, config_agent_resolver, notify_outcome,
+    refresh_resume_escalation,
 };
 use crate::models::Session;
 
@@ -104,9 +105,18 @@ impl CtlHost for AppCtlHost {
                 .app
                 .state::<WorktreeGateState>()
                 .get_auto_inflight(&request_id);
-            let Some(request) = request else {
+            let Some(mut request) = request else {
                 return;
             };
+            if let RequestKind::Resume { target_session_id } = &request.kind {
+                let db = host.app.state::<SharedDb>();
+                let stored = db
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.find_session(target_session_id).ok().flatten())
+                    .and_then(|session| session.launch_options);
+                refresh_resume_escalation(&mut request, stored.as_ref());
+            }
             run_auto_approve(&host, &ConfigHandle::app(), &request, ticket).await;
         });
     }
@@ -194,13 +204,13 @@ impl CtlHost for AppCtlHost {
 
     fn resolve_request(&self, request_id: &str, outcome: RequestOutcome) {
         let gate = self.app.state::<WorktreeGateState>();
-        let requester = gate
+        let Some(requester) = gate
             .get_auto_inflight(request_id)
-            .map(|req| req.requesting_session);
-        gate.resolve(request_id, outcome.clone());
-        let Some(requester) = requester else {
+            .map(|req| req.requesting_session)
+        else {
             return;
         };
+        gate.resolve(request_id, outcome.clone());
         let agents = self.app.state::<crate::agents::state::AgentRuntimeState>();
         notify_outcome(
             &gate,
@@ -214,6 +224,12 @@ impl CtlHost for AppCtlHost {
 
     fn record_activity(&self, entry: ActivityEntry) {
         let db = self.app.state::<SharedDb>();
+        let entry = super::auto_approve::name_caller(entry, &|id| {
+            db.lock()
+                .ok()
+                .and_then(|guard| guard.find_session(id).ok().flatten())
+                .map(|session| session.name)
+        });
         activity::record(&db, self, entry);
     }
 

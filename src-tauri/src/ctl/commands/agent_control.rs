@@ -24,6 +24,11 @@ enum Stop {
     Unchanged(AgentControlConfig),
 }
 
+struct Written {
+    previous: AgentControlConfig,
+    next: AgentControlConfig,
+}
+
 /// The write recomputes, against the freshly loaded state, which switches go
 /// from off to on: the user may have changed them since the call was decided.
 pub fn set(
@@ -37,10 +42,7 @@ pub fn set(
     let mut stop = None;
     let written = ctx.ctl.config.update(|config| {
         let current = config.agent_control;
-        let next = AgentControlConfig {
-            enabled: want_enabled.unwrap_or(current.enabled),
-            free_mode: want_free.unwrap_or(current.free_mode),
-        };
+        let next = current.after_set(want_enabled, want_free);
         let turns_on_enabled = next.enabled && !current.enabled;
         let turns_on_free = next.free_mode && !current.free_mode;
         if (turns_on_enabled && !authorized.enabled) || (turns_on_free && !authorized.free_mode) {
@@ -62,16 +64,21 @@ pub fn set(
             return Err(String::new());
         }
         config.agent_control = next;
-        Ok(next)
+        Ok(Written {
+            previous: current,
+            next,
+        })
     });
     match (written, stop) {
-        (Ok(next), _) => {
+        (Ok(Written { previous, next }), _) => {
             ctx.ctl.host.emit(
                 "ctl:switch-changed",
                 json!({
                     "caller_label": caller.label,
                     "enabled": next.enabled,
                     "free_mode": next.free_mode,
+                    "was_enabled": previous.enabled,
+                    "was_free_mode": previous.free_mode,
                 }),
             );
             Ok(state_json(next))
@@ -94,3 +101,7 @@ pub fn activity_list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlErro
 #[cfg(test)]
 #[path = "agent_control_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_control_free_tests.rs"]
+mod free_tests;

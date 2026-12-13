@@ -385,7 +385,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "create_worktree_session",
-            "description": "REQUEST (do not create) a new dedicated worktree session under an active workspace, behind a mandatory human gate. Non-blocking: returns { pending_request_id } immediately — it NEVER waits for the human decision. The outcome arrives asynchronously (you are woken if idle) or via get_worktree_request_status(request_id). status: pending (queued), disabled (feature off), invalid_workspace, invalid_request, too_many_pending_requests. The human sees your prompt + requested agent + permission preset and may Approve/Edit/Deny; on approve the session starts with your prompt as its first turn and control passes to the user.",
+            "description": "REQUEST (do not create) a new dedicated worktree session under an active workspace. Non-blocking: returns { pending_request_id, auto_approve } immediately — it NEVER waits for a human decision. Behind the human gate by default; when the user turned Agent control on, a request without escalation inputs (bypass preset, startup_command, allow_skip_in_cycle) is approved without the gate (auto_approve: true), and with Free mode on every request is. A request that is not auto-approved waits for the user to Approve/Edit/Deny it. The outcome arrives asynchronously (you are woken if idle) or via get_worktree_request_status(request_id). status: pending (queued), disabled (feature off), invalid_workspace, invalid_request, too_many_pending_requests. On approve the session starts with your prompt as its first turn and control passes to the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -411,7 +411,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "request_session_resume",
-            "description": "REQUEST (behind the same human gate) reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id }; on approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed message. It is delivered once the revived agent is ready to receive it; no first completed turn is needed. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
+            "description": "REQUEST reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id, auto_approve }; the human gate applies unless the user turned Agent control on and the session was not stored with bypass, a startup command or skip-in-cycle (or Free mode is on); a request that is auto-approved cannot be cancelled. On approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed message. It is delivered once the revived agent is ready to receive it; no first completed turn is needed. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -436,7 +436,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "cancel_worktree_request",
-            "description": "Withdraw a still-pending worktree request you created (no effect once it has been approved/denied/timed out). Returns { state }: cancelled on success, else the current state.",
+            "description": "Withdraw a still-pending worktree request you created, while it waits in the human gate (no effect once it has been approved/denied/timed out, and none on a request that was auto-approved). Returns { state }: cancelled on success, else the current state.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "request_id": { "type": "string", "description": "The pending_request_id to cancel." } },
@@ -493,11 +493,8 @@ pub fn tool_definitions() -> Vec<Value> {
     ]
 }
 
-/// Pure JSON-RPC dispatch. `identity` is the caller's resolved nergal session
-/// id (or `None` = unidentified). `enabled` is resolved by the caller from
-/// config per request so this stays pure and unit-testable (async because
-/// `get_pr_status`/`get_git_status` hop to the blocking pool; every other arm
-/// still resolves without an await point).
+/// Routes `nergal/ctl` to the ctl executor, which has its own switch and does not follow
+/// `enabled`; every other method goes through [`dispatch`].
 pub async fn dispatch_with_caller(
     ctx: &DaemonContext,
     identity: Option<&str>,
@@ -519,6 +516,10 @@ pub async fn dispatch_with_caller(
     dispatch(ctx, identity, enabled, req).await
 }
 
+/// Pure JSON-RPC dispatch. `identity` is the caller's resolved nergal session
+/// id (or `None` = unidentified). `enabled` is resolved by the caller from
+/// config per request so this stays pure and unit-testable (async because
+/// `get_pr_status`/`get_git_status` hop to the blocking pool).
 pub async fn dispatch(
     ctx: &DaemonContext,
     identity: Option<&str>,
@@ -1049,6 +1050,14 @@ async fn write_response(
 #[cfg(test)]
 #[path = "ctl_dispatch_tests.rs"]
 mod ctl_dispatch_tests;
+
+#[cfg(test)]
+#[path = "tool_description_tests.rs"]
+mod tool_description_tests;
+
+#[cfg(all(test, unix))]
+#[path = "ctl_socket_tests.rs"]
+mod ctl_socket_tests;
 
 #[cfg(test)]
 #[path = "run_blocking_effect_tests.rs"]

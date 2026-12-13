@@ -10,6 +10,8 @@ import { runCtlRequest, type CtlRequest } from "./runRequest";
 
 type Store = ReturnType<typeof getDefaultStore>;
 
+const CONFIRM_ALLOW_DELAY_MS = 700;
+
 interface CtlConfirmPayload {
   id: string;
   caller_label: string;
@@ -22,7 +24,7 @@ export function confirmBody(payload: CtlConfirmPayload): string {
   return [
     `<p><strong>${escapeHtml(payload.caller_label)}</strong> wants to run <code>${escapeHtml(payload.command)}</code></p>`,
     payload.args_pretty ? `<pre>${escapeHtml(payload.args_pretty)}</pre>` : "",
-    `<p>${escapeHtml(payload.why)}</p>`,
+    ...payload.why.split("\n").map((line) => `<p>${escapeHtml(line)}</p>`),
   ].join("");
 }
 
@@ -50,6 +52,7 @@ export async function setupCtlBridge(store: Store): Promise<UnlistenFn[]> {
         kind: "warning",
         destructive: true,
         enterConfirms: false,
+        confirmDelayMs: CONFIRM_ALLOW_DELAY_MS,
         signal: controller.signal,
       })
         .then((allow) => {

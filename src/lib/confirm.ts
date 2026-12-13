@@ -22,6 +22,9 @@ export interface ConfirmOptions {
   /// pointer/keyed action on the proceed button. Defaults to `true` (today's
   /// behavior) — every existing caller is unaffected.
   enterConfirms?: boolean;
+  /// Keeps the proceed button inert for this long after the dialog appears, so a click
+  /// already on its way (a dialog that popped up under the cursor) cannot allow it.
+  confirmDelayMs?: number;
   signal?: AbortSignal;
 }
 
@@ -37,6 +40,10 @@ export interface ActiveConfirm {
 /// false` (external-input-triggered confirms).
 export function enterKeyConfirms(opts: ConfirmOptions): boolean {
   return opts.enterConfirms !== false;
+}
+
+export function confirmDelayRemaining(opts: ConfirmOptions, shownAt: number, now: number): number {
+  return Math.max(0, (opts.confirmDelayMs ?? 0) - (now - shownAt));
 }
 
 let active: ActiveConfirm | null = null;

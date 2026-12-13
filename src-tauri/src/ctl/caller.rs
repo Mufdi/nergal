@@ -72,6 +72,21 @@ pub fn external_label(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn Pro
         .unwrap_or(bare)
 }
 
+/// What identifies the process behind a call even when its label is a session name the agent
+/// chose itself: the peer pid and exe, plus the first foreign process above it.
+pub fn peer_description(peer_pid: u32, proc: &dyn ProcInfo) -> String {
+    let exe = proc.exe_name(peer_pid).unwrap_or_else(|| "?".to_string());
+    let foreign = proc
+        .ancestors(peer_pid, CHAIN_DEPTH)
+        .into_iter()
+        .find_map(|pid| {
+            let name = proc.exe_name(pid)?;
+            (name != "nergal").then(|| format!(", via {name} (pid {pid})"))
+        })
+        .unwrap_or_default();
+    format!("pid {peer_pid}, exe {exe}{foreign}")
+}
+
 /// A reused pid would otherwise label an unrelated process.
 fn peer_is_unchanged(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn ProcInfo) -> bool {
     recorded_start.is_some() && proc.start_time(peer_pid) == recorded_start
@@ -108,3 +123,7 @@ pub fn classify_caller(
 #[cfg(test)]
 #[path = "caller_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "caller_peer_tests.rs"]
+mod peer_tests;

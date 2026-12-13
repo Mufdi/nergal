@@ -16,10 +16,10 @@
 - **WHEN** `plan.get session_id=S1` reports `pending_review: true`
 - **THEN** a later `plan.approve` SHALL still find the registration
 
-#### Scenario: Deny text matches the panel
+#### Scenario: One builder for the deny text
 
-- **WHEN** `plan.reject feedback="F1"` from an in-process test caller without a label and the panel Revise with feedback `F1` both write
-- **THEN** the two payloads SHALL be byte-equal apart from the agent label prefix that only the ctl path adds
+- **WHEN** the panel path and the ctl path both build the deny payload for the feedback `F1`
+- **THEN** both SHALL call the same `deny_message` function, and the ctl payload SHALL differ only by the caller-kind prefix inside the feedback
 
 #### Scenario: Released review
 

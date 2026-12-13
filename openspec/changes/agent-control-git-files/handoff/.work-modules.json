@@ -11,7 +11,7 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 2,
+    "rounds": 3,
     "verdict": "REVISE"
   },
   "interview_answers": {
@@ -27,7 +27,8 @@
     "planner_default_pr_create_destructive": "pr.create is destructive after iprev round 1 (publishes agent-written text); planner decision, one registry row to revert.",
     "planner_default_cleanup_explicit_session": "session.cleanup-merged requires an explicit session_id and refuses the caller own session (planner decision).",
     "planner_default_noprompt_scope": "No-prompt git/gh environment (incl. SSH BatchMode) is scoped to ctl calls only (planner decision).",
-    "planner_default_reject_label": "plan.reject from an agent is labeled with the caller label instead of requiring a dialog (iprev round 2 decision)."
+    "planner_default_reject_label": "plan.reject is labeled by caller kind (agent session, external terminal, unattributed) instead of requiring a dialog (iprev rounds 2 and 3 decision).",
+    "planner_default_agent_config_refused": "ctl writes to project-local agent config (.claude except plans, .codex, .agents, AGENTS.md, CLAUDE.md, .mcp.json) are refused, not behind a dialog (iprev round 3 decision)."
   },
   "events": []
 }

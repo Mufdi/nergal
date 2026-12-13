@@ -21,8 +21,8 @@ The ctl commands `git.push`, `ship.run`, `pr.create`, `pr.merge`, `pr.auto-merge
 - **WHEN** the stages finish
 - **THEN** `ship:progress` SHALL be emitted last with `stage: "auto-merge"`
 
-#### Scenario: Wrapper and core agree on a failure
+#### Scenario: The executor passes the core's failure through
 
 - **GIVEN** `git push` fails with `rejected`
-- **WHEN** the core runs through the Tauri wrapper and through the ctl executor
-- **THEN** both errors SHALL hold the text `git push failed:` followed by the git message
+- **WHEN** the push core runs and the ctl executor reports it
+- **THEN** the core error and the ctl error message SHALL both hold the text `git push failed:` followed by the git message

@@ -34,7 +34,7 @@ flowchart LR
     H["BrowserHost: bbox poll, overlay scan, focus sync"]
   end
   subgraph Rust["Backend (src-tauri/src/browser_webview)"]
-    C["commands: open / set_bounds / set_visible / navigate / close"]
+    C["commands: open / set_state / navigate / history / close"]
     R["Registry: tab id -> label, workspace, desired state"]
     B["pure: bounds clamp, profile path, nav policy"]
     L["layout (Linux): GtkOverlay + GtkFixed, main thread"]
@@ -77,16 +77,15 @@ sequenceDiagram
   participant C as browser_webview_open
   participant M as main thread
   participant W as child webview
-  R->>C: open {session, tab, workspace, url, rect}
-  C->>C: validate url, workspace id, profile path
-  C->>M: add_child(label, data_directory, on_navigation, on_page_load, on_new_window, on_download)
+  R->>C: open {session, tab, url, state{rect, visible}, seq}
+  C->>C: insert Pending entry, validate url, workspace from the database, profile path
+  C->>M: one closure: add_child(label, data_directory, unfocused, on_navigation, on_page_load, on_new_window) and move into Fixed (host already wrapped in setup)
   M->>W: create
-  M->>M: layout: wrap host in Overlay (first child), move child into Fixed at rect
-  M->>W: set_focus (restores focus lost by reparent)
-  C-->>R: ok
+  M->>M: apply the registry's latest desired state (show or hide); close itself if the entry is Closing or the epoch changed
+  C-->>R: ok | superseded
   W-->>R: browser:page-event (loading, url, title, can_back, can_forward)
-  R->>C: set_bounds {tab, rect} on every layout change
-  R->>C: set_visible {tab, visible} when overlay or tab state changes
+  R->>C: set_state {tab, rect, visible, seq} on every layout or overlay change
+  R->>C: navigate / history / close (never filtered by seq)
 ```
 
 ## Decisions
@@ -103,12 +102,12 @@ One `add_child` per non-blank tab, created when the tab first has a real URL whi
 
 Verified against tauri 2.11.1. `resolve_access` matches a capability's `webviews` against the webview label and `windows` against the window label (`tauri-2.11.1/src/ipc/authority.rs:459-460`), so `webviews: ["main"]` applies to the config-created `main` window and does not cover `browser-*` children. That closes the plugin-command path only. App commands behave differently: when the app has no ACL manifest (`src-tauri/build.rs` calls `tauri_build::build()` with no manifest), a request from a local origin skips the ACL check entirely (`tauri-2.11.1/src/webview/mod.rs:1823`, condition `plugin_command.is_some() || has_app_acl_manifest || !is_local`). `is_local_url` counts everything under `devUrl` and the `tauri` protocol as local (`webview/mod.rs:1698-1715`). So in a dev build a child that loads `http://localhost:1420/...` can invoke every Nergal command (PTY, git, trackers), and `BlankHomepage` even offers that port as a chip. The first version of this plan claimed the capability change mitigated this; it does not.
 
-The fix is in the navigation filter. `on_navigation` for children refuses the app origin: the `devUrl` origin and everything under the `tauri` protocol (`is_app_origin(url, dev_url)` in `policy.rs`, `dev_url` from `app.config().build.dev_url`). The ports chip filters the same port. The capability still changes to `webviews: ["main"]` as defense in depth for plugin commands.
+The fix is in the navigation filter. `on_navigation` for children refuses the app origin: the `devUrl` origin and everything under the `tauri` protocol (`is_app_origin(url, dev_url, is_dev)` in `policy.rs`; `dev_url` from `app.config().build.dev_url` and `is_dev` from `tauri::is_dev()`). Tauri uses `devUrl` as the app URL only in dev; a packaged build serves the `tauri` protocol (`tauri-2.11.1/src/manager/mod.rs:353-366`), so in a release build only the `tauri` protocol is refused and port 1420 stays usable for other projects. The ports chip filters the dev port in dev builds only. The capability still changes to `webviews: ["main"]` as defense in depth for plugin commands.
 
 - Alternative: add an app ACL manifest so app commands are checked against capabilities. Rejected here: it touches every command and the build script, a change of its own. Recorded as a follow-up; with it the navigation filter becomes defense in depth.
 - Alternative: leave `windows: ["main"]` and rely on remote-origin denial. Rejected: it does not stop the dev-URL case above.
 - Alternative: create the child in a separate window. Rejected: the panel must stay inside the main window.
-- Test plan: the capability test (static, no `remote`, no `windows`, `webviews == ["main"]`) is kept. The runtime test is rewritten to fail before the change: a plugin command from a `browser-bt-1` webview with an app-origin request URL must be denied while the same call from `main` is allowed (this fails with `windows: ["main"]`, which matches by window). A second test records that an app command from an app-origin request is allowed, to document the hole that `is_app_origin` closes. A pure test covers `is_app_origin` for `http://localhost:1420/x`, `tauri://localhost/`, `http://localhost:5173/`, and `https://example.com`.
+- Test plan: the capability test (static, no `remote`, no `windows`, `webviews == ["main"]`) is kept. The runtime test uses the real plugin command `plugin:app|version` (the core plugin is named `app`, `tauri-2.11.1/src/app/plugin.rs:124`), requires `browser-bt-1` to be a child webview inside window `main` (a webview window of its own would be denied by `windows: ["main"]` already and make the test meaningless), needs tauri's `test` feature in dev-dependencies, and is denied from the child while allowed from `main` (it fails with `windows: ["main"]`, which matches by window). A second test records that an app command from an app-origin request is allowed, to document the hole that `is_app_origin` closes. A pure test covers `is_app_origin` in both modes: dev refuses `http://localhost:1420/x` and `tauri://localhost/` and allows `http://localhost:5173/`; release refuses only the `tauri` protocol and allows `http://localhost:1420/x`.
 
 ### D3. Profile isolation: one `data_directory` per workspace, derived from the session
 
@@ -136,12 +135,14 @@ Teardown: closing a tab closes the webview and removes its `GtkFixed` from the o
 
 The rectangle sent to the backend is the rectangle of the active `WebviewSlot` element, not the dock or floating container that `BrowserHost` polls today (`BrowserHost.tsx:65-82`), because that container also holds the tab strip and the toolbar. `BrowserHost` keeps its per-frame poll, reads the slot element's rectangle, and pushes it only on change, coalesced to one invoke per frame, with a per-tab sequence number (D9). A pure helper `computeChildState(input) -> {visible, rect}` carries the rules: hide when the panel is not shown, when the slot is under 2 pixels, for a non-active tab, or when an overlay intersects.
 
-The overlay scan runs on a `MutationObserver` flag. It queries `[role="dialog"]`, `[role="menu"]`, `[role="listbox"]`, `[role="tooltip"]`, `[data-slot="popover-content"]`, `[data-slot="dialog-content"]`, `[data-slot="tooltip-content"]` and `[data-nergal-overlay]` for visible elements that intersect the slot. Only the slot subtree is excluded; the toolbar, tab strip and host wrapper are scanned, because the ports menu of the toolbar (`BrowserToolbar.tsx:145`) has no role and opens over the page, and the tab strip tooltips use `side="bottom"`. The ports menu, `FloatingPanel` (scratchpad, quick capture, tracker details) and the which-key hint get `data-nergal-overlay`. Toasts are not scanned (`Toaster` is bottom-right, `Workspace.tsx:434`); the two notices this change needs (download refused, fallback) are inline toolbar notices instead of toasts, so they stay visible.
+The overlay scan runs on a `MutationObserver` flag. It queries `[role="dialog"]`, `[role="menu"]`, `[role="listbox"]`, `[data-slot="popover-content"]`, `[data-slot="dialog-content"]` and `[data-nergal-overlay]` for visible elements that intersect the slot. Excluded: the slot subtree and the browser's own floating panel (`panelId="browser"`, `BrowserFloating.tsx:112-133`; the `WebviewSlot` is portaled to `body`, so the panel is not its ancestor and would otherwise always cover its own page). The toolbar and tab strip are scanned, because the ports menu (`BrowserToolbar.tsx:145`) has no role and opens over the page. The ports menu, every `FloatingPanel` except the browser's, and the which-key hint get `data-nergal-overlay`. Tooltips are not scanned: the tab strip and toolbar tooltips change from `side="bottom"` to `side="top"`, so hovering tabs never flickers the page.
+
+Toasts: `Toaster` is bottom-right (`Workspace.tsx:434`) and would sit under a docked page, hiding every app toast including the soft-close Undo. Decision: while any child is visible the toaster position is `bottom-left` (derived from a `browserChildVisibleAtom`), otherwise `bottom-right`. The two browser notices (download refused, fallback) are also inline toolbar notices. Alternatives: hide the page for each toast (rejected: flicker); a permanent move to bottom-left (rejected: an app-wide visual change for a browser-only problem); leave toasts under the page (rejected: loses Undo). Reversible; a walk row checks it.
 
 - Alternative: a list of "overlay open" atoms. Rejected: needs an edit per new overlay and misses portal menus.
 - Alternative: shrink the child to the free part. Rejected: a partly covered page is cut at an arbitrary line and reflows.
 - Alternative: draw a screenshot behind the overlay. Deferred: needs `webkit_web_view_get_snapshot` and a place to draw it.
-- Alternative: hide the page for every toast. Rejected: it would flicker the page.
+- Alternative: scan tooltips. Rejected: hover flicker; they open upward instead.
 
 ### D6. Keys: intercept in GTK on the child, no OS-level global grabs
 
@@ -149,7 +150,11 @@ Evaluated two options for keeping Nergal shortcuts alive while a native page has
 
 Option A, kept from the iframe era: register OS-level global shortcuts (`browser.rs:30-44`) while the child holds focus. It grabs chords from other applications, depends on the X11 backend of `global-hotkey`, needs focus tracking to register and release, and covers only a fixed list of chords, not the leader or the rebindable registry. The spec would regress on "nergal shortcuts continue to function".
 
-Option B, chosen: a `key-press-event` handler on the child widget. GTK runs a user handler before the class handler that forwards the key to WebKit, so returning "stop" keeps the key from the page. The frontend pushes `browser_webview_set_key_intercepts({chords, page_editing_deny})` whenever the shortcut registry or keymap changes. A pure module `key_filter.rs` maps the GDK hardware keycode to a DOM `code` (evdev table), builds a chord and decides: intercept when the chord is in the set and not in the editing deny list (`Ctrl+C/V/X/A/Z/Y`, `Ctrl+Shift+Z`), or when capture-next is on. While `leaderPendingAtom` is set (`src/stores/leader.ts:20`) the frontend asks for capture-next so the continuation key, even a plain letter, is intercepted. An intercepted key is emitted as `browser:child-key {code, key, ctrl, shift, alt, meta}` and the frontend replays it as a synthetic `keydown` on `window`, which `useKeyboardShortcuts.ts:407` already handles in capture phase with `event.code` and no `isTrusted` check. `Ctrl+L` is a chord in the set whose handler also moves GTK focus to the host. No global grabs are registered for children; the iframe fallback keeps the old mechanism untouched.
+Option B, chosen: a `key-press-event` handler on the child widget (all of this section was reviewed twice; the chord set and focus rules below are the final decision). GTK runs a user handler before the class handler that forwards the key to WebKit, so returning "stop" keeps the key from the page. The frontend pushes `browser_webview_set_key_intercepts({chords})` whenever the shortcut registry or keymap changes. The set is narrow on purpose: the leader, `Ctrl+K`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1..9`, the two zone-focus chords, `Ctrl+}`, the `Ctrl+Shift+<key>` surface chords, and the chords resolved outside the registry loop (`toggle-quake`, `open-shell-pane`, `useKeyboardShortcuts.ts:331-352`), plus the browser's own chords below. Everything else (`Ctrl+B`, `Ctrl+S`, `Ctrl+Enter`, `Alt+Arrow`, `Ctrl+C/V/X/A/Z/Y`, `Ctrl+Shift+Z`) reaches the page, so `Ctrl+Enter` sends a GitHub comment and `Ctrl+B` bolds text. Chords outside the set are a declared difference: the registry offers them elsewhere in the app, but not while a native page has focus (use the leader or click out). A pure module `key_filter.rs` maps the GDK hardware keycode to a DOM `code` (evdev table), builds a chord and decides: intercept when the chord is in the set, or when capture-next is on and the key is mapped.
+
+Browser chords. `Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R` and `Ctrl+Shift+0` mean browser actions in `BrowserHost.tsx:182-226`, but replayed on `window` they would hit the registry (`close-tab` decides by `focusZoneAtom`, which does not change when GTK focus enters the child, so `Ctrl+W` could soft-close the agent session; `F5` and `Ctrl+R` are not in the registry and would be dead). So `browser:child-key` for these seven chords is mapped explicitly to the same atom actions as `browser:intercepted-shortcut` and is never replayed on `window`. They go in the pushed set unconditionally.
+
+Focus on intercept. For every `browser:child-key` the backend first moves GTK keyboard focus to the host webview and records that the child had focus (captured before any hide, because hiding the child fires `focus-out`; `focus-out` while a hide is in progress is ignored). Without this, hiding the focused child for the palette or the which-key hint (visible after 150 ms, `WhichKeyPopover.tsx:11`) leaves the window without a focus widget and the overlay's input receives no keys. The registry flag `restore_focus` is Rust-only: when the child is shown again the backend restores focus only if the flag was set. No focus event goes to the frontend. While `leaderPendingAtom` is set (`src/stores/leader.ts:20`) the frontend asks for capture-next so the continuation key, even a plain letter, is intercepted. An intercepted key is emitted as `browser:child-key {code, key, ctrl, shift, alt, meta}` and the frontend replays it as a synthetic `keydown` on `window`, which `useKeyboardShortcuts.ts:407` already handles in capture phase with `event.code` and no `isTrusted` check. `Ctrl+L` is a chord in the set whose handler also moves GTK focus to the host. No global grabs are registered for children; the iframe fallback keeps the old mechanism untouched.
 
 - Alternative: keep Option A only. Rejected for the reasons above.
 - Alternative: let Rust decide from a hard-coded chord list. Rejected: users rebind shortcuts (`keymap.ts`), so the frontend is the source of truth.
@@ -157,7 +162,7 @@ Option B, chosen: a `key-press-event` handler on the child widget. GTK runs a us
 - Risk: the push is asynchronous. A key typed in the few milliseconds after a leader press may escape capture-next; accepted. A hardware keycode with no DOM code is never intercepted.
 - Also replaced: the `mouseleave` blur trick (`BrowserPanel.tsx:71`) is not needed; the child never captures focus from the keyboard path because shortcuts are intercepted, and `leave-notify-event` is not used.
 
-Focus rules: the child is built with `.focused(false)` (`tauri-2.11.1/src/webview/mod.rs:1029`). `set_focus` runs only when the user activates the tab, or to restore focus after a hide when the child held focus before it. Focus changes are tracked from `focus-in-event` and `focus-out-event` on the child widget.
+Focus rules: the child is built with `.focused(false)` (`tauri-2.11.1/src/webview/mod.rs:1029`). `set_focus` runs only when the user activates the tab, or to restore focus after a hide when the child held focus before it. Child focus is tracked in Rust from `focus-in-event` and `focus-out-event`; no focus event goes to the frontend.
 
 ### D7. Navigation, history and URL sync run on the engine and its signals
 
@@ -165,7 +170,7 @@ Navigation commands (`browser_webview_navigate`, `_history`) are the only way th
 
 `on_navigation` runs for subframes as well as the main frame, and wry's `decide-policy` handler passes only the URI (`wry-0.55.1/src/webkitgtk/mod.rs:548-575`; the `webkit2gtk` 2.0.2 bindings expose a target frame name but no main-frame flag). The policy is therefore one list for both: allow `http`, `https`, `about:blank`, `about:srcdoc`, `blob:` and `data:`, refuse everything else (`file:`, `javascript:`, `chrome:`, `ftp:`) and the app origin (D2). The URL bar and agent navigation keep the stricter `validate_url` (`browser.rs:64`) before they reach the engine, so a user cannot type a `data:` URL. A page that navigates its top frame to a `data:` or `blob:` URL is a residual case, accepted: WebKit already restricts top-level navigation to `data:`.
 
-`on_new_window` denies the native window and opens a new Nergal tab (OAuth popups that depend on `window.opener` do not work, and the spec says so). Downloads: wry connects `download-started` on the shared `WebContext` once per webview, and tauri shares one `WebContext` per `data_directory` (`wry-0.55.1/src/webkitgtk/web_context.rs:307-317`, `tauri-runtime-wry-2.11.1/src/lib.rs:4792-4810`). With N tabs of a workspace there would be N handlers, N notices and handlers of closed tabs. The handler is registered once per profile directory and routes by the webview that started the download.
+`on_new_window` denies the native window and opens a new Nergal tab (OAuth popups that depend on `window.opener` do not work, and the spec says so). Downloads: wry connects `download-started` on the shared `WebContext` once per webview, and tauri shares one `WebContext` per `data_directory` (`wry-0.55.1/src/webkitgtk/web_context.rs:307-317`, `tauri-runtime-wry-2.11.1/src/lib.rs:4792-4810`). With N tabs of a workspace there would be N handlers, N notices and handlers of closed tabs. The `on_download` callback gets only `(url, path)` (`tauri-runtime-wry-2.11.1/src/lib.rs:5009-5025`) and cannot say which webview started the download, so it is not used. The layout module connects `download-started` once per profile directory directly on the WebKit `WebContext` (through `with_webview`), cancels the download, and resolves the tab from `download.web_view()`; a download whose view is unknown is cancelled without a notice, so a closed first tab can never receive it.
 
 - Alternative: keep `back` and `forward` stacks as the source of truth. Rejected: in-page navigation drifts from them.
 - Alternative: a custom `decide-policy` through `with_webview` for main-frame detection. Deferred: the bindings show no main-frame flag, so it would guess; revisit if page-initiated `data:` top-level navigation matters.
@@ -181,14 +186,23 @@ Color scheme decision. The iframe path sets CSS `color-scheme` on the element (`
 - Alternative: remove the iframe. Rejected: Windows and macOS stay on it, and a failed creation needs a path.
 - Alternative: a settings flag. Rejected: the fallback already covers failure.
 
-### D9. Ordering, idempotency and orphans
+### D9. Ordering, idempotency, orphans and a resource cap
 
-Tauri commands are `async` and not ordered, so two `set_bounds` can apply in reverse and `open` can finish after the user opened the palette. The registry is the single source of truth. A tab entry exists before the webview does (state `Pending`), holding the desired rectangle, visibility, focus-restore flag and the last sequence number. Every command carries a per-tab sequence number from the frontend and is dropped when older than the last applied. The main-thread closure that applies layout reads the latest desired state from the registry, never the argument it was called with, so `open` finishing late shows or hides the child according to the newest state. `open` is idempotent: an entry that exists returns success, which also absorbs React StrictMode's double effect run in development (`src/main.tsx:21`), where a second `add_child` would otherwise fail with `WebviewLabelAlreadyExists` and leave the tab in the iframe forever.
+Tauri commands are `async` and not ordered. The registry is the single source of truth. A tab entry exists before the webview does (state `Pending`), holding the tab URL, the desired state (rectangle and visibility together), the last sequence number and the Rust-only `restore_focus` flag.
 
-Orphans: the BUG-01 handler reloads the main webview (`lib.rs:849-855`) and an HMR full reload does the same, so React loses its tabs while native children stay visible over the new UI. The frontend calls `browser_webview_close_all` at startup, and `BrowserHost` hides every child on unmount, which also covers an `ErrorBoundary` unmounting `Workspace` (`App.tsx:246`).
+- State, not fields. The frontend sends the complete desired state in one call, `set_state {tab, rect, visible, seq}`, with one sequence number per tab. An older state is dropped, and because every state is complete, a dropped one never loses a rectangle (separate `set_bounds` and `set_visible` with one counter would leave the child at an old rectangle when the later call overtakes the earlier one).
+- Actions, not state. `navigate`, `history`, `close`, `close_session` and `close_all` are never filtered by sequence.
+- Pending entries. `navigate` replaces the URL that creation loads. A `close` marks the entry `Closing`, and the creation closure closes the webview it just made. The main-thread closure always applies the latest desired state from the registry, so `open` finishing late shows or hides the child according to the newest state.
+- `close_all` bumps a registry epoch. An `open` that began before it closes its own webview and returns `superseded`. The frontend awaits `close_all` at startup before its first `open`, which keeps StrictMode and Fast Refresh (mount, unmount, mount) from killing a webview that a second `open` reported as created.
+- `open` is idempotent (`AlreadyExists` returns success), which absorbs StrictMode's double effect run (`src/main.tsx:21`) that would otherwise fail with `WebviewLabelAlreadyExists` and leave the tab in the iframe forever.
+- Orphans: the BUG-01 handler reloads the main webview (`lib.rs:849-855`) and an HMR full reload does the same, so React loses its tabs while native children stay visible. The frontend calls `browser_webview_close_all` at startup, and `BrowserHost` hides every child on unmount, which also covers an `ErrorBoundary` unmounting `Workspace` (`App.tsx:246`).
+- Cap. Hidden children keep their web process alive for every session's tabs. The registry keeps at most 12 live webviews. Opening a 13th closes the least recently shown hidden one and marks it `Dormant` (entry and URL kept). Showing a `Dormant` tab recreates the webview inside the backend from the stored URL, so the frontend needs no new call. A dormant page loses its in-page state (scroll, forms), which is the cost of the cap.
+- Crash loop. After 3 reloads in 60 seconds the backend loads a generated `data:` page ("This page crashed repeatedly. Reload from the toolbar.") that the navigation filter allows.
 
 - Alternative: let the frontend serialize its calls. Rejected: it cannot order against the late completion of `open` on the backend.
+- Alternative: one counter with separate `set_bounds` and `set_visible`. Rejected: loses the last rectangle when calls reorder.
 - Alternative: let a reload keep the children and re-adopt them. Rejected: the tab list lives in React state that a reload discards.
+- Alternative: no cap, only a risk note. Rejected: twenty open tabs across sessions would mean twenty web process pairs with no bound.
 
 ### D10. Main window lookups move off `get_webview_window`
 
@@ -202,9 +216,9 @@ With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is fa
 - Web-process crash reload: at most 3 per 60 seconds per child, then an error page; a deterministic crash cannot loop.
 - Events to the frontend use `emit_to("main", ...)`, not a global emit.
 
-### D12. `tauri` gains `unstable`
+### D12. `tauri` gains `unstable`, and it costs the window-edge resize
 
-`Window::add_child` is behind `unstable` (`#[cfg(all(desktop, feature = "unstable"))]`). The feature changes nothing else the spike observed. The risk is API drift in a minor. The lockfile pins tauri and wry, and the change adds a test that creates a child through the mock runtime where possible plus the walk. Each tauri bump re-runs both.
+`Window::add_child` is behind `unstable` (`#[cfg(all(desktop, feature = "unstable"))]`). The spike used a manual `Window`, so it could not see the other effect: with `unstable`, tauri-runtime-wry builds the config-created window's webview as `WebviewKind::WindowChild` instead of `WindowContent` (`tauri-runtime-wry-2.11.1/src/lib.rs:4680-4691`), and the undecorated edge-resize handler is attached only for `WindowContent` (`:5269-5277`). Nergal has `decorations: false, resizable: true` and no resize handles of its own, so the window could no longer be resized by dragging its edges (the Windows branch of that block is lost too, a frozen target). Tauri's own handler also assumes `webview.parent().parent()` is the `gtk::Window` and unwraps the downcast (`undecorated_resizing.rs:540-545`), which would panic with the host inside a `GtkOverlay`, so it cannot be reused as is. Decision: `layout_linux.rs` attaches our own handler to the host webview (`button-press-event`, `motion-notify-event`), walks up with `toplevel()`, shows the resize cursor in a border band and starts `begin_resize_drag` on a primary press there. The gate (task 1.2) first confirms the loss on a dev build, and a walk row drags a window edge. The risk is also API drift in a minor. The lockfile pins tauri and wry, and the change adds a test that creates a child through the mock runtime where possible plus the walk. Each tauri bump re-runs both.
 
 - Alternative: use the raw `wry` child API without `unstable`. Rejected: Nergal would then bypass tauri's webview bookkeeping (events, labels, capabilities).
 
@@ -212,7 +226,9 @@ With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is fa
 
 - [Linux child layout is hand-rolled] → one module, pure bounds core, a walk row at three window sizes, and a follow-up spike on tauri 2.13 to delete it.
 - [Real mouse input blocked by overlay pass-through] → fallback layout in D4, walk row "click a link and type in a field with the real mouse".
-- [Main window is a `WebviewWindow` built from config; the spike used a manual `Window` and host webview] → task 1 creates a child on the real main window before anything else is built, and stops the change if `add_child` fails there.
+- [Main window is a `WebviewWindow` built from config; the spike used a manual `Window` and host webview] → task 1.2 exercises, on the real main window: the host wrap in `setup`, create plus place in one closure, host keyboard focus after creating a child, and window-edge resize; it stops the change if `add_child` fails there.
+- [`unstable` removes the undecorated edge resize] → D12: own handler on the host using `toplevel()`, walk row.
+- [Live webviews keep one web process each] → a cap of 12 live children; the least recently shown hidden one is closed and marked `Dormant`, recreated at its stored URL when shown (spec "Live webview cap").
 - [App commands from a local origin skip the ACL] → D2: children cannot load the app origin; pure and runtime tests.
 - [`get_webview_window("main")` returns `None` once a child exists] → D10: migrate three call sites, scan test, walk row.
 - [Overlay scan misses an overlay that has no role and no marker] → the walk lists the known overlays (palette, settings, confirm, popovers); new overlays add `data-nergal-overlay`.

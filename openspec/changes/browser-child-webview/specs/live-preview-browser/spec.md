@@ -55,18 +55,18 @@ The browser content SHALL be rendered by a Tauri child webview, one per non-blan
 - **GIVEN** the active tab renders in the `<iframe>` fallback
 - **WHEN** user presses Cmd+K, alt+left/right, or ctrl+shift+0
 - **THEN** the shortcuts SHALL behave as in any other tab (the iframe SHALL NOT capture global focus)
-- **AND** for a tab in a child webview the reserved shortcuts SHALL work through the OS-level registration (see "Nergal shortcuts work while a native page widget has focus")
-
-#### Scenario: Remote page cannot invoke commands
-- **GIVEN** a child webview labeled `browser-bt-1` loaded `https://example.com`
-- **WHEN** that page calls `window.__TAURI_INTERNALS__.invoke("browser_validate_url", { url: "https://a.test" })`
-- **THEN** the call SHALL be rejected and the command SHALL NOT run
+- **AND** for a tab in a child webview the shortcuts SHALL work through the key filter, with no OS-level registration (see "Nergal shortcuts work while a native page widget has focus")
 
 #### Scenario: Child cannot navigate to the app origin
-- **GIVEN** the dev build serves the UI at `http://localhost:1420` and the packaged build serves it from the `tauri` protocol
+- **GIVEN** the dev build serves the UI at `http://localhost:1420` and the packaged build serves it from the `tauri` protocol only
 - **WHEN** a child webview is asked to navigate to `http://localhost:1420/index.html`, `tauri://localhost/`, or to a URL under either, by the URL bar, a link or a redirect
 - **THEN** the navigation SHALL be refused and the child SHALL stay on its current page
-- **AND** the blank homepage port chips SHALL NOT offer the dev-server port of the app itself
+- **AND** in a dev build the blank homepage port chips SHALL NOT offer the dev-server port of the app itself
+
+#### Scenario: Packaged build allows port 1420
+- **GIVEN** a packaged build (not dev) and another project's dev server on `http://localhost:1420`
+- **WHEN** the user opens that URL in a tab
+- **THEN** the page SHALL load and the port chip SHALL be offered
 
 ### Requirement: Dual-mode rendering (dock + floating)
 The browser SHALL support two coexisting modes: persistent panel in the right dock, and floating popup. Mode-switch SHALL preserve URL, history, and page runtime state. The child webview SHALL NOT be destroyed or reloaded by a mode switch; only its bounds change.
@@ -167,8 +167,8 @@ The change SHALL NOT add any permission to `src-tauri/capabilities/default.json`
 - **AND** the set of permissions SHALL equal the set before this change
 
 #### Scenario: plugin command from a browser label is denied even with a local origin
-- **GIVEN** a webview labeled `browser-bt-1` inside window `main`
-- **WHEN** it invokes the plugin command `plugin:core|version` with a request URL of the app origin
+- **GIVEN** a webview labeled `browser-bt-1` that is a child inside window `main` (not a window of its own)
+- **WHEN** it invokes the plugin command `plugin:app|version` with a request URL of the app origin
 - **THEN** the runtime SHALL deny it, and the same call from the webview labeled `main` SHALL be allowed
 
 #### Scenario: app command from a local origin shows the hole the navigation filter closes
@@ -222,17 +222,42 @@ The backend SHALL create a child webview for a tab on `browser_webview_open`, an
 - **THEN** the form SHALL still hold the typed values
 
 ### Requirement: Webview operations are ordered, idempotent and cleaned up
-The backend SHALL keep one registry entry per tab, created before the webview exists, holding the desired rectangle, visibility and a sequence number. Every operation SHALL carry a per-tab sequence number from the frontend, and the backend SHALL ignore an operation older than the last applied one. After a webview is created, the backend SHALL apply the latest desired state from the registry, not the state it received when `open` started. `browser_webview_open` for a tab that already has an entry SHALL succeed without creating a second webview. The frontend SHALL close every child webview when the main webview starts (page load, reload, HMR) and when the browser host unmounts. A web-process crash reload SHALL back off: at most 3 reloads per 60 seconds per child, after which the child stays on an error page.
+The backend SHALL keep one registry entry per tab, created before the webview exists, holding the desired state (rectangle and visibility together), the tab URL and a state (`Pending`, `Live`, `Dormant`, `Closing`). The frontend SHALL send the complete desired state (`browser_webview_set_state {tab_id, rect, visible, seq}`) on every change, with one sequence number per tab, and the backend SHALL ignore a state older than the last applied. Actions are not state and SHALL NOT be filtered by sequence: `navigate`, `history`, `close`, `close_session` and `close_all` always apply. After a webview is created, the backend SHALL apply the latest desired state from the registry, not the state it received when `open` started. `browser_webview_open` for a tab that already has an entry SHALL succeed without creating a second webview. `navigate` on a `Pending` entry SHALL replace the URL that creation will load. A close that lands on a `Pending` entry SHALL mark it `Closing`, and the creation step SHALL close the new webview when it finishes. Every `close_all` SHALL bump a registry epoch, and an `open` that started before it SHALL close its own webview and report `superseded`. The frontend SHALL await `close_all` at startup before its first `open`, and SHALL close every child when the browser host unmounts. A web-process crash reload SHALL back off: at most 3 reloads per 60 seconds per child, after which the backend SHALL load a generated page that says the page crashed and to reload from the toolbar. The backend SHALL keep at most 12 live child webviews; opening one more SHALL close the least recently shown hidden child and mark it `Dormant`, and showing a `Dormant` tab SHALL recreate its webview from the stored URL.
 
-#### Scenario: Stale bounds are ignored
-- **GIVEN** the backend applied bounds with sequence 7 for tab `bt-1`
-- **WHEN** bounds with sequence 6 arrive afterwards
-- **THEN** the applied rectangle SHALL stay the one of sequence 7
+#### Scenario: Older state is ignored
+- **GIVEN** the backend applied state with sequence 7 for tab `bt-1`
+- **WHEN** state with sequence 6 arrives afterwards
+- **THEN** the applied rectangle and visibility SHALL stay those of sequence 7
+
+#### Scenario: Rectangle and visibility arrive together
+- **GIVEN** the frontend sends sequence 6 `{rect:R2, visible:true}` and then sequence 7 `{rect:R2, visible:true}` in one frame
+- **WHEN** sequence 7 reaches the backend first
+- **THEN** the child SHALL use `R2` and sequence 6 SHALL be dropped without losing the rectangle
+
+#### Scenario: Navigate is not filtered
+- **GIVEN** state sequence 9 was applied for `bt-1`
+- **WHEN** `navigate` to `https://example.com/` arrives after a later state sequence 10
+- **THEN** the navigation SHALL run
+
+#### Scenario: Navigate while pending
+- **GIVEN** `open` for `bt-1` with URL `https://a.test/` is creating the webview
+- **WHEN** `navigate` to `https://b.test/` arrives
+- **THEN** the webview SHALL load `https://b.test/` once created
 
 #### Scenario: Hide requested while the child is being created
 - **GIVEN** `browser_webview_open` for `bt-1` is running
-- **WHEN** `set_visible {visible:false}` arrives before creation finishes
+- **WHEN** state `{visible:false}` arrives before creation finishes
 - **THEN** after creation the child SHALL be hidden and unfocused
+
+#### Scenario: Close while pending leaves no orphan
+- **GIVEN** `open` for `bt-1` is creating the webview
+- **WHEN** `close {tab_id:"bt-1"}` arrives
+- **THEN** after creation the new webview SHALL be closed and the registry SHALL hold no entry for `bt-1`
+
+#### Scenario: close_all against an open in progress
+- **GIVEN** `open` for `bt-1` started before `close_all`
+- **WHEN** the open finishes
+- **THEN** it SHALL close its own webview and report `superseded`, and `close_all` SHALL leave no live child
 
 #### Scenario: Open twice
 - **WHEN** `browser_webview_open` runs twice for `bt-1` (React StrictMode runs effects twice in development)
@@ -241,11 +266,29 @@ The backend SHALL keep one registry entry per tab, created before the webview ex
 #### Scenario: Frontend reload leaves no orphans
 - **GIVEN** child webviews exist for tabs `bt-1` and `bt-2`
 - **WHEN** the main webview reloads
-- **THEN** the frontend SHALL call `browser_webview_close_all` on start and the registry SHALL be empty
+- **THEN** the frontend SHALL call `browser_webview_close_all` on start, await it, and the registry SHALL be empty before the first `open`
 
 #### Scenario: Crash loop is bounded
 - **WHEN** a child web process terminates 4 times within 60 seconds
-- **THEN** the backend SHALL reload it 3 times and SHALL leave it on an error page the fourth time
+- **THEN** the backend SHALL reload it 3 times and the fourth time SHALL load the generated crash page
+
+#### Scenario: Live webview cap
+- **GIVEN** 12 live child webviews and tab `bt-13` becomes visible for the first time
+- **WHEN** the backend opens it
+- **THEN** the least recently shown hidden child SHALL be closed and marked `Dormant`
+- **AND** showing that tab later SHALL recreate its webview at the stored URL
+
+### Requirement: The undecorated window keeps resizing from its edges
+The main window has no decorations, and tauri attaches its edge-resize handler only to a webview built as window content, which the `unstable` feature changes. Nergal SHALL attach its own edge-resize handler to the host webview that finds the toplevel window with `toplevel()` (the host sits inside a `GtkOverlay`), shows the resize cursor within the border band, and starts a resize drag on a primary-button press in that band.
+
+#### Scenario: Drag the right edge
+- **GIVEN** the app runs with a child webview present or not
+- **WHEN** the user presses the primary button on the right window edge and drags 100 pixels left
+- **THEN** the window width SHALL shrink by 100 pixels
+
+#### Scenario: No panic on press
+- **WHEN** the user clicks anywhere in the host webview
+- **THEN** the handler SHALL NOT panic, even though the host is inside a `GtkOverlay`
 
 ### Requirement: Main window lookups survive child webviews
 Once a child webview exists in window `main`, `get_webview_window("main")` returns nothing because the window no longer has only webviews that share its label. Every Nergal lookup of the main window SHALL therefore use `get_window("main")` or `get_webview("main")`.
@@ -265,7 +308,7 @@ Once a child webview exists in window `main`, `get_webview_window("main")` retur
 - **THEN** no non-test source SHALL call `get_webview_window("main")`
 
 ### Requirement: Bounds pushed from React and applied on the main thread
-The panel SHALL push the rectangle of the active page slot element (not the dock or floating container that also holds the tab strip and toolbar), as `x`, `y`, `w`, `h` in CSS pixels relative to the window content, to the backend whenever it changes. The backend SHALL clamp the rectangle to the window, SHALL treat a rectangle with width or height under 2 pixels as "hide", and SHALL apply the position and size to the native widget on the main thread. On Linux the backend SHALL position each child with a `GtkOverlay` and `GtkFixed` layout, because the runtime ignores child bounds there. The host webview SHALL be wrapped in the overlay once at startup, and a child SHALL be created and placed in one main-thread step, so the host never shows a half-height intermediate layout. Closing a tab SHALL remove its `GtkFixed`, and a hidden child SHALL NOT leave a Fixed that captures clicks.
+The panel SHALL push, inside the complete desired state, the rectangle of the active page slot element (not the dock or floating container that also holds the tab strip and toolbar), as `x`, `y`, `w`, `h` in CSS pixels relative to the window content, to the backend whenever it changes. The backend SHALL clamp the rectangle to the window, SHALL treat a rectangle with width or height under 2 pixels as "hide", and SHALL apply the position and size to the native widget on the main thread. On Linux the backend SHALL position each child with a `GtkOverlay` and `GtkFixed` layout, because the runtime ignores child bounds there. The host webview SHALL be wrapped in the overlay once at startup, and a child SHALL be created and placed in one main-thread step, so the host never shows a half-height intermediate layout. Closing a tab SHALL remove its `GtkFixed`, and a hidden child SHALL NOT leave a Fixed that captures clicks.
 
 #### Scenario: Rectangle is clamped to the window
 - **GIVEN** a window content size of 1000 by 700
@@ -273,7 +316,7 @@ The panel SHALL push the rectangle of the active page slot element (not the dock
 - **THEN** the applied rectangle SHALL be `{x:900, y:50, w:100, h:650}`
 
 #### Scenario: Collapsed slot hides the child
-- **WHEN** the panel pushes `{x:600, y:80, w:0, h:700}` (right panel collapsed)
+- **WHEN** the panel pushes the rectangle `{x:600, y:80, w:0, h:700}` (right panel collapsed)
 - **THEN** the child webview SHALL be hidden and its page SHALL stay loaded
 
 #### Scenario: Inactive tabs are hidden
@@ -287,7 +330,7 @@ The panel SHALL push the rectangle of the active page slot element (not the dock
 - **THEN** every child webview of every session SHALL be hidden
 
 ### Requirement: React overlays hide the page
-Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, tooltips, floating panels and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. An overlay that does not intersect the slot SHALL NOT hide the page.
+Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the floating panel with `panelId="browser"` are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible. An overlay that does not intersect the slot SHALL NOT hide the page.
 
 #### Scenario: Command palette hides the page
 - **GIVEN** the browser panel is visible with an active child webview
@@ -300,8 +343,21 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **WHEN** the user opens the ports menu of the toolbar and it overlaps the slot
 - **THEN** the child webview SHALL be hidden until the menu closes
 
+#### Scenario: The browser's own floating panel does not hide the page
+- **GIVEN** the browser is in floating mode
+- **THEN** the child SHALL be visible while no other overlay intersects the slot
+
+#### Scenario: Toasts stay visible beside the dock
+- **GIVEN** a child webview is visible in the right dock
+- **WHEN** a toast such as "Session closed" with an Undo button is shown
+- **THEN** it SHALL render at the bottom-left of the window, not under the page
+
+#### Scenario: Tab strip tooltip does not hide the page
+- **WHEN** the mouse rests on a tab and its tooltip shows
+- **THEN** the child webview SHALL stay visible
+
 #### Scenario: Floating panel over the page hides it
-- **GIVEN** a floating panel (scratchpad or quick capture) overlaps the slot
+- **GIVEN** the scratchpad or quick capture floating panel overlaps the slot
 - **THEN** the child webview SHALL be hidden
 
 #### Scenario: Overlay outside the slot is ignored
@@ -315,22 +371,27 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **THEN** the child webview SHALL stay hidden
 
 ### Requirement: Nergal shortcuts work while a native page widget has focus
-Keystrokes go to the widget that holds focus. The backend SHALL connect a key-press filter on each child webview that runs before the page sees the key. The frontend SHALL push to the backend the set of chords that Nergal binds (every registry shortcut and the leader key, as `event.code` plus modifiers), minus the editing chords a page needs (`Ctrl+C`, `Ctrl+V`, `Ctrl+X`, `Ctrl+A`, `Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`). A key press in that set SHALL NOT reach the page; the backend SHALL forward it as `browser:child-key` and the frontend SHALL replay it as a `keydown` on `window`, so the existing shortcut handler runs unchanged. While the leader is pending the frontend SHALL ask the backend to capture the next key of any kind. `Ctrl+L` SHALL focus the URL bar and return keyboard focus to the main webview. No OS-level global shortcut SHALL be registered for a child webview. The iframe fallback keeps the existing OS-level reserved shortcuts. Creating or showing a child SHALL NOT take focus from the user: a child SHALL be created unfocused, and `set_focus` SHALL run only when the user activates the tab or when the child held focus before a hide.
+Keystrokes go to the widget that holds focus. The backend SHALL connect a key-press filter on each child webview that runs before the page sees the key. The frontend SHALL push the set of chords to intercept: the leader key, `Ctrl+K`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1` to `Ctrl+9`, the two zone-focus chords, `Ctrl+}` (quake), `Ctrl+Shift+<key>` surface chords, and the chords resolved outside the registry loop (`toggle-quake`, `open-shell-pane`), each as `event.code` plus modifiers and following user rebinding. Every other chord, including `Ctrl+B`, `Ctrl+S`, `Ctrl+Enter`, `Alt+Arrow` and the editing chords `Ctrl+C/V/X/A/Z/Y` and `Ctrl+Shift+Z`, SHALL reach the page; this is a documented difference from the iframe path, which reserved seven chords. The browser's own chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R`, `Ctrl+Shift+0`) SHALL be intercepted too and SHALL map to browser actions (new tab, close tab, next and previous tab, reload, toggle mode) when they arrive as `browser:child-key`, never to session or panel tab actions. An intercepted key is forwarded as `browser:child-key`. Before the frontend replays it as a `keydown` on `window`, the backend SHALL move GTK keyboard focus to the main webview and record that the child had focus. While the leader is pending the frontend SHALL ask the backend to capture the next key of any kind. When the child is hidden and later shown, the backend SHALL restore focus to the child only if the record says it had focus before the hide, and the record SHALL be taken before the hide. `Ctrl+L` SHALL focus the URL bar through the handler of the URL bar. No OS-level global shortcut SHALL be registered for a child webview. The iframe fallback keeps the existing OS-level reserved shortcuts. A child SHALL be created unfocused, and creating one SHALL leave keyboard focus in the main webview.
 
 #### Scenario: Palette shortcut from inside the page
-- **GIVEN** the page has keyboard focus and `ctrl+k` is in the pushed chord set
+- **GIVEN** the page has keyboard focus and `ctrl+k` is in the pushed set
 - **WHEN** the user presses `Ctrl+K`
-- **THEN** the page SHALL NOT receive the key and the command palette SHALL open
+- **THEN** the page SHALL NOT receive the key, the command palette SHALL open, and typing into the palette input SHALL work because keyboard focus moved to the main webview
 
-#### Scenario: Page editing chords reach the page
-- **GIVEN** the page has keyboard focus
-- **WHEN** the user presses `Ctrl+C`
-- **THEN** the page SHALL receive the key
-
-#### Scenario: Leader continuation is captured
-- **GIVEN** the leader is pending after `Ctrl+Space` inside the page
-- **WHEN** the user presses the plain key `b`
+#### Scenario: Leader continuation after the hint appears
+- **GIVEN** the leader is pending after `Ctrl+Space` pressed inside the page
+- **WHEN** the user waits 400 milliseconds (the which-key hint is visible and the page is hidden) and presses `b`
 - **THEN** the page SHALL NOT receive it and the frontend SHALL handle it as the leader continuation
+
+#### Scenario: Browser chords map to browser actions
+- **GIVEN** the page has focus and the session's terminal zone is the focus zone
+- **WHEN** the user presses `Ctrl+W`, `Ctrl+T` or `F5`
+- **THEN** the active browser tab SHALL close, a new browser tab SHALL open, and the page SHALL reload, and the agent session SHALL stay open
+
+#### Scenario: Page editing and rich-text chords reach the page
+- **GIVEN** the page has keyboard focus
+- **WHEN** the user presses `Ctrl+C`, `Ctrl+B` or `Ctrl+Enter`
+- **THEN** the page SHALL receive each key
 
 #### Scenario: Keys outside the set reach the page
 - **WHEN** the user types the letter `a` with no leader pending
@@ -341,17 +402,23 @@ Keystrokes go to the widget that holds focus. The backend SHALL connect a key-pr
 - **WHEN** the user presses `Ctrl+L`
 - **THEN** the URL bar SHALL receive focus with its text selected, and the child SHALL no longer hold keyboard focus
 
-#### Scenario: Closing an overlay does not steal focus
-- **GIVEN** the user typed in a toolbar input while the page was hidden by a menu
-- **WHEN** the menu closes and the page is shown again
-- **THEN** keyboard focus SHALL stay in the toolbar input
+#### Scenario: Creating a child keeps focus in the host
+- **GIVEN** the user is typing in the main webview
+- **WHEN** a child webview is created
+- **THEN** keyboard focus SHALL stay in the main webview
+
+#### Scenario: Closing an overlay restores page focus only if it had it
+- **GIVEN** the page had focus when the palette opened and hid it
+- **WHEN** the palette closes and the page is shown again
+- **THEN** the page SHALL have keyboard focus again
+- **AND** when the user instead had focus in a toolbar input, that input SHALL keep focus
 
 #### Scenario: Activating a tab focuses its page
 - **WHEN** the user clicks tab `bt-2` in the tab strip
 - **THEN** the backend SHALL show the child webview of `bt-2` and call `set_focus` on it
 
 ### Requirement: Page events keep the panel state in step
-The backend SHALL emit `browser:page-event` for each child webview with the tab id, the current URL, the page title, whether the page is loading, and whether the engine can go back and forward. The backend SHALL emit the event to the main webview only, and SHALL emit it for in-page navigation (`pushState`, `replaceState`, hash changes) as well as for document loads, from the engine's `uri` change and back-forward list signals. The frontend SHALL update `BrowserTab.url`, `BrowserTab.label` and the back and forward button state from those events. Downloads started by a page SHALL be refused once per download (not once per open tab of the profile), and the panel SHALL show the inline notice "Downloads are not supported in the browser panel" in the toolbar. The fallback notice SHALL also be inline in the toolbar. Neither SHALL be a toast, because a toast would sit under the native page. Pages that open an OAuth popup with `window.open` and rely on `window.opener` are not supported.
+The backend SHALL emit `browser:page-event` for each child webview with the tab id, the current URL, the page title, whether the page is loading, and whether the engine can go back and forward. The backend SHALL emit the event to the main webview only, and SHALL emit it for in-page navigation (`pushState`, `replaceState`, hash changes) as well as for document loads, from the engine's `uri` change and back-forward list signals. The frontend SHALL update `BrowserTab.url`, `BrowserTab.label` and the back and forward button state from those events. Downloads started by a page SHALL be refused once per download, attributed to the webview that started it (not once per open tab of the profile, and never to a closed tab), and the panel SHALL show the inline notice "Downloads are not supported in the browser panel" in the toolbar. The fallback notice SHALL also be inline in the toolbar. Neither SHALL be a toast, because a toast would sit under the native page. Pages that open an OAuth popup with `window.open` and rely on `window.opener` are not supported.
 
 #### Scenario: Title updates the tab label
 - **WHEN** the page in tab `bt-1` finishes loading with title "Example Domain" at `https://example.com`

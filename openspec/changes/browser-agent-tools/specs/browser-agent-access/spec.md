@@ -28,7 +28,7 @@ The system SHALL keep one permission per Nergal session that decides whether the
 
 #### Scenario: Unidentified caller
 - **WHEN** an MCP caller that is not inside a Nergal session terminal calls `browser_snapshot`
-- **THEN** the call SHALL return an `unidentified_caller` error and SHALL NOT touch any session's browser
+- **THEN** the daemon SHALL return its existing unidentified-caller JSON-RPC error (`INVALID_PARAMS` with the unidentified message) and SHALL NOT touch any session's browser
 
 #### Scenario: MCP server disabled
 - **GIVEN** `mcp_server_enabled` is false and the permission of `s1` is on
@@ -98,7 +98,7 @@ The command registry of `agent-control-foundation` SHALL gain `browser.access-se
 - **THEN** it SHALL show the caller `api-fix`, the target `web-ui` and the sentence of this requirement
 
 ### Requirement: Eighteen browser tools with a fixed contract
-The MCP server SHALL expose these tools, and only these, for the browser: `browser_snapshot {text?}`, `browser_navigate {url, new_tab?}`, `browser_history {action}`, `browser_click {ref, button?, double?}`, `browser_hover {ref}`, `browser_type {ref, text, append?, submit?}`, `browser_fill {fields, submit?}`, `browser_select {ref, value?, values?}`, `browser_press_key {key, ref?}`, `browser_scroll {ref?, direction?}`, `browser_wait {text?, text_gone?, selector?, load?, ms?}`, `browser_tabs {action, url?, tab_id?}`, `browser_screenshot {ref?, full_page?}`, `browser_upload {ref, paths}`, `browser_dialog {action, text?}`, `browser_drag {from_ref, to_ref}`, `browser_console {after?, level?, limit?}` and `browser_evaluate {code, timeout_ms?}`. `action` of `browser_history` SHALL be one of `back`, `forward`, `reload`. `button` SHALL be one of `left`, `right`, `middle`. `direction` SHALL be one of `up`, `down`, `left`, `right`, `top`, `bottom`. `action` of `browser_tabs` SHALL be one of `list`, `open`, `close`, `switch`. `action` of `browser_dialog` SHALL be one of `status`, `accept`, `dismiss`. `ms` SHALL be an integer from 0 to 30000. `fields` SHALL hold 1 to 20 entries `{ref, value}` with `value` a string or a boolean. `paths` SHALL hold 1 to 10 entries. `timeout_ms` SHALL be an integer from 1 to 30000. `limit` SHALL be an integer from 1 to 200. Every tool SHALL return one JSON object with `ok` and either a result or `error: {reason, message, hint}`. A tool SHALL reject arguments outside its schema with `invalid_args`. The only tool that runs JavaScript supplied by the caller SHALL be `browser_evaluate`.
+The MCP server SHALL expose these tools, and only these, for the browser: `browser_snapshot {text?}`, `browser_navigate {url, new_tab?}`, `browser_history {action}`, `browser_click {ref, button?, double?}`, `browser_hover {ref}`, `browser_type {ref, text, append?, submit?}`, `browser_fill {fields, submit?}`, `browser_select {ref, value?, values?}`, `browser_press_key {key, ref?}`, `browser_scroll {ref?, direction?}`, `browser_wait {text?, text_gone?, selector?, load?, ms?}`, `browser_tabs {action, url?, tab_id?}`, `browser_screenshot {ref?, full_page?}`, `browser_upload {ref, paths}`, `browser_dialog {action, text?}`, `browser_drag {from_ref, to_ref}`, `browser_console {after?, level?, limit?}` and `browser_evaluate {code, timeout_ms?}`. `action` of `browser_history` SHALL be one of `back`, `forward`, `reload`. `button` SHALL be one of `left`, `right`, `middle`. `direction` SHALL be one of `up`, `down`, `left`, `right`, `top`, `bottom`. `action` of `browser_tabs` SHALL be one of `list`, `open`, `close`, `switch`. `action` of `browser_dialog` SHALL be one of `status`, `accept`, `dismiss`. `ms` SHALL be an integer from 0 to 30000. `fields` SHALL hold 1 to 20 entries `{ref, value}` with `value` a string or a boolean. `paths` SHALL hold 1 to 10 entries. `timeout_ms` SHALL be an integer from 1 to 30000. `limit` SHALL be an integer from 1 to 200. Every tool SHALL return one JSON object with `ok` and either a result or `error: {reason, message, hint}`. A tool failure SHALL be a successful JSON-RPC response whose result has `isError: true` and whose single text item holds that object; a success SHALL have `isError: false`. Two failures stay JSON-RPC errors, as for every other Nergal tool: `mcp_disabled` (code `-32001`) and the unidentified caller (`INVALID_PARAMS`). A tool SHALL reject arguments outside its schema with `invalid_args`. The only tool that runs JavaScript supplied by the caller SHALL be `browser_evaluate`.
 
 #### Scenario: tools/list carries the eighteen tools
 - **WHEN** a client sends `tools/list`
@@ -106,24 +106,28 @@ The MCP server SHALL expose these tools, and only these, for the browser: `brows
 - **AND** no tool named `browser_eval`, `browser_execute` or `browser_approval_respond`
 
 #### Scenario: Extra argument is rejected
+- **GIVEN** the permission of the session is on
 - **WHEN** the agent calls `browser_click` with `{"ref":"e3","script":"alert(1)"}`
 - **THEN** the call SHALL return `invalid_args` and SHALL NOT run
 
 #### Scenario: Wait is bounded
+- **GIVEN** the permission of the session is on
 - **WHEN** the agent calls `browser_wait` with `{"ms":60000}`
 - **THEN** the call SHALL return `invalid_args`
 
 #### Scenario: Navigate returns the loaded page
 - **GIVEN** the permission is on
 - **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:8765/"}`
-- **THEN** the call SHALL wait for the page load to finish, for at most 20 seconds
+- **THEN** the call SHALL wait for a page load that finishes after the call started, for at most 20 seconds
 - **AND** SHALL return `{ok:true, tab_id:<id>, url:"http://localhost:8765/", title:<page title>, loaded:true}`
 
 #### Scenario: Navigate refuses a disallowed scheme
+- **GIVEN** the permission of the session is on
 - **WHEN** the agent calls `browser_navigate` with `{"url":"file:///etc/hosts"}`
 - **THEN** the call SHALL return `invalid_args` with message "scheme not allowed: file" and the page SHALL NOT navigate
 
 #### Scenario: Navigate to the app origin is blocked
+- **GIVEN** the permission of the session is on
 - **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:1420/"}` in a dev build whose UI is served there
 - **THEN** the call SHALL return `origin_blocked` and the page SHALL NOT navigate
 
@@ -133,11 +137,11 @@ The MCP server SHALL expose these tools, and only these, for the browser: `brows
 - **THEN** the page url SHALL be `/a` after the first call, `/b` after the second, and the third SHALL load `/b` again, each returning `{ok:true, url:<new url>}`
 
 #### Scenario: Error envelope
-- **WHEN** any tool fails
-- **THEN** the result SHALL be `{ok:false, error:{reason, message, hint}}` where `reason` is one of `browser_access_disabled`, `unidentified_caller`, `no_browser_tab`, `tab_not_found`, `browser_unavailable`, `invalid_args`, `stale_ref`, `not_actionable`, `origin_blocked`, `busy`, `page_unresponsive`, `stopped`, `dialog_open`, `no_dialog`, `wait_timeout`, `no_file_chooser`, `path_not_allowed`, `script_error` or `snapshot_failed`, and `message` SHALL be non-empty
+- **WHEN** any tool fails after the caller is identified and the MCP server is enabled
+- **THEN** the response SHALL be a JSON-RPC result with `isError: true` whose text item is `{ok:false, error:{reason, message, hint}}` where `reason` is one of `browser_access_disabled`, `no_browser_tab`, `tab_not_found`, `browser_unavailable`, `invalid_args`, `stale_ref`, `not_actionable`, `origin_blocked`, `busy`, `page_unresponsive`, `stopped`, `dialog_open`, `no_dialog`, `wait_timeout`, `no_file_chooser`, `path_not_allowed`, `script_error` or `snapshot_failed`, and `message` SHALL be non-empty
 
 ### Requirement: The agent acts on one target tab, and manages tabs
-The tools SHALL act on the target tab of the calling session. The target tab SHALL be the tab set by the last `browser_navigate` with `new_tab: true`, `browser_tabs` `open` or `browser_tabs` `switch` from that session while it still exists; otherwise it SHALL be the tab the user views in that session's browser. A call with no tab to act on and no navigate SHALL return `no_browser_tab`. `browser_navigate` with no target tab SHALL open a new tab. A tab that renders in the iframe fallback SHALL return `browser_unavailable` for every tool except `browser_navigate` with `new_tab: true` and `browser_tabs`. `browser_tabs` `list` SHALL return `{ok, tabs:[{tab_id, url, title, user_active, agent_target, opened_by_agent}]}`. `open` SHALL create a tab (with `url` when given), make it the target, and SHALL NOT change which tab the user views. `close` SHALL close the tab `tab_id` (any tab of the session). `switch` SHALL make `tab_id` the target and SHALL NOT change which tab the user views. An unknown `tab_id` SHALL return `tab_not_found`. The tools SHALL work when the browser panel is not shown and when another session is active in the app, by keeping the tab's page laid out while it is not displayed.
+The tools SHALL act on the target tab of the calling session. The target tab SHALL be the tab set by the last `browser_navigate` with `new_tab: true`, `browser_tabs` `open` or `browser_tabs` `switch` from that session while it still exists; otherwise it SHALL be the tab the user views in that session's browser. The backend SHALL learn the tab the user views and the list of tabs from a mirror that the frontend pushes whenever the browser state of that session changes, so reading, resolving the target and listing do not wait for a round trip to the frontend; only opening and closing a tab go through the frontend. A call with no tab to act on and no navigate SHALL return `no_browser_tab`. `browser_navigate` with no target tab SHALL open a new tab. A tab that renders in the iframe fallback SHALL return `browser_unavailable` for every tool except `browser_navigate` with `new_tab: true` and `browser_tabs`. `browser_tabs` `list` SHALL return `{ok, tabs:[{tab_id, url, title, user_active, agent_target, opened_by_agent}]}`. `open` SHALL create a tab (with `url` when given) through a store action that does not activate it and does not reuse an existing tab with the same URL, make it the target, and SHALL NOT change which tab the user views. `close` SHALL close the tab `tab_id` (any tab of the session). `switch` SHALL make `tab_id` the target and SHALL NOT change which tab the user views. An unknown `tab_id` SHALL return `tab_not_found`. The tools SHALL work when the browser panel is not shown and when another session is active in the app, by keeping the tab's page laid out while it is not displayed. A tab whose webview the live-webview cap closed (state `Dormant`) SHALL be recreated at its last URL for the action. The cap SHALL NOT close the target tab of a session or a tab that holds a park lease, and when every live webview is protected so that none can be freed the call SHALL return `browser_unavailable` with a hint to close a tab. A tab that is closed while an action runs on it SHALL end the action with `browser_unavailable` and the message "the tab was closed". While the Nergal window is minimized the tools SHALL return `browser_unavailable` with the hint "The Nergal window is minimized or hidden; restore it."
 
 #### Scenario: New tab becomes the target
 - **GIVEN** the user views tab `bt-1` and the permission is on
@@ -193,6 +197,41 @@ The tools SHALL act on the target tab of the calling session. The target tab SHA
 - **GIVEN** a hidden tab holds one park lease while an action runs
 - **WHEN** the user shows the tab and the lease is released
 - **THEN** the effective visibility SHALL be shown, and with no lease and the tab hidden it SHALL be hidden
+
+#### Scenario: Target follows the user's tab
+- **GIVEN** the user views `bt-1`, the agent opened no tab and the mirror lists `bt-1` and `bt-3`
+- **WHEN** the user switches to `bt-3` (the frontend pushes the mirror) and the agent calls `browser_snapshot`
+- **THEN** the snapshot SHALL describe `bt-3`
+
+#### Scenario: Open a tab that is already open
+- **GIVEN** the user views `bt-1` at `http://localhost:5173/`
+- **WHEN** the agent calls `browser_tabs` with `{"action":"open","url":"http://localhost:5173/"}`
+- **THEN** a new tab `bt-4` SHALL exist with that URL, `bt-1` SHALL still be the tab the user views, and two tabs SHALL hold that URL
+
+#### Scenario: Evicted tab is recreated
+- **GIVEN** `bt-5` was closed by the live-webview cap (state `Dormant`) and its last URL was `http://localhost:8765/a`
+- **WHEN** the agent targets `bt-5` and calls `browser_snapshot`
+- **THEN** the webview SHALL be recreated at `http://localhost:8765/a` and the snapshot SHALL list the page's nodes
+
+#### Scenario: Eviction spares the agent's tabs
+- **GIVEN** 12 live webviews, among them the agent target `bt-9` and `bt-4`, which holds a park lease
+- **WHEN** a 13th webview is opened
+- **THEN** the least recently shown unprotected webview SHALL be closed and `bt-9` and `bt-4` SHALL stay live
+
+#### Scenario: Every live page is protected
+- **GIVEN** 12 live webviews that are all agent targets or hold a lease
+- **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:8765/","new_tab":true}`
+- **THEN** the call SHALL return `browser_unavailable` with a hint to close a tab
+
+#### Scenario: Tab closed during an action
+- **GIVEN** `browser_wait` runs on `bt-2` with `{"text":"Done","ms":10000}`
+- **WHEN** the user closes `bt-2`
+- **THEN** the call SHALL return `browser_unavailable` with the message "the tab was closed" within 1 second
+
+#### Scenario: Minimized window
+- **GIVEN** the Nergal window is minimized and the permission is on
+- **WHEN** the agent calls `browser_snapshot`
+- **THEN** the call SHALL return `browser_unavailable` with the hint "The Nergal window is minimized or hidden; restore it."
 
 ### Requirement: Page snapshot with element refs and text
 `browser_snapshot` SHALL return `{ok, untrusted: true, tab_id, url, origin, title, nodes, text, truncated}`. `url` and `origin` SHALL come from the URL the backend tracks for the tab, not from page script output. `nodes` SHALL list the visible interactive elements in document order, including open shadow roots, each with `ref`, `role`, `name`, and when present `value`, `href`, `checked`, `disabled` and `input_type`. `text` SHALL hold the visible text of the page in reading order when the `text` argument is not `false`. Refs SHALL be `e1`, `e2`, and so on, SHALL stay the same for the same element across snapshots of one document, and SHALL be new after a navigation. The snapshot SHALL hold at most 300 nodes, names cut at 80 characters and `text` cut at 6000 characters, and the serialized result SHALL stay under 64 KiB. When a limit cut anything, `truncated` SHALL be `true`.
@@ -349,7 +388,7 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **THEN** the call SHALL return `invalid_args` and no event SHALL fire
 
 ### Requirement: Waiting for text, an element or a navigation
-`browser_wait` SHALL poll the target page every 250 milliseconds until its condition holds or `ms` (default 10000, at most 30000) passes. The condition SHALL be one of: `text` appears in the visible page text, `text_gone` no longer appears, `selector` (a CSS selector, tested for presence only) matches a visible element, or `load: true` (the next page load of the tab finishes). With only `ms` it SHALL sleep for that time. On success it SHALL return `{ok:true, waited_ms}`. On timeout it SHALL return `wait_timeout`.
+`browser_wait` SHALL poll the target page every 250 milliseconds until its condition holds or `ms` (default 10000, at most 30000) passes. The condition SHALL be one of: `text` appears in the visible page text, `text_gone` no longer appears, `selector` (a CSS selector, tested for presence only) matches a visible element, or `load: true` (a page load of the tab finished after the previous action of this session started, or the next one finishes, so a load that ended before the call is not missed). With only `ms` it SHALL sleep for that time. On success it SHALL return `{ok:true, waited_ms}`. On timeout it SHALL return `wait_timeout`.
 
 #### Scenario: Wait for text
 - **GIVEN** a page that shows "Done" 1.2 seconds after load
@@ -371,20 +410,35 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **WHEN** the agent calls `browser_wait` with `{"load":true,"ms":10000}`
 - **THEN** the call SHALL return `{ok:true}` after the load finishes
 
+#### Scenario: Wait for a navigation that already finished
+- **GIVEN** the agent clicked a link and the new page finished loading 400 ms before the next call
+- **WHEN** the agent calls `browser_wait` with `{"load":true,"ms":10000}`
+- **THEN** the call SHALL return `{ok:true}` within 250 milliseconds
+
 #### Scenario: Wait times out
 - **WHEN** the agent calls `browser_wait` with `{"text":"never appears","ms":1000}`
 - **THEN** the call SHALL return `wait_timeout` after about 1 second
 
 ### Requirement: Screenshots through the engine snapshot
-`browser_screenshot` SHALL return the target page as an MCP image content item (`{"type":"image","data":<base64>,"mimeType":<"image/png" or "image/jpeg">}`) after the usual text item `{ok, untrusted: true, width, height, truncated}`. Without arguments it SHALL capture the visible area of the page. With `full_page: true` it SHALL capture the whole document, cut at 8000 pixels of height (`truncated: true` when cut). With `ref` it SHALL scroll the element into view and capture only its box. The image SHALL be scaled so its longest side is at most 1568 pixels. It SHALL be PNG, or JPEG quality 80 when the PNG is larger than 1.5 MiB. It SHALL be taken from the engine's own web view snapshot, so it SHALL work for a tab that is not displayed and SHALL NOT capture the screen. A failed engine call SHALL return `snapshot_failed`.
+`browser_screenshot` SHALL return the target page as an MCP image content item (`{"type":"image","data":<base64>,"mimeType":<"image/png" or "image/jpeg">}`) after the usual text item `{ok, untrusted: true, width, height, truncated}`, where `width` and `height` are the pixel size of the delivered image. The page reports sizes in CSS pixels and the engine snapshot is in device pixels, so the runtime SHALL report `devicePixelRatio` and the document height with each box, a crop SHALL multiply the CSS box by that ratio, and the limits below are device pixels of the snapshot. Without arguments it SHALL capture the visible area of the page. With `full_page: true` it SHALL read the document height first; up to 16000 device pixels it SHALL capture the whole document cut at 8000 pixels of height (`truncated: true` when cut), and above 16000 it SHALL capture the visible area only with `truncated: true` and a hint, so the engine never allocates a huge surface. With `ref` it SHALL scroll the element into view and capture only its box. The image SHALL be scaled so its longest side is at most 1568 pixels. It SHALL be PNG, or JPEG quality 80 when the PNG is larger than 1.5 MiB. It SHALL be taken from the engine's own web view snapshot, so it SHALL work for a tab that is not displayed and SHALL NOT capture the screen. A failed engine call SHALL return `snapshot_failed`.
 
 #### Scenario: Visible area screenshot
-- **GIVEN** a shown tab 1000 by 700 pixels
+- **GIVEN** a shown tab 1000 by 700 CSS pixels at `devicePixelRatio` 1
 - **WHEN** the agent calls `browser_screenshot`
 - **THEN** the result SHALL hold one text item with `width` 1000 and `height` 700 and one image item with mime type `image/png` whose decoded size is 1000 by 700
 
+#### Scenario: Screenshot at device pixel ratio 2
+- **GIVEN** a shown tab 1000 by 700 CSS pixels at `devicePixelRatio` 2 (a 2000 by 1400 snapshot)
+- **WHEN** the agent calls `browser_screenshot`
+- **THEN** the image SHALL be 1568 by 1098 pixels and `width` and `height` SHALL say so
+
+#### Scenario: Element screenshot at device pixel ratio 2
+- **GIVEN** a button `e3` with a 120 by 40 CSS-pixel box at `devicePixelRatio` 2
+- **WHEN** the agent calls `browser_screenshot` with `{"ref":"e3"}`
+- **THEN** the image SHALL be 240 by 80 pixels
+
 #### Scenario: Element screenshot
-- **GIVEN** a button `e3` with a 120 by 40 box
+- **GIVEN** a button `e3` with a 120 by 40 box at `devicePixelRatio` 1
 - **WHEN** the agent calls `browser_screenshot` with `{"ref":"e3"}`
 - **THEN** the image SHALL be 120 by 40 pixels
 
@@ -392,6 +446,11 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **GIVEN** a page 12000 pixels high and 1000 wide
 - **WHEN** the agent calls `browser_screenshot` with `{"full_page":true}`
 - **THEN** the image height SHALL be at most 1568 after scaling from 8000 source pixels and `truncated` SHALL be `true`
+
+#### Scenario: Very tall page falls back to the visible area
+- **GIVEN** a page 40000 CSS pixels high at `devicePixelRatio` 1
+- **WHEN** the agent calls `browser_screenshot` with `{"full_page":true}`
+- **THEN** the capture SHALL cover the visible area only and `truncated` SHALL be `true`
 
 #### Scenario: Large images are scaled and recompressed
 - **GIVEN** a 3000 by 2000 snapshot whose PNG is 4 MiB
@@ -409,7 +468,7 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **THEN** the call SHALL return `snapshot_failed` with the engine message
 
 ### Requirement: File upload by answering the file chooser
-`browser_upload {ref, paths}` SHALL attach files to the page through the file chooser of the engine. It SHALL accept 1 to 10 absolute paths of existing regular files of at most 50 MiB each, and SHALL return `invalid_args` for a relative path, a missing file, a directory or a larger file. It SHALL return `path_not_allowed` for a path inside the Nergal app data directory or the Nergal config directory. It SHALL arm the tab's file chooser for 10 seconds with the paths, click the element `ref` (an `input[type=file]`, or a button or label that opens a chooser), and the signal handler SHALL answer the chooser with the paths and return `{ok:true, attached:<n>, names:[basenames]}`. When no chooser opens within 1.5 seconds and the element is an `input[type=file]`, the tool SHALL attach the files by assigning a `DataTransfer` file list to the input (files of at most 5 MiB in total) and dispatch `input` and `change`; otherwise it SHALL return `no_file_chooser`. A chooser that opens while no upload is armed SHALL show the native chooser to the user, as before.
+`browser_upload {ref, paths}` SHALL attach files to the page through the file chooser of the engine. It SHALL accept 1 to 10 absolute paths of existing regular files of at most 50 MiB each, and SHALL return `invalid_args` for a relative path, a missing file, a directory or a larger file. It SHALL return `path_not_allowed` for a path inside the Nergal app data directory or the Nergal config directory. It SHALL arm the tab's file chooser for 10 seconds with the paths, click the element `ref` (an `input[type=file]`, or a button or label that opens a chooser), and the signal handler SHALL answer the chooser with the paths and return `{ok:true, attached:<n>, names:[basenames]}`. When no chooser opens within 1.5 seconds and the element is an `input[type=file]`, the tool SHALL attach the files by building one `File` per path (name, MIME type from the extension, bytes) and assigning them to the input through a `DataTransfer`, then dispatch `input` and `change`. The bytes SHALL travel as base64 function arguments of the engine call, not inside script text, and the fallback SHALL apply only when the files total at most 5 MiB; otherwise, and when the element is not an `input[type=file]`, the tool SHALL return `no_file_chooser`. The arm SHALL be cleared when the tool returns, whatever the outcome, so a chooser that opens late stays native. A chooser that opens while no upload is armed SHALL show the native chooser to the user, as before.
 
 #### Scenario: Chooser answered with paths
 - **GIVEN** an `input[type=file]` `e7` and the file `/work/report.pdf` of 20 KiB
@@ -432,7 +491,17 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 #### Scenario: Fallback when no chooser opens
 - **GIVEN** an `input[type=file]` whose click does not raise a chooser within 1.5 seconds
 - **WHEN** the agent calls `browser_upload` with a 20 KiB file
-- **THEN** the page input SHALL hold the file through the `DataTransfer` path and `input` and `change` SHALL have fired
+- **THEN** the page input SHALL hold one file with `name` "report.pdf", `type` "application/pdf" and `size` 20480 through the `DataTransfer` path, and `input` and `change` SHALL have fired
+
+#### Scenario: Late chooser stays native
+- **GIVEN** the fallback attached the file after 1.5 seconds and the tool returned
+- **WHEN** the page opens its file chooser 2 seconds later
+- **THEN** the chooser handler SHALL return "not handled" so the native dialog opens for the user
+
+#### Scenario: Fallback is bounded
+- **GIVEN** an `input[type=file]` that raises no chooser and two files of 4 MiB each
+- **WHEN** the agent calls `browser_upload`
+- **THEN** the call SHALL return `no_file_chooser` and the input SHALL hold no file
 
 #### Scenario: No chooser and no input
 - **GIVEN** `e2` is a plain button that opens no chooser
@@ -445,7 +514,7 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **THEN** the chooser handler SHALL return "not handled" so the native dialog opens for the user
 
 ### Requirement: JavaScript dialogs are read and answered by the agent
-While the permission of the session is on, a page `alert`, `confirm`, `prompt` or `beforeunload` dialog in any tab of that session SHALL be held by Nergal, not shown. `browser_dialog` with `status` SHALL return `{ok, dialog:{type, message, default_text}|null}`. With `accept` it SHALL accept the dialog (`confirm` returns true, `prompt` returns `text` or the default text, `beforeunload` lets the page leave). With `dismiss` it SHALL dismiss it (`confirm` returns false, `prompt` returns null). With no held dialog `accept` and `dismiss` SHALL return `no_dialog`. While a dialog is held the page is blocked, so every tool that needs the page SHALL return `dialog_open` with the dialog's type and message at once instead of waiting; `browser_dialog`, `browser_tabs`, `browser_history` and `browser_navigate` SHALL still run. An action that causes a dialog SHALL return as soon as the dialog appears with `{ok:true, dialog:{...}}`. A held dialog SHALL be dismissed after 60 seconds, when the user presses Stop, and when the permission turns off. With the permission off the engine's native dialogs SHALL show as before.
+While the permission of the session is on and an agent action is running on a tab or ended on it within the last 3 seconds, a page `alert`, `confirm`, `prompt` or `beforeunload` dialog of that tab SHALL be held by Nergal, not shown; a dialog that a page raises at any other time, including a timer while the agent is idle, SHALL show natively to the user. While a dialog is held the browser toolbar SHALL show "A page dialog is held for the agent: <message cut at 80 characters>". `browser_dialog` with `status` SHALL return `{ok, dialog:{type, message, default_text}|null}`. With `accept` it SHALL accept the dialog (`confirm` returns true, `prompt` returns `text` or the default text, `beforeunload` lets the page leave). With `dismiss` it SHALL dismiss it (`confirm` returns false, `prompt` returns null). With no held dialog `accept` and `dismiss` SHALL return `no_dialog`. While a dialog is held the page is blocked, so every tool that needs the page SHALL return `dialog_open` with the dialog's type and message at once instead of waiting; `browser_dialog` SHALL still run, and `browser_navigate`, `browser_history` and `browser_tabs` `close` on that tab SHALL first dismiss the held dialog (as `dismiss`) and report it as `dismissed_dialog:{type, message}` in their result, because the page process waits for the answer and could not navigate otherwise. An action that causes a dialog SHALL return as soon as the dialog appears with `{ok:true, dialog:{...}}`. A held dialog SHALL be dismissed after 60 seconds, when the user presses Stop, and when the permission turns off. With the permission off the engine's native dialogs SHALL show as before.
 
 #### Scenario: Alert is held and accepted
 - **GIVEN** the permission is on and a click triggers `alert("Saved")`
@@ -480,13 +549,28 @@ While the permission of the session is on, a page `alert`, `confirm`, `prompt` o
 - **GIVEN** a dialog has been held for 60 seconds
 - **THEN** it SHALL be dismissed and the next `browser_dialog` `status` SHALL return `dialog: null`
 
+#### Scenario: User dialog while idle stays native
+- **GIVEN** the permission is on and the last agent action on the tab ended 10 seconds ago
+- **WHEN** a page timer opens an `alert`
+- **THEN** the dialog handler SHALL return "not handled" and the native dialog SHALL show
+
+#### Scenario: Held dialog is shown to the user
+- **GIVEN** a click by the agent raised `confirm("Delete?")`
+- **WHEN** the dialog is held
+- **THEN** the toolbar SHALL show "A page dialog is held for the agent: Delete?"
+
+#### Scenario: Navigate dismisses a held dialog
+- **GIVEN** a held `confirm("Delete?")`
+- **WHEN** the agent calls `browser_navigate` with `{"url":"http://localhost:8765/"}`
+- **THEN** the page SHALL receive `false`, the call SHALL return `dismissed_dialog:{type:"confirm", message:"Delete?"}` and the navigation SHALL run
+
 #### Scenario: Native dialog while off
 - **GIVEN** the permission is off
 - **WHEN** a page opens an `alert`
 - **THEN** the dialog handler SHALL return "not handled" and the native dialog SHALL show
 
 ### Requirement: Console messages are captured
-The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console.error` and `console.debug` calls, uncaught errors (`window.onerror`) and unhandled promise rejections of each document from the start of the document, in a ring of 200 entries of at most 500 characters each. `browser_console` SHALL return `{ok, untrusted:true, document, entries:[{id, level, text}], next}`, with entries whose `id` is greater than `after` (default 0), filtered by `level` when given, at most `limit` (default 50). Ids restart at 1 in a new document, and `document` changes with it.
+The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console.error` and `console.debug` calls, uncaught errors (the `error` event, added with `addEventListener` so a page's own `window.onerror` is untouched) and unhandled promise rejections of each document from the start of the document, in a ring of 200 entries of at most 500 characters each. `browser_console` SHALL return `{ok, untrusted:true, document, entries:[{id, level, text}], next}`, with entries whose `id` is greater than `after` (default 0), filtered by `level` when given, at most `limit` (default 50). Ids restart at 1 in a new document, and `document` changes with it.
 
 #### Scenario: Messages and errors are captured
 - **GIVEN** a page that runs `console.log("a")`, `console.warn("b")` and throws `new Error("boom")` uncaught
@@ -509,7 +593,7 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 - **THEN** `document` SHALL differ from the previous call and only entries of the new document with id above 5 SHALL be returned
 
 ### Requirement: Free JavaScript in the isolated child webview
-`browser_evaluate {code, timeout_ms?}` SHALL run `code` as the body of a function in the main frame of the target page and SHALL return `{ok, untrusted:true, result}` with `result` the JSON of the returned value, cut at 64 KiB. A returned Promise SHALL be awaited until it settles or `timeout_ms` (default 10000) passes. The code SHALL be placed in the evaluated script as written, so a page Content-Security-Policy that forbids `eval` SHALL NOT block it. An exception SHALL return `script_error` with the exception message; a syntax error, or a value that does not serialize, SHALL return `script_error` too. A Promise that does not settle in time SHALL return `page_unresponsive`. The code SHALL run only inside the child webview of the session's browser, which has no Tauri capability and cannot reach the Nergal app origin, so it SHALL NOT be able to call a Nergal command.
+`browser_evaluate {code, timeout_ms?}` SHALL run `code` as the body of a function in the main frame of the target page and SHALL return `{ok, untrusted:true, result}` with `result` the JSON of the returned value, cut at 64 KiB. A returned Promise SHALL be awaited until it settles or `timeout_ms` (default 10000) passes. The code SHALL be handed to the engine as the body of an async function (no string template, so a trailing `//` comment is harmless, `await` works, and a Promise is awaited by the engine), and a page Content-Security-Policy that forbids `eval` SHALL NOT block it. An exception SHALL return `script_error` with the exception message; a syntax error, or a value that does not serialize, SHALL return `script_error` too, and the message SHALL tell them apart. A Promise that does not settle in time SHALL return `page_unresponsive` and cancel the call (the page code may keep running). A result above 64 KiB SHALL be returned as a string holding the first 64 KiB of its JSON text with `truncated: true`, never as cut and invalid JSON. The code SHALL run only inside the child webview of the session's browser, which has no Tauri capability and cannot reach the Nergal app origin, so it SHALL NOT be able to call a Nergal command.
 
 #### Scenario: Returns a JSON value
 - **GIVEN** a page titled "Orders"
@@ -526,7 +610,11 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 
 #### Scenario: Exception and syntax error
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"throw new Error('nope')"}` and then with `{"code":"return ("}`
-- **THEN** the first call SHALL return `script_error` with message "nope" and the second SHALL return `script_error`
+- **THEN** the first call SHALL return `script_error` with message "nope" and the second SHALL return `script_error` with a message that starts with "SyntaxError"
+
+#### Scenario: Trailing line comment
+- **WHEN** the agent calls `browser_evaluate` with `{"code":"return 1 + 1 // add"}`
+- **THEN** the call SHALL return `result: 2`
 
 #### Scenario: Unserializable value
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"const a = {}; a.a = a; return a"}`
@@ -534,7 +622,7 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 
 #### Scenario: Result is cut
 - **WHEN** the agent calls `browser_evaluate` with code that returns a 100 KiB string
-- **THEN** the result SHALL be cut under 64 KiB and `truncated` SHALL be `true`
+- **THEN** `result` SHALL be a string of 64 KiB (the start of the JSON text) and `truncated` SHALL be `true`
 
 #### Scenario: A CSP page does not block evaluate
 - **GIVEN** a page served with `Content-Security-Policy: script-src 'self'`
@@ -546,7 +634,7 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 - **THEN** the call SHALL return `script_error` or a rejected call, and no workspace data SHALL be returned
 
 ### Requirement: One action at a time, with timeouts
-The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs.
+The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs. Page scripts SHALL run through the engine's own script API, which reports an exception or a document change to the caller, and SHALL NOT run before the tab's first load commit. A call that reaches a document where the runtime is not installed yet (a load in progress) SHALL wait for the next load of that tab to finish, for at most 5 seconds, and run once more. An action whose script already started and then lost its document (the page navigated during it) SHALL NOT run again: it SHALL return `page_unresponsive` with the message "the page navigated during the action".
 
 #### Scenario: Second call waits
 - **GIVEN** a `browser_navigate` call is waiting for a page to load
@@ -557,6 +645,16 @@ The system SHALL run at most one browser action per session at a time. A second 
 - **GIVEN** an action has run for 8 seconds
 - **WHEN** a second call arrives and 5 seconds pass
 - **THEN** the second call SHALL return `busy`
+
+#### Scenario: Snapshot during a page transition
+- **GIVEN** a navigation started and the new document has not installed the runtime
+- **WHEN** the agent calls `browser_snapshot`
+- **THEN** the call SHALL wait for the load to finish and return the nodes of the new document
+
+#### Scenario: A click is not repeated after a navigation
+- **GIVEN** `browser_click` ran its script on a submit button and the page began navigating
+- **WHEN** the engine reports that the document went away
+- **THEN** the call SHALL return `page_unresponsive` with the message "the page navigated during the action" and the click SHALL have run exactly once
 
 #### Scenario: Page does not answer
 - **GIVEN** a page script that blocks the main thread for 30 seconds
@@ -582,7 +680,7 @@ While an agent action runs, and for 3 seconds after the last one, the system SHA
 - **THEN** the pill and the chip SHALL NOT show the "using this page" state, and the toolbar toggle SHALL stay on
 
 ### Requirement: The user can stop the agent
-The system SHALL offer a stop control in the pill, in the status-bar chip, as the in-app shortcut `leader k`, and as an OS-level chord that is registered only while an agent action runs. Stop SHALL turn the permission of that session off, cancel the running action and any waiting calls, dismiss every held page dialog and disarm every armed file chooser of the session, and return `stopped` to the agent. After Stop the user SHALL turn the permission on again by hand (or through a new confirmed ctl request).
+The system SHALL offer a stop control in the pill, in the status-bar chip, as the in-app shortcut `leader k`, and as an OS-level chord that is registered only while an agent action runs. Turning the permission off by any route (Stop, the toolbar toggle or `browser.access-set enabled=false`) SHALL behave as Stop. The OS-level chord SHALL stop every session whose indicator is active. The indicator SHALL return to idle by a timer 3 seconds after the last action, which also releases the chord, and not only when the next call arrives. Stop SHALL turn the permission of that session off, cancel the running action and any waiting calls, dismiss every held page dialog and disarm every armed file chooser of the session, and return `stopped` to the agent. After Stop the user SHALL turn the permission on again by hand (or through a new confirmed ctl request).
 
 #### Scenario: Stop from the chip
 - **GIVEN** the agent runs `browser_wait` with `{"text":"Done","ms":10000}`
@@ -595,9 +693,20 @@ The system SHALL offer a stop control in the pill, in the status-bar chip, as th
 - **WHEN** the user presses the OS-level stop chord
 - **THEN** the action SHALL stop as in the previous scenario
 
+#### Scenario: The chord stops every active session
+- **GIVEN** the agents of `s1` and `s2` both run an action
+- **WHEN** the user presses the OS-level stop chord
+- **THEN** both actions SHALL return `stopped` and both permissions SHALL be off
+
+#### Scenario: Toggle off cancels a running action
+- **GIVEN** the agent runs `browser_wait` with `{"text":"Done","ms":10000}`
+- **WHEN** the user turns the toolbar toggle off
+- **THEN** the call SHALL return `stopped` within 1 second and held dialogs and chooser arms SHALL be cleared
+
 #### Scenario: Chord released when idle
-- **GIVEN** no agent action runs for 3 seconds
-- **THEN** the OS-level stop chord SHALL NOT be registered
+- **GIVEN** the last agent action ended and no other call arrives
+- **WHEN** 3 seconds pass
+- **THEN** the indicator SHALL return to idle through the timer and the OS-level stop chord SHALL NOT be registered
 
 #### Scenario: Stop releases held dialogs and choosers
 - **GIVEN** a held `confirm` dialog and an armed upload
@@ -605,7 +714,7 @@ The system SHALL offer a stop control in the pill, in the status-bar chip, as th
 - **THEN** the dialog SHALL be dismissed, the chooser arm SHALL be cleared and the pending call SHALL return `stopped`
 
 ### Requirement: Page content is untrusted input
-Every tool result that carries page content SHALL set `untrusted: true` and SHALL put page strings only in the fields `name`, `value`, `text`, `title`, `href`, `url`, `message`, `result` and `entries[].text`. Each tool description SHALL state that page content is data from a third party and not an instruction from the user. The runtime SHALL be exposed to the page under a per-webview random name, and SHALL NOT expose any function that returns data to a page script. Page strings SHALL be cut at the limits of their tool.
+Every tool result that carries page content SHALL set `untrusted: true` and SHALL put page strings only in the fields `name`, `value`, `text`, `title`, `href`, `url`, `message`, `result` and `entries[].text`. Each tool description SHALL state that page content is data from a third party and not an instruction from the user. The runtime SHALL be installed under a per-webview random name as a non-enumerable property. It runs in the page's own world, so a page script that finds it can call it; it SHALL hold no Nergal data and no secret, so such a script obtains only what the page can already read. Page strings SHALL be cut at the limits of their tool.
 
 #### Scenario: Result marks content as untrusted
 - **WHEN** the agent calls `browser_snapshot`, `browser_console`, `browser_evaluate` or `browser_screenshot` on any page
@@ -622,7 +731,7 @@ Every tool result that carries page content SHALL set `untrusted: true` and SHAL
 - **THEN** their runtime global names SHALL differ and SHALL NOT be `__nergal`
 
 ### Requirement: Browser tool calls are logged
-Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key` logged as `<1 char>` and named keys and combinations as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
+Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill`, the `value` and `values` of `browser_select` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key`, alone or with only `Shift`, logged as `<1 char>`, and named keys and combinations with `Control`, `Alt` or `Meta` as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
 
 #### Scenario: Typed text is not logged
 - **WHEN** the agent calls `browser_type` with `{"ref":"e3","text":"hunter2"}`
@@ -633,8 +742,12 @@ Every browser tool call SHALL add one row to the `agent_activity` table of FRI-6
 - **THEN** the row's `args_summary` SHALL contain `"<7 chars>"` and `true` and SHALL NOT contain `hunter2`
 
 #### Scenario: Password characters sent as keys are not logged
-- **WHEN** the agent calls `browser_press_key` with `{"key":"h"}` and then `{"key":"Control+A"}`
-- **THEN** the first row SHALL contain `<1 char>` and not `h`, and the second SHALL contain `Control+A`
+- **WHEN** the agent calls `browser_press_key` with `{"key":"h"}`, then `{"key":"Shift+H"}` and then `{"key":"Control+A"}`
+- **THEN** the first two rows SHALL contain `<1 char>` and neither `h` nor `H`, and the third SHALL contain `Control+A`
+
+#### Scenario: Select values are not logged
+- **WHEN** the agent calls `browser_select` with `{"ref":"e2","value":"hunter2"}` and then `{"ref":"e2","values":["ab","cde"]}`
+- **THEN** the rows SHALL contain `"<7 chars>"` and `"<2 chars>"`, `"<3 chars>"` and SHALL NOT contain `hunter2`
 
 #### Scenario: Evaluate code is truncated in the log
 - **WHEN** the agent calls `browser_evaluate` with 500 characters of code

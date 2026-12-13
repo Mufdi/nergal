@@ -2,7 +2,7 @@
 
 ### Requirement: One keymap validator serves the editor and agent control
 
-The Settings keymap editor and the ctl command `keymap.set` SHALL validate a binding with the same function. The function SHALL return a structured result with a kind (`ok`, `invalid`, `reserved`, `locked`, `collision`) and, for a collision, the id of the action that holds the keys, so a caller can name it. The editor SHALL show the same messages as before. A binding that the editor refuses SHALL be refused by `keymap.set`, and the reverse.
+The Settings keymap editor and the ctl command `keymap.set` SHALL validate a binding with the same function. The function SHALL keep returning `{ok:true}` for a valid binding, and an invalid one SHALL carry a kind (`invalid`, `reserved`, `collision`) and, for a collision, the id of the action that holds the keys, so a caller can name it. The locked check SHALL stay with the caller (the editor hides Rebind, the ctl handler checks the locked ids). The editor SHALL show the same messages as before and its existing tests SHALL pass unchanged. A binding that the editor refuses SHALL be refused by `keymap.set`, and the reverse.
 
 #### Scenario: Editor and command agree on a collision
 
@@ -19,3 +19,9 @@ The Settings keymap editor and the ctl command `keymap.set` SHALL validate a bin
 
 - **WHEN** an agent runs `nergal ctl keymap.set action=session-3 keys=ctrl+alt+y`
 - **THEN** the call SHALL be refused as locked and the editor SHALL show no Rebind button for `session-3`
+
+#### Scenario: A binding equal to the default removes the override
+
+- **GIVEN** `open-git` has an override
+- **WHEN** the editor or `keymap.set` records the default keys of `open-git`
+- **THEN** `keymap_overrides` SHALL no longer hold `open-git`

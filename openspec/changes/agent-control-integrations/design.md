@@ -1,6 +1,6 @@
 ## Context
 
-FRI-687 gave agents `nergal ctl`, the switches, the confirmation dialog, the activity log and 14 commands (facts below marked "re-verify after merge" because a review fixer is still editing `src-tauri/src/ctl/`). FRI-688, FRI-689 and FRI-691 add sessions and layout, git and files, and browser tools. This change covers what is left: Linear, Obsidian, scratchpad, summaries, agents, hooks, updater, provider status, remaining browser panel commands, cross-session history, keymap, custom themes, notification history, and the settings that `settings.set` still refuses. It then closes the coverage ledger.
+FRI-687 gave agents `nergal ctl`, the switches, the confirmation dialog (now leading with dangerous fields, truncating free text, Allow locked for 700 ms, a Deny cooldown, a global auto cap and a `peer` column), the activity log and 14 commands. FRI-688 adds the concurrent MCP shim with `still_running` and `confirmation_expired`, per-command execution allowances and `PrecheckOutcome.details`. FRI-689 adds `resolve_confined`, `blocking::run_read` with Local and Network pools, `PrecheckOutcome.pin` and the `ctl:domain-changed` event. FRI-691 adds browser tools. All facts below about those changes are marked "re-verify after merge". This change covers what is left: Linear, Obsidian, scratchpad, summaries, agents, hooks, updater, provider status, remaining browser panel commands, cross-session history, keymap, custom themes, notification history, and the settings that `settings.set` still refuses. It then closes the coverage ledger.
 
 Constraints:
 
@@ -12,7 +12,7 @@ Constraints:
 
 ## Goals / Non-Goals
 
-Goals: 105 commands with a destructive rule each; every non-frozen config leaf classified; secrets never shown; started effects finish; `Pending` ledger empty and tested.
+Goals: 103 commands with a destructive rule each; every non-frozen config leaf classified; secrets never shown; started effects finish; `Pending` ledger empty and tested.
 
 Non-goals: new MCP tools; skills or docs for agents beyond the registry (FRI-688's skill points at `help --json`); ClickUp, Windows, macOS, OpenCode and Pi; changing the Linear MCP read tools; the browser page-control tools (FRI-691 owns them, this change only adds `browser.validate-url`, `browser.ports`, `browser.port-info` and `browser.kill-port`).
 
@@ -28,7 +28,7 @@ flowchart LR
   D --> DS
   DS -- "backend executor" --> CORE["extracted core<br/>(no tauri::State)"]
   DS -- "frontend executor" --> BR["ctl bridge -> handlers.ts"]
-  CORE --> EF["ctl::effect::run<br/>dedicated worker, finishes"]
+  CORE --> EF["blocking::run_read / run_effect<br/>Local and Network pools, finishes"]
   EF --> NET["keyring / network / subprocess / vault fs"]
 ```
 
@@ -55,15 +55,24 @@ sequenceDiagram
 
 `ctl/commands/integrations/` holds `linear.rs`, `obsidian.rs`, `scratchpad.rs`, `summary.rs`, `agents.rs`, `hooks.rs`, `updater.rs`, `crosssession.rs`, `browser.rs`, `session_info.rs`, and `frontend.rs` (the three frontend-executed groups, registry rows only). Each exports a `ROWS: [CommandSpec; N]`; `mod.rs` concatenates them into `REGISTRY` and routes `dispatch` by the `domain.` prefix.
 
-- Alternative: add everything to `registry.rs` and the `match` in `ctl/mod.rs`. Rejected: 105 rows would collide with FRI-688 and FRI-689 on every rebase.
+- Alternative: add everything to `registry.rs` and the `match` in `ctl/mod.rs`. Rejected: 103 rows would collide with FRI-688 and FRI-689 on every rebase.
 - Alternative: macro-generated command tables. Rejected: the rows differ too much (schema, rule, executor) and a macro hides them from review.
 
 ### D2. Cores take ports, not `tauri::State`
 
-Most Tauri commands here need `State<SharedDb>` and an `AppHandle`. Each command is split into `*_core(deps, args)` and a thin Tauri wrapper, as FRI-687 did with `approve_worktree_core`. `deps` is `ctx.db` plus a small port trait per side-effect family: `LinearPort` (build client from the stored key, restart the poller, publish sync state, token store, writeback registry), `PtyPort` (paste, paste-and-submit, readiness), `AppPort` (emit, updater cache, scratchpad state, watcher rebuild). `CtlRuntime` gains one field `ports: Arc<IntegrationPorts>`; production fills it from `AppHandle`, tests use `FakePorts` that records calls and returns scripted API answers. No Red test touches a real network, keyring or `/proc`.
+Most Tauri commands here need `State<SharedDb>` and an `AppHandle`. Each command is split into `*_core(deps, args)` and a thin Tauri wrapper, as FRI-687 did with `approve_worktree_core`. `ctl/commands/integrations/ports.rs` names the seams, one trait per side-effect family:
+
+- `LinearApi`: `get_viewer`, `resolve_organization`, `issue_update`, `comment_create`, comment list and fetch, relation create. Today `LinearClient` is a concrete struct with a constant `ENDPOINT`, and `closure.rs` and `writeback::verify_comment_landed` take `&LinearClient`. A first, behavior-preserving refactor puts those call sites behind the trait; the existing Linear tests pass unchanged and prove it.
+- `HttpFetch`: the update check, the download and provider status.
+- `ProcessPort`: `port_owner`, `kill_pid`, `docker_stop`, `listening_ports`, ancestors of a pid.
+- `SecretStore`: keyring get, set and delete.
+- `PtyPort`, `AppPort` (emit, updater cache, scratchpad state, watcher rebuild, the Linear poller and sync state, the writeback registry and token store).
+
+`CtlRuntime` gains one field `ports: Arc<IntegrationPorts>`; production fills it from `AppHandle`, tests use `FakePorts` that records calls and returns scripted answers. No Red test touches a real network, keyring or `/proc`.
 
 - Alternative: reach the `AppHandle` from `CtlHost` and call `app.state::<T>()` in executors. Rejected: tests then need a Tauri app; FRI-687 chose a fake host for that reason.
 - Alternative: one fat trait added to `CtlHost`. Rejected: three sibling changes also extend it.
+- Alternative: test Linear writes against a local HTTP server. Rejected: `ENDPOINT` is a constant and the seam is cheaper than a fake server per test.
 
 ### D3. Linear comment and close-out spend the token internally
 
@@ -82,34 +91,39 @@ The three token commands stay GUI-only. `linear.comment` and `linear.close-out` 
 - Alternative: validate in the executor. Rejected: the dialog would already have asked.
 - Alternative: a `Precheck` variant per command. Rejected: the enum would grow by 30.
 
-### D5. Secrets: mask in the dialog, the log, the output
+### D5. Secrets: mask in the dialog, the log, the output; show long text whole
 
-FRI-687 masks `args_summary` for the activity log but builds the dialog text with `to_string_pretty(args)` unmasked (re-verify after merge). This change adds `redact::pretty_args(command, args)`, shared by the dialog, and applies the same `looks_secret` rule. Argument names are `api_key` everywhere a key is passed, so the segment rule masks them. `settings.get` and `settings.list` mask any leaf whose name looks secret. The API keys live in the keyring and never in `Config`; a test over `Config::default()` keeps it that way. `linear.validate-key` returns the viewer id and name only: the email would reach a model provider.
+`redact::confirm_args` (`ctl/mod.rs`, `redact.rs`; re-verify after merge) builds the dialog text and cuts free text at 200 characters and bodies at 1500. It does not mask secrets. The masking goes inside `confirm_args` with the `looks_secret` rule, so every command is covered by one function and there is no second formatter. `settings.get` and `settings.list` mask any leaf whose name looks secret. The API keys live in the keyring and never in `Config`; a test over `Config::default()` keeps it that way. `linear.validate-key` returns the viewer id and name only: the email would reach a model provider.
 
-`system.diagnostics` reuses the Settings bundle, then runs `redact::mask_text`: the home directory becomes `~`, and `name=value` pairs with a secret-looking name become `name=***`.
+A comment, a vault body and a scratchpad replace must be read whole before the user clicks Allow, so those four inputs travel in a dedicated scrollable block: `ConfirmPrompt` gains a `full_text` field (or the call returns it as a FRI-688 `details` line that is not cut), and the `ctl:confirm` payload carries the text uncut. A text over 20 000 characters returns `invalid_args` before the dialog, because the dialog and the event must stay bounded.
 
+`system.diagnostics` reuses the Settings bundle, then runs `redact::mask_text`: the home directory becomes `~`, and secrets are masked in the shapes `name=value`, `name: value`, JSON `"name":"value"`, `Authorization: Bearer ...`, and bare `lin_api_`, `sk-`, `ghp_` and `github_pat_` tokens. A test covers each shape.
+
+- Alternative: a new `pretty_args` formatter. Rejected: two formatters would drift and the existing one is the single place the cuts live.
 - Alternative: trust that no secret reaches the dialog because the UI never types one. Rejected: ctl is the new path that does.
 - Alternative: drop the log tail from diagnostics. Rejected: it is the useful part for a bug report.
 
-### D6. Started effects finish: `ctl/effect.rs`
+### D6. Execution budget and pools come from FRI-688 and FRI-689
 
-`effect::run(f) -> Result<T, CtlError>` runs a blocking closure on a dedicated thread (the pattern of `run_blocking_effect` in `mcp/mod.rs`, which cannot be reused as is because it returns a JSON-RPC response) and awaits a oneshot. `effect::run_async(fut)` spawns on the Tauri runtime and awaits its handle. Neither is cancelled when the awaiting task is dropped, so a caller that leaves cannot abandon a half-written keyring entry or a posted-but-unrecorded comment. Network calls carry their own client timeouts (15 s for the update check, 10 s for provider status, 120 s for the download, the Linear client's own). Keyring calls (D-Bus) always go through `effect::run`.
+This change adds no executor. Every command declares an allowance (20 s local, 30 s single network call, 60 s for `linear.close-out` and `linear.spawn-worktree`, 120 s for `updater.download`) that FRI-688's spawn-and-detach executor honors: the effect is spawned and never cancelled, `still_running` is answered when the allowance outlives the MCP budget, and `confirmation_expired` when the dialog wait ran out (`min(90 s, budget - allowance - 5 s)`). Blocking work runs on FRI-689's `blocking::run_read(Pool::Local | Pool::Network, f)` and `run_effect`, and prechecks go through `run_read` too, so a slow keyring or `/proc` scan never blocks the loop. Test-side, any async helper uses `tokio::spawn` on the current runtime (not `tauri::async_runtime`, which escapes `start_paused`). The scenario of a caller that leaves is tested end to end through `execute_with_peer` with a cancelled token, since the MCP path keeps awaiting after a cancel.
 
-- Alternative: `spawn_blocking`. Rejected for the keyring and the download: they can run long and must not hold a blocking-pool slot; the same reason `run_blocking_effect` is a thread.
-- Alternative: race the executor against the caller's close watch. Rejected: that is exactly the abandonment the rule forbids once the effect started. Cancellation applies only while the dialog is open.
+- Alternative: a local `ctl/effect.rs` as first planned. Rejected: it duplicates 688 and 689 and would split the pools.
+- Alternative: race the executor against the caller's close watch. Rejected: that abandons an effect that started. Cancellation applies only while the dialog is open.
 
 ### D7. Vault access rules
 
-Vault paths come from the agent. `integrations::vault::resolve(vault_root, path, mode)` canonicalizes both, requires containment, extension `.md`, no `.obsidian` or `.git` component, no symlink escape, and that the canonical vault root is not inside a protected root. The protected-root list is FRI-689's `ctl/confine.rs::protected_roots()`. Because this change builds last, it calls that function; if the sibling has not landed, the first task creates `confine.rs` with the same signature and FRI-689 rebases. The Tauri commands keep their weaker `read_note_guarded` (the user's own panel).
+Vault paths come from the agent. `integrations::vault::resolve(vault_root, path, mode)` builds on `confine::resolve_confined_with` (FRI-689; re-verify after merge) and adds the `.md` extension, no `.obsidian` or `.git` component and no symlink escape. It refuses a canonical target inside a protected root, a vault root inside a protected root, and a vault root that contains a protected root (a root of `$HOME` or `/` is refused for every ctl vault command). The protected roots are `confine::protected_roots()`. Because this change builds last, it calls them; if the sibling has not landed, the first task creates `confine.rs` with the same signature and FRI-689 rebases. The Tauri commands keep their weaker `read_note_guarded` (the user's own panel).
 
-`obsidian.config-set` is `always` because moving `vault_root` moves every other vault command's sandbox. `obsidian.create-project-note` and `obsidian.quick-capture` stay `never` because they only create or append inside the vault and never overwrite; a test proves the non-overwrite.
+`obsidian.config-set` is `always` and a partial merge. Background writers append to `session_log_path` and `moc_path` on every session end, so a path there is a write primitive. Every absolute path field of the resulting config (`session_log_path`, `moc_path`, `quick_capture_path`, `templates_path`, `search_subdir`, `default_pinned_note_paths`) must resolve inside the resulting vault root and pass the vault rules, else `path_denied` before the dialog; the dialog details list those fields. `obsidian.create-project-note` and `obsidian.quick-capture` stay `never` because they only create or append inside the vault and never overwrite; a test proves the non-overwrite.
 
-- Alternative: reuse `read_note_guarded` for agents. Rejected: it reads any file under the root, including plugin data, and trusts the configured root.
+`linear.vault-write` is guarded like a compare-and-swap: `vault-list` returns `project_dir` and `hash`, `vault-read` takes `{workspace_id, project_dir, issue}` and returns `hash`, and `vault-write` takes `expected_hash` and returns `note_changed` on a mismatch. `project_dir` is validated as one path segment inside the vault.
+
+- Alternative: reuse `read_note_guarded` for agents. Rejected: it checks containment only and trusts the configured root.
 - Alternative: make every vault write destructive. Rejected: append-only capture is the feature.
 
 ### D8. Settings allowlist completion
 
-`SettableKey` gains `range: Option<(i64, i64)>`, `safe_values: &'static [&'static str]` and `validate: Option<fn(&Value) -> Result<(), CtlError>>`; `SettableKind` gains `IntOrNull`. New settable keys: `linear_poll_interval_secs` (null or 10..=86400), `linear_active_window_days` (null or 0..=3650), `linear_hidden_states`, `linear_collapsed_groups` (string lists), `summary.backend` (enum `off|agent_cli|api_key`, safe value `off`), `summary.api_model`, `summary.history_window_days` (0..=365), `cross_session.max_hops` (1..=20), `cross_session.deadline_secs` (60..=604800), `agent_spawned_worktrees.max_pending_per_session` (1..=50), `agent_spawned_worktrees.request_timeout_secs` (10..=86400). `keyboard_ownership` becomes the enum `nergal|agent`. `default_agent` gets a validator. The four limit keys and `soft_worktree_cap` (range 1..=200) are destructive because raising them widens what agents can spawn or how long loops run. The bounds are this plan's choice; the poller floor of 10 s is existing behavior.
+`SettableKey` gains `range: Option<(i64, i64)>`, `safe_values: &'static [&'static str]` and `validate: Option<fn(&ValidateCtx, &Value) -> Result<(), CtlError>>`; `SettableKind` gains `IntOrNull`. New settable keys: `linear_poll_interval_secs` (null or 10..=86400), `linear_active_window_days` (null or 0..=3650), `linear_hidden_states`, `linear_collapsed_groups` (string lists), `summary.backend` (enum `off|agent_cli|api_key`, safe value `off`), `summary.api_model`, `summary.history_window_days` (0..=365), `cross_session.max_hops` (1..=20), `cross_session.deadline_secs` (60..=604800), `agent_spawned_worktrees.max_pending_per_session` (1..=50), `agent_spawned_worktrees.request_timeout_secs` (60..=86400). `keyboard_ownership` becomes the enum `nergal|agent`. `default_agent` gets a validator. `soft_worktree_cap` takes 0..=200 (0, the default, means no warning) and `request_timeout_secs` takes 60..=86400 because the use-time clamp already caps it at 60 s. The `default_agent` validator needs the registered agent ids, which a `fn(&Value)` cannot reach, so the validator takes a context argument. A nullable key leaves `value` untyped in the schema (the validator reads one string `type` only) and the executor checks it. The four limit keys and `soft_worktree_cap` are destructive because raising them widens what agents can spawn or how long loops run. The bounds are this plan's choice; the poller floor of 10 s is existing behavior.
 
 `NOT_SETTABLE` keeps `agent_control`, `theme_mode`, `custom_themes`, `keymap_overrides`, `agent_overrides`, `summary.disabled_projects` and the ClickUp keys, each with a hint naming its command. The completeness test flattens `Config::default()` and requires every leaf (or an ancestor) to be in one list, and every not-settable entry to have a reason.
 
@@ -118,7 +132,7 @@ Vault paths come from the agent. `integrations::vault::resolve(vault_root, path,
 
 ### D9. Keymap, custom themes and notification history run in the frontend
 
-These are Jotai or `configAtom` state with rules that live in TypeScript (`validateCombo`, curated fonts, the toast history). They get frontend executors like `theme.set`, saving only the keys they change through `save_config`. `validateCombo` returns `{ok, kind, reason, clashId?}` instead of only a reason; `KeymapSection.tsx` reads `reason` as before, so the editor does not change. `runRequest.ts` passes through `keymap_collision`, `keymap_reserved`, `keymap_locked`, `keymap_invalid`, `unknown_shortcut`, `unknown_font` and `unknown_theme`. The collision message embeds the other action's id because `CtlError` carries no extra fields.
+These are Jotai or `configAtom` state with rules that live in TypeScript (`validateCombo`, curated fonts, the toast history). They get frontend executors like `theme.set`, saving only the keys they change through `save_config`. `validateCombo` keeps returning `{ok:true}` for a valid combo (`stores/terminalFindShortcut.test.ts` asserts `toEqual({ ok: true })`) and adds `kind` and `clashId` only on a failure. The locked check stays in the handler (`LOCKED_SHORTCUT_IDS`), and a binding equal to the default deletes the override, as `KeymapSection.tsx` does. The editor and its tests do not change. `runRequest.ts` passes through `keymap_collision`, `keymap_reserved`, `keymap_locked`, `keymap_invalid`, `unknown_shortcut`, `unknown_font` and `unknown_theme`. The collision message embeds the other action's id because `CtlError` carries no extra fields.
 
 - Alternative: port the validator to Rust. Rejected: two copies of the reserved list and the chord rules would drift.
 - Alternative: keep `keymap_overrides` out of ctl. Rejected: the split names it and the spec of FRI-687 promised the redirect.
@@ -129,7 +143,7 @@ These are Jotai or `configAtom` state with rules that live in TypeScript (`valid
 
 ### D11. Cross-session: full history through ctl, scoped through MCP
 
-The history panel reads all threads, so the ctl reads return all threads. That is more than `list_threads`, which is scoped to the caller. The user asked for all of Nergal; the data is the user's own and the reads are logged. `crosssession.clear` is `always`. The existing code comment on `cross_session_clear_conversations` says an agent must never delete history; it stays true for MCP tools, and the task updates the comment to say ctl asks first. `crosssession.send` calls the `send_to_session` core as the caller's session, so the switch, hop cap and dedup stay.
+The history panel reads all threads, so the ctl reads return all threads. That is more than `list_threads`, which is scoped to the caller. The user asked for all of Nergal; the data is the user's own and the reads are logged. `crosssession.clear` is `always`. The existing code comment on `cross_session_clear_conversations` says an agent must never delete history; it stays true for MCP tools, and the task updates the comment to say ctl asks first. `crosssession.mark-seen` emits `crossmsg:human-seen` through `AppPort` so the badge updates. `crosssession.send` calls the `send_to_session` core as the caller's session, so the switch, hop cap and dedup stay.
 
 - Alternative: scope ctl reads to the caller. Rejected: then `crosssession.conversations` would differ from the panel the user sees.
 - Alternative: no `crosssession.send`. Rejected: the split lists "enviar mensaje".
@@ -147,19 +161,27 @@ The history panel reads all threads, so the ctl reads return all threads. That i
 
 ### D14. The ledger closes, in a fixed order
 
-The closing test needs FRI-688, FRI-689 and FRI-691 rows resolved, so this change builds last on the integrated branch. Resolution of the 94 Tauri rows tagged FRI-690 and the 9 `cross_session_*` rows re-tagged by FRI-688:
+The closing test needs FRI-688, FRI-689 and FRI-691 rows resolved, so this change builds last on the integrated branch. `linear_set_key` and `linear_clear_key` become `not_agent_facing` (legacy single-key path, superseded by workspaces: the poller reads it only when no workspace is active, so clearing it is not what an agent means). Resolution of the 94 Tauri rows tagged FRI-690 and the 9 `cross_session_*` rows re-tagged by FRI-688:
 
 - `search` moves to FRI-689 (its design D11). `get_cost` and `check_session_has_commits` become `session.cost` and `session.worktree-status`.
 - `covered`: every row that a command above implements (table in `implementation.md`).
-- `not_agent_facing`: `linear_fetch_image` (returns image bytes for the webview; images are links in `linear.issue` text), `obsidian_open_uri`-style human-only rows already present, and the FRI-691 rows it adds.
+- `not_agent_facing`: `linear_set_key`, `linear_clear_key`, `linear_fetch_image` (returns image bytes for the webview; images are links in `linear.issue` text), `obsidian_open_uri`-style human-only rows already present, and the FRI-691 rows it adds.
 - `frozen`: none new.
 - Shortcut rows still tagged FRI-690 after FRI-688 should be `covered("ui.action")` already; a task re-checks and resolves any leftover.
 
 `ledger_has_no_pending_entries` lists the names that remain.
 
+### D15. Mutations refresh the open UI
+
+The Tauri commands rely on the frontend updating itself after `invoke` (for example `stores/linear.ts` for bind state), so a backend-only ctl call would leave the panel stale. Each mutation emits FRI-689's `ctl:domain-changed {domain}` and `src/lib/ctl/domainRefresh.ts` gains the domains `linear`, `vault-pins` and `scratchpad`. `crosssession.mark-seen` emits `crossmsg:human-seen` (listened in `stores/crossSession.ts`). A scratchpad ctl write does not record itself in `own_writes`, so the watcher emits `scratchpad:tab-changed` and `stores/scratchpad.ts` reloads a clean tab or marks a dirty one with `scratchpadConflictAtom`; the editor never silently loses or overwrites text. A failed command emits nothing.
+
+### D16. `browser.kill-port` re-checks its target
+
+The precheck resolves the owner (pid and `platform_proc::start_time_of(pid)`, or the container) and returns it as `PrecheckOutcome.pin`, with the label, project, pid or container and port as `details`. After Allow the executor resolves again and returns `target_changed`, signalling nothing, when the pid or start time differs or the owner became protected (Nergal's own process or the caller's tree). `kill_port` also runs `docker stop`, so the container id is part of the pin.
+
 ## Risks / Trade-offs
 
-- [105 public commands inflate `help --json`] -> The listing is read once per session. Open question: a `domain` filter on `help`.
+- [103 public commands inflate `help --json`] -> The listing is read once per session. Open question: a `domain` filter on `help`.
 - [`linear.comment` posts as the user] -> The dialog shows the full text; the log keeps 80 characters; the confirmation `why` says it posts under the user's account.
 - [Free mode removes every dialog, so an agent can comment, clear history, kill ports, install hooks] -> Stated trade-off of free mode; the log and toast remain.
 - [Cross-session reads expose all sessions' messages to any agent with agent control] -> Logged; scoped MCP tools unchanged.
@@ -167,7 +189,7 @@ The closing test needs FRI-688, FRI-689 and FRI-691 rows resolved, so this chang
 - [`kill_port` can stop a Docker container] -> `always`; refuses the app's own port and the caller's process tree.
 - [Config bounds are my choice] -> Data in one table, asserted by tests; adjust in review.
 - [Shared files (`registry.rs`, `coverage.rs`, `redact.rs`, `ctl/mod.rs`) conflict with three siblings] -> Append-only edits, built last, named in `implementation.md`.
-- [A key stored through `linear.add-workspace` is validated over the network] -> Runs through `effect::run_async`; failure leaves no half workspace (the Tauri command already orders validate, store, record).
+- [A key stored through `linear.add-workspace` is validated over the network] -> Runs on the Network pool; failure leaves no half workspace (the Tauri command already orders validate, store, record).
 
 ## Migration Plan
 
@@ -179,3 +201,4 @@ No data migration and no new table. Rollback is `git revert`: the Tauri commands
 2. Should `updater.download` be `never`? The plan says `always`.
 3. Should `linear.mark-duplicate` ask? The plan says no (same class as `set-state`).
 4. Are the new config bounds acceptable?
+5. Should `LinearApi` also cover the read-side mirror calls, or only the writes of this change?

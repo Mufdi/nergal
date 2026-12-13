@@ -1,17 +1,22 @@
 ## Verified codebase facts (do not re-assume)
 
-Grounded in the branch of FRI-687 (commit `f4830f64`) on 2026-12-13. A fixer is applying FRI-687 review findings, so every `ctl/` fact is marked "(re-verify after merge)": line numbers move, symbols are expected to stay.
+Grounded in the branch of FRI-687 on 2026-12-13, re-anchored on its review-fix commit (41a93d28) and on the designs of FRI-688 (a66d534f) and FRI-689 (06d43f3d). Every `ctl/` fact is marked "(re-verify after merge)": line numbers move, symbols are expected to stay.
 
 Foundation (re-verify after merge):
 
 - `src-tauri/src/ctl/registry.rs:22` `enum Precheck` (one variant, `CreateWorktree`); `:26` `struct CommandSpec { name, summary, args_schema: fn() -> Value, destructive, read_only, executor, timeout_secs, public, precheck }`; `:230` `static REGISTRY: [CommandSpec; 16]` built with `const fn spec(...)`. `DestructiveRule::{Always, Never, Depends{when, predicate}}` at `:12`. FRI-689 turns this into a `LazyLock<Vec<CommandSpec>>` over slices.
-- `ctl/mod.rs:204` `run_call`: schema validate, `authorize::decide`, precheck, dialog, `dispatch`. `:252` builds the dialog text with `serde_json::to_string_pretty(args)` unmasked. `:314` `why_text` returns a generic sentence for `Always`. `:323` `dispatch` is a `match spec.name` with a frontend fallback arm.
+- `ctl/mod.rs:204` `run_call`: schema validate, `authorize::decide`, precheck, dialog, `dispatch`. `:294` `redact::confirm_args` (`redact.rs:169`) builds the dialog text, cutting free text at 200 characters (`CONFIRM_FREE_TEXT`) and bodies at 1500 (`CONFIRM_BODY`), without masking secrets; `ConfirmPrompt {caller_label, command, args_pretty, why}` is in `ctl/host.rs`. `:314` `why_text` returns a generic sentence for `Always`. `:323` `dispatch` is a `match spec.name` with a frontend fallback arm.
 - `ctl/redact.rs:9` `looks_secret` (segments `key`, `token`, `secret`, `password`); `:45` `args_summary` masks them in the log, and keeps the `key` argument of `settings.get`/`settings.set`.
 - `ctl/commands/settable.rs:2` `SettableKind` (`Bool, String, Int, Enum, StringOrNull, StringList`), `:45` `SettableKey { path, kind, destructive, route }`, `:69` `SETTABLE`, `:107` `NOT_SETTABLE` (pairs of key and reason). `ctl/commands/settings.rs:50` `refuse_unlisted`, `:78` `set` (plain route writes through `ConfigHandle::update` on a JSON tree).
 - `ctl/coverage.rs:9` `TAURI_COMMANDS`, `:417` `SHORTCUT_ACTIONS`; `Coverage::{Covered(&str), Pending(&str), NotAgentFacing(&str), Frozen}`. 94 Tauri rows say `Pending("FRI-690")` (including `search`, which FRI-689 takes); 10 shortcut rows do too (`toggle-ports`, `open-browser`, `open-obsidian-finder`, `open-linear`, `toggle-scratchpad`, `obsidian-quick-capture`, `obsidian-vault-search`, `open-settings`, `provider-status-claude`, `provider-status-openai`); FRI-688 moves the shortcut rows to `Covered("ui.action")` and re-tags the nine `cross_session_*` rows to FRI-690.
 - `ctl/host.rs` `trait CtlHost` (`frontend_call`, `confirm`, `emit`, `record_activity`, ...) is shared by every sibling; this change does not extend it.
 - `config.rs:122` `Config` (all leaves listed in design D8); `:264` `agent_control`; `ConfigHandle::update` emits `config:changed`. `commands/config_misc.rs:21` `BACKEND_OWNED_CONFIG_KEYS` (`agent_control, summary, cross_session, agent_spawned_worktrees, clickup_poll_interval_secs, linear_poll_interval_secs, linear_active_window_days`); `save_config` merges the frontend payload and drops those keys.
-- `mcp/mod.rs:254` `run_blocking_effect` runs a closure on a dedicated thread and awaits a oneshot; it returns a JSON-RPC response, so it is the pattern, not a reusable function.
+- Execution (re-verify after merge): FRI-688 spawns executors and never cancels them, answers `still_running` and `confirmation_expired`, and takes a per-command allowance; FRI-689 adds `blocking::run_read(Pool::Local | Pool::Network, f)` and `run_effect`, `PrecheckOutcome {force_destructive, details, pin}` with `target_changed`, `ctl:domain-changed {domain, session_id?, workspace_id?}` mapped by `src/lib/ctl/domainRefresh.ts`, and `ctl/confine.rs` (`resolve_confined(_with)`, `protected_roots(_from)`, `deny_protected`, `deny_home_dotfile`). `mcp/mod.rs:1008-1020` keeps awaiting after a cancel.
+- Seams: `LinearClient` is a concrete struct with a constant `ENDPOINT`; `linear/closure.rs` and `writeback::verify_comment_landed` take `&LinearClient`. `platform_proc::PortOwner` has no start time; `platform_proc::start_time_of(pid)` exists. The schema validator reads one string `type` only (no nullable, no `maxLength`).
+- Linear keys: `auth::store_key`/`clear_key` is the legacy single key (the poller uses it only with no active org, `active_key_for_cycle`); per-workspace keys use `store_key_for`. `sanitize_comment_text` inserts U+200B after `@word`. `linear_vault_write_body(workspace_id, project_dir, id, body, expected_hash)`; `VaultIssueView` has `project_dir` and `hash`.
+- Scratchpad: `scratchpad_write_tab` records `own_writes`, which `watcher.rs` uses to suppress its own event; `src/stores/scratchpad.ts:296` listens to `scratchpad:tab-changed`, reloads a clean tab and marks a dirty one with `scratchpadConflictAtom`. Other listeners: `crossmsg:human-seen` (`stores/crossSession.ts:287`); Linear bind state is set by the frontend after `invoke` (`stores/linear.ts:766`).
+- Obsidian: `ObsidianConfig` fields `vault_root, vault_name, session_log_path, quick_capture_path, moc_path, templates_path, backlinks_enabled, render_wikilinks, search_subdir, default_pinned_note_paths`; background writers append to `session_log_path` and `moc_path`; `normalize_file_channels` only expands `~`.
+- `src/stores/terminalFindShortcut.test.ts:63` asserts `validateCombo` returns `toEqual({ ok: true })`.
 - Frontend: `src/lib/ctl/handlers.ts` `ctlHandlers` map and `frontend-commands.json` (a Rust test keeps both equal to the registry's frontend rows); `runRequest.ts` `PASSTHROUGH_REASONS` (`not_open`, `unknown_theme`, `unknown_session`); `themeHandlers.ts`; `handlers.ts` saves with `invoke("save_config", {config: partial})`.
 
 Domain code to extract cores from:
@@ -29,7 +34,7 @@ Domain code to extract cores from:
 
 ## Execution order
 
-1. Foundation edits shared by every domain: `ctl/effect.rs`, masked dialog text, `Precheck::Integration`, `IntegrationPorts`, the empty `integrations` slice wired into the registry and `dispatch`.
+1. Foundation edits shared by every domain: masked dialog text and the whole-text block, `Precheck::Integration`, `IntegrationPorts` and the behavior-preserving seam refactor (`LinearApi` and the other ports, existing tests unchanged), the empty `integrations` slice wired into the registry and `dispatch`, the `domainRefresh.ts` domains.
 2. Settings completion (`settable.rs`, `settings.rs`, the `Config::default()` leaf test, secret mask on `settings.get`).
 3. Pure, low-risk domains: session info, notification history, keymap, custom themes (frontend), agents, hooks, provider and updater, browser leftovers.
 4. Scratchpad, summaries, Obsidian with the vault rules.
@@ -41,11 +46,11 @@ Domain code to extract cores from:
 
 ### 1. Shared foundation
 
-- `ctl/effect.rs` (new): `run`, `run_async` (design D6). Tests with a paused clock prove the closure finishes after the awaiting future is dropped.
-- `ctl/redact.rs`: `pretty_args(command, args)` (masked, for the dialog), `mask_text(text, home)`; `settings.get`/`settings.list` mask secret-named leaves. `ctl/mod.rs:252` calls `pretty_args`.
+- Seam refactor (first, behavior-preserving): `ports.rs` defines `LinearApi`, `HttpFetch`, `ProcessPort`, `SecretStore`, `PtyPort`, `AppPort`; `closure.rs` and `writeback::verify_comment_landed` take `&dyn LinearApi`; every existing Linear test passes unchanged. No `ctl/effect.rs`: blocking work uses FRI-689's `run_read` pools and FRI-688's spawn-and-detach executor, with the per-command allowances of design D6.
+- `ctl/redact.rs`: masking inside `confirm_args`, plus `mask_text(text, home)` for all diagnostics shapes; `settings.get`/`settings.list` mask secret-named leaves. A `full_text` block (or an uncut `details` line) carries the four long inputs; 20 000-character cap returns `invalid_args`.
 - `ctl/registry.rs`: `Precheck::Integration`; `CommandSpec` gets nothing else. The dialog reason uses FRI-691's `confirm_sentence` when present (re-verify; add it with the same name and type if it is absent). `help_json` stays flat.
-- `ctl/commands/integrations/mod.rs`: `REGISTRY` (concatenation of per-domain `ROWS`), `dispatch(name, ctx, caller, args, authorized) -> Option<Result<Value, CtlError>>`, `precheck(name, ctx, args)`. `ctl/mod.rs:323` calls `dispatch` before the frontend fallback arm. `registry_tests.rs` becomes a subset check over names plus a list assertion for the 105 names of this change.
-- `ctl/ports.rs` (new): `IntegrationPorts { linear, pty, app }` as `Arc<dyn ...>` traits, `AppPorts::new(AppHandle)`, `FakePorts` under `cfg(test)`. `CtlRuntime` gets the field; `headless()` fills a `NoopPorts` that returns `frontend_unavailable`-style errors.
+- `ctl/commands/integrations/mod.rs`: `REGISTRY` (concatenation of per-domain `ROWS`), `dispatch(name, ctx, caller, args, authorized) -> Option<Result<Value, CtlError>>`, `precheck(name, ctx, args)`. `ctl/mod.rs:323` calls `dispatch` before the frontend fallback arm. `registry_tests.rs` becomes a subset check over names plus a list assertion for the 103 names of this change.
+- `ctl/commands/integrations/ports.rs` (new): `IntegrationPorts` of the traits above as `Arc<dyn ...>`, `AppPorts::new(AppHandle)`, `FakePorts` under `cfg(test)`. `CtlRuntime` gets the field; `headless()` fills a `NoopPorts` that returns `frontend_unavailable`-style errors.
 
 ### 2. Settings completion
 
@@ -55,7 +60,7 @@ Domain code to extract cores from:
 
 ### 3. Frontend executors
 
-- `src/lib/ctl/keymapHandlers.ts`: `keymap.list` from `resolvedShortcutsAtom` and `LOCKED_SHORTCUT_IDS`; `keymap.set` calls `validateCombo(keys, action, effective)`; on `ok` it saves `{keymap_overrides: next}` with `save_config`; `keymap.reset`, `keymap.reset-all`. `keymap.ts` `validateCombo` returns `{ok, kind, reason, clashId}`; `KeymapSection.tsx` reads `reason` unchanged.
+- `src/lib/ctl/keymapHandlers.ts`: `keymap.list` from `resolvedShortcutsAtom` and `LOCKED_SHORTCUT_IDS`; `keymap.set` calls `validateCombo(keys, action, effective)`; on `ok` it saves `{keymap_overrides: next}` with `save_config`; `keymap.reset`, `keymap.reset-all`. `keymap.ts` `validateCombo` keeps `{ok:true}` on success and adds `kind` and `clashId` only on failure (`terminalFindShortcut.test.ts` stays green); the locked check and the default-removes-override rule live in the handler.
 - `appearanceHandlers.ts`: `theme.custom-create/update/delete`; font ids map to stacks; `primary` regex; delete of the active theme saves `theme_mode` = base id in the same `save_config`.
 - `notificationHandlers.ts`: `notification.history`, `notification.clear`.
 - `handlers.ts` spreads the three maps; `frontend-commands.json` lists the nine names; `runRequest.ts` passthrough reasons extended.
@@ -66,17 +71,19 @@ Command table (rule: A = always, D = depends, N = never; R = read-only):
 
 | Domain | Commands | Core (reused) | Rule |
 |---|---|---|---|
-| linear (37) | status, validate-key, teams, issues, issue, projects, states, cycles, closed-out, workspaces, vault-list, vault-read, verify-comment | `linear/mod.rs:160-:1357`, `closure.rs:452` | R, N |
+| linear (35) | status, validate-key, teams, issues, issue, projects, states, cycles, closed-out, workspaces, vault-list, vault-read, verify-comment | `linear/mod.rs:160-:1357`, `closure.rs:452` | R, N |
 | | sync, select-teams, set-active-workspace, bind, unbind, pin, unpin, reinject, set-state, mark-duplicate, set-assignee, set-cycle, mark-closed-out, unmark-closed-out, compose-prompt | same | N |
-| | set-key, clear-key, add-workspace, remove-workspace, comment, close-out, vault-write | `:106`, `:127`, `:216`, `:276`, `closure.rs:222-:294`, `:412` | A |
+| | add-workspace, remove-workspace, comment, close-out, vault-write | `:216`, `:276`, `closure.rs:222-:294`, `:412` | A |
 | | send-issue (SendTarget), spawn-worktree (escalation) | `:549`, `:590` + `session.create-worktree` core | D |
+| | legacy `linear_set_key` and `linear_clear_key` | not commands (`NotAgentFacing`) | none |
 | obsidian (14) | config-get, uri, pre-bootstrap, templates, pins, read-note, resolve-note, injection-tier | `obsidian.rs:9-:543` | R, N |
 | | config-set | `:25` | A |
 | | create-project-note, quick-capture, pin, unpin, reinject-note | `:194`, `:316`, `:383`, `:407`, `pty.rs:2609` | N |
 | scratchpad (10) | path, tabs, read, create, close, restore, geometry, set-geometry | `scratchpad/commands.rs` | N |
 | | write | `:117` plus append mode | D (replace) |
 | | cleanup | `:146` | A |
-| summary (5) | get, set-project-disabled, clear-api-key | `summary/mod.rs:175-:233` | N |
+| summary (5) | get, clear-api-key | `summary/mod.rs:175-:233` | N |
+| | set-project-disabled (`disabled=false`) | `:200` | D |
 | | set (backend not off, command or base URL set) | `:191` | D |
 | | set-api-key | `:223` | A |
 | agent (5) | list, rescan, resolve, overrides, override-set | `workspaces_sessions.rs:1211-:1279` | N |
@@ -91,18 +98,18 @@ Command table (rule: A = always, D = depends, N = never; R = read-only):
 | session info (2) | cost, worktree-status | `tasks_costs.rs:53` by session, `git.rs:236` | N |
 | keymap (4), theme custom (3), notification (2) | frontend | see section 3 | A for keymap.reset-all and theme.custom-delete, else N |
 
-Total 37 + 14 + 10 + 5 + 5 + 3 + 7 + 4 + 9 + 2 + 4 + 3 + 2 = 105 (the "updater and system" row holds six reads plus `updater.download`).
+Total 35 + 14 + 10 + 5 + 5 + 3 + 7 + 4 + 9 + 2 + 4 + 3 + 2 = 103 (the "updater and system" row holds six reads plus `updater.download`).
 
 Specific plans:
 
 - Linear issue reference: new `mirror::resolve_issue_id(conn, ref)` (identifier case-insensitive or id; `unknown_issue`). Writes use the existing mirror and registry; `ports.linear` supplies the client, restart and sync-state publishing. Team-state name lookup: `read_team_states` then a case-insensitive name match (`unknown_state`). `linear.set-assignee me` reads `get_sync_state(...).viewer_id` and never falls back to unassign.
-- `linear.comment` and `linear.close-out`: make `GatedTokenStore::issue/take` `pub(super)` and add `closure::comment_core(deps, issue, text)` and `close_out_core(deps, session, issue, state, comment)` that call them; the Tauri commands wrap the same functions. The precheck rejects blank or oversized text, an unknown issue and a state that is not a team state.
+- `linear.comment` and `linear.close-out`: `session_id` defaults to the caller's session (`session_required`, `session_not_bound` before the dialog); the result returns `comment_sent` (sanitized) and `verify-comment` compares against the sanitized body. Make `GatedTokenStore::issue/take` `pub(super)` and add `closure::comment_core(deps, issue, text)` and `close_out_core(deps, session, issue, state, comment)` that call them; the Tauri commands wrap the same functions. The precheck rejects blank or oversized text, an unknown issue and a state that is not a team state.
 - `linear.send-issue`: precheck `SendTarget` (FRI-688) plus the readiness rule of `session.send`; `linear.reinject` is always an unsubmitted paste (`pty::paste_to_session`).
 - `linear.spawn-worktree`: compose the block, run the `session.create-worktree` core with that prompt (spawn guard, `check_create`), then bind the issue.
-- Obsidian: `integrations/vault.rs` `resolve(vault_root, path, mode)` (design D7) used by every vault command, plus `ctl::confine::protected_roots` (FRI-689). `create-project-note` target must resolve inside the vault; `quick-capture` uses `QuickCaptureWriter::append` with the configured path, which already appends. `obsidian.config-set` deserializes into `ObsidianConfig` with `deny_unknown_fields` semantics (explicit check against the field list).
-- Summaries: `summary.get` composes `summary_get_settings` core; the key path is `effect::run(store_api_key)`; `summary.set` rule predicate compares the args, not stored state.
+- Obsidian: `integrations/vault.rs` `resolve(vault_root, path, mode)` (design D7) used by every vault command, plus `ctl::confine::protected_roots` (FRI-689). `create-project-note` target must resolve inside the vault; `quick-capture` uses `QuickCaptureWriter::append` with the configured path, which already appends. `obsidian.config-set` merges into the current `ObsidianConfig`, rejects unknown fields by an explicit check against the field list, and resolves every absolute path field inside the resulting vault root through `vault::resolve` before the dialog.
+- Summaries: `summary.get` composes `summary_get_settings` core; the key path is `SecretStore` through the Local pool; `summary.set` merges; `summary.set` rule predicate compares the args, not stored state.
 - Updater: `AppPort` keeps `last_check_assets: Mutex<Vec<(name, url, size)>>` set by `updater.check`; `updater.download` resolves by name.
-- Browser: `kill-port` precheck: port in `1..=65535`; owner pid not equal to `std::process::id()` and not in the caller's ancestor chain (`ctl/caller.rs` `ProcInfo`); `port_not_found` when `port_owner` and the docker lookup are both empty. All `/proc` and `docker` calls go through `effect::run`.
+- Browser: `kill-port` precheck: port in `1..=65535`; owner pid not equal to `std::process::id()` and not in the caller's ancestor chain (`ctl/caller.rs` `ProcInfo`); `port_not_found` when `port_owner` and the docker lookup are both empty; the owner (pid and `start_time_of`, or container) is pinned with `PrecheckOutcome.pin` and re-resolved after Allow (`target_changed`). All `/proc` and `docker` calls go through `ProcessPort` on the Local pool.
 - Cross-session: cores take `&Database` and a delivery handle; `mark-seen` accepts `thread_id` or `participants`; `send` requires `caller.session`, then calls `send_to_session(...)`; update the comment at `messaging.rs:1086` to say MCP tools never clear and ctl asks first.
 - Cost: look up the session's transcript path in the database; `unknown_session` otherwise.
 
@@ -111,7 +118,7 @@ Specific plans:
 Resolution of the `Pending("FRI-690")` Tauri rows (after FRI-688 and FRI-689 land):
 
 - `Covered`: all rows in the table above map to their command: `summary_*` and the three key rows to `summary.*` (`has_summary_api_key` to `summary.get`); `setup_*` to `hooks.*`; `get_cost`, `check_session_has_commits`; `get_provider_status_detail`; `list_available_agents`, `refresh_agents`, `resolve_default_agent`; the obsidian rows (`obsidian_enabled` to `obsidian.config-get`, `list_workspace_default_pins` to `obsidian.pins`, `obsidian_watch_templates` to `obsidian.templates`); the scratchpad rows (`scratchpad_get_path` and `scratchpad_default_path` to `scratchpad.path`); the linear rows (`linear_vault_note_path` to `linear.vault-read`, `linear_request_comment_token` to `linear.comment`, `linear_request_closure_token` and `linear_execute_gated_write` to `linear.close-out`, `linear_verify_comment_landed` to `linear.verify-comment`); the browser rows; `check_system_health`, `get_current_release_notes`, `check_app_update`, `download_app_update`, `find_downloaded_update`, `collect_diagnostics`; the nine `cross_session_*` rows.
-- `NotAgentFacing`: `linear_fetch_image` ("image bytes for the webview, agents read the links in linear.issue").
+- `NotAgentFacing`: `linear_fetch_image` ("image bytes for the webview, agents read the links in linear.issue"); `linear_set_key` and `linear_clear_key` ("legacy single-key path, superseded by workspaces; use linear.add-workspace and linear.remove-workspace").
 - `Frozen`: none.
 - `search`: FRI-689. Shortcut rows: re-check that each is `Covered("ui.action")`; resolve any leftover the same way.
 
@@ -119,23 +126,23 @@ Resolution of the `Pending("FRI-690")` Tauri rows (after FRI-688 and FRI-689 lan
 
 ### 6. Docs
 
-`docs/architecture.md` (ctl integrations paragraph and `ctl/effect.rs`), `docs/shortcuts.md` (one note that `keymap.set` uses the editor validator; no binding changes).
+`docs/architecture.md` (ctl integrations paragraph and the ports), `docs/shortcuts.md` (one note that `keymap.set` uses the editor validator; no binding changes).
 
 ## Per-phase risk
 
 | Phase | Risk | Mitigation |
 |---|---|---|
 | 1 | `Precheck`, `registry()` and `dispatch` conflict with three siblings | Append-only edits, last in order; compile the union before starting |
-| 1 | `effect::run` leaks threads on slow calls | One short-lived thread per call; tests assert it ends; no pool |
+| 1 | The seam refactor changes Linear behavior | Existing tests pass unchanged before any new command is added |
 | 2 | New bounds reject a value a user had set in the file | Bounds apply to `settings.set` only; loading is unchanged |
 | 2 | `keyboard_ownership` retyped breaks an existing test | Update the settings test in the same task; values are the two the editor writes |
 | 3 | Frontend `save_config` races a Settings edit | Handlers send only changed keys; `config:changed` baseline logic of FRI-687 covers it (re-verify) |
 | 3 | Font id map drifts from the editor lists | Handler imports the same constants; a test checks every id maps |
 | 4 | Vault guard weaker than assumed (symlink, case, `..`) | Canonicalize before comparing; Red tests for each; protected-root check on the root |
-| 4 | Keyring call blocks the loop (D-Bus) | `effect::run` always; test with a 3 s fake |
+| 4 | Keyring call blocks the loop (D-Bus) | `SecretStore` through the Local pool; test with a 3 s fake |
 | 4 | `updater.download` writes before the dialog | Precheck only validates the asset; the write runs after Allow |
 | 5 | ctl exposes all conversations | Logged; MCP scope test stays green |
-| 6 | Token spent but result lost when the caller leaves | `effect::run_async` finishes the write; the outcome is logged |
+| 6 | Token spent but result lost when the caller leaves | the spawned executor finishes the write; the outcome is logged |
 | 6 | Linear mirror stale, state name not found | Error `unknown_state` lists the team's names in the hint |
 | 6 | `send-issue` into a busy session | `not_ready` with nothing pasted; same rule as `session.send` |
 | 7 | Closing test red because a sibling is unmerged | Order is fixed (this change last); the failure names the entries |

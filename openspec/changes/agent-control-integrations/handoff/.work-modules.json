@@ -1,1 +1,27 @@
-{"tier":"L","ceremony":"deep","risk_tier":"high","spec_target":"agent-control,linear-writeback,keyboard-shortcuts,cross-session-messaging","tracker":{"system":"linear","id":"FRI-690","pending":[]},"validation":"pending","planning_only":false,"iprev":{"rounds":0,"verdict":null},"interview_answers":{"agent_control_default":"off by default","enable_agent_control_or_free_mode_via_ctl":"always asks one click, even in free mode","free_mode":"off = destructive actions confirm; on = no confirmations","activity_log":"always on","external_terminals":"same-OS-user external terminals may use nergal ctl","linear_closure_token_under_ctl":"2026-12-13: Linear writes that need the human closure token are destructive ctl actions; with free mode off the one-click ctl confirmation replaces the token, with free mode on they run with no confirmation; outside ctl (Linear MCP path) the token flow is unchanged","mcp_annotations":"the MCP ctl tool is destructiveHint false, openWorldHint false (Codex); this change adds no MCP tool"},"events":[]}
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "agent-control,linear-writeback,keyboard-shortcuts,cross-session-messaging",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-690",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "agent_control_default": "off by default",
+    "enable_agent_control_or_free_mode_via_ctl": "always asks one click, even in free mode",
+    "free_mode": "off = destructive actions confirm; on = no confirmations",
+    "activity_log": "always on",
+    "external_terminals": "same-OS-user external terminals may use nergal ctl",
+    "linear_closure_token_under_ctl": "2026-12-13: Linear writes that need the human closure token are destructive ctl actions; with free mode off the one-click ctl confirmation replaces the token, with free mode on they run with no confirmation; outside ctl (Linear MCP path) the token flow is unchanged",
+    "mcp_annotations": "the MCP ctl tool is destructiveHint false, openWorldHint false (Codex); this change adds no MCP tool"
+  },
+  "events": []
+}

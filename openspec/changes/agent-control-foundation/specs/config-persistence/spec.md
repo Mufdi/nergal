@@ -40,6 +40,12 @@ Every config write made inside the running app SHALL emit the event `config:chan
 - **WHEN** `get_config_snapshot` resolves with `rev` 0 and `theme_mode: "v1-light"`
 - **THEN** the atom and the baseline SHALL hold `theme_mode: "v1-light"` and the last applied `rev` SHALL be 0
 
+#### Scenario: Config-loaded flag follows the first apply
+
+- **GIVEN** the config-loaded flag is false
+- **WHEN** the first event or snapshot is applied, whichever arrives first
+- **THEN** the flag SHALL be true and a second apply SHALL leave it true
+
 #### Scenario: Early event is not overwritten by a late snapshot
 
 - **GIVEN** the listener is attached and `config:changed` with `rev` 9 was applied

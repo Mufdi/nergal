@@ -1,33 +1,38 @@
 use tokio::sync::watch;
 
 pub struct CancelSource {
-    _tx: watch::Sender<bool>,
+    tx: watch::Sender<bool>,
 }
 
 pub struct CancelToken {
-    _rx: Option<watch::Receiver<bool>>,
+    rx: Option<watch::Receiver<bool>>,
 }
 
 pub fn channel() -> (CancelSource, CancelToken) {
     let (tx, rx) = watch::channel(false);
-    (CancelSource { _tx: tx }, CancelToken { _rx: Some(rx) })
+    (CancelSource { tx }, CancelToken { rx: Some(rx) })
 }
 
 impl CancelSource {
     pub fn cancel(&self) {
-        unimplemented!("agent-control-foundation 4.4: fire the token")
+        self.tx.send_replace(true);
     }
 }
 
 impl CancelToken {
     pub fn never() -> Self {
-        Self { _rx: None }
+        Self { rx: None }
     }
 
+    /// A dropped source is not a cancellation: only an explicit `cancel()` completes it.
     pub async fn cancelled(&mut self) {
-        unimplemented!(
-            "agent-control-foundation 4.4: complete when the source fires, never for never()"
-        )
+        let Some(rx) = self.rx.as_mut() else {
+            std::future::pending::<()>().await;
+            return;
+        };
+        if rx.wait_for(|fired| *fired).await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 

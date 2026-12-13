@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use super::CtlError;
 use super::cancel::CancelToken;
@@ -14,70 +17,210 @@ pub enum CallOrigin {
     Replay,
 }
 
+enum Slot {
+    Call(oneshot::Sender<Result<Value, CtlError>>),
+    Confirm(oneshot::Sender<ConfirmOutcome>),
+}
+
+#[derive(Default)]
+struct Inner {
+    pending: HashMap<String, Slot>,
+    ready_boot: Option<String>,
+    deferred: Vec<DeferredActivation>,
+}
+
+/// Request/response channel to the webview. `ready_boot` is the only
+/// readiness state: it is set by the webview and cleared on every page load.
 #[derive(Default)]
 pub struct CtlBridge {
-    _state: (),
+    inner: Mutex<Inner>,
+}
+
+const FRONTEND_REASONS: [&str; 6] = [
+    "unknown_theme",
+    "unknown_session",
+    "not_open",
+    "invalid_args",
+    "invalid_state",
+    "failed",
+];
+
+fn unavailable() -> CtlError {
+    CtlError::new("frontend_unavailable", "the Nergal window is not ready")
+}
+
+fn frontend_error(reply: &Value) -> CtlError {
+    let error = &reply["error"];
+    let reason = error["reason"]
+        .as_str()
+        .and_then(|reason| FRONTEND_REASONS.iter().find(|known| **known == reason))
+        .copied()
+        .unwrap_or("frontend_error");
+    let message = error["message"]
+        .as_str()
+        .unwrap_or("the window refused the command");
+    CtlError::new(reason, message)
 }
 
 impl CtlBridge {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 128 random bits: a dialog id must not be guessable from the previous one.
     pub fn random_id() -> u128 {
-        unimplemented!("agent-control-foundation 4.4: random 128-bit id")
+        uuid::Uuid::new_v4().as_u128()
+    }
+
+    fn new_id() -> String {
+        format!("{:032x}", Self::random_id())
     }
 
     pub fn frontend_ready(&self) -> bool {
-        unimplemented!("agent-control-foundation 4.4: ready_boot is some")
+        self.lock().ready_boot.is_some()
     }
 
-    pub fn set_ready(&self, _boot_id: String) -> Vec<DeferredActivation> {
-        unimplemented!("agent-control-foundation 4.4: store the boot id, drain the deferred queue")
+    pub fn set_ready(&self, boot_id: String) -> Vec<DeferredActivation> {
+        let mut inner = self.lock();
+        inner.ready_boot = Some(boot_id);
+        std::mem::take(&mut inner.deferred)
     }
 
     pub fn reset(&self) {
-        unimplemented!("agent-control-foundation 4.4: clear readiness, end every waiting entry")
+        let mut inner = self.lock();
+        inner.ready_boot = None;
+        for (_, slot) in inner.pending.drain() {
+            match slot {
+                Slot::Call(tx) => {
+                    let _ = tx.send(Err(unavailable()));
+                }
+                Slot::Confirm(tx) => {
+                    let _ = tx.send(ConfirmOutcome::Unavailable);
+                }
+            }
+        }
     }
 
     pub async fn call(
         &self,
-        _emit: &Emit,
-        _command: &str,
-        _args: Value,
-        _timeout: Duration,
+        emit: &Emit,
+        command: &str,
+        args: Value,
+        timeout: Duration,
         _origin: CallOrigin,
     ) -> Result<Value, CtlError> {
-        unimplemented!("agent-control-foundation 4.4: ctl:request and wait for ctl_respond")
+        let id = Self::new_id();
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut inner = self.lock();
+            if inner.ready_boot.is_none() {
+                return Err(unavailable());
+            }
+            inner.pending.insert(id.clone(), Slot::Call(tx));
+        }
+        emit(
+            "ctl:request",
+            json!({"id": id, "command": command, "args": args}),
+        );
+        tokio::select! {
+            reply = rx => reply.unwrap_or_else(|_| Err(unavailable())),
+            () = tokio::time::sleep(timeout) => {
+                self.lock().pending.remove(&id);
+                Err(CtlError::new(
+                    "frontend_timeout",
+                    format!("the window did not answer `{command}` in time"),
+                ))
+            }
+        }
     }
 
     pub async fn confirm(
         &self,
-        _emit: &Emit,
-        _prompt: ConfirmPrompt,
-        _timeout: Duration,
-        _cancel: &mut CancelToken,
+        emit: &Emit,
+        prompt: ConfirmPrompt,
+        timeout: Duration,
+        cancel: &mut CancelToken,
     ) -> ConfirmOutcome {
-        unimplemented!("agent-control-foundation 4.4: ctl:confirm, select reply, timeout, cancel")
+        let id = Self::new_id();
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut inner = self.lock();
+            if inner.ready_boot.is_none() {
+                return ConfirmOutcome::Unavailable;
+            }
+            inner.pending.insert(id.clone(), Slot::Confirm(tx));
+        }
+        emit(
+            "ctl:confirm",
+            json!({
+                "id": id,
+                "caller_label": prompt.caller_label,
+                "command": prompt.command,
+                "args_pretty": prompt.args_pretty,
+                "why": prompt.why,
+            }),
+        );
+        let outcome = tokio::select! {
+            reply = rx => return reply.unwrap_or(ConfirmOutcome::Unavailable),
+            () = tokio::time::sleep(timeout) => ConfirmOutcome::TimedOut,
+            () = cancel.cancelled() => ConfirmOutcome::Cancelled,
+        };
+        self.lock().pending.remove(&id);
+        emit("ctl:confirm-cancel", json!({"id": id}));
+        outcome
     }
 
-    pub fn respond(&self, _id: &str, _reply: Value) -> bool {
-        unimplemented!(
-            "agent-control-foundation 4.4: resolve the pending entry, ignore unknown ids"
-        )
+    /// Returns false for an id that is unknown, answered, expired or reset.
+    pub fn respond(&self, id: &str, reply: Value) -> bool {
+        let Some(slot) = self.lock().pending.remove(id) else {
+            return false;
+        };
+        match slot {
+            Slot::Call(tx) => {
+                let answer = if reply["ok"] == Value::Bool(true) {
+                    Ok(reply["result"].clone())
+                } else {
+                    Err(frontend_error(&reply))
+                };
+                let _ = tx.send(answer);
+            }
+            Slot::Confirm(tx) => {
+                let outcome = if reply["allow"] == Value::Bool(true) {
+                    ConfirmOutcome::Allow
+                } else {
+                    ConfirmOutcome::Deny
+                };
+                let _ = tx.send(outcome);
+            }
+        }
+        true
     }
 
-    pub fn defer_activation(&self, _activation: DeferredActivation) {
-        unimplemented!("agent-control-foundation 4.4: in-memory deferred queue")
+    pub fn defer_activation(&self, activation: DeferredActivation) {
+        self.lock().deferred.push(activation);
     }
 
-    pub fn take_deferred(&self, _session_id: &str) -> Option<DeferredActivation> {
-        unimplemented!("agent-control-foundation 4.4: take one deferred entry")
+    pub fn take_deferred(&self, session_id: &str) -> Option<DeferredActivation> {
+        let mut inner = self.lock();
+        let at = inner
+            .deferred
+            .iter()
+            .position(|entry| entry.session.id == session_id)?;
+        Some(inner.deferred.remove(at))
     }
 
     pub fn drain_deferred(&self) -> Vec<DeferredActivation> {
-        unimplemented!("agent-control-foundation 4.4: take every deferred entry")
+        std::mem::take(&mut self.lock().deferred)
     }
 }
 
-pub fn check_respond_origin(_label: &str) -> Result<(), String> {
-    unimplemented!("agent-control-foundation 9.2: only the main webview may answer")
+/// A child webview (the browser panel) must never answer a dialog.
+pub fn check_respond_origin(label: &str) -> Result<(), String> {
+    if label == "main" {
+        Ok(())
+    } else {
+        Err("only the main window may answer".to_string())
+    }
 }
 
 #[cfg(test)]

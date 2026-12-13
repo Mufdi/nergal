@@ -23,8 +23,8 @@ pub fn run() -> anyhow::Result<()> {
     rt.block_on(run_async())
 }
 
-async fn run_async() -> anyhow::Result<()> {
-    let hint = std::env::var("NERGAL_SESSION_ID")
+pub(crate) fn session_hint() -> Option<String> {
+    std::env::var("NERGAL_SESSION_ID")
         .ok()
         .filter(|s| !s.is_empty())
         .or_else(|| {
@@ -39,7 +39,11 @@ async fn run_async() -> anyhow::Result<()> {
         // restricted by SIP; `None` there is expected and non-fatal.
         .or_else(|| {
             crate::platform_proc::ancestor_env(&["NERGAL_SESSION_ID", "CLAUDE_CODE_SESSION_ID"], 8)
-        });
+        })
+}
+
+async fn run_async() -> anyhow::Result<()> {
+    let hint = session_hint();
 
     let mut origin: Option<Origin> = None;
 

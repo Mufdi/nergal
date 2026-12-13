@@ -8,7 +8,7 @@ import { NO_SESSION_PANEL_KEY } from "./panelCollapse";
 import { pinnedNotesMapAtom } from "./pinnedNotes";
 import { toastsAtom } from "./toast";
 
-export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession";
+export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession" | "agentactivity";
 
 export type PanelCategory = "document" | "tool";
 
@@ -30,6 +30,7 @@ export function viewPanelLabel(view: TabType): string {
     "linear-issue": "Issue",
     "linear-vault-issue": "Issue",
     crosssession: "Cross-session",
+    agentactivity: "Agent activity",
   };
   return labels[view];
 }
@@ -51,6 +52,7 @@ export const PANEL_CATEGORY_MAP: Record<TabType, PanelCategory> = {
   "linear-issue": "document",
   "linear-vault-issue": "document",
   crosssession: "tool",
+  agentactivity: "tool",
 };
 
 export interface Tab {
@@ -69,7 +71,7 @@ export interface TabState {
   previewTabId: string | null;
 }
 
-const SINGLETON_TYPES: TabType[] = ["git", "browser", "clickup", "linear", "crosssession"];
+const SINGLETON_TYPES: TabType[] = ["git", "browser", "clickup", "linear", "crosssession", "agentactivity"];
 const defaultTabState: TabState = { tabs: [], activeTabId: null, previewTabId: null };
 
 export const expandRightPanelAtom = atom(0);

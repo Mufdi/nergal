@@ -194,27 +194,29 @@ pub fn summary_set_settings(
     api_base_url: Option<String>,
     api_model: Option<String>,
 ) -> Result<(), String> {
-    let mut config = Config::load();
-    config.summary.backend = backend;
-    config.summary.agent_command = agent_command;
-    config.summary.api_base_url = api_base_url;
-    config.summary.api_model = api_model;
-    config.save().map_err(|e| format!("{e:#}"))
+    Config::update(|config| {
+        config.summary.backend = backend;
+        config.summary.agent_command = agent_command;
+        config.summary.api_base_url = api_base_url;
+        config.summary.api_model = api_model;
+        Ok(())
+    })
 }
 
 /// Per-project opt-out: add/remove a project from `disabled_projects`.
 #[tauri::command]
 pub fn summary_set_project_disabled(project_path: String, disabled: bool) -> Result<(), String> {
-    let mut config = Config::load();
     let key = Config::canonicalize_project_path(std::path::Path::new(&project_path));
-    let list = &mut config.summary.disabled_projects;
-    let present = list.iter().any(|p| p == &key);
-    if disabled && !present {
-        list.push(key);
-    } else if !disabled && present {
-        list.retain(|p| p != &key);
-    }
-    config.save().map_err(|e| format!("{e:#}"))
+    Config::update(|config| {
+        let list = &mut config.summary.disabled_projects;
+        let present = list.iter().any(|p| p == &key);
+        if disabled && !present {
+            list.push(key);
+        } else if !disabled && present {
+            list.retain(|p| p != &key);
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]

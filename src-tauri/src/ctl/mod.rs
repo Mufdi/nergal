@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod app_host;
 pub mod authorize;
 pub mod auto_approve;
 pub mod bridge;
@@ -18,11 +19,12 @@ pub mod spawn_guard;
 pub(crate) mod fake_host;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::config::ConfigHandle;
+use crate::db::ActivityEntry;
 use crate::mcp::{CallerInfo, DaemonContext};
 
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(90);
@@ -56,6 +58,7 @@ pub struct CtlRuntime {
     pub proc_info: Arc<dyn caller::ProcInfo>,
     pub confirm_gate: Arc<confirm_gate::ConfirmGate>,
     pub spawn_guard: Arc<spawn_guard::SpawnGuard>,
+    pub side_effects: Arc<dyn commands::settings::SideEffects>,
 }
 
 impl CtlRuntime {
@@ -70,7 +73,16 @@ impl CtlRuntime {
             proc_info,
             confirm_gate: Arc::new(confirm_gate::ConfirmGate::default()),
             spawn_guard: Arc::new(spawn_guard::SpawnGuard::default()),
+            side_effects: Arc::new(commands::AppSideEffects::headless()),
         }
+    }
+
+    pub fn with_side_effects(
+        mut self,
+        side_effects: Arc<dyn commands::settings::SideEffects>,
+    ) -> Self {
+        self.side_effects = side_effects;
+        self
     }
 
     pub fn for_tests(
@@ -90,17 +102,274 @@ impl CtlRuntime {
     }
 }
 
+fn outcome_for(reason: &str) -> &'static str {
+    match reason {
+        "agent_control_disabled"
+        | "confirmation_denied"
+        | "confirmation_timeout"
+        | "confirmation_pending"
+        | "confirmation_cooldown"
+        | "rate_limited"
+        | "worktree_limit" => "refused",
+        _ => "error",
+    }
+}
+
+#[derive(Default)]
+struct Audit {
+    destructive: bool,
+    confirmation: Option<authorize::Confirmation>,
+    cancelled: bool,
+}
+
+fn error_envelope(command: &str, error: &CtlError) -> Value {
+    json!({
+        "ok": false,
+        "command": command,
+        "error": {
+            "reason": error.reason,
+            "message": error.message,
+            "hint": error.hint,
+        },
+    })
+}
+
 /// Runs one `nergal/ctl` call and returns the JSON envelope
 /// (`{ok, command, result}` or `{ok:false, command, error:{reason,message,hint}}`).
 pub async fn execute(
-    _ctx: &DaemonContext,
-    _caller: &CallerInfo,
-    _params: &Value,
-    _cancel: cancel::CancelToken,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    params: &Value,
+    mut cancel: cancel::CancelToken,
 ) -> Value {
-    unimplemented!(
-        "agent-control-foundation 7.5: lookup, validate, decide, precheck, admit, confirm, run, record"
-    )
+    let started = Instant::now();
+    let requested = params.get("command").and_then(Value::as_str).unwrap_or("");
+    let args = match params.get("args") {
+        Some(Value::Null) | None => json!({}),
+        Some(other) => other.clone(),
+    };
+    let spec = registry::find(requested).filter(|spec| spec.public);
+    let command = match spec {
+        Some(spec) => spec.name.to_string(),
+        None => redact::bounded_command(requested),
+    };
+
+    let mut audit = Audit::default();
+    let result = match spec {
+        Some(spec) => run_call(ctx, caller, spec, &args, &mut cancel, &mut audit).await,
+        None => Err(
+            CtlError::new("unknown_command", format!("no command named `{command}`"))
+                .with_hint("run `nergal ctl help` to list the commands"),
+        ),
+    };
+
+    let (outcome, error_reason) = match &result {
+        Ok(_) => ("ok", None),
+        Err(_) if audit.cancelled => ("cancelled", Some("confirmation_cancelled")),
+        Err(e) => (outcome_for(e.reason), Some(e.reason)),
+    };
+    let confirmation = audit
+        .confirmation
+        .unwrap_or(authorize::Confirmation::NotNeeded);
+    activity::record(
+        &ctx.db,
+        &*ctx.ctl.host,
+        ActivityEntry {
+            id: 0,
+            ts_ms: auto_approve::now_ms(),
+            transport: "cli".into(),
+            caller_kind: match caller.kind() {
+                crate::mcp::CallerKind::Session => "session",
+                crate::mcp::CallerKind::External => "external",
+            }
+            .into(),
+            caller_session_id: caller.session.clone(),
+            caller_label: redact::bounded_label(&caller.label),
+            command: command.clone(),
+            args_summary: redact::args_summary(&command, &args),
+            destructive: audit.destructive,
+            confirmation: confirmation.as_str().into(),
+            outcome: outcome.into(),
+            error_reason: error_reason.map(str::to_string),
+            duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        },
+    );
+
+    match result {
+        Ok(value) => json!({"ok": true, "command": command, "result": value}),
+        Err(error) => error_envelope(&command, &error),
+    }
+}
+
+async fn run_call(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    spec: &'static registry::CommandSpec,
+    args: &Value,
+    cancel: &mut cancel::CancelToken,
+    audit: &mut Audit,
+) -> Result<Value, CtlError> {
+    schema::validate(&(spec.args_schema)(), args)
+        .map_err(|message| CtlError::new("invalid_args", message))?;
+
+    let stored = ctx.ctl.config.load_read_only().agent_control;
+    let (confirm, confirmation_if_run) = match authorize::decide(spec, args, stored) {
+        authorize::Decision::Refuse(error) => return Err(error),
+        authorize::Decision::Run {
+            destructive,
+            confirm,
+            confirmation_if_run,
+        } => {
+            audit.destructive = destructive;
+            (confirm, confirmation_if_run)
+        }
+    };
+
+    if spec.precheck == Some(registry::Precheck::CreateWorktree) {
+        if !ctx.ctl.host.frontend_ready() {
+            return Err(CtlError::new(
+                "frontend_unavailable",
+                "the Nergal window is not ready",
+            ));
+        }
+        commands::session::check_create(ctx, caller, args).await?;
+    }
+
+    let mut authorized = commands::agent_control::AuthorizedOn::default();
+    if confirm {
+        let kind = if spec.name == "agent-control.set" {
+            confirm_gate::ConfirmKind::Switch
+        } else {
+            confirm_gate::ConfirmKind::Destructive
+        };
+        let permit = ctx
+            .ctl
+            .confirm_gate
+            .admit(kind, &caller.key(), Instant::now())?;
+        let prompt = host::ConfirmPrompt {
+            caller_label: redact::bounded_label(&caller.label),
+            command: spec.name.to_string(),
+            args_pretty: serde_json::to_string_pretty(args).unwrap_or_default(),
+            why: why_text(spec),
+        };
+        let outcome = ctx.ctl.host.confirm(prompt, CONFIRM_TIMEOUT, cancel).await;
+        permit.finish(outcome, Instant::now());
+        let (confirmation, refusal) = match outcome {
+            host::ConfirmOutcome::Allow => (authorize::Confirmation::Confirmed, None),
+            host::ConfirmOutcome::Deny => (
+                authorize::Confirmation::Denied,
+                Some(CtlError::new(
+                    "confirmation_denied",
+                    "the user denied the call",
+                )),
+            ),
+            host::ConfirmOutcome::TimedOut => (
+                authorize::Confirmation::TimedOut,
+                Some(CtlError::new(
+                    "confirmation_timeout",
+                    "the user did not answer in time",
+                )),
+            ),
+            host::ConfirmOutcome::Cancelled => {
+                audit.cancelled = true;
+                (
+                    authorize::Confirmation::Cancelled,
+                    Some(CtlError::new(
+                        "confirmation_cancelled",
+                        "the caller went away while the dialog was open",
+                    )),
+                )
+            }
+            host::ConfirmOutcome::Unavailable => (
+                authorize::Confirmation::Unavailable,
+                Some(CtlError::new(
+                    "frontend_unavailable",
+                    "the Nergal window is not ready to ask the user",
+                )),
+            ),
+        };
+        audit.confirmation = Some(confirmation);
+        if let Some(refusal) = refusal {
+            return Err(refusal);
+        }
+        if spec.name != "agent-control.set"
+            && !ctx.ctl.config.load_read_only().agent_control.enabled
+        {
+            return Err(CtlError::new(
+                "agent_control_disabled",
+                "agent control was turned off while the dialog was open",
+            ));
+        }
+        authorized = commands::agent_control::AuthorizedOn {
+            enabled: args.get("enabled") == Some(&Value::Bool(true)) && !stored.enabled,
+            free_mode: args.get("free_mode") == Some(&Value::Bool(true)) && !stored.free_mode,
+        };
+    } else {
+        audit.confirmation = Some(confirmation_if_run);
+    }
+
+    dispatch(ctx, caller, spec, args, authorized).await
+}
+
+fn why_text(spec: &registry::CommandSpec) -> String {
+    match spec.destructive {
+        registry::DestructiveRule::Depends { when, .. } => {
+            format!("This call is sensitive: {when}.")
+        }
+        _ => "This call is sensitive.".to_string(),
+    }
+}
+
+async fn dispatch(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    spec: &'static registry::CommandSpec,
+    args: &Value,
+    authorized: commands::agent_control::AuthorizedOn,
+) -> Result<Value, CtlError> {
+    use commands::{agent_control, session, settings, workspace};
+    match spec.name {
+        "help" => help(ctx, args),
+        "agent-control.status" => Ok(agent_control::status(ctx)),
+        "agent-control.set" => agent_control::set(ctx, caller, args, authorized),
+        "settings.list" => Ok(settings::list(&ctx.ctl.config)),
+        "settings.get" => settings::get(&ctx.ctl.config, args),
+        "settings.set" => settings::set(&ctx.ctl.config, &*ctx.ctl.side_effects, args),
+        "workspace.list" => workspace::list(ctx),
+        "session.list" => session::list(ctx, args).await,
+        "session.create-worktree" => session::create_worktree(ctx, caller, args).await,
+        "session.open" => session::open(ctx, args).await,
+        "session.close" => session::close(ctx, args).await,
+        "activity.list" => agent_control::activity_list(ctx, args),
+        _ if spec.executor == registry::Executor::Frontend => {
+            ctx.ctl
+                .host
+                .frontend_call(
+                    spec.name,
+                    args.clone(),
+                    Duration::from_secs(spec.timeout_secs),
+                )
+                .await
+        }
+        other => Err(CtlError::new(
+            "internal",
+            format!("`{other}` has no executor"),
+        )),
+    }
+}
+
+fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
+    let stored = ctx.ctl.config.load_read_only().agent_control;
+    let mut listing = registry::help_json(Some(stored), true);
+    if let Some(topic) = args.get("command").and_then(Value::as_str) {
+        let spec = registry::find(topic)
+            .filter(|spec| spec.public)
+            .ok_or_else(|| {
+                CtlError::new("unknown_command", format!("no command named `{topic}`"))
+            })?;
+        listing["commands"] = json!([spec.to_json()]);
+    }
+    Ok(listing)
 }
 
 #[cfg(test)]

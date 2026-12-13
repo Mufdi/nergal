@@ -401,6 +401,7 @@ pub fn run() {
     // Agent-spawned-worktree gate: shared between the MCP daemon (the request
     // tools) and the Tauri gate commands (the human approval path).
     let worktree_gate = crate::mcp::worktree_sessions::WorktreeGateState::default();
+    let ctl_bridge: std::sync::Arc<crate::ctl::bridge::CtlBridge> = std::sync::Arc::default();
 
     // Take the EventSink receiver from the bootstrap'd runtime state — the
     // consumer task is spawned from the Tauri setup callback below where
@@ -519,8 +520,23 @@ pub fn run() {
         .manage(linear::writeback::WritebackRegistry::default())
         .manage(linear::closure::GatedTokenStore::default())
         .manage(PendingDeepLinks::default())
+        .manage(ctl_bridge.clone())
         .manage(ReconciledWorktrees(Mutex::new(demoted_worktrees)))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+                && let Some(bridge) = webview.try_state::<std::sync::Arc<crate::ctl::bridge::CtlBridge>>()
+            {
+                bridge.reset();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            // Agent control (agent-control-foundation)
+            commands::ctl_respond,
+            commands::ctl_frontend_ready,
+            commands::agent_control_set,
+            commands::agent_activity_list,
+            commands::get_config_snapshot,
             // PTY commands
             pty::start_claude_session,
             pty::kill_session_pty,
@@ -822,6 +838,11 @@ pub fn run() {
         ])
         .setup(move |app| {
             sentinel_arm.arm();
+            let config_events = app.handle().clone();
+            config::set_change_listener(Some(Arc::new(move |cfg, rev| {
+                let _ = config_events
+                    .emit("config:changed", serde_json::json!({"rev": rev, "config": cfg}));
+            })));
             // Managed state outlives setup (the FnOnce closure drops its captures on return) and
             // lives until the app exits, which keeps the flock held for the whole process.
             app.manage(LogOwner {
@@ -948,12 +969,23 @@ pub fn run() {
                 let mcp_agents = agent_state.clone();
                 let mcp_app = app_handle.clone();
                 let mcp_worktree_gate = worktree_gate.clone();
+                let mcp_ctl_bridge = ctl_bridge.clone();
                 tauri::async_runtime::spawn(async move {
                     let path = crate::mcp::socket_path();
                     match crate::platform::PlatformListener::bind(&path) {
                         Ok(listener) => {
                             let ctx = crate::mcp::DaemonContext {
-                                ctl: crate::ctl::CtlRuntime::headless(),
+                                ctl: crate::ctl::CtlRuntime::new(
+                                    std::sync::Arc::new(crate::ctl::app_host::AppCtlHost::new(
+                                        mcp_app.clone(),
+                                        mcp_ctl_bridge,
+                                    )),
+                                    crate::config::ConfigHandle::app(),
+                                    crate::ctl::caller::default_proc_info(),
+                                )
+                                .with_side_effects(std::sync::Arc::new(
+                                    crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
+                                )),
                                 db: mcp_db,
                                 agents: mcp_agents,
                                 delivery: std::sync::Arc::new(

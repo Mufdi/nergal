@@ -87,6 +87,7 @@ export interface Workspace {
 }
 
 // Core atoms
+export const workspacesHydratedAtom = atom(false);
 export const workspacesAtom = atom<Workspace[]>([]);
 
 export const sessionNameMapAtom = atom(

@@ -1,5 +1,6 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::config::AgentControlConfig;
 use crate::ctl::CtlError;
 use crate::mcp::{CallerInfo, DaemonContext};
 
@@ -10,19 +11,84 @@ pub struct AuthorizedOn {
     pub free_mode: bool,
 }
 
-pub fn status(_ctx: &DaemonContext) -> Value {
-    unimplemented!("agent-control-foundation 6.5: both switches")
+fn state_json(state: AgentControlConfig) -> Value {
+    json!({ "enabled": state.enabled, "free_mode": state.free_mode })
 }
 
+pub fn status(ctx: &DaemonContext) -> Value {
+    state_json(ctx.ctl.config.load_read_only().agent_control)
+}
+
+enum Stop {
+    Refused(CtlError),
+    Unchanged(AgentControlConfig),
+}
+
+/// The write recomputes, against the freshly loaded state, which switches go
+/// from off to on: the user may have changed them since the call was decided.
 pub fn set(
-    _ctx: &DaemonContext,
-    _caller: &CallerInfo,
-    _args: &Value,
-    _authorized: AuthorizedOn,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    authorized: AuthorizedOn,
 ) -> Result<Value, CtlError> {
-    unimplemented!(
-        "agent-control-foundation 6.5: locked write, recompute false-to-true set, emit ctl:switch-changed"
-    )
+    let want_enabled = args.get("enabled").and_then(Value::as_bool);
+    let want_free = args.get("free_mode").and_then(Value::as_bool);
+    let mut stop = None;
+    let written = ctx.ctl.config.update(|config| {
+        let current = config.agent_control;
+        let next = AgentControlConfig {
+            enabled: want_enabled.unwrap_or(current.enabled),
+            free_mode: want_free.unwrap_or(current.free_mode),
+        };
+        let turns_on_enabled = next.enabled && !current.enabled;
+        let turns_on_free = next.free_mode && !current.free_mode;
+        if (turns_on_enabled && !authorized.enabled) || (turns_on_free && !authorized.free_mode) {
+            stop = Some(Stop::Refused(CtlError::new(
+                "invalid_state",
+                "the switch state changed since the call was approved",
+            )));
+            return Err(String::new());
+        }
+        if want_free == Some(true) && !next.enabled {
+            stop = Some(Stop::Refused(CtlError::new(
+                "invalid_state",
+                "free mode cannot be on while agent control is off",
+            )));
+            return Err(String::new());
+        }
+        if next == current {
+            stop = Some(Stop::Unchanged(current));
+            return Err(String::new());
+        }
+        config.agent_control = next;
+        Ok(next)
+    });
+    match (written, stop) {
+        (Ok(next), _) => {
+            ctx.ctl.host.emit(
+                "ctl:switch-changed",
+                json!({
+                    "caller_label": caller.label,
+                    "enabled": next.enabled,
+                    "free_mode": next.free_mode,
+                }),
+            );
+            Ok(state_json(next))
+        }
+        (Err(_), Some(Stop::Unchanged(current))) => Ok(state_json(current)),
+        (Err(_), Some(Stop::Refused(refusal))) => Err(refusal),
+        (Err(message), None) => Err(CtlError::new("failed", message)),
+    }
+}
+
+pub fn activity_list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+    let before_id = args.get("before_id").and_then(Value::as_i64);
+    let entries = ctx
+        .with_db(|db| db.list_agent_activity(limit, before_id))
+        .map_err(|e| CtlError::new("failed", format!("{e:#}")))?;
+    Ok(json!({ "entries": entries }))
 }
 
 #[cfg(test)]

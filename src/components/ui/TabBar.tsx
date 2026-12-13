@@ -21,6 +21,7 @@ import {
   ScrollText,
   Globe,
   MessagesSquare,
+  Bot,
   MoreHorizontal,
   Pin,
   X,
@@ -47,6 +48,7 @@ const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; classNa
   "linear-issue": LinearIcon,
   "linear-vault-issue": ObsidianIcon,
   crosssession: MessagesSquare,
+  agentactivity: Bot,
 };
 
 export function TabBar() {

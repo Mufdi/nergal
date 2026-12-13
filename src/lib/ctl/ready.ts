@@ -1,3 +1,3 @@
-export function shouldReportReady(_listenersAttached: boolean, _hydrated: boolean): boolean {
-  throw new Error("not implemented");
+export function shouldReportReady(listenersAttached: boolean, hydrated: boolean): boolean {
+  return listenersAttached && hydrated;
 }

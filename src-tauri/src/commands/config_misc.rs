@@ -19,6 +19,7 @@ pub fn get_config() -> Result<Config, String> {
 /// back (e.g. flip the AI-summary backend to `Off`). They are dropped from the
 /// frontend payload so the on-disk value always wins.
 const BACKEND_OWNED_CONFIG_KEYS: &[&str] = &[
+    "agent_control",
     "summary",
     "cross_session",
     "agent_spawned_worktrees",
@@ -33,9 +34,10 @@ const BACKEND_OWNED_CONFIG_KEYS: &[&str] = &[
 /// commands remain the single source of truth for them.
 #[tauri::command]
 pub fn save_config(config: serde_json::Value) -> Result<(), String> {
-    merge_config_over(Config::load(), &config)?
-        .save()
-        .map_err(|e| e.to_string())
+    Config::update(|current| {
+        *current = merge_config_over(current.clone(), &config)?;
+        Ok(())
+    })
 }
 
 /// Overlay a frontend config object onto `base`, skipping backend-owned keys so
@@ -107,17 +109,7 @@ pub fn notification_level_patch(raw: Option<&str>, level: &str) -> Result<String
 
 #[tauri::command]
 pub fn set_notification_level(level: String) -> Result<(), String> {
-    let path = Config::config_path();
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.to_string()),
-    };
-    let patched = notification_level_patch(raw.as_deref(), &level)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    crate::atomic_write::write_atomic(&path, patched).map_err(|e| e.to_string())
+    Config::patch_raw(|raw| notification_level_patch(raw, &level))
 }
 
 #[tauri::command]

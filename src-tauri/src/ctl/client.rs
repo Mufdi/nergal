@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
+
+use crate::mcp::transport;
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 100;
 
@@ -16,30 +18,277 @@ pub struct CtlInvocation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageError(pub String);
 
-pub fn parse_ctl_argv(_argv: &[String]) -> Result<CtlInvocation, UsageError> {
-    unimplemented!("agent-control-foundation 8.2: one left-to-right scan of the raw tail")
+pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
+    let mut json = false;
+    let mut timeout_secs = DEFAULT_TIMEOUT_SECS;
+    let mut args_flag: Option<Value> = None;
+    let mut command: Option<String> = None;
+    let mut topic: Option<String> = None;
+    let mut pairs = Map::new();
+    let mut only_positionals = false;
+    let mut iter = argv.iter();
+
+    while let Some(token) = iter.next() {
+        if !only_positionals && token.starts_with("--") {
+            if token == "--" {
+                only_positionals = true;
+                continue;
+            }
+            let (name, inline) = match token.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_string())),
+                None => (token.as_str(), None),
+            };
+            let mut value = |flag: &str| {
+                inline
+                    .clone()
+                    .or_else(|| iter.next().cloned())
+                    .ok_or_else(|| UsageError(format!("{flag} needs a value")))
+            };
+            match name {
+                "--json" => json = true,
+                "--timeout" => {
+                    let raw = value("--timeout")?;
+                    timeout_secs = raw
+                        .parse()
+                        .map_err(|_| UsageError(format!("--timeout needs seconds, got '{raw}'")))?;
+                }
+                "--args" => {
+                    let raw = value("--args")?;
+                    let parsed: Value = serde_json::from_str(&raw)
+                        .map_err(|e| UsageError(format!("--args is not valid JSON: {e}")))?;
+                    if !parsed.is_object() {
+                        return Err(UsageError("--args must be a JSON object".into()));
+                    }
+                    args_flag = Some(parsed);
+                }
+                "--help" => return Err(UsageError("usage: nergal ctl <command> [key=value ...] [--args JSON] [--json] [--timeout SECS]; run `nergal ctl help` for the commands".into())),
+                other => return Err(UsageError(format!("unknown flag {other}"))),
+            }
+            continue;
+        }
+        if let Some((key, raw)) = token.split_once('=')
+            && !key.is_empty()
+        {
+            let parsed = if only_positionals {
+                Value::String(raw.to_string())
+            } else {
+                serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()))
+            };
+            pairs.insert(key.to_string(), parsed);
+        } else if command.is_none() {
+            command = Some(token.clone());
+        } else if command.as_deref() == Some("help") && topic.is_none() {
+            topic = Some(token.clone());
+        } else {
+            return Err(UsageError(format!("unexpected argument '{token}'")));
+        }
+    }
+
+    let mut args = match args_flag {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    args.extend(pairs);
+    Ok(CtlInvocation {
+        command: command.unwrap_or_else(|| "help".into()),
+        args: Value::Object(args),
+        json,
+        timeout_secs,
+        help_topic: topic,
+    })
 }
 
 /// 0 ok, 1 command error, 2 usage, 3 app not running or outdated, 4 refusal.
-pub fn exit_code(_envelope: &Value) -> i32 {
-    unimplemented!("agent-control-foundation 8.2: map the envelope reason to an exit code")
+pub fn exit_code(envelope: &Value) -> i32 {
+    if envelope["ok"].as_bool().unwrap_or(false) {
+        return 0;
+    }
+    match envelope["error"]["reason"].as_str().unwrap_or_default() {
+        "usage" => 2,
+        "app_not_running" | "app_outdated" => 3,
+        "agent_control_disabled"
+        | "confirmation_denied"
+        | "confirmation_timeout"
+        | "confirmation_pending"
+        | "confirmation_cooldown"
+        | "rate_limited"
+        | "worktree_limit" => 4,
+        _ => 1,
+    }
 }
 
-pub fn usage_envelope(_err: &UsageError) -> Value {
-    unimplemented!("agent-control-foundation 8.2: {{ok:false, error:{{reason:usage}}}}")
+fn failure(command: &str, reason: &str, message: &str, hint: &str) -> Value {
+    json!({
+        "ok": false,
+        "command": command,
+        "error": {"reason": reason, "message": message, "hint": hint},
+    })
 }
 
-/// Sends one invocation to the daemon at `socket` and returns the envelope to print.
+pub fn usage_envelope(err: &UsageError) -> Value {
+    failure(
+        "",
+        "usage",
+        &err.0,
+        "Run `nergal ctl help` for the command list.",
+    )
+}
+
+fn offline_help(app_running: bool) -> Value {
+    json!({
+        "ok": true,
+        "command": "help",
+        "result": super::registry::help_json(None, app_running),
+    })
+}
+
+async fn exchange(
+    stream: &mut crate::platform::PlatformStream,
+    request: &Value,
+) -> anyhow::Result<Value> {
+    let bytes = serde_json::to_vec(request)?;
+    transport::write_frame(stream, &bytes).await?;
+    let frame = transport::read_frame(stream)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("daemon closed the connection"))?;
+    Ok(serde_json::from_slice(&frame)?)
+}
+
+async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) -> Value {
+    let is_help = inv.command == "help";
+    let Ok(mut stream) = crate::platform::PlatformStream::connect(socket).await else {
+        return if is_help {
+            offline_help(false)
+        } else {
+            failure(
+                &inv.command,
+                "app_not_running",
+                "Nergal is not running.",
+                "Start the Nergal app, then retry.",
+            )
+        };
+    };
+
+    let mut init_params = json!({});
+    if let Some(hint) = session_hint {
+        init_params["_nergal_session_hint"] = json!(hint);
+    }
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init_params});
+    if exchange(&mut stream, &init).await.is_err() {
+        return failure(
+            &inv.command,
+            "app_not_running",
+            "Nergal did not answer.",
+            "Restart the Nergal app, then retry.",
+        );
+    }
+
+    let args = match (&inv.help_topic, is_help) {
+        (Some(topic), true) => json!({"command": topic}),
+        _ => inv.args.clone(),
+    };
+    let call = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "nergal/ctl",
+        "params": {"command": inv.command, "args": args},
+    });
+    let reply = match exchange(&mut stream, &call).await {
+        Ok(reply) => reply,
+        Err(e) => {
+            return failure(
+                &inv.command,
+                "failed",
+                &format!("{e:#}"),
+                "Retry the command.",
+            );
+        }
+    };
+    if let Some(result) = reply.get("result") {
+        return result.clone();
+    }
+    let code = reply["error"]["code"].as_i64().unwrap_or_default();
+    if code == -32601 {
+        if is_help {
+            return offline_help(true);
+        }
+        return failure(
+            &inv.command,
+            "app_outdated",
+            "The running Nergal does not support `nergal ctl`.",
+            "Update and restart the Nergal app.",
+        );
+    }
+    failure(
+        &inv.command,
+        "failed",
+        reply["error"]["message"].as_str().unwrap_or("daemon error"),
+        "Retry the command.",
+    )
+}
+
 pub async fn run_invocation(
-    _inv: &CtlInvocation,
-    _socket: &Path,
-    _session_hint: Option<&str>,
+    inv: &CtlInvocation,
+    socket: &Path,
+    session_hint: Option<&str>,
 ) -> Value {
-    unimplemented!("agent-control-foundation 8.2: initialize, nergal/ctl, timeout, fallbacks")
+    let limit = std::time::Duration::from_secs(inv.timeout_secs);
+    match tokio::time::timeout(limit, talk(inv, socket, session_hint)).await {
+        Ok(envelope) => envelope,
+        Err(_) => failure(
+            &inv.command,
+            "client_timeout",
+            &format!("No answer within {} s.", inv.timeout_secs),
+            "The command may still be running in the app; raise --timeout.",
+        ),
+    }
 }
 
-pub fn run(_argv: Vec<String>) -> i32 {
-    unimplemented!("agent-control-foundation 8.2: parse, connect, print, exit code")
+fn render(envelope: &Value) -> String {
+    if envelope["ok"].as_bool().unwrap_or(false) {
+        return serde_json::to_string_pretty(&envelope["result"]).unwrap_or_default();
+    }
+    let error = &envelope["error"];
+    let mut text = format!(
+        "error [{}]: {}",
+        error["reason"].as_str().unwrap_or("failed"),
+        error["message"].as_str().unwrap_or_default()
+    );
+    if let Some(hint) = error["hint"].as_str().filter(|h| !h.is_empty()) {
+        text.push_str(&format!("\nhint: {hint}"));
+    }
+    text
+}
+
+pub fn run(argv: Vec<String>) -> i32 {
+    let (inv, envelope) = match parse_ctl_argv(&argv) {
+        Ok(inv) => {
+            let envelope = match tokio::runtime::Runtime::new() {
+                Ok(rt) => {
+                    let hint = crate::mcp::shim::session_hint();
+                    rt.block_on(run_invocation(
+                        &inv,
+                        &crate::mcp::socket_path(),
+                        hint.as_deref(),
+                    ))
+                }
+                Err(e) => failure(&inv.command, "failed", &format!("runtime: {e}"), ""),
+            };
+            (Some(inv), envelope)
+        }
+        Err(usage) => (None, usage_envelope(&usage)),
+    };
+
+    let as_json = inv.as_ref().is_some_and(|i| i.json);
+    let ok = envelope["ok"].as_bool().unwrap_or(false);
+    if as_json {
+        println!("{}", serde_json::to_string(&envelope).unwrap_or_default());
+    } else if ok {
+        println!("{}", render(&envelope));
+    } else {
+        eprintln!("{}", render(&envelope));
+    }
+    exit_code(&envelope)
 }
 
 #[cfg(test)]

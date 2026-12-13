@@ -1,6 +1,7 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::config::ConfigHandle;
+use super::settable::{self, Route};
+use crate::config::{Config, ConfigHandle};
 use crate::ctl::CtlError;
 
 /// Dedicated logic for keys with side effects, injected so tests never touch agent configs.
@@ -8,24 +9,109 @@ pub trait SideEffects: Send + Sync {
     fn apply(&self, key: &str, handle: &ConfigHandle, value: &Value) -> Result<(), String>;
 }
 
-pub fn list(_handle: &ConfigHandle) -> Value {
-    unimplemented!(
-        "agent-control-foundation 6.5: allowlisted keys as {{key, type, value, destructive}}"
-    )
+fn config_json(handle: &ConfigHandle) -> Value {
+    serde_json::to_value(handle.load_read_only()).unwrap_or(Value::Null)
 }
 
-pub fn get(_handle: &ConfigHandle, _args: &Value) -> Result<Value, CtlError> {
-    unimplemented!("agent-control-foundation 6.5: whole config or the value at a dot path")
+fn at_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.').try_fold(root, |node, part| node.get(part))
+}
+
+pub fn list(handle: &ConfigHandle) -> Value {
+    let config = config_json(handle);
+    let entries: Vec<Value> = settable::SETTABLE
+        .iter()
+        .map(|setting| {
+            json!({
+                "key": setting.path,
+                "type": setting.kind.type_name(),
+                "value": at_path(&config, setting.path).cloned().unwrap_or(Value::Null),
+                "destructive": setting.destructive,
+            })
+        })
+        .collect();
+    json!({ "settings": entries })
+}
+
+pub fn get(handle: &ConfigHandle, args: &Value) -> Result<Value, CtlError> {
+    let config = config_json(handle);
+    let Some(key) = args.get("key").and_then(Value::as_str) else {
+        return Ok(json!({ "value": config }));
+    };
+    match at_path(&config, key) {
+        Some(value) => Ok(json!({ "key": key, "value": value })),
+        None => Err(CtlError::new(
+            "unknown_setting",
+            format!("no setting named `{key}`"),
+        )),
+    }
+}
+
+fn refuse_unlisted(key: &str) -> CtlError {
+    if let Some(hint) = settable::refusal_hint(key) {
+        return CtlError::new("not_settable", format!("`{key}` cannot be set here"))
+            .with_hint(hint);
+    }
+    let defaults = serde_json::to_value(Config::default()).unwrap_or(Value::Null);
+    if at_path(&defaults, key).is_some() {
+        CtlError::new(
+            "not_settable",
+            format!("`{key}` is not on the settable list"),
+        )
+        .with_hint("run settings.list to see what can be set")
+    } else {
+        CtlError::new("unknown_setting", format!("no setting named `{key}`"))
+    }
+}
+
+fn set_at_path(root: &mut Value, path: &str, value: Value) -> Option<()> {
+    let mut parts: Vec<&str> = path.split('.').collect();
+    let last = parts.pop()?;
+    let mut node = root;
+    for part in parts {
+        node = node.get_mut(part)?;
+    }
+    node.as_object_mut()?.insert(last.to_string(), value);
+    Some(())
 }
 
 pub fn set(
-    _handle: &ConfigHandle,
-    _effects: &dyn SideEffects,
-    _args: &Value,
+    handle: &ConfigHandle,
+    effects: &dyn SideEffects,
+    args: &Value,
 ) -> Result<Value, CtlError> {
-    unimplemented!(
-        "agent-control-foundation 6.5: exact allowlist lookup, type check, write or side effect"
-    )
+    let key = args
+        .get("key")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CtlError::new("invalid_args", "`key` is required"))?;
+    let value = args
+        .get("value")
+        .cloned()
+        .ok_or_else(|| CtlError::new("invalid_args", "`value` is required"))?;
+    let setting = settable::lookup(key).ok_or_else(|| refuse_unlisted(key))?;
+    if !setting.kind.accepts(&value) {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!(
+                "`{key}` expects a value of type {}",
+                setting.kind.type_name()
+            ),
+        ));
+    }
+
+    let outcome = match setting.route {
+        Route::SideEffect => effects.apply(key, handle, &value),
+        Route::Plain => handle.update(|config| {
+            let mut tree = serde_json::to_value(&*config).map_err(|e| e.to_string())?;
+            set_at_path(&mut tree, key, value.clone())
+                .ok_or_else(|| format!("`{key}` is not in the config"))?;
+            *config = serde_json::from_value::<Config>(tree)
+                .map_err(|e| format!("`{key}` rejects that value: {e}"))?;
+            Ok(())
+        }),
+    };
+    outcome.map_err(|message| CtlError::new("failed", message))?;
+    Ok(json!({ "key": key, "value": value }))
 }
 
 #[cfg(test)]

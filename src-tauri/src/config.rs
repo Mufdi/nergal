@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -282,7 +283,7 @@ impl ConfigHandle {
     pub fn app() -> Self {
         Self {
             path: Config::config_path(),
-            notify: Arc::new(|_, _| {}),
+            notify: Arc::new(global_notify),
         }
     }
 
@@ -294,16 +295,31 @@ impl ConfigHandle {
         Config::load_read_only_from(&self.path)
     }
 
-    pub fn update<T>(
-        &self,
-        _f: impl FnOnce(&mut Config) -> Result<T, String>,
-    ) -> Result<T, String> {
-        unimplemented!("agent-control-foundation 2.3: locked update over the handle path")
+    pub fn update<T>(&self, f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        Config::update_at(&self.path, &*self.notify, f)
     }
 }
 
-pub fn set_change_listener(_listener: Option<ConfigNotifier>) {
-    unimplemented!("agent-control-foundation 2.3: clearable global change listener")
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static REV: AtomicU64 = AtomicU64::new(0);
+static LISTENER: RwLock<Option<ConfigNotifier>> = RwLock::new(None);
+
+fn lock_writes() -> MutexGuard<'static, ()> {
+    WRITE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn global_notify(cfg: &Config, rev: u64) {
+    let listener = LISTENER
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if let Some(listener) = listener {
+        listener(cfg, rev);
+    }
+}
+
+pub fn set_change_listener(listener: Option<ConfigNotifier>) {
+    *LISTENER.write().unwrap_or_else(PoisonError::into_inner) = listener;
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -601,57 +617,71 @@ impl Config {
         }
     }
 
-    /// Save config to disk.
-    pub fn save(&self) -> anyhow::Result<()> {
-        let path = Self::config_path();
+    pub(crate) fn save_to(&self, path: &Path) -> anyhow::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(self)?;
-        crate::atomic_write::write_atomic(&path, json)?;
+        crate::atomic_write::write_atomic(path, json)?;
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn save_to(&self, _path: &Path) -> anyhow::Result<()> {
-        unimplemented!("agent-control-foundation 2.3: save to an explicit path")
-    }
-
-    #[allow(dead_code)]
+    /// Every config write funnels through here: load-change-save under one
+    /// process-wide lock, so a concurrent writer can never restore a value
+    /// another writer just changed (the kill switch above all). Nothing is
+    /// written or announced when `f` fails.
     pub(crate) fn update_at<T>(
-        _path: &Path,
-        _notify: &dyn Fn(&Config, u64),
-        _f: impl FnOnce(&mut Config) -> Result<T, String>,
+        path: &Path,
+        notify: &dyn Fn(&Config, u64),
+        f: impl FnOnce(&mut Config) -> Result<T, String>,
     ) -> Result<T, String> {
-        unimplemented!("agent-control-foundation 2.3: locked load-change-save with rev and notify")
+        let _guard = lock_writes();
+        let mut cfg = Self::load_from(path);
+        let value = f(&mut cfg)?;
+        cfg.save_to(path).map_err(|e| format!("{e:#}"))?;
+        let rev = REV.fetch_add(1, Ordering::SeqCst) + 1;
+        notify(&cfg, rev);
+        Ok(value)
     }
 
-    pub fn update<T>(_f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
-        unimplemented!("agent-control-foundation 2.3: update over the app config path")
+    pub fn update<T>(f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        Self::update_at(&Self::config_path(), &global_notify, f)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn patch_raw_at(
-        _path: &Path,
-        _notify: &dyn Fn(&Config, u64),
-        _f: impl FnOnce(Option<&str>) -> Result<String, String>,
+        path: &Path,
+        notify: &dyn Fn(&Config, u64),
+        f: impl FnOnce(Option<&str>) -> Result<String, String>,
     ) -> Result<(), String> {
-        unimplemented!("agent-control-foundation 2.3: locked raw patch with notify")
+        let _guard = lock_writes();
+        let raw = match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let patched = f(raw.as_deref())?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        crate::atomic_write::write_atomic(path, patched).map_err(|e| e.to_string())?;
+        let rev = REV.fetch_add(1, Ordering::SeqCst) + 1;
+        notify(&Self::load_read_only_from(path), rev);
+        Ok(())
     }
 
-    pub fn patch_raw(
-        _f: impl FnOnce(Option<&str>) -> Result<String, String>,
-    ) -> Result<(), String> {
-        unimplemented!("agent-control-foundation 2.3: raw patch over the app config path")
+    pub fn patch_raw(f: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<(), String> {
+        Self::patch_raw_at(&Self::config_path(), &global_notify, f)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn snapshot_at(_path: &Path) -> (u64, Config) {
-        unimplemented!("agent-control-foundation 2.3: rev and config read under the lock")
+    /// Reading the rev under the write lock pairs it with a config no newer
+    /// than the rev, so the frontend can order a snapshot against events.
+    pub(crate) fn snapshot_at(path: &Path) -> (u64, Config) {
+        let _guard = lock_writes();
+        (REV.load(Ordering::SeqCst), Self::load_read_only_from(path))
     }
 
     pub fn snapshot() -> (u64, Config) {
-        unimplemented!("agent-control-foundation 2.3: snapshot over the app config path")
+        Self::snapshot_at(&Self::config_path())
     }
 
     /// Canonicalize a project path so [`Self::agent_overrides`] is keyed

@@ -36,6 +36,13 @@ fn ctl_respond_takes_the_calling_webview() {
         if entry.path().extension().is_none_or(|e| e != "rs") {
             continue;
         }
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.ends_with("_tests.rs"))
+        {
+            continue;
+        }
         let src = std::fs::read_to_string(entry.path()).unwrap();
         if let Some(at) = src.find("fn ctl_respond(") {
             let signature = &src[at..];

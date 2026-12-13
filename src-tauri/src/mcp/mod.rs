@@ -69,9 +69,17 @@ pub fn socket_path() -> PathBuf {
 /// controls whether agents have the shim wired at all.
 #[tauri::command]
 pub fn mcp_set_enabled(enabled: bool) -> Result<(), String> {
-    let mut config = Config::load();
-    config.mcp_server_enabled = enabled;
-    config.save().map_err(|e| format!("{e:#}"))?;
+    mcp_set_enabled_with(&crate::config::ConfigHandle::app(), enabled)
+}
+
+pub fn mcp_set_enabled_with(
+    handle: &crate::config::ConfigHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    handle.update(|config| {
+        config.mcp_server_enabled = enabled;
+        Ok(())
+    })?;
     let res = if enabled {
         registration::register()
     } else {
@@ -109,12 +117,12 @@ pub enum CallerKind {
 }
 
 impl CallerInfo {
-    pub fn new(
-        _session: Option<String>,
-        _label: impl Into<String>,
-        _peer_pid: Option<u32>,
-    ) -> Self {
-        unimplemented!("agent-control-foundation 7.4: cut the label to 80 characters")
+    pub fn new(session: Option<String>, label: impl Into<String>, peer_pid: Option<u32>) -> Self {
+        Self {
+            session,
+            label: crate::ctl::redact::bounded_label(&label.into()),
+            peer_pid,
+        }
     }
 
     pub fn none() -> Self {
@@ -126,11 +134,19 @@ impl CallerInfo {
     }
 
     pub fn kind(&self) -> CallerKind {
-        unimplemented!("agent-control-foundation 7.4: session when a session id is known")
+        if self.session.is_some() {
+            CallerKind::Session
+        } else {
+            CallerKind::External
+        }
     }
 
+    /// Limits are per caller; every external caller shares one key because
+    /// a pid is not an identity.
     pub fn key(&self) -> String {
-        unimplemented!("agent-control-foundation 7.4: session id, or one shared external key")
+        self.session
+            .clone()
+            .unwrap_or_else(|| "external".to_string())
     }
 }
 
@@ -231,14 +247,27 @@ async fn run_blocking_tool(
     }
 }
 
-/// Runs a side-effecting tool body on the blocking pool with no timeout, so an
-/// abandoned closure can never leave an orphan request behind.
-#[cfg_attr(not(test), allow(dead_code))]
+/// Runs a side-effecting tool body to completion with no timeout, so an
+/// abandoned closure can never leave an orphan request behind. A dedicated
+/// thread, not `spawn_blocking`: the effect can run minutes and must not hold
+/// a blocking-pool slot or stall a paused test clock.
 async fn run_blocking_effect(
-    _id: Option<Value>,
-    _f: impl FnOnce() -> Value + Send + 'static,
+    id: Option<Value>,
+    f: impl FnOnce() -> Value + Send + 'static,
 ) -> JsonRpcResponse {
-    unimplemented!("agent-control-foundation 5.7: spawn_blocking, await the join handle, tool_ok")
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("ctl-effect".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        });
+    if let Err(e) = spawned {
+        return err(id, INTERNAL_ERROR, &format!("tool task failed: {e}"), None);
+    }
+    match rx.await {
+        Ok(value) => tool_ok(id, value),
+        Err(e) => err(id, INTERNAL_ERROR, &format!("tool task failed: {e}"), None),
+    }
 }
 
 /// The MCP `initialize` result — the single source the shim mirrors in degraded
@@ -472,10 +501,21 @@ pub fn tool_definitions() -> Vec<Value> {
 pub async fn dispatch_with_caller(
     ctx: &DaemonContext,
     identity: Option<&str>,
-    _caller: &CallerInfo,
+    caller: &CallerInfo,
     enabled: bool,
     req: &JsonRpcRequest,
 ) -> JsonRpcResponse {
+    // Agent control has its own switch, so it does not follow `enabled`.
+    if req.method == "nergal/ctl" {
+        let envelope = crate::ctl::execute(
+            ctx,
+            caller,
+            &req.params,
+            crate::ctl::cancel::CancelToken::never(),
+        )
+        .await;
+        return ok(req.id.clone(), envelope);
+    }
     dispatch(ctx, identity, enabled, req).await
 }
 
@@ -595,28 +635,40 @@ pub async fn dispatch(
                     let prompt = args.get("prompt").and_then(|v| v.as_str());
                     match (workspace_id, prompt) {
                         (Some(workspace_id), Some(prompt)) => {
-                            let branch_name = args.get("branch_name").and_then(|v| v.as_str());
-                            let agent = args.get("agent").and_then(|v| v.as_str());
+                            let branch_name = args
+                                .get("branch_name")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
+                            let agent = args
+                                .get("agent")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
                             let launch_options = args
                                 .get("launch_options")
                                 .cloned()
                                 .and_then(|v| serde_json::from_value(v).ok());
                             let cfg = Config::load().agent_spawned_worktrees;
                             let control = ctx.ctl.config.load_read_only().agent_control;
-                            tool_ok(
-                                req.id.clone(),
+                            let (ctx, requester, workspace_id, prompt) = (
+                                ctx.clone(),
+                                requester.to_string(),
+                                workspace_id.to_string(),
+                                prompt.to_string(),
+                            );
+                            run_blocking_effect(req.id.clone(), move || {
                                 worktree_sessions::create_worktree_session(
-                                    ctx,
+                                    &ctx,
                                     &cfg,
                                     &control,
-                                    requester,
-                                    workspace_id,
-                                    prompt,
-                                    branch_name,
-                                    agent,
+                                    &requester,
+                                    &workspace_id,
+                                    &prompt,
+                                    branch_name.as_deref(),
+                                    agent.as_deref(),
                                     launch_options,
-                                ),
-                            )
+                                )
+                            })
+                            .await
                         }
                         _ => err(
                             req.id.clone(),
@@ -632,22 +684,28 @@ pub async fn dispatch(
                     };
                     match args.get("session_id").and_then(|v| v.as_str()) {
                         Some(session_id) => {
-                            let message = args.get("message").and_then(|v| v.as_str());
+                            let message = args
+                                .get("message")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
                             let config = Config::load();
                             let cfg = config.agent_spawned_worktrees;
+                            let cross_enabled = config.cross_session.enabled;
                             let control = ctx.ctl.config.load_read_only().agent_control;
-                            tool_ok(
-                                req.id.clone(),
+                            let (ctx, requester, session_id) =
+                                (ctx.clone(), requester.to_string(), session_id.to_string());
+                            run_blocking_effect(req.id.clone(), move || {
                                 worktree_sessions::request_session_resume(
-                                    ctx,
+                                    &ctx,
                                     &cfg,
                                     &control,
-                                    requester,
-                                    session_id,
-                                    message,
-                                    config.cross_session.enabled,
-                                ),
-                            )
+                                    &requester,
+                                    &session_id,
+                                    message.as_deref(),
+                                    cross_enabled,
+                                )
+                            })
+                            .await
                         }
                         None => err(
                             req.id.clone(),
@@ -824,12 +882,10 @@ impl ConnIdentity {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn peer_pid(&self) -> Option<u32> {
         self.peer_pid
     }
 
-    #[allow(dead_code)]
     pub(crate) fn recorded_start_time(&self) -> Option<u64> {
         self.recorded_start_time
     }
@@ -924,6 +980,49 @@ async fn handle_connection(
         }
         // JSON-RPC notifications (no id) get no response.
         let is_notification = req.id.is_none();
+        if req.method == "nergal/ctl" {
+            // An outside terminal is a normal ctl caller, not a misconfiguration to warn about.
+            conn_identity.warned = true;
+            let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
+            let caller = crate::ctl::caller::classify_caller(
+                &ctx.agents,
+                identity,
+                conn_identity.peer_pid(),
+                conn_identity.recorded_start_time(),
+                &*ctx.ctl.proc_info,
+                &|id| {
+                    ctx.with_db(|db| db.find_session(id))
+                        .ok()
+                        .flatten()
+                        .map(|session| session.name)
+                },
+            );
+            let (source, token) = crate::ctl::cancel::channel();
+            let call = crate::ctl::execute(&ctx, &caller, &req.params, token);
+            tokio::pin!(call);
+            let mut probe = [0u8; 1];
+            let envelope = tokio::select! {
+                value = &mut call => Some(value),
+                _ = tokio::io::AsyncReadExt::read(&mut stream, &mut probe) => {
+                    // The client closed (or misbehaved): let the call unwind so
+                    // it closes its dialog and logs `cancelled`, then drop the connection.
+                    source.cancel();
+                    let _ = (&mut call).await;
+                    None
+                }
+            };
+            let Some(envelope) = envelope else { break };
+            if is_notification {
+                continue;
+            }
+            if write_response(&mut stream, &ok(req.id.clone(), envelope))
+                .await
+                .is_err()
+            {
+                break;
+            }
+            continue;
+        }
         let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
         let enabled = Config::load().mcp_server_enabled;
         let resp = dispatch(&ctx, identity.as_deref(), enabled, &req).await;

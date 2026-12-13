@@ -2639,6 +2639,14 @@ pub fn queue_session_prompt(
     session_id: String,
     prompt: String,
 ) -> Result<(), String> {
+    queue_session_prompt_inner(&state, session_id, prompt)
+}
+
+pub fn queue_session_prompt_inner(
+    state: &PtyManager,
+    session_id: String,
+    prompt: String,
+) -> Result<(), String> {
     if prompt.is_empty() {
         return Ok(());
     }

@@ -37,6 +37,7 @@ import { LinearVaultIssueTab } from "@/components/linear/LinearVaultIssueTab";
 import type { VaultIssueTarget } from "@/stores/linearVaultTab";
 import { LinearPanel } from "@/components/linear/LinearPanel";
 import { CrossSessionPanel } from "@/components/crosssession/CrossSessionPanel";
+import { AgentActivityPanel } from "@/components/agentactivity/AgentActivityPanel";
 import { VaultNoteFinder } from "@/components/obsidian/VaultNoteFinder";
 import * as terminalService from "@/components/terminal/terminalService";
 import { CodeEditor } from "@/components/editor/CodeEditor";
@@ -444,6 +445,8 @@ function ViewPanelContent({ view }: { view: TabType }) {
       return <LinearPanel />;
     case "crosssession":
       return <CrossSessionPanel />;
+    case "agentactivity":
+      return <AgentActivityPanel />;
     default:
       return null;
   }

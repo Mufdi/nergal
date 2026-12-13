@@ -978,9 +978,17 @@ pub(crate) fn crossmsg_new_payload_or_fallback(
 /// is the only writer — a general `save_config` never clobbers the tuning fields.
 #[tauri::command]
 pub fn cross_session_set_enabled(enabled: bool) -> Result<(), String> {
-    let mut config = Config::load();
-    config.cross_session.enabled = enabled;
-    config.save().map_err(|e| format!("{e:#}"))
+    cross_session_set_enabled_with(&crate::config::ConfigHandle::app(), enabled)
+}
+
+pub fn cross_session_set_enabled_with(
+    handle: &crate::config::ConfigHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    handle.update(|config| {
+        config.cross_session.enabled = enabled;
+        Ok(())
+    })
 }
 
 /// All cross-session threads (the panel roster), newest-first.

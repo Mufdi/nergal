@@ -54,23 +54,55 @@ pub fn default_proc_info() -> Arc<dyn ProcInfo> {
     }
 }
 
-pub fn external_label(
-    _peer_pid: u32,
-    _recorded_start: Option<u64>,
-    _proc: &dyn ProcInfo,
-) -> String {
-    unimplemented!("agent-control-foundation 7.4: first non-nergal process in the chain")
+const CHAIN_DEPTH: usize = 16;
+
+/// The socket peer is the `nergal ctl` process, so the label comes from the
+/// first process of the chain that is not `nergal`.
+pub fn external_label(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn ProcInfo) -> String {
+    let bare = format!("external (pid {peer_pid})");
+    if !peer_is_unchanged(peer_pid, recorded_start, proc) {
+        return bare;
+    }
+    std::iter::once(peer_pid)
+        .chain(proc.ancestors(peer_pid, CHAIN_DEPTH))
+        .find_map(|pid| {
+            let exe = proc.exe_name(pid)?;
+            (exe != "nergal").then(|| format!("external: {exe} (pid {pid})"))
+        })
+        .unwrap_or(bare)
+}
+
+/// A reused pid would otherwise label an unrelated process.
+fn peer_is_unchanged(peer_pid: u32, recorded_start: Option<u64>, proc: &dyn ProcInfo) -> bool {
+    recorded_start.is_some() && proc.start_time(peer_pid) == recorded_start
 }
 
 pub fn classify_caller(
-    _agents: &AgentRuntimeState,
-    _resolved: Option<String>,
-    _peer_pid: Option<u32>,
-    _recorded_start: Option<u64>,
-    _proc: &dyn ProcInfo,
-    _session_name: &dyn Fn(&str) -> Option<String>,
+    agents: &AgentRuntimeState,
+    resolved: Option<String>,
+    peer_pid: Option<u32>,
+    recorded_start: Option<u64>,
+    proc: &dyn ProcInfo,
+    session_name: &dyn Fn(&str) -> Option<String>,
 ) -> CallerInfo {
-    unimplemented!("agent-control-foundation 7.4: session, unverified session or external")
+    let name_of = |id: &str| session_name(id).unwrap_or_else(|| id.to_string());
+    if let Some(id) = resolved {
+        let label = name_of(&id);
+        return CallerInfo::new(Some(id), label, peer_pid);
+    }
+    let Some(pid) = peer_pid else {
+        return CallerInfo::new(None, "external", None);
+    };
+    if peer_is_unchanged(pid, recorded_start, proc) {
+        let chain: Vec<u32> = std::iter::once(pid)
+            .chain(proc.ancestors(pid, CHAIN_DEPTH))
+            .collect();
+        if let Some(id) = agents.ancestor_session(&chain) {
+            let label = format!("unverified: {}", name_of(&id));
+            return CallerInfo::new(Some(id), label, peer_pid);
+        }
+    }
+    CallerInfo::new(None, external_label(pid, recorded_start, proc), peer_pid)
 }
 
 #[cfg(test)]

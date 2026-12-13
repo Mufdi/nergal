@@ -46,6 +46,12 @@ pub(crate) fn derive_worktree_slug(name: &str, ts: u64) -> String {
     format!("{slug}-{ts}")
 }
 
+/// Like [`derive_worktree_slug`] with a per-build counter, so builds in the
+/// same second never share a directory.
+pub(crate) fn derive_worktree_slug_unique(name: &str, ts: u64, n: u32) -> String {
+    format!("{}-{n}", derive_worktree_slug(name, ts))
+}
+
 /// Subscribe the dynamic plan watcher to a freshly created CC session's
 /// plans dir (shared by `create_session` and the ClickUp spawn-worktree
 /// verb). Logged, never fatal.

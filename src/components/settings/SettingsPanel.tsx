@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { configAtom, settingsRequestedSectionAtom } from "@/stores/config";
+import { configAtom, configBaselineAtom, settingsRequestedSectionAtom } from "@/stores/config";
+import { changedConfigKeys } from "@/lib/configMerge";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableAgentsAtom, type AgentDetection } from "@/stores/agent";
 import { invoke } from "@/lib/tauri";
@@ -3356,7 +3357,12 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   }
 
   function handleSave() {
-    invoke("save_config", { config }).catch(() => {});
+    const changed = changedConfigKeys(config, appStore.get(configBaselineAtom));
+    if (Object.keys(changed).length > 0) {
+      invoke("save_config", { config: changed })
+        .then(() => appStore.set(configBaselineAtom, (prev) => ({ ...prev, ...changed })))
+        .catch(() => {});
+    }
     // Per-workspace OpenSpec override rides the same Save (it lives in the DB,
     // not the global config). Skip a no-op write; match-default clears it.
     const od = appStore.get(openspecDirDraftAtom);

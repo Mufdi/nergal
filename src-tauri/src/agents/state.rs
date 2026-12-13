@@ -665,14 +665,8 @@ impl AgentRuntimeState {
         hint: Option<&str>,
         ancestors: &[u32],
     ) -> Result<String, CallerError> {
-        let bound = ancestors
-            .iter()
-            .find_map(|pid| {
-                self.live_ptys
-                    .iter()
-                    .find(|e| e.shell_pid == Some(*pid))
-                    .map(|e| e.key().clone())
-            })
+        let bound = self
+            .ancestor_session(ancestors)
             .ok_or(CallerError::Unidentified)?;
         match hint {
             None => Ok(bound),
@@ -682,10 +676,13 @@ impl AgentRuntimeState {
     }
 
     /// The live session whose PTY shell is the nearest ancestor, ignoring any hint.
-    pub fn ancestor_session(&self, _ancestors: &[u32]) -> Option<String> {
-        unimplemented!(
-            "agent-control-foundation 7.4: repeat the live_ptys ancestor scan without the hint check"
-        )
+    pub fn ancestor_session(&self, ancestors: &[u32]) -> Option<String> {
+        ancestors.iter().find_map(|pid| {
+            self.live_ptys
+                .iter()
+                .find(|e| e.shell_pid == Some(*pid))
+                .map(|e| e.key().clone())
+        })
     }
 
     pub fn mark_dead(&self, session_id: &str) -> bool {

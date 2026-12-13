@@ -2,13 +2,8 @@ import { atom, type getDefaultStore } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { toastsAtom } from "./toast";
 import type { SessionPlacement } from "@/lib/sessionOpenIntent";
-import {
-  workspacesAtom,
-  activeSessionIdAtom,
-  freshSessionsAtom,
-  expandedWorkspaceIdsAtom,
-  type Session,
-} from "./workspace";
+import { addAndPlaceSessionAction, openSessionAction } from "./sessionPlacement";
+import { activeSessionIdAtom, expandedWorkspaceIdsAtom, type Session } from "./workspace";
 
 type Store = ReturnType<typeof getDefaultStore>;
 
@@ -79,19 +74,7 @@ export async function approveWorktreeRequest(
       editedPreset: editedPreset ?? null,
       editedAgent: editedAgent ?? null,
     });
-    if (!isResume) {
-      // New session: add it to its workspace and mark it fresh ("new" spawn).
-      store.set(workspacesAtom, (prev) =>
-        prev.map((w) =>
-          w.id === session.workspace_id ? { ...w, sessions: [...w.sessions, session] } : w,
-        ),
-      );
-      store.set(freshSessionsAtom, (prev) => new Set([...prev, session.id]));
-    }
-    // Resume: the session already lives in workspacesAtom; NOT marking it fresh
-    // makes the terminal activate it in resume ("continue") mode.
-    store.set(expandedWorkspaceIdsAtom, (prev) => new Set([...(prev ?? []), session.workspace_id]));
-    store.set(activeSessionIdAtom, session.id);
+    activateApprovedSession(store, session, isResume ? "resume" : "create", "focused");
     store.set(toastsAtom, {
       message: isResume ? `Resumed: ${session.name}` : `Worktree session: ${session.name}`,
       description: isResume
@@ -112,14 +95,23 @@ export async function approveWorktreeRequest(
 
 export type ActivationKind = "create" | "resume";
 
+/// A create is added and marked fresh so it spawns in "new" mode; a resume is
+/// activated WITHOUT the fresh mark so the terminal resumes it in "continue" mode.
 export function activateApprovedSession(
-  _store: Store,
-  _session: Session,
-  _kind: ActivationKind,
-  _placement: SessionPlacement,
-  _capacity?: number,
+  store: Store,
+  session: Session,
+  kind: ActivationKind,
+  placement: SessionPlacement,
+  capacity = 1,
 ): void {
-  throw new Error("not implemented");
+  if (kind === "create") {
+    store.set(addAndPlaceSessionAction, { session, placement, capacity });
+  } else if (placement === "beside") {
+    store.set(openSessionAction, { sessionId: session.id, placement, capacity });
+  } else {
+    store.set(activeSessionIdAtom, session.id);
+  }
+  store.set(expandedWorkspaceIdsAtom, (prev) => new Set([...(prev ?? []), session.workspace_id]));
 }
 
 export async function denyWorktreeRequest(store: Store, requestId: string): Promise<void> {

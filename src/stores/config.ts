@@ -9,7 +9,7 @@ export const settingsOpenAtom = atom(false);
 /// toast's "Open About" button) instead of landing on the default.
 export const settingsRequestedSectionAtom = atom<string | null>(null);
 
-export const configAtom = atom<Config>({
+const DEFAULT_CONFIG: Config = {
   claude_binary: "claude",
   transcripts_directory: "",
   hook_socket_path: "",
@@ -34,6 +34,11 @@ export const configAtom = atom<Config>({
   reading_mode_terminal: false,
   reading_mode_markdown: false,
   reading_mode_full_width_tables: true,
-});
+};
+
+export const configAtom = atom<Config>(DEFAULT_CONFIG);
+
+export const configBaselineAtom = atom<Config>(DEFAULT_CONFIG);
+export const configRevAtom = atom<number | null>(null);
 
 export const configLoadedAtom = atom(false);

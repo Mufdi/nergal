@@ -17,6 +17,7 @@ import {
 } from "@/stores/shortcuts";
 import {
   workspacesAtom,
+  workspacesHydratedAtom,
   activeSessionIdAtom,
   sessionLaunchModeAtom,
   freshSessionsAtom,
@@ -157,7 +158,7 @@ export function useSidebarController(collapsed: boolean) {
         if (ws.length > 0 && expandedFromAtom === null) {
           setExpandedAtom(new Set([ws[0].id]));
         }
-        void restoreLayoutOnce(ws);
+        void restoreLayoutOnce(ws).finally(() => appStore.set(workspacesHydratedAtom, true));
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps

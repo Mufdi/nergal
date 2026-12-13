@@ -60,7 +60,13 @@ export function getActiveConfirm(): ActiveConfirm | null {
 
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
+    const { signal } = opts;
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
     const entry: ActiveConfirm = { opts, resolve };
+    signal?.addEventListener("abort", () => abortConfirm(entry), { once: true });
     if (active) {
       queue.push(entry);
     } else {
@@ -68,6 +74,17 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
       emit();
     }
   });
+}
+
+function abortConfirm(entry: ActiveConfirm): void {
+  if (active === entry) {
+    resolveConfirm(false);
+    return;
+  }
+  const index = queue.indexOf(entry);
+  if (index === -1) return;
+  queue.splice(index, 1);
+  entry.resolve(false);
 }
 
 /// Resolve the active confirm and advance the queue. Called by `<ConfirmHost/>`.

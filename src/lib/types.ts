@@ -80,6 +80,13 @@ export interface Config {
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;
   notification_level?: "all" | "waiting" | "none";
+  /// Backend-owned; toggled via agent_control_set and never written back by Save.
+  agent_control?: AgentControlConfig;
+}
+
+export interface AgentControlConfig {
+  enabled: boolean;
+  free_mode: boolean;
 }
 
 export interface CrossSessionConfig {

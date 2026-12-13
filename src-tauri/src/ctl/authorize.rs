@@ -39,7 +39,7 @@ pub enum Decision {
     },
 }
 
-const RUNS_WHILE_OFF: [&str; 3] = ["help", "agent-control.status", "agent-control.set"];
+pub(crate) const RUNS_WHILE_OFF: [&str; 3] = ["help", "agent-control.status", "agent-control.set"];
 
 pub fn decide(spec: &CommandSpec, args: &Value, cfg: AgentControlConfig) -> Decision {
     if !cfg.enabled && !RUNS_WHILE_OFF.contains(&spec.name) {

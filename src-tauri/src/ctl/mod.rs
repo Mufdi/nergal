@@ -242,6 +242,15 @@ async fn run_call(
 ) -> Result<Value, CtlError> {
     schema::validate(&(spec.args_schema)(), args)
         .map_err(|message| CtlError::new("invalid_args", message))?;
+    if let Some(field) = redact::oversized_executing_field(spec.name, args) {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!(
+                "`{field}` runs as code and is longer than {} characters, more than the user can review",
+                redact::EXECUTING_TEXT_MAX
+            ),
+        ));
+    }
 
     let stored = ctx.ctl.config.load_read_only().agent_control;
     let (confirm, confirmation_if_run) = match authorize::decide(spec, args, stored) {
@@ -292,7 +301,11 @@ async fn run_call(
             caller_label: redact::bounded_label(&caller.label),
             command: spec.name.to_string(),
             args_pretty: redact::confirm_args(args),
-            why: format!("{}\n{}", caller_identity(caller), why_text(spec)),
+            why: format!(
+                "{}\n{}",
+                caller_identity(caller, &*ctx.ctl.proc_info),
+                why_text(spec)
+            ),
         };
         let outcome = ctx.ctl.host.confirm(prompt, CONFIRM_TIMEOUT, cancel).await;
         permit.finish(outcome, Instant::now());
@@ -334,14 +347,6 @@ async fn run_call(
         if let Some(refusal) = refusal {
             return Err(refusal);
         }
-        if spec.name != "agent-control.set"
-            && !ctx.ctl.config.load_read_only().agent_control.enabled
-        {
-            return Err(CtlError::new(
-                "agent_control_disabled",
-                "agent control was turned off while the dialog was open",
-            ));
-        }
         authorized = commands::agent_control::AuthorizedOn {
             enabled: args.get("enabled") == Some(&Value::Bool(true)) && !stored.enabled,
             free_mode: args.get("free_mode") == Some(&Value::Bool(true))
@@ -349,6 +354,15 @@ async fn run_call(
         };
     } else {
         audit.confirmation = Some(confirmation_if_run);
+    }
+
+    if !authorize::RUNS_WHILE_OFF.contains(&spec.name)
+        && !ctx.ctl.config.load_read_only().agent_control.enabled
+    {
+        return Err(CtlError::new(
+            "agent_control_disabled",
+            "agent control was turned off while the call was waiting",
+        ));
     }
 
     dispatch(ctx, caller, spec, args, authorized).await
@@ -381,14 +395,29 @@ fn open_escalates(found: anyhow::Result<Option<crate::models::Session>>, live: b
 
 /// The label of a session caller is a name its own agent picked, so the dialog also states
 /// what the caller really is.
-fn caller_identity(caller: &CallerInfo) -> String {
-    match &caller.session {
+fn caller_identity(caller: &CallerInfo, proc: &dyn caller::ProcInfo) -> String {
+    let mut text = match &caller.session {
         Some(id) => format!(
             "Caller kind: session\nSession id: {}",
             redact::bounded_label(id)
         ),
+        None if caller.is_unattributed() => {
+            "Caller kind: unattributed (inside Nergal, no session accounts for it)\nSession id: none"
+                .to_string()
+        }
         None => "Caller kind: external\nSession id: none".to_string(),
+    };
+    if let Some(pid) = caller.peer_pid {
+        let exe = proc
+            .exe_path(pid)
+            .or_else(|| proc.exe_name(pid))
+            .unwrap_or_else(|| "unknown".to_string());
+        text.push_str(&format!("\nProcess: {} (pid {pid})", redact::visible(&exe)));
+        if caller::is_orphan_chain(pid, proc) {
+            text.push_str("\nOrphan chain: yes, the process that started the caller is gone");
+        }
     }
+    text
 }
 
 fn why_text(spec: &registry::CommandSpec) -> String {
@@ -467,3 +496,7 @@ mod execute_open_tests;
 #[cfg(test)]
 #[path = "execute_audit_tests.rs"]
 mod execute_audit_tests;
+
+#[cfg(test)]
+#[path = "execute_security2_tests.rs"]
+mod execute_security2_tests;

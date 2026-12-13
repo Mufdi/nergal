@@ -138,6 +138,8 @@ pub static NOT_SETTABLE: &[(&str, &str)] = &[
     ),
 ];
 
+pub const EXECUTING: [&str; 3] = ["claude_binary", "default_shell", "summary.agent_command"];
+
 pub fn lookup(path: &str) -> Option<&'static SettableKey> {
     SETTABLE.iter().find(|key| key.path == path)
 }

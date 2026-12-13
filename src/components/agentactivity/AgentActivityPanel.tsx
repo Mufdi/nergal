@@ -1,3 +1,4 @@
+import { peerDetail } from "@/lib/agentActivityPeer";
 import { useEffect, useRef } from "react";
 import { useAtomValue, useStore } from "jotai";
 import { Bot } from "lucide-react";
@@ -120,6 +121,11 @@ export function AgentActivityPanel() {
                     <span className="shrink-0 truncate">{entry.caller_label}</span>
                     {entry.args_summary && <span className="min-w-0 truncate opacity-70">{entry.args_summary}</span>}
                   </div>
+                  {peerDetail(entry.peer) && (
+                    <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
+                      {peerDetail(entry.peer)}
+                    </div>
+                  )}
                 </div>
               </li>
             ))}

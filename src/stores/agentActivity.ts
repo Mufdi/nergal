@@ -23,6 +23,7 @@ export interface AgentActivityEntry {
   outcome: string;
   error_reason: string | null;
   duration_ms: number;
+  peer?: string | null;
 }
 
 type ActivityEvent = AgentActivityEntry & { read_only: boolean };

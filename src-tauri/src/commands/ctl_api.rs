@@ -7,7 +7,7 @@ use crate::config::{AgentControlConfig, Config};
 use crate::ctl::app_host::AppCtlHost;
 use crate::ctl::bridge::{CtlBridge, check_respond_origin};
 use crate::ctl::commands::session::replay_deferred;
-use crate::db::{ActivityEntry, SharedDb};
+use crate::db::{ActivityRow, SharedDb};
 
 #[tauri::command]
 pub fn ctl_respond(
@@ -82,12 +82,12 @@ pub fn agent_activity_list(
     db: State<'_, SharedDb>,
     limit: Option<usize>,
     before_id: Option<i64>,
-) -> Result<Vec<ActivityEntry>, String> {
+) -> Result<Vec<ActivityRow>, String> {
     let guard = db
         .lock()
         .map_err(|e| format!("database lock poisoned: {e}"))?;
     guard
-        .list_agent_activity(limit.unwrap_or(50), before_id)
+        .list_agent_activity_rows(limit.unwrap_or(50), before_id)
         .map_err(|e| e.to_string())
 }
 

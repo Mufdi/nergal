@@ -134,3 +134,22 @@ fn a_mutating_command_that_failed_without_effect_counts_as_noise() {
             .any(|entry| entry.id == kept)
     );
 }
+
+#[test]
+fn a_flood_of_routine_writes_never_evicts_destructive_or_confirmed_evidence() {
+    let db = Database::open_in_memory().unwrap();
+    let mut destructive = row("settings.set", "ok");
+    destructive.destructive = true;
+    destructive.confirmation = "confirmed".into();
+    db.insert_agent_activity(&destructive).unwrap();
+    let mut confirmed = row("session.open", "ok");
+    confirmed.confirmation = "confirmed".into();
+    db.insert_agent_activity(&confirmed).unwrap();
+
+    for _ in 0..(RETAINED_ROWS + 50) {
+        db.insert_agent_activity(&row("theme.set", "ok")).unwrap();
+    }
+
+    assert_eq!(count(&db, "settings.set"), 1);
+    assert_eq!(count(&db, "session.open"), 1);
+}

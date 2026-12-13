@@ -392,7 +392,7 @@ impl Database {
 }
 
 mod agent_activity;
-pub use agent_activity::ActivityEntry;
+pub use agent_activity::{ActivityEntry, ActivityRow};
 mod annotations;
 mod cross_session;
 pub use cross_session::{CrossSessionSendInput, CrossSessionSendOutcome};

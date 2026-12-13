@@ -103,7 +103,7 @@ pub fn bounded_label(label: &str) -> String {
         .collect()
 }
 
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     text.chars()
         .flat_map(|c| {
             if is_unsafe_char(c) {
@@ -140,8 +140,80 @@ fn ordered(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
     lead.chain(rest).collect()
 }
 
-fn render(name: &str, value: &Value) -> String {
+/// Longest value of a field that runs as code; a longer one is refused rather than cut, since
+/// the part the user cannot see is the part that executes.
+pub const EXECUTING_TEXT_MAX: usize = 300;
+
+/// Everything outside printable ASCII is spelled out, runs of spaces included, so two commands
+/// that look alike in the dialog cannot be different.
+pub fn strict(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    for (index, c) in chars.iter().enumerate() {
+        let spaced = *c == ' '
+            && (index == 0
+                || index + 1 == chars.len()
+                || chars[index - 1] == ' '
+                || chars[index + 1] == ' ');
+        match c {
+            _ if spaced => out.push_str("\\x20"),
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            ' '..='~' => out.push(*c),
+            _ => out.push_str(&format!("\\u{{{:x}}}", *c as u32)),
+        }
+    }
+    out
+}
+
+fn executing_setting(map: &Map<String, Value>) -> bool {
+    map.get("key")
+        .and_then(Value::as_str)
+        .is_some_and(|key| super::commands::settable::EXECUTING.contains(&key))
+}
+
+pub fn oversized_executing_field(command: &str, args: &Value) -> Option<String> {
+    fn walk(value: &Value, found: &mut Option<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    if key == "startup_command"
+                        && inner
+                            .as_str()
+                            .is_some_and(|text| text.chars().count() > EXECUTING_TEXT_MAX)
+                    {
+                        found.get_or_insert_with(|| key.clone());
+                    }
+                    walk(inner, found);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| walk(item, found)),
+            _ => {}
+        }
+    }
+    let mut found = None;
+    walk(args, &mut found);
+    if found.is_none()
+        && command == "settings.set"
+        && let Value::Object(map) = args
+        && executing_setting(map)
+        && map
+            .get("value")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.chars().count() > EXECUTING_TEXT_MAX)
+    {
+        found = map.get("key").and_then(Value::as_str).map(str::to_string);
+    }
+    found
+}
+
+fn render(name: &str, value: &Value, executing: bool) -> String {
     match value {
+        Value::String(text) if executing || name == "startup_command" => {
+            format!("\"{}\"", strict(text))
+        }
         Value::String(text) => {
             let limit = if ESCALATION_KEYS.contains(&name) {
                 CONFIRM_ESCALATION_TEXT
@@ -151,14 +223,24 @@ fn render(name: &str, value: &Value) -> String {
             format!("\"{}\"", cut(&visible(text), limit))
         }
         Value::Object(map) => {
+            let runs = executing_setting(map);
             let pairs: Vec<String> = ordered(map)
                 .into_iter()
-                .map(|(key, inner)| format!("{}: {}", visible(key), render(key, inner)))
+                .map(|(key, inner)| {
+                    format!(
+                        "{}: {}",
+                        visible(key),
+                        render(key, inner, runs && key == "value")
+                    )
+                })
                 .collect();
             format!("{{{}}}", pairs.join(", "))
         }
         Value::Array(items) => {
-            let rendered: Vec<String> = items.iter().map(|item| render(name, item)).collect();
+            let rendered: Vec<String> = items
+                .iter()
+                .map(|item| render(name, item, executing))
+                .collect();
             format!("[{}]", rendered.join(", "))
         }
         other => other.to_string(),
@@ -168,14 +250,30 @@ fn render(name: &str, value: &Value) -> String {
 /// Dangerous fields lead and free text is cut, so a long prompt cannot push them out of view.
 pub fn confirm_args(args: &Value) -> String {
     let text = match args {
-        Value::Object(map) => ordered(map)
-            .into_iter()
-            .map(|(key, value)| format!("{}: {}", visible(key), render(key, value)))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        other => render("", other),
+        Value::Object(map) => {
+            let runs = executing_setting(map);
+            ordered(map)
+                .into_iter()
+                .map(|(key, value)| {
+                    format!(
+                        "{}: {}",
+                        visible(key),
+                        render(key, value, runs && key == "value")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        other => render("", other, false),
     };
+    if text.contains("startup_command: ") || executing_in(args) {
+        return cut(&text, CONFIRM_BODY + EXECUTING_TEXT_MAX * 8);
+    }
     cut(&text, CONFIRM_BODY)
+}
+
+fn executing_in(args: &Value) -> bool {
+    matches!(args, Value::Object(map) if executing_setting(map))
 }
 
 #[cfg(test)]
@@ -185,3 +283,7 @@ mod tests;
 #[cfg(test)]
 #[path = "redact_confirm_tests.rs"]
 mod confirm_tests;
+
+#[cfg(test)]
+#[path = "redact_strict_tests.rs"]
+mod strict_tests;

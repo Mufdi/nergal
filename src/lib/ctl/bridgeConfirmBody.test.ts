@@ -23,4 +23,10 @@ describe("confirmBody", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<b>");
   });
+
+  it("wraps the arguments so a long command is never clipped or scrolled out of view", () => {
+    const html = confirmBody(payload);
+
+    expect(html).toContain('<pre class="whitespace-pre-wrap break-all">');
+  });
 });

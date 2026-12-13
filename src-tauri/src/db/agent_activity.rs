@@ -18,6 +18,15 @@ pub struct ActivityEntry {
     pub duration_ms: i64,
 }
 
+/// A stored row as the audit views read it: the entry plus the description of the process
+/// that connected, which is recorded after the row and is not part of `ActivityEntry`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ActivityRow {
+    #[serde(flatten)]
+    pub entry: ActivityEntry,
+    pub peer: Option<String>,
+}
+
 const RETAINED_ROWS: i64 = 5000;
 
 /// A log full of `help` calls or refusals must not push a real action out of the user's audit
@@ -85,12 +94,16 @@ impl Database {
         }
         let mutating = mutating_commands();
         let marks = vec!["?"; mutating.len()].join(",");
-        let noise_deleted = self.conn.execute(
+        // Rank 0 is noise, 1 a routine mutating call, 2 evidence: a destructive or user-confirmed
+        // call. An agent can flood rank 1 with cheap writes, so it must never push rank 2 out.
+        self.conn.execute(
             &format!(
                 "DELETE FROM agent_activity WHERE id IN (
                      SELECT id FROM agent_activity
-                     WHERE NOT (command IN ({marks}) AND outcome = 'ok')
-                     ORDER BY id ASC LIMIT ?)"
+                     ORDER BY CASE
+                         WHEN NOT (command IN ({marks}) AND outcome = 'ok') THEN 0
+                         WHEN destructive = 1 OR confirmation = 'confirmed' THEN 2
+                         ELSE 1 END ASC, id ASC LIMIT ?)"
             ),
             rusqlite::params_from_iter(
                 mutating
@@ -99,14 +112,6 @@ impl Database {
                     .chain(std::iter::once(rusqlite::types::Value::from(over))),
             ),
         )?;
-        let still_over = over - i64::try_from(noise_deleted).unwrap_or(over);
-        if still_over > 0 {
-            self.conn.execute(
-                "DELETE FROM agent_activity WHERE id IN (
-                     SELECT id FROM agent_activity ORDER BY id ASC LIMIT ?1)",
-                [still_over],
-            )?;
-        }
         Ok(())
     }
 
@@ -115,26 +120,41 @@ impl Database {
         limit: usize,
         before_id: Option<i64>,
     ) -> Result<Vec<ActivityEntry>> {
+        Ok(self
+            .list_agent_activity_rows(limit, before_id)?
+            .into_iter()
+            .map(|row| row.entry)
+            .collect())
+    }
+
+    pub fn list_agent_activity_rows(
+        &self,
+        limit: usize,
+        before_id: Option<i64>,
+    ) -> Result<Vec<ActivityRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, ts_ms, transport, caller_kind, caller_session_id, caller_label, command, args_summary, destructive, confirmation, outcome, error_reason, duration_ms
+            "SELECT id, ts_ms, transport, caller_kind, caller_session_id, caller_label, command, args_summary, destructive, confirmation, outcome, error_reason, duration_ms, peer
              FROM agent_activity WHERE id < ?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let rows = stmt
             .query_map(params![before_id.unwrap_or(i64::MAX), limit as i64], |r| {
-                Ok(ActivityEntry {
-                    id: r.get(0)?,
-                    ts_ms: r.get(1)?,
-                    transport: r.get(2)?,
-                    caller_kind: r.get(3)?,
-                    caller_session_id: r.get(4)?,
-                    caller_label: r.get(5)?,
-                    command: r.get(6)?,
-                    args_summary: r.get(7)?,
-                    destructive: r.get(8)?,
-                    confirmation: r.get(9)?,
-                    outcome: r.get(10)?,
-                    error_reason: r.get(11)?,
-                    duration_ms: r.get(12)?,
+                Ok(ActivityRow {
+                    peer: r.get(13)?,
+                    entry: ActivityEntry {
+                        id: r.get(0)?,
+                        ts_ms: r.get(1)?,
+                        transport: r.get(2)?,
+                        caller_kind: r.get(3)?,
+                        caller_session_id: r.get(4)?,
+                        caller_label: r.get(5)?,
+                        command: r.get(6)?,
+                        args_summary: r.get(7)?,
+                        destructive: r.get(8)?,
+                        confirmation: r.get(9)?,
+                        outcome: r.get(10)?,
+                        error_reason: r.get(11)?,
+                        duration_ms: r.get(12)?,
+                    },
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -149,3 +169,7 @@ mod tests;
 #[cfg(test)]
 #[path = "agent_activity_retention_tests.rs"]
 mod retention_tests;
+
+#[cfg(test)]
+#[path = "agent_activity_rows_tests.rs"]
+mod rows_tests;

@@ -144,9 +144,20 @@ impl CallerInfo {
     /// Limits are per caller; every external caller shares one key because
     /// a pid is not an identity.
     pub fn key(&self) -> String {
-        self.session
-            .clone()
-            .unwrap_or_else(|| "external".to_string())
+        match &self.session {
+            Some(id) => id.clone(),
+            None if self.is_unattributed() => "unattributed".to_string(),
+            None => "external".to_string(),
+        }
+    }
+
+    /// A process inside Nergal that no session shell accounts for. It has its own key so it
+    /// cannot spend the limits or the cooldowns of the user's real terminal.
+    pub fn is_unattributed(&self) -> bool {
+        self.session.is_none()
+            && self
+                .label
+                .starts_with(crate::ctl::caller::UNATTRIBUTED_PREFIX)
     }
 }
 

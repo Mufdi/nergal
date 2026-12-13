@@ -675,6 +675,10 @@ impl AgentRuntimeState {
         }
     }
 
+    pub fn shell_pids(&self) -> Vec<u32> {
+        self.live_ptys.iter().filter_map(|e| e.shell_pid).collect()
+    }
+
     /// The live session whose PTY shell is the nearest ancestor, ignoring any hint.
     pub fn ancestor_session(&self, ancestors: &[u32]) -> Option<String> {
         ancestors.iter().find_map(|pid| {

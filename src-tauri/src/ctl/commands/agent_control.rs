@@ -93,7 +93,7 @@ pub fn activity_list(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlErro
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
     let before_id = args.get("before_id").and_then(Value::as_i64);
     let entries = ctx
-        .with_db(|db| db.list_agent_activity(limit, before_id))
+        .with_db(|db| db.list_agent_activity_rows(limit, before_id))
         .map_err(|e| CtlError::new("failed", format!("{e:#}")))?;
     Ok(json!(entries))
 }

@@ -11,7 +11,7 @@
   "validation": "pending",
   "planning_only": false,
   "iprev": {
-    "rounds": 1,
+    "rounds": 2,
     "verdict": "REVISE"
   },
   "interview_answers": {

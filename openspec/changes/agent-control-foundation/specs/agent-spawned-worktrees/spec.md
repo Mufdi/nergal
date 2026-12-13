@@ -40,7 +40,7 @@ The system SHALL surface a native confirmation UI for each pending request that 
 
 ### Requirement: Auto-approval under agent control
 
-When `create_worktree_session` or `request_session_resume` enqueues a request while `agent_control.enabled` is `true`, the system SHALL approve it without the gate UI, unless free mode is off and the request carries an escalation input. Escalation inputs are: `permission_preset` `bypass`, a non-blank `startup_command`, or `allow_skip_in_cycle: true`. A resume request carries none. The tool SHALL still return at once with `status: "pending"` and the `pending_request_id`, plus `auto_approve: true` when auto-approval will run and `auto_approve: false` otherwise. The approval SHALL run after the tool returns, through the same approval logic as `approve_worktree_request` with no edits. It SHALL open the new or revived session in the UI as a manual approval does, and SHALL deliver the outcome through the ledger and `SessionDelivery` as today. The system SHALL decide `auto_approve` when it creates the request, and SHALL decide `false` (the request waits in the gate) in each of these cases: the webview has not reported ready; the workspace is at its worktree cap (`soft_worktree_cap` when above zero, else 8) or has less than 2 GiB free disk (create requests only); the requesting session already created 6 sessions in the last 60 seconds. An auto-approved request SHALL NOT enter the pending list at all: the gate UI SHALL NOT list it, no timeout sweep SHALL touch it, and `cancel_worktree_request` SHALL leave it unchanged. While it runs, `get_worktree_request_status` SHALL return `pending`. If the webview cannot open the session after the build, the session SHALL be opened when the webview next reports ready, as a fresh session with its first turn. A request created while agent control was off SHALL stay in the gate when the user later turns agent control on. Each auto-approval SHALL be logged in the agent activity log as the command `worktree.auto-approve` with the requester as caller, and SHALL raise its toast.
+When `create_worktree_session` or `request_session_resume` enqueues a request while `agent_control.enabled` is `true`, the system SHALL approve it without the gate UI, unless free mode is off and the request carries an escalation input. Escalation inputs are: `permission_preset` `bypass`, a non-blank `startup_command`, or `allow_skip_in_cycle: true`. A resume request carries none. The tool SHALL still return at once with `status: "pending"` and the `pending_request_id`, plus `auto_approve: true` when auto-approval will run and `auto_approve: false` otherwise. The approval SHALL run after the tool returns, through the same approval logic as `approve_worktree_request` with no edits. It SHALL open the new or revived session in the UI as a manual approval does, and SHALL deliver the outcome through the ledger and `SessionDelivery` as today. The system SHALL decide `auto_approve` when it creates the request, and SHALL decide `false` (the request waits in the gate) in each of these cases: the webview has not reported ready; the workspace is at its worktree cap (`soft_worktree_cap` when above zero, else 8) or has less than 2 GiB free disk (create requests only); the requesting session already made 6 create or resume requests in the last 60 seconds; the worktree count cannot be read (a git error). In-flight auto builds of the workspace count towards the cap, and a request that auto-approves holds its in-flight slot until its build ends. Immediately before it builds, the auto-approval SHALL read `agent_control.enabled` again and, when it is `false`, SHALL resolve the request `failed` with the reason `agent control disabled before build` and build nothing. An auto-approved request SHALL NOT enter the pending list at all: the gate UI SHALL NOT list it, no timeout sweep SHALL touch it, and `cancel_worktree_request` SHALL leave it unchanged. While it runs, `get_worktree_request_status` SHALL return `pending`. If the webview cannot open the session after the build, the system SHALL retry the activation up to 3 times, 1 second apart, while the webview stays ready; if it still fails, or the webview reloads, the session SHALL be opened when the webview next reports ready, as a fresh session with its first turn. A request created while agent control was off SHALL stay in the gate when the user later turns agent control on. Each auto-approval SHALL be logged in the agent activity log as the command `worktree.auto-approve` with the requester as caller, and SHALL raise its toast.
 
 #### Scenario: Request approved at once
 
@@ -93,9 +93,27 @@ When `create_worktree_session` or `request_session_resume` enqueues a request wh
 
 #### Scenario: Spawn rate sends the request to the gate
 
-- **GIVEN** agent control is on and session `R` created 6 sessions in the last 60 seconds
-- **WHEN** `R` calls `create_worktree_session` again
+- **GIVEN** agent control is on and session `R` made 3 create and 3 resume requests in the last 60 seconds
+- **WHEN** `R` calls `create_worktree_session` or `request_session_resume` again
 - **THEN** the tool SHALL return `auto_approve: false`
+
+#### Scenario: Unreadable worktree count sends the request to the gate
+
+- **GIVEN** agent control is on and `git worktree list` fails for the workspace
+- **WHEN** session `R` calls `create_worktree_session` without launch options
+- **THEN** the tool SHALL return `auto_approve: false` and the request SHALL wait in the gate UI
+
+#### Scenario: Switch turned off before the build
+
+- **GIVEN** request `X` was auto-approved and its build has not started
+- **WHEN** the user turns agent control off and the build task starts
+- **THEN** `X` SHALL resolve `failed` with `agent control disabled before build`, no worktree SHALL be created, and the activity entry SHALL have outcome `error`
+
+#### Scenario: Activation is retried while the webview stays ready
+
+- **GIVEN** an auto-approved session was built and the first `session.activate-new` times out
+- **WHEN** the second attempt succeeds
+- **THEN** the session SHALL open once, as a fresh session with its first turn, and no deferred activation SHALL remain
 
 #### Scenario: Auto-approved request is never listed
 
@@ -106,5 +124,5 @@ When `create_worktree_session` or `request_session_resume` enqueues a request wh
 #### Scenario: Two auto-approved creates in the same second
 
 - **GIVEN** agent control is on and the clock reads the same second for both calls
-- **WHEN** session `R` creates two requests with different branch names in workspace `W1`
-- **THEN** both SHALL end `approved` with different session ids
+- **WHEN** session `R` creates two requests in workspace `W1`, one pair with different branch names and one pair with no branch name
+- **THEN** all SHALL end `approved` with different session ids and different worktree directories

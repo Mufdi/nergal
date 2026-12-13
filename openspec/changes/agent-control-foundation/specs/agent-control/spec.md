@@ -77,7 +77,13 @@ The system SHALL keep one command registry. Each entry SHALL have a unique name 
 
 ### Requirement: Caller identity
 
-The system SHALL identify each `ctl` caller with the existing MCP caller identity. A caller that resolves to a live Nergal session SHALL be recorded as kind `session` with that session id and name. Any other caller of the same uid SHALL be recorded as kind `external`. The peer of the socket is the `nergal ctl` process itself, so the external label SHALL name the first process in the chain peer, parent, grandparent, and so on (at most 16 ancestors) whose executable name is not `nergal`, formatted `external: <exe> (pid <pid>)`. The peer's start time SHALL be revalidated against the one recorded at connect before the chain is read; a mismatch, or a chain made only of `nergal` processes, SHALL give the label `external (pid <peer pid>)`. On targets without `/proc` the label SHALL be `external (pid <peer pid>)`. Both kinds SHALL follow the same authorization rules. A peer of another uid SHALL be rejected at connect, as today.
+The system SHALL identify each `ctl` caller with the existing MCP caller identity. A caller that resolves to a live Nergal session SHALL be recorded as kind `session` with that session id and name. Any other caller of the same uid SHALL be recorded as kind `external`. The peer of the socket is the `nergal ctl` process itself, so the external label SHALL name the first process in the chain peer, parent, grandparent, and so on (at most 16 ancestors) whose executable name is not `nergal`, formatted `external: <exe> (pid <pid>)`. The peer's start time SHALL be revalidated against the one recorded at connect before the chain is read; a mismatch, or a chain made only of `nergal` processes, SHALL give the label `external (pid <peer pid>)`. On targets without `/proc` the label SHALL be `external (pid <peer pid>)`. When the session hint does not match but an ancestor of the peer is the shell of a live Nergal session, the caller SHALL NOT be recorded as `external`: it SHALL be recorded as kind `session` with that session id and the label `unverified: <session name>`, and its caller key for limits SHALL be that session id. Both kinds SHALL follow the same authorization rules. A peer of another uid SHALL be rejected at connect, as today.
+
+#### Scenario: Mismatching hint is not an external terminal
+
+- **GIVEN** live session `S` named `api-fix` whose PTY shell is an ancestor of the `nergal ctl` process, and the process exports `NERGAL_SESSION_ID=other`
+- **WHEN** it runs `nergal ctl session.list`
+- **THEN** the activity entry SHALL have caller kind `session`, caller session id `S` and caller label `unverified: api-fix`, never `external`
 
 #### Scenario: Agent inside a Nergal session
 
@@ -127,7 +133,7 @@ The config SHALL hold `agent_control.enabled` (default `false`) and `agent_contr
 
 ### Requirement: Agents enable switches only with a confirmation
 
-`agent-control.set` SHALL take `{"enabled"?: bool, "free_mode"?: bool}` with at least one key. A call is switch-enabling when, against the stored state at call time, it turns `enabled` or `free_mode` from `false` to `true`. A switch-enabling call SHALL always raise the confirmation dialog, also in free mode. A call that sets a switch to the value it already has, or only turns switches off, SHALL run without a dialog. `free_mode: true` SHALL fail with `invalid_state` when agent control stays off after the call. At most one switch-enabling confirmation SHALL be pending at a time; another switch-enabling call SHALL return `confirmation_pending` without raising a dialog. After the user denies a switch-enabling dialog, or it times out, further switch-enabling calls SHALL return `confirmation_cooldown` for 60 seconds. Every switch change made through `ctl` SHALL be logged and SHALL raise a toast that names the caller, whatever the toast rate limit.
+`agent-control.set` SHALL take `{"enabled"?: bool, "free_mode"?: bool}` with at least one key. A call is switch-enabling when, against the stored state at call time, it turns `enabled` or `free_mode` from `false` to `true`. A switch-enabling call SHALL always raise the confirmation dialog, also in free mode. A call that sets a switch to the value it already has, or only turns switches off, SHALL run without a dialog. `free_mode: true` SHALL fail with `invalid_state` when agent control stays off after the call. At most one switch-enabling confirmation SHALL be pending at a time; another switch-enabling call SHALL return `confirmation_pending` without raising a dialog. After a switch-enabling dialog that was shown ends in anything but Allow (the user denies it, it times out, or the caller goes away and the dialog is cancelled), further switch-enabling calls SHALL return `confirmation_cooldown` for 60 seconds. Every switch change made through `ctl` SHALL be logged and SHALL raise a toast that names the caller, whatever the toast rate limit.
 
 #### Scenario: Agent turns agent control on
 
@@ -177,6 +183,12 @@ The config SHALL hold `agent_control.enabled` (default `false`) and `agent_contr
 - **GIVEN** the user clicked "Deny" on a switch-enabling dialog 10 seconds ago
 - **WHEN** an agent runs `nergal ctl agent-control.set enabled=true`
 - **THEN** the error reason SHALL be `confirmation_cooldown`, no dialog SHALL show, and after 60 seconds the same call SHALL raise the dialog again
+
+#### Scenario: Cooldown after the caller gives up
+
+- **GIVEN** agent control is off and `nergal ctl --timeout 1 agent-control.set enabled=true` shows the dialog and exits with `client_timeout`, so the dialog is cancelled
+- **WHEN** the same call runs again 2 seconds later
+- **THEN** the error reason SHALL be `confirmation_cooldown` and no dialog SHALL show
 
 ### Requirement: Destructive commands ask the user unless free mode is on
 
@@ -272,7 +284,7 @@ A command with executor `frontend` SHALL run in the webview. The backend SHALL s
 
 ### Requirement: Activity log
 
-The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid, cancelled and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`, `cancelled`, `unavailable`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`, `cancelled`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. The value of any argument whose name contains `key`, `token`, `secret` or `password` (case-insensitive) SHALL be `"***"`. For `settings.set`, the `key` argument names the target setting and SHALL stay; when that setting name contains `key`, `token`, `secret` or `password`, the `value` argument SHALL be `"***"`. The whole summary SHALL be at most 400 characters. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
+The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid, cancelled and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`, `cancelled`, `unavailable`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`, `cancelled`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. A name looks secret when, split on `_`, `.` and `-`, one of its segments is `key`, `token`, `secret` or `password` (case-insensitive); `keyboard_ownership` and `keymap_overrides` do not. The value of any argument whose name looks secret SHALL be `"***"`, except the `key` argument of `settings.get` and `settings.set`, which names a setting and SHALL stay. For `settings.set`, when the target setting name looks secret, the `value` argument SHALL be `"***"`. The event `ctl:activity` SHALL carry the entry plus a boolean `read_only` taken from the registry (false for `worktree.auto-approve`); the table has no such column. The whole summary SHALL be at most 400 characters. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
 
 #### Scenario: A refused call is logged
 
@@ -289,6 +301,16 @@ The system SHALL record every `ctl` call in the SQLite table `agent_activity`, a
 
 - **WHEN** a `settings.set` call carries `{"key":"summary.api_key","value":"sk-123"}`
 - **THEN** its args_summary SHALL be `{"key":"summary.api_key","value":"***"}`
+
+#### Scenario: Setting names stay readable in settings.get
+
+- **WHEN** calls carry `settings.get {"key":"keyboard_ownership"}` and `settings.set {"key":"keymap_overrides","value":{}}`
+- **THEN** their args_summary SHALL keep `"key":"keyboard_ownership"` and `"key":"keymap_overrides"` with the value of the second unmasked
+
+#### Scenario: Activity event carries read_only
+
+- **WHEN** a `session.list` call and a `theme.set` call are logged
+- **THEN** their `ctl:activity` payloads SHALL carry `read_only: true` and `read_only: false`
 
 #### Scenario: Long strings are cut
 
@@ -406,7 +428,7 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 ### Requirement: Create a worktree session with its first prompt
 
-`session.create-worktree` SHALL take `{"prompt": string, "workspace_id"?: string, "session_id"?: string, "branch_name"?: string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "placement"?: "focused"|"side"}`. `session_id` SHALL select that session's workspace. With neither, an identified caller SHALL use its own session's workspace; an external caller SHALL get `invalid_args`. The command SHALL create the worktree and the session with the same machinery as the worktree gate approval, SHALL deliver `prompt` as the session's first turn, SHALL open the session with `placement` (default `focused`), and SHALL return `{session_id, name, workspace_id, worktree_path}` after the session is open. It SHALL NOT require `agent_spawned_worktrees.enabled`. It SHALL NOT show the worktree gate. A blank prompt SHALL return `invalid_args`. An unknown or non-git workspace SHALL return `invalid_workspace`. An unknown agent SHALL return `invalid_args`. When the webview is not ready, it SHALL return `frontend_unavailable` before it creates anything. A slug collision, a create failure and a spawn failure SHALL behave as in the worktree gate approval and SHALL return `failed` with the reason. Each created session SHALL get a unique id even when several are created in the same second. Before it creates anything, the command SHALL check three limits and return a refusal when one fails: the workspace's worktree count SHALL be below the cap (`agent_spawned_worktrees.soft_worktree_cap` when above zero, else 8) with `worktree_limit`, the free disk SHALL be at least 2 GiB with `worktree_limit`, and the caller SHALL have created at most 6 sessions in the last 60 seconds with `rate_limited`.
+`session.create-worktree` SHALL take `{"prompt": string, "workspace_id"?: string, "session_id"?: string, "branch_name"?: string, "agent"?: string, "launch_options"?: {"permission_preset"?, "startup_command"?, "allow_skip_in_cycle"?}, "placement"?: "focused"|"side"}`. `session_id` SHALL select that session's workspace. With neither, an identified caller SHALL use its own session's workspace; an external caller SHALL get `invalid_args`. The command SHALL create the worktree and the session with the same machinery as the worktree gate approval, SHALL deliver `prompt` as the session's first turn, SHALL open the session with `placement` (default `focused`), and SHALL return `{session_id, name, workspace_id, worktree_path}` after the session is open. It SHALL NOT require `agent_spawned_worktrees.enabled`. It SHALL NOT show the worktree gate. A blank prompt SHALL return `invalid_args`. An unknown or non-git workspace SHALL return `invalid_workspace`. An unknown agent SHALL return `invalid_args`. When the webview is not ready, it SHALL return `frontend_unavailable` before it creates anything. A slug collision, a create failure and a spawn failure SHALL behave as in the worktree gate approval and SHALL return `failed` with the reason. Each created session SHALL get a unique id and a unique worktree directory even when several are created in the same second, with or without `branch_name`. The command SHALL raise at most one confirmation dialog (the generic one for an escalation input). It SHALL check the limits below before the dialog, so a call that cannot succeed never asks; after "Allow" and right before it builds, it SHALL read `agent_control.enabled` again and SHALL check the limits again, and it SHALL return `agent_control_disabled` or the limit refusal without building when either fails. Before it creates anything, the command SHALL check three limits and return a refusal when one fails (in-flight builds of the workspace count towards the cap): the workspace's worktree count SHALL be below the cap (`agent_spawned_worktrees.soft_worktree_cap` when above zero, else 8) with `worktree_limit`, the free disk SHALL be at least 2 GiB with `worktree_limit`, and the caller SHALL have made at most 6 create or resume requests in the last 60 seconds with `rate_limited`.
 
 #### Scenario: Create and tell it what to do
 
@@ -438,6 +460,30 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **WHEN** an agent runs `session.create-worktree` twice with `branch_name=a` and `branch_name=b`
 - **THEN** both calls SHALL succeed with different session ids
 
+#### Scenario: Two sessions in the same second without a branch name
+
+- **GIVEN** agent control is on and the clock reads the same second for both calls
+- **WHEN** an agent runs `session.create-worktree prompt=a workspace_id=W1` and `session.create-worktree prompt=b workspace_id=W1`
+- **THEN** both calls SHALL succeed with different session ids and different worktree directories
+
+#### Scenario: One dialog for an escalation input
+
+- **GIVEN** agent control is on, free mode is off and the limits pass
+- **WHEN** an agent runs `session.create-worktree workspace_id=W1 prompt=go launch_options='{"permission_preset":"bypass"}'` and the user clicks "Allow"
+- **THEN** exactly one confirmation dialog SHALL have been shown and the session SHALL be created
+
+#### Scenario: Limit is checked before the dialog
+
+- **GIVEN** agent control is on, free mode is off, and workspace `W1` is at its worktree cap
+- **WHEN** an agent runs `session.create-worktree workspace_id=W1 prompt=go launch_options='{"permission_preset":"bypass"}'`
+- **THEN** the error reason SHALL be `worktree_limit` and no dialog SHALL show
+
+#### Scenario: Switch turned off while the dialog is open
+
+- **GIVEN** a `session.create-worktree` dialog with an escalation input is open
+- **WHEN** the user turns agent control off in Settings and then clicks "Allow"
+- **THEN** the error reason SHALL be `agent_control_disabled` and no worktree SHALL be created
+
 #### Scenario: Worktree cap reached
 
 - **GIVEN** agent control is on, `agent_spawned_worktrees.soft_worktree_cap` is `3`, and workspace `W1` already has 3 worktrees
@@ -452,7 +498,7 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 #### Scenario: Spawn rate limit
 
-- **GIVEN** agent control is on and session `api-fix` created 6 sessions in the last 60 seconds
+- **GIVEN** agent control is on and session `api-fix` made 6 create or resume requests in the last 60 seconds
 - **WHEN** `api-fix` runs `session.create-worktree` again
 - **THEN** the error reason SHALL be `rate_limited` and no worktree SHALL be created
 

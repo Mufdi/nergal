@@ -50,12 +50,24 @@ The binary SHALL accept `nergal ctl [--json] [--timeout <secs>] <command> [--arg
 
 ### Requirement: Command registry and help
 
-The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry, and an unknown `<command>` SHALL return `unknown_command`. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. With the app running, the CLI SHALL send one `nergal/ctl` call with the command `help`; the daemon SHALL answer it from the registry plus the stored switches, and SHALL log it as one read-only call (no separate `agent-control.status` call). Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
+The system SHALL keep one command registry. Each entry SHALL have a unique name matching `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`, a summary, a JSON Schema for its arguments, a destructive rule (`always`, `never` or `depends` with a `destructive_when` text), a read-only flag and an executor (`backend` or `frontend`). `nergal ctl help --json` SHALL return `{"app_running":bool,"agent_control":{"enabled":bool,"free_mode":bool}|null,"commands":[...]}` with every public entry. `nergal ctl help <command> --json` SHALL return one entry, and an unknown `<command>` SHALL return `unknown_command`. Help SHALL be answered from the registry built into the CLI binary, so it SHALL work when the app is not running; `agent_control` SHALL be `null` then. Help SHALL work while agent control is off. With the app running, the CLI SHALL send one `nergal/ctl` call with the command `help`; the daemon SHALL answer it from the registry plus the stored switches, and SHALL log it as one read-only call (no separate `agent-control.status` call); the CLI SHALL print the command list the daemon returns, so a still-running older app never has `help` announce a command it would answer with `unknown_command`. An entry marked internal (the webview-only commands `session.activate-new` and `session.tabs`) SHALL be omitted from help and SHALL return `unknown_command` when sent as a command. Before it runs a command, the system SHALL validate the arguments against the schema (required keys, types, enums, no extra keys). A failed validation SHALL return `invalid_args` and SHALL NOT run the command. An unknown name SHALL return `unknown_command`.
 
 #### Scenario: Help lists the first command set
 
 - **WHEN** the user runs `nergal ctl help --json`
 - **THEN** `commands` SHALL contain exactly the names `help`, `agent-control.status`, `agent-control.set`, `settings.list`, `settings.get`, `settings.set`, `theme.list`, `theme.set`, `workspace.list`, `session.list`, `session.create-worktree`, `session.open`, `session.close`, `activity.list`
+
+#### Scenario: Help prints the daemon registry
+
+- **GIVEN** the app is running and its daemon registry lacks a command that the CLI binary knows
+- **WHEN** the user runs `nergal ctl help --json`
+- **THEN** `commands` SHALL hold only the daemon's entries
+
+#### Scenario: Internal command is not callable
+
+- **GIVEN** agent control is on
+- **WHEN** an agent runs `nergal ctl session.activate-new --args '{"kind":"create"}'`
+- **THEN** the result SHALL be an error with reason `unknown_command`, no frontend call SHALL be made and no session SHALL change
 
 #### Scenario: Help without the app
 
@@ -274,13 +286,19 @@ A command is destructive for a call when its rule is `always`, or when its rule 
 
 ### Requirement: Backend to frontend command bridge
 
-A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. When the webview reloads, every call and confirmation still waiting SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command. Read commands SHALL NOT depend on the bridge: when the webview is not ready they SHALL answer from the backend and mark the missing fields `null`.
+A command with executor `frontend` SHALL run in the webview. The backend SHALL send the event `ctl:request` with `{id, command, args}` and SHALL wait for the Tauri command `ctl_respond` with the same `id`. Every `ctl:*` event SHALL be delivered to the `main` webview only, request and confirmation ids SHALL be random 128-bit values, and `ctl_respond` SHALL ignore a reply sent from any webview whose label is not `main`. The default wait SHALL be 10 seconds; a command MAY declare a longer wait in the registry. No answer in time SHALL return `frontend_timeout`. When the webview has not reported ready through `ctl_frontend_ready` since its last load, the call SHALL return `frontend_unavailable` at once. When the webview reloads, every call and confirmation still waiting SHALL return `frontend_unavailable` at once. Every frontend-executor command in the registry SHALL have a frontend handler, and every frontend handler SHALL name a registry command. Read commands SHALL NOT depend on the bridge: when the webview is not ready they SHALL answer from the backend and mark the missing fields `null`.
 
 #### Scenario: Frontend answers
 
 - **GIVEN** the webview reported ready
 - **WHEN** an agent runs `nergal ctl theme.list --json`
 - **THEN** the backend SHALL emit one `ctl:request` with command `theme.list`, and the CLI SHALL print the result the webview returned through `ctl_respond`
+
+#### Scenario: Reply from another webview is ignored
+
+- **GIVEN** a confirmation dialog is open for id `I`
+- **WHEN** `ctl_respond` is called for `I` from a webview whose label is not `main`
+- **THEN** the dialog SHALL stay open and the call SHALL stay pending
 
 #### Scenario: Webview not ready
 
@@ -302,7 +320,7 @@ A command with executor `frontend` SHALL run in the webview. The backend SHALL s
 
 ### Requirement: Activity log
 
-The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid, cancelled and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`, `cancelled`, `unavailable`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`, `cancelled`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. A name looks secret when, split on `_`, `.` and `-`, one of its segments is `key`, `token`, `secret` or `password` (case-insensitive); `keyboard_ownership` and `keymap_overrides` do not. The value of any argument whose name looks secret SHALL be `"***"`, except the `key` argument of `settings.get` and `settings.set`, which names a setting and SHALL stay. For `settings.set`, when the target setting name looks secret, the `value` argument SHALL be `"***"`. The event `ctl:activity` SHALL carry the entry plus a boolean `read_only` taken from the registry (false for `worktree.auto-approve`); the table has no such column. The whole summary SHALL be at most 400 characters. A `command` that does not match the registry name pattern (an `unknown_command`) SHALL be stored and shown cut to 64 characters with control characters escaped. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
+The system SHALL record every `ctl` call in the SQLite table `agent_activity`, also refused, invalid, cancelled and failed calls. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ts_ms INTEGER NOT NULL`, `transport TEXT NOT NULL` (`cli` or `mcp`), `caller_kind TEXT NOT NULL` (`session` or `external`), `caller_session_id TEXT NULL`, `caller_label TEXT NOT NULL`, `command TEXT NOT NULL`, `args_summary TEXT NOT NULL`, `destructive INTEGER NOT NULL`, `confirmation TEXT NOT NULL` (`not_needed`, `confirmed`, `denied`, `timed_out`, `free_mode`, `cancelled`, `unavailable`), `outcome TEXT NOT NULL` (`ok`, `error`, `refused`, `cancelled`), `error_reason TEXT NULL`, `duration_ms INTEGER NOT NULL`, with an index on `ts_ms`. `args_summary` SHALL be compact JSON of the arguments. A string longer than 80 characters SHALL be cut to 80 characters plus `…`. A name looks secret when, split on `_`, `.` and `-`, one of its segments is `key`, `token`, `secret` or `password` (case-insensitive); `keyboard_ownership` and `keymap_overrides` do not. The value of any argument whose name looks secret SHALL be `"***"`, except the `key` argument of `settings.get` and `settings.set`, which names a setting and SHALL stay. For `settings.set`, when the target setting name looks secret, the `value` argument SHALL be `"***"`. The event `ctl:activity` SHALL carry the entry plus a boolean `read_only` taken from the registry (false for `worktree.auto-approve`); the table has no such column. The whole summary SHALL be at most 400 characters. A `command` that is not a registry entry (an `unknown_command`), whatever characters it holds, SHALL be stored and shown cut to 64 characters with control characters escaped. `caller_label` SHALL be stored and shown cut to 80 characters. The table SHALL keep the newest 5000 rows. `activity.list` SHALL take `{"limit"?: 1..200 (default 50), "before_id"?: int}` and SHALL return entries newest first. The log SHALL be on in every switch state.
 
 #### Scenario: A refused call is logged
 
@@ -332,8 +350,14 @@ The system SHALL record every `ctl` call in the SQLite table `agent_activity`, a
 
 #### Scenario: Unknown command name is bounded
 
-- **WHEN** a caller sends the command name `x` repeated 10000 times followed by a newline
-- **THEN** the logged `command` SHALL be 64 characters with no raw newline
+- **WHEN** a caller sends the command name `x` repeated 10000 times, once with and once without a trailing newline
+- **THEN** each logged `command` SHALL be 64 characters with no raw newline
+
+#### Scenario: Long caller label is bounded
+
+- **GIVEN** a Nergal session whose name is 300 characters long
+- **WHEN** it runs a `ctl` command
+- **THEN** the logged `caller_label` SHALL be at most 80 characters
 
 #### Scenario: Long strings are cut
 
@@ -493,7 +517,7 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 - **GIVEN** agent control is on and the webview is ready but `session.activate-new` times out on both attempts
 - **WHEN** an agent runs `nergal ctl session.create-worktree workspace_id=W1 prompt=go --json`
-- **THEN** the result SHALL be `ok` with `"opened":false` and `"activation":"deferred"` and the new `session_id`, the exit code SHALL be `0`, and the session SHALL open at the next `ctl_frontend_ready`
+- **THEN** the result SHALL be `ok` with `"opened":false` and `"activation":"deferred"` and the new `session_id`, the exit code SHALL be `0`, and the session SHALL open as a fresh session at the next replay (`ctl_frontend_ready`, the next answered frontend call, or `session.open` of it)
 
 #### Scenario: Two sessions in the same second without a branch name
 
@@ -545,13 +569,19 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 
 ### Requirement: Open and close sessions
 
-`session.open` SHALL take `{"session_id": string, "placement"?: "focused"|"side"}` and SHALL activate the session as a sidebar click does: a session without a live agent SHALL resume in continue mode. `session.close` SHALL take `{"session_id": string}` and SHALL soft-close the session as the close-session action does, with its undo toast. An unknown id SHALL return `unknown_session`. `session.close` on a session without a tab SHALL return `not_open`.
+`session.open` SHALL take `{"session_id": string, "placement"?: "focused"|"side"}` and SHALL activate the session as a sidebar click does: a session without a live agent SHALL resume in continue mode, except a session whose activation is deferred, which SHALL open as a fresh session with its first turn. `session.close` SHALL take `{"session_id": string}` and SHALL soft-close the session as the close-session action does, with its undo toast. An unknown id SHALL return `unknown_session`. `session.close` on a session without a tab SHALL return `not_open`.
 
 #### Scenario: Open an inactive session
 
 - **GIVEN** agent control is on and session `S` exists without a live agent and without a tab
 - **WHEN** an agent runs `nergal ctl session.open session_id=S`
 - **THEN** `S` SHALL be the active session and its agent SHALL start in continue mode
+
+#### Scenario: Open a session whose activation is deferred
+
+- **GIVEN** agent control is on and worktree session `S` was created with `opened: false, activation: "deferred"`
+- **WHEN** an agent runs `nergal ctl session.open session_id=S`
+- **THEN** `S` SHALL open as a fresh session with its first prompt, not in continue mode, and a later replay SHALL NOT open it again
 
 #### Scenario: Close a session
 

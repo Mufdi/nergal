@@ -2,7 +2,7 @@
 
 ### Requirement: Backend config writes reach the UI
 
-Every config write made inside the running app SHALL emit the event `config:changed` with `{rev, config}`: the full config as written and a revision number. `rev` SHALL start at 1 for the first write of the process and grow by one per write, in write order. This covers every config writer of the app (the Tauri commands that save the config, the dedicated setters, the ctl commands) and the raw-text write of `set_notification_level`. A write that fails SHALL emit nothing. A CLI process that writes the config (no running app in that process) SHALL emit nothing. The Tauri command `get_config_snapshot` SHALL return `{rev, config}` read under the same lock as the writes. The frontend SHALL attach its `config:changed` listener before it calls `get_config_snapshot`. It SHALL keep the last applied `rev` as `null` until the first apply, SHALL apply the first event or snapshot whatever its `rev` (a snapshot may carry `rev` 0), and afterwards SHALL ignore an event or snapshot whose `rev` is not greater than the last applied one. The frontend SHALL keep a baseline: the last config it read from disk or received in `config:changed`. On `config:changed` the frontend SHALL set, in its config atom, each key whose value differs between the new config and the baseline, and SHALL then replace the baseline. Keys that did not change on disk SHALL keep the atom's value, so unsaved Settings edits survive.
+Every config write made inside the running app SHALL emit the event `config:changed` with `{rev, config}`: the full config as written and a revision number. `rev` SHALL grow by one per emitted write, in write order. This covers every config writer of the app (the Tauri commands that save the config, the dedicated setters, the ctl commands) and the raw-text write of `set_notification_level`. A write that fails SHALL emit nothing. A CLI process that writes the config (no running app in that process) SHALL emit nothing. The Tauri command `get_config_snapshot` SHALL return `{rev, config}` read under the same lock as the writes. The frontend SHALL attach its `config:changed` listener before it calls `get_config_snapshot`. It SHALL keep the last applied `rev` as `null` until the first apply, SHALL apply the first event or snapshot whatever its `rev` (a snapshot may carry `rev` 0), and afterwards SHALL ignore an event or snapshot whose `rev` is not greater than the last applied one. The frontend SHALL keep a baseline: the last config it read from disk or received in `config:changed`. On `config:changed` the frontend SHALL set, in its config atom, each key whose value differs between the new config and the baseline, and SHALL then replace the baseline. Keys that did not change on disk SHALL keep the atom's value, so unsaved Settings edits survive.
 
 #### Scenario: A ctl write shows in the UI
 
@@ -26,7 +26,7 @@ Every config write made inside the running app SHALL emit the event `config:chan
 
 - **GIVEN** the config directory is not writable
 - **WHEN** a config write fails
-- **THEN** no `config:changed` SHALL be emitted and `rev` SHALL NOT advance
+- **THEN** no `config:changed` SHALL be emitted and the `rev` of the next successful write SHALL be the one after the last emitted `rev`
 
 #### Scenario: Out-of-order events keep the newest
 

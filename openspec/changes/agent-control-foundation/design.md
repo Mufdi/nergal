@@ -1,0 +1,247 @@
+## Context
+
+Nergal exposes three agent-facing surfaces today. The hook socket is fire-and-forget and carries one control op (`rescan_agents`). The MCP daemon on its own socket answers 15 tools with request/response and per-connection caller identity; the state-changing tools only queue a request behind a human gate. Everything else a person does in Nergal is a Tauri command (277 in the invoke handler list) or frontend-only Jotai state (workspaces, panes, tabs, right-panel views, zen, quake). The config is read from disk on every backend call, but the frontend reads it once at startup. A backend write is invisible until a restart, and the next full Settings save overwrites it with the stale copy.
+
+The user decided (2026-12-09): an agent controls all of Nergal from the CLI; a Settings switch "Agent control", off by default, that an agent may turn on only through an explicit, logged and toasted `ctl` call; a second switch where off means destructive actions ask the user and on means free mode; an always-on activity log with a right-panel view and a toast that links to it; same-user external terminals may use `nergal ctl`. FRI-679 is XL; this change is sub-issue 1 of the split in the work folder. Later sub-issues add commands domain by domain on top of this foundation.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One command registry that the CLI help, the daemon dispatch, the frontend handlers and the coverage ledger all read.
+- `nergal ctl` over the existing MCP socket, with caller identity, JSON envelopes and stable exit codes.
+- A backend→frontend request/response bridge for commands that change UI state.
+- The two switches, the confirmation dialog, the activity log, its toast and its view.
+- `config:changed` plus changed-keys saves, so backend writes and the UI never diverge.
+- First commands: settings (incl. theme), workspace and session listing, worktree session creation with its first prompt, session open and close.
+- Auto-approval of agent worktree requests while agent control is on.
+
+**Non-Goals:**
+- Commands for git, ship/PR, plans, Linear, Obsidian, browser, scratchpad, panes and right-panel layout (sub-issues 2–4).
+- MCP tool exposure of the registry and the agent skill (sub-issue 2).
+- A hard boundary against an agent of the same user. The uid wall stays the only hard boundary (see Security model).
+- ClickUp (frozen) and Windows/macOS work (frozen; new seams stay `cfg`-gated with stubs).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Callers["Callers (same uid)"]
+    A1["agent in a Nergal PTY<br/>nergal ctl ..."]
+    A2["external terminal<br/>nergal ctl ..."]
+    A3["agent MCP tool<br/>create_worktree_session"]
+  end
+  subgraph Daemon["MCP daemon (mcp.sock)"]
+    U["uid wall + ConnIdentity"]
+    D["dispatch: nergal/ctl"]
+    G["authorize: switch, destructive, free mode"]
+    R["registry (ctl::registry)"]
+    X["backend executors"]
+    L["activity log (agent_activity)"]
+    W["worktree gate + auto-approval"]
+  end
+  subgraph App["Tauri app"]
+    B["CtlBridge (pending map, oneshot)"]
+    CF["config notifier → config:changed"]
+  end
+  subgraph Web["Webview"]
+    H["ctl handlers (src/lib/ctl)"]
+    C["confirm dialog"]
+    J["Jotai atoms"]
+    V["Agent activity view + toast"]
+  end
+  A1 --> U
+  A2 --> U
+  A3 --> U
+  U --> D --> G --> R
+  G -- "destructive and not free mode" --> B
+  R --> X
+  R -- "executor = frontend" --> B
+  B -- "ctl:request / ctl:confirm" --> H
+  H --> J
+  H --> C
+  H -- "ctl_respond" --> B
+  X --> CF --> J
+  D --> L -- "ctl:activity" --> V
+  A3 --> W -- "agent control on" --> X
+```
+
+```mermaid
+sequenceDiagram
+  participant CLI as nergal ctl
+  participant D as daemon
+  participant Cfg as config.json
+  participant F as webview
+  participant DB as agent_activity
+  CLI->>D: initialize {_nergal_session_hint}
+  CLI->>D: nergal/ctl {command, args}
+  D->>D: resolve caller (session | external)
+  D->>D: lookup + validate args
+  D->>Cfg: read agent_control
+  alt agent control off and command not allowed
+    D->>DB: insert refused
+    D-->>CLI: {ok:false, reason: agent_control_disabled}
+  else destructive and needs a dialog
+    D->>F: ctl:confirm {id, caller, command, args, why}
+    F-->>D: ctl_respond {id, allow | deny} (or 120 s timeout)
+  end
+  alt executor = backend
+    D->>D: run executor
+  else executor = frontend
+    D->>F: ctl:request {id, command, args}
+    F-->>D: ctl_respond {id, ok, result | error}
+  end
+  D->>DB: insert entry
+  D->>F: ctl:activity {entry}
+  D-->>CLI: {ok, result | error}
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Lookup
+  Lookup --> Refused: unknown_command / invalid_args
+  Lookup --> SwitchCheck
+  SwitchCheck --> Refused: off and not help/status/set
+  SwitchCheck --> DestructiveCheck
+  DestructiveCheck --> Run: not destructive
+  DestructiveCheck --> Run: free mode on and not switch-enabling
+  DestructiveCheck --> Confirm: free mode off, or switch-enabling
+  Confirm --> Run: Allow
+  Confirm --> Refused: Deny / 120 s timeout
+  Run --> Logged
+  Refused --> Logged
+  Logged --> [*]
+```
+
+## Decisions
+
+### D1. One registry in Rust, read by every surface
+
+The registry lives in `src-tauri/src/ctl/registry.rs` as a static list of `CommandSpec { name, summary, args_schema: serde_json::Value, destructive: DestructiveRule, read_only, executor, timeout }`. `DestructiveRule` is `Always`, `Never` or `Depends { when: &'static str, predicate: fn(&Value) -> bool }`. The CLI uses it for `help` without the app. The daemon uses it for dispatch. The frontend handler list lives in `src/lib/ctl/frontend-commands.json`; a Rust test asserts that it equals the set of frontend-executor names, and a vitest asserts that every name in it has a handler. This mirrors how the shim vendors `tool_definitions()` from the daemon (single source, `mcp/mod.rs:236`).
+
+- Alternative: registry in TypeScript, backend asks the frontend for it. Rejected: help would need a running webview, and backend executors would be described far from their code.
+- Alternative: derive schemas with `schemars`. Rejected: a new crate for ~14 small schemas; hand-written `json!` schemas match the MCP tool definitions style.
+
+Arguments are validated by a small validator in `ctl/schema.rs` that covers the subset the registry uses: `type` (object, string, boolean, integer, number, array), `enum`, `required`, `properties`, `additionalProperties: false`, `minimum`/`maximum`. No external validator crate.
+
+### D2. `nergal ctl` speaks a new JSON-RPC method on the MCP socket
+
+The CLI opens the MCP socket, sends `initialize` with `_nergal_session_hint` (the same latching as the shim, `mcp/mod.rs:841`), then `nergal/ctl {command, args}`. Failures travel inside `result` as `{ok:false, error}`, so reason codes survive. `nergal/ctl` is not gated by `mcp_server_enabled`, because agent control is its own switch and must not force MCP registration into agent configs.
+
+- Alternative: the hook socket. Rejected: fire-and-forget, 250 ms ack, no response body, and control messages skip peer auth.
+- Alternative: a third socket. Rejected: duplicates the uid wall, framing and identity for no gain.
+- Alternative: expose `ctl` only as an MCP tool. Rejected: external terminals have no MCP client, and the user asked for a CLI.
+
+### D3. Identity: in-Nergal sessions by process, external callers by uid only
+
+The existing `ConnIdentity` resolves a session from the peer's ancestors (`mcp/mod.rs:742`, `agents/state.rs:663`). An unresolved same-uid peer becomes kind `external` with its pid and executable name (`platform_proc::exe_file_name_of`, `platform_proc.rs:656`). Both kinds follow the same rules. The user allowed external terminals; the uid wall (`peer.matches_current_process()`, `mcp/mod.rs:717`) already rejects other users.
+
+- Alternative: external callers need a token printed in Settings. Rejected for now: any same-uid process can read the token file, so it adds friction, not safety. Revisit if a multi-user host appears.
+- Alternative: refuse external callers when agent control is on and free mode is off. Rejected: contradicts the settled decision.
+
+### D4. The switches live in config, backend-owned, read from disk per call
+
+`agent_control: { enabled: false, free_mode: false }` joins `BACKEND_OWNED_CONFIG_KEYS` (`commands/config_misc.rs:21`). Only `agent_control_set` (UI) and `agent-control.set` (ctl) write it. The daemon reads it with `Config::load_read_only()` on every call, like `mcp_server_enabled` (`mcp/mod.rs:853`).
+
+- Alternative: an in-memory authoritative copy, so a hand edit of `config.json` does not flip it. Rejected: same-uid code can also edit the DB or the binary; the extra state adds drift risk for no real boundary. Stated in the Security model.
+- Alternative: keep them in SQLite. Rejected: config is where every other switch lives, and Settings already binds to the config atom.
+
+### D5. Authorization order and the confirmation dialog
+
+Order: lookup → argument validation → switch check → destructive check → confirm (if needed) → run → log. Destructive calls ask through the bridge (`ctl:confirm`); the frontend shows `confirm()` (`lib/confirm.ts:60`) with `destructive: true` and `enterConfirms: false`, the same anti-stray-Enter rule the deep-link spawn uses. The backend waits 120 s, then sends `ctl:confirm-cancel` and returns `confirmation_timeout`; `confirm()` gains an `AbortSignal` option so a queued or active dialog can be dropped. Switch-enabling calls always ask, even in free mode, so free mode can never be reached or reused by an agent without one click.
+
+- Alternative: switch-enabling calls skip the dialog because the user asked the agent. Rejected: a prompt-injected agent could then grant itself control with no human in the loop; one click keeps the user's decision explicit.
+- Alternative: native OS dialog from Rust (`tauri-plugin-dialog`). Rejected: breaks the app's dialog style and keyboard rules.
+
+### D6. Destructive means: data loss, code execution, or capability escalation
+
+The rule set for the first commands is in the agent-control spec. Settings that name a binary, a shell, a socket or an outside command are code-execution vectors (`claude_binary`, `default_shell`, `hook_socket_path`, `summary.agent_command`, `summary.api_base_url`, `transcripts_directory`). Turning on `mcp_server_enabled`, `cross_session.enabled` or `agent_spawned_worktrees.enabled` widens what agents can do. `session.close` is not destructive: it is a soft close with Undo (`stores/sessionTabs.ts:106`).
+
+- Alternative: every mutation is destructive. Rejected: the user wants free agent operation for routine actions; a dialog per theme change trains the user to click "Allow" blindly.
+
+### D7. Backend→frontend bridge with a pending map and a ready flag
+
+`CtlBridge` (Tauri managed state) holds `next_id: AtomicU64`, `pending: Mutex<HashMap<u64, oneshot::Sender<FrontendReply>>>` and `ready: AtomicBool`. `call()` inserts a sender, emits `ctl:request`, and awaits with the command's timeout (default 10 s). `ctl_respond` removes and fires the sender; an unknown id is ignored (late answer after a timeout). The frontend calls `ctl_frontend_ready` once its listeners are attached; a page reload resets the flag through the `ctl_frontend_ready` handshake carrying a fresh boot id. The daemon reaches the bridge through a new `DaemonContext.host: Arc<dyn CtlHost>` trait object, the same pattern as `delivery: Arc<dyn SessionDelivery>` (`mcp/mod.rs:85`), so dispatch stays unit-testable with a fake host.
+
+- Alternative: frontend-only commands as plain events with no answer. Rejected: the agent could not know whether `session.open` worked.
+- Alternative: move UI state into Rust. Rejected: panes, tabs and views are frontend state by design (`docs/architecture.md`, Communication patterns 3); moving them is a rewrite with no user value.
+
+### D8. `config:changed` from one notifier, merged by key in the frontend
+
+`config.rs` gets a process-global notifier (`OnceLock<Box<dyn Fn(&Config) + Send + Sync>>`) that `lib.rs` sets at startup to emit `config:changed`. `Config::save` calls it after a successful `write_atomic`; `set_notification_level` calls it after its raw write. CLI processes never set it, so they emit nothing. The frontend keeps `configBaselineAtom`. `mergeConfigChange(current, baseline, disk)` is a pure helper: keys that changed on disk overwrite the atom, other keys keep it. `save_config` callers send `changedConfigKeys(current, baseline)` only; Settings Save and the keymap migration in `App.tsx` stop sending the whole config.
+
+- Alternative: replace the atom on every event. Rejected: the Settings form edits the same atom before Save (`SettingsPanel.tsx:3346`), so unsaved edits would vanish.
+- Alternative: a file watcher on `config.json`. Rejected for now: it would also catch hand edits, but echoes every own write and adds a watcher; every in-app writer already goes through two functions.
+
+### D9. Settings commands reuse the dedicated logic for keys with side effects
+
+`settings.set` deserializes the merged config to validate the value. Keys with side effects call the same core the Tauri command uses: `mcp_server_enabled` → `mcp_set_enabled`, `cross_session.enabled` → `cross_session_set_enabled`, `agent_spawned_worktrees.enabled` → `agent_worktrees_set_enabled`, `notification_level` → `set_notification_level`, `scratchpad_path` → the scratchpad path core. These are plain functions today or become thin cores extracted from their Tauri command. Theme keys go to `theme.set`, because the theme registry is frontend-owned (`lib/themes.ts:95`, `normalizeThemeId` at `:365`) and an unknown id silently collapses to the default there.
+
+- Alternative: `settings.set theme_mode` validates through the bridge. Rejected: two commands for one action; `theme.set` is clearer in help.
+
+### D10. `session.create-worktree` builds directly; the MCP tool auto-approves asynchronously
+
+The ctl command is synchronous for the caller: validate → confirm if an escalation input is present and free mode is off → `build_worktree_session` (the approval core, `mcp/worktree_sessions.rs:922`) → `queue_session_prompt` → frontend `session.activate-new` through the bridge → return the session. It does not touch the gate queue, because no human decision is pending. The MCP tool `create_worktree_session` keeps its contract: it enqueues and returns `pending` at once; when agent control is on and the request is eligible, a spawned task calls the extracted `approve_worktree_core` with no edits, then asks the frontend to activate the session. The outcome reaches the requester through the existing ledger and `notify_outcome`. `approve_worktree_request` (`mcp/worktree_sessions.rs:751`) becomes a thin wrapper over `approve_worktree_core`. The frontend activation code moves from `approveWorktreeRequest` (`stores/worktreeGate.ts:64`) into `activateApprovedSession`, shared by the manual and automatic paths.
+
+- Alternative: the frontend auto-approves on `worktree:request`. Rejected: the policy decision would live in the webview, and a reload while a request is pending would miss it.
+- Alternative: the MCP tool approves synchronously and returns `approved`. Rejected: changes a specified contract and can exceed the agent's tool-call timeout during `git worktree add`.
+- Alternative: re-check `agent_spawned_worktrees.enabled` for the ctl path. Rejected: agent control is the broader switch; requiring both confuses the user.
+
+### D11. A session must be shown in a pane to start
+
+The PTY spawns when the terminal shows the session in a pane (`components/terminal/terminalService.ts:496`, `showInPane` → `start_claude_session`). So `session.create-worktree` and `session.open` always place the session, `focused` by default, `side` on request, through `addAndPlaceSessionAction` (`stores/sessionPlacement.ts:24`). An agent that creates a session therefore moves the user's focus unless it asks for `side`.
+
+- Alternative: spawn headless and attach later. Rejected: needs a PTY size before the pane exists; a separate change if users ask for it.
+
+### D12. Activity log in SQLite, toasts in the frontend
+
+Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/activity.rs` inserts under the brief DB lock (`DaemonContext::with_db`, `mcp/mod.rs:99`), prunes to 5000 rows in the same statement batch, and emits `ctl:activity`. The frontend listener appends to `agentActivityAtom`, raises the toast for non-read-only executed calls, and rate-limits refused-call toasts per caller label (30 s). The view is a singleton tool view `agentactivity` in the right panel, following `crosssession` (`stores/rightPanel.ts:11`, `components/layout/RightPanel.tsx:445`) and the virtual-tab rule (`docs/patterns.md` §11; panel-categories spec: category `tool`). The palette gets a key-less "Open Agent Activity" entry (`keys: ""` exists already, `stores/shortcuts.ts:943`), so no keybinding is added and `docs/shortcuts.md` does not change.
+
+- Alternative: log to a JSONL file. Rejected: the view needs paging and the DB already has a migration runner.
+- Alternative: the backend sends toasts. Rejected: toasts are a frontend atom (`stores/toast.ts:18`).
+
+### D13. Coverage ledger keeps "absolutely everything" honest
+
+`src-tauri/src/ctl/coverage.rs` holds the ledger as a static table. A Rust test reads the invoke handler list from `lib.rs` with `include_str!` and the shortcut ids from `src/stores/shortcuts.ts` with `include_str!`, extracts the names with a regex, and checks each appears exactly once. `pending` entries carry the sub-issue id. Sub-issue 4 ends with an empty `pending` list.
+
+- Alternative: a manual checklist in the issue. Rejected: drifts the first time someone adds a command.
+
+## Security model
+
+**Threat model.** Single user, single machine. Callers are processes of the same uid: agents inside Nergal PTYs, the user's own terminals, and anything else the user runs. The uid wall on the socket is the only hard boundary, as the nergal-mcp-server spec already states.
+
+**With agent control off (default):** a caller can run `help`, `agent-control.status`, and `agent-control.set` that turns the switch on only after the user clicks "Allow". Every other command is refused and logged. The existing MCP tools keep their own gates; worktree requests wait in the human gate.
+
+**With agent control on, free mode off:** non-destructive commands run at once, each logged and toasted. Destructive commands (data loss, code-execution settings, capability-widening switches, escalation inputs on worktree sessions) wait for the user's click. Worktree requests without escalation inputs are approved automatically.
+
+**With free mode on:** everything runs without a dialog, except turning a switch on. Every action is still logged and toasted.
+
+**What the switches are not.** A same-uid agent with a shell can edit `config.json`, the SQLite DB or the binary directly, and bypass every switch. The switches, the dialog and the log protect against agents that act through Nergal (accident, prompt injection, an agent whose own sandbox allows the socket but not the file), and make every action visible. They do not sandbox a hostile process of the same user.
+
+**Prompt injection.** An agent may read hostile text: a web page, an issue body, a relayed cross-session message. That text may tell it to run `nergal ctl`. Mitigations: off by default; turning it on needs one click; code-execution settings and escalation inputs need a click unless the user chose free mode; every action is logged with its caller and toasted with a "View" link; cross-session messages stay labeled advisory (cross-session-messaging spec). The dialog shows the caller label, so the user can see which session asks.
+
+**Sandboxed agents.** An agent sandbox that blocks writes outside the workspace (Codex workspace-write) may still reach the socket. Without the destructive rule, such an agent could escape its sandbox by setting `claude_binary`. The destructive rule keeps that behind a click unless free mode is on. Free mode copy in Settings states this.
+
+**Dialog spoofing.** The dialog runs in the webview, answered only through the Tauri command `ctl_respond`. Agents cannot invoke Tauri commands. Enter does not allow.
+
+**Redaction.** The log never stores values of keys that look like secrets, and cuts long strings. Prompts are cut to 80 characters in the log; the full prompt only reaches the target session.
+
+## Risks / Trade-offs
+
+- [The frontend handler for a command throws or hangs] → 10 s timeout returns `frontend_timeout`; the handler wrapper catches exceptions and answers `frontend_error` with the message.
+- [An agent floods toasts] → read-only commands do not toast; refused calls are rate-limited; mutating calls toast once each. A grouped toast is a follow-up if real use shows noise.
+- [The webview reloads while a call waits] → the pending entry times out; the new boot id resets the ready flag so stale answers are ignored.
+- [Coverage ledger regexes break when `lib.rs` formatting changes] → the test fails loudly with the parse error; the regex targets the `generate_handler![` block only.
+- [Changed-keys saves miss a key that the Settings form edits outside the config atom] → those fields (OpenSpec dir, plans dir, Obsidian) already save through their own commands (`SettingsPanel.tsx:3358`); unchanged.
+- [Auto-approval moves the user's focus] → `placement` defaults to `focused` to match manual approval; `session.create-worktree` accepts `side`.
+- [Migration number clash with another in-flight change] → `037` is the next free number on this branch; renumber at implementation time if another change lands first.
+- [`approve_worktree_core` refactor regresses manual approval] → the existing gate tests run unchanged against the wrapper; new tests cover the auto path.
+
+## Migration Plan
+
+- The config gains `agent_control` with serde defaults; old configs load with both switches off.
+- Migration `037_agent_activity.sql` creates the table; no backfill.
+- Rollback: turn agent control off. Nothing else depends on the new table or event. A downgrade leaves an unused `agent_control` key and an unused table.
+
+## Open Questions
+
+- Confirm with the user that turning a switch on through `ctl` always asks for one click (D5). The settled decision allows an agent to turn agent control on "when the user explicitly asks"; this design keeps a confirmation on top. Reversible.

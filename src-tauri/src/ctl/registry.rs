@@ -386,6 +386,19 @@ static REGISTRY: [CommandSpec; 16] = [
     },
 ];
 
+#[allow(dead_code)]
+pub fn execution_allowance(_command: &str) -> std::time::Duration {
+    unimplemented!("execution_allowance")
+}
+
+#[allow(dead_code)]
+pub fn confirm_wait(
+    _budget: super::CallBudget,
+    _allowance: std::time::Duration,
+) -> std::time::Duration {
+    unimplemented!("confirm_wait")
+}
+
 pub fn registry() -> &'static [CommandSpec] {
     &REGISTRY
 }

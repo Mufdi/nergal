@@ -1,3 +1,4 @@
+pub mod agent_skill;
 pub mod agents;
 mod atomic_write;
 mod browser;

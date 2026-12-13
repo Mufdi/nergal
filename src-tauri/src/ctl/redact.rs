@@ -287,3 +287,7 @@ mod confirm_tests;
 #[cfg(test)]
 #[path = "redact_strict_tests.rs"]
 mod strict_tests;
+
+#[cfg(test)]
+#[path = "redact_sessions_tests.rs"]
+mod sessions_tests;

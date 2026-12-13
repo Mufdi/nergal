@@ -153,7 +153,7 @@ impl WorktreeGateState {
             .count()
     }
 
-    fn insert_pending(&self, req: PendingWorktreeRequest) {
+    pub(crate) fn insert_pending(&self, req: PendingWorktreeRequest) {
         self.lock().pending.insert(req.id.clone(), req);
     }
 
@@ -326,6 +326,47 @@ pub(crate) fn launch_escalates(lo: &LaunchOptions) -> bool {
             .startup_command
             .as_deref()
             .is_some_and(|command| !command.trim().is_empty())
+}
+
+#[allow(dead_code)]
+pub(crate) fn list_worktree_requests_core(
+    _gate: &WorktreeGateState,
+    _soft_cap: u32,
+) -> Vec<GateRequestView> {
+    unimplemented!("list_worktree_requests_core")
+}
+
+#[allow(dead_code)]
+pub(crate) fn deny_worktree_core(
+    _gate: &WorktreeGateState,
+    _delivery: &dyn SessionDelivery,
+    _agents: &AgentRuntimeState,
+    _request_id: &str,
+    _denied_by: Option<&str>,
+) -> Result<(), String> {
+    unimplemented!("deny_worktree_core")
+}
+
+#[allow(dead_code)]
+pub(crate) fn resume_session_core(
+    _req: &PendingWorktreeRequest,
+    _target_session_id: &str,
+    _edited_prompt: Option<String>,
+    _cross: &crate::config::CrossSessionConfig,
+    _db: &crate::db::SharedDb,
+    _agents: &AgentRuntimeState,
+    _plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+) -> Result<(crate::models::Session, ResumeDelivery), String> {
+    unimplemented!("resume_session_core")
+}
+
+#[allow(dead_code)]
+pub(crate) fn session_escalates(
+    _agent_id: &str,
+    _options: Option<&LaunchOptions>,
+    _live_mode: Option<&str>,
+) -> bool {
+    unimplemented!("session_escalates")
 }
 
 /// A revived session relaunches with the options it was stored with, so a resume escalates
@@ -1706,3 +1747,11 @@ mod worktree_sessions_resume_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_resume_review_tests.rs"]
 mod worktree_sessions_resume_review_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_cores_tests.rs"]
+mod cores_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_escalates_tests.rs"]
+mod escalates_tests;

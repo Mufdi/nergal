@@ -42,3 +42,9 @@ export const configBaselineAtom = atom<Config>(DEFAULT_CONFIG);
 export const configRevAtom = atom<number | null>(null);
 
 export const configLoadedAtom = atom(false);
+
+export const settingsSectionRequestAtom = atom<string | null>(null);
+
+export const consumeSettingsSectionRequestAtom = atom(null, (_get, _set): string | null => {
+  throw new Error("not implemented");
+});

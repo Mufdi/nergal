@@ -121,6 +121,28 @@ async fn run_async() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
+pub(crate) type Connect<S> = std::sync::Arc<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<S>> + Send>>
+        + Send
+        + Sync,
+>;
+
+#[allow(dead_code)]
+pub(crate) async fn run_with<R, W, S>(
+    _reader: R,
+    _writer: W,
+    _hint: Option<String>,
+    _connect: Connect<S>,
+) -> anyhow::Result<()>
+where
+    R: tokio::io::AsyncBufRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    unimplemented!("run_with")
+}
+
 async fn relay(conn: &mut crate::platform::PlatformStream, msg: &Value) -> anyhow::Result<Value> {
     let bytes = serde_json::to_vec(msg)?;
     transport::write_frame(conn, &bytes).await?;
@@ -255,3 +277,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "shim_concurrency_tests.rs"]
+mod concurrency_tests;

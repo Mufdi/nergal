@@ -1,8 +1,11 @@
 pub mod agent_control;
+pub mod layout;
 pub mod session;
 pub mod settable;
 pub mod settings;
+pub mod ui_actions;
 pub mod workspace;
+pub mod worktree;
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};

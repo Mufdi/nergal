@@ -162,6 +162,49 @@ pub fn create_workspace(db: State<'_, SharedDb>, repo_path: String) -> Result<Wo
     })
 }
 
+#[allow(dead_code)]
+pub struct CreatedWorkspace {
+    pub workspace: Workspace,
+    pub created: bool,
+}
+
+#[allow(dead_code)]
+pub fn create_workspace_core(
+    _db: &crate::db::Database,
+    _path: &Path,
+) -> Result<CreatedWorkspace, String> {
+    unimplemented!("create_workspace_core")
+}
+
+pub struct CreateSessionInput {
+    pub workspace_id: String,
+    pub name: String,
+    pub agent: AgentId,
+    pub launch_options: Option<crate::models::LaunchOptions>,
+    pub env_shells: Option<Vec<crate::models::EnvShellDef>>,
+    pub stamp: crate::mcp::worktree_sessions::BuildStamp,
+}
+
+#[allow(dead_code)]
+pub fn create_session_core(
+    _db: &SharedDb,
+    _agents: &AgentRuntimeState,
+    _plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+    _input: CreateSessionInput,
+) -> Result<Session, String> {
+    unimplemented!("create_session_core")
+}
+
+#[allow(dead_code)]
+pub fn resolve_session_agent(
+    _config: &crate::config::Config,
+    _repo: &Path,
+    _explicit: Option<&str>,
+    _agents: &AgentRuntimeState,
+) -> Result<AgentId, String> {
+    unimplemented!("resolve_session_agent")
+}
+
 /// Side-effect-free pre-creation check for the deep-link confirmation gate:
 /// reports dir + git-repo status for a path WITHOUT creating a workspace, so a
 /// declined confirm leaves no trace (confirm-deep-link-session-spawn).
@@ -1282,6 +1325,10 @@ pub fn resolve_default_agent(project_path: String) -> Result<String, String> {
         .resolve_agent_for_project(std::path::Path::new(&project_path))
         .unwrap_or_else(|| AgentId::claude_code().as_str().to_string()))
 }
+
+#[cfg(test)]
+#[path = "workspaces_sessions_core_tests.rs"]
+mod core_tests;
 
 #[cfg(test)]
 #[path = "workspaces_sessions_guard_tests.rs"]

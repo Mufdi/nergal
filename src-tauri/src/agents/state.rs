@@ -514,6 +514,32 @@ impl AgentRuntimeState {
             .map_or(0, |live| live.turns_started)
     }
 
+    #[allow(dead_code)]
+    pub fn set_permission_mode(&self, _session_id: &str, _mode: &str) {
+        unimplemented!("set_permission_mode")
+    }
+
+    #[allow(dead_code)]
+    pub fn permission_mode(&self, _session_id: &str) -> Option<String> {
+        unimplemented!("permission_mode")
+    }
+
+    #[allow(dead_code)]
+    pub fn hold_wake_at(
+        &self,
+        _session_id: &str,
+        _owner: &OwnerKey,
+        _now: std::time::Instant,
+        _ttl: std::time::Duration,
+    ) {
+        unimplemented!("hold_wake_at")
+    }
+
+    #[allow(dead_code)]
+    pub fn wake_held_at(&self, _session_id: &str, _now: std::time::Instant) -> bool {
+        unimplemented!("wake_held_at")
+    }
+
     pub fn reserve_wake_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
         let Some(mut live) = self.live_ptys.get_mut(session_id) else {
             return 1;
@@ -1216,3 +1242,11 @@ mod owner_identity_tests;
 #[cfg(test)]
 #[path = "state_probe_tests.rs"]
 mod state_probe_tests;
+
+#[cfg(test)]
+#[path = "state_hold_tests.rs"]
+mod state_hold_tests;
+
+#[cfg(test)]
+#[path = "state_permission_mode_tests.rs"]
+mod state_permission_mode_tests;

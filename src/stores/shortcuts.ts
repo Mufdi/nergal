@@ -971,3 +971,7 @@ export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) => {
     return override && override !== action.keys ? { ...action, keys: override } : action;
   });
 });
+
+export function openPanel(_type: Tab["type"], _options?: { focus?: boolean }): void {
+  throw new Error("not implemented");
+}

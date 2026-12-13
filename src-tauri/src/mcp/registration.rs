@@ -446,3 +446,7 @@ mod tests {
         assert!(root["mcp"]["other"].is_object());
     }
 }
+
+#[cfg(test)]
+#[path = "registration_codex_timeout_tests.rs"]
+mod codex_timeout_tests;

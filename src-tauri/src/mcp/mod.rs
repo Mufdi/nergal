@@ -1318,3 +1318,7 @@ mod tests {
 #[cfg(test)]
 #[path = "conn_identity_no_pid_tests.rs"]
 mod conn_identity_no_pid_tests;
+
+#[cfg(test)]
+#[path = "ctl_tool_tests.rs"]
+mod ctl_tool_tests;

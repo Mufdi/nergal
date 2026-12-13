@@ -74,6 +74,10 @@ pub trait SessionDelivery: Send + Sync {
     fn draft_clean(&self, _session_id: &str) -> bool {
         true
     }
+    fn hold_wake(&self, _session_id: &str, _owner: &crate::agents::state::OwnerKey) {}
+    fn not_ready_reason(&self, _session_id: &str) -> Option<NotReady> {
+        None
+    }
     /// Asks for the background summary of a thread that just closed; `upto` is the newest message
     /// the summary may read. A no-op without a live app.
     fn request_thread_summary(&self, _thread_id: &str, _upto: u64) {}
@@ -257,6 +261,57 @@ impl SessionDelivery for NoopDelivery {
     fn emit_handle(&self) -> EmitHandle {
         Box::new(|_, _| {})
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotReady {
+    Running,
+    NotRawMode,
+    WrongGroup,
+    ForeignReader,
+    DraftDirty,
+    InFlight,
+}
+
+impl NotReady {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::NotRawMode => "not_raw_mode",
+            Self::WrongGroup => "wrong_group",
+            Self::ForeignReader => "foreign_reader",
+            Self::DraftDirty => "draft_dirty",
+            Self::InFlight => "in_flight",
+        }
+    }
+}
+
+pub struct ReadinessInputs {
+    pub turn_owner: Option<crate::agents::state::TurnOwner>,
+    pub foreground: Option<i32>,
+    pub canonical: Option<bool>,
+    pub idle: bool,
+    pub has_process_groups: bool,
+    pub foreign_reader_clear: bool,
+    pub draft_clean: bool,
+    pub marked_in_flight: bool,
+    pub wake_held: bool,
+}
+
+#[allow(dead_code)]
+pub fn not_ready(_inputs: &ReadinessInputs) -> Option<NotReady> {
+    unimplemented!("not_ready")
+}
+
+#[allow(dead_code)]
+pub fn wake_with_hold(
+    _delivery: &dyn SessionDelivery,
+    _session_id: &str,
+    _owner: &crate::agents::state::OwnerKey,
+    _note: &str,
+    _on_settled: SettleCallback,
+) -> Result<()> {
+    unimplemented!("wake_with_hold")
 }
 
 /// A wake is pasted only into the process group that completed the last turn, in raw mode, while
@@ -915,3 +970,11 @@ mod rename_review_tests;
 #[cfg(test)]
 #[path = "delivery_wake_reserve_drain_tests.rs"]
 mod delivery_wake_reserve_drain_tests;
+
+#[cfg(test)]
+#[path = "delivery_not_ready_tests.rs"]
+mod not_ready_tests;
+
+#[cfg(test)]
+#[path = "delivery_hold_tests.rs"]
+mod hold_tests;

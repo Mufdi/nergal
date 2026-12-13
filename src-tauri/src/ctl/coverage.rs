@@ -567,3 +567,7 @@ pub(crate) fn parse_handler_names(src: &str) -> Vec<String> {
 #[cfg(test)]
 #[path = "coverage_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "coverage_sessions_tests.rs"]
+mod sessions_tests;

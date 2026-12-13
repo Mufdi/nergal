@@ -3591,6 +3591,47 @@ pub async fn terminal_search(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchLine {
+    pub row: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchOutput {
+    pub matches: Vec<SearchLine>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchError {
+    BlankQuery,
+    QueryTooLong,
+    NotLive,
+    Failed(String),
+}
+
+#[allow(dead_code)]
+pub fn search_output_from_lines(
+    _lines: &crate::terminal::session::LogicalLines,
+    _query: &str,
+    _case_sensitive: bool,
+    _limit: usize,
+) -> Result<SearchOutput, SearchError> {
+    unimplemented!("search_output_from_lines")
+}
+
+#[allow(dead_code)]
+pub async fn terminal_search_core(
+    _pty: &PtyManager,
+    _session_id: &str,
+    _query: &str,
+    _case_sensitive: bool,
+    _limit: usize,
+) -> Result<SearchOutput, SearchError> {
+    unimplemented!("terminal_search_core")
+}
+
 #[tauri::command]
 pub async fn terminal_scroll_to_row(
     state: State<'_, PtyManager>,
@@ -4782,3 +4823,7 @@ mod alert_route_tests;
 #[cfg(test)]
 #[path = "pty_theme_palette_tests.rs"]
 mod theme_palette_tests;
+
+#[cfg(test)]
+#[path = "pty_search_core_tests.rs"]
+mod search_core_tests;

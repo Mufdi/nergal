@@ -18,6 +18,7 @@ interface CtlConfirmPayload {
   command: string;
   args_pretty: string;
   why: string;
+  details?: { label: string; value: string }[];
 }
 
 export function confirmBody(payload: CtlConfirmPayload): string {

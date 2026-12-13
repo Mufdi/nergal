@@ -154,6 +154,29 @@ pub async fn execute(
     execute_with_peer(ctx, caller, params, cancel, None).await
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallBudget {
+    pub total: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Cli,
+    Mcp(CallBudget),
+}
+
+#[allow(dead_code)]
+pub async fn execute_over(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    params: &Value,
+    cancel: cancel::CancelToken,
+    peer: Option<String>,
+    _transport: Transport,
+) -> Value {
+    execute_with_peer(ctx, caller, params, cancel, peer).await
+}
+
 /// `peer` is the description captured when the connection was accepted; without one the
 /// peer is described now.
 pub async fn execute_with_peer(
@@ -482,6 +505,9 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 }
 
 #[cfg(test)]
+pub(crate) mod sessions_layout_support;
+
+#[cfg(test)]
 #[path = "execute_tests.rs"]
 mod execute_tests;
 
@@ -500,3 +526,11 @@ mod execute_audit_tests;
 #[cfg(test)]
 #[path = "execute_security2_tests.rs"]
 mod execute_security2_tests;
+
+#[cfg(test)]
+#[path = "execute_sessions_tests.rs"]
+mod execute_sessions_tests;
+
+#[cfg(test)]
+#[path = "budget_tests.rs"]
+mod budget_tests;

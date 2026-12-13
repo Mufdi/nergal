@@ -1221,3 +1221,7 @@ mod cli_reject_tests;
 #[cfg(all(test, unix))]
 #[path = "cli_send_tests.rs"]
 mod cli_send_tests;
+
+#[cfg(test)]
+#[path = "cli_permission_mode_tests.rs"]
+mod cli_permission_mode_tests;

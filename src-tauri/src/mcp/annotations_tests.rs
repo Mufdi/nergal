@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::tool_definitions;
 
-const READ_ONLY_LOCAL: [&str; 8] = [
+const READ_ONLY_LOCAL: [&str; 9] = [
     "whoami",
     "list_sessions",
     "search_sessions",
@@ -13,14 +13,16 @@ const READ_ONLY_LOCAL: [&str; 8] = [
     "list_tracker_tasks",
     "get_tracker_task",
     "get_git_status",
+    "ctl_help",
 ];
 const READ_ONLY_OPEN_WORLD: [&str; 2] = ["get_session", "get_pr_status"];
-const STATE_CHANGING: [&str; 5] = [
+const STATE_CHANGING: [&str; 6] = [
     "send_to_session",
     "read_messages",
     "create_worktree_session",
     "request_session_resume",
     "cancel_worktree_request",
+    "ctl",
 ];
 
 fn expected_annotations() -> BTreeMap<&'static str, Value> {

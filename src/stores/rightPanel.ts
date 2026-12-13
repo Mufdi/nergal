@@ -347,3 +347,12 @@ export const activePanelCategoryAtom = atom<PanelCategory | null>((get) => {
   if (panelView) return PANEL_CATEGORY_MAP[panelView];
   return null;
 });
+
+export type DiscardOutcome = "closed" | "tab_dirty" | "tab_pinned" | "no_tab";
+
+export const discardTabAction = atom(
+  null,
+  (_get, _set, _params: { tabId?: string; discard: boolean }): DiscardOutcome => {
+    throw new Error("not implemented");
+  },
+);

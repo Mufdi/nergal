@@ -65,3 +65,6 @@ export const sessionLayoutPresetAtom = atom(
 /// (fixed inset-0) without reparenting the canvas or touching the panel
 /// layout underneath.
 export const terminalFullscreenAtom = atom(false);
+
+export const sidebarCollapsedAtom = atom(false);
+export const rightCollapsedAtom = atom(false);

@@ -23,7 +23,7 @@ pub enum ConfirmOutcome {
     Unavailable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmPrompt {
     pub caller_label: String,
     pub command: String,
@@ -48,6 +48,11 @@ pub enum Activation {
 pub struct DeferredActivation {
     pub session: Session,
     pub kind: ActivationKind,
+}
+
+pub struct CreateSessionRequest {
+    pub input: crate::commands::CreateSessionInput,
+    pub first_prompt: Option<String>,
 }
 
 #[async_trait]
@@ -82,6 +87,42 @@ pub trait CtlHost: Send + Sync {
     fn defer_activation(&self, activation: DeferredActivation);
     fn take_deferred(&self, session_id: &str) -> Option<DeferredActivation>;
     fn drain_deferred(&self) -> Vec<DeferredActivation>;
+
+    async fn create_session(&self, _request: CreateSessionRequest) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    async fn resume_session(
+        &self,
+        _session_id: &str,
+        _requester: Option<&str>,
+        _message: Option<String>,
+    ) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    async fn approve_request_gated(
+        &self,
+        _request_id: &str,
+        _edits: crate::mcp::worktree_sessions::ApproveEdits,
+        _ticket: Option<SpawnTicket>,
+    ) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    fn deny_request(&self, _request_id: &str, _denied_by: &str) -> Result<(), String> {
+        Err("no app".into())
+    }
+
+    async fn search_output(
+        &self,
+        _session_id: &str,
+        _query: &str,
+        _case_sensitive: bool,
+        _limit: usize,
+    ) -> Result<crate::pty::SearchOutput, crate::pty::SearchError> {
+        Err(crate::pty::SearchError::NotLive)
+    }
 }
 
 fn unavailable() -> CtlError {

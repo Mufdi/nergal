@@ -414,3 +414,15 @@ mod tests;
 #[cfg(test)]
 #[path = "session_disk_tests.rs"]
 mod disk_tests;
+
+#[cfg(test)]
+#[path = "session_commands_tests.rs"]
+mod commands_tests;
+
+#[cfg(test)]
+#[path = "session_send_tests.rs"]
+mod send_tests;
+
+#[cfg(test)]
+#[path = "session_resume_tests.rs"]
+mod resume_tests;

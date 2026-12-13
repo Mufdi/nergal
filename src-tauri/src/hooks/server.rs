@@ -781,6 +781,15 @@ fn foreign_to_session(
     })
 }
 
+#[allow(dead_code)]
+pub(crate) fn record_permission_mode(
+    _agent_state: &AgentRuntimeState,
+    _nergal_sid: &str,
+    _raw: &serde_json::Value,
+) {
+    unimplemented!("record_permission_mode")
+}
+
 fn handle_hook_line(
     line: &str,
     walk: &PeerWalk,
@@ -3308,3 +3317,7 @@ mod foreign_agent_tests;
 #[cfg(test)]
 #[path = "server_foreign_drop_tests.rs"]
 mod foreign_drop_tests;
+
+#[cfg(test)]
+#[path = "server_permission_mode_tests.rs"]
+mod permission_mode_tests;

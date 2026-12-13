@@ -20,3 +20,7 @@ pub fn list(ctx: &DaemonContext) -> Result<Value, CtlError> {
         .collect();
     Ok(Value::Array(entries))
 }
+
+#[cfg(test)]
+#[path = "workspace_tests.rs"]
+mod tests;

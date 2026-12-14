@@ -572,7 +572,7 @@ When agent control turns on, by any path, Nergal SHALL write the same skill into
 
 ### Requirement: Dialogs show what the call approves
 
-A destructive call SHALL show the user what it acts on in readable words, not only the raw arguments. A precheck SHALL return `details`, a list of labeled lines that the confirmation dialog shows before the arguments (the `ConfirmPrompt`, the `ctl:confirm` payload and `confirmBody` of the frontend SHALL carry and render them). Every detail value comes from the database or from another agent, so the system SHALL escape control and bidi characters in it (the same escaping as `confirm_args`) and cut it, so a session named with a line break cannot forge another line, with free text cut and the escalation fields first (the direction of the FRI-687 review fixes). A call marked destructive by a precheck SHALL show that precheck's reason in the dialog sentence. The details SHALL be: for `worktree.approve`, the requester label, the kind, the preset, the agent, the branch, the `startup_command`, `allow_skip_in_cycle` and the prompt cut to 200 characters, each showing the value the approval will use and, beside an override of the approver, the value that was requested; for `session.delete` and `workspace.delete`, the name, branch, worktree path, whether the terminal is live and, for a workspace, the session count; for `session.send`, the target name, whether it escalates and the text cut to 200 characters; for `session.resume`, the target name, its stored preset and the message cut; for `session.create`, the name, the agent and the escalation inputs.
+A destructive call SHALL show the user what it acts on in readable words, not only the raw arguments. A precheck SHALL return `details`, a list of labeled lines that the confirmation dialog shows before the arguments (the `ConfirmPrompt`, the `ctl:confirm` payload and `confirmBody` of the frontend SHALL carry and render them). Every detail value comes from the database or from another agent, so the system SHALL escape control and bidi characters in it (the same escaping as `confirm_args`) and cut it, so a session named with a line break cannot forge another line, with free text cut and the escalation fields first (the direction of the FRI-687 review fixes). A call marked destructive by a precheck SHALL show that precheck's reason in the dialog sentence. The details SHALL be: for `worktree.approve`, the requester label, the kind, the preset, the agent, the branch, the `startup_command`, `allow_skip_in_cycle` and the prompt, each showing the value the approval will use and, beside an override of the approver, the value that was requested; for `session.delete` and `workspace.delete`, the name, branch, worktree path, whether the terminal is live and, for a workspace, the session count; for `session.send`, the target name, whether it escalates and the whole text; for `session.resume`, the target name, its stored preset and the whole message; for `session.create`, the name, the agent, the escalation inputs, the whole prompt and every env shell command; for a destructive `ui.action`, the session it acts on. Text an agent sends, and every value that runs as code (`startup_command`, env shell commands, the request prompt), SHALL be shown whole, escaped with the strict escape, in a scrollable block, and never cut; a value that runs as code and is longer than 300 characters is refused before the dialog, and a text longer than 16000 characters is refused with `invalid_args`.
 
 #### Scenario: Approve shows the override
 
@@ -618,6 +618,27 @@ A destructive call SHALL show the user what it acts on in readable words, not on
 
 - **WHEN** a dialog shows a session
 - **THEN** its `Session` line SHALL read `<name> (<id>)`
+
+#### Scenario: Control bytes cannot hide the command prefix
+
+- **GIVEN** free mode is off and the target runs with preset `default`
+- **WHEN** an agent runs `session.send` with a text whose first printable character after sanitizing is `!`, behind control bytes that the sanitizer removes
+- **THEN** the call SHALL be destructive, because the prefix is judged on the text as it is pasted
+
+#### Scenario: Code that runs is never cut
+
+- **WHEN** an agent runs `workspace.set-env-shells` with a command of 280 characters
+- **THEN** the dialog arguments SHALL show all 280 characters, and a command of 301 characters SHALL return `invalid_args` before any dialog
+
+#### Scenario: A destructive shortcut is pinned to the session the dialog named
+
+- **WHEN** an agent runs `ui.action id=push-session` without `session_id`
+- **THEN** the dialog SHALL name the active session at call time by name and id, and the window SHALL run the action only while that session is still the active one, else return `not_active`
+
+#### Scenario: A busy target is refused before the dialog
+
+- **WHEN** an agent runs `session.send` to a target that is not ready
+- **THEN** the call SHALL return `not_ready` and no dialog SHALL open
 
 ### Requirement: A delivered prompt holds the target until its turn starts
 

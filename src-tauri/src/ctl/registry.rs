@@ -31,6 +31,7 @@ pub enum Precheck {
     ApproveRequest,
     DeleteSession,
     DeleteWorkspace,
+    UiAction,
 }
 
 pub struct CommandSpec {
@@ -751,15 +752,18 @@ static REGISTRY: &[CommandSpec] = &[
         DestructiveRule::Never,
         true,
     ),
-    frontend_spec(
-        "ui.action",
-        "Run a keyboard action by id; prefer the typed command when one exists",
-        args::ui_action_args,
-        DestructiveRule::Depends {
-            when: "the action deletes or ships something, or closes a shell or a session tab",
-            predicate: args::ui_action_is_destructive,
-        },
-        false,
+    with_precheck(
+        frontend_spec(
+            "ui.action",
+            "Run a keyboard action by id; prefer the typed command when one exists",
+            args::ui_action_args,
+            DestructiveRule::Depends {
+                when: "the action deletes or ships something, or closes a shell or a session tab",
+                predicate: args::ui_action_is_destructive,
+            },
+            false,
+        ),
+        Precheck::UiAction,
     ),
     internal_spec(
         "ui.pending-deletes",

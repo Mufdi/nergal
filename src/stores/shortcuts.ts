@@ -186,6 +186,11 @@ let agentInitiated = false;
 
 /// Runs a keyboard handler on behalf of an agent: handlers skip every step that moves the
 /// keyboard focus or revives a closed session, so the keystrokes of the user stay where they are.
+export function setTerminalFullscreen(next: boolean): void {
+  store().set(terminalFullscreenAtom, next);
+  void getCurrentWindow().setFullscreen(next).catch(() => {});
+}
+
 export function runAgentInitiated<T>(run: () => T): T {
   agentInitiated = true;
   try {
@@ -828,10 +833,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
   }},
   { id: "fullscreen-terminal", label: "Fullscreen Terminal", keys: "ctrl+enter", category: "navigation", keywords: ["fullscreen", "terminal", "maximize", "zen", "collapse"], handler: () => {
-    const s = store();
-    const next = !s.get(terminalFullscreenAtom);
-    s.set(terminalFullscreenAtom, next);
-    void getCurrentWindow().setFullscreen(next).catch(() => {});
+    setTerminalFullscreen(!store().get(terminalFullscreenAtom));
     focusZone("terminal");
   }},
 

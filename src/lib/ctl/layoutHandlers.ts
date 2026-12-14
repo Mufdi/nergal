@@ -1,5 +1,11 @@
 import { appStore } from "@/stores/jotaiStore";
-import { commandPaletteOpenAtom, focusZoneAtom, openPanel, shortcutRegistryAtom } from "@/stores/shortcuts";
+import {
+  commandPaletteOpenAtom,
+  focusZoneAtom,
+  openPanel,
+  setTerminalFullscreen,
+  shortcutRegistryAtom,
+} from "@/stores/shortcuts";
 import { requestPanel, type PanelName, type PanelRequest } from "@/components/layout/panelRequests";
 import { rightCollapsedAtom, sidebarCollapsedAtom, terminalFullscreenAtom } from "@/stores/layout";
 import { settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
@@ -170,7 +176,7 @@ async function layoutSet(args: Record<string, unknown>): Promise<unknown> {
   if (args.right_panel !== undefined) {
     applied = (await applyCollapsed("right", args.right_panel, rightCollapsedAtom)) && applied;
   }
-  if (args.fullscreen !== undefined) appStore.set(terminalFullscreenAtom, boolArg(args, "fullscreen"));
+  if (args.fullscreen !== undefined) setTerminalFullscreen(boolArg(args, "fullscreen"));
   return {
     applied,
     sidebar: { collapsed: appStore.get(sidebarCollapsedAtom) },

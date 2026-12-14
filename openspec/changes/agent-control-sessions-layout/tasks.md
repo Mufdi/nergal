@@ -62,7 +62,7 @@
 
 - [x] 8.1 Test (Red): scenarios "Classification table is complete", "New shortcut without a row", "Removed shortcut leaves a row", "Palette-only action is classified too", "Open the Git view by id", "Ship asks with free mode off", "Ship in free mode", "Other session is refused", "Zone makes a tab action deterministic", "Closing a session tab asks unless the zone is the panel", "Excluded action", "Frozen action", "Palette action points to its command", "Unknown id", "Listing".
 - [x] 8.2 Write `ctl/commands/ui_actions.rs` with the 79 rows of design D9 and the test that parses the ids out of `src/stores/shortcuts.ts`; the failure message ends with `Fix: add a row to ctl/commands/ui_actions.rs and an entry to ctl/coverage.rs`.
-- [ ] 8.3 Implement `ui.actions` (backend) and `ui.action` (frontend handler: `session_id` must equal the active session or the call returns `not_active`; set the zone, run the handler, restore the zone). Mark `session-1` to `session-9` excluded in the table (use `session.open`).
+- [x] 8.3 Implement `ui.actions` (backend) and `ui.action` (frontend handler: `session_id` must equal the active session or the call returns `not_active`; set the zone, run the handler, restore the zone). Mark `session-1` to `session-9` excluded in the table (use `session.open`).
 
 ## 9. Activity log cuts
 

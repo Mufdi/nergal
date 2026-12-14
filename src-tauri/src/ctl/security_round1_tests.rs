@@ -192,3 +192,14 @@ async fn the_session_line_shows_the_id_next_to_the_name() {
     let lines = details_of(&sl.prompt_json(0));
     assert_eq!(detail(&lines, "Session"), Some("target (S2)"), "{lines:?}");
 }
+
+#[tokio::test]
+async fn control_bytes_in_front_cannot_hide_the_command_prefix() {
+    for text in ["\u{1}!rm -rf build", "\u{1b}[!cmd", "\u{7f}\u{9b}/rename x"] {
+        let sl = world(ON);
+
+        send(&sl, text).await;
+
+        assert_eq!(sl.fake().confirm_prompts().len(), 1, "{text:?} did not ask");
+    }
+}

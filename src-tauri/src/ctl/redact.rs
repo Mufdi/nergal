@@ -213,7 +213,18 @@ pub fn oversized_executing_field(command: &str, args: &Value) -> Option<String> 
                     walk(inner, found);
                 }
             }
-            Value::Array(items) => items.iter().for_each(|item| walk(item, found)),
+            Value::Array(items) => {
+                for item in items {
+                    if item
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| text.chars().count() > EXECUTING_TEXT_MAX)
+                    {
+                        found.get_or_insert_with(|| "command".to_string());
+                    }
+                    walk(item, found);
+                }
+            }
             _ => {}
         }
     }
@@ -235,7 +246,7 @@ pub fn oversized_executing_field(command: &str, args: &Value) -> Option<String> 
 
 fn render(name: &str, value: &Value, executing: bool) -> String {
     match value {
-        Value::String(text) if executing || name == "startup_command" => {
+        Value::String(text) if executing || name == "startup_command" || name == "command" => {
             format!("\"{}\"", strict(text))
         }
         Value::String(text) => {

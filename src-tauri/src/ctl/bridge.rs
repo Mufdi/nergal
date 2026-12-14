@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -36,14 +36,14 @@ pub struct CtlBridge {
     inner: Mutex<Inner>,
 }
 
-const FRONTEND_REASONS: [&str; 6] = [
-    "unknown_theme",
-    "unknown_session",
-    "not_open",
-    "invalid_args",
-    "invalid_state",
-    "failed",
-];
+/// Shared with `src/lib/ctl/runRequest.ts`: a reason missing here turns into `frontend_error`.
+fn frontend_reasons() -> &'static [String] {
+    static REASONS: OnceLock<Vec<String>> = OnceLock::new();
+    REASONS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../src/lib/ctl/frontend-reasons.json"))
+            .unwrap_or_default()
+    })
+}
 
 fn unavailable() -> CtlError {
     CtlError::new("frontend_unavailable", "the Nergal window is not ready")
@@ -53,9 +53,8 @@ fn frontend_error(reply: &Value) -> CtlError {
     let error = &reply["error"];
     let reason = error["reason"]
         .as_str()
-        .and_then(|reason| FRONTEND_REASONS.iter().find(|known| **known == reason))
-        .copied()
-        .unwrap_or("frontend_error");
+        .and_then(|reason| frontend_reasons().iter().find(|known| *known == reason))
+        .map_or("frontend_error", String::as_str);
     let message = error["message"]
         .as_str()
         .unwrap_or("the window refused the command");
@@ -227,3 +226,7 @@ pub fn check_respond_origin(label: &str) -> Result<(), String> {
 #[cfg(test)]
 #[path = "bridge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bridge_reasons_tests.rs"]
+mod reasons_tests;

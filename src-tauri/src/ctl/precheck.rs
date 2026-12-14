@@ -6,14 +6,11 @@ use super::commands::common::{
 };
 use super::commands::{session, session_ops, workspace, worktree};
 use super::host::DetailLine;
-use super::redact;
 use super::registry::Precheck;
 use super::spawn_guard::SpawnKind;
 use crate::mcp::worktree_sessions::{RequestKind, session_escalates};
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
-
-const COMMAND_DETAIL_MAX: usize = 200;
 
 const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
 
@@ -27,14 +24,11 @@ const CREATED_WITHOUT_APPROVAL: &str = "The new session runs without approval pr
 pub struct PrecheckOutcome {
     pub force_destructive: Option<&'static str>,
     pub details: Vec<DetailLine>,
+    pub pin_session: Option<String>,
 }
 
 fn code_detail(label: &str, command: &str) -> DetailLine {
-    DetailLine {
-        label: label.to_string(),
-        value: redact::cut(&redact::strict(command), COMMAND_DETAIL_MAX),
-        block: false,
-    }
+    full_text_detail(label, command)
 }
 
 fn options_details(options: Option<&LaunchOptions>) -> Vec<DetailLine> {
@@ -69,8 +63,15 @@ fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> V
     lines
 }
 
+/// Judged on the text as it is pasted: the sanitizer deletes control bytes, so they cannot hide the prefix.
 fn starts_like_command(text: &str) -> bool {
-    matches!(text.trim_start().chars().next(), Some('!' | '/' | '#'))
+    matches!(
+        crate::pty::sanitize_for_pty(text)
+            .trim_start()
+            .chars()
+            .next(),
+        Some('!' | '/' | '#')
+    )
 }
 
 fn reason_for(escalates: bool, text: Option<&str>) -> Option<&'static str> {
@@ -102,6 +103,7 @@ pub async fn run(
         Precheck::ApproveRequest => approve_request(ctx, caller, args).await,
         Precheck::DeleteSession => delete_session(ctx, args).await,
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
+        Precheck::UiAction => ui_action(ctx, args).await,
     }
 }
 
@@ -146,6 +148,7 @@ async fn create_session(
     Ok(PrecheckOutcome {
         force_destructive,
         details,
+        ..Default::default()
     })
 }
 
@@ -155,12 +158,16 @@ async fn send_target(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     let target = session_ops::plan_send(ctx, caller, args).await?;
+    if let Some(reason) = ctx.delivery.not_ready_reason(&target.id) {
+        return Err(session_ops::not_ready(reason));
+    }
     let text = required_str(args, "text")?;
     let mut details = session_details(ctx, &target, true);
     details.push(full_text_detail("Text", text));
     Ok(PrecheckOutcome {
         force_destructive: reason_for(target_escalates(ctx, &target, true), Some(text)),
         details,
+        ..Default::default()
     })
 }
 
@@ -188,6 +195,7 @@ async fn resume_target(
             plan.message.as_deref(),
         ),
         details,
+        ..Default::default()
     })
 }
 
@@ -203,11 +211,13 @@ fn open_target(ctx: &DaemonContext, args: &Value) -> PrecheckOutcome {
         Ok(Some(session)) => PrecheckOutcome {
             force_destructive: target_escalates(ctx, &session, false).then_some(WITHOUT_APPROVAL),
             details: session_details(ctx, &session, false),
+            ..Default::default()
         },
         Ok(None) => PrecheckOutcome::default(),
         Err(e) => PrecheckOutcome {
             force_destructive: super::open_escalates(Err(e), false).then_some(WITHOUT_APPROVAL),
             details: Vec::new(),
+            ..Default::default()
         },
     }
 }
@@ -257,10 +267,14 @@ async fn approve_request(
     if let Some(branch) = edited_optional(args, "branch", request.branch_name.as_deref()) {
         details.push(detail("Branch", &branch));
     }
-    details.push(detail("Prompt", &edited(args, "prompt", &request.prompt)));
+    details.push(full_text_detail(
+        "Prompt",
+        &edited(args, "prompt", &request.prompt),
+    ));
     Ok(PrecheckOutcome {
         force_destructive: None,
         details,
+        ..Default::default()
     })
 }
 
@@ -313,6 +327,7 @@ async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOut
             ),
             detail("Terminal", terminal),
         ],
+        ..Default::default()
     })
 }
 
@@ -325,5 +340,48 @@ async fn delete_workspace(ctx: &DaemonContext, args: &Value) -> Result<PrecheckO
             detail("Sessions", &target.sessions.len().to_string()),
             detail("Path", &target.repo_path.to_string_lossy()),
         ],
+        ..Default::default()
     })
+}
+
+/// What a destructive shortcut acts on is fixed here: the dialog names this session and the window
+/// runs the action only while it is still the active one.
+async fn ui_action(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let config = ctx.ctl.config.load_read_only().agent_control;
+    if !super::commands::ui_actions::is_destructive(args, &config) {
+        return Ok(PrecheckOutcome::default());
+    }
+    let session_id = match args.get("session_id").and_then(Value::as_str) {
+        Some(id) => Some(id.to_string()),
+        None => active_session_id(ctx).await,
+    };
+    let Some(session_id) = session_id else {
+        return Ok(PrecheckOutcome::default());
+    };
+    let shown = match ctx.with_db(|db| db.find_session(&session_id)) {
+        Ok(Some(session)) => format!("{} ({})", session.name, session.id),
+        _ => session_id.clone(),
+    };
+    Ok(PrecheckOutcome {
+        details: vec![detail("Session", &shown)],
+        pin_session: Some(session_id),
+        ..Default::default()
+    })
+}
+
+async fn active_session_id(ctx: &DaemonContext) -> Option<String> {
+    let layout = ctx
+        .ctl
+        .host
+        .frontend_call(
+            "layout.get",
+            serde_json::json!({}),
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .ok()?;
+    layout
+        .get("active_session_id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }

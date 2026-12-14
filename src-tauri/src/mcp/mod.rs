@@ -295,9 +295,14 @@ pub(crate) fn ctl_route(req: &JsonRpcRequest) -> Option<CtlRoute> {
         }
         _ => return None,
     };
+    let queued = req
+        .params
+        .get("_nergal_queued_ms")
+        .and_then(Value::as_u64)
+        .map_or(std::time::Duration::ZERO, std::time::Duration::from_millis);
     Some(CtlRoute {
         transport: crate::ctl::Transport::Mcp(crate::ctl::CallBudget {
-            total: CTL_CALL_BUDGET,
+            total: CTL_CALL_BUDGET.saturating_sub(queued),
         }),
         params,
     })
@@ -1225,6 +1230,10 @@ mod ctl_cancel_tests;
 #[cfg(test)]
 #[path = "review_round1_tests.rs"]
 mod review_round1_tests;
+
+#[cfg(test)]
+#[path = "review_round2_tests.rs"]
+mod review_round2_tests;
 
 #[cfg(test)]
 #[path = "tool_args_tests.rs"]

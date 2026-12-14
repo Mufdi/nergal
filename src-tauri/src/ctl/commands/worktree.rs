@@ -53,6 +53,7 @@ pub async fn plan_approve(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PendingWorktreeRequest, CtlError> {
+    super::session_ops::within_text_max(args, "prompt")?;
     let request = pending_request(ctx, required_str(args, "request_id")?)?;
     if request.requesting_session == caller.key() {
         return Err(

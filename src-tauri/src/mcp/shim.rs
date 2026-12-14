@@ -141,13 +141,24 @@ where
         }
 
         let key = id.to_string();
+        let received = std::time::Instant::now();
         let out = out_tx.clone();
         let connect = connect.clone();
         let in_flight = in_flight.clone();
         spawn_tracked(&mut tasks, &pending, key, async move {
+            let mut msg = msg;
             // Waits its turn instead of failing; the daemon caps its connections globally, and
             // one agent must not use them all.
             let _slot = in_flight.acquire_owned().await;
+            let waited = received.elapsed();
+            if waited >= std::time::Duration::from_millis(1)
+                && let Some(params) = msg.get_mut("params").and_then(Value::as_object_mut)
+            {
+                params.insert(
+                    "_nergal_queued_ms".into(),
+                    json!(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX)),
+                );
+            }
             let response = match connect().await {
                 Some(mut conn) => match relay(&mut conn, &msg).await {
                     Ok(response) => response,

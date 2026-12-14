@@ -2,8 +2,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom, runAgentInitiated, shortcutRegistryAtom, type FocusZone } from "@/stores/shortcuts";
 import { localhostPortsAtom } from "@/stores/browser";
 import { worktreeRequestsAtom } from "@/stores/worktreeGate";
-import { activeSessionIdAtom, paneCountAtom, paneLayoutAtom } from "@/stores/workspace";
-import { neighborPaneIndex } from "@/lib/paneLayout";
+import { activeSessionIdAtom, paneCountAtom } from "@/stores/workspace";
 import { refuse } from "./refuse";
 
 const ZONES: readonly FocusZone[] = ["terminal", "panel", "sidebar"];
@@ -15,10 +14,6 @@ function noEffectReason(id: string): string | null {
       return appStore.get(localhostPortsAtom).length === 0 ? "no dev server port is open" : null;
     case "close-pane":
       return appStore.get(paneCountAtom) < 2 ? "only one pane is open" : null;
-    case "focus-pane-left":
-      return neighborPaneIndex(appStore.get(paneLayoutAtom), -1) === null ? "no pane to the left" : null;
-    case "focus-pane-right":
-      return neighborPaneIndex(appStore.get(paneLayoutAtom), 1) === null ? "no pane to the right" : null;
     case "focus-worktree-gate":
       return appStore.get(worktreeRequestsAtom).length === 0 ? "no worktree request is waiting" : null;
     default:

@@ -69,7 +69,7 @@ The shell form of the first example is `nergal ctl session.create workspace_id=<
 ## Rules
 
 - Call `ctl_help` before a command you have not used; it is the only source of the argument names. This text does not list them on purpose.
-- A command marked destructive opens a dialog for the user unless free mode is on. Wait for the answer: the call may take up to a minute and a half, and `nergal ctl` accepts `--timeout SECS` to wait longer. A denied call is final; do not retry it or look for a way around it.
+- A command marked destructive opens a dialog for the user unless free mode is on. Wait for the answer. Through the `ctl` MCP tool the dialog closes after about 55 seconds when the command creates a session (a little longer for the others); through `nergal ctl` it waits up to a minute and a half, and `--timeout SECS` waits longer. If a call comes back `still_running`, the command is still going: check `session.list` before retrying so it does not run twice. A denied call is final; do not retry it or look for a way around it.
 - If the call comes back `agent_control_disabled`, the user has turned agent control off. Tell them; do not try to turn it on yourself unless they ask.
 - A reason of `rate_limited` or `worktree_limit` means a safety limit stopped the call. Wait or ask the user.
 - Never read or change another session's work unless the user named that session.

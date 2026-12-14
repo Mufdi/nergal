@@ -391,6 +391,16 @@ async fn run_call(
         Some(check) => precheck::run(ctx, caller, check, args).await?,
         None => precheck::PrecheckOutcome::default(),
     };
+    let pinned_args;
+    let args = match checked.pin_session.as_deref() {
+        Some(session_id) if args.get("session_id").is_none() => {
+            let mut pinned = args.clone();
+            pinned["session_id"] = Value::String(session_id.to_string());
+            pinned_args = pinned;
+            &pinned_args
+        }
+        _ => args,
+    };
     let mut destructive = destructive;
     if !destructive && checked.force_destructive.is_some() {
         destructive = true;
@@ -642,6 +652,10 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 
 #[cfg(test)]
 pub(crate) mod sessions_layout_support;
+
+#[cfg(test)]
+#[path = "review_round2_tests.rs"]
+mod review_round2_tests;
 
 #[cfg(test)]
 #[path = "security_round1_tests.rs"]

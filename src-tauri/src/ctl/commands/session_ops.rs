@@ -21,7 +21,7 @@ const NAME_MAX: usize = 200;
 const SEND_TEXT_MAX: usize = 16_000;
 
 /// The dialog shows these texts in full, so their length has to stay readable.
-fn within_text_max(args: &Value, field: &str) -> Result<(), CtlError> {
+pub(crate) fn within_text_max(args: &Value, field: &str) -> Result<(), CtlError> {
     if args
         .get(field)
         .and_then(Value::as_str)
@@ -255,7 +255,7 @@ pub async fn plan_send(
     Ok(session)
 }
 
-fn not_ready(reason: NotReady) -> CtlError {
+pub(crate) fn not_ready(reason: NotReady) -> CtlError {
     CtlError::new(
         "not_ready",
         format!("the agent is not ready for input: {}", reason.as_str()),

@@ -789,7 +789,7 @@ pub(crate) fn record_permission_mode(
 ) {
     let carries_mode = matches!(
         raw.get("hook_event_name").and_then(|v| v.as_str()),
-        Some("UserPromptSubmit" | "Stop" | "PreToolUse")
+        Some("SessionStart" | "UserPromptSubmit" | "Stop" | "PreToolUse")
     );
     if !carries_mode {
         return;
@@ -3334,3 +3334,6 @@ mod foreign_drop_tests;
 #[cfg(test)]
 #[path = "server_permission_mode_tests.rs"]
 mod permission_mode_tests;
+#[cfg(test)]
+#[path = "server_session_start_mode_tests.rs"]
+mod session_start_mode_tests;

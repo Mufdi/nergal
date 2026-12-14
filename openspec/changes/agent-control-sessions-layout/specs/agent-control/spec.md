@@ -143,7 +143,7 @@ The system SHALL provide these session commands.
 
 `session.send` SHALL take `{"session_id": string, "text": string}`. It SHALL paste `text` into the target's agent terminal and submit it, with the delivery primitive of the cross-session wake, and ONLY when the target is ready by the same rule as the wake: the session has a live agent terminal, its last turn has completed, the terminal is in raw mode in the process group that completed the turn, nothing else reads the terminal, and the input draft is clean. In every other case it SHALL deliver nothing, SHALL queue nothing and SHALL return `not_ready` with a hint to retry after the session goes idle. An unknown session SHALL return `unknown_session`, a session without a live terminal `not_live`, a target equal to the caller's own session `self_send`, a blank text or a text over 16000 characters `invalid_args`. Control characters and paste markers SHALL be stripped from `text` before delivery. A second send to a session whose previous send is still settling SHALL return `not_ready`. The result SHALL be `{delivered: true}` once the submit is confirmed, `delivery_failed` when the paste or the submit fails.
 
-The command SHALL be destructive when the target session escalates: its stored launch options carry a preset that runs without approval (`bypass`; for Claude Code also `auto`; for Codex also `Accept edits`, which launches with approval set to never), `allow_skip_in_cycle`, or a `startup_command`, or the `permission_mode` that its hooks last reported is `bypassPermissions` or `auto`. Nergal SHALL store that field per session from the raw hook payload of the `UserPromptSubmit`, `Stop` and `PreToolUse` events; the value stays as old as the last hook, so a Shift+Tab switch is seen at the next hook (accepted). One helper, `session_escalates(agent, options, live_mode)`, builds on the existing `launch_escalates(options)` and decides this for `session.send`, `session.resume` and `session.open`; it does not replace `escalation_inputs` of the auto-approve path (design D6). `execute` SHALL learn this in a precheck (after `authorize::decide`, before the dialog); a precheck that marks a call destructive SHALL follow the destructive rule (a dialog unless free mode is on) and SHALL set `destructive` in the activity entry. A target that is not in the database SHALL return `unknown_session` from the same precheck.
+The command SHALL be destructive when the target session escalates: its stored launch options carry a preset that runs without approval (`bypass`; for Claude Code also `auto`; for Codex also `Accept edits`, which launches with approval set to never), `allow_skip_in_cycle`, or a `startup_command`, or the `permission_mode` that its hooks last reported is `bypassPermissions` or `auto`. Nergal SHALL store that field per session from the raw hook payload of the `SessionStart`, `UserPromptSubmit`, `Stop` and `PreToolUse` events; the value stays as old as the last hook, so a Shift+Tab switch is seen at the next hook (accepted). One helper, `session_escalates(agent, options, live_mode)`, builds on the existing `launch_escalates(options)` and decides this for `session.send`, `session.resume` and `session.open`; it does not replace `escalation_inputs` of the auto-approve path (design D6). `execute` SHALL learn this in a precheck (after `authorize::decide`, before the dialog); a precheck that marks a call destructive SHALL follow the destructive rule (a dialog unless free mode is on) and SHALL set `destructive` in the activity entry. A target that is not in the database SHALL return `unknown_session` from the same precheck.
 
 #### Scenario: Delivered to an idle agent
 
@@ -602,6 +602,22 @@ A destructive call SHALL show the user what it acts on in readable words, not on
 - **GIVEN** `session.send` targets a session launched with preset `bypass`
 - **WHEN** the call asks for confirmation
 - **THEN** the dialog sentence SHALL say the target runs without approval prompts
+
+#### Scenario: A command-like text asks even for an ordinary target
+
+- **GIVEN** free mode is off and the target runs with preset `default`
+- **WHEN** an agent runs `session.send` with `text="!rm -rf build"`, `session.resume` with a `message` starting with `/`, or `session.create` with a `prompt` starting with `#`
+- **THEN** the call SHALL be destructive and the dialog sentence SHALL say the text runs as a command in the target agent; with free mode on there SHALL be no dialog
+
+#### Scenario: The dialog shows the whole text
+
+- **WHEN** a destructive `session.send`, `session.resume` or `session.create` carries a text of 5000 characters
+- **THEN** the dialog SHALL list the whole text, escaped, in a scrollable block (`block: true` on the detail line) and SHALL NOT cut it; the text SHALL be at most 16000 characters (`invalid_args` above)
+
+#### Scenario: Session lines carry the id
+
+- **WHEN** a dialog shows a session
+- **THEN** its `Session` line SHALL read `<name> (<id>)`
 
 ### Requirement: A delivered prompt holds the target until its turn starts
 

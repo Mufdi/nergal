@@ -1,7 +1,9 @@
 use serde_json::Value;
 
 use super::CtlError;
-use super::commands::common::{detail, preset_of, required_str, target_escalates};
+use super::commands::common::{
+    detail, full_text_detail, preset_of, required_str, target_escalates,
+};
 use super::commands::{session, session_ops, workspace, worktree};
 use super::host::DetailLine;
 use super::redact;
@@ -12,6 +14,10 @@ use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
 
 const COMMAND_DETAIL_MAX: usize = 200;
+
+const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
+
+const BOTH_REASONS: &str = "The target session runs without approval prompts, and the text starts with `!`, `/` or `#`, so the target agent runs it as a command with no further check.";
 
 const WITHOUT_APPROVAL: &str = "The target session runs without approval prompts, so what it receives runs with no further check.";
 
@@ -27,6 +33,7 @@ fn code_detail(label: &str, command: &str) -> DetailLine {
     DetailLine {
         label: label.to_string(),
         value: redact::cut(&redact::strict(command), COMMAND_DETAIL_MAX),
+        block: false,
     }
 }
 
@@ -52,7 +59,7 @@ fn options_details(options: Option<&LaunchOptions>) -> Vec<DetailLine> {
 
 fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> Vec<DetailLine> {
     let mut lines = vec![
-        detail("Session", &session.name),
+        detail("Session", &format!("{} ({})", session.name, session.id)),
         detail("Agent", &session.agent_id),
     ];
     lines.extend(options_details(session.launch_options.as_ref()));
@@ -60,6 +67,20 @@ fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> V
         lines.push(detail("Mode now", &mode));
     }
     lines
+}
+
+fn starts_like_command(text: &str) -> bool {
+    matches!(text.trim_start().chars().next(), Some('!' | '/' | '#'))
+}
+
+fn reason_for(escalates: bool, text: Option<&str>) -> Option<&'static str> {
+    let command = text.is_some_and(starts_like_command);
+    match (escalates, command) {
+        (true, true) => Some(BOTH_REASONS),
+        (true, false) => Some(WITHOUT_APPROVAL),
+        (false, true) => Some(RUNS_AS_COMMAND),
+        (false, false) => None,
+    }
 }
 
 pub async fn run(
@@ -104,9 +125,16 @@ async fn create_session(
         detail("Agent", plan.agent.as_str()),
     ];
     details.extend(options_details(plan.launch_options.as_ref()));
-    let force_destructive =
-        session_escalates(plan.agent.as_str(), plan.launch_options.as_ref(), None)
-            .then_some(CREATED_WITHOUT_APPROVAL);
+    if let Some(prompt) = plan.prompt.as_deref() {
+        details.push(full_text_detail("Prompt", prompt));
+    }
+    let escalates = session_escalates(plan.agent.as_str(), plan.launch_options.as_ref(), None);
+    let force_destructive = match reason_for(escalates, plan.prompt.as_deref()) {
+        Some(RUNS_AS_COMMAND) => Some(RUNS_AS_COMMAND),
+        Some(BOTH_REASONS) => Some(BOTH_REASONS),
+        Some(_) => Some(CREATED_WITHOUT_APPROVAL),
+        None => None,
+    };
     for shell in plan.env_shells.iter().flatten() {
         if !shell.command.trim().is_empty() {
             details.push(code_detail(
@@ -127,10 +155,11 @@ async fn send_target(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     let target = session_ops::plan_send(ctx, caller, args).await?;
+    let text = required_str(args, "text")?;
     let mut details = session_details(ctx, &target, true);
-    details.push(detail("Text", required_str(args, "text")?));
+    details.push(full_text_detail("Text", text));
     Ok(PrecheckOutcome {
-        force_destructive: target_escalates(ctx, &target, true).then_some(WITHOUT_APPROVAL),
+        force_destructive: reason_for(target_escalates(ctx, &target, true), Some(text)),
         details,
     })
 }
@@ -151,10 +180,13 @@ async fn resume_target(
     .await?;
     let mut details = session_details(ctx, &plan.session, false);
     if let Some(message) = &plan.message {
-        details.push(detail("Message", message));
+        details.push(full_text_detail("Message", message));
     }
     Ok(PrecheckOutcome {
-        force_destructive: target_escalates(ctx, &plan.session, false).then_some(WITHOUT_APPROVAL),
+        force_destructive: reason_for(
+            target_escalates(ctx, &plan.session, false),
+            plan.message.as_deref(),
+        ),
         details,
     })
 }

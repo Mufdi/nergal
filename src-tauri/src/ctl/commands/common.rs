@@ -52,6 +52,17 @@ pub fn detail(label: &str, value: &str) -> DetailLine {
     DetailLine {
         label: label.to_string(),
         value: redact::cut(&redact::visible(value), DETAIL_MAX),
+        block: false,
+    }
+}
+
+/// Text an agent sends to another agent: never cut, because the part the user cannot see is
+/// the part that runs. Callers bound its length before the dialog.
+pub fn full_text_detail(label: &str, text: &str) -> DetailLine {
+    DetailLine {
+        label: label.to_string(),
+        value: redact::strict(text),
+        block: true,
     }
 }
 

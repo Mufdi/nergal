@@ -11,11 +11,11 @@ a03a8cc99ca244246adbc1694d9e95bae4d4b857  src-tauri/src/ctl/commands/layout_test
 3ea966edbc42a8d58239b3772e1061a5be997988  src-tauri/src/ctl/commands/workspace_tests.rs
 57627bae0dd05b6f07350ef1673e7d42202a15c0  src-tauri/src/ctl/commands/worktree_tests.rs
 95415d404a2c555c8278e25b4e89ad4e3d957522  src-tauri/src/ctl/coverage_sessions_tests.rs
-31d3f689f94323d70a003feb4a0a80120ac5670f  src-tauri/src/ctl/execute_sessions_tests.rs
+d71f0c869e20f092ed16cb37c04e129454fb1bba  src-tauri/src/ctl/execute_sessions_tests.rs
 479e426045a1304409157b428ce097ff93a5dbab  src-tauri/src/ctl/redact_sessions_tests.rs
 0b2489f4735d7d03bf8698cad6fdc3ccf3ee481c  src-tauri/src/ctl/sessions_layout_support.rs
 11b75b4b53f51ab52104d4847466448ab2945a7d  src-tauri/src/hooks/cli_permission_mode_tests.rs
-380596c80c4b703414d70e382913832aac1fc327  src-tauri/src/hooks/server_permission_mode_tests.rs
+32211f48f0368d137b5f0aa5285993956fc80679  src-tauri/src/hooks/server_permission_mode_tests.rs
 6cae5e97c97fb0d223d727e27168ce9cb62db832  src-tauri/src/mcp/ctl_tool_tests.rs
 b69a267c3935be4e47a797ef79e403b526627692  src-tauri/src/mcp/delivery_hold_tests.rs
 04329f9c9bc90d9a2d76f3a5febd328cf2484211  src-tauri/src/mcp/delivery_not_ready_tests.rs

@@ -619,7 +619,7 @@ async fn a_session_name_with_a_line_break_cannot_fake_a_dialog_line() {
 }
 
 #[tokio::test]
-async fn long_detail_values_are_cut() {
+async fn long_text_in_a_destructive_dialog_is_shown_whole() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.session_with("S4", "W1", "claude-code", bypass());
@@ -635,7 +635,7 @@ async fn long_detail_values_are_cut() {
 
     let details = details_of(&sl.prompt_json(0));
     let text = detail(&details, "Text").unwrap();
-    assert!(text.chars().count() <= 201, "{}", text.chars().count());
+    assert_eq!(text.chars().count(), 5000);
 }
 
 #[tokio::test]

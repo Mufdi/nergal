@@ -22,8 +22,8 @@ fn the_three_hook_events_that_carry_the_mode_store_it() {
 }
 
 #[test]
-fn an_event_that_is_not_one_of_the_three_does_not_store_it() {
-    for event in ["SessionStart", "Notification", "SessionEnd", "PostToolUse"] {
+fn an_event_that_carries_no_mode_does_not_store_it() {
+    for event in ["Notification", "SessionEnd", "PostToolUse"] {
         let raw = json!({"hook_event_name": event, "permission_mode": "bypassPermissions"});
 
         assert_eq!(mode_after(raw), None, "{event}");

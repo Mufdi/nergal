@@ -66,6 +66,8 @@ pub(crate) type Connect<S> = std::sync::Arc<
         + Sync,
 >;
 
+pub(crate) const MAX_IN_FLIGHT: usize = 4;
+
 type Pending = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, AbortHandle>>>;
 
 /// One daemon connection per request: a `ctl` call that waits on a dialog must not hold back
@@ -96,6 +98,7 @@ where
     });
 
     let pending: Pending = Pending::default();
+    let in_flight = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_IN_FLIGHT));
     let mut tasks = tokio::task::JoinSet::new();
     let mut line = String::new();
     loop {
@@ -140,7 +143,11 @@ where
         let key = id.to_string();
         let out = out_tx.clone();
         let connect = connect.clone();
+        let in_flight = in_flight.clone();
         spawn_tracked(&mut tasks, &pending, key, async move {
+            // Waits its turn instead of failing; the daemon caps its connections globally, and
+            // one agent must not use them all.
+            let _slot = in_flight.acquire_owned().await;
             let response = match connect().await {
                 Some(mut conn) => match relay(&mut conn, &msg).await {
                     Ok(response) => response,

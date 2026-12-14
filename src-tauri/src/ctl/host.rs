@@ -27,6 +27,9 @@ pub enum ConfirmOutcome {
 pub struct DetailLine {
     pub label: String,
     pub value: String,
+    /// Text the user must be able to read in full, shown in a scrollable block.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub block: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -19,6 +19,21 @@ use crate::models::{EnvShellDef, LaunchOptions, Session, Workspace};
 
 const NAME_MAX: usize = 200;
 const SEND_TEXT_MAX: usize = 16_000;
+
+/// The dialog shows these texts in full, so their length has to stay readable.
+fn within_text_max(args: &Value, field: &str) -> Result<(), CtlError> {
+    if args
+        .get(field)
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.chars().count() > SEND_TEXT_MAX)
+    {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!("`{field}` must be at most {SEND_TEXT_MAX} characters"),
+        ));
+    }
+    Ok(())
+}
 const SEARCH_RESULT_TEXT: usize = 200;
 const DELIVERY_WAIT: Duration = Duration::from_secs(30);
 
@@ -58,6 +73,7 @@ pub fn plan_create(ctx: &DaemonContext, args: &Value) -> Result<CreatePlan, CtlE
             format!("`name` must be 1 to {NAME_MAX} characters"),
         ));
     }
+    within_text_max(args, "prompt")?;
     let workspace = super::common::workspace_row(ctx, workspace_id)?;
     let agent = crate::commands::resolve_session_agent(
         &ctx.ctl.config.load_read_only(),
@@ -307,6 +323,7 @@ pub async fn plan_resume(
     args: &Value,
 ) -> Result<ResumePlan, CtlError> {
     let session_id = required_str(args, "session_id")?;
+    within_text_max(args, "message")?;
     let session = session_row(ctx, session_id)?;
     refuse_pending_session(ctx, session_id).await?;
     if ctx.agents.is_live(session_id) {

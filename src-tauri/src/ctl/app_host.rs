@@ -74,11 +74,24 @@ impl AppCtlHost {
     fn emitter(&self) -> impl Fn(&str, Value) + Send + Sync + use<> {
         let app = self.app.clone();
         move |event: &str, payload: Value| {
-            if let Err(e) = app.emit(event, payload) {
+            let sent = if main_window_only(event) {
+                app.emit_to(MAIN_WINDOW, event, payload)
+            } else {
+                app.emit(event, payload)
+            };
+            if let Err(e) = sent {
                 tracing::warn!("ctl emit {event} failed: {e}");
             }
         }
     }
+}
+
+const MAIN_WINDOW: &str = "main";
+
+/// Requests and dialogs carry what an agent sends (prompts, env shell commands); a broadcast
+/// would hand them to every webview, remote browser content included.
+pub(crate) fn main_window_only(event: &str) -> bool {
+    event.starts_with("ctl:request") || event.starts_with("ctl:confirm")
 }
 
 #[async_trait]
@@ -378,5 +391,24 @@ impl CtlHost for AppCtlHost {
     ) -> Result<crate::pty::SearchOutput, crate::pty::SearchError> {
         let pty = self.app.state::<crate::pty::PtyManager>();
         crate::pty::terminal_search_core(&pty, session_id, query, case_sensitive, limit).await
+    }
+}
+
+#[cfg(test)]
+mod main_window_tests {
+    use super::main_window_only;
+
+    #[test]
+    fn requests_and_dialogs_go_to_the_main_window_only() {
+        for event in ["ctl:request", "ctl:confirm", "ctl:confirm-cancel"] {
+            assert!(main_window_only(event), "{event}");
+        }
+    }
+
+    #[test]
+    fn the_activity_feed_and_switch_events_still_broadcast() {
+        for event in ["ctl:activity", "ctl:switch-changed", "config:changed"] {
+            assert!(!main_window_only(event), "{event}");
+        }
     }
 }

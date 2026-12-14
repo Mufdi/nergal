@@ -644,6 +644,10 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 pub(crate) mod sessions_layout_support;
 
 #[cfg(test)]
+#[path = "security_round1_tests.rs"]
+mod security_round1_tests;
+
+#[cfg(test)]
 #[path = "review_round1_tests.rs"]
 mod review_round1_tests;
 

@@ -145,6 +145,10 @@ async fn ship_asks_with_free_mode_off_and_runs_without_a_dialog_in_free_mode() {
         .fake()
         .script_frontend("ui.action", vec![Ok(json!({}))]);
     let free = world(FREE);
+    for sl in [&asked, &free] {
+        sl.fake()
+            .script_frontend("layout.get", vec![Ok(json!({"active_session_id": "S1"}))]);
+    }
     free.fake()
         .script_frontend("ui.action", vec![Ok(json!({"ran": true}))]);
 
@@ -160,6 +164,8 @@ async fn ship_asks_with_free_mode_off_and_runs_without_a_dialog_in_free_mode() {
 #[tokio::test]
 async fn close_tab_asks_unless_the_zone_is_the_panel() {
     let sl = world(ON);
+    sl.fake()
+        .script_frontend("layout.get", vec![Ok(json!({"active_session_id": "S1"}))]);
     sl.fake()
         .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Deny));
     sl.fake()

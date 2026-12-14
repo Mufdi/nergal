@@ -502,7 +502,7 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     ("session-8", Coverage::Covered("session.open")),
     ("session-9", Coverage::Covered("session.open")),
     ("new-session", Coverage::Covered("ui.action")),
-    ("focus-worktree-gate", Coverage::Covered("ui.action")),
+    ("focus-worktree-gate", Coverage::Covered("worktree.list")),
     ("close-session", Coverage::Covered("ui.action")),
     ("focus-pane-left", Coverage::Covered("pane.focus")),
     ("focus-pane-right", Coverage::Covered("pane.focus")),

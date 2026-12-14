@@ -7,8 +7,8 @@ a03a8cc99ca244246adbc1694d9e95bae4d4b857  src-tauri/src/ctl/commands/layout_test
 8488f3c980f0d3341848d6da159540255a013db6  src-tauri/src/ctl/commands/session_commands_tests.rs
 2e9857968cdc4e9430c9a334fb2952a318ab3491  src-tauri/src/ctl/commands/session_resume_tests.rs
 9b09e20d92f490bd3245bf0f5911cba0408ddf9c  src-tauri/src/ctl/commands/session_send_tests.rs
-32aacf0dcee11748ef2298f843f4c3923db6ae16  src-tauri/src/ctl/commands/ui_actions_tests.rs
-3ea966edbc42a8d58239b3772e1061a5be997988  src-tauri/src/ctl/commands/workspace_tests.rs
+955b6101669f101c0e1a48e8a01ee67eefd5b2ee  src-tauri/src/ctl/commands/ui_actions_tests.rs
+ea9c280aa36504ea58e69e7fa13da3e945d9aece  src-tauri/src/ctl/commands/workspace_tests.rs
 57627bae0dd05b6f07350ef1673e7d42202a15c0  src-tauri/src/ctl/commands/worktree_tests.rs
 95415d404a2c555c8278e25b4e89ad4e3d957522  src-tauri/src/ctl/coverage_sessions_tests.rs
 d71f0c869e20f092ed16cb37c04e129454fb1bba  src-tauri/src/ctl/execute_sessions_tests.rs

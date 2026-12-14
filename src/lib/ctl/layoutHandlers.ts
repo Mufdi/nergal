@@ -3,6 +3,7 @@ import {
   commandPaletteOpenAtom,
   focusZoneAtom,
   openPanel,
+  paletteArmedAtom,
   setTerminalFullscreen,
   shortcutRegistryAtom,
 } from "@/stores/shortcuts";
@@ -428,6 +429,7 @@ export const layoutHandlers: CtlHandlers = {
   },
   "palette.set": (args) => {
     const open = boolArg(args, "open");
+    appStore.set(paletteArmedAtom, !open);
     appStore.set(commandPaletteOpenAtom, open);
     return { open };
   },

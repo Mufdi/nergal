@@ -16,6 +16,7 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import type { AvailableAgent } from "@/lib/types";
 import { Kbd } from "@/components/ui/kbd";
+import { handBackToTerminal } from "./gateFocus";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 /// Permission presets the human can pick when editing (kebab-case matches the
@@ -259,14 +260,17 @@ export function WorktreeGate() {
     if (draft && !ids.includes(draft.id)) setDraft(null);
   }, [requests, selectedId, draft]);
 
-  // Capture focus when a new request arrives so the panel owns the keyboard;
-  // hand focus back to the terminal once the queue empties (gate closes).
+  // A new request shows and highlights the gate but never takes the keyboard: the user enters it
+  // with the focus shortcut or a click. When the queue empties, focus goes back to the terminal
+  // only if the gate held it.
   useEffect(() => {
-    const prev = prevCount.current;
+    const previous = prevCount.current;
     prevCount.current = requests.length;
-    if (requests.length > prev) focusGate();
-    else if (requests.length === 0 && prev > 0) terminalService.focusActive();
-  }, [requests.length, focusGate]);
+    if (handBackToTerminal({ previous, count: requests.length, gateFocused: focused })) {
+      terminalService.focusActive();
+    }
+    if (requests.length === 0) setFocused(false);
+  }, [requests.length, focused]);
 
   useEffect(() => {
     if (consumeCounterSignal(store, focusWorktreeGateAtom, requests.length > 0)) focusGate();
@@ -389,7 +393,7 @@ export function WorktreeGate() {
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
         }}
-        className="pointer-events-auto fixed bottom-3 right-3 z-[60] flex max-h-[80vh] w-[clamp(368px,40vw,760px)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border-2 border-border bg-card text-card-foreground shadow-2xl outline-none focus-within:border-primary"
+        className="pointer-events-auto fixed bottom-3 right-3 z-[60] flex max-h-[80vh] w-[clamp(368px,40vw,760px)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border-2 border-primary/60 bg-card text-card-foreground shadow-2xl outline-none focus-within:border-primary"
       >
         <div className="flex items-center gap-2 border-b border-border/60 bg-card px-3 py-2 text-[11px] font-medium">
           <GitBranch size={13} className="text-primary" />

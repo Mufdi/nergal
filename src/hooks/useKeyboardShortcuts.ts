@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { shouldYieldToAgent, yieldToAgent } from "@/lib/agentYield";
 import { zoneOf } from "@/lib/focusZoneSync";
 import {
@@ -10,6 +10,7 @@ import {
   toggleQuake,
   openShellPane,
   focusZoneAtom,
+  togglePalette,
 } from "@/stores/shortcuts";
 import { parseKeys, isChord } from "@/lib/keymap";
 import { isOpenShellPaneKey } from "@/lib/shellPane";
@@ -51,7 +52,6 @@ export function useKeyboardShortcuts() {
   const registry = useAtomValue(resolvedShortcutsAtom);
   const overrides = useAtomValue(keymapOverridesAtom);
   const paletteOpen = useAtomValue(commandPaletteOpenAtom);
-  const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
   const zenState = useAtomValue(zenModeAtom);
   const conflictsZen = useAtomValue(conflictsZenOpenAtom);
   const prZen = useAtomValue(prZenAtom);
@@ -204,7 +204,7 @@ export function useKeyboardShortcuts() {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyK") {
         e.preventDefault();
         e.stopPropagation();
-        setPaletteOpen(!paletteOpen);
+        togglePalette(appStore);
         return;
       }
 
@@ -406,5 +406,5 @@ export function useKeyboardShortcuts() {
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [registry, overrides, paletteOpen, setPaletteOpen, zenOpen]);
+  }, [registry, overrides, paletteOpen, zenOpen]);
 }

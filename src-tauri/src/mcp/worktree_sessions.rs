@@ -319,6 +319,41 @@ pub(crate) fn escalation_inputs(req: &PendingWorktreeRequest) -> bool {
         || req.allow_skip_in_cycle
 }
 
+/// What the approval would start, judged like every other path that starts or feeds a session:
+/// the agent is the one the request names, else the project default.
+pub(crate) fn request_escalates(
+    req: &PendingWorktreeRequest,
+    config: &crate::config::Config,
+) -> bool {
+    if escalation_inputs(req) {
+        return true;
+    }
+    let agent = req
+        .agent
+        .clone()
+        .or_else(|| config.resolve_agent_for_project(&req.repo_path))
+        .unwrap_or_else(|| "claude-code".to_string());
+    let preset = req
+        .permission_preset
+        .as_deref()
+        .and_then(|name| serde_json::from_value(Value::String(name.to_string())).ok())
+        .unwrap_or_default();
+    let options = LaunchOptions {
+        permission_preset: preset,
+        ..Default::default()
+    };
+    session_escalates(&agent, Some(&options), None)
+}
+
+/// A prompt that starts with `!`, `/` or `#` runs as a command in the new agent, so it is
+/// never approved without the user.
+pub(crate) fn request_needs_approval(
+    req: &PendingWorktreeRequest,
+    config: &crate::config::Config,
+) -> bool {
+    request_escalates(req, config) || crate::ctl::precheck::starts_like_command(&req.prompt)
+}
+
 pub(crate) fn launch_escalates(lo: &LaunchOptions) -> bool {
     lo.permission_preset == crate::models::PermissionPreset::Bypass
         || lo.allow_skip_in_cycle
@@ -425,8 +460,17 @@ pub(crate) fn refresh_resume_escalation(
         return;
     }
     req.permission_preset = stored
-        .filter(|lo| lo.permission_preset == crate::models::PermissionPreset::Bypass)
-        .map(|_| "bypass".to_string());
+        .map(|lo| lo.permission_preset)
+        .filter(|preset| {
+            matches!(
+                preset,
+                crate::models::PermissionPreset::Bypass
+                    | crate::models::PermissionPreset::Auto
+                    | crate::models::PermissionPreset::AcceptEdits
+            )
+        })
+        .and_then(|preset| serde_json::to_value(preset).ok())
+        .and_then(|value| value.as_str().map(str::to_string));
     req.startup_command = stored
         .and_then(|lo| lo.startup_command.as_deref())
         .map(str::trim)
@@ -446,7 +490,7 @@ fn try_auto_approve(
 ) -> Option<crate::ctl::spawn_guard::SpawnTicket> {
     use crate::ctl::spawn_guard::{SpawnKind, SpawnRequest};
     if !control.enabled
-        || !(control.free_mode || !escalation_inputs(req))
+        || !(control.free_mode || !request_needs_approval(req, &ctx.ctl.config.load_read_only()))
         || !ctx.ctl.host.frontend_ready()
     {
         return None;
@@ -1777,6 +1821,10 @@ mod worktree_sessions_claim_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_auto_tests.rs"]
 mod auto_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_round2_tests.rs"]
+mod round2_tests;
 
 #[cfg(test)]
 #[path = "worktree_sessions_build_tests.rs"]

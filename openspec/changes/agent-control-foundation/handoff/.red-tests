@@ -3,7 +3,7 @@
 b9423654a8b06ba20ac907240d542ed81852560c  src-tauri/src/config_writers_tests.rs
 e8b01bef45fa89277e1c20a3db882f409818f3d8  src-tauri/src/commands/config_misc_agent_control_tests.rs
 411c1483dbbbf33fc48859dbe2e02ef066b661d0  src-tauri/src/lib_ctl_tests.rs
-68e88a16460cd307e3ff6a39a825c9ac59989629  src-tauri/src/ctl/fake_host.rs
+fd562dffe7af677ecdccfee8fbe0ee797db4b346  src-tauri/src/ctl/fake_host.rs
 9c59ea5e126b71d67e9d1556a8ef48c155acb1e2  src-tauri/src/ctl/schema_tests.rs
 ad901942a06a9f4e3dd2602ef1d4f53524ccaac4  src-tauri/src/ctl/registry_tests.rs
 fda9f1fb0137d0c68875f5dbf3de82e56b637640  src-tauri/src/ctl/redact_tests.rs

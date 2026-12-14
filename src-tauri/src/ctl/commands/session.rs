@@ -308,6 +308,16 @@ fn build_request(
     })
 }
 
+pub fn target_repo(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Option<std::path::PathBuf> {
+    resolve_target(ctx, caller, args)
+        .ok()
+        .map(|target| target.repo_path)
+}
+
 pub async fn check_create(
     ctx: &DaemonContext,
     caller: &CallerInfo,

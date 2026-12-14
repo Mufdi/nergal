@@ -390,7 +390,7 @@ Fullscreen and reading mode have no command of their own: `layout.set` carries f
 
 `ui.actions` (read-only) SHALL list every shortcut action id with its label, its class (`view`, `session`, `zone`, `dialog`, `editor` or `excluded`), whether it is destructive (`always`, `never` or `depends` with a reason) and, for an excluded action, the reason and the command that replaces it.
 
-`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set it SHALL equal the active session; otherwise the call SHALL return `not_active` with the hint to run `session.open` first. `ui.action` SHALL never change the active session, because a switch re-runs the focus effects of the workspace and would redirect the keystrokes of the user. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. `next-tab` and `prev-tab` switch the session outside the panel zone, so without `zone=panel` they SHALL return `zone_required` and change nothing. A handler that runs for an agent SHALL skip every step that moves the DOM focus or revives a closed session. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint, and `open-clickup` SHALL return `frozen`. The handler SHALL run without moving the DOM focus where the action allows it, and SHALL restore the previous focus zone after it runs. The result SHALL be `{id, ran, effect}`: `effect` is `true` when state changed, and `false` with a `reason` when the action had nothing to do (`toggle-ports` with no open port, `close-pane` with one pane, `focus-worktree-gate` with no request).
+`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set it SHALL equal the active session; otherwise the call SHALL return `not_active` with the hint to run `session.open` first. `ui.action` SHALL never change the active session, because a switch re-runs the focus effects of the workspace and would redirect the keystrokes of the user. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. `next-tab` and `prev-tab` switch the session outside the panel zone, so without `zone=panel` they SHALL return `zone_required` and change nothing. A handler that runs for an agent SHALL skip every step that moves the DOM focus or revives a closed session. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint, and `open-clickup` SHALL return `frozen`. The handler SHALL run without moving the DOM focus where the action allows it, and SHALL restore the previous focus zone after it runs. The result SHALL be `{id, ran, effect}`: `effect` is `true` when state changed, and `false` with a `reason` when the action had nothing to do (`toggle-ports` with no open port, `close-pane` with one pane).
 
 The classification SHALL live in one table in the backend, with one row per shortcut id. A test SHALL read the shortcut ids from `src/stores/shortcuts.ts` and SHALL fail when an id has no row or a row has no id. The table SHALL mark `close-session`, `close-pane`, `save-file`, `revise-or-resolve`, `ship-session`, `push-session`, `complete-merge` and `clear-completed-tasks` as `always` destructive, and `close-tab` as destructive unless `zone` is `panel`. The actions `leader`, `focus-left`, `focus-right`, `focus-terminal`, `focus-panel`, `nav-up`, `nav-down`, `terminal-find`, `browser-focus-url`, `open-agent-activity` and `command-palette` SHALL be `excluded`, and so SHALL the actions whose purpose is to switch a pane or move the focus, each pointing to its command: `focus-pane-left` and `focus-pane-right` (`pane.focus`), `open-tab-in-pane` (`pane.split`), `open-shell-pane` (`pane.open-shell`), `toggle-quake` (`quake.set`) and `project-1` to `project-9` (focus moves to the sidebar). `open-clickup` is frozen and SHALL NOT be runnable. Every other action SHALL be `never` destructive.
 
@@ -465,7 +465,7 @@ The classification SHALL live in one table in the backend, with one row per shor
 
 ### Requirement: Destructive rules of the session and layout commands
 
-In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, an env shell entry with a non-blank `command`, or a preset that escalates for the agent that will run the session, as `session.send` decides it, in a precheck), `session.send` (the target escalates, decided in a precheck), `session.resume` (the stored options escalate, same helper), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
+In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.init-git` (it turns any directory into a repository), `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, an env shell entry with a non-blank `command`, or a preset that escalates for the agent that will run the session, as `session.send` decides it, in a precheck), `session.send` (the target escalates, decided in a precheck), `session.resume` (the stored options escalate, same helper), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
 
 #### Scenario: Flat spelling of an escalation input
 
@@ -639,6 +639,50 @@ A destructive call SHALL show the user what it acts on in readable words, not on
 
 - **WHEN** an agent runs `session.send` to a target that is not ready
 - **THEN** the call SHALL return `not_ready` and no dialog SHALL open
+
+### Requirement: An agent cannot hand the next keystroke of the user to an approval surface
+
+`focus-worktree-gate` SHALL be `excluded` (replaced by `worktree.list` and `worktree.approve`). `palette.set open=true` SHALL open the command palette unarmed: its input SHALL NOT take focus, `Enter` SHALL NOT run an action, and the palette shortcut or a click on the input SHALL arm it. A new worktree request SHALL show and highlight the gate without moving the keyboard focus; the user enters it with the `focus-worktree-gate` shortcut or a click. When the queue empties, focus SHALL return to the terminal only if the gate held it.
+
+#### Scenario: Focus shortcut of the gate is not agent-facing
+
+- **WHEN** an agent runs `ui.action id=focus-worktree-gate`
+- **THEN** the call SHALL return `not_agent_facing` and the window SHALL not be called
+
+#### Scenario: Palette opened by an agent ignores Enter
+
+- **WHEN** an agent runs `palette.set open=true` and the user presses `Enter`
+- **THEN** no action SHALL run and the palette SHALL stay open until the user arms or closes it
+
+#### Scenario: A new request does not take the keyboard
+
+- **GIVEN** the user is typing in the terminal
+- **WHEN** a worktree request arrives
+- **THEN** the gate SHALL appear with an attention border and the keyboard focus SHALL stay in the terminal
+
+### Requirement: Creating commands share one escalation rule
+
+`session.create-worktree`, the auto-approval of `create_worktree_session` and `request_session_resume`, and the relaunch of a revived session SHALL decide with `session_escalates` on the resolved agent (the agent of the request, else the project default): `codex` with `accept-edits` and `claude-code` with `auto` escalate like `bypass`. A prompt that starts with `!`, `/` or `#` after sanitizing SHALL force a dialog (`session.create-worktree`) or the gate (auto-approval), shown whole, at most 16000 characters.
+
+#### Scenario: Codex accept-edits asks in session.create-worktree
+
+- **WHEN** an agent runs `session.create-worktree agent=codex permission_preset=accept-edits prompt="go"` with free mode off
+- **THEN** a dialog SHALL open; with `agent` omitted the project default decides
+
+#### Scenario: Auto-approval skips escalating requests
+
+- **WHEN** `create_worktree_session` asks for `codex` with `accept-edits`, or for a prompt `/clear`, with agent control on and free mode off
+- **THEN** the request SHALL wait in the gate and SHALL NOT be approved without the user
+
+### Requirement: Switches are read again after the precheck
+
+`execute` SHALL read `agent_control` again after the precheck and SHALL recompute whether the call is destructive and needs a dialog, so a user who turns free mode off while the precheck waits on the window is still asked. The permission mode a session reported SHALL be recorded only from top-level hook events, not from subagent events. The activity log SHALL keep `session.send`, `session.create`, `session.create-worktree`, `session.resume` and `worktree.auto-approve` at the evidence rank, so cheap writes cannot prune them.
+
+#### Scenario: Free mode turned off during the precheck
+
+- **GIVEN** free mode is on when a destructive call arrives and the user turns it off while the precheck runs
+- **WHEN** the precheck ends
+- **THEN** the dialog SHALL open
 
 ### Requirement: A delivered prompt holds the target until its turn starts
 

@@ -475,6 +475,8 @@ async fn env_shells_with_only_labels_do_not_ask_and_blank_commands_are_dropped()
 async fn init_git_converts_a_plain_directory_once() {
     let sl = SlEnv::new(ON);
     sl.plain_workspace("W2");
+    sl.fake()
+        .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Allow));
 
     let first = sl
         .run(
@@ -483,6 +485,9 @@ async fn init_git_converts_a_plain_directory_once() {
             json!({"workspace_id": "W2"}),
         )
         .await;
+    assert_eq!(sl.fake().confirm_prompts().len(), 1);
+    sl.fake()
+        .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Allow));
     let second = sl
         .run(
             &external(),
@@ -497,7 +502,6 @@ async fn init_git_converts_a_plain_directory_once() {
         .run(&external(), "workspace.get", json!({"workspace_id": "W2"}))
         .await;
     assert_eq!(got["result"]["is_git"], true, "{got}");
-    assert!(sl.fake().confirm_prompts().is_empty());
     assert!(!sl.fake().calls_to("ui.workspace-upsert").is_empty());
 }
 

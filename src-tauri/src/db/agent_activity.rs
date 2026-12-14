@@ -31,6 +31,16 @@ const RETAINED_ROWS: i64 = 5000;
 
 /// A log full of `help` calls or refusals must not push a real action out of the user's audit
 /// trail: rows of a mutating command that took effect are evicted last; a failed or refused call changed nothing.
+/// Calls that reach another session or start an agent are evidence even when no dialog asked,
+/// so a flood of cheap writes cannot prune them.
+const EVIDENCE_COMMANDS: [&str; 5] = [
+    "session.send",
+    "session.create",
+    "session.create-worktree",
+    "session.resume",
+    "worktree.auto-approve",
+];
+
 fn mutating_commands() -> Vec<&'static str> {
     crate::ctl::registry::registry()
         .iter()
@@ -94,15 +104,21 @@ impl Database {
         }
         let mutating = mutating_commands();
         let marks = vec!["?"; mutating.len()].join(",");
+        let evidence = EVIDENCE_COMMANDS
+            .iter()
+            .map(|name| format!("'{name}'"))
+            .collect::<Vec<_>>()
+            .join(",");
         // Rank 0 is noise, 1 a routine mutating call, 2 evidence: a destructive or user-confirmed
-        // call. An agent can flood rank 1 with cheap writes, so it must never push rank 2 out.
+        // call, or one of EVIDENCE_COMMANDS. An agent can flood rank 1 with cheap writes, so it must never push rank 2 out.
         self.conn.execute(
             &format!(
                 "DELETE FROM agent_activity WHERE id IN (
                      SELECT id FROM agent_activity
                      ORDER BY CASE
                          WHEN NOT (command IN ({marks}) AND outcome = 'ok') THEN 0
-                         WHEN destructive = 1 OR confirmation = 'confirmed' THEN 2
+                         WHEN destructive = 1 OR confirmation = 'confirmed'
+                              OR command IN ({evidence}) THEN 2
                          ELSE 1 END ASC, id ASC LIMIT ?)"
             ),
             rusqlite::params_from_iter(
@@ -165,6 +181,10 @@ impl Database {
 #[cfg(test)]
 #[path = "agent_activity_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_activity_rank_tests.rs"]
+mod rank_tests;
 
 #[cfg(test)]
 #[path = "agent_activity_retention_tests.rs"]

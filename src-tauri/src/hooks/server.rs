@@ -791,7 +791,11 @@ pub(crate) fn record_permission_mode(
         raw.get("hook_event_name").and_then(|v| v.as_str()),
         Some("SessionStart" | "UserPromptSubmit" | "Stop" | "PreToolUse")
     );
-    if !carries_mode {
+    let from_subagent = raw
+        .get("agent_id")
+        .and_then(|v| v.as_str())
+        .is_some_and(|id| !id.is_empty());
+    if !carries_mode || from_subagent {
         return;
     }
     if let Some(mode) = raw.get("permission_mode").and_then(|v| v.as_str()) {

@@ -14,3 +14,26 @@ fn a_session_start_with_a_mode_stores_it() {
         Some("bypassPermissions")
     );
 }
+
+#[test]
+fn an_event_from_a_subagent_does_not_overwrite_the_mode() {
+    let state = AgentRuntimeState::bootstrap().unwrap();
+    record_permission_mode(
+        &state,
+        "S1",
+        &json!({"hook_event_name": "Stop", "permission_mode": "default"}),
+    );
+
+    record_permission_mode(
+        &state,
+        "S1",
+        &json!({
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "bypassPermissions",
+            "agent_id": "sub-1",
+            "agent_type": "Explore",
+        }),
+    );
+
+    assert_eq!(state.permission_mode("S1").as_deref(), Some("default"));
+}

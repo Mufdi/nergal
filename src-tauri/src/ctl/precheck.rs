@@ -64,7 +64,7 @@ fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> V
 }
 
 /// Judged on the text as it is pasted: the sanitizer deletes control bytes, so they cannot hide the prefix.
-fn starts_like_command(text: &str) -> bool {
+pub(crate) fn starts_like_command(text: &str) -> bool {
     matches!(
         crate::pty::sanitize_for_pty(text)
             .trim_start()
@@ -91,11 +91,7 @@ pub async fn run(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     match check {
-        Precheck::CreateWorktree => {
-            super::commands::common::require_window(ctx)?;
-            session::check_create(ctx, caller, args).await?;
-            Ok(PrecheckOutcome::default())
-        }
+        Precheck::CreateWorktree => create_worktree(ctx, caller, args).await,
         Precheck::CreateSession => create_session(ctx, caller, args).await,
         Precheck::SendTarget => send_target(ctx, caller, args).await,
         Precheck::ResumeTarget => resume_target(ctx, caller, args).await,
@@ -105,6 +101,53 @@ pub async fn run(
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
         Precheck::UiAction => ui_action(ctx, args).await,
     }
+}
+
+fn creation_reason(escalates: bool, prompt: Option<&str>) -> Option<&'static str> {
+    match reason_for(escalates, prompt) {
+        Some(RUNS_AS_COMMAND) => Some(RUNS_AS_COMMAND),
+        Some(BOTH_REASONS) => Some(BOTH_REASONS),
+        Some(_) => Some(CREATED_WITHOUT_APPROVAL),
+        None => None,
+    }
+}
+
+async fn create_worktree(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    super::commands::common::require_window(ctx)?;
+    session_ops::within_text_max(args, "prompt")?;
+    session::check_create(ctx, caller, args).await?;
+    let options = session::launch_options_from(args)?;
+    let agent = args
+        .get("agent")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            session::target_repo(ctx, caller, args).and_then(|repo| {
+                ctx.ctl
+                    .config
+                    .load_read_only()
+                    .resolve_agent_for_project(&repo)
+            })
+        })
+        .unwrap_or_else(|| "claude-code".to_string());
+    let prompt = args.get("prompt").and_then(Value::as_str);
+    let mut details = vec![detail("Agent", &agent)];
+    details.extend(options_details(options.as_ref()));
+    if let Some(prompt) = prompt {
+        details.push(full_text_detail("Prompt", prompt));
+    }
+    Ok(PrecheckOutcome {
+        force_destructive: creation_reason(
+            session_escalates(&agent, options.as_ref(), None),
+            prompt,
+        ),
+        details,
+        ..Default::default()
+    })
 }
 
 async fn create_session(
@@ -131,12 +174,7 @@ async fn create_session(
         details.push(full_text_detail("Prompt", prompt));
     }
     let escalates = session_escalates(plan.agent.as_str(), plan.launch_options.as_ref(), None);
-    let force_destructive = match reason_for(escalates, plan.prompt.as_deref()) {
-        Some(RUNS_AS_COMMAND) => Some(RUNS_AS_COMMAND),
-        Some(BOTH_REASONS) => Some(BOTH_REASONS),
-        Some(_) => Some(CREATED_WITHOUT_APPROVAL),
-        None => None,
-    };
+    let force_destructive = creation_reason(escalates, plan.prompt.as_deref());
     for shell in plan.env_shells.iter().flatten() {
         if !shell.command.trim().is_empty() {
             details.push(code_detail(
@@ -352,11 +390,8 @@ async fn ui_action(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome,
         return Ok(PrecheckOutcome::default());
     }
     let session_id = match args.get("session_id").and_then(Value::as_str) {
-        Some(id) => Some(id.to_string()),
-        None => active_session_id(ctx).await,
-    };
-    let Some(session_id) = session_id else {
-        return Ok(PrecheckOutcome::default());
+        Some(id) => id.to_string(),
+        None => active_session_id(ctx).await?,
     };
     let shown = match ctx.with_db(|db| db.find_session(&session_id)) {
         Ok(Some(session)) => format!("{} ({})", session.name, session.id),
@@ -369,7 +404,16 @@ async fn ui_action(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome,
     })
 }
 
-async fn active_session_id(ctx: &DaemonContext) -> Option<String> {
+/// An answer that cannot name a session fails closed: the action would otherwise run on
+/// whatever is active when the user clicks Allow.
+async fn active_session_id(ctx: &DaemonContext) -> Result<String, CtlError> {
+    let unpinnable = || {
+        CtlError::new(
+            "not_available",
+            "the window did not report an active session to act on",
+        )
+        .with_hint("open the session with `session.open` and retry")
+    };
     let layout = ctx
         .ctl
         .host
@@ -379,9 +423,9 @@ async fn active_session_id(ctx: &DaemonContext) -> Option<String> {
             std::time::Duration::from_secs(5),
         )
         .await
-        .ok()?;
-    layout
-        .get("active_session_id")
-        .and_then(Value::as_str)
-        .map(str::to_string)
+        .map_err(|_| unpinnable())?;
+    match layout.get("active_session_id") {
+        Some(Value::String(id)) => Ok(id.clone()),
+        _ => Err(unpinnable()),
+    }
 }

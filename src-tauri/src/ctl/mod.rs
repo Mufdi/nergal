@@ -377,7 +377,7 @@ async fn run_call(
     }
 
     let stored = ctx.ctl.config.load_read_only().agent_control;
-    let (destructive, mut confirm, mut confirmation_if_run) =
+    let (mut destructive, mut confirm, mut confirmation_if_run) =
         match authorize::decide(spec, args, stored) {
             authorize::Decision::Refuse(error) => return Err(error),
             authorize::Decision::Run {
@@ -391,6 +391,18 @@ async fn run_call(
         Some(check) => precheck::run(ctx, caller, check, args).await?,
         None => precheck::PrecheckOutcome::default(),
     };
+    let fresh = ctx.ctl.config.load_read_only().agent_control;
+    if fresh != stored {
+        (destructive, confirm, confirmation_if_run) = match authorize::decide(spec, args, fresh) {
+            authorize::Decision::Refuse(error) => return Err(error),
+            authorize::Decision::Run {
+                destructive,
+                confirm,
+                confirmation_if_run,
+            } => (destructive, confirm, confirmation_if_run),
+        };
+    }
+    let stored = fresh;
     let pinned_args;
     let args = match checked.pin_session.as_deref() {
         Some(session_id) if args.get("session_id").is_none() => {
@@ -401,7 +413,6 @@ async fn run_call(
         }
         _ => args,
     };
-    let mut destructive = destructive;
     if !destructive && checked.force_destructive.is_some() {
         destructive = true;
         if stored.free_mode {

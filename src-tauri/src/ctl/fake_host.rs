@@ -34,6 +34,7 @@ pub(crate) struct FrontendCall {
 }
 
 type BuildFn = Arc<dyn Fn(&PendingWorktreeRequest) -> Result<Session, String> + Send + Sync>;
+type FrontendHook = Arc<dyn Fn(&str) + Send + Sync>;
 type ApproveFn = Arc<dyn Fn(&str) -> Result<Session, String> + Send + Sync>;
 
 /// Scripted stand-in for the app host. `confirm` mirrors `AppCtlHost`: a timed-out or
@@ -58,11 +59,13 @@ pub(crate) struct FakeHost {
     activities: Mutex<Vec<ActivityEntry>>,
     deferred: Mutex<Vec<DeferredActivation>>,
     spawned: Mutex<Vec<(String, Option<SpawnTicket>)>>,
+    frontend_hook: Mutex<Option<FrontendHook>>,
 }
 
 impl FakeHost {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
+            frontend_hook: Mutex::new(None),
             ready: AtomicBool::new(true),
             emits: Mutex::new(Vec::new()),
             frontend_calls: Mutex::new(Vec::new()),
@@ -83,6 +86,10 @@ impl FakeHost {
             deferred: Mutex::new(Vec::new()),
             spawned: Mutex::new(Vec::new()),
         })
+    }
+
+    pub(crate) fn on_frontend_call(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.frontend_hook.lock().unwrap() = Some(Arc::new(hook));
     }
 
     pub(crate) fn set_ready(&self, ready: bool) {
@@ -212,6 +219,10 @@ impl FakeHost {
             args,
             replay,
         });
+        let hook = self.frontend_hook.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook(command);
+        }
         if !self.ready.load(Ordering::SeqCst) {
             return Err(CtlError::new("frontend_unavailable", "not ready"));
         }

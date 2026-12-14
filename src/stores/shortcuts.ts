@@ -76,6 +76,19 @@ export const focusZoneAtom = atom<FocusZone>("terminal");
 export const sidebarKeyboardEntryAtom = atom(false);
 export const previousNonTerminalZoneAtom = atom<FocusZone>("panel");
 export const commandPaletteOpenAtom = atom(false);
+/// Enter runs the highlighted action only while the palette is armed: an agent opens it unarmed,
+/// so a stray keystroke of the user cannot run an action nobody chose.
+export const paletteArmedAtom = atom(true);
+
+export function togglePalette(target: typeof appStore): void {
+  const open = target.get(commandPaletteOpenAtom);
+  if (open && !target.get(paletteArmedAtom)) {
+    target.set(paletteArmedAtom, true);
+    return;
+  }
+  target.set(paletteArmedAtom, true);
+  target.set(commandPaletteOpenAtom, !open);
+}
 export const closedTabsStackAtom = atom<Tab[]>([]);
 export const CLOSED_TABS_MAX = 30;
 

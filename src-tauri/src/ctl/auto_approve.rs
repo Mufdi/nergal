@@ -8,7 +8,7 @@ use crate::config::ConfigHandle;
 use crate::db::ActivityEntry;
 use crate::mcp::worktree_sessions::{
     NO_LONGER_PENDING, PendingWorktreeRequest, RequestKind, WorktreeGateState,
-    WorktreeRequestState, escalation_inputs, refresh_resume_escalation,
+    WorktreeRequestState, refresh_resume_escalation, request_needs_approval,
 };
 use crate::models::Session;
 
@@ -23,8 +23,12 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn activity(req: &PendingWorktreeRequest, free_mode: bool, error: Option<&str>) -> ActivityEntry {
-    let escalated = escalation_inputs(req);
+fn activity(
+    req: &PendingWorktreeRequest,
+    escalated: bool,
+    free_mode: bool,
+    error: Option<&str>,
+) -> ActivityEntry {
     ActivityEntry {
         id: 0,
         ts_ms: now_ms(),
@@ -107,7 +111,8 @@ pub async fn run_auto_approve(
     ticket: Option<SpawnTicket>,
 ) {
     let control = config.load_read_only().agent_control;
-    if !(control.enabled && (control.free_mode || !escalation_inputs(req))) {
+    let escalated = request_needs_approval(req, &config.load_read_only());
+    if !(control.enabled && (control.free_mode || !escalated)) {
         let reason = if control.enabled {
             "auto-approval conditions changed before build"
         } else {
@@ -119,7 +124,7 @@ pub async fn run_auto_approve(
                 reason: reason.to_string(),
             },
         );
-        host.record_activity(activity(req, control.free_mode, Some(reason)));
+        host.record_activity(activity(req, escalated, control.free_mode, Some(reason)));
         return;
     }
 
@@ -133,7 +138,7 @@ pub async fn run_auto_approve(
                 ticket.register_session(&session.id);
             }
             activate_with_retry(host, &session, kind).await;
-            host.record_activity(activity(req, control.free_mode, None));
+            host.record_activity(activity(req, escalated, control.free_mode, None));
         }
         Err(reason) if reason == NO_LONGER_PENDING => {}
         Err(reason) => {
@@ -143,7 +148,7 @@ pub async fn run_auto_approve(
                     reason: reason.clone(),
                 },
             );
-            host.record_activity(activity(req, control.free_mode, Some(&reason)));
+            host.record_activity(activity(req, escalated, control.free_mode, Some(&reason)));
         }
     }
     drop(ticket);

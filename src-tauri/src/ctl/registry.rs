@@ -488,7 +488,7 @@ static REGISTRY: &[CommandSpec] = &[
         "workspace.init-git",
         "Run git init in a workspace that is not a repository; idempotent",
         args::workspace_only_args,
-        DestructiveRule::Never,
+        DestructiveRule::Always,
         false,
     ),
     with_precheck(

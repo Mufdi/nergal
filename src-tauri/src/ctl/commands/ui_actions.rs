@@ -225,9 +225,9 @@ pub const ACTIONS: &[ActionRow] = &[
     ActionRow {
         id: "focus-worktree-gate",
         label: "Focus Worktree Request",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("worktree.list"),
     },
     ActionRow {
         id: "close-session",

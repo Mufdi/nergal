@@ -112,7 +112,7 @@ Backend commands run where a core can be tested headless. Frontend commands are 
 | `workspace.set-openspec-dir` | backend, then `ui.openspec-retarget` | depends: `dir` non-blank | `commands/openspec.rs:305` |
 | `workspace.set-plans-dir` | backend | depends: `dir` non-blank | `commands/openspec.rs:351` |
 | `workspace.set-env-shells` | backend | depends: a non-blank command | `workspaces_sessions.rs:1171` |
-| `workspace.init-git` | backend, then `ui.workspace-upsert` | never | `commands/git.rs:9` |
+| `workspace.init-git` | backend, then `ui.workspace-upsert` | always | `commands/git.rs:9` |
 | `session.create` | backend (spawn guard), then `session.activate-new` | depends: escalation input or env shell command | `workspaces_sessions.rs:465` (new `create_session_core`), `pty.rs:2645` |
 | `session.rename` | backend, then `ui.session-renamed` | never | `workspaces_sessions.rs:842` |
 | `session.delete` | backend validates, then `ui.session-delete` | always | `stores/pendingDeletes.ts:142`, `workspaces_sessions.rs:572` |
@@ -223,7 +223,7 @@ Classes: `view` (opens or toggles a surface), `session` (acts on the active sess
 | `nav-up`, `nav-down` | excluded | n/a | list cursor |
 | `session-1` to `session-9` | excluded | n/a | switches the active session and re-runs the focus effects of `Workspace`; use `session.open` |
 | `new-session` | dialog | never | opens the name input; prefer `session.create` |
-| `focus-worktree-gate` | view | never | prefer `worktree.list` |
+| `focus-worktree-gate` | excluded | never | use `worktree.list` and `worktree.approve`; focusing the gate would hand the user's next key to an approval surface |
 | `close-session` | session | always | first closes a focused shell pane, which kills the shell |
 | `focus-pane-left`, `focus-pane-right` | excluded | n/a | switches the focused pane and the active session; use `pane.focus` |
 | `open-tab-in-pane` | excluded | n/a | focuses the new pane; use `pane.split` |

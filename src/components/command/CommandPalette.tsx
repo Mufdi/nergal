@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { commandPaletteOpenAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
+import { commandPaletteOpenAtom, paletteArmedAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
 import { formatKeyParts, chordContinuation } from "@/lib/keymap";
 import * as terminalService from "@/components/terminal/terminalService";
 import { activeSessionIdAtom } from "@/stores/workspace";
@@ -12,6 +12,8 @@ import { Search } from "lucide-react";
 export function CommandPalette() {
   const isOpen = useAtomValue(commandPaletteOpenAtom);
   const setOpen = useSetAtom(commandPaletteOpenAtom);
+  const armed = useAtomValue(paletteArmedAtom);
+  const setArmed = useSetAtom(paletteArmedAtom);
   const registry = useAtomValue(resolvedShortcutsAtom);
   const templates = useAtomValue(obsidianTemplatesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
@@ -26,7 +28,9 @@ export function CommandPalette() {
     if (isOpen) {
       setQuery("");
       setSelectedIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      if (armed) requestAnimationFrame(() => inputRef.current?.focus());
+    } else {
+      setArmed(true);
     }
   }, [isOpen]);
 
@@ -54,6 +58,7 @@ export function CommandPalette() {
       }
       if (e.key === "Enter") {
         e.preventDefault();
+        if (!armed) return;
         // selectedIndex tracks the grouped render order, not registry order —
         // index the same flat list the render walks (orderedActions), else the
         // highlighted row and the fired action desync across categories.
@@ -71,7 +76,7 @@ export function CommandPalette() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, selectedIndex, query, templates]);
+  }, [isOpen, selectedIndex, query, templates, armed]);
 
   useEffect(() => {
     if (!isOpen || !listRef.current) return;
@@ -176,6 +181,7 @@ export function CommandPalette() {
           <Search className="size-4 text-muted-foreground shrink-0" />
           <input
             ref={inputRef}
+            onFocus={() => setArmed(true)}
             type="text"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}

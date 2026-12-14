@@ -138,6 +138,17 @@ pub fn deny(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Result<Va
                 failed(reason)
             }
         })?;
+    if caller.session.as_deref() != Some(request.requesting_session.as_str()) {
+        ctx.ctl.host.emit(
+            "ctl:notice",
+            json!({
+                "kind": "worktree_denied",
+                "caller_label": crate::ctl::redact::bounded_label(&caller.label),
+                "request_id": request.id,
+                "requester": request.requesting_session,
+            }),
+        );
+    }
     Ok(json!({"request_id": request.id, "denied": true}))
 }
 

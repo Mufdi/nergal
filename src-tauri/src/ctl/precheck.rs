@@ -18,6 +18,8 @@ const BOTH_REASONS: &str = "The target session runs without approval prompts, an
 
 const WITHOUT_APPROVAL: &str = "The target session runs without approval prompts, so what it receives runs with no further check.";
 
+const RENAMES_ANOTHER: &str = "The call renames a session other than the caller's own; every dialog names a session by the name it carries, so a renamed session can pass for another one.";
+
 const CREATED_WITHOUT_APPROVAL: &str = "The new session runs without approval prompts, so what it is given runs with no further check.";
 
 #[derive(Default)]
@@ -25,6 +27,7 @@ pub struct PrecheckOutcome {
     pub force_destructive: Option<&'static str>,
     pub details: Vec<DetailLine>,
     pub pin_session: Option<String>,
+    pub pin_agent: Option<String>,
 }
 
 fn code_detail(label: &str, command: &str) -> DetailLine {
@@ -51,11 +54,34 @@ fn options_details(options: Option<&LaunchOptions>) -> Vec<DetailLine> {
     lines
 }
 
+fn place_lines(ctx: &DaemonContext, session: &Session, prefix: &str) -> Vec<DetailLine> {
+    let workspace = ctx
+        .with_db(|db| db.get_workspaces())
+        .ok()
+        .and_then(|all| all.into_iter().find(|w| w.id == session.workspace_id))
+        .map_or_else(|| session.workspace_id.clone(), |w| w.name);
+    let label = |name: &str| {
+        if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix} {}", name.to_lowercase())
+        }
+    };
+    vec![
+        detail(&label("Workspace"), &workspace),
+        detail(
+            &label("Branch"),
+            session.worktree_branch.as_deref().unwrap_or("none"),
+        ),
+    ]
+}
+
 fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> Vec<DetailLine> {
     let mut lines = vec![
         detail("Session", &format!("{} ({})", session.name, session.id)),
         detail("Agent", &session.agent_id),
     ];
+    lines.extend(place_lines(ctx, session, ""));
     lines.extend(options_details(session.launch_options.as_ref()));
     if live_mode && let Some(mode) = ctx.agents.permission_mode(&session.id) {
         lines.push(detail("Mode now", &mode));
@@ -100,6 +126,7 @@ pub async fn run(
         Precheck::DeleteSession => delete_session(ctx, args).await,
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
         Precheck::UiAction => ui_action(ctx, args).await,
+        Precheck::RenameSession => rename_session(ctx, caller, args),
     }
 }
 
@@ -121,19 +148,18 @@ async fn create_worktree(
     session_ops::within_text_max(args, "prompt")?;
     session::check_create(ctx, caller, args).await?;
     let options = session::launch_options_from(args)?;
-    let agent = args
-        .get("agent")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            session::target_repo(ctx, caller, args).and_then(|repo| {
-                ctx.ctl
-                    .config
-                    .load_read_only()
-                    .resolve_agent_for_project(&repo)
-            })
-        })
-        .unwrap_or_else(|| "claude-code".to_string());
+    let agent = match args.get("agent").and_then(Value::as_str) {
+        Some(agent) => agent.to_string(),
+        None => {
+            let config = ctx.ctl.config.load_read_only();
+            match session::target_repo(ctx, caller, args) {
+                Some(repo) => config.resolve_agent_id_for_project(&repo),
+                None => crate::agents::AgentId::claude_code(),
+            }
+            .as_str()
+            .to_string()
+        }
+    };
     let prompt = args.get("prompt").and_then(Value::as_str);
     let mut details = vec![detail("Agent", &agent)];
     details.extend(options_details(options.as_ref()));
@@ -146,6 +172,7 @@ async fn create_worktree(
             prompt,
         ),
         details,
+        pin_agent: Some(agent),
         ..Default::default()
     })
 }
@@ -266,14 +293,14 @@ async fn approve_request(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     let request = worktree::plan_approve(ctx, caller, args).await?;
-    let requester = ctx
+    let requester_row = ctx
         .with_db(|db| db.find_session(&request.requesting_session))
         .ok()
-        .flatten()
-        .map_or_else(
-            || request.requesting_session.clone(),
-            |session| format!("{} ({})", session.name, request.requesting_session),
-        );
+        .flatten();
+    let requester = requester_row.as_ref().map_or_else(
+        || request.requesting_session.clone(),
+        |session| format!("{} ({})", session.name, request.requesting_session),
+    );
     let kind = match request.kind {
         RequestKind::Create => "create a worktree session",
         RequestKind::Resume { .. } => "revive a session",
@@ -290,6 +317,9 @@ async fn approve_request(
             ),
         ),
     ];
+    if let Some(row) = requester_row.as_ref() {
+        details.splice(1..1, place_lines(ctx, row, "Requester"));
+    }
     if let Some(agent) = edited_optional(args, "agent", request.agent.as_deref()) {
         details.push(detail("Agent", &agent));
     }
@@ -350,21 +380,41 @@ async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOut
     };
     Ok(PrecheckOutcome {
         force_destructive: None,
-        details: vec![
-            detail("Name", &target.name),
-            detail(
-                "Branch",
-                target.worktree_branch.as_deref().unwrap_or("none"),
-            ),
-            detail(
+        details: [
+            vec![detail("Name", &target.name)],
+            place_lines(ctx, &target, ""),
+            vec![detail(
                 "Worktree",
                 &target.worktree_path.as_ref().map_or_else(
                     || "none".to_string(),
                     |path| path.to_string_lossy().into_owned(),
                 ),
-            ),
-            detail("Terminal", terminal),
-        ],
+            )],
+            vec![detail("Terminal", terminal)],
+        ]
+        .concat(),
+        ..Default::default()
+    })
+}
+
+fn rename_session(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let target = super::commands::common::session_row(ctx, required_str(args, "session_id")?)?;
+    let foreign = caller.session.as_deref() != Some(target.id.as_str());
+    Ok(PrecheckOutcome {
+        force_destructive: foreign.then_some(RENAMES_ANOTHER),
+        details: [
+            vec![detail("Session", &target.id), detail("Name", &target.name)],
+            place_lines(ctx, &target, ""),
+            vec![detail(
+                "New name",
+                args.get("name").and_then(Value::as_str).unwrap_or(""),
+            )],
+        ]
+        .concat(),
         ..Default::default()
     })
 }
@@ -393,12 +443,20 @@ async fn ui_action(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome,
         Some(id) => id.to_string(),
         None => active_session_id(ctx).await?,
     };
-    let shown = match ctx.with_db(|db| db.find_session(&session_id)) {
-        Ok(Some(session)) => format!("{} ({})", session.name, session.id),
-        _ => session_id.clone(),
-    };
+    let row = ctx
+        .with_db(|db| db.find_session(&session_id))
+        .ok()
+        .flatten();
+    let shown = row.as_ref().map_or_else(
+        || session_id.clone(),
+        |session| format!("{} ({})", session.name, session.id),
+    );
+    let mut details = vec![detail("Session", &shown)];
+    if let Some(row) = row.as_ref() {
+        details.extend(place_lines(ctx, row, ""));
+    }
     Ok(PrecheckOutcome {
-        details: vec![detail("Session", &shown)],
+        details,
         pin_session: Some(session_id),
         ..Default::default()
     })

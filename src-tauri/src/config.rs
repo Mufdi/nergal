@@ -727,6 +727,15 @@ impl Config {
             .or_else(|| self.default_agent.clone())
     }
 
+    /// The one place a configured agent id becomes the agent that launches: a stale or
+    /// malformed id falls through to Claude Code, so the escalation check, the gate and the
+    /// executor never disagree about which agent a request runs.
+    pub fn resolve_agent_id_for_project(&self, project_path: &Path) -> crate::agents::AgentId {
+        self.resolve_agent_for_project(project_path)
+            .and_then(|configured| crate::agents::AgentId::new(&configured).ok())
+            .unwrap_or_else(crate::agents::AgentId::claude_code)
+    }
+
     /// Effective summary backend for a project, applying the per-project
     /// opt-out: returns [`SummaryBackend::Off`] when the global backend is off
     /// OR the project is in `summary.disabled_projects`.

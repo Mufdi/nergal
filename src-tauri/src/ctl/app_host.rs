@@ -88,10 +88,15 @@ impl AppCtlHost {
 
 const MAIN_WINDOW: &str = "main";
 
-/// Requests and dialogs carry what an agent sends (prompts, env shell commands); a broadcast
-/// would hand them to every webview, remote browser content included.
+/// Requests, dialogs and the activity feed carry what an agent sends (prompts, env shell
+/// commands, argument summaries) and session ids; a broadcast would hand them to every webview,
+/// remote browser content included.
 pub(crate) fn main_window_only(event: &str) -> bool {
-    event.starts_with("ctl:request") || event.starts_with("ctl:confirm")
+    event.starts_with("ctl:request")
+        || event.starts_with("ctl:confirm")
+        || event == "ctl:activity"
+        || event == "ctl:switch-changed"
+        || event == "ctl:notice"
 }
 
 #[async_trait]
@@ -400,15 +405,20 @@ mod main_window_tests {
 
     #[test]
     fn requests_and_dialogs_go_to_the_main_window_only() {
-        for event in ["ctl:request", "ctl:confirm", "ctl:confirm-cancel"] {
+        for event in [
+            "ctl:request",
+            "ctl:confirm",
+            "ctl:confirm-cancel",
+            "ctl:activity",
+            "ctl:switch-changed",
+            "ctl:notice",
+        ] {
             assert!(main_window_only(event), "{event}");
         }
     }
 
     #[test]
-    fn the_activity_feed_and_switch_events_still_broadcast() {
-        for event in ["ctl:activity", "ctl:switch-changed", "config:changed"] {
-            assert!(!main_window_only(event), "{event}");
-        }
+    fn the_config_event_still_broadcasts() {
+        assert!(!main_window_only("config:changed"));
     }
 }

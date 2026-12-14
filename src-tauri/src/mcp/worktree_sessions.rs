@@ -328,11 +328,12 @@ pub(crate) fn request_escalates(
     if escalation_inputs(req) {
         return true;
     }
-    let agent = req
-        .agent
-        .clone()
-        .or_else(|| config.resolve_agent_for_project(&req.repo_path))
-        .unwrap_or_else(|| "claude-code".to_string());
+    let agent = req.agent.clone().unwrap_or_else(|| {
+        config
+            .resolve_agent_id_for_project(&req.repo_path)
+            .as_str()
+            .to_string()
+    });
     let preset = req
         .permission_preset
         .as_deref()
@@ -1088,13 +1089,7 @@ impl BuildStamp {
 /// The default agent is per project (`agent_overrides[repo]`, then
 /// `default_agent`), so the resolver runs once the build knows the repo.
 pub fn config_agent_resolver(config: crate::config::Config) -> Arc<AgentResolver> {
-    Arc::new(move |repo| {
-        config
-            .resolve_agent_for_project(repo)
-            .as_deref()
-            .and_then(|s| crate::agents::AgentId::new(s).ok())
-            .unwrap_or_else(crate::agents::AgentId::claude_code)
-    })
+    Arc::new(move |repo| config.resolve_agent_id_for_project(repo))
 }
 
 pub struct ApproveDeps<'a> {

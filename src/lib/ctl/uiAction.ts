@@ -1,11 +1,13 @@
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom, runAgentInitiated, shortcutRegistryAtom, type FocusZone } from "@/stores/shortcuts";
 import { localhostPortsAtom } from "@/stores/browser";
-import { activeSessionIdAtom, paneCountAtom } from "@/stores/workspace";
+import { activeSessionIdAtom, paneCountAtom, paneLayoutAtom } from "@/stores/workspace";
+import { focusedShellId } from "@/lib/paneLayout";
 import { refuse } from "./refuse";
 
 const ZONES: readonly FocusZone[] = ["terminal", "panel", "sidebar"];
 const SWITCHES_SESSION_OUTSIDE_PANEL = new Set(["next-tab", "prev-tab"]);
+const CLOSES_FOCUSED_PANE = new Set(["close-session", "close-pane"]);
 
 function noEffectReason(id: string): string | null {
   switch (id) {
@@ -29,6 +31,15 @@ export function runUiAction(args: Record<string, unknown>): unknown {
     throw refuse(
       "zone_required",
       `${id} switches the active session unless zone=panel; pass zone=panel for the panel tabs or use session.open to switch a session`,
+    );
+  }
+  const closesShell =
+    (CLOSES_FOCUSED_PANE.has(id) || (id === "close-tab" && (args.zone ?? appStore.get(focusZoneAtom)) !== "panel")) &&
+    focusedShellId(appStore.get(paneLayoutAtom)) !== null;
+  if (closesShell) {
+    throw refuse(
+      "shell_pane",
+      `${id} would close the focused shell pane, not what the dialog named; focus a session pane with pane.focus first`,
     );
   }
   const reason = noEffectReason(id);

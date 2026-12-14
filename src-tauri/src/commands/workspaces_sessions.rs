@@ -216,9 +216,7 @@ pub fn resolve_session_agent(
         }
         return Ok(id);
     }
-    Ok(config
-        .resolve_agent_for_project(repo)
-        .and_then(|configured| AgentId::new(&configured).ok())
+    Ok(Some(config.resolve_agent_id_for_project(repo))
         .filter(|id| agents.registry.get(id).is_some())
         .unwrap_or_else(AgentId::claude_code))
 }

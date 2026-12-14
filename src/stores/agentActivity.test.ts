@@ -69,4 +69,19 @@ describe("agent activity listeners", () => {
 
     expect(toasts[0]).toMatchObject({ message: "Free mode disabled", description: "by api-fix" });
   });
+
+  it("tells the user when an agent denies a request that is not its own", async () => {
+    await setupAgentActivityListeners(appStore);
+
+    listeners.get("ctl:notice")?.({
+      kind: "worktree_denied",
+      caller_label: "api-fix",
+      request_id: "R1",
+      requester: "S2",
+    });
+
+    expect(toasts[toasts.length - 1]?.message).toContain("denied a worktree request");
+    expect(toasts[toasts.length - 1]?.description).toContain("api-fix");
+    expect(toasts[toasts.length - 1]?.description).toContain("R1");
+  });
 });

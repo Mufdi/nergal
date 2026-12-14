@@ -62,6 +62,13 @@ export function openAgentActivityView(store: Store): void {
   store.set(expandRightPanelAtom, (n) => n + 1);
 }
 
+interface CtlNotice {
+  kind: "worktree_denied";
+  caller_label: string;
+  request_id: string;
+  requester: string;
+}
+
 export async function setupAgentActivityListeners(store: Store): Promise<UnlistenFn[]> {
   const viewAction = { label: "View", onClick: () => openAgentActivityView(store) };
   const unlisteners: UnlistenFn[] = [];
@@ -102,6 +109,17 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
       store.set(toastsAtom, {
         message: switchChangedMessage(event),
         description: `by ${event.caller_label}`,
+        type: "info",
+        action: viewAction,
+      });
+    }),
+  );
+
+  unlisteners.push(
+    await listen<CtlNotice>("ctl:notice", (notice) => {
+      store.set(toastsAtom, {
+        message: "An agent denied a worktree request that is not its own",
+        description: `${notice.caller_label} denied request ${notice.request_id} of session ${notice.requester}`,
         type: "info",
         action: viewAction,
       });

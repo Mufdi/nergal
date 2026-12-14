@@ -411,16 +411,18 @@ async fn run_call(
         };
     }
     let stored = fresh;
-    let pinned_args;
-    let args = match checked.pin_session.as_deref() {
-        Some(session_id) if args.get("session_id").is_none() => {
-            let mut pinned = args.clone();
-            pinned["session_id"] = Value::String(session_id.to_string());
-            pinned_args = pinned;
-            &pinned_args
-        }
-        _ => args,
-    };
+    let mut pinned = args.clone();
+    if let Some(session_id) = checked.pin_session.as_deref()
+        && args.get("session_id").is_none()
+    {
+        pinned["session_id"] = Value::String(session_id.to_string());
+    }
+    if let Some(agent) = checked.pin_agent.as_deref()
+        && args.get("agent").is_none()
+    {
+        pinned["agent"] = Value::String(agent.to_string());
+    }
+    let args = &pinned;
     if !destructive && checked.force_destructive.is_some() {
         destructive = true;
         if stored.free_mode {
@@ -578,6 +580,26 @@ fn caller_identity(caller: &CallerInfo, proc: &dyn caller::ProcInfo) -> String {
     text
 }
 
+fn check_default_agent(ctx: &DaemonContext, args: &Value) -> Result<(), CtlError> {
+    if args.get("key").and_then(Value::as_str) != Some("default_agent") {
+        return Ok(());
+    }
+    let Some(agent) = args.get("value").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let known = crate::agents::AgentId::new(agent)
+        .ok()
+        .is_some_and(|id| ctx.agents.registry.get(&id).is_some());
+    if known {
+        return Ok(());
+    }
+    Err(CtlError::new(
+        "invalid_args",
+        format!("`default_agent` must be a registered agent id, not `{agent}`"),
+    )
+    .with_hint("use an id such as claude-code or codex"))
+}
+
 fn why_text(spec: &registry::CommandSpec) -> String {
     match spec.destructive {
         registry::DestructiveRule::Depends { when, .. } => {
@@ -604,7 +626,10 @@ async fn dispatch(
         "agent-control.set" => agent_control::set(ctx, caller, args, authorized),
         "settings.list" => Ok(settings::list(&ctx.ctl.config)),
         "settings.get" => settings::get(&ctx.ctl.config, args),
-        "settings.set" => settings::set(&ctx.ctl.config, &*ctx.ctl.side_effects, args),
+        "settings.set" => {
+            check_default_agent(ctx, args)?;
+            settings::set(&ctx.ctl.config, &*ctx.ctl.side_effects, args)
+        }
         "workspace.list" => workspace::list(ctx),
         "workspace.get" => workspace::get(ctx, args),
         "workspace.create" => workspace::create(ctx, args).await,
@@ -733,3 +758,6 @@ pub(crate) fn open_escalates(
         Err(_) => true,
     }
 }
+
+#[cfg(test)]
+mod security_round3_tests;

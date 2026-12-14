@@ -32,6 +32,7 @@ pub enum Precheck {
     DeleteSession,
     DeleteWorkspace,
     UiAction,
+    RenameSession,
 }
 
 pub struct CommandSpec {
@@ -504,12 +505,15 @@ static REGISTRY: &[CommandSpec] = &[
         ),
         Precheck::CreateSession,
     ),
-    backend_spec(
-        "session.rename",
-        "Rename a session",
-        args::session_rename_args,
-        DestructiveRule::Never,
-        false,
+    with_precheck(
+        backend_spec(
+            "session.rename",
+            "Rename a session; renaming a session other than your own asks first",
+            args::session_rename_args,
+            DestructiveRule::Never,
+            false,
+        ),
+        Precheck::RenameSession,
     ),
     with_precheck(
         backend_spec(

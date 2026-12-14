@@ -1489,3 +1489,6 @@ mod conn_identity_no_pid_tests;
 #[cfg(test)]
 #[path = "ctl_tool_tests.rs"]
 mod ctl_tool_tests;
+
+#[cfg(test)]
+mod ctl_help_disabled_tests;

@@ -37,3 +37,19 @@ fn an_event_from_a_subagent_does_not_overwrite_the_mode() {
 
     assert_eq!(state.permission_mode("S1").as_deref(), Some("default"));
 }
+
+#[test]
+fn an_event_of_a_nested_process_does_not_overwrite_the_mode() {
+    use super::record_permission_mode_of_main_agent;
+    let state = AgentRuntimeState::bootstrap().unwrap();
+    let main = json!({"hook_event_name": "Stop", "permission_mode": "bypassPermissions"});
+    let nested = json!({"hook_event_name": "Stop", "permission_mode": "default"});
+    record_permission_mode_of_main_agent(&state, "S1", &main, true);
+
+    record_permission_mode_of_main_agent(&state, "S1", &nested, false);
+
+    assert_eq!(
+        state.permission_mode("S1").as_deref(),
+        Some("bypassPermissions")
+    );
+}

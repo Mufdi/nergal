@@ -4,6 +4,10 @@ import { DEFAULT_THEME_ID } from "@/lib/themes";
 
 export const settingsOpenAtom = atom(false);
 
+/// An agent opens Settings without the initial focus: the dialog holds the free-mode switch, so
+/// a keystroke of the user typed meanwhile must not land on its controls.
+export const settingsFocusOnOpenAtom = atom(true);
+
 /// When set, the SettingsPanel jumps to this section on its next open and
 /// clears the atom. Lets callers deep-link into a section (e.g. the update
 /// toast's "Open About" button) instead of landing on the default.

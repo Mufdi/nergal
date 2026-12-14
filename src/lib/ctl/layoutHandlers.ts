@@ -9,7 +9,7 @@ import {
 } from "@/stores/shortcuts";
 import { requestPanel, type PanelName, type PanelRequest } from "@/components/layout/panelRequests";
 import { rightCollapsedAtom, sidebarCollapsedAtom, terminalFullscreenAtom } from "@/stores/layout";
-import { settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
+import { settingsFocusOnOpenAtom, settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
 import {
   activePanelViewAtom,
   activeTabAtom,
@@ -398,6 +398,7 @@ async function zenSet(args: Record<string, unknown>): Promise<unknown> {
 
 function settingsOpen(args: Record<string, unknown>): unknown {
   if (typeof args.section === "string") appStore.set(settingsSectionRequestAtom, args.section);
+  if (!appStore.get(settingsOpenAtom)) appStore.set(settingsFocusOnOpenAtom, false);
   appStore.set(settingsOpenAtom, true);
   return { open: true };
 }
@@ -429,7 +430,7 @@ export const layoutHandlers: CtlHandlers = {
   },
   "palette.set": (args) => {
     const open = boolArg(args, "open");
-    appStore.set(paletteArmedAtom, !open);
+    if (!open || !appStore.get(commandPaletteOpenAtom)) appStore.set(paletteArmedAtom, !open);
     appStore.set(commandPaletteOpenAtom, open);
     return { open };
   },

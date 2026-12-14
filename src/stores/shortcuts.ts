@@ -1,7 +1,7 @@
 import { atom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { appStore } from "./jotaiStore";
-import { configAtom, settingsOpenAtom } from "./config";
+import { configAtom, settingsFocusOnOpenAtom, settingsOpenAtom } from "./config";
 import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom, paneLayoutAtom, paneCountAtom } from "./workspace";
 import { cycleTabForFocusedPane, focusedShellId, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
 import { closeFocusedPaneAction, closeShellPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction, openShellPaneAction } from "./panes";
@@ -197,13 +197,13 @@ export function openPanel(type: Tab["type"], options: { focus?: boolean } = {}):
 
 let agentInitiated = false;
 
-/// Runs a keyboard handler on behalf of an agent: handlers skip every step that moves the
-/// keyboard focus or revives a closed session, so the keystrokes of the user stay where they are.
 export function setTerminalFullscreen(next: boolean): void {
   store().set(terminalFullscreenAtom, next);
   void getCurrentWindow().setFullscreen(next).catch(() => {});
 }
 
+/// Runs a keyboard handler on behalf of an agent: handlers skip every step that moves the
+/// keyboard focus or revives a closed session, so the keystrokes of the user stay where they are.
 export function runAgentInitiated<T>(run: () => T): T {
   agentInitiated = true;
   try {
@@ -967,7 +967,11 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
       .catch((err: unknown) => s.set(toastsAtom, { message: "Push failed", description: String(err), type: "error" }));
   }},
   { id: "command-palette", label: "Command Palette", keys: "ctrl+k", category: "navigation", keywords: ["command", "palette", "search", "find"], handler: () => {} },
-  { id: "open-settings", label: "Open Settings", keys: "ctrl+,", category: "navigation", keywords: ["settings", "preferences", "config", "options"], handler: () => store().set(settingsOpenAtom, (prev: boolean) => !prev) },
+  { id: "open-settings", label: "Open Settings", keys: "ctrl+,", category: "navigation", keywords: ["settings", "preferences", "config", "options"], handler: () => {
+    const s = store();
+    s.set(settingsFocusOnOpenAtom, !agentInitiated);
+    s.set(settingsOpenAtom, (prev: boolean) => !prev);
+  } },
   // Palette-only (keys: "") — StatusBar owns the popover as local state, so
   // these dispatch the same nergal:* CustomEvent pattern as the other
   // registry entries that forward to component-local handlers. One entry per

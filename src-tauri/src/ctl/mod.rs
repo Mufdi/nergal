@@ -340,13 +340,21 @@ pub async fn execute_over(
                 "still_running",
                 "the command is still running after the call budget ended",
             )
-            .with_hint("check `session.list` before retrying, so the command does not run twice"))
+            .with_hint(still_running_hint(&command)))
         }
     };
 
     match result {
         Ok(value) => json!({"ok": true, "command": command, "result": value}),
         Err(error) => error_envelope(&command, &error),
+    }
+}
+
+fn still_running_hint(command: &str) -> &'static str {
+    if registry::is_creating(command) {
+        "check `session.list` before retrying, so the command does not run twice"
+    } else {
+        "check `activity.list` before retrying: it shows whether the command finished"
     }
 }
 
@@ -663,6 +671,10 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 
 #[cfg(test)]
 pub(crate) mod sessions_layout_support;
+
+#[cfg(test)]
+#[path = "still_running_hint_tests.rs"]
+mod still_running_hint_tests;
 
 #[cfg(test)]
 #[path = "review_round2_tests.rs"]

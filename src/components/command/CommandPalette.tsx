@@ -1,3 +1,4 @@
+import { paletteEnterAction } from "./paletteKeys";
 import { useState, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { commandPaletteOpenAtom, paletteArmedAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
@@ -58,18 +59,19 @@ export function CommandPalette() {
       }
       if (e.key === "Enter") {
         e.preventDefault();
-        if (!armed) return;
-        // selectedIndex tracks the grouped render order, not registry order —
-        // index the same flat list the render walks (orderedActions), else the
-        // highlighted row and the fired action desync across categories.
-        const action = orderedActions[selectedIndex];
-        if (action) {
-          setOpen(false);
-          action.handler();
-          return;
-        }
-        const template = filteredTemplates[selectedIndex - orderedActions.length];
-        if (template) void sendTemplate(template);
+        paletteEnterAction(armed, () => {
+          // selectedIndex tracks the grouped render order, not registry order —
+          // index the same flat list the render walks (orderedActions), else the
+          // highlighted row and the fired action desync across categories.
+          const action = orderedActions[selectedIndex];
+          if (action) {
+            setOpen(false);
+            action.handler();
+            return;
+          }
+          const template = filteredTemplates[selectedIndex - orderedActions.length];
+          if (template) void sendTemplate(template);
+        });
         return;
       }
     }

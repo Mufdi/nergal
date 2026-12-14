@@ -781,6 +781,18 @@ fn foreign_to_session(
     })
 }
 
+/// A nested `claude -p` run reports its own mode; only the session's main agent counts.
+pub(crate) fn record_permission_mode_of_main_agent(
+    agent_state: &AgentRuntimeState,
+    nergal_sid: &str,
+    raw: &serde_json::Value,
+    top_level: bool,
+) {
+    if top_level {
+        record_permission_mode(agent_state, nergal_sid, raw);
+    }
+}
+
 /// Read from the raw JSON because the `HookEvent` variants drop the field.
 pub(crate) fn record_permission_mode(
     agent_state: &AgentRuntimeState,
@@ -866,7 +878,7 @@ fn handle_hook_line(
     };
 
     if let (Some(raw), Some(sid)) = (parsed.as_ref(), nergal_sid.as_deref()) {
-        record_permission_mode(agent_state, sid, raw);
+        record_permission_mode_of_main_agent(agent_state, sid, raw, top_level);
     }
 
     match serde_json::from_str::<HookEvent>(line) {

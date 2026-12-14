@@ -26,7 +26,7 @@ vi.mock("@/components/terminal/paneRoom", () => ({ measurePaneCapacity: () => ro
 import { appStore } from "@/stores/jotaiStore";
 import { ctlHandlers } from "@/lib/ctl/handlers";
 import { commandPaletteOpenAtom, focusZoneAtom } from "@/stores/shortcuts";
-import { activePanelViewAtom } from "@/stores/rightPanel";
+import { activePanelViewAtom, tabStateMapAtom } from "@/stores/rightPanel";
 import { quakeOpenMapAtom } from "@/stores/quake";
 import { flushPendingDeletes, pendingDeleteIds } from "@/stores/pendingDeletes";
 import {
@@ -100,6 +100,7 @@ beforeEach(() => {
   appStore.set(activeSessionIdAtom, "A");
   appStore.set(focusZoneAtom, "terminal");
   appStore.set(activePanelViewAtom, null);
+  appStore.set(tabStateMapAtom, {});
   appStore.set(paneLayoutAtom, { panes: [{ id: "pane-0", sessionId: "A", size: 100 }], focusedIndex: 0, nextPaneId: 1 });
 });
 
@@ -150,9 +151,16 @@ describe("ui.action leaves the active session and the DOM focus alone", () => {
     expect(appStore.get(activeSessionIdAtom)).toBe("A");
   });
 
-  it.each(["next-tab", "prev-tab"])("%s with zone=panel cycles panel tabs and keeps the session", async (id) => {
+  it.each([
+    ["next-tab", "t2"],
+    ["prev-tab", "t3"],
+  ])("%s with zone=panel moves to the neighbouring panel tab and keeps the session", async (id, expected) => {
+    const tab = (tabId: string) => ({ id: tabId, type: "plan" as const, label: tabId, pinned: false, dirty: false, category: "document" as const });
+    appStore.set(tabStateMapAtom, { A: { tabs: [tab("t1"), tab("t2"), tab("t3")], activeTabId: "t1", previewTabId: null } });
+
     await call("ui.action", { id, zone: "panel" });
 
+    expect(appStore.get(tabStateMapAtom).A.activeTabId).toBe(expected);
     expect(appStore.get(activeSessionIdAtom)).toBe("A");
     expect(appStore.get(focusZoneAtom)).toBe("terminal");
   });

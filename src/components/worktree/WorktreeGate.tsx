@@ -16,7 +16,7 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import type { AvailableAgent } from "@/lib/types";
 import { Kbd } from "@/components/ui/kbd";
-import { handBackToTerminal } from "./gateFocus";
+import { gateQueueChange } from "./gateFocus";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 /// Permission presets the human can pick when editing (kebab-case matches the
@@ -266,10 +266,9 @@ export function WorktreeGate() {
   useEffect(() => {
     const previous = prevCount.current;
     prevCount.current = requests.length;
-    if (handBackToTerminal({ previous, count: requests.length, gateFocused: focused })) {
-      terminalService.focusActive();
-    }
-    if (requests.length === 0) setFocused(false);
+    const change = gateQueueChange({ previous, count: requests.length, gateFocused: focused });
+    if (change.focusTerminal) terminalService.focusActive();
+    if (change.releaseGate) setFocused(false);
   }, [requests.length, focused]);
 
   useEffect(() => {

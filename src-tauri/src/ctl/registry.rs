@@ -819,6 +819,10 @@ const CREATING_COMMANDS: [&str; 4] = [
 const CREATING_ALLOWANCE: Duration = Duration::from_secs(60);
 const BUDGET_MARGIN: Duration = Duration::from_secs(5);
 
+pub fn is_creating(command: &str) -> bool {
+    CREATING_COMMANDS.contains(&command)
+}
+
 pub fn execution_allowance(command: &str) -> Duration {
     if CREATING_COMMANDS.contains(&command) {
         return CREATING_ALLOWANCE;

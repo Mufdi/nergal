@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { configAtom, configBaselineAtom, consumeSettingsSectionRequestAtom, settingsSectionRequestAtom } from "@/stores/config";
+import {
+  configAtom,
+  configBaselineAtom,
+  consumeSettingsSectionRequestAtom,
+  settingsFocusOnOpenAtom,
+  settingsSectionRequestAtom,
+} from "@/stores/config";
 import { changedConfigKeys } from "@/lib/configMerge";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableAgentsAtom, type AgentDetection } from "@/stores/agent";
@@ -2962,6 +2968,11 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   // toast's "Open About"). Consume the request so a later plain open lands on
   // whatever section the user last viewed.
   const requestedSection = useAtomValue(settingsSectionRequestAtom);
+  const focusOnOpen = useAtomValue(settingsFocusOnOpenAtom);
+  const setFocusOnOpen = useSetAtom(settingsFocusOnOpenAtom);
+  useEffect(() => {
+    if (!open) setFocusOnOpen(true);
+  }, [open, setFocusOnOpen]);
   const consumeRequestedSection = useSetAtom(consumeSettingsSectionRequestAtom);
   useEffect(() => {
     if (!open || !requestedSection) return;
@@ -3405,7 +3416,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl h-[640px]">
+      <DialogContent className="sm:max-w-3xl h-[640px]" initialFocus={focusOnOpen}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>

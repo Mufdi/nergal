@@ -184,8 +184,8 @@ export function openPanel(type: Tab["type"], options: { focus?: boolean } = {}):
 
 let agentInitiated = false;
 
-/// Runs a keyboard handler on behalf of an agent: handlers that would pull the
-/// keyboard focus into the panel skip that step.
+/// Runs a keyboard handler on behalf of an agent: handlers skip every step that moves the
+/// keyboard focus or revives a closed session, so the keystrokes of the user stay where they are.
 export function runAgentInitiated<T>(run: () => T): T {
   agentInitiated = true;
   try {
@@ -211,7 +211,7 @@ function togglePanel(type: Tab["type"], _label: string) {
       // Shift focus before the preset collapses the panel, else activeElement
       // orphans to <body> (same constraint as Workspace.handleToggleRight).
       s.set(focusZoneAtom, "terminal");
-      requestAnimationFrame(() => terminalService.focusActive());
+      if (!agentInitiated) requestAnimationFrame(() => terminalService.focusActive());
     } else {
       s.set(toggleRightPanelAtom, (p: number) => p + 1);
     }
@@ -238,6 +238,7 @@ function detectCurrentZone(): FocusZone {
 }
 
 function focusZone(zone: FocusZone) {
+  if (agentInitiated) return;
   if (zone === "sidebar" && store().get(focusZoneAtom) !== "sidebar") {
     store().set(sidebarKeyboardEntryAtom, true);
   }
@@ -430,7 +431,7 @@ function closeFocusedShellPane(): boolean {
   const shellId = focusedShellId(s.get(paneLayoutAtom));
   if (shellId === null || s.get(focusZoneAtom) !== "terminal") return false;
   s.set(closeShellPaneAction, shellId);
-  terminalService.focusActive();
+  if (!agentInitiated) terminalService.focusActive();
   return true;
 }
 
@@ -438,7 +439,7 @@ function closeFocusedPane() {
   const s = store();
   if (s.get(paneCountAtom) < 2) return;
   s.set(closeFocusedPaneAction);
-  if (s.get(focusZoneAtom) === "terminal") terminalService.focusActive();
+  if (!agentInitiated && s.get(focusZoneAtom) === "terminal") terminalService.focusActive();
 }
 
 function nextSessionTab() {
@@ -535,7 +536,7 @@ function reopenLastTab() {
   // toast advertises this binding, so with no panel tab to reopen it revives
   // the session instead of doing nothing.
   const panelTabWaiting = zone === "panel" && s.get(closedTabsStackAtom).length > 0;
-  if (!panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
+  if (!agentInitiated && !panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
     s.set(undoSessionCloseAction);
     return;
   }

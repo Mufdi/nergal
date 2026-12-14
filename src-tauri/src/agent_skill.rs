@@ -128,3 +128,7 @@ pub fn sync_production(enabled: bool) -> Option<SkillReport> {
 #[cfg(test)]
 #[path = "agent_skill_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_skill_content_tests.rs"]
+mod content_tests;

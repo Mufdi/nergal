@@ -7,13 +7,15 @@ use super::host::DetailLine;
 use super::redact;
 use super::registry::Precheck;
 use super::spawn_guard::SpawnKind;
-use crate::mcp::worktree_sessions::RequestKind;
+use crate::mcp::worktree_sessions::{RequestKind, session_escalates};
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
 
 const COMMAND_DETAIL_MAX: usize = 200;
 
 const WITHOUT_APPROVAL: &str = "The target session runs without approval prompts, so what it receives runs with no further check.";
+
+const CREATED_WITHOUT_APPROVAL: &str = "The new session runs without approval prompts, so what it is given runs with no further check.";
 
 #[derive(Default)]
 pub struct PrecheckOutcome {
@@ -102,6 +104,9 @@ async fn create_session(
         detail("Agent", plan.agent.as_str()),
     ];
     details.extend(options_details(plan.launch_options.as_ref()));
+    let force_destructive =
+        session_escalates(plan.agent.as_str(), plan.launch_options.as_ref(), None)
+            .then_some(CREATED_WITHOUT_APPROVAL);
     for shell in plan.env_shells.iter().flatten() {
         if !shell.command.trim().is_empty() {
             details.push(code_detail(
@@ -111,7 +116,7 @@ async fn create_session(
         }
     }
     Ok(PrecheckOutcome {
-        force_destructive: None,
+        force_destructive,
         details,
     })
 }
@@ -198,9 +203,16 @@ async fn approve_request(
         detail("Kind", kind),
         detail(
             "Preset",
-            request.permission_preset.as_deref().unwrap_or("default"),
+            &edited(
+                args,
+                "preset",
+                request.permission_preset.as_deref().unwrap_or("default"),
+            ),
         ),
     ];
+    if let Some(agent) = edited_optional(args, "agent", request.agent.as_deref()) {
+        details.push(detail("Agent", &agent));
+    }
     if let Some(command) = request.startup_command.as_deref() {
         details.push(code_detail("Startup command", command));
     }
@@ -210,14 +222,39 @@ async fn approve_request(
             "bypass can be switched on in the session",
         ));
     }
-    if let Some(branch) = request.branch_name.as_deref() {
-        details.push(detail("Branch", branch));
+    if let Some(branch) = edited_optional(args, "branch", request.branch_name.as_deref()) {
+        details.push(detail("Branch", &branch));
     }
-    details.push(detail("Prompt", &request.prompt));
+    details.push(detail("Prompt", &edited(args, "prompt", &request.prompt)));
     Ok(PrecheckOutcome {
         force_destructive: None,
         details,
     })
+}
+
+/// The approver can override what the requester asked for; the dialog shows what the approval
+/// will use, and what it replaced.
+fn edited(args: &Value, field: &str, requested: &str) -> String {
+    match args.get(field).and_then(Value::as_str) {
+        Some(value) => replaced(value, requested),
+        None => requested.to_string(),
+    }
+}
+
+fn replaced(value: &str, requested: &str) -> String {
+    if value == requested {
+        value.to_string()
+    } else {
+        format!("{value} (requested: {requested})")
+    }
+}
+
+fn edited_optional(args: &Value, field: &str, requested: Option<&str>) -> Option<String> {
+    match (args.get(field).and_then(Value::as_str), requested) {
+        (Some(value), Some(old)) => Some(replaced(value, old)),
+        (Some(value), None) => Some(format!("{value} (not in the request)")),
+        (None, old) => old.map(str::to_string),
+    }
 }
 
 async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
@@ -234,6 +271,13 @@ async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOut
             detail(
                 "Branch",
                 target.worktree_branch.as_deref().unwrap_or("none"),
+            ),
+            detail(
+                "Worktree",
+                &target.worktree_path.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |path| path.to_string_lossy().into_owned(),
+                ),
             ),
             detail("Terminal", terminal),
         ],

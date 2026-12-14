@@ -19,10 +19,57 @@ The shell command `nergal ctl <command> key=value` reaches the same commands, an
 
 Codex runs shell commands in a sandbox that blocks the unix socket Nergal listens on, so `nergal ctl` fails there with a permission error. In Codex always use the `ctl` tool. Claude Code's optional sandbox can block the socket the same way.
 
+## The two switches
+
+Both live in the Nergal settings and both are off by default.
+
+- Agent control must be on for the commands to run; `ctl_help` works either way. Turning it on through a command always asks the user for one click.
+- Free mode removes the confirmation dialogs of destructive commands. With it off, every destructive call asks the user; with it on, nothing asks. Turning it on through a command also always asks one click. Never switch either one on to save yourself a dialog; suggest it only when the user wants fewer prompts.
+
+`agent-control.status` shows both; `agent-control.set` changes them.
+
+## How Nergal knows who you are
+
+Nergal identifies the caller from the terminal it runs in: the session id Nergal puts in the environment of each session terminal and the process tree behind the call. A call from a session is labelled with the session name in the dialog and in the activity log. A call from a terminal outside the app is labelled external; the same OS user may use it. Because the identity comes from the terminal, a session cannot act as another one: it cannot send a prompt to itself, and it cannot approve a worktree request it made.
+
+## Examples
+
+Create a worktree session and tell it to do something:
+
+```
+ctl command="session.create" args={"workspace_id": "<id from workspace.list>", "name": "docs", "prompt": "update the README"}
+```
+
+Change the theme (`theme.list` shows the ids):
+
+```
+ctl command="theme.set" args={"id": "<theme id>"}
+```
+
+Send a prompt to a live session that is idle:
+
+```
+ctl command="session.send" args={"session_id": "<id from session.list>", "text": "run the parser tests"}
+```
+
+Open a view of the right panel:
+
+```
+ctl command="panel.open" args={"view": "git"}
+```
+
+Approve a worktree request that another session made (`worktree.list` shows the pending ones; the approver can override preset, prompt, branch and agent):
+
+```
+ctl command="worktree.approve" args={"request_id": "<id from worktree.list>"}
+```
+
+The shell form of the first example is `nergal ctl session.create workspace_id=<id> name=docs prompt="update the README"`.
+
 ## Rules
 
 - Call `ctl_help` before a command you have not used; it is the only source of the argument names. This text does not list them on purpose.
-- A command marked destructive opens a dialog for the user. Wait for the answer: the call may take up to a minute and a half, and `nergal ctl` accepts `--timeout SECS` to wait longer. A denied call is final; do not retry it or look for a way around it.
+- A command marked destructive opens a dialog for the user unless free mode is on. Wait for the answer: the call may take up to a minute and a half, and `nergal ctl` accepts `--timeout SECS` to wait longer. A denied call is final; do not retry it or look for a way around it.
 - If the call comes back `agent_control_disabled`, the user has turned agent control off. Tell them; do not try to turn it on yourself unless they ask.
 - A reason of `rate_limited` or `worktree_limit` means a safety limit stopped the call. Wait or ask the user.
 - Never read or change another session's work unless the user named that session.

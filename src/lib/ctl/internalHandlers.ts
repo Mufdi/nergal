@@ -21,7 +21,10 @@ function sessionInWindow(sessionId: unknown): Session | undefined {
 
 export const internalHandlers: CtlHandlers = {
   "ui.workspace-upsert": (args) => {
-    const incoming = args.workspace as Workspace;
+    const { sessionIds: hidden, workspaceIds } = pendingDeleteIds();
+    const raw = args.workspace as Workspace;
+    if (workspaceIds.includes(raw.id)) return { shown: false };
+    const incoming = { ...raw, sessions: raw.sessions.filter((s) => !hidden.includes(s.id)) };
     appStore.set(workspacesAtom, (prev) =>
       prev.some((w) => w.id === incoming.id)
         ? prev.map((w) => (w.id === incoming.id ? incoming : w))

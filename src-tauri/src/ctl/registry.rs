@@ -165,12 +165,13 @@ pub fn launch_option<'a>(args: &'a Value, name: &str) -> Option<&'a Value> {
         .or_else(|| args.get(name))
 }
 
+/// The part of the escalation rule that needs no agent; `session_escalates` builds on the same
+/// `launch_escalates`, so the two cannot drift.
 pub fn has_escalation_input(args: &Value) -> bool {
-    launch_option(args, "permission_preset").and_then(Value::as_str) == Some("bypass")
-        || launch_option(args, "startup_command")
-            .and_then(Value::as_str)
-            .is_some_and(|command| !command.trim().is_empty())
-        || launch_option(args, "allow_skip_in_cycle").and_then(Value::as_bool) == Some(true)
+    matches!(
+        super::commands::session::launch_options_from(args),
+        Ok(Some(options)) if crate::mcp::worktree_sessions::launch_escalates(&options)
+    )
 }
 
 fn create_worktree_is_destructive(args: &Value, _: &AgentControlConfig) -> bool {

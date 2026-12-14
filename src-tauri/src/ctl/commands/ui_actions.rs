@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::common::refuse_pending_session;
 use crate::ctl::CtlError;
 use crate::ctl::registry::find;
 use crate::mcp::DaemonContext;
@@ -105,16 +106,16 @@ pub const ACTIONS: &[ActionRow] = &[
     ActionRow {
         id: "toggle-quake",
         label: "Toggle Quake Terminal",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("quake.set"),
     },
     ActionRow {
         id: "open-shell-pane",
         label: "Open Shell Pane",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("pane.open-shell"),
     },
     ActionRow {
         id: "toggle-ports",
@@ -238,23 +239,23 @@ pub const ACTIONS: &[ActionRow] = &[
     ActionRow {
         id: "focus-pane-left",
         label: "Focus Pane Left",
-        class: ActionClass::Session,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("pane.focus"),
     },
     ActionRow {
         id: "focus-pane-right",
         label: "Focus Pane Right",
-        class: ActionClass::Session,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("pane.focus"),
     },
     ActionRow {
         id: "open-tab-in-pane",
         label: "Open Next Tab in New Pane",
-        class: ActionClass::Session,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
-        replaced_by: None,
+        replaced_by: Some("pane.split"),
     },
     ActionRow {
         id: "close-pane",
@@ -266,63 +267,63 @@ pub const ACTIONS: &[ActionRow] = &[
     ActionRow {
         id: "project-1",
         label: "Jump to Project 1",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-2",
         label: "Jump to Project 2",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-3",
         label: "Jump to Project 3",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-4",
         label: "Jump to Project 4",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-5",
         label: "Jump to Project 5",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-6",
         label: "Jump to Project 6",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-7",
         label: "Jump to Project 7",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-8",
         label: "Jump to Project 8",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
     ActionRow {
         id: "project-9",
         label: "Jump to Project 9",
-        class: ActionClass::View,
+        class: ActionClass::Excluded,
         rule: ActionRule::Never,
         replaced_by: None,
     },
@@ -668,6 +669,9 @@ pub async fn run(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
             format!("`{id}` is not available to agents"),
         )
         .with_hint(hint));
+    }
+    if let Some(session_id) = args.get("session_id").and_then(Value::as_str) {
+        refuse_pending_session(ctx, session_id).await?;
     }
     let spec = find("ui.action")
         .ok_or_else(|| CtlError::new("internal", "`ui.action` is not registered"))?;

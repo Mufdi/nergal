@@ -364,19 +364,22 @@ pub fn get_workspaces(
         let db = db.lock().map_err(|e| e.to_string())?;
         db.get_workspaces().map_err(|e| e.to_string())?
     };
-    // DB rows don't persist capabilities — they're a runtime property of the
-    // adapter. Fill them in here so the frontend has the bitset to gate UI
-    // (ResumeModal options, picker affordances) without an extra round-trip.
     for ws in &mut workspaces {
-        for session in &mut ws.sessions {
-            session.agent_capabilities = capabilities_for_agent_id(&agents, &session.agent_id);
-            session.worktree_pending_delete = session
-                .worktree_path
-                .as_deref()
-                .is_some_and(crate::worktree::worktree_pending_delete);
-        }
+        fill_runtime_fields(&agents, ws);
     }
     Ok(workspaces)
+}
+
+/// DB rows don't persist capabilities: they are a runtime property of the adapter. Every
+/// path that hands a workspace to the window fills them here so the pickers keep their options.
+pub(crate) fn fill_runtime_fields(agents: &AgentRuntimeState, workspace: &mut Workspace) {
+    for session in &mut workspace.sessions {
+        session.agent_capabilities = capabilities_for_agent_id(agents, &session.agent_id);
+        session.worktree_pending_delete = session
+            .worktree_path
+            .as_deref()
+            .is_some_and(crate::worktree::worktree_pending_delete);
+    }
 }
 
 /// Lookup the wire-form capability list for an agent id, falling back to

@@ -23,8 +23,8 @@ pub mod worktree_sessions;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::agents::state::AgentRuntimeState;
 use crate::config::Config;
@@ -395,8 +395,9 @@ pub fn initialize_result() -> Value {
     context; `pinned_note_paths` are the Obsidian notes in the session's context. \
     Ids are opaque — resolve titles/status via `get_tracker_task`.\n\
     - Agent control: `ctl` runs the same commands as `nergal ctl` (sessions, workspaces, \
-    layout, tabs, settings). Call `ctl_help` first for the command list and arguments; it \
-    works even while agent control is off. Sensitive commands ask the user in a dialog, \
+    layout, tabs, settings). Agent control is off by default: until the user turns it on \
+    in Settings, `ctl` refuses with `agent_control_disabled`. Call `ctl_help` first for the \
+    command list and arguments; it works even while agent control is off. Sensitive commands ask the user in a dialog, \
     and a refusal is an error result carrying a `reason` you can act on.",
     })
 }
@@ -975,6 +976,23 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
 
 const UNIDENTIFIED_MESSAGE: &str = "caller does not run inside a Nergal session terminal (for example a shared agent daemon, `exec tmux`, or a helper started outside the PTY)";
 
+const UNIDENTIFIED_WARN_EVERY: Duration = Duration::from_secs(300);
+static UNIDENTIFIED_WARNED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The shim opens one connection per request, so a per-connection flag would warn on every
+/// request of a loose terminal; journald backpressure has frozen the window before.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn throttle_open(slot: &Mutex<Option<Instant>>, now: Instant, every: Duration) -> bool {
+    let Ok(mut last) = slot.lock() else {
+        return false;
+    };
+    if last.is_some_and(|at| now.duration_since(at) < every) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 /// Per-connection caller identity from the peer process.
 pub(crate) struct ConnIdentity {
     peer_pid: Option<u32>,
@@ -1014,7 +1032,13 @@ impl ConnIdentity {
         let resolved = self.resolve_from_process(agents, hint, pid);
         if resolved.is_none() && !self.warned {
             self.warned = true;
-            tracing::warn!(peer_pid = pid, "mcp: {}", self.unidentified_message());
+            if throttle_open(
+                &UNIDENTIFIED_WARNED_AT,
+                Instant::now(),
+                UNIDENTIFIED_WARN_EVERY,
+            ) {
+                tracing::warn!(peer_pid = pid, "mcp: {}", self.unidentified_message());
+            }
         }
         resolved
     }
@@ -1065,9 +1089,9 @@ async fn handle_connection(
             &*ctx.ctl.proc_info,
         )
     });
-    // Per-connection cooperative identity hint, captured from `initialize`.
-    // Re-resolved against the live registry on every tool call (lazy
-    // re-validation handles the connect-before-register race).
+    // Per-connection cooperative identity hint, taken from the first request that carries one
+    // (`nergal ctl` sends it on `initialize`, the shim on every request). Re-resolved against
+    // the live registry on every tool call (lazy re-validation handles the connect-before-register race).
     let mut hint: Option<String> = None;
     loop {
         let frame = match transport::read_frame(&mut stream).await {
@@ -1120,27 +1144,8 @@ async fn handle_connection(
                         .map(|session| session.name)
                 },
             );
-            let (source, token) = crate::ctl::cancel::channel();
-            let call = crate::ctl::execute_over(
-                &ctx,
-                &caller,
-                &route.params,
-                token,
-                peer_note.clone(),
-                route.transport,
-            );
-            tokio::pin!(call);
-            let mut probe = [0u8; 1];
-            let envelope = tokio::select! {
-                value = &mut call => Some(value),
-                _ = tokio::io::AsyncReadExt::read(&mut stream, &mut probe) => {
-                    // The client closed (or misbehaved): let the call unwind so
-                    // it closes its dialog and logs `cancelled`, then drop the connection.
-                    source.cancel();
-                    let _ = (&mut call).await;
-                    None
-                }
-            };
+            let envelope =
+                run_ctl_call(&mut stream, &ctx, &caller, &route, peer_note.clone()).await;
             let Some(envelope) = envelope else { break };
             if is_notification {
                 continue;
@@ -1164,6 +1169,40 @@ async fn handle_connection(
     }
 }
 
+/// Runs one ctl call while watching the connection: a client that closes (or misbehaves)
+/// cancels the call so it closes its dialog and logs `cancelled`. `None` means the connection
+/// is gone.
+async fn run_ctl_call<S>(
+    stream: &mut S,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    route: &CtlRoute,
+    peer_note: Option<String>,
+) -> Option<Value>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let (source, token) = crate::ctl::cancel::channel();
+    let call = crate::ctl::execute_over(
+        ctx,
+        caller,
+        &route.params,
+        token,
+        peer_note,
+        route.transport,
+    );
+    tokio::pin!(call);
+    let mut probe = [0u8; 1];
+    tokio::select! {
+        value = &mut call => Some(value),
+        _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
+            source.cancel();
+            let _ = (&mut call).await;
+            None
+        }
+    }
+}
+
 async fn write_response(
     stream: &mut crate::platform::PlatformStream,
     resp: &JsonRpcResponse,
@@ -1178,6 +1217,14 @@ async fn write_response(
 #[cfg(test)]
 #[path = "ctl_dispatch_tests.rs"]
 mod ctl_dispatch_tests;
+
+#[cfg(test)]
+#[path = "ctl_cancel_tests.rs"]
+mod ctl_cancel_tests;
+
+#[cfg(test)]
+#[path = "review_round1_tests.rs"]
+mod review_round1_tests;
 
 #[cfg(test)]
 #[path = "tool_args_tests.rs"]

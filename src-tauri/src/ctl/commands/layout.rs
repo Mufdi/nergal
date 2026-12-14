@@ -60,7 +60,6 @@ pub fn prepare(command: &str, caller: &CallerInfo, args: &Value) -> Value {
     let mut sent = args.clone();
     if command == "tab.open"
         && sent.get("session_id").is_none()
-        && sent.get("cwd").is_none()
         && let Some(session) = caller.session.as_deref()
         && let Some(object) = sent.as_object_mut()
     {

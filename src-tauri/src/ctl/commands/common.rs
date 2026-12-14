@@ -95,8 +95,21 @@ pub fn pending_error(what: &str) -> CtlError {
     .with_hint("wait for the delete to finish or let the user press Undo")
 }
 
+/// A workspace in its grace window takes every one of its sessions with it, even when the
+/// window listed only the workspace id.
 pub async fn refuse_pending_session(ctx: &DaemonContext, session_id: &str) -> Result<(), CtlError> {
-    if pending_deletes(ctx).await?.sessions.contains(session_id) {
+    let pending = pending_deletes(ctx).await?;
+    if pending.sessions.contains(session_id) {
+        return Err(pending_error("session"));
+    }
+    if pending.workspaces.is_empty() {
+        return Ok(());
+    }
+    let workspace_id = ctx
+        .with_db(|db| db.find_session(session_id))
+        .map_err(failed)?
+        .map(|session| session.workspace_id);
+    if workspace_id.is_some_and(|id| pending.workspaces.contains(&id)) {
         return Err(pending_error("session"));
     }
     Ok(())

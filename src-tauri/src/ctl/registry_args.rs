@@ -260,7 +260,6 @@ pub(super) fn tab_open_args() -> Value {
             "type": {"type": "string", "enum": ["file", "diff", "transcript"]},
             "path": {"type": "string", "description": "Absolute, or relative to the worktree of session_id"},
             "session_id": {"type": "string", "description": "Resolves a relative path; the session of a transcript"},
-            "cwd": {"type": "string"},
         }),
         &["type"],
     )

@@ -390,9 +390,9 @@ Fullscreen and reading mode have no command of their own: `layout.set` carries f
 
 `ui.actions` (read-only) SHALL list every shortcut action id with its label, its class (`view`, `session`, `zone`, `dialog`, `editor` or `excluded`), whether it is destructive (`always`, `never` or `depends` with a reason) and, for an excluded action, the reason and the command that replaces it.
 
-`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set it SHALL equal the active session; otherwise the call SHALL return `not_active` with the hint to run `session.open` first. `ui.action` SHALL never change the active session, because a switch re-runs the focus effects of the workspace and would redirect the keystrokes of the user. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint, and `open-clickup` SHALL return `frozen`. The handler SHALL run without moving the DOM focus where the action allows it, and SHALL restore the previous focus zone after it runs. The result SHALL be `{id, ran, effect}`: `effect` is `true` when state changed, and `false` with a `reason` when the action had nothing to do (`toggle-ports` with no open port, `close-pane` with one pane, `focus-worktree-gate` with no request).
+`ui.action` SHALL take `{"id": string, "session_id"?: string, "zone"?: "terminal"|"panel"|"sidebar"}`. It SHALL run the same handler the keyboard runs for that id, in the webview. When `session_id` is set it SHALL equal the active session; otherwise the call SHALL return `not_active` with the hint to run `session.open` first. `ui.action` SHALL never change the active session, because a switch re-runs the focus effects of the workspace and would redirect the keystrokes of the user. When `zone` is set, the system SHALL set the focus zone before the handler runs, so a zone-dependent action (`next-tab`, `prev-tab`, `close-tab`, `reopen-tab`, `toggle-reading-mode`) is deterministic. `next-tab` and `prev-tab` switch the session outside the panel zone, so without `zone=panel` they SHALL return `zone_required` and change nothing. A handler that runs for an agent SHALL skip every step that moves the DOM focus or revives a closed session. An id that is not a shortcut action SHALL return `unknown_action`. An id classified `excluded` SHALL return `not_agent_facing` with the replacing command in the hint, and `open-clickup` SHALL return `frozen`. The handler SHALL run without moving the DOM focus where the action allows it, and SHALL restore the previous focus zone after it runs. The result SHALL be `{id, ran, effect}`: `effect` is `true` when state changed, and `false` with a `reason` when the action had nothing to do (`toggle-ports` with no open port, `close-pane` with one pane, `focus-worktree-gate` with no request).
 
-The classification SHALL live in one table in the backend, with one row per shortcut id. A test SHALL read the shortcut ids from `src/stores/shortcuts.ts` and SHALL fail when an id has no row or a row has no id. The table SHALL mark `close-session`, `close-pane`, `save-file`, `revise-or-resolve`, `ship-session`, `push-session`, `complete-merge` and `clear-completed-tasks` as `always` destructive, and `close-tab` as destructive unless `zone` is `panel`. The actions `leader`, `focus-left`, `focus-right`, `focus-terminal`, `focus-panel`, `nav-up`, `nav-down`, `terminal-find`, `browser-focus-url`, `open-agent-activity` and `command-palette` SHALL be `excluded`. `open-clickup` is frozen and SHALL NOT be runnable. Every other action SHALL be `never` destructive.
+The classification SHALL live in one table in the backend, with one row per shortcut id. A test SHALL read the shortcut ids from `src/stores/shortcuts.ts` and SHALL fail when an id has no row or a row has no id. The table SHALL mark `close-session`, `close-pane`, `save-file`, `revise-or-resolve`, `ship-session`, `push-session`, `complete-merge` and `clear-completed-tasks` as `always` destructive, and `close-tab` as destructive unless `zone` is `panel`. The actions `leader`, `focus-left`, `focus-right`, `focus-terminal`, `focus-panel`, `nav-up`, `nav-down`, `terminal-find`, `browser-focus-url`, `open-agent-activity` and `command-palette` SHALL be `excluded`, and so SHALL the actions whose purpose is to switch a pane or move the focus, each pointing to its command: `focus-pane-left` and `focus-pane-right` (`pane.focus`), `open-tab-in-pane` (`pane.split`), `open-shell-pane` (`pane.open-shell`), `toggle-quake` (`quake.set`) and `project-1` to `project-9` (focus moves to the sidebar). `open-clickup` is frozen and SHALL NOT be runnable. Every other action SHALL be `never` destructive.
 
 `ship-session` only opens the Ship dialog in the window; it is classified destructive because the human flow it starts ships a branch.
 
@@ -432,6 +432,11 @@ The classification SHALL live in one table in the backend, with one row per shor
 - **WHEN** an agent runs `ui.action id=close-tab` and then `ui.action id=close-tab zone=panel`
 - **THEN** the first call SHALL raise the dialog and the second SHALL NOT
 
+#### Scenario: A tab cycle outside the panel is refused
+
+- **WHEN** an agent runs `ui.action id=next-tab` without `zone=panel`
+- **THEN** the error reason SHALL be `zone_required` and the active session SHALL NOT change
+
 #### Scenario: Excluded action
 
 - **WHEN** an agent runs `ui.action id=nav-down`
@@ -460,7 +465,7 @@ The classification SHALL live in one table in the backend, with one row per shor
 
 ### Requirement: Destructive rules of the session and layout commands
 
-In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, or an env shell entry with a non-blank `command`), `session.send` (the target escalates, decided in a precheck), `session.resume` (the stored options escalate, same helper), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
+In addition to the rules of the first command set, the rules of these commands SHALL be: `always` for `workspace.delete`, `session.delete`, `worktree.approve`, `pane.close-shell` and `quake.shell-close`; `depends` for `workspace.set-openspec-dir` and `workspace.set-plans-dir` (a non-blank `dir`), `workspace.set-env-shells` and `session.set-env-shells` (an entry with a non-blank `command`), `session.create` (an escalation input as in `session.create-worktree`, an env shell entry with a non-blank `command`, or a preset that escalates for the agent that will run the session, as `session.send` decides it, in a precheck), `session.send` (the target escalates, decided in a precheck), `session.resume` (the stored options escalate, same helper), `tab.close` (`discard` is `true`) and `ui.action` (the table of "Run any shortcut action by id"); `never` for every other new command. A flat `permission_preset`, `startup_command` or `allow_skip_in_cycle` argument SHALL count as the same input in `launch_options`. A new command SHALL declare its rule in the registry in the change that adds it.
 
 #### Scenario: Flat spelling of an escalation input
 
@@ -567,7 +572,13 @@ When agent control turns on, by any path, Nergal SHALL write the same skill into
 
 ### Requirement: Dialogs show what the call approves
 
-A destructive call SHALL show the user what it acts on in readable words, not only the raw arguments. A precheck SHALL return `details`, a list of labeled lines that the confirmation dialog shows before the arguments (the `ConfirmPrompt`, the `ctl:confirm` payload and `confirmBody` of the frontend SHALL carry and render them). Every detail value comes from the database or from another agent, so the system SHALL escape control and bidi characters in it (the same escaping as `confirm_args`) and cut it, so a session named with a line break cannot forge another line, with free text cut and the escalation fields first (the direction of the FRI-687 review fixes). A call marked destructive by a precheck SHALL show that precheck's reason in the dialog sentence. The details SHALL be: for `worktree.approve`, the requester label, the kind, the preset, the `startup_command`, `allow_skip_in_cycle` and the prompt cut to 200 characters; for `session.delete` and `workspace.delete`, the name, branch, worktree path, whether the terminal is live and, for a workspace, the session count; for `session.send`, the target name, whether it escalates and the text cut to 200 characters; for `session.resume`, the target name, its stored preset and the message cut; for `session.create`, the name, the agent and the escalation inputs.
+A destructive call SHALL show the user what it acts on in readable words, not only the raw arguments. A precheck SHALL return `details`, a list of labeled lines that the confirmation dialog shows before the arguments (the `ConfirmPrompt`, the `ctl:confirm` payload and `confirmBody` of the frontend SHALL carry and render them). Every detail value comes from the database or from another agent, so the system SHALL escape control and bidi characters in it (the same escaping as `confirm_args`) and cut it, so a session named with a line break cannot forge another line, with free text cut and the escalation fields first (the direction of the FRI-687 review fixes). A call marked destructive by a precheck SHALL show that precheck's reason in the dialog sentence. The details SHALL be: for `worktree.approve`, the requester label, the kind, the preset, the agent, the branch, the `startup_command`, `allow_skip_in_cycle` and the prompt cut to 200 characters, each showing the value the approval will use and, beside an override of the approver, the value that was requested; for `session.delete` and `workspace.delete`, the name, branch, worktree path, whether the terminal is live and, for a workspace, the session count; for `session.send`, the target name, whether it escalates and the text cut to 200 characters; for `session.resume`, the target name, its stored preset and the message cut; for `session.create`, the name, the agent and the escalation inputs.
+
+#### Scenario: Approve shows the override
+
+- **GIVEN** request `R1` asks for preset `default`
+- **WHEN** an agent runs `worktree.approve request_id=R1 preset=bypass`
+- **THEN** the dialog SHALL list the preset as `bypass (requested: default)`
 
 #### Scenario: Approve shows the escalation
 
@@ -622,12 +633,25 @@ After a wake paste, the system SHALL record a hold on the live terminal: the own
 
 ### Requirement: Sessions inside a delete grace window are not targets
 
-While a session or a workspace is inside its delete grace window, the backend SHALL ask the webview which ids are pending and SHALL return `pending_delete` for `session.send`, `session.open`, `session.resume`, `ui.action` with that `session_id`, `pane.split` and `workspace.create` of that path. Without a ready webview there is no window and so no grace window; the check SHALL pass and the command SHALL continue (the commands that need the window, such as `session.delete`, still return `frontend_unavailable`). The delete handlers SHALL verify that the id is present in the window and SHALL return `pending_delete` when the id is already in the grace window, and `not_in_window` (with the hint to reload the window) when the id exists in the database but the window does not list it (a session created with `shown: false`); neither answers `scheduled: true`.
+While a session or a workspace is inside its delete grace window, the backend SHALL ask the webview which ids are pending and SHALL return `pending_delete` for `session.send`, `session.open`, `session.resume`, `ui.action` with that `session_id`, `pane.split` with a `session_id` and `workspace.create` of that path. A workspace inside its grace window SHALL make every one of its sessions pending too (`ui.pending-deletes` lists them), and a workspace sent to the window by the backend (`ui.workspace-upsert`) SHALL carry the same runtime fields as `get_workspaces` and SHALL NOT show a workspace or a session that is inside its grace window. Without a ready webview there is no window and so no grace window; the check SHALL pass and the command SHALL continue (the commands that need the window, such as `session.delete`, still return `frontend_unavailable`). The delete handlers SHALL verify that the id is present in the window and SHALL return `pending_delete` when the id is already in the grace window, and `not_in_window` (with the hint to reload the window) when the id exists in the database but the window does not list it (a session created with `shown: false`); neither answers `scheduled: true`.
 
 #### Scenario: Send to a session being deleted
 
 - **GIVEN** `session.delete` scheduled `S2` and its Undo window is open
 - **WHEN** an agent runs `session.send session_id=S2`
+- **THEN** the error reason SHALL be `pending_delete` and nothing SHALL be pasted
+
+
+#### Scenario: Other targets of a session being deleted
+
+- **GIVEN** session `S2` is inside its delete grace window
+- **WHEN** an agent runs `session.open session_id=S2`, `pane.split session_id=S2` or `ui.action id=open-git session_id=S2`
+- **THEN** each error reason SHALL be `pending_delete` and the window SHALL NOT be called
+
+#### Scenario: A workspace in its window takes its sessions with it
+
+- **GIVEN** workspace `W1` is inside its delete grace window and `S2` belongs to it
+- **WHEN** an agent runs `session.send session_id=S2 text=hi`
 - **THEN** the error reason SHALL be `pending_delete` and nothing SHALL be pasted
 
 #### Scenario: Double delete

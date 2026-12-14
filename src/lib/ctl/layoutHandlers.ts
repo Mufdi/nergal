@@ -277,8 +277,7 @@ function tabOpen(args: Record<string, unknown>): unknown {
   }
   if (type !== "file" && type !== "diff") throw refuse("invalid_args", `unsupported tab type ${String(type)}`);
   const raw = String(args.path);
-  const base =
-    typeof args.cwd === "string" ? args.cwd : sessionCwd(typeof args.session_id === "string" ? args.session_id : sessionId);
+  const base = sessionCwd(typeof args.session_id === "string" ? args.session_id : sessionId);
   const path = raw.startsWith("/") ? joinPath("/", raw) : joinPath(base ?? "/", raw);
   if (type === "file") {
     openFileTab({ resolved: { path, rel: path, alias: path, line: null }, sessionId, line: null });

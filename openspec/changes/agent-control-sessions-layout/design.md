@@ -215,8 +215,8 @@ Classes: `view` (opens or toggles a surface), `session` (acts on the active sess
 | `leader` | excluded | n/a | key state machine |
 | `toggle-sidebar`, `toggle-sidebar-leader`, `toggle-right-panel` | view | never | prefer `layout.set` |
 | `focus-left`, `focus-right`, `focus-terminal`, `focus-panel` | excluded | n/a | moves keyboard focus only |
-| `toggle-quake` | view | never | prefer `quake.set` |
-| `open-shell-pane` | view | never | prefer `pane.open-shell` |
+| `toggle-quake` | excluded | n/a | moves the focus to the quake terminal; use `quake.set` |
+| `open-shell-pane` | excluded | n/a | focuses the new pane; use `pane.open-shell` |
 | `toggle-ports` | view | never | refuses with a toast when no port is open |
 | `toggle-notifications` | view | never | |
 | `toggle-reading-mode` | zone | never | prefer `settings.set key=reading_mode_terminal` |
@@ -225,12 +225,12 @@ Classes: `view` (opens or toggles a surface), `session` (acts on the active sess
 | `new-session` | dialog | never | opens the name input; prefer `session.create` |
 | `focus-worktree-gate` | view | never | prefer `worktree.list` |
 | `close-session` | session | always | first closes a focused shell pane, which kills the shell |
-| `focus-pane-left`, `focus-pane-right` | session | never | prefer `pane.focus` |
-| `open-tab-in-pane` | session | never | prefer `pane.split` |
+| `focus-pane-left`, `focus-pane-right` | excluded | n/a | switches the focused pane and the active session; use `pane.focus` |
+| `open-tab-in-pane` | excluded | n/a | focuses the new pane; use `pane.split` |
 | `close-pane` | session | always | may close a shell pane; prefer `pane.close` |
-| `project-1` to `project-9` | view | never | moves the sidebar cursor |
+| `project-1` to `project-9` | excluded | n/a | moves the sidebar cursor and the focus |
 | `add-workspace` | dialog | never | opens a native folder picker; prefer `workspace.create` |
-| `next-tab`, `prev-tab` | zone | never | prefer `tab.focus` |
+| `next-tab`, `prev-tab` | zone | never | outside `zone=panel` they switch the session, so the call returns `zone_required`; prefer `tab.focus` |
 | `save-file` | editor | always | writes the human's editor buffer to disk |
 | `close-tab` | zone | depends: always unless `zone=panel` | the terminal zone closes a session tab or a shell pane |
 | `reopen-tab` | zone | never | prefer `tab.reopen` |

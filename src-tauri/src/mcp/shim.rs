@@ -140,9 +140,7 @@ where
         let key = id.to_string();
         let out = out_tx.clone();
         let connect = connect.clone();
-        let registry = pending.clone();
-        let done_key = key.clone();
-        let handle = tasks.spawn(async move {
+        spawn_tracked(&mut tasks, &pending, key, async move {
             let response = match connect().await {
                 Some(mut conn) => match relay(&mut conn, &msg).await {
                     Ok(response) => response,
@@ -150,22 +148,39 @@ where
                 },
                 None => degraded_response(&msg, Origin::detect()),
             };
-            registry
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&done_key);
             let _ = out.send(response);
         });
-        pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(key, handle);
     }
 
     tasks.shutdown().await;
     drop(out_tx);
     let _ = writer_task.await;
     Ok(())
+}
+
+/// The abort handle is registered under the lock before the task can finish, so a task that
+/// answers at once removes its own entry instead of racing the insert and leaving a stale
+/// handle. Finished tasks are reaped so the set does not grow with every request.
+fn spawn_tracked(
+    tasks: &mut tokio::task::JoinSet<()>,
+    pending: &Pending,
+    key: String,
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) {
+    while tasks.try_join_next().is_some() {}
+    let mut registered = pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let registry = pending.clone();
+    let done_key = key.clone();
+    let handle = tasks.spawn(async move {
+        work.await;
+        registry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&done_key);
+    });
+    registered.insert(key, handle);
 }
 
 async fn relay<S>(conn: &mut S, msg: &Value) -> anyhow::Result<Value>
@@ -247,6 +262,10 @@ fn find_in_environ(data: &[u8], key: &str) -> Option<String> {
         .find_map(|kv| kv.strip_prefix(&prefix).map(str::to_string))
         .filter(|v| !v.is_empty())
 }
+
+#[cfg(test)]
+#[path = "shim_tracking_tests.rs"]
+mod tracking_tests;
 
 #[cfg(test)]
 mod tests {

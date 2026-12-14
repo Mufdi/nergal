@@ -32,6 +32,7 @@ const FINALIZE_SLACK_MS = 2_000;
 /// stored so a shutdown hook can drain it synchronously on app close (BUG-28).
 interface PendingDelete {
   kind: "session" | "workspace";
+  memberSessionIds: string[];
   timer: ReturnType<typeof setTimeout>;
   finalize: () => Promise<void>;
 }
@@ -44,20 +45,26 @@ export function isPendingDelete(id: string): boolean {
 }
 
 /// An id that is listed in the window again was restored (Undo), so it is no
-/// longer inside its grace window even if a stale entry lingers.
+/// longer inside its grace window even if a stale entry lingers. A workspace in
+/// its window takes its sessions with it: they are no longer targets either.
 export function pendingDeleteIds(): { sessionIds: string[]; workspaceIds: string[] } {
   const listed = new Set<string>();
   for (const ws of appStore.get(workspacesAtom)) {
     listed.add(ws.id);
     for (const session of ws.sessions) listed.add(session.id);
   }
-  const sessionIds: string[] = [];
+  const sessionIds = new Set<string>();
   const workspaceIds: string[] = [];
   for (const [id, entry] of pending) {
     if (listed.has(id)) continue;
-    (entry.kind === "session" ? sessionIds : workspaceIds).push(id);
+    if (entry.kind === "session") {
+      sessionIds.add(id);
+      continue;
+    }
+    workspaceIds.push(id);
+    for (const memberId of entry.memberSessionIds) sessionIds.add(memberId);
   }
-  return { sessionIds, workspaceIds };
+  return { sessionIds: [...sessionIds], workspaceIds };
 }
 
 function cancelTimer(key: string): boolean {
@@ -246,6 +253,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   cancelTimer(session.id);
   pending.set(session.id, {
     kind: "session",
+    memberSessionIds: [],
     finalize,
     timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
   });
@@ -361,6 +369,7 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
   cancelTimer(workspace.id);
   pending.set(workspace.id, {
     kind: "workspace",
+    memberSessionIds: [...sessionIds],
     finalize,
     timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
   });

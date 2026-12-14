@@ -64,9 +64,11 @@ pub async fn upsert_shown(ctx: &DaemonContext, workspace: &crate::models::Worksp
     if !host.frontend_ready() {
         return false;
     }
+    let mut shown = workspace.clone();
+    crate::commands::fill_runtime_fields(&ctx.agents, &mut shown);
     host.frontend_call(
         "ui.workspace-upsert",
-        json!({"workspace": workspace}),
+        json!({"workspace": shown}),
         FRONTEND_WAIT,
     )
     .await

@@ -12,7 +12,7 @@ use crate::db::SharedDb;
 use crate::mcp::worktree_sessions::{PendingWorktreeRequest, RequestKind};
 use crate::mcp::{CallerInfo, DaemonContext};
 
-use super::common::{FRONTEND_WAIT, failed, required_str};
+use super::common::{FRONTEND_WAIT, failed, refuse_pending_session, required_str};
 
 pub(super) fn placement(args: &Value) -> &str {
     args.get("placement")
@@ -147,7 +147,7 @@ fn resolve_target(
     })
 }
 
-pub(super) fn launch_options_from(
+pub(crate) fn launch_options_from(
     args: &Value,
 ) -> Result<Option<crate::models::LaunchOptions>, CtlError> {
     let mut options = serde_json::Map::new();
@@ -397,6 +397,7 @@ fn known_session(ctx: &DaemonContext, session_id: &str) -> Result<(), CtlError> 
 pub async fn open(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
     let session_id = required_str(args, "session_id")?;
     known_session(ctx, session_id)?;
+    refuse_pending_session(ctx, session_id).await?;
     let host = &*ctx.ctl.host;
     if !host.frontend_ready() {
         return Err(CtlError::new(

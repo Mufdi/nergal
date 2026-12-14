@@ -605,6 +605,11 @@ async fn dispatch(
         "ui.action" => ui_actions::run(ctx, args).await,
         "activity.list" => agent_control::activity_list(ctx, args),
         _ if spec.executor == registry::Executor::Frontend => {
+            if spec.name == "pane.split"
+                && let Some(session_id) = args.get("session_id").and_then(Value::as_str)
+            {
+                commands::common::refuse_pending_session(ctx, session_id).await?;
+            }
             ctx.ctl
                 .host
                 .frontend_call(
@@ -637,6 +642,10 @@ fn help(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
 
 #[cfg(test)]
 pub(crate) mod sessions_layout_support;
+
+#[cfg(test)]
+#[path = "review_round1_tests.rs"]
+mod review_round1_tests;
 
 #[cfg(test)]
 #[path = "execute_tests.rs"]

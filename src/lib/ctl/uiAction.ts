@@ -7,6 +7,7 @@ import { neighborPaneIndex } from "@/lib/paneLayout";
 import { refuse } from "./refuse";
 
 const ZONES: readonly FocusZone[] = ["terminal", "panel", "sidebar"];
+const SWITCHES_SESSION_OUTSIDE_PANEL = new Set(["next-tab", "prev-tab"]);
 
 function noEffectReason(id: string): string | null {
   switch (id) {
@@ -31,6 +32,12 @@ export function runUiAction(args: Record<string, unknown>): unknown {
   if (!action) throw refuse("unknown_action", `${id} is not a shortcut action`);
   if (args.session_id !== undefined && args.session_id !== appStore.get(activeSessionIdAtom)) {
     throw refuse("not_active", "that session is not the active one; run session.open first");
+  }
+  if (SWITCHES_SESSION_OUTSIDE_PANEL.has(id) && args.zone !== "panel") {
+    throw refuse(
+      "zone_required",
+      `${id} switches the active session unless zone=panel; pass zone=panel for the panel tabs or use session.open to switch a session`,
+    );
   }
   const reason = noEffectReason(id);
   const previousZone = appStore.get(focusZoneAtom);

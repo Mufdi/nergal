@@ -171,3 +171,8 @@ A `ctl` call over MCP SHALL carry a call budget of 120 seconds, counted from the
 
 - **WHEN** two requests reach the shim back to back
 - **THEN** the shim SHALL relay both at once on separate connections and write each response when it arrives
+
+#### Scenario: the instructions say agent control is off by default
+
+- **WHEN** a client sends `initialize` to the daemon
+- **THEN** the `instructions` SHALL state that agent control is off by default and that `ctl` is refused with `agent_control_disabled` until the user turns it on

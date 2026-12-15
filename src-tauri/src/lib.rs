@@ -495,7 +495,7 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -518,6 +518,8 @@ pub fn run() {
         .manage(plan_state.clone())
         .manage(agent_state.clone())
         .manage(worktree_gate.clone())
+        .manage(Arc::new(browser_webview::registry::BrowserWebviewRegistry::new()))
+        .manage(Arc::new(browser_webview::hooks::NoHooks) as Arc<dyn browser_webview::hooks::ChildHooks>)
         .manage(ScratchpadState::new(scratchpad_root.clone()))
         .manage(crate::obsidian::templates_watcher::TemplatesWatcherState::new())
         .manage(crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState::new())
@@ -833,6 +835,19 @@ pub fn run() {
             browser::browser_unregister_shortcuts,
             browser::port_process_info,
             browser::kill_port,
+            browser_webview::commands::browser_webview_supported,
+            browser_webview::commands::browser_webview_open,
+            browser_webview::commands::browser_webview_set_state,
+            browser_webview::commands::browser_webview_navigate,
+            browser_webview::commands::browser_webview_history,
+            browser_webview::commands::browser_webview_focus,
+            browser_webview::commands::browser_webview_focus_host,
+            browser_webview::commands::browser_webview_set_key_intercepts,
+            browser_webview::commands::browser_webview_release_focus,
+            browser_webview::commands::browser_webview_close,
+            browser_webview::commands::browser_webview_close_session,
+            browser_webview::commands::browser_webview_close_all,
+            browser_webview::commands::browser_webview_app_port,
             // Updater (download .deb / AppImage, reveal in file manager)
             updater::get_install_source,
             updater::check_system_health,
@@ -859,7 +874,7 @@ pub fn run() {
             if log_lock_denied {
                 retry_log_redirect_in_background(Arc::clone(&log_guard));
             }
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_window("main") {
                 let icon = tauri::include_image!("icons/icon.png");
                 tracing::info!(
                     "embedded icon: {}x{} ({} bytes)",
@@ -878,9 +893,9 @@ pub fn run() {
                 // Connect `web-process-terminated` so we at least log it and
                 // reload the webview to recover instead of staying a gray zombie.
                 #[cfg(target_os = "linux")]
-                {
+                if let Some(webview) = app.get_webview("main") {
                     use webkit2gtk::WebViewExt;
-                    let _ = window.with_webview(|pw| {
+                    let _ = webview.with_webview(|pw| {
                         let wv = pw.inner();
                         wv.connect_web_process_terminated(|wv, reason| {
                             tracing::error!(

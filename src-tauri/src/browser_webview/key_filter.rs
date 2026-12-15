@@ -26,6 +26,8 @@ pub enum Decision {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
 pub enum BrowserAction {
     NewTab,
     CloseTab,
@@ -36,15 +38,123 @@ pub enum BrowserAction {
     ToggleMode,
 }
 
+/// Pairs of (evdev code, `KeyboardEvent.code`); GDK reports the evdev code plus 8.
+const KEY_TABLE: &[(u16, &str)] = &[
+    (1, "Escape"),
+    (2, "Digit1"),
+    (3, "Digit2"),
+    (4, "Digit3"),
+    (5, "Digit4"),
+    (6, "Digit5"),
+    (7, "Digit6"),
+    (8, "Digit7"),
+    (9, "Digit8"),
+    (10, "Digit9"),
+    (11, "Digit0"),
+    (12, "Minus"),
+    (13, "Equal"),
+    (14, "Backspace"),
+    (15, "Tab"),
+    (16, "KeyQ"),
+    (17, "KeyW"),
+    (18, "KeyE"),
+    (19, "KeyR"),
+    (20, "KeyT"),
+    (21, "KeyY"),
+    (22, "KeyU"),
+    (23, "KeyI"),
+    (24, "KeyO"),
+    (25, "KeyP"),
+    (26, "BracketLeft"),
+    (27, "BracketRight"),
+    (28, "Enter"),
+    (30, "KeyA"),
+    (31, "KeyS"),
+    (32, "KeyD"),
+    (33, "KeyF"),
+    (34, "KeyG"),
+    (35, "KeyH"),
+    (36, "KeyJ"),
+    (37, "KeyK"),
+    (38, "KeyL"),
+    (39, "Semicolon"),
+    (40, "Quote"),
+    (41, "Backquote"),
+    (43, "Backslash"),
+    (44, "KeyZ"),
+    (45, "KeyX"),
+    (46, "KeyC"),
+    (47, "KeyV"),
+    (48, "KeyB"),
+    (49, "KeyN"),
+    (50, "KeyM"),
+    (51, "Comma"),
+    (52, "Period"),
+    (53, "Slash"),
+    (57, "Space"),
+    (59, "F1"),
+    (60, "F2"),
+    (61, "F3"),
+    (62, "F4"),
+    (63, "F5"),
+    (64, "F6"),
+    (65, "F7"),
+    (66, "F8"),
+    (67, "F9"),
+    (68, "F10"),
+    (87, "F11"),
+    (88, "F12"),
+    (103, "ArrowUp"),
+    (105, "ArrowLeft"),
+    (106, "ArrowRight"),
+    (108, "ArrowDown"),
+];
+
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
+const GDK_KEYCODE_OFFSET: u16 = 8;
+
 /// `hardware_keycode` is the GDK value, the evdev code plus 8.
-pub fn code_from_evdev(_hardware_keycode: u16) -> Option<&'static str> {
-    None
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
+pub fn code_from_evdev(hardware_keycode: u16) -> Option<&'static str> {
+    let evdev = hardware_keycode.checked_sub(GDK_KEYCODE_OFFSET)?;
+    KEY_TABLE
+        .iter()
+        .find(|(known, _)| *known == evdev)
+        .map(|(_, code)| *code)
 }
 
-pub fn decide(_set: &ChordSet, _chord: &Chord) -> Decision {
-    Decision::Pass
+/// Interns a `KeyboardEvent.code` sent by the frontend; only codes the key table can
+/// produce are accepted, so a chord that could never match is dropped up front.
+pub fn static_code(code: &str) -> Option<&'static str> {
+    KEY_TABLE
+        .iter()
+        .find(|(_, known)| *known == code)
+        .map(|(_, known)| *known)
 }
 
-pub fn browser_chord_action(_chord: &Chord) -> Option<BrowserAction> {
-    None
+pub fn decide(set: &ChordSet, chord: &Chord) -> Decision {
+    set.chords
+        .iter()
+        .find(|(candidate, _)| candidate == chord)
+        .map_or(Decision::Pass, |(_, kind)| Decision::Intercept(*kind))
+}
+
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
+pub fn browser_chord_action(chord: &Chord) -> Option<BrowserAction> {
+    if chord.meta || chord.alt {
+        return None;
+    }
+    match (chord.ctrl, chord.shift, chord.code) {
+        (true, false, "KeyT") => Some(BrowserAction::NewTab),
+        (true, false, "KeyW") => Some(BrowserAction::CloseTab),
+        (true, false, "Tab") => Some(BrowserAction::NextTab),
+        (true, true, "Tab") => Some(BrowserAction::PrevTab),
+        (false, false, "F5") | (true, false, "KeyR") => Some(BrowserAction::Reload),
+        (true, true, "KeyR") => Some(BrowserAction::HardReload),
+        (true, true, "Digit0") => Some(BrowserAction::ToggleMode),
+        _ => None,
+    }
 }

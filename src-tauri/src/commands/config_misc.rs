@@ -65,9 +65,7 @@ fn merge_config_over(base: Config, overlay: &serde_json::Value) -> Result<Config
 #[tauri::command]
 pub fn send_notification(app: tauri::AppHandle, title: String, body: String) {
     use tauri::Manager;
-    let focused = app
-        .get_webview_window("main")
-        .and_then(|w| w.is_focused().ok());
+    let focused = app.get_window("main").and_then(|w| w.is_focused().ok());
     if !desktop_send_allowed(focused) {
         tracing::info!(title = %title, "notification skipped: window focused");
         return;

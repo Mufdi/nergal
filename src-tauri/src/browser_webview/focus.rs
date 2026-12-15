@@ -8,6 +8,8 @@ pub enum Focus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
 pub enum FocusEvent {
     Intercept(ChordKind),
     BeginHide { overlay: bool },
@@ -26,6 +28,34 @@ pub enum FocusEffect {
     RestoreFocus,
 }
 
-pub fn step(_state: Focus, _event: FocusEvent) -> (Focus, FocusEffect) {
-    (Focus::Host, FocusEffect::MoveToHost)
+/// `HostHoldingPage` remembers that the page had focus before the host took it for an
+/// overlay, so closing the overlay can hand it back; every other transition forgets it.
+pub fn step(state: Focus, event: FocusEvent) -> (Focus, FocusEffect) {
+    use Focus::{Host, HostHoldingPage, Page};
+    use FocusEffect::{MoveToHost, RestoreFocus};
+    match event {
+        FocusEvent::Intercept(ChordKind::Overlay) => match state {
+            Page | HostHoldingPage => (HostHoldingPage, MoveToHost),
+            Host => (Host, MoveToHost),
+        },
+        FocusEvent::Intercept(ChordKind::Move) => (Host, MoveToHost),
+        FocusEvent::Intercept(ChordKind::Action) => (state, FocusEffect::None),
+        FocusEvent::BeginHide { overlay: true } => match state {
+            Page => (HostHoldingPage, FocusEffect::None),
+            other => (other, FocusEffect::None),
+        },
+        FocusEvent::BeginHide { overlay: false } => (Host, FocusEffect::None),
+        FocusEvent::Show => match state {
+            HostHoldingPage => (Page, RestoreFocus),
+            other => (other, FocusEffect::None),
+        },
+        FocusEvent::ChildFocusIn => (Page, FocusEffect::None),
+        FocusEvent::ChildFocusOut => match state {
+            HostHoldingPage => (HostHoldingPage, FocusEffect::None),
+            _ => (Host, FocusEffect::None),
+        },
+        FocusEvent::HostClick | FocusEvent::UrlBarFocus | FocusEvent::ReleaseFocus => {
+            (Host, FocusEffect::None)
+        }
+    }
 }

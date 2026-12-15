@@ -1,10 +1,14 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use super::bounds::Rect;
 use super::crash_budget::{CrashAction, CrashBudget};
-use super::focus::{Focus, FocusEffect, FocusEvent};
+use super::focus::{self, Focus, FocusEffect, FocusEvent};
+use super::key_filter::{Chord, ChordSet, Decision, decide};
+use super::visibility::{Visibility, effective_visibility, focus_event_for_transition};
+
+const LIVE_CAP: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Desired {
@@ -34,7 +38,17 @@ pub enum CreationVerdict {
     Superseded,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloseAction {
+    Nothing,
+    /// The webview is still being built; `finish_creation` closes it.
+    AfterCreation,
+    Close(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
 pub struct LoadState {
     pub loading: bool,
     pub load_seq: u64,
@@ -64,6 +78,8 @@ pub struct Recreation {
 }
 
 #[derive(Debug)]
+// Read only by the GTK host of FRI-694.
+#[allow(dead_code)]
 pub struct Entry {
     pub label: String,
     pub session_id: String,
@@ -83,12 +99,76 @@ pub struct Entry {
     pub agent_pin: bool,
     pub crash: CrashBudget,
     pub crashed: bool,
+    pub applied: Visibility,
+    pub overlay_hint: bool,
+}
+
+impl Entry {
+    fn blank(state: EntryState, desired: Desired, last_seq: u64) -> Self {
+        Self {
+            label: String::new(),
+            session_id: String::new(),
+            workspace_id: String::new(),
+            state,
+            url: String::new(),
+            desired,
+            last_seq,
+            focus: Focus::Host,
+            current_url: String::new(),
+            last_shown: Instant::now(),
+            loading: false,
+            load_seq: 0,
+            commit_seq: 0,
+            url_seq: 0,
+            agent_leases: 0,
+            agent_pin: false,
+            crash: CrashBudget::new(),
+            crashed: false,
+            applied: Visibility::Hidden,
+            overlay_hint: false,
+        }
+    }
+
+    fn pending(new: NewEntry, desired: Desired, last_seq: u64) -> Self {
+        Self {
+            label: new.label,
+            session_id: new.session_id,
+            workspace_id: new.workspace_id,
+            url: new.url,
+            ..Self::blank(EntryState::Pending, desired, last_seq)
+        }
+    }
+
+    fn has_webview_slot(&self) -> bool {
+        matches!(
+            self.state,
+            EntryState::Pending | EntryState::Live | EntryState::Dormant
+        )
+    }
+
+    fn load_url(&self) -> String {
+        if self.current_url.is_empty() {
+            self.url.clone()
+        } else {
+            self.current_url.clone()
+        }
+    }
+}
+
+/// What the layout module must do to match an entry's desired state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplyPlan {
+    pub label: String,
+    pub visibility: Visibility,
+    pub rect: Rect,
+    pub focus_event: Option<FocusEvent>,
 }
 
 #[derive(Default)]
 struct Inner {
     entries: HashMap<String, Entry>,
     epoch: u64,
+    chords: ChordSet,
 }
 
 #[derive(Default)]
@@ -101,136 +181,428 @@ impl BrowserWebviewRegistry {
         Self::default()
     }
 
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn with_slot<T>(&self, tab: &str, f: impl FnOnce(&mut Entry) -> T) -> Option<T> {
+        let mut inner = self.lock();
+        inner
+            .entries
+            .get_mut(tab)
+            .filter(|entry| entry.has_webview_slot())
+            .map(f)
+    }
+
     #[cfg(test)]
     pub fn lock_is_free(&self) -> bool {
         self.inner.try_lock().is_ok()
     }
 
-    pub fn insert_pending(&self, _new: NewEntry) -> InsertOutcome {
-        InsertOutcome::AlreadyExists
+    pub fn insert_pending(&self, new: NewEntry) -> InsertOutcome {
+        let mut inner = self.lock();
+        let (desired, seq) = match inner.entries.get(&new.tab_id) {
+            None => (new.desired, new.seq),
+            Some(existing) if existing.state == EntryState::Placeholder => {
+                let desired = if existing.last_seq > new.seq {
+                    existing.desired
+                } else {
+                    new.desired
+                };
+                (desired, existing.last_seq.max(new.seq))
+            }
+            Some(_) => return InsertOutcome::AlreadyExists,
+        };
+        let tab = new.tab_id.clone();
+        inner.entries.insert(tab, Entry::pending(new, desired, seq));
+        InsertOutcome::Inserted
     }
 
-    pub fn upsert_desired(&self, _tab: &str, _seq: u64, _rect: Rect, _visible: bool) -> bool {
-        false
+    pub fn upsert_desired(&self, tab: &str, seq: u64, rect: Rect, visible: bool) -> bool {
+        let mut inner = self.lock();
+        match inner.entries.get_mut(tab) {
+            None => {
+                let desired = Desired { rect, visible };
+                inner.entries.insert(
+                    tab.to_string(),
+                    Entry::blank(EntryState::Placeholder, desired, seq),
+                );
+                true
+            }
+            Some(entry) => Self::set_desired_if_newer(entry, seq, rect, visible),
+        }
     }
 
-    pub fn apply_state_if_newer(&self, _tab: &str, _seq: u64, _rect: Rect, _visible: bool) -> bool {
-        false
+    fn set_desired_if_newer(entry: &mut Entry, seq: u64, rect: Rect, visible: bool) -> bool {
+        if entry.state == EntryState::Closing || seq <= entry.last_seq {
+            return false;
+        }
+        entry.last_seq = seq;
+        entry.desired = Desired { rect, visible };
+        true
     }
 
-    pub fn desired(&self, _tab: &str) -> Option<Desired> {
-        None
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
+    pub fn apply_state_if_newer(&self, tab: &str, seq: u64, rect: Rect, visible: bool) -> bool {
+        let mut inner = self.lock();
+        inner
+            .entries
+            .get_mut(tab)
+            .is_some_and(|entry| Self::set_desired_if_newer(entry, seq, rect, visible))
     }
 
-    pub fn set_url(&self, _tab: &str, _url: &str) -> bool {
-        false
+    pub fn desired(&self, tab: &str) -> Option<Desired> {
+        self.lock().entries.get(tab).map(|entry| entry.desired)
     }
 
-    pub fn url(&self, _tab: &str) -> Option<String> {
-        None
+    /// Also moves the tracked URL: a later recreation or crash reload must load
+    /// what the user asked for, not the page the tab was on before.
+    pub fn set_url(&self, tab: &str, url: &str) -> bool {
+        self.with_slot(tab, |entry| {
+            entry.url = url.to_string();
+            entry.current_url = url.to_string();
+        })
+        .is_some()
     }
 
-    pub fn state(&self, _tab: &str) -> Option<EntryState> {
-        None
+    pub fn url(&self, tab: &str) -> Option<String> {
+        self.with_slot(tab, |entry| entry.load_url())
     }
 
-    pub fn mark_live(&self, _tab: &str) -> bool {
-        false
+    pub fn state(&self, tab: &str) -> Option<EntryState> {
+        self.lock().entries.get(tab).map(|entry| entry.state)
     }
 
-    pub fn mark_dormant(&self, _tab: &str) -> bool {
-        false
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
+    pub fn mark_live(&self, tab: &str) -> bool {
+        self.with_slot(tab, |entry| match entry.state {
+            EntryState::Pending | EntryState::Live => {
+                entry.state = EntryState::Live;
+                true
+            }
+            _ => false,
+        })
+        .unwrap_or(false)
     }
 
-    pub fn mark_closing(&self, _tab: &str) -> bool {
-        false
+    pub fn mark_dormant(&self, tab: &str) -> bool {
+        self.with_slot(tab, |entry| {
+            if entry.state != EntryState::Live {
+                return false;
+            }
+            entry.state = EntryState::Dormant;
+            entry.applied = Visibility::Hidden;
+            entry.focus = Focus::Host;
+            entry.loading = false;
+            true
+        })
+        .unwrap_or(false)
     }
 
-    pub fn finish_creation(&self, _tab: &str, _epoch: u64) -> CreationVerdict {
-        CreationVerdict::Superseded
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
+    pub fn mark_closing(&self, tab: &str) -> bool {
+        let mut inner = self.lock();
+        let Some(state) = inner.entries.get(tab).map(|entry| entry.state) else {
+            return false;
+        };
+        match state {
+            EntryState::Placeholder => {
+                inner.entries.remove(tab);
+                false
+            }
+            EntryState::Pending | EntryState::Live | EntryState::Dormant => {
+                if let Some(entry) = inner.entries.get_mut(tab) {
+                    entry.state = EntryState::Closing;
+                }
+                true
+            }
+            EntryState::Closing => false,
+        }
     }
 
-    pub fn begin_recreation(&self, _tab: &str) -> Option<Recreation> {
-        None
+    pub fn begin_close(&self, tab: &str) -> CloseAction {
+        let mut inner = self.lock();
+        let Some(state) = inner.entries.get(tab).map(|entry| entry.state) else {
+            return CloseAction::Nothing;
+        };
+        match state {
+            EntryState::Pending => {
+                if let Some(entry) = inner.entries.get_mut(tab) {
+                    entry.state = EntryState::Closing;
+                }
+                CloseAction::AfterCreation
+            }
+            EntryState::Live => inner
+                .entries
+                .remove(tab)
+                .map_or(CloseAction::Nothing, |entry| {
+                    CloseAction::Close(entry.label)
+                }),
+            EntryState::Dormant | EntryState::Placeholder => {
+                inner.entries.remove(tab);
+                CloseAction::Nothing
+            }
+            EntryState::Closing => CloseAction::Nothing,
+        }
     }
 
-    pub fn remove(&self, _tab: &str) -> Option<String> {
-        None
+    pub fn finish_creation(&self, tab: &str, epoch: u64) -> CreationVerdict {
+        let mut inner = self.lock();
+        let current_epoch = inner.epoch;
+        let Some(state) = inner.entries.get(tab).map(|entry| entry.state) else {
+            return CreationVerdict::Superseded;
+        };
+        if state == EntryState::Closing {
+            inner.entries.remove(tab);
+            return CreationVerdict::Closing;
+        }
+        if current_epoch != epoch || state != EntryState::Pending {
+            return CreationVerdict::Superseded;
+        }
+        if let Some(entry) = inner.entries.get_mut(tab) {
+            entry.state = EntryState::Live;
+        }
+        CreationVerdict::Proceed
     }
 
-    pub fn remove_session(&self, _session_id: &str) -> Vec<String> {
-        Vec::new()
+    pub fn begin_recreation(&self, tab: &str) -> Option<Recreation> {
+        self.with_slot(tab, |entry| {
+            if entry.state != EntryState::Dormant || !entry.desired.visible {
+                return None;
+            }
+            entry.state = EntryState::Pending;
+            Some(Recreation {
+                tab_id: tab.to_string(),
+                label: entry.label.clone(),
+                session_id: entry.session_id.clone(),
+                workspace_id: entry.workspace_id.clone(),
+                url: entry.load_url(),
+                desired: entry.desired,
+            })
+        })
+        .flatten()
+    }
+
+    pub fn remove(&self, tab: &str) -> Option<String> {
+        self.lock()
+            .entries
+            .remove(tab)
+            .map(|entry| entry.label)
+            .filter(|label| !label.is_empty())
+    }
+
+    pub fn remove_session(&self, session_id: &str) -> Vec<String> {
+        let mut inner = self.lock();
+        let tabs: Vec<String> = inner
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.has_webview_slot() && entry.session_id == session_id)
+            .map(|(tab, _)| tab.clone())
+            .collect();
+        tabs.iter()
+            .filter_map(|tab| inner.entries.remove(tab))
+            .map(|entry| entry.label)
+            .collect()
     }
 
     pub fn drain_all(&self) -> Vec<String> {
-        Vec::new()
+        let mut inner = self.lock();
+        inner.epoch += 1;
+        std::mem::take(&mut inner.entries)
+            .into_values()
+            .map(|entry| entry.label)
+            .filter(|label| !label.is_empty())
+            .collect()
     }
 
     pub fn epoch(&self) -> u64 {
-        0
+        self.lock().epoch
     }
 
-    pub fn exists(&self, _tab: &str) -> bool {
-        false
+    pub fn exists(&self, tab: &str) -> bool {
+        self.with_slot(tab, |_| ()).is_some()
     }
 
-    pub fn label_of(&self, _tab: &str) -> Option<String> {
-        None
+    pub fn label_of(&self, tab: &str) -> Option<String> {
+        self.with_slot(tab, |entry| entry.label.clone())
     }
 
-    pub fn tab_for_label(&self, _label: &str) -> Option<String> {
-        None
+    pub fn tab_for_label(&self, label: &str) -> Option<String> {
+        self.lock()
+            .entries
+            .iter()
+            .find(|(_, entry)| entry.has_webview_slot() && entry.label == label)
+            .map(|(tab, _)| tab.clone())
     }
 
-    pub fn set_current_url(&self, _tab: &str, _url: &str) -> bool {
-        false
+    /// `data:` is the crash page the layout module loads itself; adopting it would make
+    /// a later reload or recreation load the error page instead of the real one.
+    pub fn set_current_url(&self, tab: &str, url: &str) -> bool {
+        if url.starts_with("data:") {
+            return false;
+        }
+        self.with_slot(tab, |entry| {
+            if entry.current_url == url {
+                return false;
+            }
+            entry.current_url = url.to_string();
+            entry.url_seq += 1;
+            entry.crashed = false;
+            true
+        })
+        .unwrap_or(false)
     }
 
-    pub fn current_url(&self, _tab: &str) -> Option<String> {
-        None
+    pub fn current_url(&self, tab: &str) -> Option<String> {
+        self.url(tab)
     }
 
-    pub fn bump_commit(&self, _tab: &str) -> u64 {
-        0
+    pub fn bump_commit(&self, tab: &str) -> u64 {
+        self.with_slot(tab, |entry| {
+            entry.commit_seq += 1;
+            entry.commit_seq
+        })
+        .unwrap_or(0)
     }
 
-    pub fn mark_load(&self, _tab: &str, _loading: bool) {}
-
-    pub fn load_state(&self, _tab: &str) -> Option<LoadState> {
-        None
+    pub fn mark_load(&self, tab: &str, loading: bool) {
+        self.with_slot(tab, |entry| {
+            entry.loading = loading;
+            if !loading {
+                entry.load_seq += 1;
+            }
+        });
     }
 
-    pub fn apply_focus(&self, _tab: &str, _event: FocusEvent) -> FocusEffect {
-        FocusEffect::None
+    pub fn load_state(&self, tab: &str) -> Option<LoadState> {
+        self.with_slot(tab, |entry| LoadState {
+            loading: entry.loading,
+            load_seq: entry.load_seq,
+            commit_seq: entry.commit_seq,
+            url_seq: entry.url_seq,
+        })
     }
 
-    pub fn focus(&self, _tab: &str) -> Option<Focus> {
-        None
+    pub fn apply_focus(&self, tab: &str, event: FocusEvent) -> FocusEffect {
+        self.with_slot(tab, |entry| {
+            let (next, effect) = focus::step(entry.focus, event);
+            entry.focus = next;
+            effect
+        })
+        .unwrap_or(FocusEffect::None)
     }
 
-    pub fn mark_shown(&self, _tab: &str, _at: Instant) {}
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
+    pub fn focus(&self, tab: &str) -> Option<Focus> {
+        self.with_slot(tab, |entry| entry.focus)
+    }
 
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
+    pub fn mark_shown(&self, tab: &str, at: Instant) {
+        self.with_slot(tab, |entry| entry.last_shown = at);
+    }
+
+    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    #[allow(dead_code)]
     pub fn live_count(&self) -> usize {
-        0
+        self.lock()
+            .entries
+            .values()
+            .filter(|entry| entry.state == EntryState::Live)
+            .count()
     }
 
     pub fn evict_candidate(&self) -> Option<String> {
-        None
+        let inner = self.lock();
+        let live = inner
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.state == EntryState::Live);
+        if live.clone().count() < LIVE_CAP {
+            return None;
+        }
+        live.filter(|(_, entry)| {
+            !entry.desired.visible && entry.agent_leases == 0 && !entry.agent_pin
+        })
+        .min_by(|(a_tab, a), (b_tab, b)| (a.last_shown, a_tab).cmp(&(b.last_shown, b_tab)))
+        .map(|(tab, _)| tab.clone())
     }
 
-    pub fn set_agent_leases(&self, _tab: &str, _leases: u32) {}
-
-    pub fn agent_leases(&self, _tab: &str) -> u32 {
-        0
+    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
+    #[allow(dead_code)]
+    pub fn set_agent_leases(&self, tab: &str, leases: u32) {
+        self.with_slot(tab, |entry| entry.agent_leases = leases);
     }
 
-    pub fn set_agent_pin(&self, _tab: &str, _pinned: bool) {}
-
-    pub fn record_crash(&self, _tab: &str, _now: Instant) -> Option<CrashAction> {
-        None
+    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
+    #[allow(dead_code)]
+    pub fn agent_leases(&self, tab: &str) -> u32 {
+        self.with_slot(tab, |entry| entry.agent_leases).unwrap_or(0)
     }
 
-    pub fn is_crashed(&self, _tab: &str) -> bool {
-        false
+    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
+    #[allow(dead_code)]
+    pub fn set_agent_pin(&self, tab: &str, pinned: bool) {
+        self.with_slot(tab, |entry| entry.agent_pin = pinned);
+    }
+
+    pub fn record_crash(&self, tab: &str, now: Instant) -> Option<CrashAction> {
+        self.with_slot(tab, |entry| {
+            let action = entry.crash.on_crash(now);
+            if matches!(action, CrashAction::CrashPage(_)) {
+                entry.crashed = true;
+            }
+            action
+        })
+    }
+
+    pub fn is_crashed(&self, tab: &str) -> bool {
+        self.with_slot(tab, |entry| entry.crashed).unwrap_or(false)
+    }
+
+    pub fn clear_crashed(&self, tab: &str) {
+        self.with_slot(tab, |entry| entry.crashed = false);
+    }
+
+    pub fn set_overlay_hint(&self, tab: &str, overlay: bool) {
+        self.with_slot(tab, |entry| entry.overlay_hint = overlay);
+    }
+
+    /// Reads the desired state and records it as applied in one lock, so the focus
+    /// transition it returns is computed against exactly what the host last showed.
+    pub fn begin_apply(&self, tab: &str, now: Instant) -> Option<ApplyPlan> {
+        self.with_slot(tab, |entry| {
+            if entry.state != EntryState::Live {
+                return None;
+            }
+            let visibility = effective_visibility(entry.desired.visible, entry.agent_leases);
+            let focus_event =
+                focus_event_for_transition(entry.applied, visibility, entry.overlay_hint);
+            entry.applied = visibility;
+            if visibility == Visibility::Visible {
+                entry.last_shown = now;
+            }
+            Some(ApplyPlan {
+                label: entry.label.clone(),
+                visibility,
+                rect: entry.desired.rect,
+                focus_event,
+            })
+        })
+        .flatten()
+    }
+
+    pub fn set_chords(&self, chords: ChordSet) {
+        self.lock().chords = chords;
+    }
+
+    #[allow(dead_code)] // The GTK key-press handler of FRI-694 is the only caller.
+    pub fn decide_chord(&self, chord: &Chord) -> Decision {
+        decide(&self.lock().chords, chord)
     }
 }

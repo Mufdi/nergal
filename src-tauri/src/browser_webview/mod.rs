@@ -1,6 +1,3 @@
-// Unused until the commands are registered in `generate_handler!`.
-#![allow(dead_code)]
-
 pub mod bounds;
 pub mod commands;
 pub mod crash_budget;
@@ -9,12 +6,15 @@ pub mod focus;
 pub mod hooks;
 pub mod host;
 pub mod key_filter;
+pub mod layout_stub;
 pub mod policy;
 pub mod profile;
 pub mod registry;
 pub mod visibility;
 
+// The fake records every host call, and some recorded fields are asserted by no test.
 #[cfg(test)]
+#[allow(dead_code)]
 mod fake_host;
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Default capabilities for nergal",
-  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "shell:allow-open",

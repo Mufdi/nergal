@@ -1,3 +1,5 @@
+#![allow(dead_code)] // Only the GTK layout of FRI-694 calls `normalize`.
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -14,6 +16,24 @@ pub enum Bounds {
     Hide,
 }
 
-pub fn normalize(rect: Rect, _window_w: i32, _window_h: i32) -> Bounds {
-    Bounds::Show(rect)
+const MIN_SIDE: i64 = 2;
+
+pub fn normalize(rect: Rect, window_w: i32, window_h: i32) -> Bounds {
+    let left = i64::from(rect.x).max(0);
+    let top = i64::from(rect.y).max(0);
+    let right = (i64::from(rect.x) + i64::from(rect.w)).min(i64::from(window_w));
+    let bottom = (i64::from(rect.y) + i64::from(rect.h)).min(i64::from(window_h));
+    let (w, h) = (right - left, bottom - top);
+    if w < MIN_SIDE || h < MIN_SIDE {
+        return Bounds::Hide;
+    }
+    match (
+        i32::try_from(left),
+        i32::try_from(top),
+        i32::try_from(w),
+        i32::try_from(h),
+    ) {
+        (Ok(x), Ok(y), Ok(w), Ok(h)) => Bounds::Show(Rect { x, y, w, h }),
+        _ => Bounds::Hide,
+    }
 }

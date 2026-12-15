@@ -7,14 +7,24 @@ pub enum Visibility {
     Parked,
 }
 
-pub fn effective_visibility(_desired_visible: bool, _leases: u32) -> Visibility {
-    Visibility::Hidden
+pub fn effective_visibility(desired_visible: bool, leases: u32) -> Visibility {
+    if desired_visible {
+        Visibility::Visible
+    } else if leases > 0 {
+        Visibility::Parked
+    } else {
+        Visibility::Hidden
+    }
 }
 
 pub fn focus_event_for_transition(
-    _from: Visibility,
-    _to: Visibility,
-    _overlay: bool,
+    from: Visibility,
+    to: Visibility,
+    overlay: bool,
 ) -> Option<FocusEvent> {
-    Some(FocusEvent::Show)
+    match (from, to) {
+        (Visibility::Visible, Visibility::Hidden) => Some(FocusEvent::BeginHide { overlay }),
+        (Visibility::Hidden, Visibility::Visible) => Some(FocusEvent::Show),
+        _ => None,
+    }
 }

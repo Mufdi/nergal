@@ -6,6 +6,9 @@ pub enum Coverage {
     Frozen,
 }
 
+const PANEL_WEBVIEW_PLUMBING: &str =
+    "webview plumbing driven by the panel; agent browser tools arrive in FRI-691 phase 2";
+
 pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     (
         "ctl_respond",
@@ -500,6 +503,58 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     (
         "browser_unregister_shortcuts",
         Coverage::NotAgentFacing("webview shortcut plumbing"),
+    ),
+    (
+        "browser_webview_supported",
+        Coverage::NotAgentFacing("render path probe"),
+    ),
+    (
+        "browser_webview_open",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_set_state",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_navigate",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_history",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_focus",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_focus_host",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_set_key_intercepts",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_release_focus",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_close",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_close_session",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_close_all",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
+        "browser_webview_app_port",
+        Coverage::NotAgentFacing("dev port probe for the ports chips"),
     ),
     ("port_process_info", Coverage::Pending("FRI-690")),
     ("kill_port", Coverage::Pending("FRI-690")),

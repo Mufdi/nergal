@@ -74,6 +74,7 @@ pub struct CtlRuntime {
     pub transcripts_dir: std::path::PathBuf,
     pub editors: Arc<EditorHooks>,
     pub editor_opens: Arc<std::sync::Mutex<EditorOpens>>,
+    pub browser: Arc<dyn crate::browser_agent::host::BrowserAgentHost>,
 }
 
 pub type EditorOpens = std::collections::HashMap<String, std::collections::VecDeque<Instant>>;
@@ -129,7 +130,16 @@ impl CtlRuntime {
             transcripts_dir: std::path::PathBuf::new(),
             editors: Arc::new(EditorHooks::system()),
             editor_opens: Arc::default(),
+            browser: Arc::new(crate::browser_agent::host::NoopBrowserAgentHost::default()),
         }
+    }
+
+    pub fn with_browser(
+        mut self,
+        browser: Arc<dyn crate::browser_agent::host::BrowserAgentHost>,
+    ) -> Self {
+        self.browser = browser;
+        self
     }
 
     pub fn with_editors(mut self, editors: EditorHooks) -> Self {

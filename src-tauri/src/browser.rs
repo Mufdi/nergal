@@ -42,6 +42,9 @@ const RESERVED_SHORTCUTS: &[(&str, &str)] = &[
     // the browser toolbar button.
 ];
 
+#[allow(dead_code)]
+pub const BROWSER_AGENT_STOP_CHORD: &str = "";
+
 const ALLOWED_SCHEMES: &[&str] = &["http", "https"];
 const ABOUT_BLANK: &str = "about:blank";
 

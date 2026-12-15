@@ -181,3 +181,119 @@ async fn the_target_changed_between_dialog_and_allow() {
     assert_eq!(reason(&out), "target_changed", "{out}");
     let _ = repo;
 }
+
+mod browser_access {
+    use serde_json::json;
+
+    use crate::browser_agent::fake_host::{Rig, rig_with};
+    use crate::browser_agent::host::BrowserAgentHost;
+    use crate::ctl::precheck;
+    use crate::ctl::registry::Precheck;
+    use crate::mcp::CallerInfo;
+
+    const GRANT: &str = "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace.";
+
+    fn rig() -> Rig {
+        let rig = rig_with(crate::config::AgentControlConfig {
+            enabled: true,
+            free_mode: false,
+        });
+        rig.env.seed_workspace("W1");
+        rig.env.seed_session("api-fix-id", "W1", "api-fix");
+        rig
+    }
+
+    fn caller(session: Option<&str>) -> CallerInfo {
+        CallerInfo {
+            session: session.map(str::to_string),
+            label: "api-fix".into(),
+            peer_pid: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn turning_access_on_forces_the_destructive_dialog_and_always_asks() {
+        let rig = rig();
+
+        let out = precheck::run(
+            &rig.ctx,
+            &caller(Some("api-fix-id")),
+            Precheck::BrowserAccess,
+            &json!({"enabled": true}),
+        )
+        .await
+        .expect("precheck passes");
+
+        assert_eq!(out.force_destructive, Some(GRANT));
+        assert!(out.always_ask, "free mode must not skip this dialog");
+        assert_eq!(out.pin_session.as_deref(), Some("api-fix-id"));
+        let session = out
+            .details
+            .iter()
+            .find(|d| d.label == "Session")
+            .expect("Session line");
+        assert_eq!(session.value, "api-fix (api-fix-id)");
+        let grant = out
+            .details
+            .iter()
+            .find(|d| d.label == "Grant")
+            .expect("Grant line");
+        assert!(grant.block);
+        assert_eq!(grant.value, GRANT);
+    }
+
+    #[tokio::test]
+    async fn turning_access_off_or_leaving_it_on_asks_nothing() {
+        let rig = rig();
+
+        let off = precheck::run(
+            &rig.ctx,
+            &caller(Some("api-fix-id")),
+            Precheck::BrowserAccess,
+            &json!({"enabled": false}),
+        )
+        .await
+        .expect("precheck passes");
+        rig.fake.set_on("api-fix-id", true);
+        let already = precheck::run(
+            &rig.ctx,
+            &caller(Some("api-fix-id")),
+            Precheck::BrowserAccess,
+            &json!({"enabled": true}),
+        )
+        .await
+        .expect("precheck passes");
+
+        for out in [off, already] {
+            assert_eq!(out.force_destructive, None);
+            assert!(!out.always_ask);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_or_missing_session_fails_the_precheck() {
+        let rig = rig();
+
+        let unknown = precheck::run(
+            &rig.ctx,
+            &caller(None),
+            Precheck::BrowserAccess,
+            &json!({"enabled": true, "session_id": "nope"}),
+        )
+        .await
+        .err()
+        .expect("unknown session fails");
+        let missing = precheck::run(
+            &rig.ctx,
+            &caller(None),
+            Precheck::BrowserAccess,
+            &json!({"enabled": true}),
+        )
+        .await
+        .err()
+        .expect("no session fails");
+
+        assert_eq!(unknown.reason, "unknown_session");
+        assert_eq!(missing.reason, "session_required");
+    }
+}

@@ -53,6 +53,7 @@ pub enum Precheck {
     NotesClear,
     SpecNotesClear,
     TaskScope,
+    BrowserAccess,
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +152,16 @@ fn open_args() -> Value {
             "placement": {"type": "string", "enum": ["focused", "side"]},
         }),
         &["session_id"],
+    )
+}
+
+fn browser_access_set_args() -> Value {
+    object(
+        json!({
+            "enabled": {"type": "boolean", "description": "Turn the browser permission of the session on or off"},
+            "session_id": {"type": "string", "description": "Defaults to the caller's own session"},
+        }),
+        &["enabled"],
     )
 }
 
@@ -417,6 +428,19 @@ static REGISTRY: &[CommandSpec] = &[
             false,
         ),
         Precheck::OpenTarget,
+    ),
+    with_precheck(
+        backend_spec(
+            "browser.access-set",
+            "Turn the browser permission of a session on or off",
+            browser_access_set_args,
+            DestructiveRule::Depends {
+                when: "the session permission is off",
+                predicate: args::decided_by_precheck,
+            },
+            false,
+        ),
+        Precheck::BrowserAccess,
     ),
     backend_spec(
         "session.close",

@@ -9,6 +9,7 @@
 //! - Decision 3: snapshot-then-release; no blocking I/O under a lock (in `directory`).
 //! - Decision 8: `mcp_server_enabled` defaults off; `tools/call` → `mcp_disabled`.
 
+pub mod browser_tools;
 pub mod delivery;
 pub mod directory;
 pub mod messaging;
@@ -235,6 +236,26 @@ fn tool_ok(id: Option<Value>, value: Value) -> JsonRpcResponse {
             "isError": false,
         }),
     )
+}
+
+fn tool_result(id: Option<Value>, value: Value, is_error: bool) -> JsonRpcResponse {
+    ok(
+        id,
+        json!({
+            "content": [{ "type": "text", "text": value.to_string() }],
+            "isError": !is_error,
+        }),
+    )
+}
+
+#[allow(dead_code)]
+fn tool_ok_with_image(
+    id: Option<Value>,
+    value: Value,
+    _mime: &str,
+    _data: &str,
+) -> JsonRpcResponse {
+    tool_ok(id, value)
 }
 
 /// A `ctl` envelope as a tool result: a refusal is an error result carrying the reason, never a
@@ -918,6 +939,23 @@ pub async fn dispatch(
                         ),
                     }
                 }
+                Some(browser) if browser.starts_with("browser_") => {
+                    let caller = CallerInfo::new(
+                        identity.map(str::to_string),
+                        identity.unwrap_or("unidentified"),
+                        None,
+                    );
+                    browser_tools::call(
+                        req.id.clone(),
+                        ctx,
+                        identity,
+                        &caller,
+                        browser,
+                        &args,
+                        crate::ctl::cancel::CancelToken::never(),
+                    )
+                    .await
+                }
                 Some(other) => err(
                     req.id.clone(),
                     METHOD_NOT_FOUND,
@@ -1332,9 +1370,58 @@ mod tests {
                 "get_git_status",
                 "ctl",
                 "ctl_help",
+                "browser_snapshot",
+                "browser_navigate",
+                "browser_history",
+                "browser_click",
+                "browser_hover",
+                "browser_type",
+                "browser_fill",
+                "browser_select",
+                "browser_press_key",
+                "browser_scroll",
+                "browser_wait",
+                "browser_tabs",
+                "browser_screenshot",
+                "browser_upload",
+                "browser_dialog",
+                "browser_drag",
+                "browser_console",
+                "browser_evaluate",
             ]
         );
+        assert_eq!(names.len(), 35);
         assert_eq!(tools, tool_definitions());
+    }
+
+    #[test]
+    fn a_failed_tool_result_is_an_error_result_and_a_success_is_not() {
+        let failed = tool_result(Some(json!(1)), json!({"ok": false}), true)
+            .result
+            .unwrap();
+        let fine = tool_result(Some(json!(1)), json!({"ok": true}), false)
+            .result
+            .unwrap();
+
+        assert_eq!(failed["isError"], true);
+        assert_eq!(fine["isError"], false);
+        assert_eq!(failed["content"][0]["type"], "text");
+    }
+
+    #[test]
+    fn an_image_result_is_carried_as_an_mcp_image_item() {
+        let result = tool_ok_with_image(Some(json!(1)), json!({"ok": true}), "image/png", "AAAA")
+            .result
+            .unwrap();
+
+        let content = result["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], json!({"ok": true}).to_string());
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["data"], "AAAA");
+        assert_eq!(content[1]["mimeType"], "image/png");
+        assert_eq!(result["isError"], false);
     }
 
     #[tokio::test]
@@ -1496,3 +1583,6 @@ mod ctl_description_tests;
 
 #[cfg(test)]
 mod ctl_help_disabled_tests;
+
+#[cfg(test)]
+mod browser_tools_tests;

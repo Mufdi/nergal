@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 use std::collections::HashSet;
 
-const PUBLIC_NAMES: [&str; 56] = [
+const PUBLIC_NAMES: [&str; 57] = [
     "help",
     "agent-control.status",
     "agent-control.set",
@@ -59,6 +59,7 @@ const PUBLIC_NAMES: [&str; 56] = [
     "palette.set",
     "ui.actions",
     "ui.action",
+    "browser.access-set",
 ];
 
 const SUPPORTED_KEYWORDS: [&str; 11] = [
@@ -187,4 +188,19 @@ fn read_only_flags_follow_the_command_set() {
     assert!(find("session.list").unwrap().read_only);
     assert!(!find("theme.set").unwrap().read_only);
     assert!(!find("session.create-worktree").unwrap().read_only);
+}
+
+#[test]
+fn browser_access_set_is_a_public_backend_command_decided_by_its_precheck() {
+    let spec = find("browser.access-set").expect("registered");
+
+    assert!(spec.public);
+    assert!(!spec.read_only);
+    assert_eq!(spec.executor, Executor::Backend);
+    assert_eq!(spec.precheck, Some(Precheck::BrowserAccess));
+    let schema = (spec.args_schema)();
+    assert_eq!(schema["additionalProperties"], json!(false));
+    assert_eq!(schema["required"], json!(["enabled"]));
+    assert_eq!(schema["properties"]["enabled"]["type"], "boolean");
+    assert_eq!(schema["properties"]["session_id"]["type"], "string");
 }

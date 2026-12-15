@@ -194,3 +194,6 @@ mod round4_fix_tests;
 #[cfg(test)]
 #[path = "round2_conformance_tests.rs"]
 mod round2_conformance_tests;
+
+#[cfg(test)]
+mod browser_access_tests;

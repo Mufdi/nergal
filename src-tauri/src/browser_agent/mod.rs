@@ -1,0 +1,39 @@
+pub mod access;
+pub mod activity;
+pub mod commands;
+pub mod error;
+pub mod hooks;
+pub mod host;
+pub mod key_spec;
+pub mod redact;
+pub mod runner;
+pub mod shape;
+pub mod shared;
+pub mod stop;
+pub mod tabs;
+
+// The fake records every host call, and some recorded fields are asserted by no test.
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) mod fake_host;
+
+#[cfg(test)]
+mod access_tests;
+#[cfg(test)]
+mod activity_tests;
+#[cfg(test)]
+mod commands_tests;
+#[cfg(test)]
+mod error_tests;
+#[cfg(test)]
+mod key_spec_tests;
+#[cfg(test)]
+mod no_os_input_tests;
+#[cfg(test)]
+mod redact_tests;
+#[cfg(test)]
+mod shape_tests;
+#[cfg(test)]
+mod stop_chord_tests;
+#[cfg(test)]
+mod tabs_tests;

@@ -235,3 +235,18 @@ fn free_mode_skips_the_dialog_for_a_worktree_escalation_input() {
         (true, false, Confirmation::FreeMode)
     );
 }
+
+#[test]
+fn browser_access_set_is_reachable_while_agent_control_is_off() {
+    assert!(RUNS_WHILE_OFF.contains(&"browser.access-set"));
+    let decision = decide_for("browser.access-set", json!({"enabled": true}), OFF);
+
+    assert!(
+        matches!(decision, Decision::Run { .. }),
+        "refused while off: {decision:?}"
+    );
+    assert_eq!(
+        refused_with(decide_for("settings.get", json!({}), OFF)),
+        "agent_control_disabled"
+    );
+}

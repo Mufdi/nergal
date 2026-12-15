@@ -196,6 +196,11 @@ export const browserNewTabAction = atom(
   },
 );
 
+export const browserAgentOpenTabAction = atom(
+  null,
+  (_get, _set, _params: { sessionId: string; url: string }): string => "",
+);
+
 export const browserCloseTabAction = atom(
   null,
   (get, set, params: { sessionId: string; tabId: string }) => {

@@ -43,4 +43,8 @@ describe("shouldToast", () => {
     const second = shouldToast({ type: "switch-changed" }, first.lastRefusedToastAt, 1);
     expect([first.toast, second.toast]).toEqual([true, true]);
   });
+
+  it("No toast: a browser-sourced entry never toasts, even when mutating", () => {
+    expect(shouldToast(activity({ source: "browser" }), {}, 1000).toast).toBe(false);
+  });
 });

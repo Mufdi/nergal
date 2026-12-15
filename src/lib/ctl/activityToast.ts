@@ -1,5 +1,5 @@
 export type CtlToastEvent =
-  | { type: "activity"; outcome: string; read_only: boolean; caller_label: string }
+  | { type: "activity"; outcome: string; read_only: boolean; caller_label: string; source?: string }
   | { type: "switch-changed" };
 
 export interface ToastDecision {

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::tool_definitions;
 
-const READ_ONLY_LOCAL: [&str; 9] = [
+const READ_ONLY_LOCAL: [&str; 12] = [
     "whoami",
     "list_sessions",
     "search_sessions",
@@ -14,15 +14,33 @@ const READ_ONLY_LOCAL: [&str; 9] = [
     "get_tracker_task",
     "get_git_status",
     "ctl_help",
+    "browser_snapshot",
+    "browser_screenshot",
+    "browser_console",
 ];
 const READ_ONLY_OPEN_WORLD: [&str; 2] = ["get_session", "get_pr_status"];
-const STATE_CHANGING: [&str; 6] = [
+const STATE_CHANGING: [&str; 21] = [
     "send_to_session",
     "read_messages",
     "create_worktree_session",
     "request_session_resume",
     "cancel_worktree_request",
     "ctl",
+    "browser_navigate",
+    "browser_history",
+    "browser_click",
+    "browser_hover",
+    "browser_type",
+    "browser_fill",
+    "browser_select",
+    "browser_press_key",
+    "browser_scroll",
+    "browser_wait",
+    "browser_tabs",
+    "browser_upload",
+    "browser_dialog",
+    "browser_drag",
+    "browser_evaluate",
 ];
 
 fn expected_annotations() -> BTreeMap<&'static str, Value> {
@@ -89,4 +107,33 @@ fn no_tool_needs_codex_approval_in_auto_mode() {
             tool_name(&tool)
         );
     }
+}
+
+#[test]
+fn the_ctl_tool_keeps_its_non_destructive_closed_world_annotations() {
+    let tools = tool_definitions();
+    let ctl = tools.iter().find(|tool| tool_name(tool) == "ctl").unwrap();
+
+    assert_eq!(ctl["annotations"]["destructiveHint"], false);
+    assert_eq!(ctl["annotations"]["openWorldHint"], false);
+}
+
+#[test]
+fn the_eighteen_browser_tools_are_all_classified() {
+    let names: Vec<String> = tool_definitions()
+        .iter()
+        .map(|tool| tool_name(tool).to_string())
+        .filter(|name| name.starts_with("browser_"))
+        .collect();
+
+    assert_eq!(names.len(), 18, "{names:?}");
+    let read_only = READ_ONLY_LOCAL
+        .iter()
+        .filter(|n| n.starts_with("browser_"))
+        .count();
+    let changing = STATE_CHANGING
+        .iter()
+        .filter(|n| n.starts_with("browser_"))
+        .count();
+    assert_eq!((read_only, changing), (3, 15));
 }

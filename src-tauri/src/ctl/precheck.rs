@@ -29,6 +29,7 @@ pub struct PrecheckOutcome {
     pub pin_session: Option<String>,
     pub pin_agent: Option<String>,
     pub pin: Option<Value>,
+    pub always_ask: bool,
 }
 
 fn code_detail(label: &str, command: &str) -> DetailLine {
@@ -128,6 +129,7 @@ pub async fn run(
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
         Precheck::UiAction => ui_action(ctx, args).await,
         Precheck::RenameSession => rename_session(ctx, caller, args),
+        Precheck::BrowserAccess => Ok(PrecheckOutcome::default()),
         Precheck::FrontendReady
         | Precheck::ResolveSession
         | Precheck::ResolvePath

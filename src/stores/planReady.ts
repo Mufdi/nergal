@@ -99,6 +99,6 @@ export function applyReviewClosed(status: PlanReviewStatus): { status: PlanRevie
   return { status: "answered", toast: status === "submitted" ? "Revise not delivered" : null };
 }
 
-export function applyPlanDecided(status: PlanReviewStatus, _approved: boolean): PlanReviewStatus {
-  return status;
+export function applyPlanDecided(_status: PlanReviewStatus, approved: boolean): PlanReviewStatus {
+  return approved ? "idle" : "submitted";
 }

@@ -1,4 +1,4 @@
-import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
+import { applyPlanDecided, applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
 import { isSessionClosed } from "./sessionScope";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
@@ -9,6 +9,7 @@ import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
 import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, sessionNameMapAtom, type AgentStatus } from "./workspace";
 import { stopNotificationTitle } from "@/lib/stopNotification";
 import { taskMapAtom } from "./tasks";
+import { annotationMapAtom } from "./annotations";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
 import { codexThreadStateAtom, type CodexThreadEntry, type CodexThreadState } from "./agent";
 import { fileMapAtom, type ModifiedFile } from "./files";
@@ -349,6 +350,18 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
           type: "error",
         });
       }
+    }),
+  );
+
+  unlisteners.push(
+    await listen<{ session_id: string; approved: boolean }>("plan:decided", (payload) => {
+      const sid = payload.session_id;
+      if (!sid) return;
+      set(planReviewStatusMapAtom, (prev) => ({
+        ...prev,
+        [sid]: applyPlanDecided(prev[sid] ?? "idle", payload.approved),
+      }));
+      set(annotationMapAtom, (prev) => ({ ...prev, [sid]: [] }));
     }),
   );
 

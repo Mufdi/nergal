@@ -188,11 +188,18 @@ export function GitPanel({ sessionId }: GitPanelProps) {
       refreshPendingMerge();
       refreshStashCount();
     });
+    const unlistenCtl = subscribe<{ domain: string; session_id?: string }>("ctl:domain-changed", (event) => {
+      if (event.domain !== "git" || event.session_id !== sessionId) return;
+      refreshHeader();
+      refreshConflicts(sessionId);
+      refreshPendingMerge();
+      refreshStashCount();
+    });
     const id = setInterval(() => {
       refreshHeader();
       refreshPendingMerge();
     }, 5000);
-    return () => { unlisten(); clearInterval(id); };
+    return () => { unlisten(); unlistenCtl(); clearInterval(id); };
     // Cache atoms intentionally omitted from deps: read for the staleness
     // gate but the effect must not re-run on every cache mutation (would
     // create a refresh loop).

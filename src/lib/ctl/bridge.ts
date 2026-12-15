@@ -6,6 +6,8 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { workspacesHydratedAtom } from "@/stores/workspace";
 import { ctlHandlers } from "./handlers";
 import { shouldReportReady } from "./ready";
+import { applyDomainChanged } from "./domainRefreshRunner";
+import type { DomainChangedEvent } from "./domainRefresh";
 import { runCtlRequest, type CtlRequest } from "./runRequest";
 
 type Store = ReturnType<typeof getDefaultStore>;
@@ -43,6 +45,12 @@ export async function setupCtlBridge(store: Store): Promise<UnlistenFn[]> {
       void runCtlRequest(ctlHandlers, req).then((reply) =>
         invoke("ctl_respond", { id: req.id, reply }).catch((err) => console.warn("[ctl] respond failed:", err)),
       );
+    }),
+  );
+
+  unlisteners.push(
+    await listen<DomainChangedEvent>("ctl:domain-changed", (event) => {
+      void applyDomainChanged(store, event);
     }),
   );
 

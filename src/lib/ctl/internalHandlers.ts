@@ -8,6 +8,7 @@ import {
   isPendingDelete,
   pendingDeleteIds,
 } from "@/stores/pendingDeletes";
+import { transitionAfterCleanupAction } from "@/stores/git";
 import { refuse } from "./refuse";
 import type { CtlHandlers } from "./runRequest";
 
@@ -81,6 +82,16 @@ export const internalHandlers: CtlHandlers = {
     if (!session || session.workspace_id !== args.workspace_id) return { restarted: false };
     await invoke("watch_openspec_for_session", { sessionId: session.id }).catch(() => {});
     return { restarted: true };
+  },
+
+  "session.removed": async (args) => {
+    await appStore.set(transitionAfterCleanupAction, {
+      deletedSessionId: String(args.session_id),
+      workspaceId: String(args.workspace_id),
+      warnings: [],
+      archivedPlansPath: null,
+    });
+    return { removed: true };
   },
 
   "ui.pending-deletes": () => {

@@ -14,6 +14,24 @@ export type RefreshAction =
   | { kind: "plans"; sessionId: string }
   | { kind: "branches"; workspaceId: string };
 
-export function refreshPlan(_event: DomainChangedEvent): RefreshAction[] {
-  return [];
+export function refreshPlan(event: DomainChangedEvent): RefreshAction[] {
+  const { session_id: sessionId, workspace_id: workspaceId } = event;
+  switch (event.domain) {
+    case "git":
+    case "tasks":
+    case "plans":
+      return sessionId ? [{ kind: event.domain, sessionId }] : [];
+    case "annotations": {
+      if (!sessionId) return [];
+      const cleared = event.cleared === true;
+      return [
+        { kind: "annotations", scope: "plan", sessionId, cleared },
+        { kind: "annotations", scope: "spec", sessionId, cleared },
+      ];
+    }
+    case "branches":
+      return workspaceId ? [{ kind: "branches", workspaceId }] : [];
+    default:
+      return [];
+  }
 }

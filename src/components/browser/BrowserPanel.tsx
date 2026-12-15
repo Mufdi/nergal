@@ -10,6 +10,7 @@ import {
   browserSessionForActiveAtom,
   browserWebviewSupportedAtom,
   localhostPortsAtom,
+  isBlankUrl,
 } from "@/stores/browser";
 import { effectiveRender } from "@/lib/browser/renderBackend";
 import { visiblePorts } from "@/lib/browser/portsList";
@@ -17,8 +18,6 @@ import { BrowserToolbar } from "./BrowserToolbar";
 import { BrowserTabStrip } from "./BrowserTabStrip";
 import { BrowserIframeView } from "./BrowserIframeView";
 import { WebviewSlot } from "./WebviewSlot";
-
-const BLANK_URLS = new Set(["", "about:blank"]);
 
 /// Live-preview browser. A native page view shows through the transparent
 /// `WebviewSlot`; the fallback renders an `<iframe>` per tab, and only the active
@@ -46,7 +45,7 @@ export function BrowserPanel() {
         ) : (
           session.tabs.map((tab) => {
             const isActive = tab.id === session.activeTabId;
-            const isBlank = BLANK_URLS.has(tab.url);
+            const isBlank = isBlankUrl(tab.url);
             return (
               <div
                 key={tab.id}

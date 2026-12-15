@@ -403,7 +403,8 @@ impl GtkHost {
                     .intersects(gdk::ModifierType::META_MASK | gdk::ModifierType::SUPER_MASK),
                 code,
             };
-            let Decision::Intercept(kind) = registry.decide_chord(&chord) else {
+            let typed = event.keyval().to_unicode();
+            let Decision::Intercept(kind) = registry.decide_chord_for_key(&chord, typed) else {
                 return glib::Propagation::Proceed;
             };
             if registry.apply_focus(&key_tab, FocusEvent::Intercept(kind))
@@ -412,9 +413,7 @@ impl GtkHost {
             {
                 host.widget.grab_focus();
             }
-            let key = event
-                .keyval()
-                .to_unicode()
+            let key = typed
                 .filter(|c| !c.is_control())
                 .map_or_else(|| code.to_string(), |c| c.to_string());
             emitter.emit_to(

@@ -29,8 +29,16 @@ describe("Ctrl+} on the Latin American layout", () => {
     const chords = buildIntercepts(REGISTRY, {});
     expect(find(chords, { ctrl: true, code: "Backslash" })?.kind).toBe("move");
     expect(find(chords, { alt: true, code: "Backslash" })?.kind).toBe("move");
+    expect(find(chords, { ctrl: true, code: "Backslash" })?.key).toBe("}");
+    expect(find(chords, { alt: true, code: "Backslash" })?.key).toBe("}");
     expect(find(chords, { ctrl: true, shift: true, code: "Backslash" })).toBeUndefined();
     expect(find(chords, { ctrl: true, shift: true, code: "BracketRight" })?.kind).toBe("move");
+  });
+
+  it("keeps the unkeyed chords unkeyed so only the alias depends on the typed glyph", () => {
+    const chords = buildIntercepts(REGISTRY, {});
+    expect(find(chords, { ctrl: true, shift: true, code: "BracketRight" })?.key).toBeUndefined();
+    expect(find(chords, { ctrl: true, shift: true, code: "KeyG" })?.key).toBeUndefined();
   });
 
   it("a rebound quake drops both physical codes", () => {

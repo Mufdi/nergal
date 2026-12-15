@@ -9,6 +9,7 @@ export interface InterceptChord {
   meta?: boolean;
   code: string;
   kind: InterceptKind;
+  key?: string;
 }
 
 export interface InterceptSource {
@@ -53,11 +54,13 @@ const BRACKET_DEFAULTS: Record<string, ParsedShortcut> = {
 };
 
 // The xkb latam layout types `}` on the Backslash key WITHOUT Shift, and the Rust key filter
-// matches modifiers exactly, so the alias must not carry Shift.
+// matches modifiers exactly, so the alias must not carry Shift. It is keyed to the glyph so
+// the same physical key keeps typing `\` for pages on the US layout.
 const LATAM_BRACKET_ALIASES: Record<string, ParsedShortcut> = {
   "toggle-quake": { ctrl: true, shift: false, alt: false, code: "Backslash" },
   "open-shell-pane": { ctrl: false, shift: false, alt: true, code: "Backslash" },
 };
+const LATAM_ALIAS_KEY = "}";
 
 function kindFor(id: string, parsed: ParsedShortcut): InterceptKind | null {
   if (id === "leader" || id === "command-palette") return "overlay";
@@ -72,8 +75,8 @@ export function buildIntercepts(
   overrides: Record<string, string>,
 ): InterceptChord[] {
   const chords = new Map<string, InterceptChord>();
-  const add = (parsed: ParsedShortcut, kind: InterceptKind) => {
-    const key = `${parsed.ctrl}|${parsed.shift}|${parsed.alt}|${parsed.code}`;
+  const add = (parsed: ParsedShortcut, kind: InterceptKind, glyph?: string) => {
+    const key = `${parsed.ctrl}|${parsed.shift}|${parsed.alt}|${parsed.code}|${glyph ?? ""}`;
     if (chords.has(key)) return;
     chords.set(key, {
       ctrl: parsed.ctrl,
@@ -81,6 +84,7 @@ export function buildIntercepts(
       alt: parsed.alt,
       code: parsed.code,
       kind,
+      ...(glyph ? { key: glyph } : {}),
     });
   };
 
@@ -98,14 +102,14 @@ export function buildIntercepts(
     const kind = kindFor(entry.id, parsed);
     if (kind) add(parsed, kind);
     const alias = LATAM_BRACKET_ALIASES[entry.id];
-    if (alias && !overrides[entry.id]) add(alias, "move");
+    if (alias && !overrides[entry.id]) add(alias, "move", LATAM_ALIAS_KEY);
   }
 
   for (const [id, parsed] of Object.entries(BRACKET_DEFAULTS)) {
     if (seen.has(id) || overrides[id]) continue;
     add(parsed, "move");
     const alias = LATAM_BRACKET_ALIASES[id];
-    if (alias) add(alias, "move");
+    if (alias) add(alias, "move", LATAM_ALIAS_KEY);
   }
   return [...chords.values()];
 }

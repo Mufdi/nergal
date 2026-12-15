@@ -45,6 +45,8 @@ mod hooks_tests;
 #[cfg(test)]
 mod key_filter_tests;
 #[cfg(test)]
+mod keyed_chord_tests;
+#[cfg(test)]
 mod no_tauri_ipc_tests;
 #[cfg(test)]
 mod page_event_tests;

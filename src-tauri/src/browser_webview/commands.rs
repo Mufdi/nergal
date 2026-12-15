@@ -12,7 +12,7 @@ use super::create::{CreateOutcome, Creation, apply_current, create_child};
 use super::focus::FocusEvent;
 use super::hooks::ChildHooks;
 use super::host::{ChildHost, CreateSpec, EventEmitter, HistoryAction};
-use super::key_filter::{Chord, ChordKind, ChordSet, static_code};
+use super::key_filter::{Chord, ChordKind, ChordSet, KeyedChord, static_code};
 #[cfg(target_os = "linux")]
 use super::layout_linux as layout;
 #[cfg(not(target_os = "linux"))]
@@ -349,6 +349,8 @@ pub struct ChordArg {
     pub meta: bool,
     pub code: String,
     pub kind: ChordKindArg,
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 #[tauri::command]
@@ -470,6 +472,7 @@ pub async fn browser_webview_set_key_intercepts(
 /// rebound shortcut is never dropped without the caller learning about it.
 pub fn set_key_intercepts(env: &BrowserEnv, args: Vec<ChordArg>) -> Result<(), String> {
     let mut chords = Vec::new();
+    let mut keyed = Vec::new();
     let mut unmapped = Vec::new();
     for arg in args {
         let Some(code) = static_code(&arg.code) else {
@@ -488,9 +491,17 @@ pub fn set_key_intercepts(env: &BrowserEnv, args: Vec<ChordArg>) -> Result<(), S
             meta: arg.meta,
             code,
         };
-        chords.push((chord, kind));
+        let mut glyphs = arg.key.as_deref().unwrap_or_default().chars();
+        match (glyphs.next(), glyphs.next()) {
+            (None, _) => chords.push((chord, kind)),
+            (Some(key), None) => keyed.push(KeyedChord { chord, key, kind }),
+            (Some(_), Some(_)) => {
+                unmapped.push(format!("{} (key must be one character)", arg.code))
+            }
+        }
     }
     env.registry.set_chords(ChordSet { chords });
+    env.registry.set_keyed_chords(keyed);
     if unmapped.is_empty() {
         Ok(())
     } else {

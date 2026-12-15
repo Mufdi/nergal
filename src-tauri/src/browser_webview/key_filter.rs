@@ -19,6 +19,15 @@ pub struct ChordSet {
     pub chords: Vec<(Chord, ChordKind)>,
 }
 
+/// A chord that only applies when the layout types `key` for the physical code, so an alias
+/// meant for one layout does not take the same physical key from pages on another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyedChord {
+    pub chord: Chord,
+    pub key: char,
+    pub kind: ChordKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Intercept(ChordKind),
@@ -139,6 +148,18 @@ pub fn decide(set: &ChordSet, chord: &Chord) -> Decision {
         .iter()
         .find(|(candidate, _)| candidate == chord)
         .map_or(Decision::Pass, |(_, kind)| Decision::Intercept(*kind))
+}
+
+pub fn decide_keyed(keyed: &[KeyedChord], chord: &Chord, key: Option<char>) -> Decision {
+    let Some(key) = key else {
+        return Decision::Pass;
+    };
+    keyed
+        .iter()
+        .find(|candidate| candidate.chord == *chord && candidate.key == key)
+        .map_or(Decision::Pass, |candidate| {
+            Decision::Intercept(candidate.kind)
+        })
 }
 
 // The frontend maps the eight browser chords to atom actions; only tests call the mapping.

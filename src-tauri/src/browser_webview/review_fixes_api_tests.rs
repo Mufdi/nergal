@@ -13,6 +13,7 @@ fn chord_arg(code: &str) -> ChordArg {
         meta: false,
         code: code.into(),
         kind: ChordKindArg::Move,
+        key: None,
     }
 }
 
@@ -32,7 +33,7 @@ fn an_unmappable_chord_is_reported_and_the_rest_still_apply() {
         code: "PageUp",
     };
     assert_eq!(
-        rig.registry.decide_chord(&page_up),
+        rig.registry.decide_chord_for_key(&page_up, None),
         Decision::Intercept(ChordKind::Move)
     );
 }

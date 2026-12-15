@@ -19,6 +19,7 @@ import {
   browserToggleModeAction,
   browserWebviewSupportedAtom,
   type BrowserPageEvent,
+  isBlankUrl,
 } from "@/stores/browser";
 import { LOCKED_SHORTCUT_IDS } from "@/lib/keymap";
 import { computeChildState, pickSlotRect, SLOT_ATTR, type Rect } from "@/lib/browser/childState";
@@ -67,7 +68,6 @@ interface ChildRecord {
 }
 
 const ZERO_RECT: Rect = { x: 0, y: 0, w: 0, h: 0 };
-const BLANK_URLS = new Set(["", "about:blank"]);
 const OVERLAY_QUERY = OVERLAY_SELECTORS.join(",");
 
 // Module scope: the page views live in the backend for the whole app run, so a remount of the
@@ -215,7 +215,7 @@ function syncChildren(store: Store, panelShown: boolean, overlayEls: Element[]):
   for (const [sessionId, state] of Object.entries(sessions)) {
     for (const tab of state.tabs) {
       existing.add(tab.id);
-      if (BLANK_URLS.has(tab.url) || effectiveRender(tab.render, supported) !== "webview") continue;
+      if (isBlankUrl(tab.url) || effectiveRender(tab.render, supported) !== "webview") continue;
       known.add(tab.id);
       const input = {
         panelShown,

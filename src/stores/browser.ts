@@ -47,6 +47,10 @@ export interface BrowserSessionState {
 const DEFAULT_URL = "about:blank";
 const BLANK_URLS = new Set(["", DEFAULT_URL]);
 
+export function isBlankUrl(url: string): boolean {
+  return BLANK_URLS.has(url);
+}
+
 function emptyState(): BrowserSessionState {
   // Default `dark` matches nergal's chrome aesthetic. Sites that respect
   // `prefers-color-scheme: dark` will render dark; light-only sites stay
@@ -246,7 +250,7 @@ export const browserNavigateAction = atom(
     const targetId = params.tabId ?? state?.activeTabId;
     const target = state?.tabs.find((t) => t.id === targetId);
     // A blank tab owns no page view (the sync closes it), so the committed URL is what opens a new one.
-    if (target?.render === "webview" && !BLANK_URLS.has(target.url)) {
+    if (target?.render === "webview" && !isBlankUrl(target.url)) {
       await invoke("browser_webview_navigate", { tabId: targetId, url: validated });
       return;
     }

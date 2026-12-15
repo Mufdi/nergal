@@ -5,7 +5,7 @@ use std::time::Instant;
 use super::bounds::Rect;
 use super::crash_budget::{CrashAction, CrashBudget, crash_page_url};
 use super::focus::{self, Focus, FocusEffect, FocusEvent};
-use super::key_filter::{Chord, ChordSet, Decision, decide};
+use super::key_filter::{Chord, ChordSet, Decision, KeyedChord, decide, decide_keyed};
 use super::visibility::{Visibility, effective_visibility, focus_event_for_transition};
 
 const LIVE_CAP: usize = 12;
@@ -170,6 +170,7 @@ struct Inner {
     epoch: u64,
     generation: u64,
     chords: ChordSet,
+    keyed_chords: Vec<KeyedChord>,
 }
 
 type Gates = Mutex<HashMap<String, Arc<Mutex<()>>>>;
@@ -762,7 +763,15 @@ impl BrowserWebviewRegistry {
         self.lock().chords = chords;
     }
 
-    pub fn decide_chord(&self, chord: &Chord) -> Decision {
-        decide(&self.lock().chords, chord)
+    pub fn set_keyed_chords(&self, keyed: Vec<KeyedChord>) {
+        self.lock().keyed_chords = keyed;
+    }
+
+    pub fn decide_chord_for_key(&self, chord: &Chord, key: Option<char>) -> Decision {
+        let inner = self.lock();
+        match decide(&inner.chords, chord) {
+            Decision::Pass => decide_keyed(&inner.keyed_chords, chord, key),
+            intercepted => intercepted,
+        }
     }
 }

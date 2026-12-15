@@ -49,6 +49,19 @@ describe("browserNavigateAction", () => {
     expect(store.get(browserSessionsAtom).s1.tabs[0].url).toBe("https://example.com/a");
   });
 
+  it("a tab whose page went blank commits the URL so a fresh page view opens", async () => {
+    invoke.mockImplementation(async (cmd: string, args: { url: string }) =>
+      cmd === "browser_validate_url" ? args.url : undefined,
+    );
+    const store = createStore();
+    const blank = seed("webview");
+    blank.tabs[0].url = "about:blank";
+    store.set(browserSessionsAtom, { s1: blank });
+    await store.set(browserNavigateAction, { sessionId: "s1", url: "https://example.com/again" });
+    expect(invoke).not.toHaveBeenCalledWith("browser_webview_navigate", expect.anything());
+    expect(store.get(browserSessionsAtom).s1.tabs[0].url).toBe("https://example.com/again");
+  });
+
   it("a tab without a page view still commits the URL, which is what opens its view", async () => {
     invoke.mockImplementation(async (cmd: string, args: { url: string }) =>
       cmd === "browser_validate_url" ? args.url : undefined,

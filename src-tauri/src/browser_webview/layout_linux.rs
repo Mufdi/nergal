@@ -585,7 +585,9 @@ fn enable_sandbox(context: &WebContext, profile_dir: &Path) {
     match sandbox_plan(which::which("bwrap").is_ok()) {
         SandboxPlan::Enable => {
             context.set_sandbox_enabled(true);
-            context.add_path_to_sandbox(profile_dir, false);
+            // Cookies and storage belong to the unsandboxed network process, so a compromised
+            // renderer only needs to see the profile, never write it.
+            context.add_path_to_sandbox(profile_dir, true);
         }
         SandboxPlan::Skip => MISSING_WARNING.call_once(|| {
             tracing::warn!(

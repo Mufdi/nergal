@@ -27,19 +27,20 @@ describe("Ctrl+Shift surfaces", () => {
 describe("Ctrl+} on the Latin American layout", () => {
   it("matches the Backslash key that types the brace, as a move chord", () => {
     const chords = buildIntercepts(REGISTRY, {});
-    expect(find(chords, { ctrl: true, shift: true, code: "Backslash" })?.kind).toBe("move");
-    expect(find(chords, { shift: true, alt: true, code: "Backslash" })?.kind).toBe("move");
+    expect(find(chords, { ctrl: true, code: "Backslash" })?.kind).toBe("move");
+    expect(find(chords, { alt: true, code: "Backslash" })?.kind).toBe("move");
+    expect(find(chords, { ctrl: true, shift: true, code: "Backslash" })).toBeUndefined();
     expect(find(chords, { ctrl: true, shift: true, code: "BracketRight" })?.kind).toBe("move");
   });
 
   it("a rebound quake drops both physical codes", () => {
     const chords = buildIntercepts(REGISTRY, { "toggle-quake": "ctrl+alt+q" });
-    expect(find(chords, { ctrl: true, shift: true, code: "Backslash" })).toBeUndefined();
+    expect(find(chords, { ctrl: true, code: "Backslash" })).toBeUndefined();
     expect(find(chords, { ctrl: true, shift: true, code: "BracketRight" })).toBeUndefined();
   });
 
   it("is present even when the registry omits the entries", () => {
     const chords = buildIntercepts([], {});
-    expect(find(chords, { ctrl: true, shift: true, code: "Backslash" })?.kind).toBe("move");
+    expect(find(chords, { ctrl: true, code: "Backslash" })?.kind).toBe("move");
   });
 });

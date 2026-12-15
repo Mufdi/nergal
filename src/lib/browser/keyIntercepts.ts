@@ -52,10 +52,11 @@ const BRACKET_DEFAULTS: Record<string, ParsedShortcut> = {
   "open-shell-pane": { ctrl: false, shift: true, alt: true, code: "BracketRight" },
 };
 
-// The Latin American layout types `}` on the Backslash key, so the chord needs that code too.
+// The xkb latam layout types `}` on the Backslash key WITHOUT Shift, and the Rust key filter
+// matches modifiers exactly, so the alias must not carry Shift.
 const LATAM_BRACKET_ALIASES: Record<string, ParsedShortcut> = {
-  "toggle-quake": { ctrl: true, shift: true, alt: false, code: "Backslash" },
-  "open-shell-pane": { ctrl: false, shift: true, alt: true, code: "Backslash" },
+  "toggle-quake": { ctrl: true, shift: false, alt: false, code: "Backslash" },
+  "open-shell-pane": { ctrl: false, shift: false, alt: true, code: "Backslash" },
 };
 
 function kindFor(id: string, parsed: ParsedShortcut): InterceptKind | null {

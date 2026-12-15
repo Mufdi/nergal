@@ -33,6 +33,7 @@ import { releaseBrowserPageFocus } from "@/lib/browser/releaseFocus";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { staleChildren } from "@/lib/browser/staleChildren";
 import { pageFocusTiming } from "@/lib/browser/pageFocus";
+import { startOverlayWatch, stepOverlayWatch, type OverlayWatch } from "@/lib/browser/overlayHold";
 import {
   clearLeaderOrigin,
   noteLeaderStartedFromPage,
@@ -51,6 +52,7 @@ import {
   buildIntercepts,
   chordKeys,
   replayTarget,
+  type InterceptChord,
   type ChildKeyPayload,
 } from "@/lib/browser/keyIntercepts";
 
@@ -73,6 +75,8 @@ const OVERLAY_QUERY = OVERLAY_SELECTORS.join(",");
 const children = new Map<string, ChildRecord>();
 let startup: Promise<boolean> | null = null;
 let pendingFocusTab: string | null = null;
+let overlayWatch: OverlayWatch | null = null;
+let overlayChords: InterceptChord[] = [];
 
 export function getPendingFocusTab(): string | null {
   return pendingFocusTab;
@@ -81,6 +85,8 @@ export function getPendingFocusTab(): string | null {
 export function resetChildViewsForTest(): void {
   children.clear();
   pendingFocusTab = null;
+  overlayWatch = null;
+  overlayChords = [];
 }
 
 function focusPage(tabId: string): void {
@@ -236,6 +242,15 @@ function syncChildren(store: Store, panelShown: boolean, overlayEls: Element[]):
       pushState(tab.id, next.visible, overlay, rect);
     }
   }
+  if (overlayWatch) {
+    const tabId = overlayWatch.tabId;
+    const watched = children.get(tabId);
+    const step = stepOverlayWatch(overlayWatch, !!watched && watched.lastKey.startsWith("true|"));
+    overlayWatch = watched ? step.watch : null;
+    if (step.release) {
+      Promise.resolve(invoke("browser_webview_release_focus", { tabId })).catch(() => {});
+    }
+  }
   const stale = staleChildren(children.keys(), known, existing);
   for (const tabId of stale.close) {
     Promise.resolve(invoke("browser_webview_close", { tabId })).catch(() => {});
@@ -275,6 +290,17 @@ function activeWebviewTab(store: Store, sessionId: string): string | null {
   return tab?.render === "webview" ? tab.id : null;
 }
 
+function isOverlayChord(payload: ChildKeyPayload): boolean {
+  return overlayChords.some(
+    (c) =>
+      c.kind === "overlay" &&
+      c.code === payload.code &&
+      c.ctrl === payload.ctrl &&
+      c.shift === payload.shift &&
+      c.alt === payload.alt,
+  );
+}
+
 export function handleChildKey(store: Store, payload: ChildKeyPayload): void {
   const keys = chordKeys(payload);
   const action = keys ? browserChildKeyAction(keys) : "replay";
@@ -282,8 +308,11 @@ export function handleChildKey(store: Store, payload: ChildKeyPayload): void {
   if (action === "replay") {
     const wasPending = store.get(leaderPendingAtom) !== null;
     replay(payload);
+    const pageTab = sessionId ? activeWebviewTab(store, sessionId) : null;
     if (!wasPending && store.get(leaderPendingAtom) !== null) {
-      noteLeaderStartedFromPage(sessionId ? activeWebviewTab(store, sessionId) : null);
+      noteLeaderStartedFromPage(pageTab);
+    } else if (pageTab && isOverlayChord(payload)) {
+      overlayWatch = startOverlayWatch(pageTab);
     }
     return;
   }
@@ -357,6 +386,7 @@ export function useBrowserChildViews(panelShown: boolean): void {
 
   useEffect(() => {
     const chords = buildIntercepts(registry, effectiveOverrides);
+    overlayChords = chords;
     let cancelled = false;
     void startChildViews(store).then((supported) => {
       if (!supported || cancelled) return;
@@ -379,7 +409,7 @@ export function useBrowserChildViews(panelShown: boolean): void {
   }, [store]);
 
   useEffect(() => {
-    const unsubscribeLeader = onLeaderAborted(() => refocusAfterLeaderAbort(focusPage));
+    const unsubscribeLeader = onLeaderAborted(() => refocusAfterLeaderAbort(requestPageFocus));
     const unsubscribePending = store.sub(leaderPendingAtom, () => {
       if (store.get(leaderPendingAtom) === null) clearLeaderOrigin();
     });

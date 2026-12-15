@@ -93,6 +93,15 @@ sessions. Two mitigations, layered:
    native muscle memory for users who lean on those specific agent bindings
    constantly. Toggle in Settings → Keymap; see `docs/patterns.md` §1.4.
 
+### Browser page: `Ctrl+Shift+R`
+
+While a browser page holds focus, `Ctrl+Shift+R` is a hard reload of that page
+and `revise-or-resolve` does not run: the browser chord wins in
+`buildIntercepts` (the chord appears once, as kind `action`) and the key is
+replayed nowhere. Mitigation: click out of the page, open the palette or press
+`Ctrl+L` first; `revise-or-resolve` runs everywhere else, and the palette entry
+stays available.
+
 ## Mode-independent exceptions
 
 Three chord groups stay fixed regardless of `keyboard_ownership` — they aren't
@@ -108,11 +117,19 @@ part of the nergal/agent dispute this switch arbitrates:
   same reason as quake: the pane hosts a plain shell, not the agent CLI.
   Readline's `Ctrl+W` stays reachable via `leader .`. With the sidebar zone
   focused, `Ctrl+W` keeps its normal meaning (soft-close the session).
-- **Browser-iframe Tauri reserved set** — `Ctrl+T/W/Tab/Shift+Tab`, `F5`,
-  `Ctrl+R`, and `Ctrl+Shift+0` (`browser:toggle-mode`) are registered as
-  OS-level globals in `src-tauri/src/browser.rs` (`RESERVED_SHORTCUTS`) so
-  they fire even while a cross-origin `<iframe>` traps keyboard focus —
-  ordinary registry shortcuts (leader included) go silent there. `Ctrl+Shift+0`
+- **Browser-iframe Tauri reserved set (iframe fallback only)** —
+  `Ctrl+T/W/Tab/Shift+Tab`, `F5`, `Ctrl+R`, and `Ctrl+Shift+0`
+  (`browser:toggle-mode`) are registered as OS-level globals in
+  `src-tauri/src/browser.rs` (`RESERVED_SHORTCUTS`) so they fire even while a
+  cross-origin `<iframe>` traps keyboard focus — ordinary registry shortcuts
+  (leader included) go silent there. A native page view (the default on Linux)
+  does not use this set: its GTK key filter intercepts the chords the frontend
+  pushes with `browser_webview_set_key_intercepts` (`buildIntercepts` in
+  `src/lib/browser/keyIntercepts.ts`, rebuilt from the resolved registry, so a
+  rebound shortcut is followed). Chords outside that set, such as `Ctrl+B`,
+  `Ctrl+S`, `Ctrl+Enter` and the editing chords, reach the page. `Alt+ArrowLeft`
+  and `Alt+ArrowRight` stay in the set as zone moves, so they keep moving zone
+  focus from a page. `Ctrl+Shift+0`
   is a deliberate survivor here even though the *global* zen shortcut moved to
   `leader 0`: it's a different mechanism (OS-level bypass, iframe-scoped) kept
   alive specifically because the registry can't reach the iframe.

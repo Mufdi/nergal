@@ -60,7 +60,7 @@ export function BrowserTabStrip({ sessionId }: Props) {
                   {tab.label}
                 </TooltipTrigger>
                 {tab.url ? (
-                  <TooltipContent side="bottom" className="text-[10px]">
+                  <TooltipContent side="top" className="text-[10px]">
                     {tab.url}
                   </TooltipContent>
                 ) : null}
@@ -81,7 +81,7 @@ export function BrowserTabStrip({ sessionId }: Props) {
                 >
                   <X size={10} />
                 </TooltipTrigger>
-                <TooltipContent side="bottom" className="text-[10px]">Close tab</TooltipContent>
+                <TooltipContent side="top" className="text-[10px]">Close tab</TooltipContent>
               </Tooltip>
             </div>
           );
@@ -100,7 +100,7 @@ export function BrowserTabStrip({ sessionId }: Props) {
         >
           <Plus size={12} />
         </TooltipTrigger>
-        <TooltipContent side="bottom" className="text-[10px]">New tab</TooltipContent>
+        <TooltipContent side="top" className="text-[10px]">New tab</TooltipContent>
       </Tooltip>
     </div>
   );

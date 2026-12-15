@@ -1,3 +1,3 @@
-export function visiblePorts(_ports: number[], _appPort: number): number[] {
-  throw new Error("not implemented");
+export function visiblePorts(ports: number[], appPort: number | null): number[] {
+  return ports.filter((port) => port !== appPort);
 }

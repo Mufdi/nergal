@@ -167,6 +167,7 @@ export function CommandPalette() {
 
   return (
     <div
+      data-nergal-overlay=""
       className="fixed inset-0 z-50 flex justify-center pt-[20vh]"
       onClick={() => {
         setOpen(false);
@@ -174,7 +175,7 @@ export function CommandPalette() {
         requestAnimationFrame(() => terminalService.focusActive());
       }}
     >
-      <div className="fixed inset-0 bg-scrim nergal-blur-md" />
+      <div data-nergal-overlay="" className="fixed inset-0 bg-scrim nergal-blur-md" />
       <div
         className="nergal-glow relative z-10 w-full max-w-lg rounded-lg border-2 border-primary bg-card shadow-lg max-h-[70vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}

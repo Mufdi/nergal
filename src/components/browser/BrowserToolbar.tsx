@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,20 +9,27 @@ import {
   Globe,
   Sun,
   Moon,
+  X,
 } from "lucide-react";
 import {
   browserActiveTabAtom,
+  browserAppPortAtom,
   browserColorSchemeForSessionAtom,
   browserGoBackAction,
   browserGoForwardAction,
   browserModeForSessionAtom,
   browserNavigateAction,
   browserNewTabAction,
+  browserNoticeAtom,
   browserReloadAction,
   browserSetColorSchemeAction,
   browserSetModeAction,
+  browserWebviewSupportedAtom,
   localhostPortsAtom,
 } from "@/stores/browser";
+import { invoke } from "@/lib/tauri";
+import { visiblePorts } from "@/lib/browser/portsList";
+import { colorToggleVisible, effectiveRender } from "@/lib/browser/renderBackend";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 interface Props {
@@ -36,7 +43,10 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
   const activeTab = useAtomValue(browserActiveTabAtom);
   const mode = useAtomValue(browserModeForSessionAtom);
   const colorScheme = useAtomValue(browserColorSchemeForSessionAtom);
-  const ports = useAtomValue(localhostPortsAtom);
+  const appPort = useAtomValue(browserAppPortAtom);
+  const ports = visiblePorts(useAtomValue(localhostPortsAtom), appPort);
+  const supported = useAtomValue(browserWebviewSupportedAtom);
+  const [notice, setNotice] = useAtom(browserNoticeAtom);
   const navigate = useSetAtom(browserNavigateAction);
   const newTab = useSetAtom(browserNewTabAction);
   const goBack = useSetAtom(browserGoBackAction);
@@ -47,6 +57,8 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
 
   const url = activeTab?.url ?? "";
   const tabId = activeTab?.id ?? null;
+  const render = effectiveRender(activeTab?.render, supported);
+  const nativePage = render === "webview" && activeTab?.render === "webview";
 
   const [draft, setDraft] = useState(url);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +78,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
       if (!node) return;
       node.focus();
       node.select();
+      Promise.resolve(invoke("browser_webview_focus_host")).catch(() => {});
     }
     document.addEventListener("nergal:browser-focus-url", focusUrl);
     return () => document.removeEventListener("nergal:browser-focus-url", focusUrl);
@@ -109,18 +122,19 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
   const activePort = matchLocalhostPort(url);
 
   return (
+    <>
     <div className="flex items-center gap-1 border-b border-border/60 bg-card/40 px-2 py-1.5">
       <ToolbarButton
         title="Back"
         onClick={() => tabId && goBack({ sessionId, tabId })}
-        disabled={!tabId || (activeTab?.back.length ?? 0) === 0}
+        disabled={!tabId || (nativePage ? !activeTab?.canBack : (activeTab?.back.length ?? 0) === 0)}
       >
         <ArrowLeft size={14} />
       </ToolbarButton>
       <ToolbarButton
         title="Forward"
         onClick={() => tabId && goForward({ sessionId, tabId })}
-        disabled={!tabId || (activeTab?.forward.length ?? 0) === 0}
+        disabled={!tabId || (nativePage ? !activeTab?.canForward : (activeTab?.forward.length ?? 0) === 0)}
       >
         <ArrowRight size={14} />
       </ToolbarButton>
@@ -143,7 +157,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
           <Globe size={14} className={ports.length > 0 ? "text-primary/80" : undefined} />
         </ToolbarButton>
         {portMenuOpen && (
-          <div className="absolute left-0 top-full z-50 mt-1 min-w-44 rounded-md border border-border/60 bg-popover p-1 shadow-md">
+          <div data-nergal-overlay="" className="absolute left-0 top-full z-50 mt-1 min-w-44 rounded-md border border-border/60 bg-popover p-1 shadow-md">
             {ports.length === 0 ? (
               <div className="px-2 py-1.5 text-[11px] text-muted-foreground">
                 No localhost dev servers detected.
@@ -194,6 +208,11 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
                   commit();
                 }
               }}
+              onFocus={() => {
+                if (nativePage && tabId) {
+                  Promise.resolve(invoke("browser_webview_release_focus", { tabId })).catch(() => {});
+                }
+              }}
               spellCheck={false}
               placeholder="http://localhost:5173"
               className={`mx-1 h-7 flex-1 rounded-md border bg-background px-2 text-xs font-mono outline-none ring-1 ring-transparent transition focus:ring-primary/40 ${
@@ -203,22 +222,24 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
           }
         />
         {error ? (
-          <TooltipContent side="bottom" className="text-[10px]">
+          <TooltipContent side="top" className="text-[10px]">
             {error}
           </TooltipContent>
         ) : null}
       </Tooltip>
-      <ToolbarButton
-        title={colorScheme === "dark" ? "Switch to light" : "Switch to dark"}
-        onClick={() =>
-          setColorScheme({
-            sessionId,
-            scheme: colorScheme === "dark" ? "light" : "dark",
-          })
-        }
-      >
-        {colorScheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-      </ToolbarButton>
+      {colorToggleVisible(render) && (
+        <ToolbarButton
+          title={colorScheme === "dark" ? "Switch to light" : "Switch to dark"}
+          onClick={() =>
+            setColorScheme({
+              sessionId,
+              scheme: colorScheme === "dark" ? "light" : "dark",
+            })
+          }
+        >
+          {colorScheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+        </ToolbarButton>
+      )}
       <ToolbarButton
         title={mode === "dock" ? "Pop out to floating window" : "Return to dock"}
         onClick={() =>
@@ -228,6 +249,23 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         {mode === "dock" ? <ExternalLink size={14} /> : <Minimize2 size={14} />}
       </ToolbarButton>
     </div>
+    {notice && (
+      <div
+        role="status"
+        className="flex items-center justify-between gap-2 border-b border-border/60 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground"
+      >
+        <span>{notice}</span>
+        <button
+          type="button"
+          onClick={() => setNotice(null)}
+          aria-label="Dismiss notice"
+          className="grid h-5 w-5 place-items-center rounded text-muted-foreground/70 hover:bg-secondary/60 hover:text-foreground"
+        >
+          <X size={10} />
+        </button>
+      </div>
+    )}
+    </>
   );
 }
 
@@ -286,7 +324,7 @@ function ToolbarButton({
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent side="bottom" className="text-[10px]">{title}</TooltipContent>
+      <TooltipContent side="top" className="text-[10px]">{title}</TooltipContent>
     </Tooltip>
   );
 }

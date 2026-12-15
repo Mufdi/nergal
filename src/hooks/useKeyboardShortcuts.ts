@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useAtomValue } from "jotai";
 import { shouldYieldToAgent, yieldToAgent } from "@/lib/agentYield";
+import { releaseBrowserPageFocus } from "@/lib/browser/releaseFocus";
+import { elementOf } from "@/lib/dom";
 import { zoneOf } from "@/lib/focusZoneSync";
 import {
   resolvedShortcutsAtom,
@@ -86,8 +88,8 @@ export function useKeyboardShortcuts() {
           }
           e.preventDefault();
           e.stopPropagation();
-          const rawTarget = e.target as HTMLElement | null;
-          const inQuakeZone = !!rawTarget?.closest("[data-focus-zone='quake']") || appStore.get(focusZoneAtom) === "quake";
+          const rawEl = elementOf(e.target);
+          const inQuakeZone = !!rawEl?.closest("[data-focus-zone='quake']") || appStore.get(focusZoneAtom) === "quake";
           const region = inQuakeZone ? "quake" : "center";
           terminalService.sendSpecialKeyToActive(e.code, e.key, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, region);
           terminalService.focusActive(region, { force: true });
@@ -129,6 +131,7 @@ export function useKeyboardShortcuts() {
             e.stopPropagation();
             cancelLeaderPending();
             resolution.action.handler();
+            releaseBrowserPageFocus();
             return;
         }
       }
@@ -142,7 +145,7 @@ export function useKeyboardShortcuts() {
       // - Target in another text input / CodeMirror → native Tab behavior.
       // - Anywhere else → consume silently (no browser focus traversal).
       if (e.code === "Tab" && !e.ctrlKey && !e.altKey) {
-        const target = e.target as HTMLElement | null;
+        const target = elementOf(e.target);
         if (isFindBarEvent(target)) return;
         const terminalZone = target?.closest("[data-focus-zone='terminal']");
         if (terminalZone) {
@@ -182,7 +185,7 @@ export function useKeyboardShortcuts() {
       // opens a new one (terminal-emulator muscle memory; plain Ctrl+T
       // belongs to the shell itself).
       {
-        const target = e.target as HTMLElement | null;
+        const target = elementOf(e.target);
         if (target?.closest("[data-focus-zone='quake']") && e.ctrlKey && !e.altKey) {
           if (!e.shiftKey && e.code === "KeyW") {
             e.preventDefault();
@@ -215,7 +218,7 @@ export function useKeyboardShortcuts() {
       // working as global controls.
       const scratchpadOpen = appStore.get(scratchpadOpenAtom);
       if (scratchpadOpen) {
-        const target = e.target as HTMLElement | null;
+        const target = elementOf(e.target);
         const inScratchpad = !!target?.closest('[data-floating-panel-id="scratchpad"]');
         if (inScratchpad) {
           if (e.ctrlKey && !e.altKey && e.code === "Tab") {
@@ -269,8 +272,9 @@ export function useKeyboardShortcuts() {
 
       // The session menu is a modal popup in a portal, outside every focus zone;
       // without this its keys reach zone handlers and global chords underneath.
+      const menuEl = elementOf(e.target);
       const menuOwnsKeys =
-        (e.target as HTMLElement | null)?.closest?.('[role="menu"]') != null ||
+        menuEl?.closest('[role="menu"]') != null ||
         document.activeElement?.closest('[role="menu"]') != null;
       if (menuOwnsKeys) return;
 
@@ -288,7 +292,7 @@ export function useKeyboardShortcuts() {
       }
 
       // Let CodeMirror handle Ctrl+S when editor is focused
-      const target = e.target as HTMLElement | null;
+      const target = elementOf(e.target);
       const inEditor = target?.closest(".cm-editor") != null;
       // Ctrl+Enter is a submit gesture in non-terminal text fields (stash
       // message, commit message, PR comment) — those scoped handlers win.
@@ -384,7 +388,7 @@ export function useKeyboardShortcuts() {
           // can lag DOM focus. Only the terminal's input textarea forwards keys
           // to the PTY, so a key yielded from any other element is lost. The
           // mark keeps the terminal's pass-through table from dropping it.
-          const yieldTarget = e.target as HTMLElement | null;
+          const yieldTarget = elementOf(e.target);
           if (shouldYieldToAgent({
             ownership: appStore.get(configAtom).keyboard_ownership ?? "nergal",
             scope: action.scope,

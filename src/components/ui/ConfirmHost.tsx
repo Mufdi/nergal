@@ -73,6 +73,7 @@ export function ConfirmHost() {
         <DialogContent
           showCloseButton={false}
           tabIndex={-1}
+          data-nergal-overlay=""
           className="max-w-sm"
           onKeyDownCapture={(e) => {
             // Capture phase so Enter confirms even though focus rests on Cancel:

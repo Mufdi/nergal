@@ -96,3 +96,23 @@ Counts: `cargo test` lib 3900 passed, 0 failed, 6 ignored; `cargo clippy --all-t
 Tasks 5.1-5.8 written as failing vitest tests with signature-only stubs. `pnpm test`: before 2372 passed in 260 files; after 2372 passed and 52 failed in 10 new files, all new, each on `not implemented` or an assertion. `pnpm exec tsc --noEmit` is clean. The 10 test files are locked in `.red-tests`.
 
 Signature choices the build must follow: `blockingOverlays(candidates, slot)` takes pure `{selector, rect, insideSlot, floatingPanelId}` records because vitest runs in node without a DOM; `nextChildSeq(tabId)` with `resetChildSeq()`; `toasterPosition(visibleChildren: number)`; `visiblePorts(ports, appPort)`; `browserPageEventAction` takes `{sessionId, event}`; `buildIntercepts(registry, overrides)` returns `{ctrl, shift, alt, meta?, code, kind}[]`; `replayTarget()` lives in `keyIntercepts.ts`.
+
+## Build (FRI-695, 2026-12-15)
+
+Task 5.9 and group 6 (6.1-6.5) done. Counts: `pnpm test` before 2372 passed + 52 red, after 2424 passed in 270 files, 0 failed; `pnpm exec tsc --noEmit` clean. No locked file changed, `src-tauri/` untouched, cargo not run.
+
+Files: `src/lib/dom.ts`, `src/lib/browser/{childState,overlayBlock,renderBackend,childSeq,toasterPosition,keyIntercepts,portsList}.ts`, new `src/lib/browser/releaseFocus.ts`, `browserPageEventAction` and the new atoms and actions in `src/stores/browser.ts`, `BrowserIframeView.tsx`, `WebviewSlot.tsx`, `BrowserPanel.tsx`, `BrowserHost.tsx`, `BrowserToolbar.tsx`, new `useBrowserChildViews.ts` (the sync loop, overlay scan, key intercept push and event handlers), the `elementOf` guards in `useKeyboardShortcuts.ts`, the `data-nergal-overlay` markers and tooltip sides, `Workspace.tsx` toaster position, and docs `architecture.md`, `patterns.md` (§1.2 note, new §16), `shortcuts.md`.
+
+Deviations and choices:
+- `useBrowserChildViews.ts` holds the host logic instead of growing `BrowserHost.tsx`; `BrowserHost` calls it with its `visible` flag.
+- `data-nergal-overlay` on `FloatingPanel` sits on the card, not on the `fixed inset-0` wrapper (the wrapper would always cover the slot). The which-key marker is on the inner card for the same reason, the quake root carries it only while its slide phase is not `hidden`, and the editors dropdown and `TabBar` overflow markers are on the menu, not on the transparent click-away scrim.
+- `browserCloseTabAction` closes the backend view for any tab whose render is not `iframe` (not only `webview`), so a tab closed while its open is in flight is still closed (the backend treats an unknown or pending tab as a no-op or `AfterCreation`).
+- `WebviewSlot` is rendered only for the active tab, so the slot query finds exactly one element.
+- Effective render is `effectiveRender(tab.render, supported)`; `render: "webview"` is written only after `browser_webview_open` succeeds, and store actions (navigate, history, close) branch on that stored value.
+- New store atoms: `browserWebviewSupportedAtom`, `browserChildVisibleAtom`, `browserNoticeAtom`, `browserAppPortAtom`, plus `browserSetRenderAction` and `browserMarkIframeFallbackAction`.
+- `buildIntercepts` gets the resolved registry and the overrides without locked ids, because the resolved registry already holds the rebound keys.
+- The key intercept kinds: leader and palette `overlay`; `Ctrl+L`, the four zone-focus chords, quake, shell pane and every `Ctrl+Shift+{key}` `move`; `Ctrl+1..9` and the tab family `action`. Task text and tests fix these; any other kind choice is untested.
+
+Only the walk can verify: the real page rectangle under dock and floating modes and while resizing, overlay hiding and restoring for palette, which-key, ports menu, floating panels, quake and fullscreen terminal, `Ctrl+K`, leader and `Ctrl+L` from inside a page, browser chords from a page and the focus move after `Ctrl+Tab`, the `Ctrl+Shift+R` hard reload, `Alt+Arrow` zone moves from a page, the URL bar focus hand-off, toasts landing bottom-left beside the dock, the fallback notice and the blocked-download notice, `window.open` opening a tab, session switch keeping page state, and the iframe fallback on a non-Linux target.
+
+Security nit (frontend side, added to the Build section): `useBrowserChildViews` subscribes to `focusZoneAtom` and calls `releaseBrowserPageFocus` (`browser_webview_release_focus` for the active webview tab) when `shouldReleasePageFocus(previous, next)` says the zone moved away from the browser panel zone (`src/lib/browser/focusRelease.ts`, test `focusRelease.test.ts`). Assumption for the walk: the page counts as zone `panel`; confirm that a floating browser and terminal clicks both flip `focusZoneAtom`, and that typing in the terminal after an overlay closes never reaches the page.

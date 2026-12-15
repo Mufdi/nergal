@@ -774,7 +774,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             {dropdownOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setDropdownOpen(false)} />
-                <div className="absolute right-0 top-full z-50 mt-1 w-44 rounded border border-border bg-card py-1 shadow-lg">
+                <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-44 rounded border border-border bg-card py-1 shadow-lg">
                   {available.map((editor) => (
                     <button
                       key={editor.id}

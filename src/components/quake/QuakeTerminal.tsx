@@ -174,6 +174,7 @@ export function QuakeTerminal() {
     <div
       ref={overlayRef}
       data-focus-zone="quake"
+      data-nergal-overlay={phase === "hidden" ? undefined : ""}
       style={{ height }}
       // z-[45]: above the BrowserHost iframe (portaled to body at z-40),
       // below dialogs/zen (z-50+).

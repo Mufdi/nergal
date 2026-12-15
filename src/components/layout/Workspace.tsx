@@ -1,3 +1,5 @@
+import { toasterPosition } from "@/lib/browser/toasterPosition";
+import { browserChildVisibleAtom } from "@/stores/browser";
 import { useState, useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { settingsOpenAtom } from "@/stores/config";
@@ -61,6 +63,7 @@ export function Workspace() {
 
   const [settingsOpen, setSettingsOpen] = useAtom(settingsOpenAtom);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const browserChildVisible = useAtomValue(browserChildVisibleAtom);
   const rightCollapsedMap = useAtomValue(rightPanelCollapsedMapAtom);
   const setRightCollapsedMap = useSetAtom(rightPanelCollapsedMapAtom);
   const expandSignal = useAtomValue(expandRightPanelAtom);
@@ -424,6 +427,7 @@ export function Workspace() {
                     : "flex-1 min-h-0 overflow-visible"
                 }
                 data-focus-zone="terminal"
+                data-nergal-overlay={terminalFullscreen ? "" : undefined}
                 onMouseDown={() => {
                   setFocusZone("terminal");
                   terminalService.focusActive();
@@ -461,7 +465,7 @@ export function Workspace() {
       <WhichKeyPopover />
 
       <ZenMode />
-      <Toaster position="bottom-right" />
+      <Toaster position={toasterPosition(browserChildVisible)} />
       <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
       <CommandPalette />
       <ShipDialog />

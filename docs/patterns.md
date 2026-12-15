@@ -53,6 +53,17 @@ reference.
 | **Leader** | `Ctrl+Space` then `{key}` | **ACTION verb** / secondary surface (the long tail) | two discrete presses, 2 s timeout, which-key popover after a 150 ms hesitation; flat namespace in v1 (`leader p`, `leader m`, …) — see §1.3 |
 | **App-scope** | a subset of Core/Surfaces keys | yields to the agent CLI when disputed | `Ctrl+B/W/S/L`, `Alt+↑/↓` — gated by `keyboard_ownership`, §1.4 |
 
+**Browser pages intercept a narrow chord set.** A native browser page is a
+separate GTK widget, so its keys never reach the webview's key handlers. The
+frontend pushes the chords Nergal owns (leader, `Ctrl+K`, `Ctrl+L`, the
+`Ctrl+Tab` family, `Ctrl+1..9`, the four zone-focus chords, the
+`Ctrl+Shift+{key}` surfaces, quake and shell pane, plus the eight browser
+chords) and each carries a kind: `overlay` and `move` hand focus to the host,
+`action` leaves it on the page. Every other chord reaches the page. Browser
+chords call the browser atom actions; the rest are replayed as a `keydown` on
+`document.body`, so the dispatcher's `elementOf(e.target)` guards must hold for
+any target. See `docs/shortcuts.md` for the `Ctrl+Shift+R` shadow.
+
 **Palette-only** entries (`keys: ""`, e.g. provider-status) have no keyboard
 binding at all — reachable only from the command palette. The keymap editor
 shows them as a fifth group alongside the four layers above.
@@ -674,6 +685,32 @@ switch makes the snapshot stale. The bar's own keys (`Enter`, `Shift+Enter`, `Es
 `Tab`) stay inside it and never reach the PTY. A triple click selects and copies
 the whole logical line (the chain of wrapped rows) and is not reported to a
 mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts`.
+
+## 16. Browser page views: overlay marker and no toasts over the page
+
+A native browser page is drawn by the OS above the whole React tree, so no
+`z-index` can put a Nergal overlay over it. `BrowserHost` instead hides the
+page while an overlay intersects the page slot, and restores it when the overlay
+goes. Mark an overlay for that scan:
+
+- Anything with `role="dialog"`, `alertdialog`, `menu` or `listbox` is found by
+  its role.
+- An overlay with none of those roles carries `data-nergal-overlay`: the command
+  palette wrapper and scrim, which-key, the search modal, the confirm dialog,
+  the toolbar ports menu, every `FloatingPanel` card except `panelId="browser"`,
+  the fullscreen terminal container (only while fullscreen), the quake root
+  (while it is not hidden), the `TabBar` overflow list and the editors dropdown.
+  A new roleless popup, scrim or panel that can cover the browser slot must
+  carry the marker or the page will draw over it.
+- Tooltips are not scanned. Tooltips inside the browser panel use `side="top"`
+  so they do not flicker the page.
+- Toasts cannot appear over the page: `Toaster` moves to `bottom-left` while a
+  page is visible (`browserChildVisibleAtom`, `toasterPosition`). Browser
+  notices (fallback, blocked download) use the inline notice row of the toolbar,
+  never a toast.
+
+Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
+`src/components/browser/useBrowserChildViews.ts` (the scan and the state push).
 
 ---
 

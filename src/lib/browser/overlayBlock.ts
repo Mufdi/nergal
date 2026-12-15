@@ -7,12 +7,22 @@ export interface OverlayCandidate {
   floatingPanelId: string | null;
 }
 
-export const OVERLAY_SELECTORS: string[] = [];
+export const OVERLAY_SELECTORS: string[] = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  "[data-nergal-overlay]",
+];
 
-export function rectsIntersect(_a: Rect, _b: Rect): boolean {
-  throw new Error("not implemented");
+export function rectsIntersect(a: Rect, b: Rect): boolean {
+  return a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0
+    && a.x < b.x + b.w && a.x + a.w > b.x
+    && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-export function blockingOverlays(_candidates: OverlayCandidate[], _slot: Rect): OverlayCandidate[] {
-  throw new Error("not implemented");
+export function blockingOverlays(candidates: OverlayCandidate[], slot: Rect): OverlayCandidate[] {
+  return candidates.filter(
+    (c) => !c.insideSlot && c.floatingPanelId !== "browser" && rectsIntersect(c.rect, slot),
+  );
 }

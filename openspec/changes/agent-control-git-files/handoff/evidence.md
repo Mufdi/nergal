@@ -51,3 +51,9 @@ Adversarial and security reviews of `cfdb83d0..f08af84d` both FAILed; the fixer 
 - `annotation_tests::a_spec_key_without_a_slash_is_accepted_as_stored_by_the_panel` → `a_spec_key_without_a_slash_is_invalid`: the panel always builds `<change>/<path>` (`src/components/spec/SpecPanel.tsx:125`), so the spec's shape rule holds; `check_args` refuses other keys with `invalid_args` before any dialog.
 - `ship_tests` stubs of `gh pr view` now return `headRefOid`, `headRefName`, `baseRefName` and `author`: the merge precheck fails closed when the head fields are missing (security I3), and a real `gh` always returns them.
 - Spec text: the "A failed local merge is not ok" scenario says activity outcome `error`, matching the foundation spec and the locked `git_destructive_tests`.
+
+## Review rounds 2-3 (2026-12-15)
+
+- Round 2 fixes 21fe6fad, S-N1 user decision ce3eec63, round 3 fixes + pin sweep b3425c03 (records: the queue's reviews/agent-control-git-files/fixes-round2.md and fixes-round3.md, incl. the pin-sweep table). cargo 3762 / vitest 2372, clippy, fmt, tsc clean.
+- Gate 6b now counts 2 lines: the justified `too_many_arguments` allow above, and a false positive: `Iterator::skip` in the write-dialog tail (`.skip(chars.saturating_sub(TAIL_CHARS))`), not a skipped test.
+- Known residual races (fixes-round3.md): `git.push` pushes the branch name, not `<oid>:refs/heads/<branch>`, because the push core is shared with the Tauri UI; `git.stash.drop` compares then drops.

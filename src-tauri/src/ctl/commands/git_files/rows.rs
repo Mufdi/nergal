@@ -50,7 +50,10 @@ const PR_MERGE: Option<Precheck> = Some(Precheck::PrMerge);
 const PLAN_NOTE_DELETE: Option<Precheck> = Some(Precheck::PlanNoteDelete);
 const SPEC_NOTE_DELETE: Option<Precheck> = Some(Precheck::SpecNoteDelete);
 const PUBLISH: Option<Precheck> = Some(Precheck::Publish);
+const PUBLISH_MERGE: Option<Precheck> = Some(Precheck::PublishMerge);
+const PUBLISH_COMPLETE_MERGE: Option<Precheck> = Some(Precheck::PublishCompleteMerge);
 const PUBLISH_GH: Option<Precheck> = Some(Precheck::PublishGh);
+const PUBLISH_SHIP: Option<Precheck> = Some(Precheck::PublishShip);
 const STASH_ENTRY: Option<Precheck> = Some(Precheck::StashEntry);
 const NOTES_CLEAR: Option<Precheck> = Some(Precheck::NotesClear);
 const SPEC_NOTES_CLEAR: Option<Precheck> = Some(Precheck::SpecNotesClear);
@@ -215,7 +218,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Complete the pending merge",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        PUBLISH,
+        PUBLISH_COMPLETE_MERGE,
         30,
     ),
     effect(
@@ -228,7 +231,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        PUBLISH,
+        PUBLISH_MERGE,
         30,
     ),
     read(
@@ -355,7 +358,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        PUBLISH_GH,
+        PUBLISH_SHIP,
         60,
     ),
     read(

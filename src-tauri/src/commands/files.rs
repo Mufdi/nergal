@@ -493,7 +493,7 @@ pub(crate) fn write_file_core(
             content.len()
         ));
     }
-    let file_path = crate::fs_guard::resolve_within_base(root, path)?;
+    let file_path = crate::fs_guard::resolve_within_base_strict(root, path)?;
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

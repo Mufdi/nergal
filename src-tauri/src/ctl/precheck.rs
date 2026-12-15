@@ -140,7 +140,10 @@ pub async fn run(
         | Precheck::PlanNoteDelete
         | Precheck::SpecNoteDelete
         | Precheck::Publish
+        | Precheck::PublishMerge
+        | Precheck::PublishCompleteMerge
         | Precheck::PublishGh
+        | Precheck::PublishShip
         | Precheck::StashEntry
         | Precheck::NotesClear
         | Precheck::SpecNotesClear

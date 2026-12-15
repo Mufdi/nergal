@@ -71,16 +71,15 @@ pub fn reject_plan(session_id: String, state: State<'_, SharedPlanState>) -> Res
 
 /// Persists in-place edits to disk if the plan was modified, mirroring
 /// `save_plan`'s propagation so a failed write aborts the caller before a
-/// decision is sent for the still-stale-on-disk content. `no_follow` is the ctl form: the plan
-/// file may have been swapped for a symlink since `plan.save`, and a decision must not write
-/// through it; the panel keeps its plain write.
-fn save_plan_edits_if_dirty(runtime: &mut PlanManager, no_follow: bool) -> Result<(), String> {
+/// decision is sent for the still-stale-on-disk content. The plan file may have been swapped for
+/// a symlink since a ctl `plan.save`, so a decision never writes through one, from either caller.
+fn save_plan_edits_if_dirty(runtime: &mut PlanManager) -> Result<(), String> {
     for plan in [runtime.review_plan.as_ref(), runtime.current_plan.as_ref()]
         .into_iter()
         .flatten()
         .filter(|plan| plan.content != plan.original)
     {
-        crate::fs_guard::write_file(&plan.path, plan.content.as_bytes(), no_follow)
+        crate::fs_guard::write_no_follow(&plan.path, plan.content.as_bytes())
             .map_err(|e| format!("writing plan edits: {}: {e}", plan.path.display()))?;
     }
     Ok(())
@@ -137,7 +136,7 @@ pub(crate) fn submit_plan_decision_core(
 ) -> Result<(), String> {
     if let Ok(mut mgr) = plans.lock() {
         let runtime = mgr.get_or_create(session_id);
-        save_plan_edits_if_dirty(runtime, pinned_path.is_some())?;
+        save_plan_edits_if_dirty(runtime)?;
     }
 
     let decision = if approved {
@@ -282,6 +281,22 @@ mod plan_edit_save_tests {
         mgr
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_decision_never_writes_through_a_plan_swapped_for_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan_path = dir.path().join("plan.md");
+        let victim = dir.path().join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &plan_path).unwrap();
+        let mut mgr = dirty_plan(dir.path().to_path_buf(), plan_path);
+
+        let result = save_plan_edits_if_dirty(&mut mgr);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    }
+
     #[test]
     fn unedited_plan_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
@@ -289,7 +304,7 @@ mod plan_edit_save_tests {
         let mut mgr = PlanManager::new(dir.path().to_path_buf());
         mgr.set_plan(plan_path.clone(), "same".to_string());
 
-        assert!(save_plan_edits_if_dirty(&mut mgr, false).is_ok());
+        assert!(save_plan_edits_if_dirty(&mut mgr).is_ok());
         assert!(!plan_path.exists(), "no write when content == original");
     }
 
@@ -299,7 +314,7 @@ mod plan_edit_save_tests {
         let plan_path = dir.path().join("plan.md");
         let mut mgr = dirty_plan(dir.path().to_path_buf(), plan_path.clone());
 
-        assert!(save_plan_edits_if_dirty(&mut mgr, false).is_ok());
+        assert!(save_plan_edits_if_dirty(&mut mgr).is_ok());
         assert_eq!(std::fs::read_to_string(&plan_path).unwrap(), "edited");
     }
 
@@ -319,7 +334,7 @@ mod plan_edit_save_tests {
         let plan_path = missing_parent.join("plan.md");
         let mut mgr = dirty_plan(dir.path().to_path_buf(), plan_path);
 
-        let result = save_plan_edits_if_dirty(&mut mgr, false);
+        let result = save_plan_edits_if_dirty(&mut mgr);
         assert!(
             result.is_err(),
             "save failure must surface as Err, not be discarded"

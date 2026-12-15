@@ -13,7 +13,19 @@ pub(super) struct RepoState {
     pub subject: String,
     pub branch: String,
     pub merge_head: String,
-    pub target: String,
+    pub target: Option<String>,
+    pub index: Option<IndexState>,
+}
+
+pub(super) struct IndexState {
+    pub hash: String,
+    pub staged: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Want {
+    pub target: Option<String>,
+    pub index: bool,
 }
 
 fn git_line(cwd: &Path, args: &[&str]) -> String {
@@ -27,42 +39,49 @@ fn git_line(cwd: &Path, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn repo_state(cwd: &Path, target: Option<&str>) -> RepoState {
+pub(super) fn repo_state(cwd: &Path, want: &Want) -> RepoState {
     RepoState {
         head: git_line(cwd, &["rev-parse", "HEAD"]),
         subject: git_line(cwd, &["log", "-1", "--format=%s"]),
         branch: git_line(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]),
         merge_head: git_line(cwd, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]),
-        target: target
-            .map(|name| {
-                git_line(
-                    cwd,
-                    &["rev-parse", "-q", "--verify", &format!("refs/heads/{name}")],
-                )
-            })
-            .unwrap_or_default(),
+        target: want.target.as_deref().map(|name| {
+            git_line(
+                cwd,
+                &["rev-parse", "-q", "--verify", &format!("refs/heads/{name}")],
+            )
+        }),
+        index: want.index.then(|| IndexState {
+            hash: fingerprint(&git_line(cwd, &["ls-files", "-s"])),
+            staged: git_line(cwd, &["diff", "--cached", "--name-only"])
+                .lines()
+                .count(),
+        }),
     }
 }
 
 pub(super) async fn state_pooled(
     ctx: &DaemonContext,
     cwd: &Path,
-    target: Option<String>,
+    want: Want,
 ) -> Result<RepoState, CtlError> {
     let dir = cwd.to_path_buf();
-    read(ctx, Some(cwd), move || {
-        Ok(repo_state(&dir, target.as_deref()))
-    })
-    .await
+    read(ctx, Some(cwd), move || Ok(repo_state(&dir, &want))).await
 }
 
 pub(super) fn publish_pin(state: &RepoState) -> Value {
-    json!({
+    let mut pin = json!({
         "head": state.head,
         "branch_now": state.branch,
         "merge_head": state.merge_head,
-        "target_oid": state.target,
-    })
+    });
+    if let Some(target) = &state.target {
+        pin["target_oid"] = json!(target);
+    }
+    if let Some(index) = &state.index {
+        pin["index"] = json!(index.hash);
+    }
+    pin
 }
 
 pub(super) fn changed_after_dialog() -> CtlError {
@@ -83,8 +102,14 @@ pub(super) async fn check_publish(
     let Some(pin) = pin.filter(|pin| pin.get("head").is_some()) else {
         return Ok(());
     };
-    let into = arg_str(args, "target_branch").map(str::to_string);
-    let now = state_pooled(ctx, &target.cwd, into).await?;
+    let want = Want {
+        target: pin
+            .get("target_oid")
+            .and(arg_str(args, "target_branch"))
+            .map(str::to_string),
+        index: pin.get("index").is_some(),
+    };
+    let now = state_pooled(ctx, &target.cwd, want).await?;
     if pin_matches(pin, &now) {
         return Ok(());
     }
@@ -93,9 +118,9 @@ pub(super) async fn check_publish(
 
 fn pin_matches(pin: &Value, now: &RepoState) -> bool {
     let wanted = publish_pin(now);
-    ["head", "branch_now", "merge_head", "target_oid"]
+    ["head", "branch_now", "merge_head", "target_oid", "index"]
         .iter()
-        .all(|key| pin[*key] == wanted[*key])
+        .all(|key| pin.get(*key) == wanted.get(*key))
 }
 
 pub(super) struct StashRow {

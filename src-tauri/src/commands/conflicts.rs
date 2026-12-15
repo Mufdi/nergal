@@ -81,7 +81,11 @@ pub(crate) fn conflict_resolve_with(
         let db = db.lock().map_err(|e| e.to_string())?;
         resolve_session_cwd(&db, session_id)?
     };
-    let abs = crate::fs_guard::resolve_within_base(&cwd, path)?;
+    let abs = if no_follow {
+        crate::fs_guard::resolve_within_base_strict(&cwd, path)?
+    } else {
+        crate::fs_guard::resolve_within_base(&cwd, path)?
+    };
     crate::fs_guard::write_file(&abs, merged.as_bytes(), no_follow)
         .map_err(|e| format!("failed to write: {e}"))?;
     let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());

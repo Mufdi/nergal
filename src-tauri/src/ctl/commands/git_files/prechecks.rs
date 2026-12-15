@@ -1,8 +1,10 @@
 use serde_json::{Value, json};
 
-use super::pins::{ids_fingerprint, publish_pin, stash_row, state_pooled};
+use super::pins::{Want, ids_fingerprint, publish_pin, stash_row, state_pooled};
 use super::plan::{active_plan, fingerprint, pending_decision};
-use super::util::{confine_relative, db_read, read_ctl, resolve_pooled, session_row_pooled};
+use super::util::{
+    arg_str, confine_relative, db_read, read_ctl, resolve_pooled, session_row_pooled,
+};
 use crate::commands::workspaces_sessions as sessions;
 use crate::ctl::CtlError;
 use crate::ctl::commands::blocking::{Pool, run_read};
@@ -34,8 +36,29 @@ pub async fn run(
         Precheck::PrMerge => pr_merge(ctx, caller, args).await,
         Precheck::PlanNoteDelete => plan_note_delete(ctx, caller, args).await,
         Precheck::SpecNoteDelete => spec_note_delete(ctx, args).await,
-        Precheck::Publish => publish(ctx, caller, args, false).await,
-        Precheck::PublishGh => publish(ctx, caller, args, true).await,
+        Precheck::Publish => publish(ctx, caller, args, false, Want::default()).await,
+        Precheck::PublishMerge => {
+            let want = Want {
+                target: arg_str(args, "target_branch").map(str::to_string),
+                index: false,
+            };
+            publish(ctx, caller, args, false, want).await
+        }
+        Precheck::PublishCompleteMerge => {
+            let want = Want {
+                target: None,
+                index: true,
+            };
+            publish(ctx, caller, args, false, want).await
+        }
+        Precheck::PublishGh => publish(ctx, caller, args, true, Want::default()).await,
+        Precheck::PublishShip => {
+            let want = Want {
+                target: None,
+                index: arg_str(args, "message").is_some(),
+            };
+            publish(ctx, caller, args, true, want).await
+        }
         Precheck::StashEntry => stash_entry(ctx, caller, args).await,
         Precheck::NotesClear => notes_clear(ctx, caller, args).await,
         Precheck::SpecNotesClear => spec_notes_clear(ctx, args).await,
@@ -613,20 +636,20 @@ async fn publish(
     caller: &CallerInfo,
     args: &Value,
     needs_gh: bool,
+    want: Want,
 ) -> Result<PrecheckOutcome, CtlError> {
     let (target, mut details) = resolved(ctx, caller, args).await?;
     if needs_gh {
         require_gh(ctx).await?;
     }
-    let into = args
-        .get("target_branch")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let state = state_pooled(ctx, &target.cwd, into).await?;
+    let state = state_pooled(ctx, &target.cwd, want).await?;
     details.push(detail(
         "Head commit",
         &format!("{} {}", short(&state.head), state.subject),
     ));
+    if let Some(index) = &state.index {
+        details.push(detail("Staged files", &index.staged.to_string()));
+    }
     let mut out = outcome(&target, details);
     with_pin(&mut out, publish_pin(&state));
     Ok(out)

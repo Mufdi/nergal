@@ -884,13 +884,13 @@ pub fn run() {
                     Err(e) => tracing::error!("window.set_icon failed: {e}"),
                 }
 
+                #[cfg(target_os = "linux")]
+                browser_webview::layout_linux::wrap_host_once(app.handle());
                 // BUG-01: a WebKitWebProcess crash (e.g. SIGILL from external
                 // browser-panel content) turns every shared webview — including
                 // the main UI — gray, and the Rust side never hears about it.
                 // Connect `web-process-terminated` so we at least log it and
                 // reload the webview to recover instead of staying a gray zombie.
-                #[cfg(target_os = "linux")]
-                browser_webview::layout_linux::wrap_host_once(app.handle());
                 #[cfg(target_os = "linux")]
                 {
                     use webkit2gtk::WebViewExt;

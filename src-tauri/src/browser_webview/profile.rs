@@ -48,3 +48,25 @@ pub fn workspace_for_session(db: &Database, session_id: &str) -> Result<String> 
         .map(|session| session.workspace_id)
         .ok_or_else(|| anyhow::anyhow!("session {session_id} not found"))
 }
+
+/// Cookies and sessions live under the profile, so the profile and the root that holds
+/// every profile must not inherit a permissive umask or an older loose mode.
+#[cfg(unix)]
+pub fn create_private_dir_all(profile_dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(profile_dir)?;
+    let root = profile_dir.parent();
+    for dir in [root, Some(profile_dir)].into_iter().flatten() {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn create_private_dir_all(profile_dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(profile_dir)
+}

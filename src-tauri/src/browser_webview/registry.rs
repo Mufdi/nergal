@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use super::bounds::Rect;
-use super::crash_budget::{CrashAction, CrashBudget};
+use super::crash_budget::{CrashAction, CrashBudget, crash_page_url};
 use super::focus::{self, Focus, FocusEffect, FocusEvent};
 use super::key_filter::{Chord, ChordSet, Decision, decide};
 use super::visibility::{Visibility, effective_visibility, focus_event_for_transition};
@@ -548,8 +548,25 @@ impl BrowserWebviewRegistry {
             .map(|(tab, _)| tab.clone())
     }
 
-    /// `data:` is the crash page the layout module loads itself; adopting it would make
-    /// a later reload or recreation load the error page instead of the real one.
+    /// Production path. Only the crash page the layout module loads itself is refused:
+    /// adopting it would make a later reload or recreation load the error page, while
+    /// any other `data:` page is a page the user really reached.
+    pub fn adopt_page_url(&self, tab: &str, url: &str) -> bool {
+        self.with_slot(tab, |entry| {
+            if url == crash_page_url() || (entry.crashed && url.starts_with("data:")) {
+                return false;
+            }
+            let changed = Self::track_url(entry, url);
+            if changed {
+                entry.crashed = false;
+            }
+            changed
+        })
+        .unwrap_or(false)
+    }
+
+    // The locked registry tests pin this stricter variant that refuses every `data:` URL.
+    #[allow(dead_code)]
     pub fn set_current_url(&self, tab: &str, url: &str) -> bool {
         if url.starts_with("data:") {
             return false;

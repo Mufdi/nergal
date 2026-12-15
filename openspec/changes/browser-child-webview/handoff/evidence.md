@@ -116,3 +116,12 @@ Deviations and choices:
 Only the walk can verify: the real page rectangle under dock and floating modes and while resizing, overlay hiding and restoring for palette, which-key, ports menu, floating panels, quake and fullscreen terminal, `Ctrl+K`, leader and `Ctrl+L` from inside a page, browser chords from a page and the focus move after `Ctrl+Tab`, the `Ctrl+Shift+R` hard reload, `Alt+Arrow` zone moves from a page, the URL bar focus hand-off, toasts landing bottom-left beside the dock, the fallback notice and the blocked-download notice, `window.open` opening a tab, session switch keeping page state, and the iframe fallback on a non-Linux target.
 
 Security nit (frontend side, added to the Build section): `useBrowserChildViews` subscribes to `focusZoneAtom` and calls `releaseBrowserPageFocus` (`browser_webview_release_focus` for the active webview tab) when `shouldReleasePageFocus(previous, next)` says the zone moved away from the browser panel zone (`src/lib/browser/focusRelease.ts`, test `focusRelease.test.ts`). Assumption for the walk: the page counts as zone `panel`; confirm that a floating browser and terminal clicks both flip `focusZoneAtom`, and that typing in the terminal after an overlay closes never reaches the page.
+
+## Review round 2 fixes
+
+- Important 1: `unstable` restored in `[dependencies]` tauri plus Nergal's own host edge-resize handler (`layout_linux.rs`, pure `edge_resize::edge_at`); guard test parses `Cargo.toml`.
+- Important 2: spec, proposal, design (Revision 3) and implementation aligned; `openspec validate browser-child-webview` valid.
+- Important 3: `ProfileCache` for per-profile `WebContext`; closing-widget and framing scenarios stay walk-only.
+- Nits 1-5 fixed except `browser_chord_action`, kept because the locked `key_filter_tests.rs` calls it; `set_current_url` kept for the locked registry tests, production uses `adopt_page_url`.
+- New tests in `src-tauri/src/browser_webview/review_fixes_r2_tests.rs`. clippy --all-targets -D warnings clean; cargo test 3913 passed, 0 failed, 6 ignored; fmt --check clean.
+- Security round 2 nits: page events coalesced per tab (100 ms, last state wins) with titles cut to 512 chars; main frame refuses `data:`/`blob:` except the crash page (WebKit response policy); `browser-profiles/` and profile dirs created and tightened to 0700. Spec scenarios added, design updated, `openspec validate` valid. cargo test 3925 passed, 0 failed, 6 ignored; clippy and fmt clean.

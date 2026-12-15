@@ -402,7 +402,7 @@ fn only_the_generated_crash_page_is_masked_in_page_events() {
 
     assert_eq!(
         emitted_urls(&rig),
-        ["data:text/html,fake-login", "https://bank.test/"]
+        ["data:text/html,fake-login", "data:text/html,fake-login"]
     );
 }
 

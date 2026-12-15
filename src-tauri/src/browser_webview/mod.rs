@@ -3,8 +3,11 @@
 
 pub mod bounds;
 pub mod commands;
+pub mod context_cache;
 pub mod crash_budget;
 pub mod create;
+pub mod delivery;
+pub mod edge_resize;
 pub mod focus;
 pub mod hooks;
 pub mod host;
@@ -13,6 +16,7 @@ pub mod key_filter;
 pub mod layout_linux;
 #[cfg(not(target_os = "linux"))]
 pub mod layout_stub;
+pub mod page_events;
 pub mod policy;
 pub mod profile;
 pub mod registry;
@@ -55,6 +59,10 @@ mod registry_phase2_tests;
 mod registry_tests;
 #[cfg(test)]
 mod review_fixes_api_tests;
+#[cfg(test)]
+mod review_fixes_r2_security_tests;
+#[cfg(test)]
+mod review_fixes_r2_tests;
 #[cfg(test)]
 mod review_fixes_tests;
 #[cfg(test)]

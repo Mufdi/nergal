@@ -1,5 +1,5 @@
-use std::sync::{Arc, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::json;
@@ -8,6 +8,7 @@ use super::commands::BrowserEnv;
 use super::crash_budget::crash_page_url;
 use super::focus::{FocusEffect, FocusEvent};
 use super::host::{ChildEvents, CreateSpec, PageEvent};
+use super::page_events::{EMIT_INTERVAL, PageEventCoalescer, Submit};
 use super::registry::CreationVerdict;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,11 +22,44 @@ pub enum CreateOutcome {
 /// registry and releases its lock before calling a hook or the emitter.
 pub struct ChildEventSink {
     env: BrowserEnv,
+    coalescer: Arc<Mutex<PageEventCoalescer>>,
 }
 
 impl ChildEventSink {
     pub fn new(env: BrowserEnv) -> Self {
-        Self { env }
+        Self::with_interval(env, EMIT_INTERVAL)
+    }
+
+    pub fn with_interval(env: BrowserEnv, interval: Duration) -> Self {
+        Self {
+            env,
+            coalescer: Arc::new(Mutex::new(PageEventCoalescer::new(interval))),
+        }
+    }
+
+    fn emit_page_event(env: &BrowserEnv, event: &PageEvent) {
+        env.emitter.emit_to(
+            "main",
+            "browser:page-event",
+            serde_json::to_value(event).unwrap_or_default(),
+        );
+    }
+
+    fn schedule_flush(&self, tab_id: String, wait: Duration) {
+        let env = self.env.clone();
+        let coalescer = self.coalescer.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            let held = coalescer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .flush(&tab_id, Instant::now());
+            if let Some(event) = held
+                && env.registry.exists(&tab_id)
+            {
+                Self::emit_page_event(&env, &event);
+            }
+        });
     }
 }
 
@@ -50,7 +84,7 @@ impl ChildEvents for ChildEventSink {
         if !registry.exists(&event.tab_id) {
             return;
         }
-        registry.set_current_url(&event.tab_id, &event.url);
+        registry.adopt_page_url(&event.tab_id, &event.url);
         let was_loading = registry
             .load_state(&event.tab_id)
             .is_some_and(|load| load.loading);
@@ -62,11 +96,17 @@ impl ChildEvents for ChildEventSink {
         {
             event.url = real;
         }
-        self.env.emitter.emit_to(
-            "main",
-            "browser:page-event",
-            serde_json::to_value(&event).unwrap_or_default(),
-        );
+        let tab_id = event.tab_id.clone();
+        let submitted = self
+            .coalescer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .submit(event, Instant::now());
+        match submitted {
+            Submit::Emit(event) => Self::emit_page_event(&self.env, &event),
+            Submit::FlushAfter(wait) => self.schedule_flush(tab_id, wait),
+            Submit::Held => {}
+        }
     }
 
     fn on_download(&self, view_label: &str, url: &str) {

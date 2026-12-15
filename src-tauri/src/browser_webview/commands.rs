@@ -80,6 +80,9 @@ pub fn open_tab(
     req: OpenRequest,
 ) -> Result<OpenOutcome, String> {
     let url = validate_url(&req.url)?;
+    if !env.policy.allows(&url) {
+        return Err(format!("navigation to {url} is not allowed"));
+    }
     let label = label_for_tab(&req.tab_id).map_err(stringify)?;
     let workspace_id = {
         let guard = db

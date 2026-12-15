@@ -6,7 +6,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Page content rendering
-The browser content SHALL be rendered by a Tauri child webview, one per non-blank tab, on Linux. A tab whose URL is blank (`about:blank` or empty) SHALL render the React blank homepage and SHALL NOT own a child webview. On every other target, and for any tab whose child webview cannot be created, the browser SHALL render the content in an `<iframe>` with restrictive sandbox attributes (the fallback). The `<iframe>` fallback SHALL keep `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"` and SHALL NOT have `allow-top-navigation` or `allow-pointer-lock`.
+The browser content SHALL be rendered by a raw `webkit2gtk::WebView` that Nergal builds and places (a "child webview" in this spec), one per non-blank tab, on Linux. A tab whose URL is blank (`about:blank` or empty) SHALL render the React blank homepage and SHALL NOT own a child webview. On every other target, and for any tab whose child webview cannot be created, the browser SHALL render the content in an `<iframe>` with restrictive sandbox attributes (the fallback). The `<iframe>` fallback SHALL keep `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"` and SHALL NOT have `allow-top-navigation` or `allow-pointer-lock`.
 
 #### Scenario: Linux tab renders in a child webview
 - **GIVEN** the app runs on Linux and the active session has a tab with URL `https://github.com/login`
@@ -110,7 +110,13 @@ The browser toolbar SHALL provide URL bar, back, forward, reload, and mode-switc
 #### Scenario: Subframe documents still load
 - **GIVEN** a page embeds an `<iframe srcdoc="<p>hi</p>">` and an iframe whose source is a `blob:` URL
 - **WHEN** the page loads
-- **THEN** both frames SHALL render, because the navigation filter allows `about:srcdoc`, `blob:` and `data:` while still denying `file:`, `javascript:`, `chrome:`, `ftp:` and every other scheme
+- **THEN** both frames SHALL render, because the navigation filter allows `about:srcdoc`, `blob:` and `data:` in subframes while still denying `file:`, `javascript:`, `chrome:`, `ftp:` and every other scheme
+
+#### Scenario: The main frame refuses data and blob documents
+- **GIVEN** a page on `https://a.test/`
+- **WHEN** the page navigates its main frame to `data:text/html,fake-login` or to a `blob:` URL
+- **THEN** the backend SHALL cancel the navigation and the page SHALL stay on its current URL
+- **AND** the generated crash page, which Nergal itself loads, SHALL still load in the main frame
 
 #### Scenario: Single-page navigation updates the URL bar and history
 - **GIVEN** the page in tab `bt-1` is a React app at `http://localhost:5173/`
@@ -167,14 +173,14 @@ The change SHALL NOT add any permission to `src-tauri/capabilities/default.json`
 - **AND** the set of permissions SHALL equal the set before this change
 
 #### Scenario: plugin command from a browser label is denied even with a local origin
-- **GIVEN** a webview labeled `browser-bt-1` that is a child inside window `main` (not a window of its own)
-- **WHEN** it invokes the plugin command `plugin:app|version` with a request URL of the app origin
-- **THEN** the runtime SHALL deny it, and the same call from the webview labeled `main` SHALL be allowed
+- **GIVEN** the capability set and the page of tab `bt-1`, which is a raw WebKit view with no Tauri label
+- **WHEN** the runtime resolves the plugin command `plugin:app|version` for a webview labeled `browser-bt-1` with a request URL of the app origin
+- **THEN** no capability SHALL match that label, the runtime SHALL deny it, and the same call from the webview labeled `main` SHALL be allowed
 
 #### Scenario: app command from a local origin shows the hole the navigation filter closes
-- **GIVEN** a webview labeled `browser-bt-1` and a request URL of the app origin
+- **GIVEN** a webview labeled `browser-bt-1` in the mock runtime and a request URL of the app origin
 - **WHEN** it invokes the app command `browser_validate_url`
-- **THEN** the runtime allows it today (no app ACL manifest), which is why the navigation filter above refuses the app origin for every child
+- **THEN** the runtime allows it today (no app ACL manifest), which is why the navigation filter above refuses the app origin for every page
 
 ## ADDED Requirements
 
@@ -202,7 +208,11 @@ The backend SHALL create a child webview for a tab on `browser_webview_open`, an
 - **THEN** the form SHALL still hold the typed values
 
 ### Requirement: Profile directory per workspace
-Each child webview SHALL use the profile directory `dirs::data_dir()/nergal/browser-profiles/<workspace id>`, one per workspace. Cookies, local storage and cache of that profile SHALL NOT be visible to the main Nergal webview or to another workspace's profile. The backend SHALL derive the workspace id from the session id through the database, SHALL NOT accept it from the frontend, and SHALL accept it only when it contains letters, digits, `-` and `_`.
+Each child webview SHALL use the profile directory `dirs::data_dir()/nergal/browser-profiles/<workspace id>`, one per workspace. Cookies, local storage and cache of that profile SHALL NOT be visible to the main Nergal webview or to another workspace's profile. The backend SHALL derive the workspace id from the session id through the database, SHALL NOT accept it from the frontend, and SHALL accept it only when it contains letters, digits, `-` and `_`. The backend SHALL create `browser-profiles/` and each profile directory with mode `0700`, tightening an existing looser directory, so another system user cannot read the cookies.
+
+#### Scenario: Profile directories are private
+- **WHEN** the backend creates the profile `D/browser-profiles/ws-7f3a`, or finds it with mode `0755`
+- **THEN** `D/browser-profiles` and the profile directory SHALL have mode `0700`
 
 #### Scenario: Profile directory per workspace
 - **GIVEN** workspace id `ws-7f3a` and the data directory `D` = `dirs::data_dir()/nergal`
@@ -306,7 +316,7 @@ The backend SHALL keep one registry entry per tab, created before the webview ex
 - **AND** showing that tab later SHALL recreate its webview at the URL the page had navigated to, not the URL it was opened with
 
 ### Requirement: The undecorated window keeps resizing from its edges
-The main window has no decorations. Tauri attaches its own edge-resize handler to the main webview, because Nergal does not enable `unstable` and the main webview stays window content. Nergal SHALL NOT attach a second edge-resize handler, and the window SHALL resize from its edges whether a browser page exists or not.
+The main window has no decorations. Nergal enables the `tauri` `unstable` feature, so tauri attaches no edge-resize handler to the main webview, and tauri's own handler would panic on a host wrapped in a `GtkOverlay`. Nergal SHALL attach its own handler to the host: a primary press in the edge band starts a window resize drag, only when the window is undecorated, resizable, not maximized and not fullscreen, and the window SHALL resize from its edges whether a browser page exists or not.
 
 #### Scenario: Drag the right edge
 - **GIVEN** the app runs with a child webview present or not
@@ -315,7 +325,7 @@ The main window has no decorations. Tauri attaches its own edge-resize handler t
 
 #### Scenario: No panic on press
 - **WHEN** the user clicks anywhere in the host webview
-- **THEN** the handler SHALL NOT panic, even though the host is inside a `GtkOverlay`
+- **THEN** no handler SHALL panic, even though the host is inside a `GtkOverlay`, and `unstable` SHALL stay in the `tauri` entry of `[dependencies]`
 
 ### Requirement: A browser page has no Tauri IPC
 Each browser page SHALL render in a raw `webkit2gtk::WebView` that Nergal builds and places. Nergal SHALL NOT create a page with `Window::add_child`, `WebviewBuilder` or `WebviewWindowBuilder`, because tauri injects its IPC into every webview it builds and a page could then read app-global channel data.
@@ -473,7 +483,7 @@ The browser chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctr
 
 #### Scenario: Activating a tab focuses its page
 - **WHEN** the user clicks tab `bt-2` in the tab strip
-- **THEN** the backend SHALL show the child webview of `bt-2` and call `set_focus` on it
+- **THEN** the backend SHALL show the child webview of `bt-2` and move GTK focus to its `WebView` with `grab_focus`
 
 ### Requirement: Focus follows the kind of the intercepted chord
 For `overlay` chords (the leader, `Ctrl+K`, the surfaces) the backend SHALL move GTK focus to the main webview before emitting the key and remember that the page had focus. For `move` chords (`Ctrl+L`, the zone-focus chords, `Ctrl+}`, `Alt+}`) it SHALL move focus and forget that memory. For `action` chords (the browser chords, `Ctrl+Tab` family, `Ctrl+1` to `Ctrl+9`) it SHALL NOT move focus.
@@ -519,6 +529,11 @@ The backend SHALL emit `browser:page-event` for each child webview with the tab 
 - **WHEN** the page in tab `bt-1` finishes loading with title "Example Domain" at `https://example.com`
 - **THEN** the event payload SHALL carry `title: "Example Domain"` and `url: "https://example.com/"`
 - **AND** the tab strip SHALL show the hostname label `example.com` and the tooltip "Example Domain"
+
+#### Scenario: A page that rewrites its title in a loop does not flood the UI
+- **GIVEN** the page in tab `bt-1` sets `document.title` 1000 times in one second, the last value being 600 characters long
+- **WHEN** the events reach the backend
+- **THEN** the backend SHALL emit at most one `browser:page-event` for `bt-1` per 100 ms, the last emitted state SHALL be the final one, and its title SHALL hold at most 512 characters
 
 #### Scenario: Download is refused
 - **GIVEN** three tabs of one workspace are open and one tab was closed earlier

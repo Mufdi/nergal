@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -13,19 +13,23 @@ use serde_json::json;
 use tauri::{AppHandle, Manager};
 use webkit2gtk::{
     CookieManagerExt, CookiePersistentStorage, DownloadExt, LoadEvent, NavigationPolicyDecision,
-    NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, URIRequestExt, WebContext,
-    WebContextExt, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt,
+    NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision,
+    ResponsePolicyDecisionExt, URIRequestExt, WebContext, WebContextExt, WebViewExt,
+    WebsiteDataManager, WebsiteDataManagerExt,
 };
 
 use super::bounds::{self, Bounds, Rect};
 use super::commands::{env_from, handle_crash};
+use super::context_cache::ProfileCache;
+use super::delivery::{Delivery, finish};
+use super::edge_resize::{Edge, edge_at};
 use super::focus::{FocusEffect, FocusEvent};
 use super::host::{
     ChildEvents, ChildHost, CreateSpec, EventEmitter, HistoryAction, HistoryState,
     page_event_for_title_change, page_event_for_uri_change,
 };
 use super::key_filter::{Chord, Decision, code_from_evdev};
-use super::policy::NavPolicy;
+use super::policy::{FrameKind, NavPolicy};
 use super::registry::BrowserWebviewRegistry;
 use super::visibility::Visibility;
 
@@ -49,7 +53,7 @@ struct HostParts {
 thread_local! {
     static HOST: RefCell<Option<HostParts>> = const { RefCell::new(None) };
     static VIEWS: RefCell<HashMap<String, ChildView>> = RefCell::new(HashMap::new());
-    static CONTEXTS: RefCell<HashMap<PathBuf, WebContext>> = RefCell::new(HashMap::new());
+    static CONTEXTS: RefCell<ProfileCache<WebContext>> = RefCell::new(ProfileCache::new());
 }
 
 fn host_parts() -> Option<HostParts> {
@@ -100,6 +104,7 @@ fn wrap_host(app: &AppHandle, widget: gtk::Widget) -> Result<()> {
     vbox.pack_start(&overlay, true, true, 0);
     overlay.show_all();
     attach_host_click(app, &widget);
+    attach_edge_resize(&widget);
     HOST.with(|host| *host.borrow_mut() = Some(HostParts { overlay, widget }));
     Ok(())
 }
@@ -118,6 +123,83 @@ fn attach_host_click(app: &AppHandle, widget: &gtk::Widget) {
             registry.apply_focus(&tab, FocusEvent::HostClick);
         }
         glib::Propagation::Proceed
+    });
+}
+
+fn gdk_edge(edge: Edge) -> gdk::WindowEdge {
+    match edge {
+        Edge::North => gdk::WindowEdge::North,
+        Edge::South => gdk::WindowEdge::South,
+        Edge::East => gdk::WindowEdge::East,
+        Edge::West => gdk::WindowEdge::West,
+        Edge::NorthEast => gdk::WindowEdge::NorthEast,
+        Edge::NorthWest => gdk::WindowEdge::NorthWest,
+        Edge::SouthEast => gdk::WindowEdge::SouthEast,
+        Edge::SouthWest => gdk::WindowEdge::SouthWest,
+    }
+}
+
+fn cursor_name(edge: Edge) -> &'static str {
+    match edge {
+        Edge::North => "n-resize",
+        Edge::South => "s-resize",
+        Edge::East => "e-resize",
+        Edge::West => "w-resize",
+        Edge::NorthEast => "ne-resize",
+        Edge::NorthWest => "nw-resize",
+        Edge::SouthEast => "se-resize",
+        Edge::SouthWest => "sw-resize",
+    }
+}
+
+/// Tauri's own handler for this does `parent().parent()` and unwraps a `gtk::Window`
+/// downcast, which panics once the host sits inside the overlay, so the window edges
+/// resize here instead. Returns the toplevel only when a resize is allowed.
+fn resizable_toplevel(widget: &gtk::Widget) -> Option<gtk::Window> {
+    let window = widget.toplevel()?.downcast::<gtk::Window>().ok()?;
+    let fullscreen = window
+        .window()
+        .is_some_and(|gdk| gdk.state().contains(gdk::WindowState::FULLSCREEN));
+    (!window.is_decorated() && window.is_resizable() && !window.is_maximized() && !fullscreen)
+        .then_some(window)
+}
+
+fn edge_under(widget: &gtk::Widget, x: f64, y: f64) -> Option<Edge> {
+    resizable_toplevel(widget)?;
+    edge_at(widget.allocated_width(), widget.allocated_height(), x, y)
+}
+
+fn attach_edge_resize(widget: &gtk::Widget) {
+    widget.add_events(gdk::EventMask::BUTTON_PRESS_MASK | gdk::EventMask::POINTER_MOTION_MASK);
+    widget.connect_motion_notify_event(|widget, event| {
+        let (x, y) = event.position();
+        let cursor = edge_under(widget, x, y)
+            .and_then(|edge| gdk::Cursor::from_name(&widget.display(), cursor_name(edge)));
+        if let Some(window) = widget.window() {
+            window.set_cursor(cursor.as_ref());
+        }
+        glib::Propagation::Proceed
+    });
+    widget.connect_button_press_event(|widget, event| {
+        if event.button() != 1 {
+            return glib::Propagation::Proceed;
+        }
+        let (x, y) = event.position();
+        let Some(edge) = edge_under(widget, x, y) else {
+            return glib::Propagation::Proceed;
+        };
+        let Some(window) = resizable_toplevel(widget) else {
+            return glib::Propagation::Proceed;
+        };
+        let (root_x, root_y) = event.root();
+        window.begin_resize_drag(
+            gdk_edge(edge),
+            1,
+            root_x as i32,
+            root_y as i32,
+            event.time(),
+        );
+        glib::Propagation::Stop
     });
 }
 
@@ -146,16 +228,38 @@ impl GtkHost {
         T: Send + 'static,
         F: FnOnce(&GtkHost) -> Result<T> + Send + 'static,
     {
+        self.dispatch(false, task, |_, _| {})
+    }
+
+    /// A request that times out may still be queued; `skip_when_abandoned` keeps it from
+    /// running at all and `undo` reverses one that finished after the caller gave up.
+    fn dispatch<T, F, U>(&self, skip_when_abandoned: bool, task: F, undo: U) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&GtkHost) -> Result<T> + Send + 'static,
+        U: FnOnce(&GtkHost, T) + Send + 'static,
+    {
         let (tx, rx) = mpsc::channel();
+        let delivery = Arc::new(Delivery::new());
         let host = self.clone();
+        let worker_delivery = delivery.clone();
         self.app
             .run_on_main_thread(move || {
                 debug_assert!(gtk::is_initialized_main_thread());
-                let _ = tx.send(task(&host));
+                if skip_when_abandoned && worker_delivery.is_abandoned() {
+                    return;
+                }
+                let result = task(&host);
+                finish(&worker_delivery, &tx, result, |value| undo(&host, value));
             })
             .map_err(|err| anyhow!("dispatching to the main thread failed: {err}"))?;
-        rx.recv_timeout(MAIN_THREAD_TIMEOUT)
-            .map_err(|err| anyhow!("the main thread did not answer: {err}"))?
+        match rx.recv_timeout(MAIN_THREAD_TIMEOUT) {
+            Ok(result) => result,
+            Err(err) if delivery.abandon() => Err(anyhow!("the main thread did not answer: {err}")),
+            Err(_) => rx
+                .try_recv()
+                .map_err(|err| anyhow!("the main thread did not answer: {err}"))?,
+        }
     }
 
     fn create_on_main(&self, spec: CreateSpec, events: Arc<dyn ChildEvents>) -> Result<()> {
@@ -398,10 +502,16 @@ fn hide(view: &ChildView, parts: &HostParts) {
 /// directory is what keeps a workspace's cookies and storage together and apart from
 /// every other workspace; its download handler is connected here, exactly once.
 fn context_for(profile_dir: &Path) -> Result<WebContext> {
-    if let Some(known) = CONTEXTS.with(|contexts| contexts.borrow().get(profile_dir).cloned()) {
-        return Ok(known);
-    }
-    std::fs::create_dir_all(profile_dir).context("creating the browser profile directory")?;
+    CONTEXTS.with(|contexts| {
+        contexts
+            .borrow_mut()
+            .get_or_create(profile_dir, || build_context(profile_dir))
+    })
+}
+
+fn build_context(profile_dir: &Path) -> Result<WebContext> {
+    super::profile::create_private_dir_all(profile_dir)
+        .context("creating the browser profile directory")?;
     let dir = profile_dir.to_string_lossy();
     let manager = WebsiteDataManager::builder()
         .base_cache_directory(dir.as_ref())
@@ -415,11 +525,6 @@ fn context_for(profile_dir: &Path) -> Result<WebContext> {
     }
     let context = WebContext::with_website_data_manager(&manager);
     connect_download_refusal(&context);
-    CONTEXTS.with(|contexts| {
-        contexts
-            .borrow_mut()
-            .insert(profile_dir.to_path_buf(), context.clone());
-    });
     Ok(context)
 }
 
@@ -483,6 +588,25 @@ fn connect_navigation_policy(
             decision.ignore();
             true
         }
+        PolicyDecisionType::Response => {
+            let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() else {
+                return false;
+            };
+            let frame = if response.is_main_frame_main_resource() {
+                FrameKind::Main
+            } else {
+                FrameKind::Sub
+            };
+            let target = response
+                .request()
+                .and_then(|request| request.uri())
+                .and_then(|uri| url::Url::parse(&uri).ok());
+            if target.is_some_and(|target| !policy.allows_in(&target, frame)) {
+                decision.ignore();
+                return true;
+            }
+            false
+        }
         _ => false,
     });
 }
@@ -510,7 +634,16 @@ fn emit_page_event(
 impl ChildHost for GtkHost {
     fn create(&self, spec: &CreateSpec, events: Arc<dyn ChildEvents>) -> Result<()> {
         let spec = spec.clone();
-        self.on_main(move |host| host.create_on_main(spec, events))
+        let label = spec.label.clone();
+        self.dispatch(
+            true,
+            move |host| host.create_on_main(spec, events),
+            move |host, ()| {
+                if let Err(err) = host.close_on_main(&label) {
+                    tracing::warn!("closing the abandoned browser webview {label} failed: {err}");
+                }
+            },
+        )
     }
 
     fn apply(&self, label: &str, visibility: Visibility, rect: Rect) -> Result<()> {

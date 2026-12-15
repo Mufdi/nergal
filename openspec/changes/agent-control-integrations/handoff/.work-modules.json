@@ -1,14 +1,19 @@
 {
-  "tier": "L",
+  "tier": "XL",
   "ceremony": "deep",
   "risk_tier": "high",
   "spec_target": "agent-control,linear-writeback,keyboard-shortcuts,cross-session-messaging",
   "tracker": {
     "system": "linear",
     "id": "FRI-690",
-    "pending": []
+    "pending": [],
+    "sub_issues": [
+      "FRI-700",
+      "FRI-701",
+      "FRI-702"
+    ]
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
     "rounds": 3,
@@ -23,5 +28,12 @@
     "linear_closure_token_under_ctl": "2026-12-13: Linear writes that need the human closure token are destructive ctl actions; with free mode off the one-click ctl confirmation replaces the token, with free mode on they run with no confirmation; outside ctl (Linear MCP path) the token flow is unchanged",
     "mcp_annotations": "the MCP ctl tool is destructiveHint false, openWorldHint false (Codex); this change adds no MCP tool"
   },
-  "events": []
+  "events": [
+    {
+      "type": "revalidated",
+      "date": "2026-12-15",
+      "findings": "B0 repair f1150706: 103 Pending(FRI-690) rows (93 + 10 cross_session; plan missed cross_session_set_enabled -> Covered(settings.set)); false claims corrected (confine.rs exists, maxLength exists, DetailLine.block replaces full_text, confirm_args_for, Precheck::Integration(&str)); send-issue via session_ops::send; dev-port filter. Re-triaged XL; user chose split FRI-700 base/settings/frontend executors/small domains, FRI-701 scratchpad/summaries/Obsidian/cross-session, FRI-702 Linear + ledger closure (last); user accepted the 4 unsettled planner decisions",
+      "iprev": "REVISE at cap (3 rounds), last findings applied"
+    }
+  ]
 }

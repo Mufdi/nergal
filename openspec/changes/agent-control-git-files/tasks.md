@@ -107,10 +107,10 @@ Every Red task below runs against a core that takes plain dependencies (`&Shared
 
 ## 15. Verification
 
-- [ ] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 15.2 `npx tsc --noEmit`
-- [ ] 15.3 `pnpm test`
-- [ ] 15.4 Comment audit on the diff (added lines starting with a comment marker are WHY-only) and the repo path check from the global git-local-path-check hook (no real home or temp-session paths in added lines; the protected-root list in confine.rs and its tests use tilde forms or temp dirs).
+- [x] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [x] 15.2 `npx tsc --noEmit`
+- [x] 15.3 `pnpm test`
+- [x] 15.4 Comment audit on the diff (added lines starting with a comment marker are WHY-only) and the repo path check from the global git-local-path-check hook (no real home or temp-session paths in added lines; the protected-root list in confine.rs and its tests use tilde forms or temp dirs).
 - [ ] 15.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), with agent control on and free mode off, from a Claude Code session terminal and, for row F, a Codex session:
   - A: `nergal ctl git.stage all=true` then `git.commit message="walk"` in a scratch session: the Git panel of that session shows the file leave "staged" with no click.
   - B: `nergal ctl git.push` shows the dialog with the session name and branch before the arguments; Deny exits 4 and nothing is pushed; `nergal ctl git.stash.drop index=0` shows the dialog.

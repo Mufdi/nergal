@@ -58,3 +58,9 @@ Adversarial and security reviews of `cfdb83d0..f08af84d` both FAILed; the fixer 
 - Gate 6b now counts 2 lines: the justified `too_many_arguments` allow above, and a false positive: `Iterator::skip` in the write-dialog tail (`.skip(chars.saturating_sub(TAIL_CHARS))`), not a skipped test.
 - Security r3 nit 4 (timed-out read keeps its permit), user decision option (b), c7ebb982: ctl reads start git with `core.fsmonitor=false` and `core.hooksPath=/dev/null` (`worktree::git()` under `NoPrompt::for_read`); effects and the Tauri UI keep the repo config. Killing the timed-out read's process group is FRI-703. cargo 3765.
 - Known residual races (fixes-round3.md): `git.push` pushes the branch name, not `<oid>:refs/heads/<branch>`, because the push core is shared with the Tauri UI; `git.stash.drop` compares then drops.
+
+## Verify round (2026-12-15)
+
+- Verify review of round 3 (`ce3eec63..c7ebb982`) FAILed with 1 Important and 3 nits; fixed in 334bb7ec (record: the queue's reviews/agent-control-git-files/fixes-verify.md). `ship.run` with `message` and `git.complete-merge` pin a SHA-256 of `git ls-files -s` (dialog row "Staged files: N", `target_changed` on change); a plan decision always writes no-follow, from the panel too; only `git.merge` pins the target branch tip; the ctl executors `write_file_core` and `conflict_resolve_with(.., true)` resolve with `resolve_within_base_strict`. No locked test edited. cargo 3775 passed / 6 ignored, clippy and fmt clean.
+- Re-verify of `0d3d81c0..334bb7ec`: PASS, no Important; its one nit (the Migration Plan did not list the panel plan-write change) applied to design.md.
+- Verification 15.1-15.4 at 334bb7ec: cargo 3775 passed / 6 ignored, clippy and fmt clean (334bb7ec); tsc clean and vitest 2372 at b3425c03, the last commit that touched TS; comment audit per round; the repo path scan over `cfdb83d0..334bb7ec` finds only tilde-form protected roots in specs and design, no real paths. Code done; 15.5 is the walk.

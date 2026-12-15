@@ -86,6 +86,16 @@ fn a_new_push_replaces_the_keyed_chords() {
 #[test]
 fn a_chord_arg_without_key_deserializes() {
     let parsed: ChordArg = serde_json::from_value(serde_json::json!({
+        "ctrl": true, "shift": false, "alt": false, "code": "Backslash", "kind": "move"
+    }))
+    .unwrap();
+
+    assert_eq!(parsed.key, None);
+}
+
+#[test]
+fn a_chord_arg_with_key_keeps_the_glyph() {
+    let parsed: ChordArg = serde_json::from_value(serde_json::json!({
         "ctrl": true, "shift": false, "alt": false, "code": "Backslash", "kind": "move",
         "key": "}"
     }))

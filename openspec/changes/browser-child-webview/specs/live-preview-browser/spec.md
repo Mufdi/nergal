@@ -178,28 +178,8 @@ The change SHALL NOT add any permission to `src-tauri/capabilities/default.json`
 
 ## ADDED Requirements
 
-### Requirement: Child webview lifecycle and profile isolation
-The backend SHALL create a child webview for a tab on `browser_webview_open`, and SHALL close it when the tab closes, when the session closes, or when the app exits. Each child webview SHALL use a profile directory under the app data directory, one per workspace, named by the workspace id. Cookies, local storage and cache of that profile SHALL NOT be visible to the main Nergal webview or to another workspace's profile. The backend SHALL derive the workspace id from the session id through the database, SHALL NOT accept it from the frontend, and SHALL accept it only when it contains letters, digits, `-` and `_`.
-
-#### Scenario: Profile directory per workspace
-- **GIVEN** workspace id `ws-7f3a` and the app data directory `D`
-- **WHEN** the backend opens a child webview for a tab of that workspace
-- **THEN** the child SHALL use the profile directory `D/browser-profiles/ws-7f3a`
-
-#### Scenario: Storage does not leak across profiles
-- **GIVEN** a page in workspace `ws-a` sets `localStorage.k = "1"` on `http://127.0.0.1:8765`
-- **WHEN** a page in workspace `ws-b` reads `localStorage.k` on the same origin
-- **THEN** it SHALL read `null`
-
-#### Scenario: Path traversal in a workspace id is refused
-- **GIVEN** the database holds workspace id `../../etc` for session `s9`
-- **WHEN** `browser_webview_open` runs for session `s9`
-- **THEN** it SHALL return an error and SHALL NOT create a directory
-
-#### Scenario: Workspace comes from the session
-- **GIVEN** session `s1` belongs to workspace `ws-7f3a`
-- **WHEN** the frontend calls `browser_webview_open` for session `s1`
-- **THEN** the profile SHALL be `browser-profiles/ws-7f3a` regardless of any other value the frontend sends
+### Requirement: Child webview lifecycle
+The backend SHALL create a child webview for a tab on `browser_webview_open`, and SHALL close it when the tab closes, when the session closes, or when the app exits.
 
 #### Scenario: Closing a tab closes its webview
 - **GIVEN** tab `bt-1` owns a child webview
@@ -220,6 +200,47 @@ The backend SHALL create a child webview for a tab on `browser_webview_open`, an
 - **GIVEN** session `s1` has a form half filled in a child webview
 - **WHEN** the user switches to session `s2` and back to `s1`
 - **THEN** the form SHALL still hold the typed values
+
+### Requirement: Profile directory per workspace
+Each child webview SHALL use the profile directory `dirs::data_dir()/nergal/browser-profiles/<workspace id>`, one per workspace. Cookies, local storage and cache of that profile SHALL NOT be visible to the main Nergal webview or to another workspace's profile. The backend SHALL derive the workspace id from the session id through the database, SHALL NOT accept it from the frontend, and SHALL accept it only when it contains letters, digits, `-` and `_`.
+
+#### Scenario: Profile directory per workspace
+- **GIVEN** workspace id `ws-7f3a` and the data directory `D` = `dirs::data_dir()/nergal`
+- **WHEN** the backend opens a child webview for a tab of that workspace
+- **THEN** the child SHALL use the profile directory `D/browser-profiles/ws-7f3a`
+
+#### Scenario: Storage does not leak across profiles
+- **GIVEN** a page in workspace `ws-a` sets `localStorage.k = "1"` on `http://127.0.0.1:8765`
+- **WHEN** a page in workspace `ws-b` reads `localStorage.k` on the same origin
+- **THEN** it SHALL read `null`
+
+#### Scenario: Path traversal in a workspace id is refused
+- **GIVEN** the database holds workspace id `../../etc` for session `s9`
+- **WHEN** `browser_webview_open` runs for session `s9`
+- **THEN** it SHALL return an error and SHALL NOT create a directory
+
+#### Scenario: Workspace comes from the session
+- **GIVEN** session `s1` belongs to workspace `ws-7f3a`
+- **WHEN** the frontend calls `browser_webview_open` for session `s1`
+- **THEN** the profile SHALL be `browser-profiles/ws-7f3a` regardless of any other value the frontend sends
+
+#### Scenario: Missing data directory fails the open
+- **GIVEN** `dirs::data_dir()` returns `None`
+- **WHEN** `browser_webview_open` runs
+- **THEN** it SHALL return an error and SHALL NOT use a relative path
+
+### Requirement: Browser profiles are out of reach of the agent file tools
+The profile root SHALL be a path inside a protected root of `ctl/confine.rs` (`dirs::data_dir()/nergal`), derived from the same value as `ConfinementDirs::from_process().data_dir`. The ctl file commands SHALL refuse every read and write under the profile root.
+
+#### Scenario: Profile root is a protected path
+- **GIVEN** data directory `D` and profile `D/browser-profiles/ws-7f3a`
+- **WHEN** `protected_roots_from` is computed for `D`
+- **THEN** the profile directory SHALL start with one of the protected roots
+
+#### Scenario: File tools refuse a profile file
+- **GIVEN** a profile directory `D/browser-profiles/ws-7f3a` containing `cookies.sqlite`
+- **WHEN** `resolve_confined_with` resolves that file for read or write from a workspace root that contains `D`
+- **THEN** it SHALL return `path_denied`
 
 ### Requirement: Webview operations are ordered, idempotent and cleaned up
 The backend SHALL keep one registry entry per tab, created before the webview exists, holding the desired state (rectangle and visibility together), the URL to load, the current URL tracked from the page, and a state (`Pending`, `Live`, `Dormant`, `Closing`). The frontend SHALL send the complete desired state (`browser_webview_set_state {tab_id, rect, visible, seq}`) on every change, with one sequence number per tab, and the backend SHALL ignore a state older than the last applied. A state for a tab that has no entry yet (it overtook `open`) SHALL be stored as the desired state of a placeholder entry that `open` later fills without discarding a newer state. Actions are not state and SHALL NOT be filtered by sequence: `navigate`, `history`, `close`, `close_session` and `close_all` always apply. After a webview is created, the backend SHALL apply the latest desired state from the registry, not the state it received when `open` started. `browser_webview_open` for a tab that already has an entry SHALL succeed without creating a second webview. `navigate` on a `Pending` entry SHALL replace the URL that creation will load. A close that lands on a `Pending` entry SHALL mark it `Closing`, and the creation step SHALL close the new webview when it finishes. Every `close_all` SHALL bump a registry epoch, and an `open` that started before it SHALL close its own webview and report `superseded`. The frontend SHALL await `close_all` at startup before its first `open`. Closing a webview SHALL be triggered only by the store's close-tab action (and by session close); unmounting the browser host or its slot, which happens on every session switch, SHALL only hide the children. A web-process crash reload SHALL back off: at most 3 reloads per 60 seconds per child, after which the backend SHALL load a generated page that says the page crashed and to reload from the toolbar. While that page is shown, the event and the URL bar SHALL keep the original URL, and the toolbar reload SHALL navigate to the original URL. The backend SHALL keep at most 12 live child webviews; opening one more SHALL close the least recently shown hidden child and mark it `Dormant`, and showing a `Dormant` tab SHALL recreate its webview at the current URL tracked from the page (checked with the navigation filter, not `validate_url`). The registry lock SHALL never be held across a dispatch to the main thread or a blocking engine call.
@@ -386,7 +407,7 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **THEN** the child webview SHALL stay hidden
 
 ### Requirement: Nergal shortcuts work while a native page widget has focus
-Keystrokes go to the widget that holds focus. The backend SHALL connect a key-press filter on each child webview that runs before the page sees the key. The frontend SHALL push the set of chords to intercept: the leader key, `Ctrl+K`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1` to `Ctrl+9`, the two zone-focus chords, `Ctrl+}` (quake), `Ctrl+Shift+<key>` surface chords (except `Ctrl+Shift+R`, which is the browser's hard reload), and the chords resolved outside the registry loop (`toggle-quake`, `open-shell-pane`), each as `event.code` plus modifiers and following user rebinding. Every other chord, including `Ctrl+B`, `Ctrl+S`, `Ctrl+Enter`, `Alt+Arrow` and the editing chords `Ctrl+C/V/X/A/Z/Y` and `Ctrl+Shift+Z`, SHALL reach the page; this is a documented difference from the iframe path, which reserved seven chords. The browser's own chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Shift+0`) SHALL be intercepted too and SHALL map to browser actions (new tab, close tab, next and previous tab, reload, hard reload, toggle mode) when they arrive as `browser:child-key`, never to session or panel tab actions. An intercepted key is forwarded as `browser:child-key`. The frontend SHALL replay it as a `keydown` on `document.body`, never on `window`, and the shortcut handler SHALL NOT throw for a target that is not an element. Each pushed chord carries a kind. For `overlay` chords (the leader, `Ctrl+K`, `Ctrl+Shift+<key>` surfaces) the backend SHALL move GTK keyboard focus to the main webview before emitting the key and SHALL remember that the page had focus. For `move` chords (`Ctrl+L`, the zone-focus chords, `Ctrl+}`, `toggle-quake`, `open-shell-pane`) it SHALL move focus to the main webview and forget any remembered page focus. For `action` chords (the browser chords, `Ctrl+Tab` family, `Ctrl+1..9`) it SHALL NOT move focus, so the page keeps focus and typing continues in it. When a page that had focus is hidden because an overlay opened and shown again, the backend SHALL restore focus to it only if the remembered page focus survived: a click in the main webview, focus given to the URL bar, a hide for any other reason (panel closed, another tab or session) and a completed leader action each clear it. Exactly one module writes this state. `Ctrl+L` SHALL focus the URL bar through the handler of the URL bar. No OS-level global shortcut SHALL be registered for a child webview. The iframe fallback keeps the existing OS-level reserved shortcuts. A child SHALL be created unfocused, and creating one SHALL leave keyboard focus in the main webview.
+A key-press filter on each child webview SHALL swallow a key before the page sees it when its chord is in the pushed set. The backend SHALL forward it as `browser:child-key`, and the frontend SHALL replay it as a `keydown` on `document.body`, never on `window`. The shortcut handler SHALL NOT throw for a target that is not an element. No OS-level global shortcut SHALL be registered for a child webview.
 
 #### Scenario: Palette shortcut from inside the page
 - **GIVEN** the page has keyboard focus and `ctrl+k` is in the pushed set
@@ -398,10 +419,32 @@ Keystrokes go to the widget that holds focus. The backend SHALL connect a key-pr
 - **WHEN** the user waits 400 milliseconds (the which-key hint is visible and the page is hidden) and presses `b`
 - **THEN** the page SHALL NOT receive it and the frontend SHALL handle it as the leader continuation, because focus was already moved to the main webview when the leader was pressed
 
-#### Scenario: Browser chords map to browser actions
-- **GIVEN** the page has focus and the session's terminal zone is the focus zone
-- **WHEN** the user presses `Ctrl+W`, `Ctrl+T` or `F5`
-- **THEN** the active browser tab SHALL close, a new browser tab SHALL open, and the page SHALL reload, and the agent session SHALL stay open
+#### Scenario: Replay target is the document body
+- **GIVEN** an intercepted chord that is not a browser chord
+- **WHEN** the frontend replays it
+- **THEN** the `keydown` SHALL be dispatched on `document.body`, and the shortcut handler SHALL read the target through `elementOf` and SHALL NOT throw for `window`, `document` or `null`
+
+### Requirement: The pushed chord set is narrow and follows rebinding
+The frontend SHALL push chords as `event.code` plus modifiers, each with a kind, and push again on a keymap change. The set SHALL hold the leader, `Ctrl+K`, `Ctrl+L`, the `Ctrl+Tab` family, `Ctrl+1` to `Ctrl+9`, the four zone-focus chords (`Alt+ArrowLeft`, `Alt+ArrowRight`, `Ctrl+Ñ`, `Ctrl+{`), `Ctrl+}`, `Alt+}`, the `Ctrl+Shift+<key>` surfaces and the browser chords. `Ctrl+}` and `Alt+}` SHALL be keyed as `BracketRight` with Shift.
+
+#### Scenario: Alt+Arrow moves zone focus and never reaches the page
+- **GIVEN** the page has keyboard focus and `focus-left` is bound to `alt+arrowleft`
+- **WHEN** the user presses `Alt+ArrowLeft`
+- **THEN** the page SHALL NOT receive the key, the focus zone SHALL move one zone left, and keyboard focus SHALL be in the main webview
+
+#### Scenario: Chords resolved by key use the physical code
+- **GIVEN** `toggle-quake` and `open-shell-pane` keep their default chords
+- **WHEN** the intercept set is built
+- **THEN** it SHALL contain `{ctrl:true, shift:true, alt:false, code:"BracketRight"}` and `{ctrl:false, shift:true, alt:true, code:"BracketRight"}`, both of kind `move`
+- **AND** after the user rebinds `toggle-quake` to `ctrl+shift+q` the set SHALL contain the new chord and SHALL NOT contain the `BracketRight` chord for it
+
+#### Scenario: A rebound shortcut appears under its new chord
+- **GIVEN** the user rebinds `open-git` from `ctrl+shift+g` to `ctrl+shift+y`
+- **WHEN** the intercept set is built
+- **THEN** it SHALL contain `ctrl+shift+y` and SHALL NOT contain `ctrl+shift+g`
+
+### Requirement: Chords outside the set reach the page
+Every chord outside the pushed set, including `Ctrl+B`, `Ctrl+S`, `Ctrl+Enter` and the editing chords `Ctrl+C/V/X/A/Z/Y` and `Ctrl+Shift+Z`, SHALL reach the page. This is a documented difference from the iframe path, which reserved seven chords. `Alt+ArrowLeft` and `Alt+ArrowRight` are in the pushed set and do not reach the page.
 
 #### Scenario: Page editing and rich-text chords reach the page
 - **GIVEN** the page has keyboard focus
@@ -412,10 +455,43 @@ Keystrokes go to the widget that holds focus. The backend SHALL connect a key-pr
 - **WHEN** the user types the letter `a` with no leader pending
 - **THEN** the page SHALL receive it
 
+### Requirement: Browser chords map to browser actions
+The browser chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Shift+0`) SHALL map, when they arrive as `browser:child-key`, to browser actions (new tab, close tab, next and previous tab, reload, hard reload, toggle mode), never to session or panel tab actions. While a browser page has focus, `Ctrl+Shift+R` SHALL be the hard reload and SHALL NOT run `revise-or-resolve`. `docs/shortcuts.md` SHALL declare this shadow.
+
+#### Scenario: Browser chords map to browser actions
+- **GIVEN** the page has focus and the session's terminal zone is the focus zone
+- **WHEN** the user presses `Ctrl+W`, `Ctrl+T` or `F5`
+- **THEN** the active browser tab SHALL close, a new browser tab SHALL open, and the page SHALL reload, and the agent session SHALL stay open
+
+#### Scenario: Ctrl+Shift+R hard reloads while the page has focus
+- **GIVEN** the page has focus and `revise-or-resolve` is bound to `ctrl+shift+r`
+- **WHEN** the user presses `Ctrl+Shift+R`
+- **THEN** the page SHALL hard reload bypassing its cache and `revise-or-resolve` SHALL NOT run
+- **AND** the intercept set SHALL carry `ctrl+shift+r` once, with the browser kind, not as a surface chord
+
+#### Scenario: Keyboard tab activation focuses the new page
+- **WHEN** the user presses `Ctrl+Tab` or `Ctrl+W` and another browser tab becomes active
+- **THEN** the page of that tab SHALL receive keyboard focus
+
+#### Scenario: Activating a tab focuses its page
+- **WHEN** the user clicks tab `bt-2` in the tab strip
+- **THEN** the backend SHALL show the child webview of `bt-2` and call `set_focus` on it
+
+### Requirement: Focus follows the kind of the intercepted chord
+For `overlay` chords (the leader, `Ctrl+K`, the surfaces) the backend SHALL move GTK focus to the main webview before emitting the key and remember that the page had focus. For `move` chords (`Ctrl+L`, the zone-focus chords, `Ctrl+}`, `Alt+}`) it SHALL move focus and forget that memory. For `action` chords (the browser chords, `Ctrl+Tab` family, `Ctrl+1` to `Ctrl+9`) it SHALL NOT move focus.
+
 #### Scenario: Ctrl+L from inside the page
 - **GIVEN** a child webview holds focus
 - **WHEN** the user presses `Ctrl+L`
 - **THEN** the URL bar SHALL receive focus with its text selected, and the child SHALL no longer hold keyboard focus
+
+#### Scenario: Typing after a browser action stays in the page
+- **GIVEN** a login page holds focus in a password field and the agent terminal is the default focus of the main webview
+- **WHEN** the user presses `F5` and then types
+- **THEN** the page SHALL reload and the typed characters SHALL go to the page, not to the agent prompt
+
+### Requirement: Page focus is restored only when it was held
+When a page that had focus is hidden because an overlay opened and shown again, the backend SHALL restore focus to it only if the remembered page focus survived. A click in the main webview, focus given to the URL bar, a hide for another reason (panel closed, another tab or session) and a completed leader action each clear it. Exactly one module writes this state. A child SHALL be created unfocused, and creating one SHALL leave keyboard focus in the main webview.
 
 #### Scenario: Creating a child keeps focus in the host
 - **GIVEN** the user is typing in the main webview
@@ -428,15 +504,6 @@ Keystrokes go to the widget that holds focus. The backend SHALL connect a key-pr
 - **THEN** the page SHALL have keyboard focus again
 - **AND** when the user instead had focus in a toolbar input, that input SHALL keep focus
 
-#### Scenario: Typing after a browser action stays in the page
-- **GIVEN** a login page holds focus in a password field and the agent terminal is the default focus of the main webview
-- **WHEN** the user presses `F5` and then types
-- **THEN** the page SHALL reload and the typed characters SHALL go to the page, not to the agent prompt
-
-#### Scenario: Keyboard tab activation focuses the new page
-- **WHEN** the user presses `Ctrl+Tab` or `Ctrl+W` and another browser tab becomes active
-- **THEN** the page of that tab SHALL receive keyboard focus
-
 #### Scenario: Stale page focus does not leak to a later overlay
 - **GIVEN** the user pressed `Ctrl+L` from inside the page and typed in the URL bar
 - **WHEN** the user opens the command palette over the page and closes it
@@ -446,10 +513,6 @@ Keystrokes go to the widget that holds focus. The backend SHALL connect a key-pr
 - **GIVEN** the leader was pressed from inside the page and the which-key hint hid the page
 - **WHEN** the user presses a continuation that focuses the terminal
 - **THEN** the page SHALL be shown again without taking focus from the terminal
-
-#### Scenario: Activating a tab focuses its page
-- **WHEN** the user clicks tab `bt-2` in the tab strip
-- **THEN** the backend SHALL show the child webview of `bt-2` and call `set_focus` on it
 
 ### Requirement: Page events keep the panel state in step
 The backend SHALL emit `browser:page-event` for each child webview with the tab id, the current URL, the page title, whether the page is loading, and whether the engine can go back and forward. The backend SHALL emit the event to the main webview only, and SHALL emit it for in-page navigation (`pushState`, `replaceState`, hash changes) as well as for document loads, from the engine's `uri` change and back-forward list signals. The frontend SHALL update `BrowserTab.url`, `BrowserTab.label` and the back and forward button state from those events. Downloads started by a page SHALL be refused once per download, attributed to the webview that started it (not once per open tab of the profile, and never to a closed tab), and the panel SHALL show the inline notice "Downloads are not supported in the browser panel" in the toolbar. The fallback notice SHALL also be inline in the toolbar. Neither SHALL be a toast, because a toast would sit under the native page. Pages that open an OAuth popup with `window.open` and rely on `window.opener` are not supported.
@@ -463,3 +526,80 @@ The backend SHALL emit `browser:page-event` for each child webview with the tab 
 - **GIVEN** three tabs of one workspace are open and one tab was closed earlier
 - **WHEN** a page starts a download
 - **THEN** the backend SHALL refuse it, emit one event for the page's tab, and the toolbar SHALL show the inline notice "Downloads are not supported in the browser panel"
+
+### Requirement: Load and URL sequences are readable per tab
+The entry SHALL carry `loading`, `load_seq`, `commit_seq` and `url_seq` and keep them across `Dormant` recreation. `commit_seq` SHALL grow on each engine `Committed` event. `url_seq` SHALL grow only when the tracked URL changes, never for a crash page. `load_state(tab)` SHALL return the four values in one read. `registry.epoch()` SHALL return the `close_all` epoch. `exists(tab)` SHALL be true only for a `Pending`, `Live` or `Dormant` entry.
+
+#### Scenario: Commit and URL sequences move independently
+- **GIVEN** tab `bt-1` at `https://example.com/` with `commit_seq` 1 and `url_seq` 1
+- **WHEN** the page calls `history.pushState` to `/settings`
+- **THEN** `url_seq` SHALL be 2 and `commit_seq` SHALL stay 1
+- **AND** a full navigation to `https://example.com/b` SHALL make `commit_seq` 2 and `url_seq` 3
+
+#### Scenario: A crash page leaves the URL sequence alone
+- **GIVEN** tab `bt-1` with `url_seq` 4 that crashed 4 times in 60 seconds
+- **WHEN** the backend loads the generated crash page
+- **THEN** `url_seq` SHALL stay 4 and the tracked URL SHALL stay the original
+
+#### Scenario: Sequences survive Dormant recreation
+- **GIVEN** tab `bt-1` with `commit_seq` 3, evicted to `Dormant`
+- **WHEN** the tab is shown and recreated
+- **THEN** `commit_seq` SHALL be at least 3 and SHALL NOT restart at 0
+
+#### Scenario: A closed tab no longer exists
+- **GIVEN** tab `bt-1` is `Live`
+- **WHEN** the store closes it or `close_all` runs
+- **THEN** `exists("bt-1")` SHALL be false, and the epoch after `close_all` SHALL be greater than before
+
+### Requirement: Window hooks run outside the registry lock
+`ChildHooks` SHALL offer `on_new_window(tab, url) -> bool` and `on_close_all()`, with a default that does nothing. For `target=_blank` the backend SHALL call `on_new_window` first and SHALL emit `browser:new-window` only when it returns false. `browser_webview_close_all` SHALL drain the registry (bumping the epoch), close the webviews, and then call `on_close_all()`. Neither hook SHALL run while the registry lock is held.
+
+#### Scenario: A handled new window emits no event
+- **GIVEN** a hook whose `on_new_window` returns true
+- **WHEN** a page opens `https://example.com/popup` with `target=_blank`
+- **THEN** the hook SHALL receive the tab id and that URL and no `browser:new-window` event SHALL be emitted
+
+#### Scenario: An unhandled new window opens a Nergal tab
+- **GIVEN** the default hook that returns false
+- **WHEN** a page opens `https://example.com/popup` with `target=_blank`
+- **THEN** exactly one `browser:new-window` event SHALL be emitted with that URL
+
+#### Scenario: Hooks never hold the registry lock
+- **GIVEN** a fake host and hooks that call `try_lock` on the registry
+- **WHEN** `on_new_window` and `on_close_all` run
+- **THEN** both `try_lock` calls SHALL succeed
+
+#### Scenario: Close all notifies after the drain
+- **GIVEN** two live tabs
+- **WHEN** `browser_webview_close_all` runs
+- **THEN** both webviews SHALL be closed before `on_close_all` is called once, and the registry SHALL hold no entry
+
+### Requirement: Every child is created by one function
+`create_child` SHALL be the only code that asks the host for a new child webview. `browser_webview_open` and the backend recreation of a `Dormant` tab SHALL both call it, and so SHALL a later `ensure_live`. It SHALL create the child unfocused, place it, apply the latest desired state and honor `Closing` and the epoch.
+
+#### Scenario: Open and Dormant recreation share one path
+- **GIVEN** a fake host that records create calls
+- **WHEN** `browser_webview_open` creates tab `bt-1` and a visible `set_state` recreates `Dormant` tab `bt-2`
+- **THEN** both creations SHALL go through `create_child` and the recorded specs SHALL carry `focused: false`
+
+### Requirement: Eviction and parking honor agent leases
+`Entry` SHALL carry `agent_leases: u32` and `agent_pin: bool`. `evict_candidate()` SHALL skip a leased or pinned entry and return `None` when all are protected; a user `open` SHALL then exceed the cap of 12. `effective_visibility(desired_visible, leases)` SHALL return `Visible`, `Parked` (not desired, `leases > 0`) or `Hidden`. A `Parked` child SHALL stay shown off screen and SHALL send no focus event. `window_active()` SHALL be false when the main window is minimized.
+
+#### Scenario: A leased entry is never evicted
+- **GIVEN** 12 live hidden entries where the least recently shown has `agent_leases` 1 and the next has `agent_pin` true
+- **WHEN** a 13th tab opens
+- **THEN** `evict_candidate()` SHALL return the third least recently shown entry
+
+#### Scenario: All entries protected lets the open proceed
+- **GIVEN** 12 live hidden entries, all with `agent_leases` 1
+- **WHEN** a 13th tab opens
+- **THEN** `evict_candidate()` SHALL return `None` and the open SHALL create a 13th live child
+
+#### Scenario: Effective visibility
+- **WHEN** `effective_visibility` runs for `(true, 0)`, `(false, 1)` and `(false, 0)`
+- **THEN** it SHALL return `Visible`, `Parked` and `Hidden`
+
+#### Scenario: Window state
+- **GIVEN** a fake host whose main window is minimized
+- **WHEN** `window_active()` runs
+- **THEN** it SHALL return false

@@ -116,6 +116,13 @@ impl NavPolicy {
         self.allows_in(url, FrameKind::Main)
     }
 
+    /// A navigation action does not say which frame it targets, so it takes the subframe
+    /// rule and the response decision, which does know, keeps `data:`/`blob:` out of the
+    /// main frame.
+    pub fn allows_action(&self, url: &Url) -> bool {
+        self.allows_in(url, FrameKind::Sub)
+    }
+
     pub fn allows_in(&self, url: &Url, frame: FrameKind) -> bool {
         allow_navigation_in(url, self.dev_url.as_ref(), self.is_dev, frame)
     }

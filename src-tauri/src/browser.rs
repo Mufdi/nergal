@@ -73,10 +73,21 @@ pub fn validate_url(raw: &str) -> Result<Url, String> {
     }
 }
 
+/// Page-chosen URLs can carry signed tokens in the query, and the log is readable by agents.
+pub fn loggable_url(url: &Url) -> String {
+    match url.host_str() {
+        Some(host) => match url.port() {
+            Some(port) => format!("{}://{host}:{port}", url.scheme()),
+            None => format!("{}://{host}", url.scheme()),
+        },
+        None => format!("{}:", url.scheme()),
+    }
+}
+
 #[tauri::command]
 pub async fn browser_validate_url(url: String) -> Result<String, String> {
     let parsed = validate_url(&url)?;
-    tracing::info!("browser navigate ok: {parsed}");
+    tracing::info!("browser navigate ok: {}", loggable_url(&parsed));
     Ok(parsed.to_string())
 }
 

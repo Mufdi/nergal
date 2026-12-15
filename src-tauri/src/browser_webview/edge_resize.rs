@@ -12,6 +12,12 @@ pub enum Edge {
     SouthWest,
 }
 
+/// `Some(next)` only when the cursor must change, so a pointer moving along the page does
+/// not reset the cursor the engine chose on every motion event.
+pub fn cursor_change(previous: Option<Edge>, now: Option<Edge>) -> Option<Option<Edge>> {
+    (previous != now).then_some(now)
+}
+
 pub fn edge_at(width: i32, height: i32, x: f64, y: f64) -> Option<Edge> {
     if width <= 2 * BAND || height <= 2 * BAND {
         return None;

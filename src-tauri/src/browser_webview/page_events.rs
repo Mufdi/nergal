@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use super::host::PageEvent;
 
 pub const MAX_TITLE_CHARS: usize = 512;
+pub const MAX_URL_BYTES: usize = 8 * 1024;
 
 #[cfg(not(test))]
 pub const EMIT_INTERVAL: Duration = Duration::from_millis(100);

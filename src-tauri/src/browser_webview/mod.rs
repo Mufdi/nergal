@@ -9,6 +9,7 @@ pub mod create;
 pub mod delivery;
 pub mod edge_resize;
 pub mod focus;
+pub mod hardening;
 pub mod hooks;
 pub mod host;
 pub mod key_filter;
@@ -63,6 +64,8 @@ mod review_fixes_api_tests;
 mod review_fixes_r2_security_tests;
 #[cfg(test)]
 mod review_fixes_r2_tests;
+#[cfg(test)]
+mod review_fixes_r3_tests;
 #[cfg(test)]
 mod review_fixes_tests;
 #[cfg(test)]

@@ -1,7 +1,9 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::Once;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +16,7 @@ use tauri::{AppHandle, Manager};
 use webkit2gtk::{
     CookieManagerExt, CookiePersistentStorage, DownloadExt, LoadEvent, NavigationPolicyDecision,
     NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision,
-    ResponsePolicyDecisionExt, URIRequestExt, WebContext, WebContextExt, WebViewExt,
+    ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, WebContext, WebContextExt, WebViewExt,
     WebsiteDataManager, WebsiteDataManagerExt,
 };
 
@@ -22,8 +24,9 @@ use super::bounds::{self, Bounds, Rect};
 use super::commands::{env_from, handle_crash};
 use super::context_cache::ProfileCache;
 use super::delivery::{Delivery, finish};
-use super::edge_resize::{Edge, edge_at};
+use super::edge_resize::{Edge, cursor_change, edge_at};
 use super::focus::{FocusEffect, FocusEvent};
+use super::hardening::{PAGE_FOCUS_EVENT, SandboxPlan, page_focus_payload, sandbox_plan};
 use super::host::{
     ChildEvents, ChildHost, CreateSpec, EventEmitter, HistoryAction, HistoryState,
     page_event_for_title_change, page_event_for_uri_change,
@@ -169,15 +172,38 @@ fn edge_under(widget: &gtk::Widget, x: f64, y: f64) -> Option<Edge> {
     edge_at(widget.allocated_width(), widget.allocated_height(), x, y)
 }
 
+fn apply_edge_cursor(widget: &gtk::Widget, shown: &Cell<Option<Edge>>, now: Option<Edge>) {
+    let Some(change) = cursor_change(shown.get(), now) else {
+        return;
+    };
+    shown.set(now);
+    let cursor =
+        change.and_then(|edge| gdk::Cursor::from_name(&widget.display(), cursor_name(edge)));
+    if let Some(window) = widget.window() {
+        window.set_cursor(cursor.as_ref());
+    }
+}
+
+fn begin_edge_drag(widget: &gtk::Widget, edge: Edge, event: &gdk::EventButton) {
+    let Some(window) = resizable_toplevel(widget) else {
+        return;
+    };
+    let (root_x, root_y) = event.root();
+    window.begin_resize_drag(
+        gdk_edge(edge),
+        1,
+        root_x as i32,
+        root_y as i32,
+        event.time(),
+    );
+}
+
 fn attach_edge_resize(widget: &gtk::Widget) {
     widget.add_events(gdk::EventMask::BUTTON_PRESS_MASK | gdk::EventMask::POINTER_MOTION_MASK);
-    widget.connect_motion_notify_event(|widget, event| {
+    let shown = Rc::new(Cell::new(None));
+    widget.connect_motion_notify_event(move |widget, event| {
         let (x, y) = event.position();
-        let cursor = edge_under(widget, x, y)
-            .and_then(|edge| gdk::Cursor::from_name(&widget.display(), cursor_name(edge)));
-        if let Some(window) = widget.window() {
-            window.set_cursor(cursor.as_ref());
-        }
+        apply_edge_cursor(widget, &shown, edge_under(widget, x, y));
         glib::Propagation::Proceed
     });
     widget.connect_button_press_event(|widget, event| {
@@ -188,17 +214,36 @@ fn attach_edge_resize(widget: &gtk::Widget) {
         let Some(edge) = edge_under(widget, x, y) else {
             return glib::Propagation::Proceed;
         };
-        let Some(window) = resizable_toplevel(widget) else {
+        begin_edge_drag(widget, edge, event);
+        glib::Propagation::Stop
+    });
+}
+
+/// The page sits above the host, so the host's window-edge band is covered wherever the
+/// dock touches the window edge; the same hit test runs in the host's coordinates here.
+fn host_edge_under_child(child: &gtk::Widget, x: f64, y: f64) -> Option<Edge> {
+    let host = host_parts()?.widget;
+    let (host_x, host_y) = child.translate_coordinates(&host, x as i32, y as i32)?;
+    edge_under(&host, f64::from(host_x), f64::from(host_y))
+}
+
+fn attach_child_edge_resize(child: &gtk::Widget) {
+    child.add_events(gdk::EventMask::BUTTON_PRESS_MASK | gdk::EventMask::POINTER_MOTION_MASK);
+    let shown = Rc::new(Cell::new(None));
+    child.connect_motion_notify_event(move |widget, event| {
+        let (x, y) = event.position();
+        apply_edge_cursor(widget, &shown, host_edge_under_child(widget, x, y));
+        glib::Propagation::Proceed
+    });
+    child.connect_button_press_event(|widget, event| {
+        if event.button() != 1 {
+            return glib::Propagation::Proceed;
+        }
+        let (x, y) = event.position();
+        let Some(edge) = host_edge_under_child(widget, x, y) else {
             return glib::Propagation::Proceed;
         };
-        let (root_x, root_y) = event.root();
-        window.begin_resize_drag(
-            gdk_edge(edge),
-            1,
-            root_x as i32,
-            root_y as i32,
-            event.time(),
-        );
+        begin_edge_drag(widget, edge, event);
         glib::Propagation::Stop
     });
 }
@@ -299,6 +344,10 @@ impl GtkHost {
             as_widget.show();
         }
 
+        if let Some(settings) = WebViewExt::settings(&widget) {
+            settings.set_enable_fullscreen(false);
+        }
+        attach_child_edge_resize(&as_widget);
         self.connect_child_signals(&spec, &widget, &events);
         VIEWS.with(|views| {
             views.borrow_mut().insert(
@@ -385,8 +434,10 @@ impl GtkHost {
 
         let registry = self.registry.clone();
         let focus_tab = tab_id.clone();
+        let focus_emitter = self.emitter.clone();
         widget.connect_focus_in_event(move |_, _| {
             registry.apply_focus(&focus_tab, FocusEvent::ChildFocusIn);
+            focus_emitter.emit_to("main", PAGE_FOCUS_EVENT, page_focus_payload(&focus_tab));
             glib::Propagation::Proceed
         });
         let registry = self.registry.clone();
@@ -524,8 +575,24 @@ fn build_context(profile_dir: &Path) -> Result<WebContext> {
         );
     }
     let context = WebContext::with_website_data_manager(&manager);
+    enable_sandbox(&context, profile_dir);
     connect_download_refusal(&context);
     Ok(context)
+}
+
+fn enable_sandbox(context: &WebContext, profile_dir: &Path) {
+    static MISSING_WARNING: Once = Once::new();
+    match sandbox_plan(which::which("bwrap").is_ok()) {
+        SandboxPlan::Enable => {
+            context.set_sandbox_enabled(true);
+            context.add_path_to_sandbox(profile_dir, false);
+        }
+        SandboxPlan::Skip => MISSING_WARNING.call_once(|| {
+            tracing::warn!(
+                "bubblewrap is not installed, so browser pages run without the WebKit sandbox"
+            );
+        }),
+    }
 }
 
 fn connect_download_refusal(context: &WebContext) {
@@ -569,7 +636,7 @@ fn connect_navigation_policy(
                 .and_then(|action| action.request())
                 .and_then(|request| request.uri())
                 .and_then(|uri| url::Url::parse(&uri).ok());
-            if target.is_some_and(|target| policy.allows(&target)) {
+            if target.is_some_and(|target| policy.allows_action(&target)) {
                 decision.use_();
             } else {
                 decision.ignore();

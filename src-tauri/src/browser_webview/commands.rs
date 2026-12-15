@@ -68,6 +68,14 @@ pub enum OpenOutcome {
     Superseded,
 }
 
+/// The panel tells a refused URL from an engine failure by this prefix: a refusal discards
+/// the tab, anything else may fall back to the basic view.
+pub const POLICY_DENIED_PREFIX: &str = "policy_denied: ";
+
+fn denied(reason: impl std::fmt::Display) -> String {
+    format!("{POLICY_DENIED_PREFIX}{reason}")
+}
+
 fn stringify<E: std::fmt::Display>(err: E) -> String {
     err.to_string()
 }
@@ -79,9 +87,9 @@ pub fn open_tab(
     platform_data_dir: Option<PathBuf>,
     req: OpenRequest,
 ) -> Result<OpenOutcome, String> {
-    let url = validate_url(&req.url)?;
+    let url = validate_url(&req.url).map_err(denied)?;
     if !env.policy.allows(&url) {
-        return Err(format!("navigation to {url} is not allowed"));
+        return Err(denied(format!("navigation to {url} is not allowed")));
     }
     let label = label_for_tab(&req.tab_id).map_err(stringify)?;
     let workspace_id = {
@@ -426,16 +434,21 @@ pub async fn browser_webview_history(
 #[tauri::command]
 pub async fn browser_webview_focus(app: AppHandle, tab_id: String) -> Result<(), String> {
     let env = env_from(&app)?;
-    blocking(move || {
-        let Some(label) = env.registry.label_of(&tab_id) else {
-            return Err(format!("unknown browser tab: {tab_id}"));
-        };
-        if env.registry.state(&tab_id) != Some(EntryState::Live) {
-            return Ok(());
-        }
-        env.host.focus(&label).map_err(stringify)
-    })
-    .await
+    blocking(move || focus_tab(&env, &tab_id)).await
+}
+
+/// The explicit activation also clears a page-focus memory the user left behind (a leader
+/// sequence cancelled from the page), so a later overlay close cannot hand focus back to a
+/// page they walked away from.
+pub fn focus_tab(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
+    let Some(label) = env.registry.label_of(tab_id) else {
+        return Err(format!("unknown browser tab: {tab_id}"));
+    };
+    if env.registry.state(tab_id) != Some(EntryState::Live) {
+        return Ok(());
+    }
+    env.registry.apply_focus(tab_id, FocusEvent::PageActivated);
+    env.host.focus(&label).map_err(stringify)
 }
 
 #[tauri::command]

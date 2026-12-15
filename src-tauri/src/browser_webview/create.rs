@@ -8,7 +8,7 @@ use super::commands::BrowserEnv;
 use super::crash_budget::crash_page_url;
 use super::focus::{FocusEffect, FocusEvent};
 use super::host::{ChildEvents, CreateSpec, PageEvent};
-use super::page_events::{EMIT_INTERVAL, PageEventCoalescer, Submit};
+use super::page_events::{EMIT_INTERVAL, MAX_URL_BYTES, PageEventCoalescer, Submit};
 use super::registry::CreationVerdict;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +82,9 @@ impl ChildEvents for ChildEventSink {
     fn on_page_event(&self, mut event: PageEvent) {
         let registry = &self.env.registry;
         if !registry.exists(&event.tab_id) {
+            return;
+        }
+        if event.url.len() > MAX_URL_BYTES {
             return;
         }
         registry.adopt_page_url(&event.tab_id, &event.url);

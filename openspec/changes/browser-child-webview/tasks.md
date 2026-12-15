@@ -3,7 +3,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 1. Gate and dependencies
 
 - [ ] 1.1 Add the `unstable` feature to `tauri`, `tauri = { version = "2", features = ["test"] }` to `[dev-dependencies]`, and the Linux-only `gtk = "0.18"` dependency in `src-tauri/Cargo.toml`; `cd src-tauri && cargo check` and `cargo test --no-run` pass and `Cargo.lock` keeps tauri 2.11.1.
-- [ ] 1.2 Gate (throwaway, not committed), on a dev build with the real config-created main window: (a) wrap the host webview in a `GtkOverlay` in `setup`; (b) create a child with `add_child` and a remote URL inside one main-thread closure and confirm it loads and the host keeps keyboard focus; (c) confirm the undecorated window can no longer be resized from its edges under `unstable` (the loss in design D12) and that a handler using `toplevel()` restores it. If (a) or (b) fails, try `WebviewWindow::as_ref().window()`; if that fails too, stop and report to the user.
+- [x] 1.2 Gate (throwaway, not committed), on a dev build with the real config-created main window: (a) wrap the host webview in a `GtkOverlay` in `setup`; (b) create a child with `add_child` and a remote URL inside one main-thread closure and confirm it loads and the host keeps keyboard focus; (c) confirm the undecorated window can no longer be resized from its edges under `unstable` (the loss in design D12) and that a handler using `toplevel()` restores it. If (a) or (b) fails, try `WebviewWindow::as_ref().window()`; if that fails too, stop and report to the user.
 
 ## 2. Pure Rust core
 

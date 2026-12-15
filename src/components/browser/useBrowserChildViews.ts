@@ -31,6 +31,20 @@ import {
 import { shouldReleasePageFocus } from "@/lib/browser/focusRelease";
 import { releaseBrowserPageFocus } from "@/lib/browser/releaseFocus";
 import { focusZoneAtom } from "@/stores/shortcuts";
+import { staleChildren } from "@/lib/browser/staleChildren";
+import { pageFocusTiming } from "@/lib/browser/pageFocus";
+import {
+  clearLeaderOrigin,
+  noteLeaderStartedFromPage,
+  refocusAfterLeaderAbort,
+} from "@/lib/browser/leaderRefocus";
+import {
+  DOWNLOAD_NOTICE,
+  interceptRejectionNotice,
+  isPolicyDenied,
+  policyDeniedNotice,
+} from "@/lib/browser/notices";
+import { leaderPendingAtom, onLeaderAborted } from "@/stores/leader";
 import { effectiveRender } from "@/lib/browser/renderBackend";
 import {
   browserChildKeyAction,
@@ -59,6 +73,27 @@ const OVERLAY_QUERY = OVERLAY_SELECTORS.join(",");
 const children = new Map<string, ChildRecord>();
 let startup: Promise<boolean> | null = null;
 let pendingFocusTab: string | null = null;
+
+export function getPendingFocusTab(): string | null {
+  return pendingFocusTab;
+}
+
+export function resetChildViewsForTest(): void {
+  children.clear();
+  pendingFocusTab = null;
+}
+
+function focusPage(tabId: string): void {
+  Promise.resolve(invoke("browser_webview_focus", { tabId })).catch(() => {});
+}
+
+export function requestPageFocus(tabId: string): void {
+  if (pageFocusTiming(children.get(tabId)) === "now") {
+    focusPage(tabId);
+    return;
+  }
+  pendingFocusTab = tabId;
+}
 
 function startChildViews(store: Store): Promise<boolean> {
   startup ??= (async () => {
@@ -91,7 +126,7 @@ function sessionOfTab(store: Store, tabId: string): string | null {
 function focusIfPending(tabId: string, visible: boolean): void {
   if (!visible || pendingFocusTab !== tabId) return;
   pendingFocusTab = null;
-  Promise.resolve(invoke("browser_webview_focus", { tabId })).catch(() => {});
+  focusPage(tabId);
 }
 
 function overlayCandidates(elements: Element[], slotEl: Element | null): OverlayCandidate[] {
@@ -137,8 +172,13 @@ function openChild(
       store.set(browserSetRenderAction, { sessionId, tabId, render: "webview" });
       focusIfPending(tabId, true);
     })
-    .catch(() => {
+    .catch((err) => {
       children.delete(tabId);
+      if (isPolicyDenied(err)) {
+        store.set(browserCloseTabAction, { sessionId, tabId });
+        store.set(browserNoticeAtom, policyDeniedNotice(err));
+        return;
+      }
       store.set(browserMarkIframeFallbackAction, { sessionId, tabId });
     });
 }
@@ -164,9 +204,11 @@ function syncChildren(store: Store, panelShown: boolean, overlayEls: Element[]):
   if (pendingFocusTab && pendingFocusTab !== activeTabId) pendingFocusTab = null;
 
   const known = new Set<string>();
+  const existing = new Set<string>();
   let visibleCount = 0;
   for (const [sessionId, state] of Object.entries(sessions)) {
     for (const tab of state.tabs) {
+      existing.add(tab.id);
       if (BLANK_URLS.has(tab.url) || effectiveRender(tab.render, supported) !== "webview") continue;
       known.add(tab.id);
       const input = {
@@ -194,9 +236,11 @@ function syncChildren(store: Store, panelShown: boolean, overlayEls: Element[]):
       pushState(tab.id, next.visible, overlay, rect);
     }
   }
-  for (const tabId of [...children.keys()]) {
-    if (!known.has(tabId)) children.delete(tabId);
+  const stale = staleChildren(children.keys(), known, existing);
+  for (const tabId of stale.close) {
+    Promise.resolve(invoke("browser_webview_close", { tabId })).catch(() => {});
   }
+  for (const tabId of [...stale.close, ...stale.drop]) children.delete(tabId);
   if (store.get(browserChildVisibleAtom) !== visibleCount) {
     store.set(browserChildVisibleAtom, visibleCount);
   }
@@ -225,14 +269,24 @@ function replay(payload: ChildKeyPayload): void {
   );
 }
 
-function handleChildKey(store: Store, payload: ChildKeyPayload): void {
+function activeWebviewTab(store: Store, sessionId: string): string | null {
+  const state = store.get(browserSessionsAtom)[sessionId];
+  const tab = state?.tabs.find((t) => t.id === state.activeTabId);
+  return tab?.render === "webview" ? tab.id : null;
+}
+
+export function handleChildKey(store: Store, payload: ChildKeyPayload): void {
   const keys = chordKeys(payload);
   const action = keys ? browserChildKeyAction(keys) : "replay";
+  const sessionId = store.get(activeSessionIdAtom);
   if (action === "replay") {
+    const wasPending = store.get(leaderPendingAtom) !== null;
     replay(payload);
+    if (!wasPending && store.get(leaderPendingAtom) !== null) {
+      noteLeaderStartedFromPage(sessionId ? activeWebviewTab(store, sessionId) : null);
+    }
     return;
   }
-  const sessionId = store.get(activeSessionIdAtom);
   if (!sessionId) return;
   const activeId = store.get(browserSessionsAtom)[sessionId]?.activeTabId ?? null;
   switch (action) {
@@ -241,11 +295,12 @@ function handleChildKey(store: Store, payload: ChildKeyPayload): void {
       return;
     case "CloseTab":
       if (activeId) store.set(browserCloseTabAction, { sessionId, tabId: activeId });
+      pendingFocusTab = activeWebviewTab(store, sessionId);
       return;
     case "NextTab":
     case "PrevTab":
       store.set(browserCycleTabAction, { sessionId, direction: action === "NextTab" ? 1 : -1 });
-      pendingFocusTab = store.get(browserSessionsAtom)[sessionId]?.activeTabId ?? null;
+      pendingFocusTab = activeWebviewTab(store, sessionId);
       return;
     case "Reload":
       if (activeId) store.set(browserReloadAction, { sessionId, tabId: activeId });
@@ -305,7 +360,9 @@ export function useBrowserChildViews(panelShown: boolean): void {
     let cancelled = false;
     void startChildViews(store).then((supported) => {
       if (!supported || cancelled) return;
-      return invoke("browser_webview_set_key_intercepts", { chords }).catch(() => {});
+      return invoke("browser_webview_set_key_intercepts", { chords }).catch((err) => {
+        store.set(browserNoticeAtom, interceptRejectionNotice(err));
+      });
     });
     return () => {
       cancelled = true;
@@ -322,25 +379,41 @@ export function useBrowserChildViews(panelShown: boolean): void {
   }, [store]);
 
   useEffect(() => {
-    const unsubscribers = [
-      subscribe<ChildKeyPayload>("browser:child-key", (payload) => handleChildKey(store, payload)),
-      subscribe<BrowserPageEvent>("browser:page-event", (event) => {
-        const sessionId = sessionOfTab(store, event.tab_id);
-        if (sessionId) store.set(browserPageEventAction, { sessionId, event });
-      }),
-      subscribe<{ tab_id: string; url: string }>("browser:new-window", ({ tab_id, url }) => {
-        const sessionId = sessionOfTab(store, tab_id);
-        if (!sessionId) return;
-        store.set(browserNewTabAction, { sessionId, url }).catch((err) => {
-          store.set(browserNoticeAtom, `Could not open ${url} in a new tab: ${String(err)}`);
-        });
-      }),
-      subscribe<{ tab_id: string; url: string }>("browser:download-blocked", () => {
-        store.set(browserNoticeAtom, "Downloads are blocked in the browser panel.");
-      }),
-    ];
+    const unsubscribeLeader = onLeaderAborted(() => refocusAfterLeaderAbort(focusPage));
+    const unsubscribePending = store.sub(leaderPendingAtom, () => {
+      if (store.get(leaderPendingAtom) === null) clearLeaderOrigin();
+    });
+    const unsubscribeEvents = registerBrowserListeners(store);
     return () => {
-      for (const unsubscribe of unsubscribers) unsubscribe();
+      unsubscribeLeader();
+      unsubscribePending();
+      unsubscribeEvents();
     };
   }, [store]);
+}
+
+export function registerBrowserListeners(store: Store): () => void {
+  const unsubscribers = [
+    subscribe<ChildKeyPayload>("browser:child-key", (payload) => handleChildKey(store, payload)),
+    subscribe<BrowserPageEvent>("browser:page-event", (event) => {
+      const sessionId = sessionOfTab(store, event.tab_id);
+      if (sessionId) store.set(browserPageEventAction, { sessionId, event });
+    }),
+    subscribe<{ tab_id: string }>("browser:page-focus", ({ tab_id }) => {
+      if (sessionOfTab(store, tab_id)) store.set(focusZoneAtom, "panel");
+    }),
+    subscribe<{ tab_id: string; url: string }>("browser:new-window", ({ tab_id, url }) => {
+      const sessionId = sessionOfTab(store, tab_id);
+      if (!sessionId) return;
+      store.set(browserNewTabAction, { sessionId, url }).catch((err) => {
+        store.set(browserNoticeAtom, `Could not open ${url} in a new tab: ${String(err)}`);
+      });
+    }),
+    subscribe<{ tab_id: string; url: string }>("browser:download-blocked", () => {
+      store.set(browserNoticeAtom, DOWNLOAD_NOTICE);
+    }),
+  ];
+  return () => {
+    for (const unsubscribe of unsubscribers) unsubscribe();
+  };
 }

@@ -1,6 +1,7 @@
 import { atom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { activeSessionIdAtom } from "./workspace";
+import { FALLBACK_NOTICE } from "@/lib/browser/notices";
 import { onSessionPruned, sessionScopedMapAtom } from "./sessionScope";
 
 export type BrowserMode = "dock" | "floating";
@@ -228,7 +229,8 @@ export const browserActivateTabAction = atom(
 
 /// Validate via backend then commit the navigation to the active tab (or a
 /// specific tabId). Pushes the previous URL to history.back, clears
-/// history.forward.
+/// history.forward. A page view reports its own URL through `browser:page-event`, so writing
+/// it here would race a fast redirect and put the typed URL back in the bar.
 export const browserNavigateAction = atom(
   null,
   async (
@@ -243,6 +245,7 @@ export const browserNavigateAction = atom(
     const targetId = params.tabId ?? state?.activeTabId;
     if (state?.tabs.find((t) => t.id === targetId)?.render === "webview") {
       await invoke("browser_webview_navigate", { tabId: targetId, url: validated });
+      return;
     }
     set(browserSessionsAtom, (prev) => {
       const state = prev[params.sessionId] ?? emptyState();
@@ -449,10 +452,7 @@ export const browserMarkIframeFallbackAction = atom(
   null,
   (_get, set, params: { sessionId: string; tabId: string }) => {
     set(browserSetRenderAction, { ...params, render: "iframe" });
-    set(
-      browserNoticeAtom,
-      "The native page view could not start, so this page is shown in the fallback view.",
-    );
+    set(browserNoticeAtom, FALLBACK_NOTICE);
   },
 );
 

@@ -272,7 +272,7 @@ With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is fa
 - [`unstable` removes the undecorated edge resize] → Revision 3: Nergal's own host handler; walk row W7.
 - [Live webviews keep one web process each] → a cap of 12 live children; the least recently shown hidden one is closed and marked `Dormant`, recreated at its stored URL when shown (spec "Live webview cap").
 - [App commands from a local origin skip the ACL] → D2: children cannot load the app origin; pure and runtime tests.
-- [`get_webview_window("main")` returns `None` once a child exists] → D10: migrate four call sites, scan test, walk row.
+- [`get_webview_window("main")` returns `None` once a child exists] → retired by Revision 2: pages are raw WebKit views, so the lookups keep working and no call site migrates.
 - [Overlay scan misses an overlay that has no role and no marker] → the walk lists the known overlays (palette, settings, confirm, popovers); new overlays add `data-nergal-overlay`.
 - [Focus is stolen or lost] → D6: children are created unfocused, `set_focus` only on activation or to restore prior focus.
 - [Races between open, bounds and visibility] → D9: registry as source of truth, sequence numbers, idempotent open.

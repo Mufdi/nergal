@@ -139,3 +139,38 @@ describe("resolveContinuation", () => {
     expect(result).toEqual({ kind: "hint" });
   });
 });
+
+describe("leader abort", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    cancelLeaderPending();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("notifies listeners while still pending when aborted explicitly", async () => {
+    const { abortLeaderPending, onLeaderAborted } = await import("@/stores/leader");
+    const seen: boolean[] = [];
+    const off = onLeaderAborted(() => seen.push(appStore.get(leaderPendingAtom) !== null));
+    startLeaderPending();
+    abortLeaderPending();
+    off();
+    expect(seen).toEqual([true]);
+    expect(appStore.get(leaderPendingAtom)).toBeNull();
+  });
+
+  it("notifies on timeout but not on a plain cancel", async () => {
+    const { onLeaderAborted } = await import("@/stores/leader");
+    let count = 0;
+    const off = onLeaderAborted(() => count++);
+    startLeaderPending();
+    cancelLeaderPending();
+    expect(count).toBe(0);
+    startLeaderPending();
+    vi.advanceTimersByTime(LEADER_TIMEOUT_MS);
+    off();
+    expect(count).toBe(1);
+  });
+});

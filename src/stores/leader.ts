@@ -20,6 +20,18 @@ export interface LeaderPending {
 export const leaderPendingAtom = atom<LeaderPending | null>(null);
 
 let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+const abortListeners = new Set<() => void>();
+
+/// Fires when a pending leader ends without running an action (Esc, a second leader press,
+/// timeout), before the pending state clears so listeners can still read their own origin.
+export function onLeaderAborted(listener: () => void): () => void {
+  abortListeners.add(listener);
+  return () => abortListeners.delete(listener);
+}
+
+function notifyAborted(): void {
+  for (const listener of abortListeners) listener();
+}
 
 function clearDeadline(): void {
   if (deadlineTimer !== null) {
@@ -32,6 +44,7 @@ function armDeadline(): void {
   clearDeadline();
   deadlineTimer = setTimeout(() => {
     deadlineTimer = null;
+    notifyAborted();
     appStore.set(leaderPendingAtom, null);
   }, LEADER_TIMEOUT_MS);
 }
@@ -58,6 +71,11 @@ export function flagNonContinuationHint(): void {
 export function cancelLeaderPending(): void {
   clearDeadline();
   appStore.set(leaderPendingAtom, null);
+}
+
+export function abortLeaderPending(): void {
+  notifyAborted();
+  cancelLeaderPending();
 }
 
 export const BARE_MODIFIER_CODES = new Set([

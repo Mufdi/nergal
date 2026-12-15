@@ -52,11 +52,17 @@ const BRACKET_DEFAULTS: Record<string, ParsedShortcut> = {
   "open-shell-pane": { ctrl: false, shift: true, alt: true, code: "BracketRight" },
 };
 
+// The Latin American layout types `}` on the Backslash key, so the chord needs that code too.
+const LATAM_BRACKET_ALIASES: Record<string, ParsedShortcut> = {
+  "toggle-quake": { ctrl: true, shift: true, alt: false, code: "Backslash" },
+  "open-shell-pane": { ctrl: false, shift: true, alt: true, code: "Backslash" },
+};
+
 function kindFor(id: string, parsed: ParsedShortcut): InterceptKind | null {
   if (id === "leader" || id === "command-palette") return "overlay";
   if (MOVE_IDS.has(id) || id in BRACKET_DEFAULTS) return "move";
   if (/^session-[1-9]$/.test(id) || id === "next-tab" || id === "prev-tab") return "action";
-  if (parsed.ctrl && parsed.shift && !parsed.alt) return "move";
+  if (parsed.ctrl && parsed.shift && !parsed.alt) return "overlay";
   return null;
 }
 
@@ -90,11 +96,15 @@ export function buildIntercepts(
     if (!parsed) continue;
     const kind = kindFor(entry.id, parsed);
     if (kind) add(parsed, kind);
+    const alias = LATAM_BRACKET_ALIASES[entry.id];
+    if (alias && !overrides[entry.id]) add(alias, "move");
   }
 
   for (const [id, parsed] of Object.entries(BRACKET_DEFAULTS)) {
     if (seen.has(id) || overrides[id]) continue;
     add(parsed, "move");
+    const alias = LATAM_BRACKET_ALIASES[id];
+    if (alias) add(alias, "move");
   }
   return [...chords.values()];
 }

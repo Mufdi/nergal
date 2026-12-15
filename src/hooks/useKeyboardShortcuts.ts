@@ -22,6 +22,7 @@ import {
   enterRawMode,
   flagNonContinuationHint,
   cancelLeaderPending,
+  abortLeaderPending,
   resolveContinuation,
   BARE_MODIFIER_CODES,
 } from "@/stores/leader";
@@ -114,7 +115,7 @@ export function useKeyboardShortcuts() {
           case "cancel":
             e.preventDefault();
             e.stopPropagation();
-            cancelLeaderPending();
+            abortLeaderPending();
             return;
           case "raw":
             e.preventDefault();

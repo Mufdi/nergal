@@ -306,7 +306,7 @@ The backend SHALL keep one registry entry per tab, created before the webview ex
 - **AND** showing that tab later SHALL recreate its webview at the URL the page had navigated to, not the URL it was opened with
 
 ### Requirement: The undecorated window keeps resizing from its edges
-The main window has no decorations, and tauri attaches its edge-resize handler only to a webview built as window content, which the `unstable` feature changes. Nergal SHALL attach its own edge-resize handler to the host webview that finds the toplevel window with `toplevel()` (the host sits inside a `GtkOverlay`), shows the resize cursor within the border band, and starts a resize drag on a primary-button press in that band.
+The main window has no decorations. Tauri attaches its own edge-resize handler to the main webview, because Nergal does not enable `unstable` and the main webview stays window content. Nergal SHALL NOT attach a second edge-resize handler, and the window SHALL resize from its edges whether a browser page exists or not.
 
 #### Scenario: Drag the right edge
 - **GIVEN** the app runs with a child webview present or not
@@ -317,22 +317,20 @@ The main window has no decorations, and tauri attaches its edge-resize handler o
 - **WHEN** the user clicks anywhere in the host webview
 - **THEN** the handler SHALL NOT panic, even though the host is inside a `GtkOverlay`
 
-### Requirement: Main window lookups survive child webviews
-Once a child webview exists in window `main`, `get_webview_window("main")` returns nothing because the window no longer has only webviews that share its label. Every Nergal lookup of the main window SHALL therefore use `get_window("main")` or `get_webview("main")`.
+### Requirement: A browser page has no Tauri IPC
+Each browser page SHALL render in a raw `webkit2gtk::WebView` that Nergal builds and places. Nergal SHALL NOT create a page with `Window::add_child`, `WebviewBuilder` or `WebviewWindowBuilder`, because tauri injects its IPC into every webview it builds and a page could then read app-global channel data.
 
-#### Scenario: Notifications still check focus with a child open
-- **GIVEN** the main window is focused and a child webview exists
-- **WHEN** a desktop notification is considered
-- **THEN** the focus check SHALL see the window as focused and the notification SHALL be suppressed according to policy
+#### Scenario: A page gets no Tauri IPC
+- **GIVEN** a page open in a browser tab
+- **WHEN** its script reads `window.__TAURI_INTERNALS__`
+- **THEN** the value SHALL be `undefined`
+- **AND** a request from the page to the `ipc://` scheme SHALL NOT be served
 
-#### Scenario: Second instance raises the window
-- **GIVEN** a child webview exists
-- **WHEN** a second app instance starts
-- **THEN** the first instance's main window SHALL be shown and focused
-
-#### Scenario: Source scan
-- **WHEN** the Rust sources are scanned
-- **THEN** no non-test source SHALL call `get_webview_window("main")`
+#### Scenario: Browser sources never use a Tauri webview builder
+- **GIVEN** the non-test sources of `src-tauri/src/browser_webview/`, which are the files that do not end in `_tests.rs`
+- **WHEN** the guard test in `no_tauri_ipc_tests.rs` scans them
+- **THEN** the test SHALL fail if any file contains `add_child`, `WebviewBuilder` or `WebviewWindowBuilder`
+- **AND** the test SHALL pass on the current sources
 
 ### Requirement: Bounds pushed from React and applied on the main thread
 The panel SHALL push, inside the complete desired state, the rectangle of the active page slot element (not the dock or floating container that also holds the tab strip and toolbar), as `x`, `y`, `w`, `h` in CSS pixels relative to the window content, to the backend whenever it changes. The backend SHALL clamp the rectangle to the window, SHALL treat a rectangle with width or height under 2 pixels as "hide", and SHALL apply the position and size to the native widget on the main thread. On Linux the backend SHALL position each child with a `GtkOverlay` and `GtkFixed` layout, because the runtime ignores child bounds there. The host webview SHALL be wrapped in the overlay once at startup, and a child SHALL be created and placed in one main-thread step, so the host never shows a half-height intermediate layout. Closing a tab SHALL remove its `GtkFixed`, and a hidden child SHALL NOT leave a Fixed that captures clicks.

@@ -40,14 +40,14 @@ flowchart LR
     L["layout (Linux): GtkOverlay + GtkFixed, main thread"]
     E["events: page-event, child-key, new-window"]
   end
-  CW["child webview (WebKitGTK, own profile and processes)"]
+  CW["page view (raw WebKitGTK WebView, own profile and processes)"]
   S -- "rect via ResizeObserver + rAF" --> H
   H -- "invoke" --> C
   P -- "invoke" --> C
   C --> R
   C --> B
   C -- "run_on_main_thread" --> L --> CW
-  CW -- "on_navigation / on_page_load / focus signals" --> E
+  CW -- "decide-policy / load-changed / focus signals" --> E
   E -- "emit" --> H
   E --> P
 ```
@@ -76,10 +76,10 @@ sequenceDiagram
   participant R as React (BrowserHost)
   participant C as browser_webview_open
   participant M as main thread
-  participant W as child webview
+  participant W as page view (raw WebView)
   R->>C: open {session, tab, url, state{rect, visible}, seq}
   C->>C: insert Pending entry, validate url, workspace from the database, profile path
-  C->>M: one closure: add_child(label, data_directory, unfocused, on_navigation, on_page_load, on_new_window) and move into Fixed (host already wrapped in setup)
+  C->>M: one closure: build WebView(profile WebContext, unfocused, decide-policy, load-changed, create) and add it to a Fixed in the Overlay (host already wrapped in setup)
   M->>W: create
   M->>M: apply the registry's latest desired state (show or hide); close itself if the entry is Closing or the epoch changed
   C-->>R: ok | superseded
@@ -92,6 +92,8 @@ sequenceDiagram
 
 ### D1. Child webview per tab, created lazily, closed with the tab
 
+*Superseded by Revision 2 in part: each non-blank tab gets one raw WebKit `WebView`, not one `add_child`. Lazy creation and teardown hold.*
+
 One `add_child` per non-blank tab, created when the tab first has a real URL while its panel is shown. The registry maps `tab id` to the label `browser-<tab id>`. Closing a tab or session closes the webview. A blank tab owns none, so the blank homepage stays plain React.
 
 - Alternative: one child webview shared by all tabs, navigated on tab switch. Rejected: loses scroll position and SPA state on every switch, which the iframe path keeps today.
@@ -99,6 +101,8 @@ One `add_child` per non-blank tab, created when the tab first has a real URL whi
 - Alternative: keep creating on the frontend through the JS `Webview` API. Rejected: it needs window and webview capabilities for the main webview, which widens the main capability for nothing.
 
 ### D2. The child cannot reach the app origin; the capability is scoped by webview label
+
+*Revision 2: the navigation policy now runs in the WebKit `decide-policy` signal. The `webviews: ["main"]` scope stays as defense in depth, because a page no longer has a Tauri webview at all.*
 
 Verified against tauri 2.11.1. `resolve_access` matches a capability's `webviews` against the webview label and `windows` against the window label (`tauri-2.11.1/src/ipc/authority.rs:459-460`), so `webviews: ["main"]` applies to the config-created `main` window and does not cover `browser-*` children. That closes the plugin-command path only. App commands behave differently: when the app has no ACL manifest (`src-tauri/build.rs` calls `tauri_build::build()` with no manifest), a request from a local origin skips the ACL check entirely (`tauri-2.11.1/src/webview/mod.rs:1823`, condition `plugin_command.is_some() || has_app_acl_manifest || !is_local`). `is_local_url` counts everything under `devUrl` and the `tauri` protocol as local (`webview/mod.rs:1698-1715`). So in a dev build a child that loads `http://localhost:1420/...` can invoke every Nergal command (PTY, git, trackers), and `BlankHomepage` even offers that port as a chip. The first version of this plan claimed the capability change mitigated this; it does not.
 
@@ -122,6 +126,8 @@ The fix is in the navigation filter. `on_navigation` for children refuses the ap
 - Trade-off stated: an agent in a workspace will later see the logins the user made in that workspace's browser (FRI-691 phase 2, gated by its permission).
 
 ### D4. Linux layout module: wrap the host once at startup, create and place in one main-thread step
+
+*Superseded by Revision 2 in part: `add_child` and the move out of the vbox are gone. The host wrap, the `GtkFixed` placement and the single main-thread step hold, and Nergal adds the new `WebView` straight into the `GtkFixed`.*
 
 `add_child` puts the child in the window's `default_vbox` with `pack_start(expand, fill)` (`wry-0.55.1/src/webkitgtk/mod.rs:596-600`). If creation and placement were two main-thread jobs, a GTK frame could run between them with the host webview at half height, which flickers and sends a resize (SIGWINCH) to the agent's terminal PTY. Two rules avoid it. First, at startup (in `setup`, Linux only) the host webview is wrapped once in a `gtk::Overlay`, so no host reparenting happens in the middle of a session. Second, `browser_webview_open` runs `add_child` and the move into a `gtk::Fixed` inside one `run_on_main_thread` closure. That is possible because the runtime executes a user message inline when already on the main thread (`tauri-runtime-wry-2.11.1/src/lib.rs:239-248`). A pure function clamps the rectangle to the window and maps "under 2 pixels" to hide. Everything GTK is behind `#[cfg(target_os = "linux")]` with a `#[cfg(not(target_os = "linux"))]` stub that returns `Unsupported`.
 
@@ -178,6 +184,8 @@ Focus rules: the child is built with `.focused(false)` (`tauri-2.11.1/src/webvie
 
 ### D7. Navigation, history and URL sync run on the engine and its signals
 
+*Revision 2: `on_navigation`, `on_page_load` and `on_new_window` map to the WebKit `decide-policy`, `load-changed` and `create` signals. The URL sync sources and the allowed-scheme list are unchanged.*
+
 Navigation commands (`browser_webview_navigate`, `_history`) are the only way the page changes URL from React. A React effect never compares `tab.url` with the page and navigates, because `page-event` writes `tab.url` and that would loop on every redirect. Page events come from three engine sources: `on_page_load` (Started and Finished), the `notify::uri` signal of the `WebView`, and the `changed` signal of its back-forward list. The last two cover `pushState`, `replaceState` and hash changes, which `on_page_load` does not (`wry-0.55.1/src/webkitgtk/mod.rs:470-483`). `can_back` and `can_forward` are read from the engine at each event. Events go to the main webview with `emit_to("main", ...)`.
 
 `on_navigation` runs for subframes as well as the main frame, and wry's `decide-policy` handler passes only the URI (`wry-0.55.1/src/webkitgtk/mod.rs:548-575`; the `webkit2gtk` 2.0.2 bindings expose a target frame name but no main-frame flag). The policy is therefore one list for both: allow `http`, `https`, `about:blank`, `about:srcdoc`, `blob:` and `data:`, refuse everything else (`file:`, `javascript:`, `chrome:`, `ftp:`) and the app origin (D2). The URL bar and agent navigation keep the stricter `validate_url` (`browser.rs:64`) before they reach the engine, so a user cannot type a `data:` URL. A page that navigates its top frame to a `data:` or `blob:` URL is a residual case, accepted: WebKit already restricts top-level navigation to `data:`.
@@ -220,17 +228,23 @@ Tauri commands are `async` and not ordered. The registry is the single source of
 
 ### D10. Main window lookups move off `get_webview_window`
 
+Superseded by Revision 2: without Tauri child webviews `get_webview_window("main")` keeps working, and the call sites keep it.
+
 With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is false because it needs every webview label to equal the window label (`tauri-2.11.1/src/window/mod.rs:1160-1162`), and `get_webview_window("main")` then returns `None` (`tauri-2.11.1/src/lib.rs:576-585`). Today four call sites use it: `commands/config_misc.rs:69` (the focus check before a desktop notification, which would fall back to "allowed" and notify while the window is focused), `notify.rs:106` (the tracker variant) and `lib.rs:491` (the second instance raising the window), plus `lib.rs:855` in setup (runs before any child exists, migrated anyway). They move to `get_window("main")` or `get_webview("main")`. The setup site needs both: `set_icon` is a `Window` method and `with_webview` (the BUG-01 handler, `lib.rs:876`) is a `Webview` method, so it takes `get_window("main")` for the icon and `get_webview("main")` for the handler. A source scan test fails when a non-test source calls `get_webview_window("main")`, so the next call site cannot reintroduce the bug. `browser_webview_focus_host` uses `get_webview("main")`.
 
 - Alternative: leave the call sites and avoid a child in `main`. Rejected: the panel must live in the main window.
 
 ### D11. Smaller decisions
 
+*Superseded by Revision 2 for the `add_child` bullet: the main-thread step builds a raw `WebView`. The `spawn_blocking` rule stays, because that step still blocks on the main thread.*
+
 - `add_child` blocks on a channel for the main thread, so the command runs it in `spawn_blocking` and keeps the tokio worker free.
 - Web-process crash reload: at most 3 per 60 seconds per child, then an error page; a deterministic crash cannot loop.
 - Events to the frontend use `emit_to("main", ...)`, not a global emit.
 
 ### D12. `tauri` gains `unstable`, and it costs the window-edge resize
+
+*Superseded by Revision 2: Nergal does not enable `unstable`. The main webview stays window content, tauri keeps its own edge-resize handler, and Nergal's `toplevel()` handler is dropped.*
 
 `Window::add_child` is behind `unstable` (`#[cfg(all(desktop, feature = "unstable"))]`). The spike used a manual `Window`, so it could not see the other effect: with `unstable`, tauri-runtime-wry builds the config-created window's webview as `WebviewKind::WindowChild` instead of `WindowContent` (`tauri-runtime-wry-2.11.1/src/lib.rs:4680-4691`), and the undecorated edge-resize handler is attached only for `WindowContent` (`:5269-5277`). Nergal has `decorations: false, resizable: true` and no resize handles of its own, so the window could no longer be resized by dragging its edges (the Windows branch of that block is lost too, a frozen target). Tauri's own handler also assumes `webview.parent().parent()` is the `gtk::Window` and unwraps the downcast (`undecorated_resizing.rs:540-545`), which would panic with the host inside a `GtkOverlay`, so it cannot be reused as is. Decision: `layout_linux.rs` attaches our own handler to the host webview (`button-press-event`, `motion-notify-event`), walks up with `toplevel()`, shows the resize cursor in a border band and starts `begin_resize_drag` on a primary press there. The gate (task 1.2) first confirms the loss on a dev build, and a walk row drags a window edge. The risk is also API drift in a minor. The lockfile pins tauri and wry, and the change adds a test that creates a child through the mock runtime where possible plus the walk. Each tauri bump re-runs both.
 
@@ -254,8 +268,8 @@ With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is fa
 
 - [Linux child layout is hand-rolled] → one module, pure bounds core, a walk row at three window sizes, and a follow-up spike on tauri 2.13 to delete it.
 - [Real mouse input blocked by overlay pass-through] → fallback layout in D4, walk row "click a link and type in a field with the real mouse".
-- [Main window is a `WebviewWindow` built from config; the spike used a manual `Window` and host webview] → task 1.2 exercises, on the real main window: the host wrap in `setup`, create plus place in one closure, host keyboard focus after creating a child, and window-edge resize; it stops the change if `add_child` fails there.
-- [`unstable` removes the undecorated edge resize] → D12: own handler on the host using `toplevel()`, walk row.
+- [Main window is a `WebviewWindow` built from config; the spike used a manual `Window` and host webview] → task 1.2 exercised, on the real main window, the host wrap in `setup` and the `GtkFixed` placement (results (a) and (b) still hold under Revision 2).
+- [`unstable` removes the undecorated edge resize] → superseded by Revision 2: no `unstable`, so tauri's own handler stays; walk row W7.
 - [Live webviews keep one web process each] → a cap of 12 live children; the least recently shown hidden one is closed and marked `Dormant`, recreated at its stored URL when shown (spec "Live webview cap").
 - [App commands from a local origin skip the ACL] → D2: children cannot load the app origin; pure and runtime tests.
 - [`get_webview_window("main")` returns `None` once a child exists] → D10: migrate four call sites, scan test, walk row.
@@ -271,7 +285,7 @@ With a `browser-<tab>` webview inside `main`, `window.is_webview_window()` is fa
 - [Shared `WebContext` multiplies download handlers] → D7: one handler per profile directory.
 - [Profile directories grow without bound] → out of scope; listed as a follow-up (a "clear browsing data" action).
 - [Webview zoom or display scale changes the CSS pixel to GTK pixel ratio] → the app has no zoom feature that the panel reads today; implementation verifies this and multiplies by the scale factor if one exists.
-- [`unstable` API drift] → D12.
+- [`unstable` API drift] → superseded by Revision 2: no `unstable`. The risk moves to the `webkit2gtk` pin, which wry shares.
 - [Profile cookies readable through the agent file tools] → D3: the profile root sits inside `ctl/confine.rs` protected roots; a Red test fails if the two ever diverge.
 - [A new Tauri command breaks the ledger test] → each `browser_webview_*` command gets a `TAURI_COMMANDS` row in the same change (tasks 4.3 and 4.6).
 - [`Ctrl+Shift+R` hard reload hides `revise-or-resolve` while a page has focus] → declared shadow in `docs/shortcuts.md`; the user clicks out of the page, uses the palette or `Ctrl+L` first.
@@ -304,3 +318,42 @@ The plan was written at commit 71d99d90. FRI-687, FRI-688 and FRI-689 landed on 
 - Overlay marker. `CommandPalette.tsx:170,177` has no dialog role, so it gets `data-nergal-overlay` (already planned in task 6.4). ZenMode, MentionPicker, VaultNoteFinder and VaultSearchModal carry a role. Agent-initiated panel opens (`openPanel(type,{focus})`, `runAgentInitiated`, `shortcuts.ts:178-212`) do not move focus, so they raise no `Intercept` event.
 - Note for FRI-690. When `browser_webview_app_port` hides the dev port from the ports chips, the ctl commands `browser.ports` and `browser.port-info` of `agent-control-integrations` (tasks 4.9 and 4.10) need the same filter. That change owns the decision; this one exposes the helper.
 - Phase-2 hooks (D13). The four hooks that `browser-agent-tools` requested, plus the unsatisfied items (one `create_child`, lease and pin eviction, `effective_visibility` with `Parked`, `window_active()`), are built here with Red tests. Phase 2 no longer needs to edit this change's files for them.
+
+## Revision 2: Pages are raw WebKit views, not Tauri child webviews
+
+2026-12-15, before the layout task 4.7. A security review found, and the orchestrator verified in tauri 2.11.1, a way for a hostile page to read terminal screens. This revision changes how a page is built. The goal of the change stays the same.
+
+**What changed.** A page is a `webkit2gtk::WebView` widget that Nergal builds and places. The crate is `webkit2gtk = "=2.0.2"`, wry's version, already a Linux dependency. Nergal puts the widget in a `gtk::Fixed` inside the `gtk::Overlay` around the host. There is no `add_child` and no Tauri `WebviewBuilder`, so the page has no Tauri IPC. The registry label `browser-<tab id>` stays as Nergal's own key.
+
+**Why.**
+- Every webview that `Window::add_child` creates gets Tauri's IPC injected in its main frame (`tauri-2.11.1/src/manager/webview.rs:166-199`).
+- The command `plugin:__TAURI_CHANNEL__|fetch` skips the ACL, even for a remote origin (`tauri-2.11.1/src/webview/mod.rs:1823-1826`).
+- Its data queue, `ChannelDataIpcQueue`, is global to the app and uses sequential ids. `fetch` removes an item by id and does not check the webview (`tauri-2.11.1/src/ipc/channel.rs:42,170-176,319-334`).
+- Terminal `GridUpdate` frames larger than 8192 bytes of JSON travel through that queue. A hostile page in the browser panel could race the main webview and read terminal screens.
+- Narrowing the capability to `webviews: ["main"]` does not close this path, because the command skips the ACL.
+
+**Mapping from the Tauri child API to WebKit.**
+
+| Need | Tauri child API (Revision 1) | Raw WebKit (Revision 2) |
+|---|---|---|
+| Profile | `data_directory` | One `WebContext` per profile directory, built with a `WebsiteDataManager` rooted there; `download-started` connects once on it |
+| Navigation policy | `on_navigation` | `decide-policy` for the main frame and subframes; the same `policy.rs` list |
+| New window | `on_new_window` | `NewWindowAction` in `decide-policy` runs the `on_new_window` hook; the `create` signal then returns none |
+| Page load | `on_page_load` | `load-changed` with Started, Committed and Finished |
+| History and reload | `with_webview` | Direct calls on the `WebView` |
+| Focus | `.focused(false)` | Never call `grab_focus` on creation |
+
+**Alternatives considered.**
+- Keep `add_child` and move the terminal off `Channel`. Rejected: it is fragile. Every future `Channel` use, and every tauri bump, reopens the hole, and the exemption lives inside tauri.
+- Wait for tauri v3, which removes the special case. Rejected: no release date, and the exposure exists today.
+
+**Effect on decisions.**
+- D1: one raw `WebView` per tab instead of one `add_child`. Lifecycle rules hold.
+- D2: the navigation policy moves to `decide-policy`. The capability narrowing stays as defense in depth.
+- D4: no vbox removal. The host wrap and the `GtkFixed` placement hold. Gate 1.2 results (a) and (b) still hold. Its result (c), the resize loss, is moot.
+- D11: the `add_child` bullet no longer applies. `spawn_blocking` stays.
+- D12: no longer applies. Without `unstable` the main webview stays `WindowContent`, tauri keeps its edge-resize handler, and Nergal's `toplevel()` handler is dropped. The `tauri` `unstable` feature leaves `[dependencies]`. It may stay in `[dev-dependencies]` next to `test` only if the capability runtime test 3.2 needs it.
+- D13: the hooks and `create_child` keep their shape. `create_child` builds a `WebView` and no longer calls `add_child`.
+- Guard: task 4.8 adds `no_tauri_ipc_tests.rs`, which fails when the non-test sources of `browser_webview/` use `add_child`, `WebviewBuilder` or `WebviewWindowBuilder`.
+
+**Note for phase 2 (`browser-agent-tools`).** Phase 2 must use WebKit equivalents of three Tauri hooks. `initialization_script_for_all_frames` becomes a `UserContentManager` user script per world. `on_page_load` becomes `load-changed`. `with_webview` becomes direct access to the stored `WebView`. This change does not edit `browser-agent-tools`.

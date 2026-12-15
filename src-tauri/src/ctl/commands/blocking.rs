@@ -90,7 +90,7 @@ pub async fn run_read<T: Send + 'static>(
     };
     let cwd = cwd.map(Path::to_path_buf);
     run_read_with(sem, pools.read_limit, move || {
-        let _guard = NoPrompt::for_cwd(cwd.as_deref(), &EnvView::process());
+        let _guard = NoPrompt::for_read(cwd.as_deref(), &EnvView::process());
         work()
     })
     .await
@@ -125,3 +125,7 @@ pub fn cut_text(text: &str, limit: usize) -> (String, bool) {
 #[cfg(test)]
 #[path = "blocking_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "blocking_read_git_tests.rs"]
+mod read_git_tests;

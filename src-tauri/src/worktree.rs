@@ -13,6 +13,16 @@ use crate::platform_spawn::NoWindow;
 pub(crate) fn git() -> Command {
     let mut c = Command::new("git");
     c.no_window();
+    if current_guard_is_read() {
+        // A repo config can point fsmonitor or a hook at any command; a hung one would hold a
+        // ctl read permit past its deadline, so reads never start either.
+        c.args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]);
+    }
     apply_no_prompt(&mut c, false);
     c
 }
@@ -43,6 +53,7 @@ struct NoPromptState {
     /// Probed on the first git or gh start: most ctl reads (plans, files, tasks) never start one.
     batch_ssh: Option<bool>,
     extra_env: Vec<(String, String)>,
+    read: bool,
 }
 
 impl NoPromptState {
@@ -67,6 +78,10 @@ fn current_no_prompt() -> Option<(NoPromptState, bool)> {
     })
 }
 
+fn current_guard_is_read() -> bool {
+    NO_PROMPT.with(|slot| slot.borrow().as_ref().is_some_and(|state| state.read))
+}
+
 thread_local! {
     static NO_PROMPT: std::cell::RefCell<Option<NoPromptState>> = const { std::cell::RefCell::new(None) };
 }
@@ -81,11 +96,20 @@ pub struct NoPrompt {
 
 impl NoPrompt {
     pub fn for_cwd(cwd: Option<&Path>, env: &EnvView) -> Self {
+        Self::install(cwd, env, false)
+    }
+
+    pub fn for_read(cwd: Option<&Path>, env: &EnvView) -> Self {
+        Self::install(cwd, env, true)
+    }
+
+    fn install(cwd: Option<&Path>, env: &EnvView, read: bool) -> Self {
         let state = NoPromptState {
             ssh_named_in_env: env.git_ssh_command.is_some() || env.git_ssh.is_some(),
             cwd: cwd.map(Path::to_path_buf),
             batch_ssh: None,
             extra_env: env.extra_env.clone(),
+            read,
         };
         let previous = NO_PROMPT.with(|slot| slot.borrow_mut().replace(state));
         Self {

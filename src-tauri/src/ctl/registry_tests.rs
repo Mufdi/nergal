@@ -104,14 +104,19 @@ fn unsupported_keywords(schema: &Value, path: &str, found: &mut Vec<String>) {
 }
 
 #[test]
-fn help_lists_exactly_the_first_command_set() {
+fn help_lists_the_first_command_set() {
     let help = help_json(Some(AgentControlConfig::default()), true);
 
-    let mut names = command_names(&help);
-    names.sort();
-    let mut expected: Vec<String> = PUBLIC_NAMES.iter().map(|n| n.to_string()).collect();
-    expected.sort();
-    assert_eq!(names, expected);
+    let names: HashSet<String> = command_names(&help).into_iter().collect();
+    let missing: Vec<&str> = PUBLIC_NAMES
+        .iter()
+        .copied()
+        .filter(|name| !names.contains(*name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "help lost foundation commands: {missing:?}"
+    );
 }
 
 #[test]

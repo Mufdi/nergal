@@ -7,6 +7,7 @@ pub mod caller;
 pub mod cancel;
 pub mod client;
 pub mod commands;
+pub mod confine;
 pub mod confirm_gate;
 pub mod coverage;
 pub mod host;
@@ -63,6 +64,12 @@ pub struct CtlRuntime {
     pub side_effects: Arc<dyn commands::settings::SideEffects>,
     pub free_disk: Arc<FreeDisk>,
     pub skill_targets: Option<crate::agent_skill::SkillTargets>,
+    pub plans: crate::plan_state::SharedPlanState,
+    pub gh: crate::worktree::GhBin,
+    pub pools: Arc<commands::blocking::Pools>,
+    pub confinement: confine::ConfinementDirs,
+    pub claude_projects_dir: std::path::PathBuf,
+    pub transcripts_dir: std::path::PathBuf,
 }
 
 pub type FreeDisk = dyn Fn(&std::path::Path) -> u64 + Send + Sync;
@@ -82,7 +89,45 @@ impl CtlRuntime {
             side_effects: Arc::new(commands::AppSideEffects::headless()),
             free_disk: Arc::new(crate::mcp::worktree_sessions::free_disk_bytes),
             skill_targets: None,
+            plans: Arc::new(std::sync::Mutex::new(
+                crate::plan_state::PlanStateManager::new(std::path::PathBuf::new()),
+            )),
+            gh: crate::worktree::GhBin::default(),
+            pools: Arc::new(commands::blocking::Pools::production()),
+            confinement: confine::ConfinementDirs::from_process(),
+            claude_projects_dir: std::path::PathBuf::new(),
+            transcripts_dir: std::path::PathBuf::new(),
         }
+    }
+
+    pub fn with_plans(mut self, plans: crate::plan_state::SharedPlanState) -> Self {
+        self.plans = plans;
+        self
+    }
+
+    pub fn with_gh(mut self, gh: crate::worktree::GhBin) -> Self {
+        self.gh = gh;
+        self
+    }
+
+    pub fn with_pools(mut self, pools: commands::blocking::Pools) -> Self {
+        self.pools = Arc::new(pools);
+        self
+    }
+
+    pub fn with_confinement(mut self, confinement: confine::ConfinementDirs) -> Self {
+        self.confinement = confinement;
+        self
+    }
+
+    pub fn with_claude_projects_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.claude_projects_dir = dir;
+        self
+    }
+
+    pub fn with_transcripts_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.transcripts_dir = dir;
+        self
     }
 
     pub fn with_skill_targets(mut self, targets: Option<crate::agent_skill::SkillTargets>) -> Self {

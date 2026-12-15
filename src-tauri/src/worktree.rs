@@ -15,6 +15,106 @@ fn git() -> Command {
     c
 }
 
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default)]
+pub struct EnvView {
+    pub git_ssh_command: Option<String>,
+    pub git_ssh: Option<String>,
+    pub extra_env: Vec<(String, String)>,
+}
+
+#[allow(dead_code)]
+impl EnvView {
+    pub fn process() -> Self {
+        Self {
+            git_ssh_command: std::env::var("GIT_SSH_COMMAND").ok(),
+            git_ssh: std::env::var("GIT_SSH").ok(),
+            extra_env: Vec::new(),
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub struct NoPrompt {
+    _private: (),
+}
+
+#[allow(dead_code)]
+impl NoPrompt {
+    pub fn for_cwd(_cwd: Option<&Path>, _env: &EnvView) -> Self {
+        Self { _private: () }
+    }
+}
+
+#[allow(dead_code)]
+pub fn no_prompt_active() -> bool {
+    false
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GhOutput {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+    pub truncated: bool,
+    pub timed_out: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct GhBin {
+    pub program: PathBuf,
+    pub deadline: Option<std::time::Instant>,
+}
+
+impl Default for GhBin {
+    fn default() -> Self {
+        Self {
+            program: PathBuf::from("gh"),
+            deadline: None,
+        }
+    }
+}
+
+impl GhBin {
+    pub fn new(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+            deadline: None,
+        }
+    }
+
+    pub fn with_deadline(mut self, deadline: std::time::Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    pub fn run(&self, _args: &[&str], _cwd: &Path) -> std::io::Result<GhOutput> {
+        Err(std::io::Error::other("gh runner is not built yet"))
+    }
+
+    pub fn resolves(&self) -> bool {
+        false
+    }
+}
+
+#[allow(dead_code)]
+pub struct ReadBudget {
+    deadline: std::time::Instant,
+}
+
+#[allow(dead_code)]
+impl ReadBudget {
+    pub fn start(limit: std::time::Duration) -> Self {
+        Self {
+            deadline: std::time::Instant::now() + limit,
+        }
+    }
+
+    pub fn deadline(&self) -> std::time::Instant {
+        self.deadline
+    }
+}
+
 /// Check whether a path is inside a git repository.
 pub fn is_git_repo(path: &Path) -> bool {
     path.join(".git").exists()
@@ -2175,6 +2275,10 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_env_tests.rs"]
+mod env_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "worktree_reclaim_tests.rs"]

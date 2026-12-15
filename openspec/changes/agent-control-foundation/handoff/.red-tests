@@ -3,9 +3,9 @@
 b9423654a8b06ba20ac907240d542ed81852560c  src-tauri/src/config_writers_tests.rs
 e8b01bef45fa89277e1c20a3db882f409818f3d8  src-tauri/src/commands/config_misc_agent_control_tests.rs
 411c1483dbbbf33fc48859dbe2e02ef066b661d0  src-tauri/src/lib_ctl_tests.rs
-fd562dffe7af677ecdccfee8fbe0ee797db4b346  src-tauri/src/ctl/fake_host.rs
+648951661407642a28b93b4c6facff973c1dc967  src-tauri/src/ctl/fake_host.rs
 9c59ea5e126b71d67e9d1556a8ef48c155acb1e2  src-tauri/src/ctl/schema_tests.rs
-ad901942a06a9f4e3dd2602ef1d4f53524ccaac4  src-tauri/src/ctl/registry_tests.rs
+ccf912dc3d082f8e258aaf868984d24c922c0c87  src-tauri/src/ctl/registry_tests.rs
 fda9f1fb0137d0c68875f5dbf3de82e56b637640  src-tauri/src/ctl/redact_tests.rs
 c53d01a531ee2a46932e43112bc7373940bd9a65  src-tauri/src/ctl/authorize_tests.rs
 693d04a64487119132bb567fb49dcf80843dcaa1  src-tauri/src/ctl/confirm_gate_tests.rs
@@ -28,7 +28,7 @@ ba881893ef5328cb1d160e87662fd5758528bdf4  src-tauri/src/mcp/worktree_sessions_bu
 41392bf384de388cf313b97d1d83ae60840631e8  src/lib/configMerge.test.ts
 f3da80a795b061e644658fb21f8e59fd5f2c1f3f  src/lib/confirm.test.ts
 4c0a4d85b14b2edea01b9c072ab1d390e2519c37  src/lib/ctl/runRequest.test.ts
-18706407a581dff5ae5af80cd9a6151ac3582c26  src/lib/ctl/handlers.test.ts
+0682f22b471f60687269d4b2a8270622b8d5b319  src/lib/ctl/handlers.test.ts
 2ea1d53a86b60c4a07250684bc00f5c784ab9281  src/lib/ctl/ready.test.ts
 bfc67ce08989111fde30971337525bc1bc0ad819  src/lib/ctl/themeHandlers.test.ts
 0690c8d7516e4a6025d5cb3f693015d34e087e2a  src/lib/ctl/activityToast.test.ts

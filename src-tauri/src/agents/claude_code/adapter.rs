@@ -79,6 +79,10 @@ impl ClaudeCodeAdapter {
         self.pending_plan_fifos.insert(session_id.to_string(), path)
     }
 
+    pub fn peek_pending_plan_fifo(&self, _session_id: &str) -> Option<PathBuf> {
+        None
+    }
+
     pub fn release_pending_plan_fifo(&self, session_id: &str) -> Option<PathBuf> {
         self.pending_plan_fifos
             .remove(session_id)

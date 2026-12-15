@@ -482,3 +482,88 @@ pub async fn search(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct FileChunk {
+    pub content: String,
+    pub truncated: bool,
+    pub next_offset: Option<u64>,
+}
+
+#[allow(dead_code)]
+pub(crate) fn resolve_session_root(
+    _db: &SharedDb,
+    _session_id: &str,
+) -> Result<std::path::PathBuf, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn list_directory_core(
+    _root: &std::path::Path,
+    _path: &str,
+) -> Result<Vec<DirEntry>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn search_files_core(
+    _root: &std::path::Path,
+    _query: &str,
+) -> Result<Vec<DirEntry>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn read_file_core(
+    _root: &std::path::Path,
+    _path: &str,
+    _offset: u64,
+    _limit: usize,
+) -> Result<FileChunk, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn write_file_core(
+    _root: &std::path::Path,
+    _path: &str,
+    _content: &str,
+) -> Result<String, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn validate_vault_subdir(_subdir: &str) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn build_search_context(
+    _db: &SharedDb,
+    _active_workspace_id: Option<&str>,
+    _vault_subdir: Option<&str>,
+    _transcripts_dir: std::path::PathBuf,
+    _protected: Option<&[std::path::PathBuf]>,
+) -> Result<crate::search::SearchContext, String> {
+    Err("not implemented".to_string())
+}
+
+pub(crate) type EditorSpawn<'a> =
+    dyn Fn(&str, &std::path::Path, Option<&std::path::Path>) -> Result<(), String> + 'a;
+
+#[allow(dead_code)]
+pub(crate) fn open_in_editor_core(
+    _cwd: &std::path::Path,
+    _editor_id: &str,
+    _file: Option<&std::path::Path>,
+    _which: &dyn Fn(&str) -> Option<String>,
+    _spawn: &EditorSpawn<'_>,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[cfg(test)]
+#[path = "files_core_tests.rs"]
+mod files_core_tests;

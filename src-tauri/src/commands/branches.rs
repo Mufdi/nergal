@@ -421,6 +421,18 @@ pub async fn delete_local_branch(
     .await
 }
 
+#[allow(dead_code)]
+pub(crate) fn delete_local_branch_core_with(
+    _db: &SharedDb,
+    _workspace_id: &str,
+    _branch: &str,
+    _expected_sha: &str,
+    _record: &Path,
+    _before_lock: &dyn Fn(),
+) -> Result<LocalBranchDelete, String> {
+    Err("not implemented".to_string())
+}
+
 #[cfg(test)]
 #[path = "branches_tests.rs"]
 mod branches_tests;
@@ -428,3 +440,7 @@ mod branches_tests;
 #[cfg(test)]
 #[path = "branches_review_tests.rs"]
 mod branches_review_tests;
+
+#[cfg(test)]
+#[path = "branches_core_tests.rs"]
+mod branches_core_tests;

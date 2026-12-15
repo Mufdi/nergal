@@ -185,6 +185,58 @@ pub async fn submit_plan_decision(
     Ok(())
 }
 
+#[allow(dead_code)]
+pub(crate) fn deny_message(_feedback: Option<&str>) -> String {
+    String::new()
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_get_core(
+    _plans: &SharedPlanState,
+    _session_id: &str,
+) -> Result<Option<PlanResponse>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_save_core(
+    _plans: &SharedPlanState,
+    _session_id: &str,
+    _content: &str,
+) -> Result<String, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_diff_core(
+    _plans: &SharedPlanState,
+    _session_id: &str,
+) -> Result<Option<String>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn plan_load_core(
+    _plans: &SharedPlanState,
+    _session_id: &str,
+    _path: &std::path::Path,
+) -> Result<PlanResponse, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn submit_plan_decision_core(
+    _plans: &SharedPlanState,
+    _agents: &AgentRuntimeState,
+    _session_id: &str,
+    _decision_path: &str,
+    _approved: bool,
+    _feedback: Option<&str>,
+    _pinned_path: Option<&std::path::Path>,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
 #[cfg(test)]
 mod plan_edit_save_tests {
     use super::{PlanManager, save_plan_edits_if_dirty};
@@ -379,3 +431,7 @@ pub fn load_plan(
         has_edits: plan.has_edits(),
     })
 }
+
+#[cfg(test)]
+#[path = "plans_core_tests.rs"]
+mod plans_core_tests;

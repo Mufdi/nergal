@@ -1,6 +1,10 @@
 pub mod agent_control;
+pub mod blocking;
 pub mod common;
+pub mod git_files;
 pub mod layout;
+pub mod refs;
+pub mod resolve;
 pub mod session;
 pub mod session_ops;
 pub mod settable;
@@ -112,3 +116,45 @@ impl settings::SideEffects for AppSideEffects {
 #[cfg(test)]
 #[path = "side_effects_routing_tests.rs"]
 mod side_effects_routing_tests;
+
+#[cfg(test)]
+pub(crate) mod git_files_support;
+
+#[cfg(test)]
+mod git_tests;
+
+#[cfg(test)]
+mod git_destructive_tests;
+
+#[cfg(test)]
+mod stash_tests;
+
+#[cfg(test)]
+mod branch_tests;
+
+#[cfg(test)]
+mod ship_tests;
+
+#[cfg(test)]
+mod cleanup_tests;
+
+#[cfg(test)]
+mod conflict_tests;
+
+#[cfg(test)]
+mod plan_tests;
+
+#[cfg(test)]
+mod annotation_tests;
+
+#[cfg(test)]
+mod task_tests;
+
+#[cfg(test)]
+mod openspec_tests;
+
+#[cfg(test)]
+mod file_tests;
+
+#[cfg(test)]
+mod search_tests;

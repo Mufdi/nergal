@@ -36,6 +36,8 @@ pub(crate) struct FrontendCall {
 type BuildFn = Arc<dyn Fn(&PendingWorktreeRequest) -> Result<Session, String> + Send + Sync>;
 type FrontendHook = Arc<dyn Fn(&str) + Send + Sync>;
 type ApproveFn = Arc<dyn Fn(&str) -> Result<Session, String> + Send + Sync>;
+type OpenBranchFn = Arc<dyn Fn(&str, &str) -> Result<Session, String> + Send + Sync>;
+type CleanupFn = Arc<dyn Fn(&str) -> Result<crate::commands::CleanupResult, String> + Send + Sync>;
 
 /// Scripted stand-in for the app host. `confirm` mirrors `AppCtlHost`: a timed-out or
 /// cancelled dialog emits `ctl:confirm-cancel` before it returns.
@@ -60,12 +62,20 @@ pub(crate) struct FakeHost {
     deferred: Mutex<Vec<DeferredActivation>>,
     spawned: Mutex<Vec<(String, Option<SpawnTicket>)>>,
     frontend_hook: Mutex<Option<FrontendHook>>,
+    open_branch_fn: Mutex<Option<OpenBranchFn>>,
+    open_branch_calls: Mutex<Vec<(String, String)>>,
+    cleanup_fn: Mutex<Option<CleanupFn>>,
+    cleanup_calls: Mutex<Vec<String>>,
 }
 
 impl FakeHost {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             frontend_hook: Mutex::new(None),
+            open_branch_fn: Mutex::new(None),
+            open_branch_calls: Mutex::new(Vec::new()),
+            cleanup_fn: Mutex::new(None),
+            cleanup_calls: Mutex::new(Vec::new()),
             ready: AtomicBool::new(true),
             emits: Mutex::new(Vec::new()),
             frontend_calls: Mutex::new(Vec::new()),
@@ -90,6 +100,28 @@ impl FakeHost {
 
     pub(crate) fn on_frontend_call(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
         *self.frontend_hook.lock().unwrap() = Some(Arc::new(hook));
+    }
+
+    pub(crate) fn set_open_branch(
+        &self,
+        f: impl Fn(&str, &str) -> Result<Session, String> + Send + Sync + 'static,
+    ) {
+        *self.open_branch_fn.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    pub(crate) fn set_cleanup(
+        &self,
+        f: impl Fn(&str) -> Result<crate::commands::CleanupResult, String> + Send + Sync + 'static,
+    ) {
+        *self.cleanup_fn.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    pub(crate) fn open_branch_calls(&self) -> Vec<(String, String)> {
+        self.open_branch_calls.lock().unwrap().clone()
+    }
+
+    pub(crate) fn cleanup_calls(&self) -> Vec<String> {
+        self.cleanup_calls.lock().unwrap().clone()
     }
 
     pub(crate) fn set_ready(&self, ready: bool) {
@@ -403,6 +435,34 @@ impl CtlHost for FakeHost {
 
     fn drain_deferred(&self) -> Vec<DeferredActivation> {
         std::mem::take(&mut *self.deferred.lock().unwrap())
+    }
+
+    async fn open_branch_session(
+        &self,
+        workspace_id: String,
+        branch: String,
+    ) -> Result<Session, String> {
+        self.open_branch_calls
+            .lock()
+            .unwrap()
+            .push((workspace_id.clone(), branch.clone()));
+        let scripted = self.open_branch_fn.lock().unwrap().clone();
+        match scripted {
+            Some(open) => open(&workspace_id, &branch),
+            None => Err("no scripted branch session".into()),
+        }
+    }
+
+    async fn cleanup_merged_session(
+        &self,
+        session_id: String,
+    ) -> Result<crate::commands::CleanupResult, String> {
+        self.cleanup_calls.lock().unwrap().push(session_id.clone());
+        let scripted = self.cleanup_fn.lock().unwrap().clone();
+        match scripted {
+            Some(cleanup) => cleanup(&session_id),
+            None => Err("no scripted cleanup".into()),
+        }
     }
 }
 

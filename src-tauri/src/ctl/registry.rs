@@ -899,3 +899,7 @@ mod tests;
 #[cfg(test)]
 #[path = "registry_create_args_tests.rs"]
 mod create_args_tests;
+
+#[cfg(test)]
+#[path = "registry_git_files_tests.rs"]
+mod git_files_tests;

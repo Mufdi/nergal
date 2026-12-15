@@ -607,3 +607,135 @@ fn git_push_blocking(db: &SharedDb, session_id: String) -> Result<bool, String> 
     };
     crate::worktree::push(&cwd, &branch).map_err(|e| e.to_string())
 }
+
+#[allow(dead_code)]
+pub(crate) fn git_status_core(_db: &SharedDb, _session_id: &str) -> Result<GitFullStatus, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn changed_files_core(
+    _db: &SharedDb,
+    _session_id: &str,
+) -> Result<Vec<crate::worktree::ChangedFile>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn file_diff_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _file_path: &str,
+) -> Result<DiffResponse, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stage_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _path: Option<&str>,
+    _all: bool,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn unstage_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _path: Option<&str>,
+    _all: bool,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn rename_branch_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _new_name: &str,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_list_core(
+    _db: &SharedDb,
+    _session_id: &str,
+) -> Result<Vec<crate::worktree::StashEntry>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_create_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _message: &str,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_apply_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _index: u32,
+) -> Result<crate::worktree::StashApplyOutcome, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_pop_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _index: u32,
+) -> Result<crate::worktree::StashApplyOutcome, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_drop_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _index: u32,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_show_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _index: u32,
+) -> Result<Vec<String>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn stash_branch_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _index: u32,
+    _branch_name: &str,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn pull_target_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _target: &str,
+) -> Result<Vec<String>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn branches_core(_db: &SharedDb, _workspace_id: &str) -> Result<Vec<String>, String> {
+    Err("not implemented".to_string())
+}
+
+#[cfg(test)]
+#[path = "git_core_tests.rs"]
+mod git_core_tests;

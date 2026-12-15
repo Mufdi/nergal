@@ -1388,6 +1388,47 @@ pub fn resolve_default_agent(project_path: String) -> Result<String, String> {
         .unwrap_or_else(|| AgentId::claude_code().as_str().to_string()))
 }
 
+#[allow(dead_code)]
+pub(crate) trait CleanupEffects {
+    fn session_forgotten(&self);
+    fn threads_deleted(&self, ids: &[String]);
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct CleanupPreview {
+    pub branch: Option<String>,
+    pub target: String,
+    pub commits_not_in_target: u32,
+    pub dirty: bool,
+}
+
+#[allow(dead_code)]
+pub(crate) fn merge_session_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _target_branch: &str,
+) -> Result<MergeResult, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn cleanup_merged_session_core(
+    _db: &SharedDb,
+    _agents: &AgentRuntimeState,
+    _effects: &dyn CleanupEffects,
+    _session_id: &str,
+) -> Result<CleanupResult, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn cleanup_preview_core(
+    _db: &SharedDb,
+    _session_id: &str,
+) -> Result<CleanupPreview, String> {
+    Err("not implemented".to_string())
+}
+
 #[cfg(test)]
 #[path = "workspaces_sessions_core_tests.rs"]
 mod core_tests;
@@ -1415,3 +1456,7 @@ mod rename_pending_tests;
 #[cfg(test)]
 #[path = "threads_deleted_emit_tests.rs"]
 mod threads_deleted_emit_tests;
+
+#[cfg(test)]
+#[path = "cleanup_core_tests.rs"]
+mod cleanup_core_tests;

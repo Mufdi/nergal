@@ -1482,6 +1482,18 @@ fn release_plan_review(path: Option<PathBuf>) {
 #[cfg(not(unix))]
 fn release_plan_review(_path: Option<PathBuf>) {}
 
+#[allow(dead_code)]
+pub(crate) fn handle_plan_review(
+    _emit: &dyn Fn(&str, serde_json::Value),
+    _db: &SharedDb,
+    _plan_state: &SharedPlanState,
+    _agent_state: &AgentRuntimeState,
+    _event: &HookEvent,
+    _nergal_session_id: Option<&str>,
+    _ipc_dir: Option<&std::path::Path>,
+) {
+}
+
 fn process_event(
     app: &AppHandle,
     event: &HookEvent,
@@ -3353,3 +3365,7 @@ mod permission_mode_tests;
 #[cfg(test)]
 #[path = "server_session_start_mode_tests.rs"]
 mod session_start_mode_tests;
+
+#[cfg(test)]
+#[path = "plan_review_tests.rs"]
+mod plan_review_tests;

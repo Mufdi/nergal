@@ -619,3 +619,7 @@ mod sessions_tests;
 #[cfg(test)]
 #[path = "coverage_ui_actions_tests.rs"]
 mod ui_actions_tests;
+
+#[cfg(test)]
+#[path = "coverage_git_files_tests.rs"]
+mod git_files_tests;

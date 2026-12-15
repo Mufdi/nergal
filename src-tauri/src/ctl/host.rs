@@ -125,6 +125,21 @@ pub trait CtlHost: Send + Sync {
         Err("no app".into())
     }
 
+    async fn open_branch_session(
+        &self,
+        _workspace_id: String,
+        _branch: String,
+    ) -> Result<Session, String> {
+        Err("no app".into())
+    }
+
+    async fn cleanup_merged_session(
+        &self,
+        _session_id: String,
+    ) -> Result<crate::commands::CleanupResult, String> {
+        Err("no app".into())
+    }
+
     async fn search_output(
         &self,
         _session_id: &str,

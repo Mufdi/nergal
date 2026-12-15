@@ -28,6 +28,7 @@ pub struct PrecheckOutcome {
     pub details: Vec<DetailLine>,
     pub pin_session: Option<String>,
     pub pin_agent: Option<String>,
+    pub pin: Option<Value>,
 }
 
 fn code_detail(label: &str, command: &str) -> DetailLine {
@@ -487,3 +488,7 @@ async fn active_session_id(ctx: &DaemonContext) -> Result<String, CtlError> {
         _ => Err(unpinnable()),
     }
 }
+
+#[cfg(test)]
+#[path = "precheck_tests.rs"]
+mod tests;

@@ -495,3 +495,60 @@ fn git_ship_blocking(
 
     Ok(result)
 }
+
+#[allow(dead_code)]
+pub(crate) struct ShipArgs<'a> {
+    pub message: Option<&'a str>,
+    pub pr_title: &'a str,
+    pub pr_body: &'a str,
+    pub auto_merge: bool,
+    pub target_branch: Option<&'a str>,
+}
+
+#[allow(dead_code)]
+pub(crate) fn create_pr_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _title: &str,
+    _body: &str,
+    _gh: &crate::worktree::GhBin,
+) -> Result<crate::worktree::PrInfo, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn git_ship_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _args: &ShipArgs<'_>,
+    _gh: &crate::worktree::GhBin,
+    _on_stage: &dyn Fn(crate::worktree::ShipStage, bool),
+    _on_auto_merge: &dyn Fn(bool),
+) -> Result<crate::worktree::ShipResult, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn gh_pr_merge_core(
+    _db: &SharedDb,
+    _workspace_id: &str,
+    _pr_number: u32,
+    _strategy: Option<&str>,
+    _gh: &crate::worktree::GhBin,
+) -> Result<(), String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn pr_diff_core(
+    _db: &SharedDb,
+    _workspace_id: &str,
+    _pr_number: u32,
+    _gh: &crate::worktree::GhBin,
+) -> Result<String, String> {
+    Err("not implemented".to_string())
+}
+
+#[cfg(test)]
+#[path = "ship_pr_core_tests.rs"]
+mod ship_pr_core_tests;

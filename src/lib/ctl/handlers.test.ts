@@ -47,6 +47,7 @@ const EXPECTED = [
   "ui.session-delete",
   "ui.openspec-retarget",
   "ui.pending-deletes",
+  "session.removed",
 ];
 
 describe("ctl frontend handlers", () => {

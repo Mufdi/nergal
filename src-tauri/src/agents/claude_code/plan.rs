@@ -82,6 +82,7 @@ pub type SharedPlanWatcher = Arc<Mutex<PlanWatcher>>;
 pub struct PlanManager {
     pub plans_dir: PathBuf,
     pub current_plan: Option<PlanFile>,
+    pub review_plan: Option<PlanFile>,
 }
 
 #[derive(Debug)]
@@ -103,8 +104,13 @@ impl PlanManager {
         Self {
             plans_dir,
             current_plan: None,
+            review_plan: None,
         }
     }
+
+    pub fn set_review_plan(&mut self, _path: PathBuf, _content: String) {}
+
+    pub fn clear_review_plan(&mut self) {}
 
     pub fn load_plan(&mut self, path: &Path) -> Result<()> {
         let content = std::fs::read_to_string(path)

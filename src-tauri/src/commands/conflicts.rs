@@ -151,3 +151,26 @@ pub fn enqueue_conflict_context(
     // Return a short seed prompt the frontend will write to the terminal.
     Ok(format!("Resolve the merge conflict in {path}"))
 }
+
+#[allow(dead_code)]
+pub(crate) fn conflict_resolve_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _path: &str,
+    _merged: &str,
+) -> Result<Vec<String>, String> {
+    Err("not implemented".to_string())
+}
+
+#[allow(dead_code)]
+pub(crate) fn conflict_versions_core(
+    _db: &SharedDb,
+    _session_id: &str,
+    _path: &str,
+) -> Result<crate::worktree::ConflictVersions, String> {
+    Err("not implemented".to_string())
+}
+
+#[cfg(test)]
+#[path = "conflicts_core_tests.rs"]
+mod conflicts_core_tests;

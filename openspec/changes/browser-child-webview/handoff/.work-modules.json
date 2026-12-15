@@ -1,1 +1,36 @@
-{"tier": "L", "ceremony": "deep", "risk_tier": "high", "spec_target": "live-preview-browser", "tracker": {"system": "linear", "id": "FRI-691", "pending": []}, "validation": "pending", "planning_only": false, "iprev": {"rounds": 3, "verdict": "REVISE"}, "interview_answers": {"per_session_permission": "off by default (issue acceptance criteria)", "agent_indicator_and_stop": "required", "manual_browsing": "must keep working", "no_os_input_control": "agent never drives the system mouse or keyboard"}, "events": []}
+{
+  "tier": "XL",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "live-preview-browser",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-691",
+    "pending": [],
+    "sub_issues": [
+      "FRI-693",
+      "FRI-694",
+      "FRI-695"
+    ]
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "per_session_permission": "off by default (issue acceptance criteria)",
+    "agent_indicator_and_stop": "required",
+    "manual_browsing": "must keep working",
+    "no_os_input_control": "agent never drives the system mouse or keyboard"
+  },
+  "events": [
+    {
+      "type": "revalidated",
+      "date": "2026-12-15",
+      "findings": "B0 repair 527706b7: coverage ledger rows (13 NotAgentFacing), profiles under dirs::data_dir()/nergal/browser-profiles (protected), shortcut shadows (Alt+Arrow keep zone focus, Ctrl+Shift+R page reload while focused, BracketRight mapping), tauri test dev-dep, phase-2 seams folded in; re-triaged L->XL, user chose a 3-way split: FRI-693 core+registry+seams (groups 2-4, gate 1.2 first), FRI-694 GTK layout/focus/keys (4.7 + phase D), FRI-695 frontend+panel (groups 5-6); user accepted NotAgentFacing rows and the Ctrl+Shift+R shadow",
+      "iprev": "REVISE at cap (3 rounds), last findings applied"
+    }
+  ]
+}

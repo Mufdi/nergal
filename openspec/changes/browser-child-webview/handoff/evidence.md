@@ -78,3 +78,15 @@ Only a live walk can verify: real key interception and the focus hand-off to the
 ## Locked-test ruling (orchestrator, 2026-12-15): task 3.3 retired
 
 Locked test `main_window_lookup_tests::source_scan` (task 3.3) forbade `get_webview_window("main")`. Revision 2 removes Tauri child webviews, so window `main` keeps one webview and that call keeps working. `Manager::get_window` and `get_webview` need the `unstable` feature (`tauri-2.11.1/src/lib.rs:541,562`), which production drops. The ruling deletes `src-tauri/src/main_window_lookup_tests.rs` and its `mod` line, and the call sites return to `get_webview_window("main")`. The requirement "Main window lookups survive child webviews" leaves the delta spec. `.red-tests` drops the entry; the other 17 locks are unchanged.
+
+## Review round 1 fixes
+
+Fixes for adversarial Important 1-7, Nits 1-5 and the security Nit 1 (security Important 1 was already closed by Revision 2). New tests: `review_fixes_tests.rs` (14 behavioural, failing on the previous code) and `review_fixes_api_tests.rs`. No locked file changed.
+
+- Creation identity: each entry carries a `generation`; `finish_creation_for` and `fail_creation` act only on the generation that started the creation. A per-tab creation gate serializes create, finish and close of one label, so a superseded creation closes only its own view and its successor creates afterwards. A per-tab apply gate makes every host apply re-read the newest desired state.
+- Eviction: `claim_eviction` rechecks and marks the victim under one lock; a failed victim close restores it. Every `create_child` error leaves no stranded `Pending` entry and no live child the frontend thinks failed; a failed recreation returns to `Dormant` with URL and sequences.
+- `set_url` on a live entry only records the request; the tracked URL and `url_seq` move when the engine reports (or immediately for `Pending` and `Dormant`, once). `navigate_tab` and `recreate` check `allow_navigation`. Only the generated crash page is masked in page events (exact equality).
+- Final argument shapes: `browser_webview_open(session_id, tab_id, url, rect, visible, seq) -> "created" | "already_exists" | "superseded"` (flat like `set_state`, no nested `state`); `browser_webview_set_key_intercepts` chords take `meta` optionally and the command returns an error naming key codes outside the table while still applying the others; the table now includes Home, PageUp, End and PageDown.
+- `close_session` also drops every placeholder (they carry no session).
+
+Counts: `cargo test` lib 3900 passed, 0 failed, 6 ignored; `cargo clippy --all-targets -- -D warnings` and `rtk proxy cargo fmt --check` clean. Gate 6b lists 10 new `allow` lines: eight `allow(dead_code)` on registry methods only tests call (each with a WHY comment) and one `allow(clippy::too_many_arguments)` on the open command, whose arguments follow the flat `set_state` shape.

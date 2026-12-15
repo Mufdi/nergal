@@ -1,13 +1,14 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use url::Url;
 
 use super::bounds::Rect;
 use super::crash_budget::CrashAction;
-use super::create::{CreateOutcome, apply_current, create_child};
+use super::create::{CreateOutcome, Creation, apply_current, create_child};
 use super::focus::FocusEvent;
 use super::hooks::ChildHooks;
 use super::host::{ChildHost, CreateSpec, EventEmitter, HistoryAction};
@@ -19,7 +20,7 @@ use super::layout_stub as layout;
 use super::policy::{NavPolicy, label_for_tab};
 use super::profile::{profile_data_dir, profile_data_dir_with, profile_dir, workspace_for_session};
 use super::registry::{
-    BrowserWebviewRegistry, CloseAction, Desired, EntryState, InsertOutcome, NewEntry,
+    BrowserWebviewRegistry, CloseAction, Desired, EntryState, InsertOutcome, NewEntry, Recreation,
 };
 use crate::browser::validate_url;
 use crate::db::SharedDb;
@@ -59,7 +60,8 @@ pub struct SetStateRequest {
     pub seq: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OpenOutcome {
     Created,
     AlreadyExists,
@@ -90,7 +92,7 @@ pub fn open_tab(
         .map_err(stringify)?;
 
     let epoch = env.registry.epoch();
-    let inserted = env.registry.insert_pending(NewEntry {
+    let (inserted, generation) = env.registry.open_pending(NewEntry {
         tab_id: req.tab_id.clone(),
         label: label.clone(),
         session_id: req.session_id.clone(),
@@ -120,7 +122,8 @@ pub fn open_tab(
         focused: false,
         policy: env.policy.clone(),
     };
-    match create_child(env, spec, epoch).map_err(stringify)? {
+    let creation = Creation { epoch, generation };
+    match create_child(env, spec, creation).map_err(stringify)? {
         CreateOutcome::Created => Ok(OpenOutcome::Created),
         CreateOutcome::Closing | CreateOutcome::Superseded => Ok(OpenOutcome::Superseded),
     }
@@ -146,10 +149,30 @@ fn recreate(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
     let Some(recreation) = env.registry.begin_recreation(tab_id) else {
         return Ok(());
     };
+    let creation = Creation {
+        epoch,
+        generation: recreation.generation,
+    };
+    let spec = match recreation_spec(env, recreation) {
+        Ok(spec) => spec,
+        Err(err) => {
+            env.registry.fail_creation(tab_id, creation.generation);
+            return Err(err);
+        }
+    };
+    create_child(env, spec, creation).map_err(stringify)?;
+    Ok(())
+}
+
+fn recreation_spec(env: &BrowserEnv, recreation: Recreation) -> Result<CreateSpec, String> {
+    let target = Url::parse(&recreation.url).map_err(stringify)?;
+    if !env.policy.allows(&target) {
+        return Err(format!("navigation to {target} is not allowed"));
+    }
     let profile_dir = profile_data_dir()
         .and_then(|data_dir| profile_dir(&data_dir, &recreation.workspace_id))
         .map_err(stringify)?;
-    let spec = CreateSpec {
+    Ok(CreateSpec {
         tab_id: recreation.tab_id,
         label: recreation.label,
         session_id: recreation.session_id,
@@ -159,13 +182,15 @@ fn recreate(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
         visible: recreation.desired.visible,
         focused: false,
         policy: env.policy.clone(),
-    };
-    create_child(env, spec, epoch).map_err(stringify)?;
-    Ok(())
+    })
 }
 
 pub fn navigate_tab(env: &BrowserEnv, tab_id: &str, url: &str) -> Result<(), String> {
-    let url = validate_url(url)?.to_string();
+    let target = validate_url(url)?;
+    if !env.policy.allows(&target) {
+        return Err(format!("navigation to {target} is not allowed"));
+    }
+    let url = target.to_string();
     let registry = &env.registry;
     let state = registry.state(tab_id);
     if !matches!(
@@ -205,7 +230,11 @@ pub fn history_action(env: &BrowserEnv, tab_id: &str, action: HistoryAction) -> 
 
 pub fn close_tab(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
     match env.registry.begin_close(tab_id) {
-        CloseAction::Close(label) => env.host.close(&label).map_err(stringify),
+        CloseAction::Close(label) => {
+            let gate = env.registry.creation_gate(tab_id);
+            let _held = gate.lock().unwrap_or_else(PoisonError::into_inner);
+            env.host.close(&label).map_err(stringify)
+        }
         CloseAction::AfterCreation | CloseAction::Nothing => Ok(()),
     }
 }
@@ -293,12 +322,6 @@ where
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
-pub struct SlotState {
-    pub rect: Rect,
-    pub visible: bool,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChordKindArg {
     Overlay,
@@ -311,6 +334,7 @@ pub struct ChordArg {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+    #[serde(default)]
     pub meta: bool,
     pub code: String,
     pub kind: ChordKindArg,
@@ -321,6 +345,9 @@ pub async fn browser_webview_supported() -> bool {
     layout::supported()
 }
 
+// Tauri maps each command argument to a top-level JS key, so the flat shape shared with
+// `set_state` costs one argument per field.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn browser_webview_open(
     app: AppHandle,
@@ -328,9 +355,10 @@ pub async fn browser_webview_open(
     session_id: String,
     tab_id: String,
     url: String,
-    state: SlotState,
+    rect: Rect,
+    visible: bool,
     seq: u64,
-) -> Result<(), String> {
+) -> Result<OpenOutcome, String> {
     let env = env_from(&app)?;
     let db = db.inner().clone();
     blocking(move || {
@@ -338,11 +366,11 @@ pub async fn browser_webview_open(
             session_id,
             tab_id,
             url,
-            rect: state.rect,
-            visible: state.visible,
+            rect,
+            visible,
             seq,
         };
-        open_tab(&env, &db, dirs::data_dir(), request).map(|_| ())
+        open_tab(&env, &db, dirs::data_dir(), request)
     })
     .await
 }
@@ -419,27 +447,42 @@ pub async fn browser_webview_set_key_intercepts(
     chords: Vec<ChordArg>,
 ) -> Result<(), String> {
     let env = env_from(&app)?;
-    let chords = chords
-        .into_iter()
-        .filter_map(|arg| {
-            let code = static_code(&arg.code)?;
-            let kind = match arg.kind {
-                ChordKindArg::Overlay => ChordKind::Overlay,
-                ChordKindArg::Move => ChordKind::Move,
-                ChordKindArg::Action => ChordKind::Action,
-            };
-            let chord = Chord {
-                ctrl: arg.ctrl,
-                shift: arg.shift,
-                alt: arg.alt,
-                meta: arg.meta,
-                code,
-            };
-            Some((chord, kind))
-        })
-        .collect();
+    set_key_intercepts(&env, chords)
+}
+
+/// Applies every chord the key table can match and names the ones it cannot, so a
+/// rebound shortcut is never dropped without the caller learning about it.
+pub fn set_key_intercepts(env: &BrowserEnv, args: Vec<ChordArg>) -> Result<(), String> {
+    let mut chords = Vec::new();
+    let mut unmapped = Vec::new();
+    for arg in args {
+        let Some(code) = static_code(&arg.code) else {
+            unmapped.push(arg.code);
+            continue;
+        };
+        let kind = match arg.kind {
+            ChordKindArg::Overlay => ChordKind::Overlay,
+            ChordKindArg::Move => ChordKind::Move,
+            ChordKindArg::Action => ChordKind::Action,
+        };
+        let chord = Chord {
+            ctrl: arg.ctrl,
+            shift: arg.shift,
+            alt: arg.alt,
+            meta: arg.meta,
+            code,
+        };
+        chords.push((chord, kind));
+    }
     env.registry.set_chords(ChordSet { chords });
-    Ok(())
+    if unmapped.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "key codes a browser page cannot report, so their chords are not intercepted: {}",
+            unmapped.join(", ")
+        ))
+    }
 }
 
 #[tauri::command]

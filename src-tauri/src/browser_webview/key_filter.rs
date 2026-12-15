@@ -104,10 +104,14 @@ const KEY_TABLE: &[(u16, &str)] = &[
     (68, "F10"),
     (87, "F11"),
     (88, "F12"),
+    (102, "Home"),
     (103, "ArrowUp"),
+    (104, "PageUp"),
     (105, "ArrowLeft"),
     (106, "ArrowRight"),
+    (107, "End"),
     (108, "ArrowDown"),
+    (109, "PageDown"),
 ];
 
 const GDK_KEYCODE_OFFSET: u16 = 8;
@@ -122,7 +126,7 @@ pub fn code_from_evdev(hardware_keycode: u16) -> Option<&'static str> {
 }
 
 /// Interns a `KeyboardEvent.code` sent by the frontend; only codes the key table can
-/// produce are accepted, so a chord that could never match is dropped up front.
+/// produce are accepted, because a chord on any other code could never match.
 pub fn static_code(code: &str) -> Option<&'static str> {
     KEY_TABLE
         .iter()

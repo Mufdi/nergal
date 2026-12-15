@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use super::bounds::Rect;
@@ -73,6 +73,7 @@ pub struct Recreation {
     pub workspace_id: String,
     pub url: String,
     pub desired: Desired,
+    pub generation: u64,
 }
 
 #[derive(Debug)]
@@ -97,6 +98,8 @@ pub struct Entry {
     pub crashed: bool,
     pub applied: Visibility,
     pub overlay_hint: bool,
+    pub generation: u64,
+    pub recreated: bool,
 }
 
 impl Entry {
@@ -122,6 +125,8 @@ impl Entry {
             crashed: false,
             applied: Visibility::Hidden,
             overlay_hint: false,
+            generation: 0,
+            recreated: false,
         }
     }
 
@@ -151,7 +156,6 @@ impl Entry {
     }
 }
 
-/// What the layout module must do to match an entry's desired state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplyPlan {
     pub label: String,
@@ -164,12 +168,26 @@ pub struct ApplyPlan {
 struct Inner {
     entries: HashMap<String, Entry>,
     epoch: u64,
+    generation: u64,
     chords: ChordSet,
 }
+
+type Gates = Mutex<HashMap<String, Arc<Mutex<()>>>>;
 
 #[derive(Default)]
 pub struct BrowserWebviewRegistry {
     inner: Mutex<Inner>,
+    creation_gates: Gates,
+    apply_gates: Gates,
+}
+
+fn gate_for(gates: &Gates, tab: &str) -> Arc<Mutex<()>> {
+    gates
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(tab.to_string())
+        .or_default()
+        .clone()
 }
 
 impl BrowserWebviewRegistry {
@@ -195,7 +213,27 @@ impl BrowserWebviewRegistry {
         self.inner.try_lock().is_ok()
     }
 
+    /// Serializes everything that creates or closes the host view of one tab, so a
+    /// superseded creation can never close or collide with its successor's view.
+    pub fn creation_gate(&self, tab: &str) -> Arc<Mutex<()>> {
+        gate_for(&self.creation_gates, tab)
+    }
+
+    /// Serializes host applies per tab; each one re-reads the newest desired state
+    /// after acquiring it, so the last apply always matches the newest state.
+    pub fn apply_gate(&self, tab: &str) -> Arc<Mutex<()>> {
+        gate_for(&self.apply_gates, tab)
+    }
+
+    // Production goes through `open_pending`; the tests call this one.
+    #[allow(dead_code)]
     pub fn insert_pending(&self, new: NewEntry) -> InsertOutcome {
+        self.open_pending(new).0
+    }
+
+    /// The generation identifies this creation: a later entry for the same tab gets a
+    /// different one, so a stale creation cannot touch it.
+    pub fn open_pending(&self, new: NewEntry) -> (InsertOutcome, u64) {
         let mut inner = self.lock();
         let (desired, seq) = match inner.entries.get(&new.tab_id) {
             None => (new.desired, new.seq),
@@ -207,11 +245,15 @@ impl BrowserWebviewRegistry {
                 };
                 (desired, existing.last_seq.max(new.seq))
             }
-            Some(_) => return InsertOutcome::AlreadyExists,
+            Some(_) => return (InsertOutcome::AlreadyExists, 0),
         };
+        inner.generation += 1;
+        let generation = inner.generation;
         let tab = new.tab_id.clone();
-        inner.entries.insert(tab, Entry::pending(new, desired, seq));
-        InsertOutcome::Inserted
+        let mut entry = Entry::pending(new, desired, seq);
+        entry.generation = generation;
+        inner.entries.insert(tab, entry);
+        (InsertOutcome::Inserted, generation)
     }
 
     pub fn upsert_desired(&self, tab: &str, seq: u64, rect: Rect, visible: bool) -> bool {
@@ -252,14 +294,26 @@ impl BrowserWebviewRegistry {
         self.lock().entries.get(tab).map(|entry| entry.desired)
     }
 
-    /// Also moves the tracked URL: a later recreation or crash reload must load
-    /// what the user asked for, not the page the tab was on before.
+    /// A live entry only records the request: the tracked URL moves when the engine
+    /// reports it, so a refused navigation never becomes what a recreation loads.
+    /// Without an engine (`Pending`, `Dormant`) the request is the tracked URL.
     pub fn set_url(&self, tab: &str, url: &str) -> bool {
         self.with_slot(tab, |entry| {
             entry.url = url.to_string();
-            entry.current_url = url.to_string();
+            if entry.state != EntryState::Live {
+                Self::track_url(entry, url);
+            }
         })
         .is_some()
+    }
+
+    fn track_url(entry: &mut Entry, url: &str) -> bool {
+        if entry.current_url == url {
+            return false;
+        }
+        entry.current_url = url.to_string();
+        entry.url_seq += 1;
+        true
     }
 
     pub fn url(&self, tab: &str) -> Option<String> {
@@ -270,7 +324,7 @@ impl BrowserWebviewRegistry {
         self.lock().entries.get(tab).map(|entry| entry.state)
     }
 
-    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    // Production goes through `finish_creation`; the tests call this one.
     #[allow(dead_code)]
     pub fn mark_live(&self, tab: &str) -> bool {
         self.with_slot(tab, |entry| match entry.state {
@@ -283,6 +337,8 @@ impl BrowserWebviewRegistry {
         .unwrap_or(false)
     }
 
+    // Production goes through `claim_eviction`; the tests call this one.
+    #[allow(dead_code)]
     pub fn mark_dormant(&self, tab: &str) -> bool {
         self.with_slot(tab, |entry| {
             if entry.state != EntryState::Live {
@@ -297,7 +353,7 @@ impl BrowserWebviewRegistry {
         .unwrap_or(false)
     }
 
-    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    // Production goes through `begin_close`; the tests call this one.
     #[allow(dead_code)]
     pub fn mark_closing(&self, tab: &str) -> bool {
         let mut inner = self.lock();
@@ -345,12 +401,29 @@ impl BrowserWebviewRegistry {
         }
     }
 
+    // Production goes through `finish_creation_for`; the tests call this one.
+    #[allow(dead_code)]
     pub fn finish_creation(&self, tab: &str, epoch: u64) -> CreationVerdict {
+        self.finish(tab, epoch, None)
+    }
+
+    pub fn finish_creation_for(&self, tab: &str, epoch: u64, generation: u64) -> CreationVerdict {
+        self.finish(tab, epoch, Some(generation))
+    }
+
+    fn finish(&self, tab: &str, epoch: u64, generation: Option<u64>) -> CreationVerdict {
         let mut inner = self.lock();
         let current_epoch = inner.epoch;
-        let Some(state) = inner.entries.get(tab).map(|entry| entry.state) else {
+        let Some((state, entry_generation)) = inner
+            .entries
+            .get(tab)
+            .map(|entry| (entry.state, entry.generation))
+        else {
             return CreationVerdict::Superseded;
         };
+        if generation.is_some_and(|expected| expected != entry_generation) {
+            return CreationVerdict::Superseded;
+        }
         if state == EntryState::Closing {
             inner.entries.remove(tab);
             return CreationVerdict::Closing;
@@ -364,24 +437,59 @@ impl BrowserWebviewRegistry {
         CreationVerdict::Proceed
     }
 
-    pub fn begin_recreation(&self, tab: &str) -> Option<Recreation> {
-        self.with_slot(tab, |entry| {
-            if entry.state != EntryState::Dormant || !entry.desired.visible {
-                return None;
-            }
-            entry.state = EntryState::Pending;
-            Some(Recreation {
-                tab_id: tab.to_string(),
-                label: entry.label.clone(),
-                session_id: entry.session_id.clone(),
-                workspace_id: entry.workspace_id.clone(),
-                url: entry.load_url(),
-                desired: entry.desired,
-            })
-        })
-        .flatten()
+    /// Undoes what a failed creation of this generation did: a fresh open leaves no
+    /// entry, a recreation goes back to `Dormant` with its URL and sequences intact.
+    pub fn fail_creation(&self, tab: &str, generation: u64) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.entries.get_mut(tab) else {
+            return;
+        };
+        let owned = entry.has_webview_slot() || entry.state == EntryState::Closing;
+        if entry.generation != generation || !owned {
+            return;
+        }
+        if entry.recreated && entry.state != EntryState::Closing {
+            entry.state = EntryState::Dormant;
+            entry.applied = Visibility::Hidden;
+            entry.focus = Focus::Host;
+            entry.loading = false;
+        } else {
+            inner.entries.remove(tab);
+        }
     }
 
+    pub fn begin_recreation(&self, tab: &str) -> Option<Recreation> {
+        let mut inner = self.lock();
+        let generation = inner.generation + 1;
+        let recreation = inner
+            .entries
+            .get_mut(tab)
+            .filter(|entry| entry.has_webview_slot())
+            .and_then(|entry| {
+                if entry.state != EntryState::Dormant || !entry.desired.visible {
+                    return None;
+                }
+                entry.state = EntryState::Pending;
+                entry.recreated = true;
+                entry.generation = generation;
+                Some(Recreation {
+                    tab_id: tab.to_string(),
+                    label: entry.label.clone(),
+                    session_id: entry.session_id.clone(),
+                    workspace_id: entry.workspace_id.clone(),
+                    url: entry.load_url(),
+                    desired: entry.desired,
+                    generation,
+                })
+            });
+        if recreation.is_some() {
+            inner.generation = generation;
+        }
+        recreation
+    }
+
+    // Production fails a creation through `fail_creation`; the tests call this one.
+    #[allow(dead_code)]
     pub fn remove(&self, tab: &str) -> Option<String> {
         self.lock()
             .entries
@@ -390,8 +498,14 @@ impl BrowserWebviewRegistry {
             .filter(|label| !label.is_empty())
     }
 
+    /// A placeholder carries no session, so a session close drops them all; a tab of
+    /// another session that is still opening only loses its early state until the
+    /// next `set_state`.
     pub fn remove_session(&self, session_id: &str) -> Vec<String> {
         let mut inner = self.lock();
+        inner
+            .entries
+            .retain(|_, entry| entry.state != EntryState::Placeholder);
         let tabs: Vec<String> = inner
             .entries
             .iter()
@@ -441,13 +555,11 @@ impl BrowserWebviewRegistry {
             return false;
         }
         self.with_slot(tab, |entry| {
-            if entry.current_url == url {
-                return false;
+            let changed = Self::track_url(entry, url);
+            if changed {
+                entry.crashed = false;
             }
-            entry.current_url = url.to_string();
-            entry.url_seq += 1;
-            entry.crashed = false;
-            true
+            changed
         })
         .unwrap_or(false)
     }
@@ -491,19 +603,19 @@ impl BrowserWebviewRegistry {
         .unwrap_or(FocusEffect::None)
     }
 
-    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    // Only the tests read the focus state back.
     #[allow(dead_code)]
     pub fn focus(&self, tab: &str) -> Option<Focus> {
         self.with_slot(tab, |entry| entry.focus)
     }
 
-    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    // `begin_apply` stamps the shown time in production; the tests set it directly.
     #[allow(dead_code)]
     pub fn mark_shown(&self, tab: &str, at: Instant) {
         self.with_slot(tab, |entry| entry.last_shown = at);
     }
 
-    // Production goes through `upsert_desired` and `begin_apply`; the tests call this one.
+    // Only the tests count live entries.
     #[allow(dead_code)]
     pub fn live_count(&self) -> usize {
         self.lock()
@@ -514,7 +626,10 @@ impl BrowserWebviewRegistry {
     }
 
     pub fn evict_candidate(&self) -> Option<String> {
-        let inner = self.lock();
+        Self::pick_victim(&self.lock())
+    }
+
+    fn pick_victim(inner: &Inner) -> Option<String> {
         let live = inner
             .entries
             .iter()
@@ -522,11 +637,44 @@ impl BrowserWebviewRegistry {
         if live.clone().count() < LIVE_CAP {
             return None;
         }
-        live.filter(|(_, entry)| {
-            !entry.desired.visible && entry.agent_leases == 0 && !entry.agent_pin
-        })
-        .min_by(|(a_tab, a), (b_tab, b)| (a.last_shown, a_tab).cmp(&(b.last_shown, b_tab)))
-        .map(|(tab, _)| tab.clone())
+        live.filter(|(_, entry)| Self::evictable(entry))
+            .min_by(|(a_tab, a), (b_tab, b)| (a.last_shown, a_tab).cmp(&(b.last_shown, b_tab)))
+            .map(|(tab, _)| tab.clone())
+    }
+
+    fn evictable(entry: &Entry) -> bool {
+        entry.state == EntryState::Live
+            && !entry.desired.visible
+            && entry.agent_leases == 0
+            && !entry.agent_pin
+    }
+
+    /// Re-checks the victim and marks it `Dormant` under one lock, so a tab that was
+    /// shown, leased or pinned after `evict_candidate` picked it is never closed.
+    pub fn claim_eviction(&self, tab: &str) -> Option<String> {
+        let mut inner = self.lock();
+        let live = inner
+            .entries
+            .values()
+            .filter(|entry| entry.state == EntryState::Live)
+            .count();
+        if live < LIVE_CAP {
+            return None;
+        }
+        let entry = inner.entries.get_mut(tab).filter(|e| Self::evictable(e))?;
+        entry.state = EntryState::Dormant;
+        entry.applied = Visibility::Hidden;
+        entry.focus = Focus::Host;
+        entry.loading = false;
+        Some(entry.label.clone())
+    }
+
+    pub fn restore_evicted(&self, tab: &str) {
+        self.with_slot(tab, |entry| {
+            if entry.state == EntryState::Dormant {
+                entry.state = EntryState::Live;
+            }
+        });
     }
 
     // Phase-2 seam of FRI-691; only tests raise leases and pins today.

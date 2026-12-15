@@ -1,10 +1,11 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
 use serde_json::json;
 
 use super::commands::BrowserEnv;
+use super::crash_budget::crash_page_url;
 use super::focus::{FocusEffect, FocusEvent};
 use super::host::{ChildEvents, CreateSpec, PageEvent};
 use super::registry::CreationVerdict;
@@ -56,7 +57,7 @@ impl ChildEvents for ChildEventSink {
         if was_loading != event.loading {
             registry.mark_load(&event.tab_id, event.loading);
         }
-        if event.url.starts_with("data:")
+        if event.url == crash_page_url()
             && let Some(real) = registry.current_url(&event.tab_id)
         {
             event.url = real;
@@ -80,21 +81,36 @@ impl ChildEvents for ChildEventSink {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Creation {
+    pub epoch: u64,
+    pub generation: u64,
+}
+
+const EVICTION_ATTEMPTS: usize = 3;
+
 /// The only caller of `ChildHost::create`: opening a tab and recreating a dormant one
 /// both end here, so eviction, supersession and the latest desired state behave the same.
-pub fn create_child(env: &BrowserEnv, spec: CreateSpec, epoch: u64) -> Result<CreateOutcome> {
-    if let Some(victim) = env.registry.evict_candidate()
-        && let Some(label) = env.registry.label_of(&victim)
-    {
-        env.registry.mark_dormant(&victim);
-        env.host.close(&label)?;
-    }
-    let events: Arc<dyn ChildEvents> = Arc::new(ChildEventSink::new(env.clone()));
-    if let Err(err) = env.host.create(&spec, events) {
-        env.registry.remove(&spec.tab_id);
+/// Every error leaves the registry matching the host: a fresh open leaves no entry and a
+/// recreation returns to `Dormant`.
+pub fn create_child(
+    env: &BrowserEnv,
+    spec: CreateSpec,
+    creation: Creation,
+) -> Result<CreateOutcome> {
+    let registry = &env.registry;
+    if let Err(err) = make_room(env) {
+        registry.fail_creation(&spec.tab_id, creation.generation);
         return Err(err);
     }
-    match env.registry.finish_creation(&spec.tab_id, epoch) {
+    let gate = registry.creation_gate(&spec.tab_id);
+    let _held = gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let events: Arc<dyn ChildEvents> = Arc::new(ChildEventSink::new(env.clone()));
+    if let Err(err) = env.host.create(&spec, events) {
+        registry.fail_creation(&spec.tab_id, creation.generation);
+        return Err(err);
+    }
+    match registry.finish_creation_for(&spec.tab_id, creation.epoch, creation.generation) {
         CreationVerdict::Closing => {
             env.host.close(&spec.label)?;
             Ok(CreateOutcome::Closing)
@@ -104,20 +120,54 @@ pub fn create_child(env: &BrowserEnv, spec: CreateSpec, epoch: u64) -> Result<Cr
             Ok(CreateOutcome::Superseded)
         }
         CreationVerdict::Proceed => {
-            if let Some(url) = env.registry.url(&spec.tab_id)
-                && url != spec.url
-            {
-                env.host.navigate(&spec.label, &url)?;
+            if let Err(err) = settle(env, &spec) {
+                if let Err(close_err) = env.host.close(&spec.label) {
+                    tracing::warn!("closing browser webview {} failed: {close_err}", spec.label);
+                }
+                registry.fail_creation(&spec.tab_id, creation.generation);
+                return Err(err);
             }
-            apply_current(env, &spec.tab_id)?;
             Ok(CreateOutcome::Created)
         }
     }
 }
 
+fn settle(env: &BrowserEnv, spec: &CreateSpec) -> Result<()> {
+    if let Some(url) = env.registry.url(&spec.tab_id)
+        && url != spec.url
+    {
+        env.host.navigate(&spec.label, &url)?;
+    }
+    apply_current(env, &spec.tab_id)
+}
+
+/// Closes the least recently shown hidden child when the cap is reached. The close runs
+/// under the victim's creation gate so a recreation of it waits for the close to end.
+fn make_room(env: &BrowserEnv) -> Result<()> {
+    let registry = &env.registry;
+    for _ in 0..EVICTION_ATTEMPTS {
+        let Some(victim) = registry.evict_candidate() else {
+            return Ok(());
+        };
+        let gate = registry.creation_gate(&victim);
+        let _held = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(label) = registry.claim_eviction(&victim) else {
+            continue;
+        };
+        if let Err(err) = env.host.close(&label) {
+            registry.restore_evicted(&victim);
+            return Err(err);
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+
 /// Applies the registry's latest desired state, never the arguments of the call that
 /// triggered it, so a hide or navigation that raced a creation is not lost.
 pub fn apply_current(env: &BrowserEnv, tab_id: &str) -> Result<()> {
+    let gate = env.registry.apply_gate(tab_id);
+    let _held = gate.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(plan) = env.registry.begin_apply(tab_id, Instant::now()) else {
         return Ok(());
     };

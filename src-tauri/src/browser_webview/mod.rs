@@ -54,4 +54,8 @@ mod registry_phase2_tests;
 #[cfg(test)]
 mod registry_tests;
 #[cfg(test)]
+mod review_fixes_api_tests;
+#[cfg(test)]
+mod review_fixes_tests;
+#[cfg(test)]
 mod visibility_tests;

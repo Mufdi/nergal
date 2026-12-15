@@ -449,19 +449,30 @@ pub(crate) fn read_file_core(
     }
     file.seek(SeekFrom::Start(offset))
         .map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    file.take(limit as u64)
-        .read_to_end(&mut buf)
+    // A UTF-8 character is at most 4 bytes, so 3 extra bytes always complete the last one.
+    let mut raw = Vec::new();
+    file.take(limit as u64 + 3)
+        .read_to_end(&mut raw)
         .map_err(|e| e.to_string())?;
-    let more = offset + (buf.len() as u64) < total;
-    let valid = match std::str::from_utf8(&buf) {
-        Ok(_) => buf.len(),
-        Err(e) if more && e.error_len().is_none() => e.valid_up_to(),
-        Err(_) => return Err("not_text: the file is not valid UTF-8 text".to_string()),
+    let is_continuation = |byte: &u8| byte & 0xC0 == 0x80;
+    let skip = if offset > 0 {
+        raw.iter()
+            .take(3)
+            .take_while(|b| is_continuation(b))
+            .count()
+    } else {
+        0
     };
-    buf.truncate(valid);
-    let content = String::from_utf8(buf).map_err(|_| "not_text: invalid UTF-8".to_string())?;
-    let consumed = offset + content.len() as u64;
+    let body = &raw[skip..];
+    let mut end = body.len().min(limit);
+    while end < body.len() && is_continuation(&body[end]) {
+        end += 1;
+    }
+    let content = std::str::from_utf8(&body[..end])
+        .map_err(|_| "not_text: the file is not valid UTF-8 text".to_string())?
+        .to_string();
+    let consumed = offset + skip as u64 + end as u64;
+    let more = consumed < total;
     Ok(FileChunk {
         content,
         truncated: more,
@@ -486,7 +497,7 @@ pub(crate) fn write_file_core(
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&file_path, content).map_err(|e| e.to_string())?;
+    crate::fs_guard::write_no_follow(&file_path, content.as_bytes()).map_err(|e| e.to_string())?;
     Ok(file_path.to_string_lossy().to_string())
 }
 
@@ -498,7 +509,18 @@ pub fn write_file_content(
     db: State<'_, SharedDb>,
 ) -> Result<String, String> {
     let cwd = resolve_session_root(db.inner(), &session_id)?;
-    write_file_core(&cwd, &path, &content)
+    save_file_as_is(&cwd, &path, &content)
+}
+
+/// The editor save: no size limit and no directory creation, unlike the ctl write core.
+pub(crate) fn save_file_as_is(
+    root: &std::path::Path,
+    path: &str,
+    content: &str,
+) -> Result<String, String> {
+    let file_path = crate::fs_guard::resolve_within_base(root, path)?;
+    crate::fs_guard::write_no_follow(&file_path, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(file_path.to_string_lossy().to_string())
 }
 
 /// A subdirectory of the vault must stay relative and inside it: `Path::join` with an absolute
@@ -621,9 +643,14 @@ pub(crate) fn build_search_context(
         transcripts_dir: Some(transcripts_dir),
         openspec_dir,
         workspace_paths,
+        denied_roots: protected.map(<[PathBuf]>::to_vec).unwrap_or_default(),
     })
 }
 
 #[cfg(test)]
 #[path = "files_core_tests.rs"]
 mod files_core_tests;
+
+#[cfg(test)]
+#[path = "files_review_tests.rs"]
+mod files_review_tests;

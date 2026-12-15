@@ -5,7 +5,15 @@ use super::util::*;
 use crate::ctl::commands::common::failed;
 use crate::mcp::{CallerInfo, DaemonContext};
 
-const GLOBAL_META: &str = r#"{"parentTagName":"","parentIndex":0,"textOffset":0}"#;
+fn global_meta(caller: &CallerInfo) -> String {
+    json!({
+        "parentTagName": "",
+        "parentIndex": 0,
+        "textOffset": 0,
+        "origin": caller_kind(caller),
+    })
+    .to_string()
+}
 
 pub(super) async fn run(
     name: &str,
@@ -17,12 +25,12 @@ pub(super) async fn run(
     let result = match name {
         "annotation.list" => annotation_list(ctx, caller, args, pin),
         "annotation.add" => annotation_add(ctx, caller, args, pin),
-        "annotation.delete" => delete_row(ctx, caller, args, false),
+        "annotation.delete" => annotation_delete(ctx, caller, args, pin),
         "annotation.clear" => annotation_clear(ctx, caller, args, pin),
         "spec-annotation.list" => spec_list(ctx, args),
         "spec-annotation.add" => spec_add(ctx, caller, args),
-        "spec-annotation.delete" => delete_row(ctx, caller, args, true),
-        "spec-annotation.clear" => spec_clear(ctx, caller, args),
+        "spec-annotation.delete" => spec_delete(ctx, args),
+        "spec-annotation.clear" => spec_clear(ctx, args),
         "spec-annotation.counts" => spec_counts(ctx, args),
         "task.list" => task_list(ctx, caller, args, pin),
         "task.clear-completed" => task_change(ctx, caller, args, pin, TaskChange::Completed),
@@ -33,9 +41,8 @@ pub(super) async fn run(
     Some(result)
 }
 
-fn annotations_changed(ctx: &DaemonContext, session_id: Option<&str>, cleared: bool) {
-    let extra = cleared.then(|| json!({"cleared": true}));
-    emit_domain(&*ctx.ctl.host, "annotations", session_id, None, extra);
+fn annotations_changed(ctx: &DaemonContext, session_id: Option<&str>, extra: Value) {
+    emit_domain(&*ctx.ctl.host, "annotations", session_id, None, Some(extra));
 }
 
 fn annotation_list(
@@ -64,19 +71,10 @@ fn annotation_add(
         need(args, "target")?,
         need(args, "content")?,
     );
-    ctx.with_db(|db| {
-        db.save_annotation(
-            &id,
-            &target.id,
-            kind,
-            anchor,
-            content,
-            GLOBAL_META,
-            GLOBAL_META,
-        )
-    })
-    .map_err(failed)?;
-    annotations_changed(ctx, Some(&target.id), false);
+    let meta = global_meta(caller);
+    ctx.with_db(|db| db.save_annotation(&id, &target.id, kind, anchor, content, &meta, &meta))
+        .map_err(failed)?;
+    annotations_changed(ctx, Some(&target.id), json!({}));
     Ok(json!({"session_id": target.id, "id": id}))
 }
 
@@ -89,22 +87,43 @@ fn annotation_clear(
     let target = session(ctx, caller, args, pin)?;
     ctx.with_db(|db| db.clear_annotations(&target.id))
         .map_err(failed)?;
-    annotations_changed(ctx, Some(&target.id), true);
+    annotations_changed(ctx, Some(&target.id), json!({"cleared": true}));
     Ok(json!({"session_id": target.id}))
 }
 
-fn delete_row(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, spec: bool) -> Out {
+fn unknown_annotation(id: &str) -> crate::ctl::CtlError {
+    invalid(format!("no annotation `{id}` exists in this target"))
+}
+
+fn annotation_delete(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    pin: Option<&Value>,
+) -> Out {
+    let target = session(ctx, caller, args, pin)?;
     let id = need(args, "id")?;
-    ctx.with_db(|db| {
-        if spec {
-            db.delete_spec_annotation(id)
-        } else {
-            db.delete_annotation(id)
-        }
-    })
-    .map_err(failed)?;
-    annotations_changed(ctx, caller.session.as_deref(), false);
-    Ok(json!({"id": id}))
+    let owner = ctx
+        .with_db(|db| db.annotation_session(id))
+        .map_err(failed)?;
+    if owner.as_deref() != Some(target.id.as_str()) {
+        return Err(unknown_annotation(id));
+    }
+    ctx.with_db(|db| db.delete_annotation(id)).map_err(failed)?;
+    annotations_changed(ctx, Some(&target.id), json!({"deleted_id": id}));
+    Ok(json!({"session_id": target.id, "id": id}))
+}
+
+fn spec_delete(ctx: &DaemonContext, args: &Value) -> Out {
+    let id = need(args, "id")?;
+    let key = ctx
+        .with_db(|db| db.spec_annotation_key(id))
+        .map_err(failed)?
+        .ok_or_else(|| unknown_annotation(id))?;
+    ctx.with_db(|db| db.delete_spec_annotation(id))
+        .map_err(failed)?;
+    annotations_changed(ctx, None, json!({"spec_key": key, "deleted_id": id}));
+    Ok(json!({"spec_key": key, "id": id}))
 }
 
 fn spec_list(ctx: &DaemonContext, args: &Value) -> Out {
@@ -123,27 +142,25 @@ fn spec_add(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
         need(args, "target")?,
         need(args, "content")?,
     );
-    ctx.with_db(|db| {
-        db.save_spec_annotation(&id, key, kind, anchor, content, GLOBAL_META, GLOBAL_META)
-    })
-    .map_err(failed)?;
-    annotations_changed(ctx, caller.session.as_deref(), false);
+    let meta = global_meta(caller);
+    ctx.with_db(|db| db.save_spec_annotation(&id, key, kind, anchor, content, &meta, &meta))
+        .map_err(failed)?;
+    annotations_changed(ctx, None, json!({"spec_key": key}));
     Ok(json!({"spec_key": key, "id": id}))
 }
 
-fn spec_clear(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
+fn spec_clear(ctx: &DaemonContext, args: &Value) -> Out {
     let key = need(args, "spec_key")?;
     ctx.with_db(|db| db.clear_spec_annotations(key))
         .map_err(failed)?;
-    annotations_changed(ctx, caller.session.as_deref(), true);
+    annotations_changed(ctx, None, json!({"spec_key": key, "cleared": true}));
     Ok(json!({"spec_key": key}))
 }
 
 fn spec_counts(ctx: &DaemonContext, args: &Value) -> Out {
     let prefix = need(args, "prefix")?;
-    let like = format!("{}%", prefix.replace('%', "\\%"));
     let counts = ctx
-        .with_db(|db| db.count_spec_annotations_by_prefix(&like))
+        .with_db(|db| db.count_spec_annotations_under(prefix))
         .map_err(failed)?;
     Ok(json!({"counts": counts}))
 }

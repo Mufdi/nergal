@@ -184,6 +184,17 @@ pub(crate) fn gh_pr_merge_core(
     strategy: Option<&str>,
     gh: &GhBin,
 ) -> Result<(), String> {
+    gh_pr_merge_core_at(db, workspace_id, pr_number, strategy, gh, None)
+}
+
+pub(crate) fn gh_pr_merge_core_at(
+    db: &SharedDb,
+    workspace_id: &str,
+    pr_number: u32,
+    strategy: Option<&str>,
+    gh: &GhBin,
+    match_head: Option<&str>,
+) -> Result<(), String> {
     let strategy = strategy.unwrap_or("squash");
     if !matches!(strategy, "squash" | "merge" | "rebase") {
         return Err(format!("unknown merge strategy: {strategy}"));
@@ -209,8 +220,12 @@ pub(crate) fn gh_pr_merge_core(
         ));
     }
 
+    let mut merge_args = vec!["pr", "merge", pr_arg.as_str(), strategy_flag.as_str()];
+    if let Some(oid) = match_head {
+        merge_args.extend(["--match-head-commit", oid]);
+    }
     let output = gh
-        .run(&["pr", "merge", &pr_arg, &strategy_flag], &cwd)
+        .run(&merge_args, &cwd)
         .map_err(|e| format!("failed to invoke gh: {e}"))?;
 
     if !output.success {
@@ -375,11 +390,22 @@ pub(crate) fn enable_auto_merge_core(
     pr_number: u32,
     gh: &GhBin,
 ) -> Result<(), String> {
+    enable_auto_merge_core_at(db, session_id, pr_number, gh, None)
+}
+
+pub(crate) fn enable_auto_merge_core_at(
+    db: &SharedDb,
+    session_id: &str,
+    pr_number: u32,
+    gh: &GhBin,
+    match_head: Option<&str>,
+) -> Result<(), String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
         resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::enable_pr_auto_merge(gh, &cwd, pr_number).map_err(|e| e.to_string())
+    crate::worktree::enable_pr_auto_merge_at(gh, &cwd, pr_number, match_head)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

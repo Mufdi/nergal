@@ -44,6 +44,28 @@ pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
             crate::ctl::commands::refs::validate_ref(name)?;
         }
     }
+    if matches!(
+        command,
+        "branch.open-session" | "branch.commits" | "branch.delete"
+    ) && let Some(name) = text("branch")
+        && crate::worktree::local_branches::nergal_slug(name).is_none()
+    {
+        return Err(selector_error(
+            command,
+            &format!("needs a Nergal branch: {name} is not a Nergal branch name"),
+        ));
+    }
+    if command.starts_with("spec-annotation.")
+        && let Some(key) = text("spec_key")
+        && !key
+            .split_once('/')
+            .is_some_and(|(c, p)| !c.is_empty() && !p.is_empty())
+    {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!("`spec_key` must be `<change>/<path>`, got `{key}`"),
+        ));
+    }
     match command {
         "git.stage" | "git.unstage" => {
             let all = args.get("all") == Some(&Value::Bool(true));
@@ -56,6 +78,9 @@ pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
         }
         "git.commit" if text("message").is_some_and(|m| m.trim().is_empty()) => {
             return Err(selector_error(command, "needs a message that is not blank"));
+        }
+        "plan.reject" if text("feedback").is_some_and(|f| f.trim().is_empty()) => {
+            return Err(selector_error(command, "needs feedback that is not blank"));
         }
         "pr.checks" => {
             let by_session = has("session_id");
@@ -95,7 +120,7 @@ pub async fn dispatch(
     if let Some(done) = merge::run(name, ctx, caller, args, pin).await {
         return Some(done);
     }
-    if let Some(done) = branch::run(name, ctx, caller, args, confirmed).await {
+    if let Some(done) = branch::run(name, ctx, caller, args, pin, confirmed).await {
         return Some(done);
     }
     if let Some(done) = ship::run(name, ctx, caller, args, pin).await {

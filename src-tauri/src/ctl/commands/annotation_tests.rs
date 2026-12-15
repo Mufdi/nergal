@@ -149,7 +149,7 @@ async fn spec_annotation_counts_by_prefix() {
 }
 
 #[tokio::test]
-async fn a_spec_key_without_a_slash_is_accepted_as_stored_by_the_panel() {
+async fn a_spec_key_without_a_slash_is_invalid() {
     let gf = setup(ON);
 
     let out = gf
@@ -160,7 +160,8 @@ async fn a_spec_key_without_a_slash_is_accepted_as_stored_by_the_panel() {
         )
         .await;
 
-    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(reason(&out), "invalid_args", "{out}");
+    assert_eq!(gf.prompts(), 0);
 }
 
 #[tokio::test]

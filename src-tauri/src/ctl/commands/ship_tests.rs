@@ -8,7 +8,7 @@ case "$1 $2" in
   "pr diff") head -c 1048576 /dev/zero | tr '\0' 'x' ;;
   "pr merge") exit 0 ;;
   "auth status") exit 0 ;;
-  *) echo '{"number":7,"title":"t","state":"OPEN","url":"https://example.invalid/o/r/pull/7","mergeable":"MERGEABLE"}' ;;
+  *) echo '{"number":7,"title":"t","state":"OPEN","url":"https://example.invalid/o/r/pull/7","mergeable":"MERGEABLE","headRefName":"nergal/x","baseRefName":"main","headRefOid":"abc123def","author":{"login":"octo"}}' ;;
 esac"#;
 
 struct Setup {
@@ -180,7 +180,7 @@ async fn merge_with_an_unknown_strategy() {
 
 #[tokio::test]
 async fn merge_blocked_by_a_conflict() {
-    let body = r#"if [ "$1 $2" = "pr view" ]; then echo '{"number":7,"title":"t","state":"OPEN","url":"u","mergeable":"CONFLICTING"}'; exit 0; fi
+    let body = r#"if [ "$1 $2" = "pr view" ]; then echo '{"number":7,"title":"t","state":"OPEN","url":"u","mergeable":"CONFLICTING","headRefName":"nergal/x","baseRefName":"main","headRefOid":"abc123def"}'; exit 0; fi
 echo "$@" >> "$0.log""#;
     let s = setup(FREE, Some(body));
 

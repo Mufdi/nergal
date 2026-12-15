@@ -36,10 +36,12 @@ pub enum Precheck {
     FrontendReady,
     ResolveSession,
     ResolvePath,
+    OpenspecWrite,
     PlanReview,
     PlanTarget,
     Cleanup,
     GhAvailable,
+    PrMerge,
 }
 
 #[derive(Clone, Copy)]

@@ -66,19 +66,16 @@ fn first_component(path: &Path) -> Option<&std::ffi::OsStr> {
 }
 
 fn deny_agent_config(rel: &Path) -> Result<(), CtlError> {
-    let mut parts = rel.components().map(|c| c.as_os_str());
-    let Some(first) = parts.next() else {
-        return Ok(());
-    };
-    let first = first.to_string_lossy();
-    if AGENT_CONFIG_DIRS.contains(&first.as_ref()) {
-        let in_plans = first == ".claude" && parts.next().is_some_and(|p| p == "plans");
-        if !in_plans {
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    for (index, part) in parts.iter().enumerate() {
+        let in_plans = part == ".claude" && parts.get(index + 1).is_some_and(|p| p == "plans");
+        let config_dir = AGENT_CONFIG_DIRS.contains(&part.as_str()) && !in_plans;
+        if config_dir || AGENT_CONFIG_FILES.contains(&part.as_str()) {
             return Err(denied("agent configuration files are read-only for agents"));
         }
-    }
-    if rel.components().count() == 1 && AGENT_CONFIG_FILES.contains(&first.as_ref()) {
-        return Err(denied("agent configuration files are read-only for agents"));
     }
     Ok(())
 }
@@ -140,3 +137,7 @@ pub fn resolve_confined(root: &Path, rel: &str, mode: Mode) -> Result<PathBuf, C
 #[cfg(test)]
 #[path = "confine_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "confine_review_tests.rs"]
+mod review_tests;

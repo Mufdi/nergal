@@ -25,10 +25,12 @@ pub async fn run(
         Precheck::FrontendReady => frontend_ready(ctx, caller, args).await,
         Precheck::ResolveSession => resolve(ctx, caller, args).await,
         Precheck::ResolvePath => resolve_path(ctx, caller, args).await,
+        Precheck::OpenspecWrite => openspec_write(ctx, caller, args).await,
         Precheck::PlanTarget => plan_target(ctx, caller, args).await,
         Precheck::PlanReview => plan_review(ctx, caller, args).await,
         Precheck::Cleanup => cleanup(ctx, caller, args).await,
         Precheck::GhAvailable => gh_available(ctx, caller, args).await,
+        Precheck::PrMerge => pr_merge(ctx, caller, args).await,
         _ => Ok(PrecheckOutcome::default()),
     }
 }
@@ -124,6 +126,20 @@ async fn resolve_path(
     Ok(outcome(&target, details))
 }
 
+async fn openspec_write(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+    let (change, path) = (text("change"), text("path"));
+    super::openspec::vet_write(ctx, &target.id, change, path).await?;
+    details.push(detail("Artifact", &format!("{change}/{path}")));
+    details.push(detail("Bytes", &text("content").len().to_string()));
+    Ok(outcome(&target, details))
+}
+
 async fn frontend_ready(
     ctx: &DaemonContext,
     caller: &CallerInfo,
@@ -163,6 +179,111 @@ async fn gh_available(
             "the GitHub CLI (`gh`) is not installed",
         ));
     }
+    Ok(outcome_)
+}
+
+async fn pr_merge(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    if !ctx.ctl.gh.resolves() {
+        return Err(CtlError::new(
+            "gh_unavailable",
+            "the GitHub CLI (`gh`) is not installed",
+        ));
+    }
+    let number = args
+        .get("pr_number")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| CtlError::new("invalid_args", "`pr_number` is required"))?;
+    let workspace_scoped = args.get("workspace_id").is_some();
+    let (mut outcome_, cwd, session_branch) = if workspace_scoped {
+        let workspace = args
+            .get("workspace_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let repo = super::branch::workspace_repo(ctx, workspace)?;
+        let details = vec![detail("Workspace", workspace)];
+        (
+            PrecheckOutcome {
+                details,
+                ..Default::default()
+            },
+            repo,
+            None,
+        )
+    } else {
+        let (target, details) = resolved(ctx, caller, args).await?;
+        let branch = match target.worktree_branch.clone() {
+            Some(branch) => Some(branch),
+            None => {
+                let cwd = target.cwd.clone();
+                run_read(&ctx.ctl.pools, Pool::Local, Some(&target.cwd), move || {
+                    crate::worktree::current_branch(&cwd).map_err(|e| e.to_string())
+                })
+                .await
+                .ok()
+            }
+        };
+        (outcome(&target, details), target.cwd.clone(), branch)
+    };
+    let (gh, number_arg) = (super::ship::read_gh(ctx), number.to_string());
+    let pool_cwd = cwd.clone();
+    let view = run_read(&ctx.ctl.pools, Pool::Network, Some(&pool_cwd), move || {
+        let fields = "title,author,headRefName,baseRefName,headRefOid";
+        let out = gh
+            .run(&["pr", "view", &number_arg, "--json", fields], &cwd)
+            .map_err(|e| format!("failed to invoke gh: {e}"))?;
+        if !out.success {
+            return Err(format!("gh pr view failed: {}", out.stderr.trim()));
+        }
+        Ok(out.stdout)
+    })
+    .await?;
+    let info: Value = serde_json::from_str(&view).unwrap_or(Value::Null);
+    let field = |name: &str| info.get(name).and_then(Value::as_str).unwrap_or_default();
+    let head_ref = field("headRefName");
+    let oid = field("headRefOid");
+    if oid.is_empty() || (!workspace_scoped && head_ref.is_empty()) {
+        return Err(CtlError::new(
+            "failed",
+            format!(
+                "gh did not report the head commit or branch of pull request {number}; refusing to merge without pinning it"
+            ),
+        ));
+    }
+    if !workspace_scoped
+        && session_branch
+            .as_deref()
+            .is_some_and(|branch| branch != head_ref)
+    {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!("pull request {number} is not the pull request of this session branch"),
+        ));
+    }
+    let author = info
+        .get("author")
+        .and_then(|a| a.get("login"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    outcome_.details.push(detail(
+        "Pull request",
+        &format!("#{number} {}", field("title")),
+    ));
+    outcome_.details.push(detail("Author", author));
+    outcome_.details.push(detail(
+        "Merges",
+        &format!("{head_ref} into {}", field("baseRefName")),
+    ));
+    outcome_.details.push(detail("Head commit", oid));
+    let mut pin = outcome_.pin.take().unwrap_or_else(|| json!({}));
+    if let Some(map) = pin.as_object_mut() {
+        map.insert("pr_number".into(), json!(number));
+        map.insert("head_oid".into(), json!(oid));
+    }
+    outcome_.pin = Some(pin);
     Ok(outcome_)
 }
 
@@ -298,6 +419,11 @@ async fn cleanup(
     ));
     Ok(PrecheckOutcome {
         details,
+        pin: Some(json!({
+            "cleanup_session": id,
+            "commits": preview.commits_not_in_target,
+            "dirty": preview.dirty,
+        })),
         ..Default::default()
     })
 }

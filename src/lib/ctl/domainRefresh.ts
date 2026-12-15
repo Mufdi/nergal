@@ -5,12 +5,21 @@ export interface DomainChangedEvent {
   session_id?: string;
   workspace_id?: string;
   cleared?: boolean;
+  spec_key?: string;
+  deleted_id?: string;
 }
 
 export type RefreshAction =
   | { kind: "git"; sessionId: string }
   | { kind: "tasks"; sessionId: string }
-  | { kind: "annotations"; scope: "plan" | "spec"; sessionId: string; cleared: boolean }
+  | {
+      kind: "annotations";
+      scope: "plan" | "spec";
+      sessionId: string;
+      cleared: boolean;
+      specKey?: string;
+      deletedId?: string;
+    }
   | { kind: "plans"; sessionId: string }
   | { kind: "branches"; workspaceId: string };
 
@@ -22,10 +31,23 @@ export function refreshPlan(event: DomainChangedEvent): RefreshAction[] {
     case "plans":
       return sessionId ? [{ kind: event.domain, sessionId }] : [];
     case "annotations": {
-      if (!sessionId) return [];
       const cleared = event.cleared === true;
+      const deletedId = event.deleted_id;
+      if (event.spec_key) {
+        return [
+          {
+            kind: "annotations",
+            scope: "spec",
+            sessionId: sessionId ?? "",
+            cleared,
+            specKey: event.spec_key,
+            deletedId,
+          },
+        ];
+      }
+      if (!sessionId) return [];
       return [
-        { kind: "annotations", scope: "plan", sessionId, cleared },
+        { kind: "annotations", scope: "plan", sessionId, cleared, deletedId },
         { kind: "annotations", scope: "spec", sessionId, cleared },
       ];
     }

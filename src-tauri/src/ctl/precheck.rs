@@ -131,10 +131,12 @@ pub async fn run(
         Precheck::FrontendReady
         | Precheck::ResolveSession
         | Precheck::ResolvePath
+        | Precheck::OpenspecWrite
         | Precheck::PlanReview
         | Precheck::PlanTarget
         | Precheck::Cleanup
-        | Precheck::GhAvailable => {
+        | Precheck::GhAvailable
+        | Precheck::PrMerge => {
             super::commands::git_files::prechecks::run(ctx, caller, check, args).await
         }
     }

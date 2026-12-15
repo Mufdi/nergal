@@ -109,6 +109,19 @@ pub(super) fn cut_output(text: &str) -> (String, bool) {
     (cut, truncated)
 }
 
+/// Names the caller by kind so text it writes for a human or another agent cannot pass as the
+/// user's own.
+pub(super) fn caller_kind(caller: &CallerInfo) -> String {
+    let label = crate::ctl::redact::bounded_label(&caller.label);
+    if caller.session.is_some() {
+        format!("agent session {label}")
+    } else if caller.is_unattributed() {
+        "an unattributed caller".to_string()
+    } else {
+        format!("external terminal {label}")
+    }
+}
+
 pub(super) fn confine_path(
     ctx: &DaemonContext,
     root: &Path,
@@ -131,6 +144,16 @@ pub(super) fn relative_to(root: &Path, target: &Path) -> String {
 /// Core errors carry their category as a `tag:` prefix or a well-known phrase; the envelope
 /// reason is what an agent branches on.
 pub(super) fn retag(error: CtlError) -> CtlError {
+    retag_with(error, false)
+}
+
+/// A read that timed out is safe to repeat. An effect that reports "timed out" (a push over a
+/// dead connection) may have partly run, so it keeps `failed` instead of suggesting a retry.
+pub(super) fn retag_read(error: CtlError) -> CtlError {
+    retag_with(error, true)
+}
+
+fn retag_with(error: CtlError, read: bool) -> CtlError {
     if error.reason != "failed" {
         return error;
     }
@@ -146,7 +169,7 @@ pub(super) fn retag(error: CtlError) -> CtlError {
     if message.contains("not found in PATH") {
         return CtlError::new("editor_unavailable", message);
     }
-    if message.contains("timed out") {
+    if read && message.contains("timed out") {
         return CtlError::new("command_timeout", message);
     }
     if message.contains("path escapes") {
@@ -154,3 +177,7 @@ pub(super) fn retag(error: CtlError) -> CtlError {
     }
     error
 }
+
+#[cfg(test)]
+#[path = "util_tests.rs"]
+mod tests;

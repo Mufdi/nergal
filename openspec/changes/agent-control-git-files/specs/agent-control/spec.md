@@ -212,7 +212,7 @@ The registry SHALL hold `ship.run` (`message?`, `pr_title`, `pr_body`, `auto_mer
 
 - **GIVEN** the worktree add of the merge fails without a conflict
 - **WHEN** an agent runs `git.merge target_branch=main` and the user answers Allow
-- **THEN** the error reason SHALL be `failed` and the activity row outcome SHALL be `failed`
+- **THEN** the error reason SHALL be `failed` and the activity row outcome SHALL be `error`
 
 #### Scenario: Create a PR without a worktree branch
 

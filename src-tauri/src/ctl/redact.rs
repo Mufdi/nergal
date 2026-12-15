@@ -57,7 +57,7 @@ fn scrub_map(map: &Map<String, Value>, keep_key: bool, hides_content: bool) -> M
             let masked = looks_secret(name) && !(keep_key && name == "key");
             let value = match (name.as_str(), value) {
                 _ if masked => Value::String("***".into()),
-                ("content", Value::String(text)) if hides_content => {
+                ("content" | "merged", Value::String(text)) if hides_content => {
                     Value::String(format!("***({} bytes)", text.len()))
                 }
                 ("env_shells" | "suggestions", Value::Array(shells)) => scrub_shells(shells),
@@ -333,3 +333,7 @@ mod strict_tests;
 #[cfg(test)]
 #[path = "redact_sessions_tests.rs"]
 mod sessions_tests;
+
+#[cfg(test)]
+#[path = "redact_review_tests.rs"]
+mod review_tests;

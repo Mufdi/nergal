@@ -200,3 +200,60 @@ fn read_title_falls_back_to_h1() {
     fs::write(&p, "# Just A Heading\n\nbody\n").unwrap();
     assert_eq!(read_title(&p).as_deref(), Some("Just A Heading"));
 }
+
+#[test]
+fn the_fallback_skips_a_denied_root_inside_a_searched_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dunce::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(home.join(".ssh")).unwrap();
+    fs::write(home.join(".ssh/id_rsa"), "BEGIN PRIVATE KEY\n").unwrap();
+    fs::write(home.join("notes.txt"), "PRIVATE KEY in my notes\n").unwrap();
+    let mut workspaces = HashMap::new();
+    workspaces.insert("w1".to_string(), home.clone());
+    let ctx = SearchContext {
+        workspace_paths: workspaces,
+        denied_roots: vec![home.join(".ssh")],
+        ..Default::default()
+    };
+    let query = SearchQuery {
+        text: "PRIVATE KEY".to_string(),
+        scopes: vec![SearchScope::WorkspaceFiles {
+            workspace_id: "w1".to_string(),
+        }],
+        case_sensitive: false,
+        titles_only: false,
+        max_results: 50,
+    };
+
+    let hits = SearchEngine::search_with(&query, &ctx, false).unwrap();
+
+    let paths: Vec<&str> = hits.iter().map(|h| h.path.as_str()).collect();
+    assert_eq!(paths.len(), 1, "{paths:?}");
+    assert!(paths[0].ends_with("notes.txt"), "{paths:?}");
+}
+
+#[test]
+fn a_denied_root_does_not_hide_other_files_without_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".ssh")).unwrap();
+    fs::write(dir.path().join(".ssh/id_rsa"), "PRIVATE KEY\n").unwrap();
+    let mut workspaces = HashMap::new();
+    workspaces.insert("w1".to_string(), dir.path().to_path_buf());
+    let ctx = SearchContext {
+        workspace_paths: workspaces,
+        ..Default::default()
+    };
+    let query = SearchQuery {
+        text: "PRIVATE KEY".to_string(),
+        scopes: vec![SearchScope::WorkspaceFiles {
+            workspace_id: "w1".to_string(),
+        }],
+        case_sensitive: false,
+        titles_only: false,
+        max_results: 50,
+    };
+
+    let hits = SearchEngine::search_with(&query, &ctx, false).unwrap();
+
+    assert_eq!(hits.len(), 1);
+}

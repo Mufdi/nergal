@@ -1,6 +1,6 @@
 import { useRef, useEffect } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { activeAnnotationsAtom, removeAnnotationAtom, clearAnnotationsAtom, type Annotation } from "@/stores/annotations";
+import { activeAnnotationsAtom, removeAnnotationAtom, clearAnnotationsAtom, ctlOrigin, type Annotation } from "@/stores/annotations";
 import { X, Trash2, MessageSquareDashed, MessageSquare } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
@@ -210,8 +210,18 @@ export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
                 className={`group relative w-full rounded p-2 text-left transition-colors ${isGlobal ? "bg-secondary/30" : "bg-secondary/30 hover:bg-secondary/50 cursor-pointer"}`}
               >
                 <div className="mb-1 flex items-center justify-between">
+                  <span className="flex items-center gap-1">
                   <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${badge.bg} ${badge.text}`}>
                     {isGlobal ? "GLOBAL" : badge.label}
+                  </span>
+                  {ctlOrigin(ann) && (
+                    <span
+                      className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground"
+                      title={`Added via nergal ctl by ${ctlOrigin(ann)}`}
+                    >
+                      CTL
+                    </span>
+                  )}
                   </span>
                   <span
                     role="button"

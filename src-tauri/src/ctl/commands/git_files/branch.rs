@@ -16,6 +16,7 @@ pub(super) async fn run(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
+    pin: Option<&Value>,
     confirmed: bool,
 ) -> Option<Out> {
     Some(match name {
@@ -23,7 +24,7 @@ pub(super) async fn run(
         "branch.commits" => commits(ctx, args).await,
         "branch.open-session" => open_session(ctx, caller, args, confirmed).await,
         "branch.delete" => delete(ctx, args).await,
-        "session.cleanup-merged" => cleanup::cleanup(ctx, args).await,
+        "session.cleanup-merged" => cleanup::cleanup(ctx, args, pin).await,
         _ => return None,
     })
 }

@@ -85,11 +85,15 @@ export const internalHandlers: CtlHandlers = {
   },
 
   "session.removed": async (args) => {
+    const deletedSessionId = String(args.session_id);
+    const active = appStore.get(activeSessionIdAtom);
+    const otherSessionHasFocus = active !== null && active !== deletedSessionId;
     await appStore.set(transitionAfterCleanupAction, {
-      deletedSessionId: String(args.session_id),
+      deletedSessionId,
       workspaceId: String(args.workspace_id),
-      warnings: [],
-      archivedPlansPath: null,
+      warnings: Array.isArray(args.warnings) ? args.warnings.map(String) : [],
+      archivedPlansPath: typeof args.archived_plans_path === "string" ? args.archived_plans_path : null,
+      ...(otherSessionHasFocus ? { keepFocus: true } : {}),
     });
     return { removed: true };
   },

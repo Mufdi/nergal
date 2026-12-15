@@ -75,6 +75,12 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
                 return Ok(result);
             }
             Err(e) => {
+                if std::fs::symlink_metadata(cursor).is_ok_and(|m| m.file_type().is_symlink()) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "dangling symlink in the path",
+                    ));
+                }
                 let (Some(parent), Some(file_name)) = (cursor.parent(), cursor.file_name()) else {
                     return Err(e);
                 };
@@ -83,6 +89,32 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
             }
         }
     }
+}
+
+/// Writes without following a symlink at the final component: the vetted path was
+/// canonicalized earlier, so a symlink here means the tree changed since the check.
+#[cfg(unix)]
+pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    file.write_all(content)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing to write through a symlink",
+        ));
+    }
+    std::fs::write(path, content)
 }
 
 #[cfg(test)]
@@ -181,5 +213,43 @@ mod tests {
         mkdir(base.path(), "changes/real-change");
         let result = resolve_within_base(base.path(), "../../..");
         assert!(result.is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dangling_symlink_leaf_is_refused() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(".claude/settings.local.json", base.path().join("notes.md"))
+            .unwrap();
+        assert!(resolve_within_base(base.path(), "notes.md").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dangling_symlink_in_the_middle_of_the_tail_is_refused() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("nowhere", base.path().join("hole")).unwrap();
+        assert!(resolve_within_base(base.path(), "hole/deeper/a.txt").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_no_follow_refuses_a_symlink_leaf() {
+        let base = tempfile::tempdir().unwrap();
+        let target = base.path().join("real.txt");
+        std::fs::write(&target, "keep").unwrap();
+        let link = base.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(write_no_follow(&link, b"x").is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+    }
+
+    #[test]
+    fn write_no_follow_writes_a_regular_file() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("a.txt");
+        write_no_follow(&file, b"old content").unwrap();
+        write_no_follow(&file, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
     }
 }

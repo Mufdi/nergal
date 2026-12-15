@@ -70,7 +70,8 @@ pub(crate) fn conflict_resolve_core(
         resolve_session_cwd(&db, session_id)?
     };
     let abs = crate::fs_guard::resolve_within_base(&cwd, path)?;
-    std::fs::write(&abs, merged).map_err(|e| format!("failed to write: {e}"))?;
+    crate::fs_guard::write_no_follow(&abs, merged.as_bytes())
+        .map_err(|e| format!("failed to write: {e}"))?;
     let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
     let relative = abs
         .strip_prefix(&canonical_cwd)

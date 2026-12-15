@@ -126,6 +126,16 @@ export const clearAnnotationsAtom = atom(
   },
 );
 
+export function ctlOrigin(annotation: Annotation): string | null {
+  const origin = (annotation.startMeta as { origin?: unknown } | undefined)?.origin;
+  return typeof origin === "string" && origin ? origin : null;
+}
+
+function withOrigin(line: string, annotation: Annotation): string {
+  const origin = ctlOrigin(annotation);
+  return origin ? `${line} (added via nergal ctl by ${origin})` : line;
+}
+
 export function serializeAnnotations(annotations: Annotation[], targetPath: string): string {
   if (annotations.length === 0) return "";
 
@@ -134,16 +144,16 @@ export function serializeAnnotations(annotations: Annotation[], targetPath: stri
     const a = annotations[i];
     switch (a.type) {
       case "delete":
-        lines.push(`[${i + 1}] DELETE section "${a.target}" — reason: ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] DELETE section "${a.target}" — reason: ${a.content}`, a));
         break;
       case "replace":
-        lines.push(`[${i + 1}] REPLACE "${a.target}" with "${a.content}"`);
+        lines.push(withOrigin(`[${i + 1}] REPLACE "${a.target}" with "${a.content}"`, a));
         break;
       case "comment":
-        lines.push(`[${i + 1}] COMMENT on "${a.target}": ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] COMMENT on "${a.target}": ${a.content}`, a));
         break;
       case "insert":
-        lines.push(`[${i + 1}] INSERT after "${a.target}": ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] INSERT after "${a.target}": ${a.content}`, a));
         break;
     }
   }
@@ -184,16 +194,16 @@ export function serializeSpecAnnotations(
     const a = annotations[i];
     switch (a.type) {
       case "delete":
-        lines.push(`[${i + 1}] DELETE section "${a.target}" — reason: ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] DELETE section "${a.target}" — reason: ${a.content}`, a));
         break;
       case "replace":
-        lines.push(`[${i + 1}] REPLACE "${a.target}" with "${a.content}"`);
+        lines.push(withOrigin(`[${i + 1}] REPLACE "${a.target}" with "${a.content}"`, a));
         break;
       case "comment":
-        lines.push(`[${i + 1}] COMMENT on "${a.target}": ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] COMMENT on "${a.target}": ${a.content}`, a));
         break;
       case "insert":
-        lines.push(`[${i + 1}] INSERT after "${a.target}": ${a.content}`);
+        lines.push(withOrigin(`[${i + 1}] INSERT after "${a.target}": ${a.content}`, a));
         break;
     }
   }

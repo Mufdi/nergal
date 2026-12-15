@@ -42,3 +42,12 @@ Re-locked: 12 files in `.red-tests`.
 
 - `work-gates.sh 9a4c90c3 agent-control-git-files`: 2. Red locks PASS (36), 6a PASS, 6c PASS, 6d PASS, B5 security reviewer REQUIRED (run next). 6b WARN, justified: `#[allow(clippy::too_many_arguments)]` on `worktree::ship` (`worktree.rs:1853`): the `GhBin` parameter joined a public signature that already had seven arguments and that the locked Red tests call positionally; folding them into a struct would rewrite locked tests for no behaviour change.
 - Comment audit: one WHAT doc comment removed (`ctl/commands/schemas.rs`); the rest state a constraint or are moved pre-existing comments.
+
+## Review round 1 (2026-12-15)
+
+Adversarial and security reviews of `cfdb83d0..f08af84d` both FAILed; the fixer applied every finding (record: the queue's `reviews/agent-control-git-files/fixes-round1.md`). cargo 3679 passed / 6 ignored, vitest 2367, clippy, fmt and tsc clean.
+
+### Locked-test rulings (orchestrator)
+- `annotation_tests::a_spec_key_without_a_slash_is_accepted_as_stored_by_the_panel` → `a_spec_key_without_a_slash_is_invalid`: the panel always builds `<change>/<path>` (`src/components/spec/SpecPanel.tsx:125`), so the spec's shape rule holds; `check_args` refuses other keys with `invalid_args` before any dialog.
+- `ship_tests` stubs of `gh pr view` now return `headRefOid`, `headRefName`, `baseRefName` and `author`: the merge precheck fails closed when the head fields are missing (security I3), and a real `gh` always returns them.
+- Spec text: the "A failed local merge is not ok" scenario says activity outcome `error`, matching the foundation spec and the locked `git_destructive_tests`.

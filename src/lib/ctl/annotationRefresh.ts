@@ -43,10 +43,13 @@ export function applyAnnotationRefresh(
   store: ReturnType<typeof createStore>,
   scope: AnnotationRefreshScope,
   rows: Annotation[],
-  options?: { cleared?: boolean },
+  options?: { cleared?: boolean; deletedId?: string },
 ): void {
-  const next = (current: Annotation[] | undefined) =>
-    options?.cleared ? [] : mergeById(current ?? [], rows);
+  const next = (current: Annotation[] | undefined) => {
+    if (options?.cleared) return [];
+    const kept = (current ?? []).filter((a) => a.id !== options?.deletedId);
+    return mergeById(kept, rows.filter((a) => a.id !== options?.deletedId));
+  };
   if (scope.kind === "plan") {
     store.set(annotationMapAtom, (prev) => ({ ...prev, [scope.sessionId]: next(prev[scope.sessionId]) }));
     return;

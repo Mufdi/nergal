@@ -1528,6 +1528,9 @@ pub(crate) fn handle_plan_review(
 
     let mut resolved = None;
     if let Ok(mut state) = plan_state.lock() {
+        if reviewing {
+            state.get_or_create(key).clear_review_plan();
+        }
         let mut dirs = cc_plan_dirs(db, nergal_session_id);
         let runtime_dir = state.get_or_create(key).plans_dir.clone();
         if !dirs.contains(&runtime_dir) {

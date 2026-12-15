@@ -247,6 +247,14 @@ pub(crate) fn openspec_dir_of(
     resolve_openspec_dir(&db, session_id)
 }
 
+/// `./archive/x` and `archive/x` name the same directory, so `.` components are dropped first.
+pub(crate) fn is_archived_change(change_name: &str) -> bool {
+    std::path::Path::new(change_name)
+        .components()
+        .find(|c| !matches!(c, std::path::Component::CurDir))
+        .is_some_and(|c| c.as_os_str() == "archive")
+}
+
 pub(crate) fn writable_artifact_path(
     openspec_dir: &std::path::Path,
     change_name: &str,
@@ -258,11 +266,7 @@ pub(crate) fn writable_artifact_path(
     let changes_dir = openspec_dir.join("changes");
     let change_dir = crate::fs_guard::resolve_within_base(&changes_dir, change_name)?;
 
-    let archived = std::path::Path::new(change_name)
-        .components()
-        .next()
-        .is_some_and(|c| c.as_os_str() == "archive");
-    if archived || !change_dir.exists() {
+    if !change_dir.exists() {
         return Err("change not found or is archived".into());
     }
 
@@ -285,7 +289,7 @@ pub(crate) fn write_artifact_file(
         std::fs::create_dir_all(parent).map_err(|e| format!("failed to create directory: {e}"))?;
     }
 
-    std::fs::write(file_path, content)
+    crate::fs_guard::write_no_follow(file_path, content.as_bytes())
         .map_err(|e| format!("failed to write {}: {e}", file_path.display()))
 }
 

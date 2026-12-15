@@ -11,7 +11,7 @@ f08de755550da72090cbcfdc1c8d3f2a0d7ea4d0  src-tauri/src/ctl/commands/stash_tests
 ee2b863491f31e4a7aac9d1bc915e154dee4babf  src-tauri/src/commands/branches_core_tests.rs
 b30a9a43743568c24a8bccfae7fcfbd52728413e  src-tauri/src/ctl/commands/branch_tests.rs
 7cc3464f82eb93cec0d917d83e1abe2ffe6658aa  src-tauri/src/commands/ship_pr_core_tests.rs
-fbcd2e422d5f9b3b30585a8afdf6379ea4040bd2  src-tauri/src/ctl/commands/ship_tests.rs
+56db087e172a851381257938d893a8ef91a768a2  src-tauri/src/ctl/commands/ship_tests.rs
 e97828752a9701797e1242b2521524f081e02eb1  src-tauri/src/commands/cleanup_core_tests.rs
 6b9df44543513f9196bd6b1372aeae94d090a6de  src-tauri/src/ctl/commands/cleanup_tests.rs
 0640a3646ae99c1883e890cded3f2411976fcda0  src-tauri/src/commands/conflicts_core_tests.rs
@@ -20,7 +20,7 @@ e02c4fc0487240f48754c3e9efd58478c85aff4f  src-tauri/src/ctl/commands/conflict_te
 06b463dbc154af3510199675ff14b2fa3750e1ed  src-tauri/src/agents/claude_code/adapter_plan_fifo_tests.rs
 e431c6635c858c262b139053edffd79880db612b  src-tauri/src/commands/plans_core_tests.rs
 c27b3edf9e500066124a0f7abeb921a110892dbb  src-tauri/src/ctl/commands/plan_tests.rs
-675413c12f32e7b0584a954b8e3f8ff54722983b  src-tauri/src/ctl/commands/annotation_tests.rs
+e9e17b20aae8c76e71d582f31bcc8095d3bd50f8  src-tauri/src/ctl/commands/annotation_tests.rs
 b8c819ca779b2512c2529c81f3db9cf27269ae4c  src-tauri/src/ctl/commands/task_tests.rs
 082b44e8d1ac8ef5067e8be593f71f3c32caf6fe  src-tauri/src/ctl/commands/openspec_tests.rs
 7b171ccf74514104af5ec0572b6fce9a8740e134  src-tauri/src/commands/files_core_tests.rs

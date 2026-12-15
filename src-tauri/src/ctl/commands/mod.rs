@@ -162,3 +162,19 @@ mod search_tests;
 
 #[cfg(test)]
 mod plan_content_tests;
+
+#[cfg(test)]
+#[path = "review_fix_security_tests.rs"]
+mod review_fix_security_tests;
+
+#[cfg(test)]
+#[path = "review_fix_plan_tests.rs"]
+mod review_fix_plan_tests;
+
+#[cfg(test)]
+#[path = "review_fix_notes_tests.rs"]
+mod review_fix_notes_tests;
+
+#[cfg(test)]
+#[path = "review_fix_misc_tests.rs"]
+mod review_fix_misc_tests;

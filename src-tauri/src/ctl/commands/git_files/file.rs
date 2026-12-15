@@ -82,7 +82,9 @@ async fn read_file(
     let target = session(ctx, caller, args, pin)?;
     let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Read)?;
     let offset = arg_u64(args, "offset").unwrap_or(0);
-    let limit = arg_u64(args, "limit").unwrap_or(READ_CHUNK).min(READ_CHUNK);
+    let limit = arg_u64(args, "limit")
+        .unwrap_or(READ_CHUNK)
+        .clamp(1, READ_CHUNK);
     let (root, path) = (target.cwd.clone(), relative.clone());
     let chunk = read(ctx, Some(&target.cwd), move || {
         core::read_file_core(&root, &path, offset, limit as usize)
@@ -118,13 +120,14 @@ async fn open(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Optio
         None => None,
     };
     let cwd = target.cwd.clone();
+    let hooks = ctx.ctl.editors.clone();
     effect(Some(&target.cwd), move || {
         core::open_in_editor_core(
             &cwd,
             &editor,
             file.as_deref(),
-            &|command| core::find_available_command(&[command]),
-            &core::spawn_editor,
+            &|command| (hooks.which)(command),
+            &|command, dir, file| (hooks.spawn)(command, dir, file),
         )
     })
     .await?;

@@ -72,6 +72,23 @@ async fn read_artifact(
     }))
 }
 
+pub(super) async fn vet_write(
+    ctx: &DaemonContext,
+    session_id: &str,
+    change: &str,
+    path: &str,
+) -> Result<std::path::PathBuf, CtlError> {
+    let (db, id) = (db(ctx), session_id.to_string());
+    let dir = read(ctx, None, move || core::openspec_dir_of(&db, &id)).await?;
+    confined_dir(ctx, &dir, Mode::Write)?;
+    let file = if core::is_archived_change(change) {
+        Err(CtlError::new("failed", "change not found or is archived"))
+    } else {
+        core::writable_artifact_path(&dir, change, path).map_err(|e| CtlError::new("failed", e))
+    }?;
+    confine_path(ctx, &dir, &file.to_string_lossy(), Mode::Write)
+}
+
 async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin)?;
     let (change, path, content) = (
@@ -79,12 +96,7 @@ async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Opti
         need(args, "path")?.to_string(),
         need(args, "content")?.to_string(),
     );
-    let (db, id) = (db(ctx), target.id.clone());
-    let dir = read(ctx, None, move || core::openspec_dir_of(&db, &id)).await?;
-    confined_dir(ctx, &dir, Mode::Write)?;
-    let file = core::writable_artifact_path(&dir, &change, &path)
-        .map_err(|e| CtlError::new("failed", e))?;
-    confine_path(ctx, &dir, &file.to_string_lossy(), Mode::Write)?;
+    let file = vet_write(ctx, &target.id, &change, &path).await?;
     effect(None, move || core::write_artifact_file(&file, &content)).await?;
     Ok(json!({"session_id": target.id, "change": change, "path": path}))
 }

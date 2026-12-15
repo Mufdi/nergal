@@ -46,6 +46,7 @@ const fn effect(
 const RS: Option<Precheck> = Some(Precheck::ResolveSession);
 const RP: Option<Precheck> = Some(Precheck::ResolvePath);
 const GH: Option<Precheck> = Some(Precheck::GhAvailable);
+const PR_MERGE: Option<Precheck> = Some(Precheck::PrMerge);
 
 fn scope_prop() -> Value {
     json!({
@@ -416,7 +417,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        GH,
+        PR_MERGE,
         45,
     ),
     effect(
@@ -424,7 +425,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Turn on auto-merge for a pull request",
         || session_scoped(json!({"pr_number": pr_number()}), &["pr_number"]),
         ALWAYS,
-        GH,
+        PR_MERGE,
         45,
     ),
     effect(
@@ -548,8 +549,8 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
     ),
     effect(
         "annotation.delete",
-        "Delete one plan annotation",
-        || object(json!({"id": text("Annotation id")}), &["id"]),
+        "Delete one plan annotation of a session",
+        || session_scoped(json!({"id": text("Annotation id")}), &["id"]),
         NEVER,
         None,
         20,
@@ -673,7 +674,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        RS,
+        Some(Precheck::OpenspecWrite),
         20,
     ),
     read(

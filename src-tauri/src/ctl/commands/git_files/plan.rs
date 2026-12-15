@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::emit_domain;
 use super::util::*;
+use crate::agents::PlanCapability;
 use crate::commands::plans as core;
 use crate::ctl::CtlError;
 use crate::ctl::confine::{self, Mode};
@@ -101,23 +102,55 @@ async fn diff(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Optio
     Ok(json!({"session_id": target.id, "diff": diff}))
 }
 
+async fn session_plans_dir(
+    ctx: &DaemonContext,
+    session_id: &str,
+) -> Result<Option<PathBuf>, CtlError> {
+    let (db, agents, id) = (db(ctx), ctx.agents.clone(), session_id.to_string());
+    let capability = read(ctx, None, move || {
+        core::resolve_session_plan_capability(&db, &agents, &id)
+    })
+    .await?;
+    Ok(match capability {
+        Some((_, PlanCapability::FileBased { dir, .. })) => Some(dir),
+        _ => None,
+    })
+}
+
 async fn load(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin)?;
-    let plans_dir = ctx
+    let manager_dir = ctx
         .ctl
         .plans
         .lock()
         .map(|mgr| mgr.plans_dir().to_path_buf())
         .map_err(|_| CtlError::new("internal", "the plan state is poisoned"))?;
+    let session_dir = session_plans_dir(ctx, &target.id).await?;
     let roots = confine::protected_roots_from(&ctx.ctl.confinement);
-    let confined = confine::resolve_confined_with(
-        &roots,
-        &ctx.ctl.confinement,
-        &plans_dir,
-        need(args, "path")?,
-        Mode::Read,
-        Some(&plans_dir),
-    )?;
+    let path = need(args, "path")?;
+    let mut denied = None;
+    let mut confined = None;
+    for base in session_dir.iter().chain(std::iter::once(&manager_dir)) {
+        match confine::resolve_confined_with(
+            &roots,
+            &ctx.ctl.confinement,
+            base,
+            path,
+            Mode::Read,
+            Some(base),
+        ) {
+            Ok(found) => {
+                confined = Some(found);
+                break;
+            }
+            Err(error) => denied = denied.or(Some(error)),
+        }
+    }
+    let confined = match (confined, denied) {
+        (Some(found), _) => found,
+        (None, Some(error)) => return Err(error),
+        (None, None) => return Err(CtlError::new("path_denied", "that path is protected")),
+    };
     let (plans, id) = (ctx.ctl.plans.clone(), target.id.clone());
     let plan = effect(None, move || core::plan_load_core(&plans, &id, &confined)).await?;
     Ok(with_session(json_of(&plan)?, &target.id))
@@ -143,13 +176,10 @@ async fn save(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Optio
 }
 
 fn feedback_text(caller: &CallerInfo, feedback: &str) -> String {
-    let label = crate::ctl::redact::bounded_label(&caller.label);
-    let who = if caller.session.is_some() {
-        format!("agent session {label}")
-    } else {
-        format!("external terminal {label}")
-    };
-    format!("Feedback from {who} via nergal ctl:\n{feedback}")
+    format!(
+        "Feedback from {} via nergal ctl:\n{feedback}",
+        caller_kind(caller)
+    )
 }
 
 async fn decide(
@@ -178,7 +208,13 @@ async fn decide(
         }
     }
     let feedback = (!approved)
-        .then(|| need(args, "feedback").map(|text| feedback_text(caller, text)))
+        .then(|| {
+            let text = need(args, "feedback")?;
+            if text.trim().is_empty() {
+                return Err(invalid("`plan.reject` needs feedback that is not blank"));
+            }
+            Ok(feedback_text(caller, text))
+        })
         .transpose()?;
     let (plans, agents, id) = (ctx.ctl.plans.clone(), ctx.agents.clone(), target.id.clone());
     let path = decision.clone();

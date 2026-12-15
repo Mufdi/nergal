@@ -28,15 +28,17 @@ async function run(store: Store, action: RefreshAction): Promise<void> {
           store,
           { kind: "plan", sessionId: action.sessionId },
           parseAnnotationRows(rows),
-          { cleared: action.cleared },
+          { cleared: action.cleared, deletedId: action.deletedId },
         );
         return;
       }
-      // The event carries no spec key, so every spec set already loaded in the UI is re-read.
-      for (const specPath of Object.keys(store.get(specAnnotationMapAtom))) {
+      // A plan-scoped event names no spec key, so every spec set already loaded is re-read.
+      const specPaths = action.specKey ? [action.specKey] : Object.keys(store.get(specAnnotationMapAtom));
+      for (const specPath of specPaths) {
         const rows = await invoke<AnnotationRow[]>("get_spec_annotations", { specKey: specPath });
         applyAnnotationRefresh(store, { kind: "spec", specPath }, parseAnnotationRows(rows), {
-          cleared: action.cleared && rows.length === 0,
+          cleared: action.cleared && (action.specKey !== undefined || rows.length === 0),
+          deletedId: action.deletedId,
         });
       }
       return;

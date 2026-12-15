@@ -72,6 +72,28 @@ pub struct CtlRuntime {
     pub confinement: confine::ConfinementDirs,
     pub claude_projects_dir: std::path::PathBuf,
     pub transcripts_dir: std::path::PathBuf,
+    pub editors: Arc<EditorHooks>,
+}
+
+/// How `file.open-in-editor` finds and starts an editor; tests replace both so no real editor
+/// opens.
+pub struct EditorHooks {
+    pub which: EditorWhich,
+    pub spawn: EditorSpawnFn,
+}
+
+pub type EditorWhich = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type EditorSpawnFn = Box<
+    dyn Fn(&str, &std::path::Path, Option<&std::path::Path>) -> Result<(), String> + Send + Sync,
+>;
+
+impl EditorHooks {
+    pub fn system() -> Self {
+        Self {
+            which: Box::new(|command| crate::commands::files::find_available_command(&[command])),
+            spawn: Box::new(crate::commands::files::spawn_editor),
+        }
+    }
 }
 
 pub type FreeDisk = dyn Fn(&std::path::Path) -> u64 + Send + Sync;
@@ -100,7 +122,13 @@ impl CtlRuntime {
             confinement: confine::ConfinementDirs::from_process(),
             claude_projects_dir: std::path::PathBuf::new(),
             transcripts_dir: std::path::PathBuf::new(),
+            editors: Arc::new(EditorHooks::system()),
         }
+    }
+
+    pub fn with_editors(mut self, editors: EditorHooks) -> Self {
+        self.editors = Arc::new(editors);
+        self
     }
 
     pub fn with_plans(mut self, plans: crate::plan_state::SharedPlanState) -> Self {

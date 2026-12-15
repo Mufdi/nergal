@@ -317,6 +317,7 @@ export interface TransitionAfterCleanupParams {
   workspaceId: string;
   warnings: string[];
   archivedPlansPath?: string | null;
+  keepFocus?: boolean;
 }
 
 /// Post-cleanup transition: removes the deleted session from open tabs,
@@ -328,7 +329,7 @@ export interface TransitionAfterCleanupParams {
 export const transitionAfterCleanupAction = atom(
   null,
   async (get, set, params: TransitionAfterCleanupParams) => {
-    const { deletedSessionId, workspaceId, warnings, archivedPlansPath } = params;
+    const { deletedSessionId, workspaceId, warnings, archivedPlansPath, keepFocus } = params;
 
     set(sessionTabIdsAtom, (prev) => prev.filter((id) => id !== deletedSessionId));
     const hadMultiplePanes = get(sessionPaneCountAtom) >= 2;
@@ -357,7 +358,7 @@ export const transitionAfterCleanupAction = atom(
       ? ` (${warnings.length} warning${warnings.length === 1 ? "" : "s"})`
       : "";
 
-    if (hadMultiplePanes) {
+    if (hadMultiplePanes || keepFocus) {
       set(toastsAtom, {
         message: "Session cleaned up",
         description: `Session removed.${archiveSuffix}${warningSuffix}`,

@@ -122,3 +122,34 @@ fn a_claim_clears_the_review_slot_and_keeps_the_current_plan() {
     assert_eq!(review_content(&fx), None);
     assert_eq!(current_content(&fx).as_deref(), Some("# One\n"));
 }
+
+#[test]
+fn a_replacement_review_with_no_resolved_plan_does_not_keep_the_old_slot() {
+    let fx = fixture();
+    start_review(&fx, "plan-1.fifo", "# One\n");
+    assert_eq!(review_content(&fx).as_deref(), Some("# One\n"));
+
+    let fifo = fx.dir.path().join("ipc").join("plan-2.fifo");
+    make_fifo(&fifo);
+    let emit = |_: &str, _: Value| {};
+    let empty = serde_json::from_value(json!({
+        "hook_event_name": "PlanReview",
+        "session_id": "C1",
+        "tool_name": "ExitPlanMode",
+        "tool_input": {},
+        "fifo_path": fifo.to_string_lossy(),
+    }))
+    .unwrap();
+    handle_plan_review(
+        &emit,
+        &fx.db,
+        &fx.plans,
+        &fx.agents,
+        &empty,
+        Some("N1"),
+        Some(&fx.dir.path().join("ipc")),
+    );
+
+    assert_eq!(review_content(&fx), None);
+    assert!(fx.agents.claude_code.peek_pending_plan_fifo("N1").is_some());
+}

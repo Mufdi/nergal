@@ -38,8 +38,33 @@ impl EnvView {
 
 #[derive(Debug, Clone)]
 struct NoPromptState {
-    batch_ssh: bool,
+    ssh_named_in_env: bool,
+    cwd: Option<PathBuf>,
+    /// Probed on the first git or gh start: most ctl reads (plans, files, tasks) never start one.
+    batch_ssh: Option<bool>,
     extra_env: Vec<(String, String)>,
+}
+
+impl NoPromptState {
+    fn resolved(&mut self) -> bool {
+        *self.batch_ssh.get_or_insert_with(|| {
+            let env = EnvView {
+                git_ssh_command: None,
+                git_ssh: None,
+                extra_env: self.extra_env.clone(),
+            };
+            !self.ssh_named_in_env && !core_ssh_command_configured(self.cwd.as_deref(), &env)
+        })
+    }
+}
+
+fn current_no_prompt() -> Option<(NoPromptState, bool)> {
+    NO_PROMPT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let state = slot.as_mut()?;
+        let batch = state.resolved();
+        Some((state.clone(), batch))
+    })
 }
 
 thread_local! {
@@ -56,11 +81,10 @@ pub struct NoPrompt {
 
 impl NoPrompt {
     pub fn for_cwd(cwd: Option<&Path>, env: &EnvView) -> Self {
-        let batch_ssh = env.git_ssh_command.is_none()
-            && env.git_ssh.is_none()
-            && !core_ssh_command_configured(cwd, env);
         let state = NoPromptState {
-            batch_ssh,
+            ssh_named_in_env: env.git_ssh_command.is_some() || env.git_ssh.is_some(),
+            cwd: cwd.map(Path::to_path_buf),
+            batch_ssh: None,
             extra_env: env.extra_env.clone(),
         };
         let previous = NO_PROMPT.with(|slot| slot.borrow_mut().replace(state));
@@ -76,6 +100,11 @@ impl Drop for NoPrompt {
         let previous = self.previous.take();
         NO_PROMPT.with(|slot| *slot.borrow_mut() = previous);
     }
+}
+
+#[cfg(test)]
+pub fn no_prompt_probed() -> Option<bool> {
+    NO_PROMPT.with(|slot| slot.borrow().as_ref().and_then(|state| state.batch_ssh))
 }
 
 #[cfg(test)]
@@ -100,7 +129,7 @@ fn core_ssh_command_configured(cwd: Option<&Path>, env: &EnvView) -> bool {
 }
 
 fn apply_no_prompt(command: &mut Command, is_gh: bool) {
-    let Some(state) = NO_PROMPT.with(|slot| slot.borrow().clone()) else {
+    let Some((state, batch_ssh)) = current_no_prompt() else {
         return;
     };
     command
@@ -110,7 +139,7 @@ fn apply_no_prompt(command: &mut Command, is_gh: bool) {
     if is_gh {
         command.env("GH_PROMPT_DISABLED", "1");
     }
-    if state.batch_ssh {
+    if batch_ssh {
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
     for (key, value) in &state.extra_env {
@@ -211,15 +240,15 @@ impl GhBin {
             });
         }
         let args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
-        let guard = NO_PROMPT.with(|slot| slot.borrow().clone());
+        let guard = current_no_prompt();
         let mut env = vec![
             ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
             ("SSH_ASKPASS_REQUIRE".to_string(), "never".to_string()),
             ("GCM_INTERACTIVE".to_string(), "never".to_string()),
             ("GH_PROMPT_DISABLED".to_string(), "1".to_string()),
         ];
-        if let Some(state) = &guard {
-            if state.batch_ssh {
+        if let Some((state, batch_ssh)) = &guard {
+            if *batch_ssh {
                 env.push((
                     "GIT_SSH_COMMAND".to_string(),
                     "ssh -o BatchMode=yes".to_string(),
@@ -1838,9 +1867,23 @@ pub struct ShipResult {
 
 /// Enable auto-merge on an existing PR via `gh pr merge --auto --squash`.
 pub fn enable_pr_auto_merge(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<()> {
+    enable_pr_auto_merge_at(gh, cwd, pr_number, None)
+}
+
+/// `match_head` makes GitHub refuse the merge when the PR head moved since it was reviewed.
+pub fn enable_pr_auto_merge_at(
+    gh: &GhBin,
+    cwd: &Path,
+    pr_number: u32,
+    match_head: Option<&str>,
+) -> Result<()> {
     let pr_arg = pr_number.to_string();
+    let mut args = vec!["pr", "merge", pr_arg.as_str(), "--auto", "--squash"];
+    if let Some(oid) = match_head {
+        args.extend(["--match-head-commit", oid]);
+    }
     let output = gh
-        .run(&["pr", "merge", &pr_arg, "--auto", "--squash"], cwd)
+        .run(&args, cwd)
         .context("failed to execute gh pr merge --auto")?;
     if !output.success {
         anyhow::bail!("gh pr merge --auto failed: {}", output.stderr);

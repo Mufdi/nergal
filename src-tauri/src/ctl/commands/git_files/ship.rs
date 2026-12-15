@@ -25,14 +25,18 @@ pub(super) async fn run(
         "pr.list" => list(ctx, args).await,
         "pr.diff" => diff(ctx, args).await,
         "pr.checks" => checks(ctx, caller, args, pin).await,
-        "pr.merge" => merge(ctx, args).await,
+        "pr.merge" => merge(ctx, args, pin).await,
         "pr.auto-merge" => auto_merge(ctx, caller, args, pin).await,
         _ => return None,
     };
-    Some(result.map_err(retag))
+    let is_read = matches!(
+        name,
+        "ship.preview" | "pr.status" | "pr.list" | "pr.diff" | "pr.checks"
+    );
+    Some(result.map_err(if is_read { retag_read } else { retag }))
 }
 
-fn read_gh(ctx: &DaemonContext) -> GhBin {
+pub(super) fn read_gh(ctx: &DaemonContext) -> GhBin {
     ctx.ctl
         .gh
         .clone()
@@ -205,13 +209,22 @@ async fn checks(
     Ok(json!({"session_id": target.id, "checks": checks}))
 }
 
-async fn merge(ctx: &DaemonContext, args: &Value) -> Out {
+fn pinned_head(pin: Option<&Value>) -> Option<String> {
+    pin.and_then(|pin| pin.get("head_oid"))
+        .and_then(Value::as_str)
+        .filter(|oid| !oid.is_empty())
+        .map(str::to_string)
+}
+
+async fn merge(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
     let workspace = need(args, "workspace_id")?.to_string();
     let number = need_u32(args, "pr_number")?;
     let strategy = arg_str(args, "strategy").map(str::to_string);
+    let repo = super::branch::workspace_repo(ctx, &workspace)?;
+    let head = pinned_head(pin);
     let (db, ws, gh) = (db(ctx), workspace.clone(), ctx.ctl.gh.clone());
-    effect(None, move || {
-        ship_pr::gh_pr_merge_core(&db, &ws, number, strategy.as_deref(), &gh)
+    effect(Some(&repo), move || {
+        ship_pr::gh_pr_merge_core_at(&db, &ws, number, strategy.as_deref(), &gh, head.as_deref())
     })
     .await?;
     Ok(json!({"workspace_id": workspace, "pr_number": number, "merged": true}))
@@ -225,9 +238,10 @@ async fn auto_merge(
 ) -> Out {
     let target = session(ctx, caller, args, pin)?;
     let number = need_u32(args, "pr_number")?;
+    let head = pinned_head(pin);
     let (db, id, gh) = (db(ctx), target.id.clone(), ctx.ctl.gh.clone());
     effect(Some(&target.cwd), move || {
-        ship_pr::enable_auto_merge_core(&db, &id, number, &gh)
+        ship_pr::enable_auto_merge_core_at(&db, &id, number, &gh, head.as_deref())
     })
     .await?;
     Ok(json!({"session_id": target.id, "pr_number": number, "auto_merge": true}))

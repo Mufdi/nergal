@@ -47,6 +47,8 @@ const RS: Option<Precheck> = Some(Precheck::ResolveSession);
 const RP: Option<Precheck> = Some(Precheck::ResolvePath);
 const GH: Option<Precheck> = Some(Precheck::GhAvailable);
 const PR_MERGE: Option<Precheck> = Some(Precheck::PrMerge);
+const PLAN_NOTE_DELETE: Option<Precheck> = Some(Precheck::PlanNoteDelete);
+const SPEC_NOTE_DELETE: Option<Precheck> = Some(Precheck::SpecNoteDelete);
 
 fn scope_prop() -> Value {
     json!({
@@ -552,7 +554,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Delete one plan annotation of a session",
         || session_scoped(json!({"id": text("Annotation id")}), &["id"]),
         NEVER,
-        None,
+        PLAN_NOTE_DELETE,
         20,
     ),
     effect(
@@ -591,7 +593,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Delete one spec annotation",
         || object(json!({"id": text("Annotation id")}), &["id"]),
         NEVER,
-        None,
+        SPEC_NOTE_DELETE,
         20,
     ),
     effect(

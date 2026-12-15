@@ -433,7 +433,7 @@ The registry SHALL hold `plan.get` (the current plan of the session: path, conte
 
 ### Requirement: Annotation commands
 
-The registry SHALL hold `annotation.list` (`session_id`), `annotation.add` (`type` of `comment`, `replace`, `delete` or `insert`; `target`; `content`), `annotation.delete` (`id`), `annotation.clear` (`session_id`), `spec-annotation.list` (`spec_key`), `spec-annotation.add` (`spec_key`, `type`, `target`, `content`), `spec-annotation.delete` (`id`), `spec-annotation.clear` (`spec_key`) and `spec-annotation.counts` (`prefix`). `annotation.clear` and `spec-annotation.clear` SHALL be destructive. `annotation.list`, `spec-annotation.list` and `spec-annotation.counts` SHALL be read-only. Annotations added through ctl SHALL be global comments of the plan or spec: the command SHALL generate the `id` and SHALL store empty position metadata, as the panel does for a global comment. A `spec_key` SHALL have the form `<change>/<artifact path>`. An annotation `target` and `content` SHALL be at most 8192 bytes each (`invalid_args` before any dialog), and a session plan or a spec key SHALL hold at most 200 annotations (`too_large`). A write SHALL emit `ctl:domain-changed` with the domain `annotations`; the webview SHALL merge the fetched rows by id into the in-memory annotation store of that session or spec key without dropping an annotation the user just added and not yet saved, and a clear SHALL empty that in-memory list, so the next Revise does not re-send annotations the agent cleared.
+The registry SHALL hold `annotation.list` (`session_id`), `annotation.add` (`type` of `comment`, `replace`, `delete` or `insert`; `target`; `content`), `annotation.delete` (`id`), `annotation.clear` (`session_id`), `spec-annotation.list` (`spec_key`), `spec-annotation.add` (`spec_key`, `type`, `target`, `content`), `spec-annotation.delete` (`id`), `spec-annotation.clear` (`spec_key`) and `spec-annotation.counts` (`prefix`). `annotation.clear` and `spec-annotation.clear` SHALL be destructive. `annotation.delete` and `spec-annotation.delete` SHALL be destructive when the note was not added through ctl (a note the user wrote in the panel, whose metadata has no `origin`): the precheck SHALL force the dialog while free mode is off, SHALL name the note (target and the first 80 characters of its content), and free mode SHALL run it without a dialog. Deleting a note that a ctl caller added SHALL open no dialog. `annotation.list`, `spec-annotation.list` and `spec-annotation.counts` SHALL be read-only. Annotations added through ctl SHALL be global comments of the plan or spec: the command SHALL generate the `id` and SHALL store empty position metadata, as the panel does for a global comment. A `spec_key` SHALL have the form `<change>/<artifact path>`. An annotation `target` and `content` SHALL be at most 8192 bytes each (`invalid_args` before any dialog), and a session plan or a spec key SHALL hold at most 200 annotations (`too_large`). A write SHALL emit `ctl:domain-changed` with the domain `annotations`; the webview SHALL merge the fetched rows by id into the in-memory annotation store of that session or spec key without dropping an annotation the user just added and not yet saved, and a clear SHALL empty that in-memory list, so the next Revise does not re-send annotations the agent cleared.
 
 #### Scenario: Add and list a plan annotation
 
@@ -471,9 +471,15 @@ The registry SHALL hold `annotation.list` (`session_id`), `annotation.add` (`typ
 
 #### Scenario: Delete one annotation
 
-- **GIVEN** a spec annotation with id `A`
+- **GIVEN** a spec annotation with id `A` that an agent added through ctl
 - **WHEN** an agent runs `spec-annotation.delete id=A`
 - **THEN** `spec-annotation.list` for its key SHALL not hold `A`, and no dialog SHALL open
+
+#### Scenario: Deleting a human note asks
+
+- **GIVEN** free mode is off and the plan of `S1` holds a note `H` the user wrote in the panel (target `step 3`)
+- **WHEN** an agent runs `annotation.delete id=H` (or `spec-annotation.delete` for a human spec note)
+- **THEN** the dialog details SHALL show the note target and the start of its content, and on Deny the note SHALL remain; with free mode on, the note SHALL be deleted with no dialog
 
 ### Requirement: Task commands
 

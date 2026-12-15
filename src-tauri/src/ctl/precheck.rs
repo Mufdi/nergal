@@ -136,7 +136,9 @@ pub async fn run(
         | Precheck::PlanTarget
         | Precheck::Cleanup
         | Precheck::GhAvailable
-        | Precheck::PrMerge => {
+        | Precheck::PrMerge
+        | Precheck::PlanNoteDelete
+        | Precheck::SpecNoteDelete => {
             super::commands::git_files::prechecks::run(ctx, caller, check, args).await
         }
     }

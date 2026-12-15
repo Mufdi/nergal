@@ -42,6 +42,8 @@ pub enum Precheck {
     Cleanup,
     GhAvailable,
     PrMerge,
+    PlanNoteDelete,
+    SpecNoteDelete,
 }
 
 #[derive(Clone, Copy)]

@@ -602,3 +602,151 @@ mod workspace_target {
         assert_eq!(value_of("Branch"), "nergal/a-1", "{details:?}");
     }
 }
+
+mod human_note_delete {
+    use super::*;
+
+    fn seed_human(gf: &Gf) {
+        gf.env
+            .ctx
+            .with_db(|db| {
+                db.save_annotation(
+                    "h1",
+                    "S1",
+                    "comment",
+                    "step 3",
+                    "tighten the human text",
+                    "{}",
+                    "{}",
+                )?;
+                db.save_spec_annotation(
+                    "hs1",
+                    "c/p.md",
+                    "comment",
+                    "req",
+                    "human spec text",
+                    "{}",
+                    "{}",
+                )
+            })
+            .unwrap();
+    }
+
+    fn setup(control: crate::config::AgentControlConfig) -> Gf {
+        let gf = Gf::new(control);
+        gf.workspace("W1");
+        gf.session("S1", "W1");
+        seed_human(&gf);
+        gf
+    }
+
+    fn plan_rows(gf: &Gf) -> usize {
+        gf.env
+            .ctx
+            .with_db(|db| db.get_annotations("S1"))
+            .unwrap()
+            .len()
+    }
+
+    fn spec_rows(gf: &Gf) -> usize {
+        gf.env
+            .ctx
+            .with_db(|db| db.get_spec_annotations("c/p.md"))
+            .unwrap()
+            .len()
+    }
+
+    #[tokio::test]
+    async fn deleting_a_human_plan_note_asks_and_names_it() {
+        let gf = setup(ON);
+        gf.deny();
+
+        let out = gf
+            .run(&caller("S1"), "annotation.delete", json!({"id": "h1"}))
+            .await;
+
+        assert_eq!(reason(&out), "confirmation_denied", "{out}");
+        assert_eq!(plan_rows(&gf), 1);
+        let details = format!("{:?}", gf.details(0));
+        assert!(details.contains("step 3"), "{details}");
+        assert!(details.contains("tighten the human text"), "{details}");
+    }
+
+    #[tokio::test]
+    async fn deleting_a_human_spec_note_asks_and_names_it() {
+        let gf = setup(ON);
+        gf.deny();
+
+        let out = gf
+            .run(
+                &caller("S1"),
+                "spec-annotation.delete",
+                json!({"id": "hs1"}),
+            )
+            .await;
+
+        assert_eq!(reason(&out), "confirmation_denied", "{out}");
+        assert_eq!(spec_rows(&gf), 1);
+        let details = format!("{:?}", gf.details(0));
+        assert!(details.contains("human spec text"), "{details}");
+    }
+
+    #[tokio::test]
+    async fn a_note_added_through_ctl_deletes_without_asking() {
+        let gf = setup(ON);
+        let added = gf
+            .run(
+                &caller("S1"),
+                "annotation.add",
+                json!({"type": "comment", "target": "[global]", "content": "mine"}),
+            )
+            .await;
+        let spec_added = gf
+            .run(
+                &caller("S1"),
+                "spec-annotation.add",
+                json!({"spec_key": "c/q.md", "type": "comment", "target": "t", "content": "mine"}),
+            )
+            .await;
+
+        let plan = gf
+            .run(
+                &caller("S1"),
+                "annotation.delete",
+                json!({"id": added["result"]["id"]}),
+            )
+            .await;
+        let spec = gf
+            .run(
+                &caller("S1"),
+                "spec-annotation.delete",
+                json!({"id": spec_added["result"]["id"]}),
+            )
+            .await;
+
+        assert_eq!(plan["ok"], true, "{plan}");
+        assert_eq!(spec["ok"], true, "{spec}");
+        assert_eq!(gf.prompts(), 0);
+    }
+
+    #[tokio::test]
+    async fn free_mode_deletes_a_human_note_without_asking() {
+        let gf = setup(FREE);
+
+        let plan = gf
+            .run(&caller("S1"), "annotation.delete", json!({"id": "h1"}))
+            .await;
+        let spec = gf
+            .run(
+                &caller("S1"),
+                "spec-annotation.delete",
+                json!({"id": "hs1"}),
+            )
+            .await;
+
+        assert_eq!(plan["ok"], true, "{plan}");
+        assert_eq!(spec["ok"], true, "{spec}");
+        assert_eq!(gf.prompts(), 0);
+        assert_eq!((plan_rows(&gf), spec_rows(&gf)), (0, 0));
+    }
+}

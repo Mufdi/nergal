@@ -68,6 +68,7 @@ Every Red task below runs against a core that takes plain dependencies (`&Shared
 
 - [x] 8.1 Test (Red): `ctl/commands/annotation_tests.rs` (temp DB) — "Add and list a plan annotation" (row content, global-comment metadata, event `{"domain":"annotations","session_id":"S1"}`); "Unknown annotation type" (`shout` → `invalid_args`); "Clear asks" (`Deny` keeps three rows) and the event of a clear carries `cleared: true`; "Spec annotation counts by prefix" (`[["my-change/proposal.md",2]]`); "Delete one annotation" (no confirm); a spec key without a slash is refused with `invalid_args` before any dialog; ids are unique across calls.
 - [x] 8.2 Implement the `annotation.*` and `spec-annotation.*` executors and rows in `ctl/commands/git_files/notes.rs` over the same `Database` methods the Tauri commands in `commands/annotations.rs` call (each Tauri command is a single DB call, so there is no core to extract).
+- [x] 8.3 Test (Red) then implement: deleting a note the user wrote in the panel (no `origin` in its metadata) is destructive through the `PlanNoteDelete` and `SpecNoteDelete` prechecks (`round2_fix_tests::human_note_delete`); deleting a ctl-added note opens no dialog.
 
 ## 9. Task commands
 

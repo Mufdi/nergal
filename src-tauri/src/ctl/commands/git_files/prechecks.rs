@@ -31,6 +31,8 @@ pub async fn run(
         Precheck::Cleanup => cleanup(ctx, caller, args).await,
         Precheck::GhAvailable => gh_available(ctx, caller, args).await,
         Precheck::PrMerge => pr_merge(ctx, caller, args).await,
+        Precheck::PlanNoteDelete => plan_note_delete(ctx, caller, args).await,
+        Precheck::SpecNoteDelete => spec_note_delete(ctx, args).await,
         _ => Ok(PrecheckOutcome::default()),
     }
 }
@@ -453,6 +455,81 @@ async fn cleanup(
             "commits": preview.commits_not_in_target,
             "dirty": preview.dirty,
         })),
+        ..Default::default()
+    })
+}
+
+const HUMAN_NOTE: &str = "The note was written by the user in the panel, not added through ctl, so deleting it removes the user's own review text.";
+const NOTE_PREVIEW_CHARS: usize = 80;
+
+fn added_through_ctl(start_meta: &str) -> bool {
+    serde_json::from_str::<Value>(start_meta)
+        .ok()
+        .is_some_and(|meta| meta.get("origin").is_some())
+}
+
+fn note_details(target: &str, content: &str) -> Vec<DetailLine> {
+    let preview: String = content.chars().take(NOTE_PREVIEW_CHARS).collect();
+    let cut = if content.chars().count() > NOTE_PREVIEW_CHARS {
+        format!("{preview}...")
+    } else {
+        preview
+    };
+    vec![detail("Note target", target), detail("Note", &cut)]
+}
+
+async fn plan_note_delete(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    let id = args
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let session_id = target.id.clone();
+    let note = db_read(ctx, move |db| {
+        Ok(db
+            .get_annotations(&session_id)?
+            .into_iter()
+            .find(|row| row.id == id))
+    })
+    .await?;
+    let mut out = outcome(&target, Vec::new());
+    if let Some(note) = note
+        && !added_through_ctl(&note.start_meta)
+    {
+        details.extend(note_details(&note.target, &note.content));
+        out.force_destructive = Some(HUMAN_NOTE);
+    }
+    out.details = details;
+    Ok(out)
+}
+
+async fn spec_note_delete(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let id = args
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let note = db_read(ctx, move |db| {
+        let Some(key) = db.spec_annotation_key(&id)? else {
+            return Ok(None);
+        };
+        Ok(db
+            .get_spec_annotations(&key)?
+            .into_iter()
+            .find(|row| row.id == id))
+    })
+    .await?;
+    let Some(note) = note.filter(|note| !added_through_ctl(&note.start_meta)) else {
+        return Ok(PrecheckOutcome::default());
+    };
+    Ok(PrecheckOutcome {
+        force_destructive: Some(HUMAN_NOTE),
+        details: note_details(&note.target, &note.content),
         ..Default::default()
     })
 }

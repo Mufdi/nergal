@@ -90,3 +90,9 @@ Fixes for adversarial Important 1-7, Nits 1-5 and the security Nit 1 (security I
 - `close_session` also drops every placeholder (they carry no session).
 
 Counts: `cargo test` lib 3900 passed, 0 failed, 6 ignored; `cargo clippy --all-targets -- -D warnings` and `rtk proxy cargo fmt --check` clean. Gate 6b lists 10 new `allow` lines: eight `allow(dead_code)` on registry methods only tests call (each with a WHY comment) and one `allow(clippy::too_many_arguments)` on the open command, whose arguments follow the flat `set_state` shape.
+
+## Red (FRI-695, 2026-12-15)
+
+Tasks 5.1-5.8 written as failing vitest tests with signature-only stubs. `pnpm test`: before 2372 passed in 260 files; after 2372 passed and 52 failed in 10 new files, all new, each on `not implemented` or an assertion. `pnpm exec tsc --noEmit` is clean. The 10 test files are locked in `.red-tests`.
+
+Signature choices the build must follow: `blockingOverlays(candidates, slot)` takes pure `{selector, rect, insideSlot, floatingPanelId}` records because vitest runs in node without a DOM; `nextChildSeq(tabId)` with `resetChildSeq()`; `toasterPosition(visibleChildren: number)`; `visiblePorts(ports, appPort)`; `browserPageEventAction` takes `{sessionId, event}`; `buildIntercepts(registry, overrides)` returns `{ctrl, shift, alt, meta?, code, kind}[]`; `replayTarget()` lives in `keyIntercepts.ts`.

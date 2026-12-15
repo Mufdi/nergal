@@ -8,15 +8,17 @@ pub enum Focus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub enum FocusEvent {
     Intercept(ChordKind),
-    BeginHide { overlay: bool },
+    BeginHide {
+        overlay: bool,
+    },
     Show,
     ChildFocusIn,
     ChildFocusOut,
     HostClick,
+    // Tests drive it; the URL bar reaches the machine through `ReleaseFocus` instead.
+    #[allow(dead_code)]
     UrlBarFocus,
     ReleaseFocus,
 }

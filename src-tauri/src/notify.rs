@@ -102,7 +102,9 @@ static TRACKER_LAST_SENT: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::
 /// notification per tracker instead of one per poll.
 pub fn send_tracker(app: &tauri::AppHandle, tracker: &str, title: &str, body: &str) {
     let level = Config::load_read_only().notification_level;
-    let focused = app.get_window("main").and_then(|w| w.is_focused().ok());
+    let focused = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_focused().ok());
     let now = Instant::now();
     let Ok(mut map) = TRACKER_LAST_SENT
         .get_or_init(|| Mutex::new(HashMap::new()))

@@ -12,7 +12,10 @@ use super::focus::FocusEvent;
 use super::hooks::ChildHooks;
 use super::host::{ChildHost, CreateSpec, EventEmitter, HistoryAction};
 use super::key_filter::{Chord, ChordKind, ChordSet, static_code};
-use super::layout_stub::{self, UnsupportedHost};
+#[cfg(target_os = "linux")]
+use super::layout_linux as layout;
+#[cfg(not(target_os = "linux"))]
+use super::layout_stub as layout;
 use super::policy::{NavPolicy, label_for_tab};
 use super::profile::{profile_data_dir, profile_data_dir_with, profile_dir, workspace_for_session};
 use super::registry::{
@@ -26,8 +29,7 @@ pub struct BrowserEnv {
     pub registry: Arc<BrowserWebviewRegistry>,
     pub host: Arc<dyn ChildHost>,
     pub hooks: Arc<dyn ChildHooks>,
-    // Read only by the GTK host of FRI-694.
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub emitter: Arc<dyn EventEmitter>,
     pub policy: NavPolicy,
 }
@@ -227,8 +229,6 @@ pub fn close_all(env: &BrowserEnv) -> Result<(), String> {
     Ok(())
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn handle_crash(env: &BrowserEnv, tab_id: &str, now: Instant) -> Result<CrashAction, String> {
     let registry = &env.registry;
     let (Some(action), Some(label)) = (
@@ -245,8 +245,6 @@ pub fn handle_crash(env: &BrowserEnv, tab_id: &str, now: Instant) -> Result<Cras
     Ok(action)
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 struct TauriEmitter(AppHandle);
 
 impl EventEmitter for TauriEmitter {
@@ -257,19 +255,27 @@ impl EventEmitter for TauriEmitter {
     }
 }
 
-fn env_from(app: &AppHandle) -> Result<BrowserEnv, String> {
+pub(super) fn env_from(app: &AppHandle) -> Result<BrowserEnv, String> {
     let registry = app
         .try_state::<Arc<BrowserWebviewRegistry>>()
         .ok_or("browser webview registry is not managed")?;
     let hooks = app
         .try_state::<Arc<dyn ChildHooks>>()
         .ok_or("browser webview hooks are not managed")?;
-    let host: Arc<dyn ChildHost> = Arc::new(UnsupportedHost);
+    let emitter: Arc<dyn EventEmitter> = Arc::new(TauriEmitter(app.clone()));
+    #[cfg(target_os = "linux")]
+    let host: Arc<dyn ChildHost> = Arc::new(layout::GtkHost::new(
+        app.clone(),
+        registry.inner().clone(),
+        emitter.clone(),
+    ));
+    #[cfg(not(target_os = "linux"))]
+    let host: Arc<dyn ChildHost> = Arc::new(layout::UnsupportedHost);
     Ok(BrowserEnv {
         registry: registry.inner().clone(),
         host,
         hooks: hooks.inner().clone(),
-        emitter: Arc::new(TauriEmitter(app.clone())),
+        emitter,
         policy: NavPolicy::new(app.config().build.dev_url.clone(), tauri::is_dev()),
     })
 }
@@ -312,7 +318,7 @@ pub struct ChordArg {
 
 #[tauri::command]
 pub async fn browser_webview_supported() -> bool {
-    layout_stub::supported()
+    layout::supported()
 }
 
 #[tauri::command]

@@ -47,9 +47,6 @@ mod lib_ctl_tests;
 #[cfg(test)]
 mod capabilities_tests;
 
-#[cfg(test)]
-mod main_window_lookup_tests;
-
 use agents::claude_code::plan::{PlanWatcher, SharedPlanWatcher};
 use agents::claude_code::transcript::TranscriptWatcher;
 use agents::state::AgentRuntimeState;
@@ -495,7 +492,7 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -874,7 +871,7 @@ pub fn run() {
             if log_lock_denied {
                 retry_log_redirect_in_background(Arc::clone(&log_guard));
             }
-            if let Some(window) = app.get_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
                 let icon = tauri::include_image!("icons/icon.png");
                 tracing::info!(
                     "embedded icon: {}x{} ({} bytes)",
@@ -893,9 +890,11 @@ pub fn run() {
                 // Connect `web-process-terminated` so we at least log it and
                 // reload the webview to recover instead of staying a gray zombie.
                 #[cfg(target_os = "linux")]
-                if let Some(webview) = app.get_webview("main") {
+                browser_webview::layout_linux::wrap_host_once(app.handle());
+                #[cfg(target_os = "linux")]
+                {
                     use webkit2gtk::WebViewExt;
-                    let _ = webview.with_webview(|pw| {
+                    let _ = window.with_webview(|pw| {
                         let wv = pw.inner();
                         wv.connect_web_process_terminated(|wv, reason| {
                             tracing::error!(

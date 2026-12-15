@@ -1,3 +1,6 @@
+// Only the Linux layout host calls the engine-facing half of this module.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 pub mod bounds;
 pub mod commands;
 pub mod crash_budget;
@@ -6,6 +9,9 @@ pub mod focus;
 pub mod hooks;
 pub mod host;
 pub mod key_filter;
+#[cfg(target_os = "linux")]
+pub mod layout_linux;
+#[cfg(not(target_os = "linux"))]
 pub mod layout_stub;
 pub mod policy;
 pub mod profile;
@@ -33,6 +39,8 @@ mod focus_tests;
 mod hooks_tests;
 #[cfg(test)]
 mod key_filter_tests;
+#[cfg(test)]
+mod no_tauri_ipc_tests;
 #[cfg(test)]
 mod page_event_tests;
 #[cfg(test)]

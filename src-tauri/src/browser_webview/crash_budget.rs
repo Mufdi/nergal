@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Only the GTK crash signal of FRI-694 reaches this.
-
 use std::time::{Duration, Instant};
 
 const MAX_RELOADS: usize = 3;

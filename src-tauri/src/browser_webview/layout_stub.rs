@@ -6,7 +6,6 @@ use super::bounds::Rect;
 use super::host::{ChildEvents, ChildHost, CreateSpec, HistoryAction};
 use super::visibility::Visibility;
 
-/// Linux wires this host too until the GTK layout lands, so the panel keeps the iframe.
 pub struct UnsupportedHost;
 
 pub fn supported() -> bool {

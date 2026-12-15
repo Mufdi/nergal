@@ -9,8 +9,6 @@ pub enum PolicyError {
 const LABEL_PREFIX: &str = "browser-";
 const MAX_TAB_ID_LEN: usize = 64;
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn allow_navigation(url: &Url, dev_url: Option<&Url>, is_dev: bool) -> bool {
     if is_app_origin(url, dev_url, is_dev) {
         return false;
@@ -22,8 +20,6 @@ pub fn allow_navigation(url: &Url, dev_url: Option<&Url>, is_dev: bool) -> bool 
     }
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn is_app_origin(url: &Url, dev_url: Option<&Url>, is_dev: bool) -> bool {
     match url.scheme() {
         "tauri" => true,
@@ -55,7 +51,7 @@ pub fn label_for_tab(tab_id: &str) -> Result<String, PolicyError> {
     }
 }
 
-// Read only by the GTK host of FRI-694.
+// The registry resolves labels to tabs; only tests call this pure inverse.
 #[allow(dead_code)]
 pub fn tab_for_label(label: &str) -> Option<String> {
     label
@@ -75,8 +71,6 @@ impl NavPolicy {
         Self { dev_url, is_dev }
     }
 
-    // Read only by the GTK host of FRI-694.
-    #[allow(dead_code)]
     pub fn allows(&self, url: &Url) -> bool {
         allow_navigation(url, self.dev_url.as_ref(), self.is_dev)
     }

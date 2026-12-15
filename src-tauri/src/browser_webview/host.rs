@@ -9,11 +9,11 @@ use super::policy::NavPolicy;
 use super::visibility::Visibility;
 
 #[derive(Debug, Clone)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub struct CreateSpec {
     pub tab_id: String,
     pub label: String,
+    // Kept for the agent-driven tools of FRI-691; no host reads it yet.
+    #[allow(dead_code)]
     pub session_id: String,
     pub profile_dir: PathBuf,
     pub url: String,
@@ -33,8 +33,6 @@ pub enum HistoryAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub struct PageEvent {
     pub tab_id: String,
     pub url: String,
@@ -45,15 +43,11 @@ pub struct PageEvent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub struct HistoryState {
     pub can_back: bool,
     pub can_forward: bool,
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn page_event_for_uri_change(
     tab_id: &str,
     url: &str,
@@ -70,8 +64,6 @@ pub fn page_event_for_uri_change(
     }
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn page_event_for_title_change(current: &PageEvent, title: &str) -> PageEvent {
     PageEvent {
         title: Some(title.to_string()),
@@ -79,8 +71,6 @@ pub fn page_event_for_title_change(current: &PageEvent, title: &str) -> PageEven
     }
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub trait ChildEvents: Send + Sync {
     fn on_commit(&self, tab_id: &str);
     fn on_new_window(&self, tab_id: &str, url: &str);
@@ -88,8 +78,6 @@ pub trait ChildEvents: Send + Sync {
     fn on_download(&self, view_label: &str, url: &str);
 }
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub trait EventEmitter: Send + Sync {
     fn emit_to(&self, target: &str, event: &str, payload: serde_json::Value);
 }

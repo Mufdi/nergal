@@ -26,7 +26,7 @@ pub enum Decision {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Read only by the GTK host of FRI-694.
+// The frontend maps the eight browser chords to atom actions; only tests call the mapping.
 #[allow(dead_code)]
 pub enum BrowserAction {
     NewTab,
@@ -110,13 +110,9 @@ const KEY_TABLE: &[(u16, &str)] = &[
     (108, "ArrowDown"),
 ];
 
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 const GDK_KEYCODE_OFFSET: u16 = 8;
 
 /// `hardware_keycode` is the GDK value, the evdev code plus 8.
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub fn code_from_evdev(hardware_keycode: u16) -> Option<&'static str> {
     let evdev = hardware_keycode.checked_sub(GDK_KEYCODE_OFFSET)?;
     KEY_TABLE
@@ -141,7 +137,7 @@ pub fn decide(set: &ChordSet, chord: &Chord) -> Decision {
         .map_or(Decision::Pass, |(_, kind)| Decision::Intercept(*kind))
 }
 
-// Read only by the GTK host of FRI-694.
+// The frontend maps the eight browser chords to atom actions; only tests call the mapping.
 #[allow(dead_code)]
 pub fn browser_chord_action(chord: &Chord) -> Option<BrowserAction> {
     if chord.meta || chord.alt {

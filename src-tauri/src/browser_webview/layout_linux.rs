@@ -1,0 +1,574 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow};
+use gtk::gdk;
+use gtk::glib;
+use gtk::prelude::*;
+use serde_json::json;
+use tauri::{AppHandle, Manager};
+use webkit2gtk::{
+    CookieManagerExt, CookiePersistentStorage, DownloadExt, LoadEvent, NavigationPolicyDecision,
+    NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, URIRequestExt, WebContext,
+    WebContextExt, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt,
+};
+
+use super::bounds::{self, Bounds, Rect};
+use super::commands::{env_from, handle_crash};
+use super::focus::{FocusEffect, FocusEvent};
+use super::host::{
+    ChildEvents, ChildHost, CreateSpec, EventEmitter, HistoryAction, HistoryState,
+    page_event_for_title_change, page_event_for_uri_change,
+};
+use super::key_filter::{Chord, Decision, code_from_evdev};
+use super::policy::NavPolicy;
+use super::registry::BrowserWebviewRegistry;
+use super::visibility::Visibility;
+
+const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
+const PARKED_X: i32 = -10_000;
+
+#[derive(Clone)]
+struct ChildView {
+    tab_id: String,
+    fixed: gtk::Fixed,
+    widget: webkit2gtk::WebView,
+    events: Arc<dyn ChildEvents>,
+}
+
+#[derive(Clone)]
+struct HostParts {
+    overlay: gtk::Overlay,
+    widget: gtk::Widget,
+}
+
+thread_local! {
+    static HOST: RefCell<Option<HostParts>> = const { RefCell::new(None) };
+    static VIEWS: RefCell<HashMap<String, ChildView>> = RefCell::new(HashMap::new());
+    static CONTEXTS: RefCell<HashMap<PathBuf, WebContext>> = RefCell::new(HashMap::new());
+}
+
+fn host_parts() -> Option<HostParts> {
+    HOST.with(|host| host.borrow().clone())
+}
+
+fn view_of(label: &str) -> Option<ChildView> {
+    VIEWS.with(|views| views.borrow().get(label).cloned())
+}
+
+fn tab_ids() -> Vec<String> {
+    VIEWS.with(|views| views.borrow().values().map(|v| v.tab_id.clone()).collect())
+}
+
+pub fn supported() -> bool {
+    true
+}
+
+/// Must run in `setup` before any child exists: the overlay is what lets a child sit
+/// over the host, and reparenting the host later would flicker and resize the terminal.
+pub fn wrap_host_once(app: &AppHandle) {
+    let Some(host) = app.get_webview_window("main") else {
+        tracing::error!("browser layout: main webview not found at setup");
+        return;
+    };
+    let handle = app.clone();
+    let scheduled = host.with_webview(move |platform| {
+        if let Err(err) = wrap_host(&handle, platform.inner().upcast()) {
+            tracing::error!("browser layout: wrapping the host webview failed: {err:#}");
+        }
+    });
+    if let Err(err) = scheduled {
+        tracing::error!("browser layout: reaching the host webview failed: {err}");
+    }
+}
+
+fn wrap_host(app: &AppHandle, widget: gtk::Widget) -> Result<()> {
+    if host_parts().is_some() {
+        return Ok(());
+    }
+    let vbox = widget
+        .parent()
+        .and_then(|parent| parent.downcast::<gtk::Box>().ok())
+        .ok_or_else(|| anyhow!("the host webview parent is not a gtk::Box"))?;
+    vbox.remove(&widget);
+    let overlay = gtk::Overlay::new();
+    overlay.add(&widget);
+    vbox.pack_start(&overlay, true, true, 0);
+    overlay.show_all();
+    attach_host_click(app, &widget);
+    HOST.with(|host| *host.borrow_mut() = Some(HostParts { overlay, widget }));
+    Ok(())
+}
+
+fn attach_host_click(app: &AppHandle, widget: &gtk::Widget) {
+    let Some(registry) = app
+        .try_state::<Arc<BrowserWebviewRegistry>>()
+        .map(|state| state.inner().clone())
+    else {
+        tracing::warn!("browser layout: no registry, host clicks will not clear page focus");
+        return;
+    };
+    widget.add_events(gdk::EventMask::BUTTON_PRESS_MASK);
+    widget.connect_button_press_event(move |_, _| {
+        for tab in tab_ids() {
+            registry.apply_focus(&tab, FocusEvent::HostClick);
+        }
+        glib::Propagation::Proceed
+    });
+}
+
+#[derive(Clone)]
+pub struct GtkHost {
+    app: AppHandle,
+    registry: Arc<BrowserWebviewRegistry>,
+    emitter: Arc<dyn EventEmitter>,
+}
+
+impl GtkHost {
+    pub fn new(
+        app: AppHandle,
+        registry: Arc<BrowserWebviewRegistry>,
+        emitter: Arc<dyn EventEmitter>,
+    ) -> Self {
+        Self {
+            app,
+            registry,
+            emitter,
+        }
+    }
+
+    fn on_main<T, F>(&self, task: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&GtkHost) -> Result<T> + Send + 'static,
+    {
+        let (tx, rx) = mpsc::channel();
+        let host = self.clone();
+        self.app
+            .run_on_main_thread(move || {
+                debug_assert!(gtk::is_initialized_main_thread());
+                let _ = tx.send(task(&host));
+            })
+            .map_err(|err| anyhow!("dispatching to the main thread failed: {err}"))?;
+        rx.recv_timeout(MAIN_THREAD_TIMEOUT)
+            .map_err(|err| anyhow!("the main thread did not answer: {err}"))?
+    }
+
+    fn create_on_main(&self, spec: CreateSpec, events: Arc<dyn ChildEvents>) -> Result<()> {
+        let parts = host_parts().ok_or_else(|| anyhow!("the host webview is not wrapped"))?;
+        if view_of(&spec.label).is_some() {
+            anyhow::bail!("browser webview {} already exists", spec.label);
+        }
+
+        let (width, height) = (
+            parts.overlay.allocated_width(),
+            parts.overlay.allocated_height(),
+        );
+        let (rect, show) = match (spec.visible, bounds::normalize(spec.rect, width, height)) {
+            (true, Bounds::Show(rect)) => (rect, true),
+            _ => (
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 2,
+                    h: 2,
+                },
+                false,
+            ),
+        };
+
+        let context = context_for(&spec.profile_dir)?;
+        let widget = webkit2gtk::WebView::with_context(&context);
+        let as_widget: gtk::Widget = widget.clone().upcast();
+        let fixed = gtk::Fixed::new();
+        as_widget.set_size_request(rect.w, rect.h);
+        fixed.put(&as_widget, rect.x, rect.y);
+        parts.overlay.add_overlay(&fixed);
+        parts.overlay.set_overlay_pass_through(&fixed, true);
+        if show {
+            fixed.show_all();
+        } else {
+            as_widget.show();
+        }
+
+        self.connect_child_signals(&spec, &widget, &events);
+        VIEWS.with(|views| {
+            views.borrow_mut().insert(
+                spec.label.clone(),
+                ChildView {
+                    tab_id: spec.tab_id.clone(),
+                    fixed,
+                    widget: widget.clone(),
+                    events,
+                },
+            );
+        });
+        if spec.focused {
+            widget.grab_focus();
+        }
+        widget.load_uri(&spec.url);
+        Ok(())
+    }
+
+    fn connect_child_signals(
+        &self,
+        spec: &CreateSpec,
+        widget: &webkit2gtk::WebView,
+        events: &Arc<dyn ChildEvents>,
+    ) {
+        let tab_id = spec.tab_id.clone();
+
+        connect_navigation_policy(widget, &spec.policy, &tab_id, events);
+
+        let create_events = events.clone();
+        let create_tab = tab_id.clone();
+        widget.connect_create(move |_, action| {
+            let url = action.request().and_then(|request| request.uri());
+            if let Some(url) = url {
+                create_events.on_new_window(&create_tab, &url);
+            }
+            None
+        });
+
+        let registry = self.registry.clone();
+        let emitter = self.emitter.clone();
+        let key_tab = tab_id.clone();
+        widget.connect_key_press_event(move |_, event| {
+            let Some(code) = code_from_evdev(event.hardware_keycode()) else {
+                return glib::Propagation::Proceed;
+            };
+            let modifiers = event.state();
+            let chord = Chord {
+                ctrl: modifiers.contains(gdk::ModifierType::CONTROL_MASK),
+                shift: modifiers.contains(gdk::ModifierType::SHIFT_MASK),
+                alt: modifiers.contains(gdk::ModifierType::MOD1_MASK),
+                meta: modifiers
+                    .intersects(gdk::ModifierType::META_MASK | gdk::ModifierType::SUPER_MASK),
+                code,
+            };
+            let Decision::Intercept(kind) = registry.decide_chord(&chord) else {
+                return glib::Propagation::Proceed;
+            };
+            if registry.apply_focus(&key_tab, FocusEvent::Intercept(kind))
+                == FocusEffect::MoveToHost
+                && let Some(host) = host_parts()
+            {
+                host.widget.grab_focus();
+            }
+            let key = event
+                .keyval()
+                .to_unicode()
+                .filter(|c| !c.is_control())
+                .map_or_else(|| code.to_string(), |c| c.to_string());
+            emitter.emit_to(
+                "main",
+                "browser:child-key",
+                json!({
+                    "code": code,
+                    "key": key,
+                    "ctrl": chord.ctrl,
+                    "shift": chord.shift,
+                    "alt": chord.alt,
+                    "meta": chord.meta,
+                }),
+            );
+            glib::Propagation::Stop
+        });
+
+        let registry = self.registry.clone();
+        let focus_tab = tab_id.clone();
+        widget.connect_focus_in_event(move |_, _| {
+            registry.apply_focus(&focus_tab, FocusEvent::ChildFocusIn);
+            glib::Propagation::Proceed
+        });
+        let registry = self.registry.clone();
+        let focus_tab = tab_id.clone();
+        widget.connect_focus_out_event(move |_, _| {
+            registry.apply_focus(&focus_tab, FocusEvent::ChildFocusOut);
+            glib::Propagation::Proceed
+        });
+
+        let load_events = events.clone();
+        let load_tab = tab_id.clone();
+        widget.connect_load_changed(move |view, event| match event {
+            LoadEvent::Started => emit_page_event(view, &load_tab, &load_events, true),
+            LoadEvent::Committed => load_events.on_commit(&load_tab),
+            LoadEvent::Finished => emit_page_event(view, &load_tab, &load_events, false),
+            _ => {}
+        });
+
+        let page_events = events.clone();
+        let page_tab = tab_id.clone();
+        widget.connect_uri_notify(move |view| {
+            emit_page_event(view, &page_tab, &page_events, view.is_loading());
+        });
+        let page_events = events.clone();
+        let page_tab = tab_id.clone();
+        widget.connect_title_notify(move |view| {
+            emit_page_event(view, &page_tab, &page_events, view.is_loading());
+        });
+        if let Some(history) = widget.back_forward_list() {
+            let page_events = events.clone();
+            let page_tab = tab_id.clone();
+            let observed = widget.downgrade();
+            history.connect_local("changed", false, move |_| {
+                if let Some(view) = observed.upgrade() {
+                    emit_page_event(&view, &page_tab, &page_events, view.is_loading());
+                }
+                None
+            });
+        }
+
+        let app = self.app.clone();
+        let crash_tab = tab_id;
+        widget.connect_web_process_terminated(move |_, reason| {
+            tracing::error!("browser webview {crash_tab} web process terminated ({reason:?})");
+            let outcome =
+                env_from(&app).and_then(|env| handle_crash(&env, &crash_tab, Instant::now()));
+            if let Err(err) = outcome {
+                tracing::error!("recovering browser webview {crash_tab} failed: {err}");
+            }
+        });
+    }
+
+    fn apply_on_main(&self, label: &str, visibility: Visibility, rect: Rect) -> Result<()> {
+        let view = view_of(label).ok_or_else(|| anyhow!("unknown browser webview: {label}"))?;
+        let parts = host_parts().ok_or_else(|| anyhow!("the host webview is not wrapped"))?;
+        match visibility {
+            Visibility::Hidden => hide(&view, &parts),
+            Visibility::Visible => {
+                let (width, height) = (
+                    parts.overlay.allocated_width(),
+                    parts.overlay.allocated_height(),
+                );
+                match bounds::normalize(rect, width, height) {
+                    Bounds::Show(visible) => place(&view, visible),
+                    Bounds::Hide => hide(&view, &parts),
+                }
+            }
+            Visibility::Parked => place(
+                &view,
+                Rect {
+                    x: PARKED_X,
+                    y: rect.y,
+                    w: rect.w.max(1),
+                    h: rect.h.max(1),
+                },
+            ),
+        }
+        Ok(())
+    }
+
+    fn close_on_main(&self, label: &str) -> Result<()> {
+        let Some(view) = VIEWS.with(|views| views.borrow_mut().remove(label)) else {
+            return Ok(());
+        };
+        if let Some(parts) = host_parts() {
+            if view.widget.is_focus() {
+                parts.widget.grab_focus();
+            }
+            parts.overlay.remove(&view.fixed);
+        }
+        // The signal closures keep clones of the view alive; destroying it is what ends
+        // its web process instead of waiting for every clone to drop.
+        unsafe { view.widget.destroy() };
+        Ok(())
+    }
+}
+
+fn place(view: &ChildView, rect: Rect) {
+    let widget: &gtk::Widget = view.widget.upcast_ref();
+    widget.set_size_request(rect.w, rect.h);
+    view.fixed.move_(widget, rect.x, rect.y);
+    view.fixed.show();
+}
+
+fn hide(view: &ChildView, parts: &HostParts) {
+    if view.widget.is_focus() {
+        parts.widget.grab_focus();
+    }
+    view.fixed.hide();
+}
+
+/// The engine shares one `WebContext` per data manager, so one context per profile
+/// directory is what keeps a workspace's cookies and storage together and apart from
+/// every other workspace; its download handler is connected here, exactly once.
+fn context_for(profile_dir: &Path) -> Result<WebContext> {
+    if let Some(known) = CONTEXTS.with(|contexts| contexts.borrow().get(profile_dir).cloned()) {
+        return Ok(known);
+    }
+    std::fs::create_dir_all(profile_dir).context("creating the browser profile directory")?;
+    let dir = profile_dir.to_string_lossy();
+    let manager = WebsiteDataManager::builder()
+        .base_cache_directory(dir.as_ref())
+        .base_data_directory(dir.as_ref())
+        .build();
+    if let Some(cookies) = manager.cookie_manager() {
+        cookies.set_persistent_storage(
+            &profile_dir.join("cookies").to_string_lossy(),
+            CookiePersistentStorage::Text,
+        );
+    }
+    let context = WebContext::with_website_data_manager(&manager);
+    connect_download_refusal(&context);
+    CONTEXTS.with(|contexts| {
+        contexts
+            .borrow_mut()
+            .insert(profile_dir.to_path_buf(), context.clone());
+    });
+    Ok(context)
+}
+
+fn connect_download_refusal(context: &WebContext) {
+    context.connect_download_started(|_, download| {
+        let url = download
+            .request()
+            .and_then(|request| request.uri())
+            .map(|uri| uri.to_string())
+            .unwrap_or_default();
+        let source = download.web_view();
+        download.cancel();
+        let owner = source.and_then(|source| {
+            VIEWS.with(|views| {
+                views
+                    .borrow()
+                    .iter()
+                    .find(|(_, view)| view.widget == source)
+                    .map(|(label, view)| (label.clone(), view.events.clone()))
+            })
+        });
+        if let Some((label, events)) = owner {
+            events.on_download(&label, &url);
+        }
+    });
+}
+
+fn connect_navigation_policy(
+    widget: &webkit2gtk::WebView,
+    policy: &NavPolicy,
+    tab_id: &str,
+    events: &Arc<dyn ChildEvents>,
+) {
+    let policy = policy.clone();
+    let tab_id = tab_id.to_string();
+    let events = events.clone();
+    widget.connect_decide_policy(move |_, decision, kind| match kind {
+        PolicyDecisionType::NavigationAction => {
+            let target = decision
+                .downcast_ref::<NavigationPolicyDecision>()
+                .and_then(|nav| nav.navigation_action())
+                .and_then(|action| action.request())
+                .and_then(|request| request.uri())
+                .and_then(|uri| url::Url::parse(&uri).ok());
+            if target.is_some_and(|target| policy.allows(&target)) {
+                decision.use_();
+            } else {
+                decision.ignore();
+            }
+            true
+        }
+        PolicyDecisionType::NewWindowAction => {
+            let target = decision
+                .downcast_ref::<NavigationPolicyDecision>()
+                .and_then(|nav| nav.navigation_action())
+                .and_then(|action| action.request())
+                .and_then(|request| request.uri());
+            if let Some(target) = target {
+                events.on_new_window(&tab_id, &target);
+            }
+            decision.ignore();
+            true
+        }
+        _ => false,
+    });
+}
+
+fn emit_page_event(
+    view: &webkit2gtk::WebView,
+    tab_id: &str,
+    events: &Arc<dyn ChildEvents>,
+    loading: bool,
+) {
+    let Some(url) = view.uri().map(|uri| uri.to_string()) else {
+        return;
+    };
+    let history = HistoryState {
+        can_back: view.can_go_back(),
+        can_forward: view.can_go_forward(),
+    };
+    let mut event = page_event_for_uri_change(tab_id, &url, history, loading);
+    if let Some(title) = view.title().filter(|title| !title.is_empty()) {
+        event = page_event_for_title_change(&event, &title);
+    }
+    events.on_page_event(event);
+}
+
+impl ChildHost for GtkHost {
+    fn create(&self, spec: &CreateSpec, events: Arc<dyn ChildEvents>) -> Result<()> {
+        let spec = spec.clone();
+        self.on_main(move |host| host.create_on_main(spec, events))
+    }
+
+    fn apply(&self, label: &str, visibility: Visibility, rect: Rect) -> Result<()> {
+        let label = label.to_string();
+        self.on_main(move |host| host.apply_on_main(&label, visibility, rect))
+    }
+
+    fn navigate(&self, label: &str, url: &str) -> Result<()> {
+        let (label, url) = (label.to_string(), url.to_string());
+        self.on_main(move |_| {
+            let view =
+                view_of(&label).ok_or_else(|| anyhow!("unknown browser webview: {label}"))?;
+            view.widget.load_uri(&url);
+            Ok(())
+        })
+    }
+
+    fn history(&self, label: &str, action: HistoryAction) -> Result<()> {
+        let label = label.to_string();
+        self.on_main(move |_| {
+            let view =
+                view_of(&label).ok_or_else(|| anyhow!("unknown browser webview: {label}"))?;
+            match action {
+                HistoryAction::Back => view.widget.go_back(),
+                HistoryAction::Forward => view.widget.go_forward(),
+                HistoryAction::Reload => view.widget.reload(),
+                HistoryAction::HardReload => view.widget.reload_bypass_cache(),
+            }
+            Ok(())
+        })
+    }
+
+    fn close(&self, label: &str) -> Result<()> {
+        let label = label.to_string();
+        self.on_main(move |host| host.close_on_main(&label))
+    }
+
+    fn focus(&self, label: &str) -> Result<()> {
+        let label = label.to_string();
+        self.on_main(move |_| {
+            let view =
+                view_of(&label).ok_or_else(|| anyhow!("unknown browser webview: {label}"))?;
+            view.widget.grab_focus();
+            Ok(())
+        })
+    }
+
+    fn focus_host(&self) -> Result<()> {
+        self.on_main(|_| {
+            let parts = host_parts().ok_or_else(|| anyhow!("the host webview is not wrapped"))?;
+            parts.widget.grab_focus();
+            Ok(())
+        })
+    }
+
+    fn window_active(&self) -> bool {
+        self.app
+            .get_webview_window("main")
+            .is_some_and(|window| !window.is_minimized().unwrap_or(false))
+    }
+}

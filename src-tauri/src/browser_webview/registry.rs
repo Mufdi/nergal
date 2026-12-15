@@ -47,8 +47,6 @@ pub enum CloseAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub struct LoadState {
     pub loading: bool,
     pub load_seq: u64,
@@ -78,8 +76,6 @@ pub struct Recreation {
 }
 
 #[derive(Debug)]
-// Read only by the GTK host of FRI-694.
-#[allow(dead_code)]
 pub struct Entry {
     pub label: String,
     pub session_id: String,
@@ -601,7 +597,6 @@ impl BrowserWebviewRegistry {
         self.lock().chords = chords;
     }
 
-    #[allow(dead_code)] // The GTK key-press handler of FRI-694 is the only caller.
     pub fn decide_chord(&self, chord: &Chord) -> Decision {
         decide(&self.lock().chords, chord)
     }

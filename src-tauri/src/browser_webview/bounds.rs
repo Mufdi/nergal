@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Only the GTK layout of FRI-694 calls `normalize`.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

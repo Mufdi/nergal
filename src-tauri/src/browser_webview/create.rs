@@ -19,8 +19,6 @@ pub enum CreateOutcome {
 /// Fires from the layout module's engine signals; every method copies out of the
 /// registry and releases its lock before calling a hook or the emitter.
 pub struct ChildEventSink {
-    // Read only by the GTK host of FRI-694.
-    #[allow(dead_code)]
     env: BrowserEnv,
 }
 

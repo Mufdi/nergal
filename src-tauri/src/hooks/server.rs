@@ -1482,8 +1482,8 @@ fn release_plan_review(path: Option<PathBuf>) {
 #[cfg(not(unix))]
 fn release_plan_review(_path: Option<PathBuf>) {}
 
-/// Stores the plan an ExitPlanMode hook delivered, keyed by the Nergal session id so ctl and the
-/// panel read the same slot, and registers the review FIFO only after the review plan is in place.
+/// Releases the plan review the agent is blocked on and empties the session's review slot, so a
+/// review that ends without a decision leaves nothing for ctl or the panel to act on.
 pub(crate) fn close_plan_review(
     agent_state: &AgentRuntimeState,
     plan_state: &SharedPlanState,

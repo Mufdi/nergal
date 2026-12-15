@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 
+use super::pins::{ids_fingerprint, publish_pin, stash_row, state_pooled};
 use super::plan::{active_plan, fingerprint, pending_decision};
 use super::util::{confine_relative, db_read, read_ctl, resolve_pooled, session_row_pooled};
 use crate::commands::workspaces_sessions as sessions;
 use crate::ctl::CtlError;
 use crate::ctl::commands::blocking::{Pool, run_read};
-use crate::ctl::commands::common::{detail, require_window};
+use crate::ctl::commands::common::{detail, full_text_detail, require_window};
 use crate::ctl::commands::resolve::ResolvedSession;
 use crate::ctl::commands::session::check_spawn;
 use crate::ctl::confine::Mode;
@@ -33,6 +34,12 @@ pub async fn run(
         Precheck::PrMerge => pr_merge(ctx, caller, args).await,
         Precheck::PlanNoteDelete => plan_note_delete(ctx, caller, args).await,
         Precheck::SpecNoteDelete => spec_note_delete(ctx, args).await,
+        Precheck::Publish => publish(ctx, caller, args, false).await,
+        Precheck::PublishGh => publish(ctx, caller, args, true).await,
+        Precheck::StashEntry => stash_entry(ctx, caller, args).await,
+        Precheck::NotesClear => notes_clear(ctx, caller, args).await,
+        Precheck::SpecNotesClear => spec_notes_clear(ctx, args).await,
+        Precheck::TaskScope => task_scope(ctx, caller, args).await,
         _ => Ok(PrecheckOutcome::default()),
     }
 }
@@ -80,6 +87,14 @@ async fn resolved(
     let target = resolve_pooled(ctx, caller, args).await?;
     let lines = target_lines(ctx, &target).await?;
     Ok((target, lines))
+}
+
+fn with_pin(out: &mut PrecheckOutcome, extra: Value) {
+    let mut pin = out.pin.take().unwrap_or_else(|| json!({}));
+    if let (Some(map), Some(extra)) = (pin.as_object_mut(), extra.as_object()) {
+        map.extend(extra.clone());
+    }
+    out.pin = Some(pin);
 }
 
 fn outcome(target: &ResolvedSession, details: Vec<DetailLine>) -> PrecheckOutcome {
@@ -136,6 +151,7 @@ async fn resolve_path(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     let (target, mut details) = resolved(ctx, caller, args).await?;
+    let mut resolved_path = None;
     let path = ["file_path", "path"]
         .iter()
         .find_map(|key| args.get(*key).and_then(Value::as_str));
@@ -144,15 +160,20 @@ async fn resolve_path(
         let mode = if writes { Mode::Write } else { Mode::Read };
         let (_, relative) = confine_relative(ctx, &target.cwd, path, mode).await?;
         details.push(detail("Path", &relative));
+        resolved_path = Some(relative.clone());
         if let Some(text) = args
             .get("content")
             .or_else(|| args.get("merged"))
             .and_then(Value::as_str)
         {
-            details.push(detail("Bytes", &text.len().to_string()));
+            details.extend(content_details(Some(&relative), text));
         }
     }
-    Ok(outcome(&target, details))
+    let mut out = outcome(&target, details);
+    if let Some(relative) = resolved_path {
+        with_pin(&mut out, json!({"path": relative}));
+    }
+    Ok(out)
 }
 
 async fn openspec_write(
@@ -163,10 +184,12 @@ async fn openspec_write(
     let (target, mut details) = resolved(ctx, caller, args).await?;
     let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
     let (change, path) = (text("change"), text("path"));
-    super::openspec::vet_write(ctx, &target.id, change, path).await?;
+    let file = super::openspec::vet_write(ctx, &target.id, change, path).await?;
     details.push(detail("Artifact", &format!("{change}/{path}")));
-    details.push(detail("Bytes", &text("content").len().to_string()));
-    Ok(outcome(&target, details))
+    details.extend(content_details(None, text("content")));
+    let mut out = outcome(&target, details);
+    with_pin(&mut out, json!({"path": file.to_string_lossy()}));
+    Ok(out)
 }
 
 async fn frontend_ready(
@@ -454,6 +477,7 @@ async fn cleanup(
             "cleanup_session": id,
             "commits": preview.commits_not_in_target,
             "dirty": preview.dirty,
+            "branch": preview.branch,
         })),
         ..Default::default()
     })
@@ -532,4 +556,172 @@ async fn spec_note_delete(ctx: &DaemonContext, args: &Value) -> Result<PrecheckO
         details: note_details(&note.target, &note.content),
         ..Default::default()
     })
+}
+
+const TAIL_CHARS: usize = 160;
+const RUNS_AS_CODE_DIRS: [&str; 4] = [".husky/", ".githooks/", ".github/workflows/", "scripts/"];
+const RUNS_AS_CODE_NAMES: [&str; 7] = [
+    "Makefile",
+    "justfile",
+    "Dockerfile",
+    "package.json",
+    "build.rs",
+    ".gitlab-ci.yml",
+    ".pre-commit-config.yaml",
+];
+
+fn runs_as_code(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    RUNS_AS_CODE_DIRS
+        .iter()
+        .any(|dir| path.starts_with(dir) || path.contains(&format!("/{dir}")))
+        || RUNS_AS_CODE_NAMES.contains(&name)
+        || [".sh", ".bash", ".zsh"]
+            .iter()
+            .any(|ext| name.ends_with(ext))
+}
+
+/// The argument body cuts long text at its start, so the dialog adds the end, the size and a
+/// hash: a payload placed after a harmless opening cannot hide from the person approving.
+fn content_details(path: Option<&str>, content: &str) -> Vec<DetailLine> {
+    let chars = content.chars().count();
+    let tail: String = content
+        .chars()
+        .skip(chars.saturating_sub(TAIL_CHARS))
+        .collect();
+    let mut lines = vec![
+        detail("Bytes", &content.len().to_string()),
+        detail("Lines", &content.lines().count().to_string()),
+        detail("SHA-256", &fingerprint(content)[..16]),
+        full_text_detail("Ends with", &tail),
+    ];
+    if path.is_some_and(runs_as_code) {
+        lines.push(detail(
+            "Runs as code",
+            "a hook, CI or script path: its content runs the next time it is triggered",
+        ));
+    }
+    lines
+}
+
+fn short(oid: &str) -> &str {
+    oid.get(..7).unwrap_or(oid)
+}
+
+async fn publish(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    needs_gh: bool,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    if needs_gh {
+        require_gh(ctx).await?;
+    }
+    let into = args
+        .get("target_branch")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let state = state_pooled(ctx, &target.cwd, into).await?;
+    details.push(detail(
+        "Head commit",
+        &format!("{} {}", short(&state.head), state.subject),
+    ));
+    let mut out = outcome(&target, details);
+    with_pin(&mut out, publish_pin(&state));
+    Ok(out)
+}
+
+async fn stash_entry(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    let index = args
+        .get("index")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| CtlError::new("invalid_args", "`index` must be a non-negative integer"))?;
+    let cwd = target.cwd.clone();
+    let row = read_ctl(ctx, Some(&target.cwd), move || Ok(stash_row(&cwd, index))).await?;
+    let row = row.ok_or_else(|| {
+        CtlError::new(
+            "invalid_args",
+            format!("there is no stash at index {index}"),
+        )
+    })?;
+    details.push(detail("Stash", &format!("stash@{{{index}}}")));
+    details.push(detail("Stash commit", short(&row.sha)));
+    details.push(detail("Stash message", &row.subject));
+    let mut out = outcome(&target, details);
+    with_pin(&mut out, json!({"stash_sha": row.sha}));
+    Ok(out)
+}
+
+async fn notes_clear(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    let session_id = target.id.clone();
+    let notes = db_read(ctx, move |db| db.get_annotations(&session_id)).await?;
+    details.push(detail("Notes", &notes.len().to_string()));
+    let mut out = outcome(&target, details);
+    let sha = ids_fingerprint(notes.iter().map(|note| note.id.as_str()));
+    with_pin(&mut out, json!({"notes_sha": sha}));
+    Ok(out)
+}
+
+async fn spec_notes_clear(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let key = args
+        .get("spec_key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let lookup = key.clone();
+    let notes = db_read(ctx, move |db| db.get_spec_annotations(&lookup)).await?;
+    let sha = ids_fingerprint(notes.iter().map(|note| note.id.as_str()));
+    Ok(PrecheckOutcome {
+        details: vec![
+            detail("Spec key", &key),
+            detail("Notes", &notes.len().to_string()),
+        ],
+        pin: Some(json!({"notes_sha": sha})),
+        ..Default::default()
+    })
+}
+
+async fn task_scope(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let (target, mut details) = resolved(ctx, caller, args).await?;
+    let session_id = target.id.clone();
+    let tasks = db_read(ctx, move |db| db.get_visible_tasks(&session_id)).await?;
+    let completed: Vec<&str> = tasks
+        .iter()
+        .filter(|task| task.status == crate::tasks::TaskStatus::Completed)
+        .map(|task| task.id.as_str())
+        .collect();
+    match args.get("task_id").and_then(Value::as_str) {
+        Some(id) => {
+            let subject = tasks
+                .iter()
+                .find(|task| task.id == id)
+                .map_or("not found", |task| task.subject.as_str());
+            details.push(detail("Task", &format!("{id} {subject}")));
+        }
+        None => details.push(detail(
+            "Tasks",
+            &format!("{} visible, {} completed", tasks.len(), completed.len()),
+        )),
+    }
+    let mut out = outcome(&target, details);
+    let all = ids_fingerprint(tasks.iter().map(|task| task.id.as_str()));
+    let done = ids_fingerprint(completed.iter().copied());
+    with_pin(&mut out, json!({"tasks_sha": all, "completed_sha": done}));
+    Ok(out)
 }

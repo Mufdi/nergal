@@ -519,7 +519,7 @@ pub(crate) fn save_file_as_is(
     content: &str,
 ) -> Result<String, String> {
     let file_path = crate::fs_guard::resolve_within_base(root, path)?;
-    crate::fs_guard::write_no_follow(&file_path, content.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::write(&file_path, content).map_err(|e| e.to_string())?;
     Ok(file_path.to_string_lossy().to_string())
 }
 
@@ -654,3 +654,7 @@ mod files_core_tests;
 #[cfg(test)]
 #[path = "files_review_tests.rs"]
 mod files_review_tests;
+
+#[cfg(test)]
+#[path = "files_webview_tests.rs"]
+mod files_webview_tests;

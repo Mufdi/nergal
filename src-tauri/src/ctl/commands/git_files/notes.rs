@@ -1,17 +1,25 @@
 use serde_json::{Value, json};
 
 use super::emit_domain;
+use super::pins::{ids_fingerprint, set_changed};
 use super::util::*;
 use crate::mcp::{CallerInfo, DaemonContext};
 
 const MAX_NOTES_PER_TARGET: usize = 200;
+const MAX_SPEC_NOTES_TOTAL: i64 = 2000;
+
+fn pinned(pin: Option<&Value>, key: &str) -> Option<String> {
+    pin.and_then(|pin| pin.get(key))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
 
 fn global_meta(caller: &CallerInfo) -> String {
     json!({
         "parentTagName": "",
         "parentIndex": 0,
         "textOffset": 0,
-        "origin": caller_kind(caller),
+        "origin": caller_origin(caller),
     })
     .to_string()
 }
@@ -31,7 +39,7 @@ pub(super) async fn run(
         "spec-annotation.list" => spec_list(ctx, args).await,
         "spec-annotation.add" => spec_add(ctx, caller, args).await,
         "spec-annotation.delete" => spec_delete(ctx, args).await,
-        "spec-annotation.clear" => spec_clear(ctx, args).await,
+        "spec-annotation.clear" => spec_clear(ctx, args, pin).await,
         "spec-annotation.counts" => spec_counts(ctx, args).await,
         "task.list" => task_list(ctx, caller, args, pin).await,
         "task.clear-completed" => task_change(ctx, caller, args, pin, TaskChange::Completed).await,
@@ -51,6 +59,22 @@ fn too_many(what: &str) -> crate::ctl::CtlError {
         "too_large",
         format!(
             "{what} already holds {MAX_NOTES_PER_TARGET} notes. Fix: delete some before adding more"
+        ),
+    )
+}
+
+async fn too_many_spec_notes(ctx: &DaemonContext, key: &str) -> crate::ctl::CtlError {
+    let lookup = key.to_string();
+    let here = db_read(ctx, move |db| Ok(db.get_spec_annotations(&lookup)?.len()))
+        .await
+        .unwrap_or(0);
+    if here >= MAX_NOTES_PER_TARGET {
+        return too_many("this spec");
+    }
+    crate::ctl::CtlError::new(
+        "too_large",
+        format!(
+            "the spec notes already total {MAX_SPEC_NOTES_TOTAL}. Fix: delete some before adding more"
         ),
     )
 }
@@ -113,7 +137,19 @@ async fn annotation_clear(
 ) -> Out {
     let target = session(ctx, caller, args, pin).await?;
     let id = target.id.clone();
-    db_effect(ctx, move |db| db.clear_annotations(&id)).await?;
+    let shown = pinned(pin, "notes_sha");
+    let cleared = db_effect(ctx, move |db| {
+        let now = ids_fingerprint(db.get_annotations(&id)?.iter().map(|n| n.id.as_str()));
+        if shown.is_some_and(|shown| shown != now) {
+            return Ok(false);
+        }
+        db.clear_annotations(&id)?;
+        Ok(true)
+    })
+    .await?;
+    if !cleared {
+        return Err(set_changed("the plan notes"));
+    }
     annotations_changed(ctx, Some(&target.id), json!({"cleared": true}));
     Ok(json!({"session_id": target.id}))
 }
@@ -183,21 +219,45 @@ async fn spec_add(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out
         if db.get_spec_annotations(&spec_key)?.len() >= MAX_NOTES_PER_TARGET {
             return Ok(false);
         }
+        let total: i64 = db
+            .count_spec_annotations_under("")?
+            .iter()
+            .map(|(_, count)| count)
+            .sum();
+        if total >= MAX_SPEC_NOTES_TOTAL {
+            return Ok(false);
+        }
         db.save_spec_annotation(&note_id, &spec_key, &kind, &anchor, &content, &meta, &meta)?;
         Ok(true)
     })
     .await?;
     if !stored {
-        return Err(too_many("this spec"));
+        return Err(too_many_spec_notes(ctx, &key).await);
     }
     annotations_changed(ctx, None, json!({"spec_key": key}));
     Ok(json!({"spec_key": key, "id": id}))
 }
 
-async fn spec_clear(ctx: &DaemonContext, args: &Value) -> Out {
+async fn spec_clear(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
     let key = need(args, "spec_key")?.to_string();
     let lookup = key.clone();
-    db_effect(ctx, move |db| db.clear_spec_annotations(&lookup)).await?;
+    let shown = pinned(pin, "notes_sha");
+    let cleared = db_effect(ctx, move |db| {
+        let now = ids_fingerprint(
+            db.get_spec_annotations(&lookup)?
+                .iter()
+                .map(|n| n.id.as_str()),
+        );
+        if shown.is_some_and(|shown| shown != now) {
+            return Ok(false);
+        }
+        db.clear_spec_annotations(&lookup)?;
+        Ok(true)
+    })
+    .await?;
+    if !cleared {
+        return Err(set_changed("the spec notes"));
+    }
     annotations_changed(ctx, None, json!({"spec_key": key, "cleared": true}));
     Ok(json!({"spec_key": key}))
 }
@@ -238,12 +298,35 @@ async fn task_change(
         .then(|| need(args, "task_id").map(str::to_string))
         .transpose()?;
     let id = target.id.clone();
-    db_effect(ctx, move |db| match (&change, task_id.as_deref()) {
-        (TaskChange::Completed, _) => db.mark_completed_tasks_deleted(&id),
-        (TaskChange::One, Some(task)) => db.mark_task_deleted(&id, task),
-        _ => db.mark_all_tasks_deleted(&id),
+    let (all_shown, done_shown) = (pinned(pin, "tasks_sha"), pinned(pin, "completed_sha"));
+    let applied = db_effect(ctx, move |db| {
+        let tasks = db.get_visible_tasks(&id)?;
+        let all = ids_fingerprint(tasks.iter().map(|t| t.id.as_str()));
+        let done = ids_fingerprint(
+            tasks
+                .iter()
+                .filter(|t| t.status == crate::tasks::TaskStatus::Completed)
+                .map(|t| t.id.as_str()),
+        );
+        let (shown, now) = match &change {
+            TaskChange::Completed => (done_shown, done),
+            TaskChange::All => (all_shown, all),
+            TaskChange::One => (None, all),
+        };
+        if shown.is_some_and(|shown| shown != now) {
+            return Ok(false);
+        }
+        match (&change, task_id.as_deref()) {
+            (TaskChange::Completed, _) => db.mark_completed_tasks_deleted(&id)?,
+            (TaskChange::One, Some(task)) => db.mark_task_deleted(&id, task)?,
+            _ => db.mark_all_tasks_deleted(&id)?,
+        }
+        Ok(true)
     })
     .await?;
+    if !applied {
+        return Err(set_changed("the task list"));
+    }
     changed(ctx, "tasks", &target.id);
     Ok(json!({"session_id": target.id}))
 }

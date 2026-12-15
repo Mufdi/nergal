@@ -166,6 +166,19 @@ pub(super) fn caller_kind(caller: &CallerInfo) -> String {
     }
 }
 
+/// The session name is chosen by the agent itself, so the stored origin and the text sent to
+/// another agent also carry the id the daemon assigned.
+pub(super) fn caller_origin(caller: &CallerInfo) -> String {
+    match &caller.session {
+        Some(id) => format!(
+            "{} [session id {}]",
+            caller_kind(caller),
+            crate::ctl::redact::bounded_label(id)
+        ),
+        None => caller_kind(caller),
+    }
+}
+
 pub(super) fn confine_blocking(
     dirs: &confine::ConfinementDirs,
     root: &Path,

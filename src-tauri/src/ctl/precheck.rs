@@ -138,7 +138,13 @@ pub async fn run(
         | Precheck::GhAvailable
         | Precheck::PrMerge
         | Precheck::PlanNoteDelete
-        | Precheck::SpecNoteDelete => {
+        | Precheck::SpecNoteDelete
+        | Precheck::Publish
+        | Precheck::PublishGh
+        | Precheck::StashEntry
+        | Precheck::NotesClear
+        | Precheck::SpecNotesClear
+        | Precheck::TaskScope => {
             super::commands::git_files::prechecks::run(ctx, caller, check, args).await
         }
     }

@@ -49,6 +49,12 @@ const GH: Option<Precheck> = Some(Precheck::GhAvailable);
 const PR_MERGE: Option<Precheck> = Some(Precheck::PrMerge);
 const PLAN_NOTE_DELETE: Option<Precheck> = Some(Precheck::PlanNoteDelete);
 const SPEC_NOTE_DELETE: Option<Precheck> = Some(Precheck::SpecNoteDelete);
+const PUBLISH: Option<Precheck> = Some(Precheck::Publish);
+const PUBLISH_GH: Option<Precheck> = Some(Precheck::PublishGh);
+const STASH_ENTRY: Option<Precheck> = Some(Precheck::StashEntry);
+const NOTES_CLEAR: Option<Precheck> = Some(Precheck::NotesClear);
+const SPEC_NOTES_CLEAR: Option<Precheck> = Some(Precheck::SpecNotesClear);
+const TASK_SCOPE: Option<Precheck> = Some(Precheck::TaskScope);
 
 fn scope_prop() -> Value {
     json!({
@@ -195,7 +201,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Push the session branch",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        RS,
+        PUBLISH,
         45,
     ),
     read(
@@ -209,7 +215,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Complete the pending merge",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        RS,
+        PUBLISH,
         30,
     ),
     effect(
@@ -222,7 +228,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        RS,
+        PUBLISH,
         30,
     ),
     read(
@@ -260,7 +266,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Drop a stash",
         || session_scoped(json!({"index": index_prop()}), &["index"]),
         ALWAYS,
-        RS,
+        STASH_ENTRY,
         20,
     ),
     read(
@@ -349,7 +355,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        GH,
+        PUBLISH_GH,
         60,
     ),
     read(
@@ -368,7 +374,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        GH,
+        PUBLISH_GH,
         45,
     ),
     read(
@@ -562,7 +568,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Delete every plan annotation of a session",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        RS,
+        NOTES_CLEAR,
         20,
     ),
     read(
@@ -606,7 +612,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
             )
         },
         ALWAYS,
-        None,
+        SPEC_NOTES_CLEAR,
         20,
     ),
     read(
@@ -626,7 +632,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Hide the completed tasks of a session",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        RS,
+        TASK_SCOPE,
         20,
     ),
     effect(
@@ -634,7 +640,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Hide one task of a session",
         || session_scoped(json!({"task_id": text("Task id")}), &["task_id"]),
         ALWAYS,
-        RS,
+        TASK_SCOPE,
         20,
     ),
     effect(
@@ -642,7 +648,7 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
         "Hide every task of a session",
         || session_scoped(json!({}), &[]),
         ALWAYS,
-        RS,
+        TASK_SCOPE,
         20,
     ),
     read(

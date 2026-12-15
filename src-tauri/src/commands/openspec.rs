@@ -285,11 +285,20 @@ pub(crate) fn write_artifact_file(
     file_path: &std::path::Path,
     content: &str,
 ) -> Result<(), String> {
+    write_artifact_with(file_path, content, false)
+}
+
+/// `no_follow` is the ctl form; the webview command passes false and keeps its plain write.
+pub(crate) fn write_artifact_with(
+    file_path: &std::path::Path,
+    content: &str,
+    no_follow: bool,
+) -> Result<(), String> {
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("failed to create directory: {e}"))?;
     }
 
-    crate::fs_guard::write_no_follow(file_path, content.as_bytes())
+    crate::fs_guard::write_file(file_path, content.as_bytes(), no_follow)
         .map_err(|e| format!("failed to write {}: {e}", file_path.display()))
 }
 

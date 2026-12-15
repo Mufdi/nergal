@@ -184,5 +184,9 @@ mod review_fix_misc_tests;
 mod round2_fix_tests;
 
 #[cfg(test)]
+#[path = "round3_fix_tests.rs"]
+mod round3_fix_tests;
+
+#[cfg(test)]
 #[path = "round2_conformance_tests.rs"]
 mod round2_conformance_tests;

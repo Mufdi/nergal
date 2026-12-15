@@ -4,7 +4,6 @@ import { taskMapAtom } from "@/stores/tasks";
 import { gitHeaderMapAtom, gitInfoMapAtom, localBranchesCacheAtom, refreshGitInfoAtom } from "@/stores/git";
 import { loadLocalBranches } from "@/stores/localBranchesLoader";
 import { defaultPlanState, planStateMapAtom } from "@/stores/plan";
-import { specAnnotationMapAtom } from "@/stores/annotations";
 import type { Task } from "@/lib/types";
 import { applyAnnotationRefresh, parseAnnotationRows, type AnnotationRow } from "./annotationRefresh";
 import { refreshPlan, type DomainChangedEvent, type RefreshAction } from "./domainRefresh";
@@ -41,15 +40,12 @@ async function run(store: Store, action: RefreshAction): Promise<void> {
         return;
       }
       // A session-scoped event changed plan notes only; spec events always name their key.
-      if (!action.specKey && action.sessionId) return;
-      const specPaths = action.specKey ? [action.specKey] : Object.keys(store.get(specAnnotationMapAtom));
-      for (const specPath of specPaths) {
-        const rows = await invoke<AnnotationRow[]>("get_spec_annotations", { specKey: specPath });
-        applyAnnotationRefresh(store, { kind: "spec", specPath }, parseAnnotationRows(rows), {
-          cleared: action.cleared && (action.specKey !== undefined || rows.length === 0),
-          deletedId: action.deletedId,
-        });
-      }
+      if (!action.specKey) return;
+      const rows = await invoke<AnnotationRow[]>("get_spec_annotations", { specKey: action.specKey });
+      applyAnnotationRefresh(store, { kind: "spec", specPath: action.specKey }, parseAnnotationRows(rows), {
+        cleared: action.cleared,
+        deletedId: action.deletedId,
+      });
       return;
     case "plans": {
       const plan = await invoke<{ path: string; content: string } | null>("get_plan", {

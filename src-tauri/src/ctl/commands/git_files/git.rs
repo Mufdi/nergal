@@ -202,6 +202,7 @@ async fn pull_target(
 
 async fn push(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin).await?;
+    super::pins::check_publish(ctx, &target, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let pushed = effect(Some(&target.cwd), move || core::git_push_blocking(&db, id)).await?;
     changed(ctx, "git", &target.id);

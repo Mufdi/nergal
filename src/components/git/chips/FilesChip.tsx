@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke, subscribe } from "@/lib/tauri";
+import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { useSetAtom, useAtomValue } from "jotai";
 import { chipKeysActive } from "@/lib/gitChipKeys";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -107,9 +108,10 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
   useEffect(() => {
     refresh();
     const unlisten = subscribe("files:modified", () => refresh());
+    const unlistenCtl = onCtlDomainChanged("git", sessionId, refresh);
     const id = setInterval(() => { if (!committing) refresh(); }, 10000);
-    return () => { unlisten(); clearInterval(id); };
-  }, [refresh, committing]);
+    return () => { unlisten(); unlistenCtl(); clearInterval(id); };
+  }, [refresh, committing, sessionId]);
 
   function handleStageFile(path: string) {
     invoke("git_stage_file", { sessionId, path }).then(refresh).catch(() => {});

@@ -65,6 +65,7 @@ async fn stash(
         }
         "drop" => {
             let index = index()?;
+            super::pins::check_stash(ctx, &target, index, pin).await?;
             effect(cwd, move || core::stash_drop_core(&db, &id, index)).await?;
             json!({})
         }

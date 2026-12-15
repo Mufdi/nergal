@@ -24,6 +24,7 @@ pub(super) async fn run(
 
 async fn merge(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin).await?;
+    super::pins::check_publish(ctx, &target, args, pin).await?;
     let into = need(args, "target_branch")?.to_string();
     let (db, id) = (db(ctx), target.id.clone());
     let outcome = effect(Some(&target.cwd), move || {
@@ -64,6 +65,7 @@ async fn complete(
     pin: Option<&Value>,
 ) -> Out {
     let target = session(ctx, caller, args, pin).await?;
+    super::pins::check_publish(ctx, &target, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let hash = effect(Some(&target.cwd), move || {
         ship_pr::complete_pending_merge_core(&db, &id)

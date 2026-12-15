@@ -96,7 +96,11 @@ async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Opti
         need(args, "content")?.to_string(),
     );
     let file = vet_write(ctx, &target.id, &change, &path).await?;
-    effect(None, move || core::write_artifact_file(&file, &content)).await?;
+    super::pins::check_path(&file.to_string_lossy(), pin)?;
+    effect(None, move || {
+        core::write_artifact_with(&file, &content, true)
+    })
+    .await?;
     Ok(json!({"session_id": target.id, "change": change, "path": path}))
 }
 

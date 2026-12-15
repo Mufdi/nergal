@@ -102,6 +102,7 @@ async fn read_file(
 async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin).await?;
     let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Write).await?;
+    super::pins::check_path(&relative, pin)?;
     let content = need(args, "content")?.to_string();
     let (root, path) = (target.cwd.clone(), relative.clone());
     effect(Some(&target.cwd), move || {
@@ -112,9 +113,34 @@ async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Opti
     Ok(json!({"session_id": target.id, "path": relative}))
 }
 
+fn take_editor_slot(ctx: &DaemonContext, caller: &CallerInfo) -> Result<(), crate::ctl::CtlError> {
+    let now = std::time::Instant::now();
+    let mut opens = ctx
+        .ctl
+        .editor_opens
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let window = opens.entry(caller.key()).or_default();
+    while window
+        .front()
+        .is_some_and(|at| now.saturating_duration_since(*at) >= std::time::Duration::from_secs(60))
+    {
+        window.pop_front();
+    }
+    if window.len() >= crate::ctl::EDITOR_OPENS_PER_MINUTE {
+        return Err(crate::ctl::CtlError::new(
+            "rate_limited",
+            "too many editor windows from this caller; wait a minute",
+        ));
+    }
+    window.push_back(now);
+    Ok(())
+}
+
 async fn open(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin).await?;
     let editor = need(args, "editor_id")?.to_string();
+    take_editor_slot(ctx, caller)?;
     let file = match arg_str(args, "path") {
         Some(path) => Some(confine_path(ctx, &target.cwd, path, Mode::Read).await?),
         None => None,

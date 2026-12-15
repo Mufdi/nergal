@@ -12,6 +12,7 @@ mod git;
 mod merge;
 mod notes;
 mod openspec;
+mod pins;
 mod plan;
 pub mod prechecks;
 mod rows;

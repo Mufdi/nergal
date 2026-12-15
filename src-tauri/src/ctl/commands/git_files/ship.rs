@@ -46,6 +46,7 @@ pub(super) fn read_gh(ctx: &DaemonContext) -> GhBin {
 
 async fn ship(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
     let target = session(ctx, caller, args, pin).await?;
+    super::pins::check_publish(ctx, &target, args, pin).await?;
     let message = arg_str(args, "message").map(str::to_string);
     let title = need(args, "pr_title")?.to_string();
     let body = need(args, "pr_body")?.to_string();
@@ -102,6 +103,7 @@ async fn create(
     pin: Option<&Value>,
 ) -> Out {
     let target = session(ctx, caller, args, pin).await?;
+    super::pins::check_publish(ctx, &target, args, pin).await?;
     let title = need(args, "title")?.to_string();
     let body = need(args, "body")?.to_string();
     let (db, id, gh) = (db(ctx), target.id.clone(), ctx.ctl.gh.clone());

@@ -65,12 +65,24 @@ pub(crate) fn conflict_resolve_core(
     path: &str,
     merged: &str,
 ) -> Result<Vec<String>, String> {
+    conflict_resolve_with(db, session_id, path, merged, false)
+}
+
+/// `no_follow` is the ctl form: it refuses to write through a symlink planted after the path
+/// was vetted. The webview command passes false and keeps its plain write.
+pub(crate) fn conflict_resolve_with(
+    db: &SharedDb,
+    session_id: &str,
+    path: &str,
+    merged: &str,
+    no_follow: bool,
+) -> Result<Vec<String>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
         resolve_session_cwd(&db, session_id)?
     };
     let abs = crate::fs_guard::resolve_within_base(&cwd, path)?;
-    crate::fs_guard::write_no_follow(&abs, merged.as_bytes())
+    crate::fs_guard::write_file(&abs, merged.as_bytes(), no_follow)
         .map_err(|e| format!("failed to write: {e}"))?;
     let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
     let relative = abs

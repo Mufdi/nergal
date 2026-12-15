@@ -56,10 +56,11 @@ async fn resolve(
     let target = session(ctx, caller, args, pin).await?;
     let confined = confine_path(ctx, &target.cwd, need(args, "path")?, Mode::Write).await?;
     let relative = relative_to(&target.cwd, &confined);
+    super::pins::check_path(&relative, pin)?;
     let merged = need(args, "merged")?.to_string();
     let (db, id) = (db(ctx), target.id.clone());
     let remaining = effect(Some(&target.cwd), move || {
-        core::conflict_resolve_core(&db, &id, &relative, &merged)
+        core::conflict_resolve_with(&db, &id, &relative, &merged, true)
     })
     .await?;
     changed(ctx, "git", &target.id);

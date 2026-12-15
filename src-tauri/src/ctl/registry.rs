@@ -44,6 +44,12 @@ pub enum Precheck {
     PrMerge,
     PlanNoteDelete,
     SpecNoteDelete,
+    Publish,
+    PublishGh,
+    StashEntry,
+    NotesClear,
+    SpecNotesClear,
+    TaskScope,
 }
 
 #[derive(Clone, Copy)]

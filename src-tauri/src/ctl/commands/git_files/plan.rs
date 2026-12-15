@@ -253,8 +253,18 @@ async fn save(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Optio
 }
 
 fn feedback_text(caller: &CallerInfo, feedback: &str) -> String {
+    let identity = caller
+        .session
+        .as_ref()
+        .map(|id| {
+            format!(
+                "Sent by session id {} (an agent session, not the user).\n",
+                crate::ctl::redact::bounded_label(id)
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "Feedback from {} via nergal ctl:\n{feedback}",
+        "Feedback from {} via nergal ctl:\n{identity}{feedback}",
         caller_kind(caller)
     )
 }

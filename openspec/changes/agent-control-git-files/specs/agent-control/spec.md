@@ -836,3 +836,32 @@ Every Tauri command and shortcut action that the coverage ledger listed as pendi
 
 - **WHEN** the test suite runs
 - **THEN** `submit_plan_decision` SHALL be covered by `plan.approve`, `get_plan` by `plan.get`, `save_plan` by `plan.save` and `diff_plan` by `plan.diff`, and `approve_plan` and `reject_plan` SHALL be `not_agent_facing`
+
+### Requirement: A destructive command runs on the target its dialog showed
+
+Every destructive command that names a target through state that can move while the dialog is open SHALL show that target in the dialog and SHALL refuse with `target_changed` when the state differs at execution: `git.push`, `git.merge`, `git.complete-merge`, `ship.run` and `pr.create` pin the HEAD commit, the current branch, `MERGE_HEAD` and, for a merge, the tip of the target branch; `git.stash.drop` pins the stash commit at the index; `file.write`, `conflict.resolve` and `openspec.write` pin the path as resolved through symlinks; `session.cleanup-merged` also pins the branch; `annotation.clear`, `spec-annotation.clear`, `task.clear-completed` and `task.delete-all` pin the set of ids they remove. The pin SHALL be taken by the precheck that builds the dialog, and the comparison SHALL run in the executor before any effect.
+
+#### Scenario: A commit made while the push dialog is open
+
+- **WHEN** an agent runs `git.push`, another call commits to the session branch while the dialog is open, and the user allows
+- **THEN** the call SHALL fail with `target_changed` and nothing SHALL be pushed
+
+#### Scenario: A root session changes branch while the dialog is open
+
+- **WHEN** a session without a worktree runs `git.push` and the repository switches branch before the user allows
+- **THEN** the call SHALL fail with `target_changed`
+
+#### Scenario: Another stash arrives while the drop dialog is open
+
+- **WHEN** an agent runs `git.stash.drop index=0` and another session stashes before the user allows
+- **THEN** the dialog SHALL have shown the stash commit and message, and the call SHALL fail with `target_changed` and drop nothing
+
+#### Scenario: A note is added while the clear dialog is open
+
+- **WHEN** an agent runs `annotation.clear`, a note is added while the dialog is open, and the user allows
+- **THEN** the dialog SHALL have shown the note count, and the call SHALL fail with `target_changed` and delete no note
+
+#### Scenario: A symlink is repointed while the write dialog is open
+
+- **WHEN** an agent runs `file.write` on a path that is a symlink and the link is repointed before the user allows
+- **THEN** the call SHALL fail with `target_changed` and write nothing

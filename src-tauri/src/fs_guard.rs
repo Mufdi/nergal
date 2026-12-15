@@ -29,6 +29,17 @@ use std::path::{Component, Path, PathBuf};
 /// filesystem operation rather than re-joining `rel` — using anything else
 /// reopens the TOCTOU gap this guard closes.
 pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    resolve(base, rel, false)
+}
+
+/// The agent-control (ctl) form of the guard: a dangling symlink anywhere in the path is
+/// refused, because a write would follow it and create its target outside what was vetted. The
+/// webview commands keep using `resolve_within_base`, which accepts it as it always did.
+pub(crate) fn resolve_within_base_strict(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    resolve(base, rel, true)
+}
+
+fn resolve(base: &Path, rel: &str, refuse_dangling: bool) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     if rel_path
         .components()
@@ -46,7 +57,7 @@ pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, Str
     let canonical_base = dunce::canonicalize(base)
         .map_err(|e| format!("failed to resolve session directory: {e}"))?;
 
-    let canonical_target = canonicalize_with_missing_tail(&target)
+    let canonical_target = canonicalize_with_missing_tail(&target, refuse_dangling)
         .map_err(|_| "path escapes the session directory".to_string())?;
 
     if !canonical_target.starts_with(&canonical_base) {
@@ -61,7 +72,10 @@ pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, Str
 /// lexically re-appends the missing tail onto the canonicalized ancestor.
 /// The tail is guaranteed `..`-free by the caller's up-front check, so the
 /// lexical append cannot escape the ancestor a second time.
-fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
+fn canonicalize_with_missing_tail(
+    target: &Path,
+    refuse_dangling: bool,
+) -> std::io::Result<PathBuf> {
     let mut missing_tail = Vec::new();
     let mut cursor = target;
 
@@ -75,7 +89,9 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
                 return Ok(result);
             }
             Err(e) => {
-                if std::fs::symlink_metadata(cursor).is_ok_and(|m| m.file_type().is_symlink()) {
+                if refuse_dangling
+                    && std::fs::symlink_metadata(cursor).is_ok_and(|m| m.file_type().is_symlink())
+                {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
                         "dangling symlink in the path",
@@ -88,6 +104,14 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
                 cursor = parent;
             }
         }
+    }
+}
+
+pub(crate) fn write_file(path: &Path, content: &[u8], no_follow: bool) -> std::io::Result<()> {
+    if no_follow {
+        write_no_follow(path, content)
+    } else {
+        std::fs::write(path, content)
     }
 }
 
@@ -221,7 +245,7 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(".claude/settings.local.json", base.path().join("notes.md"))
             .unwrap();
-        assert!(resolve_within_base(base.path(), "notes.md").is_err());
+        assert!(resolve_within_base_strict(base.path(), "notes.md").is_err());
     }
 
     #[test]
@@ -229,7 +253,7 @@ mod tests {
     fn dangling_symlink_in_the_middle_of_the_tail_is_refused() {
         let base = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink("nowhere", base.path().join("hole")).unwrap();
-        assert!(resolve_within_base(base.path(), "hole/deeper/a.txt").is_err());
+        assert!(resolve_within_base_strict(base.path(), "hole/deeper/a.txt").is_err());
     }
 
     #[test]
@@ -242,6 +266,29 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(write_no_follow(&link, b"x").is_err());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_webview_guard_still_accepts_a_dangling_symlink_as_before() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("later.md", base.path().join("notes.md")).unwrap();
+        assert!(resolve_within_base(base.path(), "notes.md").is_ok());
+        assert!(resolve_within_base(base.path(), "notes.md/../..").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_file_without_the_flag_follows_a_symlink_like_std() {
+        let base = tempfile::tempdir().unwrap();
+        let link = base.path().join("link.txt");
+        std::os::unix::fs::symlink("target.txt", &link).unwrap();
+        write_file(&link, b"x", false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(base.path().join("target.txt")).unwrap(),
+            "x"
+        );
+        assert!(write_file(&link, b"y", true).is_err());
     }
 
     #[test]

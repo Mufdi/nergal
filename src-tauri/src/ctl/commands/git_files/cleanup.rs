@@ -5,7 +5,7 @@ use super::util::*;
 use crate::ctl::commands::common::FRONTEND_WAIT;
 use crate::mcp::DaemonContext;
 
-/// The dialog showed the unmerged-commit count and the dirty flag; deleting after either
+/// The dialog showed the branch, the unmerged-commit count and the dirty flag; deleting after either
 /// changed would destroy work the user never saw.
 async fn refuse_when_changed(
     ctx: &DaemonContext,
@@ -21,8 +21,9 @@ async fn refuse_when_changed(
         crate::commands::workspaces_sessions::cleanup_preview_core(&db, &sid)
     })
     .await?;
-    let same =
-        pin["commits"] == json!(now.commits_not_in_target) && pin["dirty"] == json!(now.dirty);
+    let same = pin["commits"] == json!(now.commits_not_in_target)
+        && pin["dirty"] == json!(now.dirty)
+        && pin["branch"] == json!(now.branch);
     if same {
         return Ok(());
     }

@@ -73,7 +73,12 @@ pub struct CtlRuntime {
     pub claude_projects_dir: std::path::PathBuf,
     pub transcripts_dir: std::path::PathBuf,
     pub editors: Arc<EditorHooks>,
+    pub editor_opens: Arc<std::sync::Mutex<EditorOpens>>,
 }
+
+pub type EditorOpens = std::collections::HashMap<String, std::collections::VecDeque<Instant>>;
+
+pub(crate) const EDITOR_OPENS_PER_MINUTE: usize = 6;
 
 /// How `file.open-in-editor` finds and starts an editor; tests replace both so no real editor
 /// opens.
@@ -123,6 +128,7 @@ impl CtlRuntime {
             claude_projects_dir: std::path::PathBuf::new(),
             transcripts_dir: std::path::PathBuf::new(),
             editors: Arc::new(EditorHooks::system()),
+            editor_opens: Arc::default(),
         }
     }
 

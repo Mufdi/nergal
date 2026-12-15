@@ -588,7 +588,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "ctl",
-            "description": "Run one Nergal agent-control command, the same set as the `nergal ctl` CLI: sessions, workspaces, worktree requests, layout, tabs, panels, settings. Call `ctl_help` first to list the commands and their arguments. Sensitive commands open a dialog the user must answer; on refusal the result is an error whose envelope carries a `reason` such as agent_control_disabled, confirmation_denied, confirmation_timeout or not_ready. A call that outlasts its time budget returns still_running while it finishes: check `session.list` before retrying.",
+            "description": "Run one Nergal agent-control command, the same set as the `nergal ctl` CLI: sessions, workspaces, worktree requests, layout, tabs, panels, settings, git (status, commits, stash, merge), pull requests and ship, branches, conflicts, plans, annotations, tasks, OpenSpec artifacts and files. Call `ctl_help` first to list the commands and their arguments. Sensitive commands open a dialog the user must answer; on refusal the result is an error whose envelope carries a `reason` such as agent_control_disabled, confirmation_denied, confirmation_timeout or not_ready. A call that outlasts its time budget returns still_running while it finishes: check `activity.list` before retrying (`session.list` when the command created a session), so the command does not run twice.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1489,6 +1489,10 @@ mod conn_identity_no_pid_tests;
 #[cfg(test)]
 #[path = "ctl_tool_tests.rs"]
 mod ctl_tool_tests;
+
+#[cfg(test)]
+#[path = "ctl_description_tests.rs"]
+mod ctl_description_tests;
 
 #[cfg(test)]
 mod ctl_help_disabled_tests;

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::CtlError;
-use crate::fs_guard::resolve_within_base;
+use crate::fs_guard::resolve_within_base_strict as resolve_within_base;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfinementDirs {

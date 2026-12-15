@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import { invoke, subscribe } from "@/lib/tauri";
+import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import {
   refreshGitInfoAtom,
@@ -188,8 +189,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
       refreshPendingMerge();
       refreshStashCount();
     });
-    const unlistenCtl = subscribe<{ domain: string; session_id?: string }>("ctl:domain-changed", (event) => {
-      if (event.domain !== "git" || event.session_id !== sessionId) return;
+    const unlistenCtl = onCtlDomainChanged("git", sessionId, () => {
       refreshConflicts(sessionId);
       refreshPendingMerge();
       refreshStashCount();

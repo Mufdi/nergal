@@ -123,6 +123,7 @@ async fn a_hostile_ref_name_is_refused_before_any_dialog() {
 async fn ship_in_free_mode_emits_the_stages() {
     let s = setup(FREE, Some(GH_OK));
     std::fs::write(s.worktree.join("n.txt"), "n\n").unwrap();
+    git(&s.worktree, &["add", "n.txt"]);
 
     let out =
         s.gf.run(
@@ -248,7 +249,8 @@ async fn pr_checks_takes_one_selector_only() {
 
 #[tokio::test]
 async fn pr_list_times_out_instead_of_hanging() {
-    let s = setup(ON, Some("sleep 60"));
+    let mut s = setup(ON, Some("sleep 60"));
+    s.gf.short_read_limit();
 
     let started = std::time::Instant::now();
     let out =

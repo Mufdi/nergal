@@ -104,28 +104,23 @@ fn cleanup_removes_worktree_branch_and_row_and_reports_effects() {
 #[test]
 fn last_root_session_is_refused() {
     let fx = fixture();
-    fx.db.lock().unwrap().delete_session("S0").unwrap();
     let effects = Recorder::default();
 
-    let err = cleanup_merged_session_core(&fx.db, &fx.agents, &effects, "S1")
+    let err = cleanup_merged_session_core(&fx.db, &fx.agents, &effects, "S0")
         .err()
         .unwrap();
 
     assert_eq!(err, LAST_ROOT_SESSION_ERROR);
     assert!(fx.worktree.exists());
-    assert!(fx.db.lock().unwrap().find_session("S1").unwrap().is_some());
+    assert!(fx.db.lock().unwrap().find_session("S0").unwrap().is_some());
     assert_eq!(*effects.forgotten.lock().unwrap(), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn worktree_removal_fails() {
     let fx = fixture();
-    std::fs::write(fx.worktree.join("keep.txt"), "x\n").unwrap();
-    git(&fx.worktree, &["add", "keep.txt"]);
-    git(
-        &fx.repo,
-        &["worktree", "lock", &fx.worktree.to_string_lossy()],
-    );
+    let _removal_in_progress = crate::worktree::claim_removal(&fx.worktree).unwrap();
     let effects = Recorder::default();
 
     let result = cleanup_merged_session_core(&fx.db, &fx.agents, &effects, "S1");

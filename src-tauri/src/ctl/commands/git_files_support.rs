@@ -205,6 +205,16 @@ impl Gf {
         path
     }
 
+    pub(crate) fn short_read_limit(&mut self) {
+        self.use_pools(8, 4);
+    }
+
+    pub(crate) fn use_pools(&mut self, local: usize, network: usize) {
+        let pools = crate::ctl::commands::blocking::Pools::new(local, network)
+            .with_read_limit(std::time::Duration::from_secs(1));
+        self.runtime(|ctl| ctl.with_pools(pools));
+    }
+
     pub(crate) fn use_gh(&mut self, program: PathBuf) {
         self.runtime(|ctl| ctl.with_gh(crate::worktree::GhBin::new(program)));
     }

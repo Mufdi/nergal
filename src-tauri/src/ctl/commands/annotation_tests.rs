@@ -87,6 +87,10 @@ async fn clear_asks() {
     assert_eq!(reason(&denied), "confirmation_denied", "{denied}");
     assert_eq!(rows(&gf).len(), 3);
 
+    let gf = setup(ON);
+    for content in ["a", "b", "c"] {
+        add(&gf, content).await;
+    }
     gf.allow();
     let allowed = gf.run(&caller("S1"), "annotation.clear", json!({})).await;
 

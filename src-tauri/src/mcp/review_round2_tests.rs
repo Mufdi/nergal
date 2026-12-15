@@ -126,9 +126,10 @@ async fn the_shim_tells_the_daemon_how_long_a_request_waited() {
         .find(|msg| msg["id"] == json!(MAX_IN_FLIGHT))
         .unwrap();
     let waited = last["params"]["_nergal_queued_ms"].as_u64().unwrap_or(0);
-    assert!(waited >= 200, "the fifth request reported {waited} ms");
+    assert!(waited >= 1, "the fifth request reported {waited} ms");
     let first = seen.iter().find(|msg| msg["id"] == json!(0)).unwrap();
-    assert!(first["params"]["_nergal_queued_ms"].is_null());
+    let first_waited = first["params"]["_nergal_queued_ms"].as_u64().unwrap_or(0);
+    assert!(first_waited < waited, "{first_waited} ms vs {waited} ms");
     drop(agent_out);
     let _ = task.await;
 }

@@ -10,7 +10,7 @@ a03a8cc99ca244246adbc1694d9e95bae4d4b857  src-tauri/src/ctl/commands/layout_test
 955b6101669f101c0e1a48e8a01ee67eefd5b2ee  src-tauri/src/ctl/commands/ui_actions_tests.rs
 ea9c280aa36504ea58e69e7fa13da3e945d9aece  src-tauri/src/ctl/commands/workspace_tests.rs
 57627bae0dd05b6f07350ef1673e7d42202a15c0  src-tauri/src/ctl/commands/worktree_tests.rs
-95415d404a2c555c8278e25b4e89ad4e3d957522  src-tauri/src/ctl/coverage_sessions_tests.rs
+2158e0748cc43f5cf753f6f19788dcf3c78d569b  src-tauri/src/ctl/coverage_sessions_tests.rs
 d71f0c869e20f092ed16cb37c04e129454fb1bba  src-tauri/src/ctl/execute_sessions_tests.rs
 479e426045a1304409157b428ce097ff93a5dbab  src-tauri/src/ctl/redact_sessions_tests.rs
 0b2489f4735d7d03bf8698cad6fdc3ccf3ee481c  src-tauri/src/ctl/sessions_layout_support.rs

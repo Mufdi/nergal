@@ -24,7 +24,7 @@ fn scrub(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(cut(text, MAX_STRING)),
         Value::Array(items) => Value::Array(items.iter().map(scrub).collect()),
-        Value::Object(map) => Value::Object(scrub_map(map, false)),
+        Value::Object(map) => Value::Object(scrub_map(map, false, false)),
         other => other.clone(),
     }
 }
@@ -51,12 +51,15 @@ fn scrub_shells(shells: &[Value]) -> Value {
     )
 }
 
-fn scrub_map(map: &Map<String, Value>, keep_key: bool) -> Map<String, Value> {
+fn scrub_map(map: &Map<String, Value>, keep_key: bool, hides_content: bool) -> Map<String, Value> {
     map.iter()
         .map(|(name, value)| {
             let masked = looks_secret(name) && !(keep_key && name == "key");
             let value = match (name.as_str(), value) {
                 _ if masked => Value::String("***".into()),
+                ("content", Value::String(text)) if hides_content => {
+                    Value::String(format!("***({} bytes)", text.len()))
+                }
                 ("env_shells" | "suggestions", Value::Array(shells)) => scrub_shells(shells),
                 ("ordered_ids", Value::Array(ids)) => Value::String(format!("{} ids", ids.len())),
                 _ => scrub(value),
@@ -70,7 +73,11 @@ pub fn args_summary(command: &str, args: &Value) -> String {
     let names_a_setting = matches!(command, "settings.get" | "settings.set");
     let scrubbed = match args {
         Value::Object(map) => {
-            let mut out = scrub_map(map, names_a_setting);
+            let hides_content = matches!(
+                command,
+                "file.write" | "openspec.write" | "plan.save" | "conflict.resolve"
+            );
+            let mut out = scrub_map(map, names_a_setting, hides_content);
             let secret_setting = command == "settings.set"
                 && map
                     .get("key")

@@ -274,6 +274,62 @@ impl CtlHost for AppCtlHost {
         self.bridge.drain_deferred()
     }
 
+    async fn open_branch_session(
+        &self,
+        workspace_id: String,
+        branch: String,
+    ) -> Result<Session, String> {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = app.state::<SharedDb>();
+            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
+            let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
+            let agent_id = crate::agents::AgentId::claude_code();
+            let capabilities =
+                crate::commands::capabilities_for_agent_id(&agents, agent_id.as_str());
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            let (session, repo) = crate::commands::open_branch_session_core(
+                &db,
+                &workspace_id,
+                &branch,
+                ts,
+                capabilities,
+            )?;
+            agents.register_session(&session.id, agent_id);
+            crate::commands::extend_plan_watcher_for_session(
+                &agents,
+                &plan_watcher,
+                &session,
+                &repo,
+            );
+            Ok(session)
+        })
+        .await
+        .map_err(|e| format!("branch session task failed: {e}"))?
+    }
+
+    async fn cleanup_merged_session(
+        &self,
+        session_id: String,
+    ) -> Result<crate::commands::CleanupResult, String> {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = app.state::<SharedDb>();
+            let agents = app.state::<crate::agents::state::AgentRuntimeState>();
+            crate::commands::cleanup_merged_session_core(
+                &db,
+                &agents,
+                &crate::commands::AppCleanupEffects(app.clone()),
+                &session_id,
+            )
+        })
+        .await
+        .map_err(|e| format!("cleanup task failed: {e}"))?
+    }
+
     async fn create_session(&self, request: CreateSessionRequest) -> Result<Session, String> {
         let app = self.app.clone();
         tauri::async_runtime::spawn_blocking(move || {

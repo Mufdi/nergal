@@ -108,9 +108,22 @@ impl PlanManager {
         }
     }
 
-    pub fn set_review_plan(&mut self, _path: PathBuf, _content: String) {}
+    pub fn set_review_plan(&mut self, path: PathBuf, content: String) {
+        self.review_plan = Some(PlanFile {
+            path,
+            original: content.clone(),
+            content,
+        });
+    }
 
-    pub fn clear_review_plan(&mut self) {}
+    pub fn clear_review_plan(&mut self) {
+        self.review_plan = None;
+    }
+
+    /// The plan an agent is waiting on wins over whatever the plan list browsed last.
+    pub fn active_plan(&self) -> Option<&PlanFile> {
+        self.review_plan.as_ref().or(self.current_plan.as_ref())
+    }
 
     pub fn load_plan(&mut self, path: &Path) -> Result<()> {
         let content = std::fs::read_to_string(path)
@@ -181,7 +194,7 @@ impl PlanManager {
 
     /// Updates the in-memory content and writes edits to disk.
     pub fn save_edits(&mut self, content: String) -> Result<PathBuf> {
-        let Some(plan) = self.current_plan.as_mut() else {
+        let Some(plan) = self.review_plan.as_mut().or(self.current_plan.as_mut()) else {
             anyhow::bail!("no plan loaded to save edits to");
         };
 

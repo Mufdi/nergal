@@ -83,19 +83,39 @@ pub fn get_transcript(session_id: String) -> Result<Vec<TranscriptEntry>, String
         .ok_or("no home dir")?
         .join(".claude")
         .join("projects");
+    transcript_core(&projects_dir, &session_id, None)
+}
 
+pub(crate) fn valid_transcript_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Entries of the Claude transcript `<projects_dir>/*/<claude_session_id>.jsonl`; `tail` keeps
+/// only the last entries. The id is validated so it can never name a path.
+pub(crate) fn transcript_core(
+    projects_dir: &std::path::Path,
+    claude_session_id: &str,
+    tail: Option<usize>,
+) -> Result<Vec<TranscriptEntry>, String> {
+    if !valid_transcript_id(claude_session_id) {
+        return Err("invalid transcript id".into());
+    }
     if !projects_dir.exists() {
         return Ok(vec![]);
     }
 
-    for project_entry in std::fs::read_dir(&projects_dir).map_err(|e| e.to_string())? {
+    for project_entry in std::fs::read_dir(projects_dir).map_err(|e| e.to_string())? {
         let project_entry = project_entry.map_err(|e| e.to_string())?;
         let project_path = project_entry.path();
         if !project_path.is_dir() {
             continue;
         }
 
-        let transcript_path = project_path.join(format!("{session_id}.jsonl"));
+        let transcript_path = project_path.join(format!("{claude_session_id}.jsonl"));
         if !transcript_path.exists() {
             continue;
         }
@@ -112,30 +132,37 @@ pub fn get_transcript(session_id: String) -> Result<Vec<TranscriptEntry>, String
             };
 
             let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
-            if msg_type != "assistant" && msg_type != "human" {
+            if !matches!(msg_type, "assistant" | "human" | "user") {
                 continue;
             }
 
-            let role = msg_type.to_string();
-            let content = if let Some(msg) = val.get("message") {
-                if let Some(c) = msg.get("content") {
-                    extract_content(c)
-                } else {
-                    continue;
-                }
-            } else {
+            let Some(content) = val
+                .get("message")
+                .and_then(|msg| msg.get("content"))
+                .map(extract_content)
+            else {
                 continue;
             };
-
             if content.is_empty() {
                 continue;
             }
 
-            entries.push(TranscriptEntry { role, content });
+            entries.push(TranscriptEntry {
+                role: msg_type.to_string(),
+                content,
+            });
         }
 
+        if let Some(tail) = tail {
+            let skip = entries.len().saturating_sub(tail);
+            entries.drain(..skip);
+        }
         return Ok(entries);
     }
 
     Ok(vec![])
 }
+
+#[cfg(test)]
+#[path = "transcript_core_tests.rs"]
+mod transcript_core_tests;

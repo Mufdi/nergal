@@ -66,6 +66,7 @@ async fn delete_one_task_asks() {
     assert_eq!(reason(&denied), "confirmation_denied", "{denied}");
     assert_eq!(visible(&gf), ["T1", "T2"]);
 
+    let gf = setup(ON);
     gf.allow();
     let allowed = gf
         .run(&caller("S1"), "task.delete", json!({"task_id": "T1"}))

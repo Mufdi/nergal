@@ -8,7 +8,7 @@
     "id": "FRI-689",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
     "rounds": 3,
@@ -30,5 +30,12 @@
     "planner_default_reject_label": "plan.reject is labeled by caller kind (agent session, external terminal, unattributed) instead of requiring a dialog (iprev rounds 2 and 3 decision).",
     "planner_default_agent_config_refused": "ctl writes to project-local agent config (.claude except plans, .codex, .agents, AGENTS.md, CLAUDE.md, .mcp.json) are refused, not behind a dialog (iprev round 3 decision)."
   },
-  "events": []
+  "events": [
+    {
+      "type": "revalidated",
+      "date": "2026-12-14",
+      "findings": "B0 done by the Red writer as tasks 0.1/0.3 (implementation.md 'Phase 0 result (2026-12-14)'); build added two code fixes found by locked tests (branch.delete restore record path, ship staging kept GUI-only); user had already chosen to build",
+      "iprev": "REVISE at cap (3 rounds), last findings applied"
+    }
+  ]
 }

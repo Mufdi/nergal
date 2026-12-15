@@ -5,6 +5,7 @@ pub mod git_files;
 pub mod layout;
 pub mod refs;
 pub mod resolve;
+pub mod schemas;
 pub mod session;
 pub mod session_ops;
 pub mod settable;
@@ -45,7 +46,7 @@ pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
         "workspace.set-openspec-dir" | "workspace.set-plans-dir" => {
             absolute_path(command, args, "dir")
         }
-        _ => Ok(()),
+        _ => git_files::check_args(command, args),
     }
 }
 
@@ -158,3 +159,6 @@ mod file_tests;
 
 #[cfg(test)]
 mod search_tests;
+
+#[cfg(test)]
+mod plan_content_tests;

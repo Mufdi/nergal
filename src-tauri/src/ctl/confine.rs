@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::CtlError;
+use crate::fs_guard::resolve_within_base;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfinementDirs {
@@ -27,31 +28,113 @@ pub enum Mode {
     Write,
 }
 
-fn not_implemented() -> CtlError {
-    CtlError::new("not_implemented", "path confinement is not built yet")
+fn denied(what: &str) -> CtlError {
+    CtlError::new("path_denied", what.to_string())
 }
 
-pub fn protected_roots_from(_dirs: &ConfinementDirs) -> Vec<PathBuf> {
-    Vec::new()
+fn canonical_or_lexical(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn protected_roots_from(dirs: &ConfinementDirs) -> Vec<PathBuf> {
+    let home = &dirs.home;
+    [
+        dirs.config_dir.clone(),
+        dirs.data_dir.clone(),
+        dirs.ipc_dir.clone(),
+        home.join(".claude"),
+        home.join(".codex"),
+        home.join(".config"),
+        home.join(".ssh"),
+        home.join(".gnupg"),
+        home.join(".nergal-active"),
+    ]
+    .iter()
+    .map(|root| canonical_or_lexical(root))
+    .collect()
 }
 
 pub fn protected_roots() -> Vec<PathBuf> {
-    Vec::new()
+    protected_roots_from(&ConfinementDirs::from_process())
+}
+
+const AGENT_CONFIG_DIRS: [&str; 3] = [".claude", ".codex", ".agents"];
+const AGENT_CONFIG_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", ".mcp.json"];
+
+fn first_component(path: &Path) -> Option<&std::ffi::OsStr> {
+    path.components().next().map(|c| c.as_os_str())
+}
+
+fn deny_agent_config(rel: &Path) -> Result<(), CtlError> {
+    let mut parts = rel.components().map(|c| c.as_os_str());
+    let Some(first) = parts.next() else {
+        return Ok(());
+    };
+    let first = first.to_string_lossy();
+    if AGENT_CONFIG_DIRS.contains(&first.as_ref()) {
+        let in_plans = first == ".claude" && parts.next().is_some_and(|p| p == "plans");
+        if !in_plans {
+            return Err(denied("agent configuration files are read-only for agents"));
+        }
+    }
+    if rel.components().count() == 1 && AGENT_CONFIG_FILES.contains(&first.as_ref()) {
+        return Err(denied("agent configuration files are read-only for agents"));
+    }
+    Ok(())
 }
 
 pub fn resolve_confined_with(
-    _roots: &[PathBuf],
-    _dirs: &ConfinementDirs,
-    _root: &Path,
-    _rel: &str,
-    _mode: Mode,
-    _exempt_base: Option<&Path>,
+    roots: &[PathBuf],
+    dirs: &ConfinementDirs,
+    root: &Path,
+    rel: &str,
+    mode: Mode,
+    exempt_base: Option<&Path>,
 ) -> Result<PathBuf, CtlError> {
-    Err(not_implemented())
+    let target = resolve_within_base(root, rel).map_err(|m| denied(&m))?;
+    let canonical_root = canonical_or_lexical(root);
+
+    let claude_root = canonical_or_lexical(&dirs.home.join(".claude"));
+    let exempt = exempt_base.map(canonical_or_lexical);
+    for protected in roots {
+        if !target.starts_with(protected) {
+            continue;
+        }
+        let waived = *protected == claude_root
+            && exempt.as_ref().is_some_and(|base| target.starts_with(base));
+        if !waived {
+            return Err(denied("that path is protected"));
+        }
+    }
+
+    if mode == Mode::Write {
+        let relative = target.strip_prefix(&canonical_root).unwrap_or(&target);
+        if relative.components().any(|c| c.as_os_str() == ".git") {
+            return Err(denied("writing inside .git is not allowed"));
+        }
+        deny_agent_config(relative)?;
+        let home = canonical_or_lexical(&dirs.home);
+        if home.starts_with(&canonical_root)
+            && let Ok(below_home) = target.strip_prefix(&home)
+            && first_component(below_home).is_some_and(|c| c.to_string_lossy().starts_with('.'))
+        {
+            return Err(denied(
+                "writing dotfiles in the home directory is not allowed",
+            ));
+        }
+    }
+    Ok(target)
 }
 
-pub fn resolve_confined(_root: &Path, _rel: &str, _mode: Mode) -> Result<PathBuf, CtlError> {
-    Err(not_implemented())
+pub fn resolve_confined(root: &Path, rel: &str, mode: Mode) -> Result<PathBuf, CtlError> {
+    resolve_confined_with(
+        &protected_roots(),
+        &ConfinementDirs::from_process(),
+        root,
+        rel,
+        mode,
+        None,
+    )
 }
 
 #[cfg(test)]

@@ -134,12 +134,26 @@ pub(crate) fn delete_local_branch_core(
     expected_sha: &str,
     record: &Path,
 ) -> Result<LocalBranchDelete, String> {
+    delete_local_branch_core_with(db, workspace_id, branch, expected_sha, record, &|| {})
+}
+
+/// `before_lock` runs after the repository is known and before its lock is taken, so a test
+/// can hold the lock and observe that the delete waits without holding the database.
+pub(crate) fn delete_local_branch_core_with(
+    db: &SharedDb,
+    workspace_id: &str,
+    branch: &str,
+    expected_sha: &str,
+    record: &Path,
+    before_lock: &dyn Fn(),
+) -> Result<LocalBranchDelete, String> {
     if nergal_slug(branch).is_none() {
         return Ok(LocalBranchDelete::Kept {
             message: format!("Branch {branch} kept: not a Nergal branch name"),
         });
     }
     let repo = repo_path_of(db, workspace_id)?;
+    before_lock();
     let lock = branch_repo_lock(&repo);
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -276,7 +290,13 @@ pub(crate) fn open_branch_session_core(
     }
 
     let worktree = add_worktree_for_branch(&repo, slug).map_err(|e| e.to_string())?;
-    let session_id = format!("{}-{ts}", workspace_id.chars().take(6).collect::<String>());
+    let stamp = crate::mcp::worktree_sessions::BuildStamp::next_with_ts(ts);
+    let session_id = format!(
+        "{}-{}-{}",
+        workspace_id.chars().take(6).collect::<String>(),
+        stamp.ts,
+        stamp.n
+    );
     let session = build_new_session(
         session_id,
         slug.to_string(),
@@ -311,12 +331,16 @@ pub async fn list_local_branches(
     workspace_id: String,
 ) -> Result<Vec<LocalBranchRow>, String> {
     let db = db.inner().clone();
-    blocking(move || {
-        let repo = repo_path_of(&db, &workspace_id)?;
-        let owners = owners_of(&db, &workspace_id)?;
-        local_branch_rows(&repo, &owners)
-    })
-    .await
+    blocking(move || list_local_branches_core(&db, &workspace_id)).await
+}
+
+pub(crate) fn list_local_branches_core(
+    db: &SharedDb,
+    workspace_id: &str,
+) -> Result<Vec<LocalBranchRow>, String> {
+    let repo = repo_path_of(db, workspace_id)?;
+    let owners = owners_of(db, workspace_id)?;
+    local_branch_rows(&repo, &owners)
 }
 
 #[tauri::command]
@@ -326,22 +350,26 @@ pub async fn get_branch_commits(
     branch: String,
 ) -> Result<Vec<CommitEntry>, String> {
     let db = db.inner().clone();
-    blocking(move || {
-        if nergal_slug(&branch).is_none() {
-            return Err(format!("{branch} is not a Nergal branch name"));
-        }
-        let repo = repo_path_of(&db, &workspace_id)?;
-        let target = owners_of(&db, &workspace_id)?
-            .into_iter()
-            .find(|o| o.branch == branch)
-            .and_then(|o| o.merge_target);
-        let BranchState::Exists { sha } = branch_state(&repo, &branch) else {
-            return Err(format!("Branch {branch} does not exist"));
-        };
-        pending_commits(&repo, &sha, target.as_deref(), BRANCH_COMMITS_LIMIT)
-            .map_err(|e| e.to_string())
-    })
-    .await
+    blocking(move || branch_commits_core(&db, &workspace_id, &branch)).await
+}
+
+pub(crate) fn branch_commits_core(
+    db: &SharedDb,
+    workspace_id: &str,
+    branch: &str,
+) -> Result<Vec<CommitEntry>, String> {
+    if nergal_slug(branch).is_none() {
+        return Err(format!("{branch} is not a Nergal branch name"));
+    }
+    let repo = repo_path_of(db, workspace_id)?;
+    let target = owners_of(db, workspace_id)?
+        .into_iter()
+        .find(|o| o.branch == branch)
+        .and_then(|o| o.merge_target);
+    let BranchState::Exists { sha } = branch_state(&repo, branch) else {
+        return Err(format!("Branch {branch} does not exist"));
+    };
+    pending_commits(&repo, &sha, target.as_deref(), BRANCH_COMMITS_LIMIT).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -351,11 +379,16 @@ pub async fn get_scoped_commit_files(
     hash: String,
 ) -> Result<Vec<String>, String> {
     let db = db.inner().clone();
-    blocking(move || {
-        let base = scope_base(&db, &scope)?;
-        commit_files(&base, &hash).map_err(|e| e.to_string())
-    })
-    .await
+    blocking(move || scoped_commit_files_core(&db, &scope, &hash)).await
+}
+
+pub(crate) fn scoped_commit_files_core(
+    db: &SharedDb,
+    scope: &CommitScope,
+    hash: &str,
+) -> Result<Vec<String>, String> {
+    let base = scope_base(db, scope)?;
+    commit_files(&base, hash).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -366,16 +399,22 @@ pub async fn get_commit_file_diff(
     file_path: String,
 ) -> Result<DiffResponse, String> {
     let db = db.inner().clone();
-    blocking(move || {
-        let base = scope_base(&db, &scope)?;
-        let diff_text = commit_file_diff(&base, &hash, &file_path).map_err(|e| e.to_string())?;
-        Ok(DiffResponse {
-            file_path,
-            diff_text,
-            is_new: false,
-        })
+    blocking(move || commit_file_diff_core(&db, &scope, &hash, &file_path)).await
+}
+
+pub(crate) fn commit_file_diff_core(
+    db: &SharedDb,
+    scope: &CommitScope,
+    hash: &str,
+    file_path: &str,
+) -> Result<DiffResponse, String> {
+    let base = scope_base(db, scope)?;
+    let diff_text = commit_file_diff(&base, hash, file_path).map_err(|e| e.to_string())?;
+    Ok(DiffResponse {
+        file_path: file_path.to_string(),
+        diff_text,
+        is_new: false,
     })
-    .await
 }
 
 #[tauri::command]
@@ -419,18 +458,6 @@ pub async fn delete_local_branch(
         )
     })
     .await
-}
-
-#[allow(dead_code)]
-pub(crate) fn delete_local_branch_core_with(
-    _db: &SharedDb,
-    _workspace_id: &str,
-    _branch: &str,
-    _expected_sha: &str,
-    _record: &Path,
-    _before_lock: &dyn Fn(),
-) -> Result<LocalBranchDelete, String> {
-    Err("not implemented".to_string())
 }
 
 #[cfg(test)]

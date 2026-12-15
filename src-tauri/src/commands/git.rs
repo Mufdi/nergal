@@ -42,9 +42,13 @@ pub fn resolve_repo_root(path: String) -> Option<String> {
 
 #[tauri::command]
 pub fn list_branches(db: State<'_, SharedDb>, workspace_id: String) -> Result<Vec<String>, String> {
+    branches_core(db.inner(), &workspace_id)
+}
+
+pub(crate) fn branches_core(db: &SharedDb, workspace_id: &str) -> Result<Vec<String>, String> {
     let repo_path = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        db.workspace_repo_path(&workspace_id)
+        db.workspace_repo_path(workspace_id)
             .map_err(|e| e.to_string())?
             .ok_or("workspace not found")?
     };
@@ -68,28 +72,25 @@ pub fn get_file_diff(
     session_id: String,
     file_path: String,
 ) -> Result<DiffResponse, String> {
+    file_diff_core(db.inner(), &session_id, &file_path)
+}
+
+pub(crate) fn file_diff_core(
+    db: &SharedDb,
+    session_id: &str,
+    file_path: &str,
+) -> Result<DiffResponse, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
-            return Err("session not found".into());
-        };
-
-        if let Some(ref wt) = session.worktree_path {
-            wt.clone()
-        } else {
-            db.workspace_repo_path(&session.workspace_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("workspace not found")?
-        }
+        resolve_session_cwd(&db, session_id)?
     };
 
-    let diff_text = crate::worktree::file_diff(&cwd, &file_path).map_err(|e| e.to_string())?;
+    let diff_text = crate::worktree::file_diff(&cwd, file_path).map_err(|e| e.to_string())?;
 
     let is_new = diff_text.contains("new file mode") || diff_text.contains("/dev/null");
 
     Ok(DiffResponse {
-        file_path,
+        file_path: file_path.to_string(),
         diff_text,
         is_new,
     })
@@ -103,20 +104,16 @@ pub fn get_session_changed_files(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<Vec<crate::worktree::ChangedFile>, String> {
+    changed_files_core(db.inner(), &session_id)
+}
+
+pub(crate) fn changed_files_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<Vec<crate::worktree::ChangedFile>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
-            return Err("session not found".into());
-        };
-
-        if let Some(ref wt) = session.worktree_path {
-            wt.clone()
-        } else {
-            db.workspace_repo_path(&session.workspace_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("workspace not found")?
-        }
+        resolve_session_cwd(&db, session_id)?
     };
 
     crate::worktree::changed_files(&cwd).map_err(|e| e.to_string())
@@ -144,7 +141,10 @@ pub async fn get_session_git_info(
     blocking(move || get_session_git_info_blocking(&db, session_id)).await
 }
 
-fn get_session_git_info_blocking(db: &SharedDb, session_id: String) -> Result<GitInfo, String> {
+pub(crate) fn get_session_git_info_blocking(
+    db: &SharedDb,
+    session_id: String,
+) -> Result<GitInfo, String> {
     let (wt_path, worktree_branch_fallback, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
 
@@ -300,6 +300,10 @@ pub async fn get_git_status(
     blocking(move || get_git_status_blocking(&db, session_id)).await
 }
 
+pub(crate) fn git_status_core(db: &SharedDb, session_id: &str) -> Result<GitFullStatus, String> {
+    get_git_status_blocking(db, session_id.to_string())
+}
+
 fn get_git_status_blocking(db: &SharedDb, session_id: String) -> Result<GitFullStatus, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
@@ -323,16 +327,24 @@ pub fn git_rename_branch(
     session_id: String,
     new_name: String,
 ) -> Result<(), String> {
+    rename_branch_core(db.inner(), &session_id, &new_name)
+}
+
+pub(crate) fn rename_branch_core(
+    db: &SharedDb,
+    session_id: &str,
+    new_name: &str,
+) -> Result<(), String> {
     let trimmed = new_name.trim();
     if trimmed.is_empty() {
         return Err("branch name is empty".into());
     }
     let (cwd, has_worktree_branch) = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
             return Err("session not found".into());
         };
-        let cwd = resolve_session_cwd(&db, &session_id)?;
+        let cwd = resolve_session_cwd(&db, session_id)?;
         (cwd, session.worktree_branch.is_some())
     }; // guard dropped here
 
@@ -346,11 +358,11 @@ pub fn git_rename_branch(
         // this was unlocked for the rename.
         let db = db.lock().map_err(|e| e.to_string())?;
         if db
-            .find_session(&session_id)
+            .find_session(session_id)
             .map_err(|e| e.to_string())?
             .is_some()
         {
-            db.update_worktree_branch(&session_id, trimmed)
+            db.update_worktree_branch(session_id, trimmed)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -363,11 +375,32 @@ pub fn git_stage_file(
     session_id: String,
     path: String,
 ) -> Result<(), String> {
+    stage_core(db.inner(), &session_id, Some(&path), false)
+}
+
+fn exactly_one_selector(path: Option<&str>, all: bool) -> Result<(), String> {
+    if path.is_some() == all {
+        return Err("pass exactly one of `path` or `all`".to_string());
+    }
+    Ok(())
+}
+
+pub(crate) fn stage_core(
+    db: &SharedDb,
+    session_id: &str,
+    path: Option<&str>,
+    all: bool,
+) -> Result<(), String> {
+    exactly_one_selector(path, all)?;
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::stage_file(&cwd, &path).map_err(|e| e.to_string())
+    match path {
+        Some(path) => crate::worktree::stage_file(&cwd, path),
+        None => crate::worktree::stage_all(&cwd),
+    }
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -376,29 +409,35 @@ pub fn git_unstage_file(
     session_id: String,
     path: String,
 ) -> Result<(), String> {
+    unstage_core(db.inner(), &session_id, Some(&path), false)
+}
+
+pub(crate) fn unstage_core(
+    db: &SharedDb,
+    session_id: &str,
+    path: Option<&str>,
+    all: bool,
+) -> Result<(), String> {
+    exactly_one_selector(path, all)?;
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::unstage_file(&cwd, &path).map_err(|e| e.to_string())
+    match path {
+        Some(path) => crate::worktree::unstage_file(&cwd, path),
+        None => crate::worktree::unstage_all(&cwd),
+    }
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn git_stage_all(db: State<'_, SharedDb>, session_id: String) -> Result<(), String> {
-    let cwd = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
-    };
-    crate::worktree::stage_all(&cwd).map_err(|e| e.to_string())
+    stage_core(db.inner(), &session_id, None, true)
 }
 
 #[tauri::command]
 pub fn git_unstage_all(db: State<'_, SharedDb>, session_id: String) -> Result<(), String> {
-    let cwd = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
-    };
-    crate::worktree::unstage_all(&cwd).map_err(|e| e.to_string())
+    unstage_core(db.inner(), &session_id, None, true)
 }
 
 #[tauri::command]
@@ -411,7 +450,7 @@ pub async fn git_commit(
     blocking(move || git_commit_blocking(&db, session_id, message)).await
 }
 
-fn git_commit_blocking(
+pub(crate) fn git_commit_blocking(
     db: &SharedDb,
     session_id: String,
     message: String,
@@ -432,7 +471,14 @@ pub async fn git_stash_list(
     blocking(move || git_stash_list_blocking(&db, session_id)).await
 }
 
-fn git_stash_list_blocking(
+pub(crate) fn stash_list_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<Vec<crate::worktree::StashEntry>, String> {
+    git_stash_list_blocking(db, session_id.to_string())
+}
+
+pub(crate) fn git_stash_list_blocking(
     db: &SharedDb,
     session_id: String,
 ) -> Result<Vec<crate::worktree::StashEntry>, String> {
@@ -449,11 +495,19 @@ pub fn git_stash_create(
     session_id: String,
     message: String,
 ) -> Result<(), String> {
+    stash_create_core(db.inner(), &session_id, &message)
+}
+
+pub(crate) fn stash_create_core(
+    db: &SharedDb,
+    session_id: &str,
+    message: &str,
+) -> Result<(), String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::stash_create(&cwd, &message).map_err(|e| e.to_string())
+    crate::worktree::stash_create(&cwd, message).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -462,9 +516,17 @@ pub fn git_stash_apply(
     session_id: String,
     index: u32,
 ) -> Result<crate::worktree::StashApplyOutcome, String> {
+    stash_apply_core(db.inner(), &session_id, index)
+}
+
+pub(crate) fn stash_apply_core(
+    db: &SharedDb,
+    session_id: &str,
+    index: u32,
+) -> Result<crate::worktree::StashApplyOutcome, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     crate::worktree::stash_apply(&cwd, index).map_err(|e| e.to_string())
 }
@@ -475,9 +537,17 @@ pub fn git_stash_pop(
     session_id: String,
     index: u32,
 ) -> Result<crate::worktree::StashApplyOutcome, String> {
+    stash_pop_core(db.inner(), &session_id, index)
+}
+
+pub(crate) fn stash_pop_core(
+    db: &SharedDb,
+    session_id: &str,
+    index: u32,
+) -> Result<crate::worktree::StashApplyOutcome, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     crate::worktree::stash_pop(&cwd, index).map_err(|e| e.to_string())
 }
@@ -488,9 +558,13 @@ pub fn git_stash_drop(
     session_id: String,
     index: u32,
 ) -> Result<(), String> {
+    stash_drop_core(db.inner(), &session_id, index)
+}
+
+pub(crate) fn stash_drop_core(db: &SharedDb, session_id: &str, index: u32) -> Result<(), String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     crate::worktree::stash_drop(&cwd, index).map_err(|e| e.to_string())
 }
@@ -501,9 +575,17 @@ pub fn git_stash_show(
     session_id: String,
     index: u32,
 ) -> Result<Vec<String>, String> {
+    stash_show_core(db.inner(), &session_id, index)
+}
+
+pub(crate) fn stash_show_core(
+    db: &SharedDb,
+    session_id: &str,
+    index: u32,
+) -> Result<Vec<String>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     crate::worktree::stash_show(&cwd, index).map_err(|e| e.to_string())
 }
@@ -515,11 +597,20 @@ pub fn git_stash_branch(
     index: u32,
     branch_name: String,
 ) -> Result<(), String> {
+    stash_branch_core(db.inner(), &session_id, index, &branch_name)
+}
+
+pub(crate) fn stash_branch_core(
+    db: &SharedDb,
+    session_id: &str,
+    index: u32,
+    branch_name: &str,
+) -> Result<(), String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::stash_branch(&cwd, index, &branch_name).map_err(|e| e.to_string())
+    crate::worktree::stash_branch(&cwd, index, branch_name).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -532,7 +623,7 @@ pub async fn get_recent_commits(
     blocking(move || get_recent_commits_blocking(&db, session_id, count)).await
 }
 
-fn get_recent_commits_blocking(
+pub(crate) fn get_recent_commits_blocking(
     db: &SharedDb,
     session_id: String,
     count: u32,
@@ -584,11 +675,19 @@ pub fn pull_target_into_session(
     session_id: String,
     target: String,
 ) -> Result<Vec<String>, String> {
+    pull_target_core(db.inner(), &session_id, &target)
+}
+
+pub(crate) fn pull_target_core(
+    db: &SharedDb,
+    session_id: &str,
+    target: &str,
+) -> Result<Vec<String>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::pull_target_into_worktree(&cwd, &target).map_err(|e| e.to_string())
+    crate::worktree::pull_target_into_worktree(&cwd, target).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -597,7 +696,7 @@ pub async fn git_push(db: State<'_, SharedDb>, session_id: String) -> Result<boo
     blocking(move || git_push_blocking(&db, session_id)).await
 }
 
-fn git_push_blocking(db: &SharedDb, session_id: String) -> Result<bool, String> {
+pub(crate) fn git_push_blocking(db: &SharedDb, session_id: String) -> Result<bool, String> {
     let (cwd, branch) = {
         let db = db.lock().map_err(|e| e.to_string())?;
         (
@@ -606,134 +705,6 @@ fn git_push_blocking(db: &SharedDb, session_id: String) -> Result<bool, String> 
         )
     };
     crate::worktree::push(&cwd, &branch).map_err(|e| e.to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn git_status_core(_db: &SharedDb, _session_id: &str) -> Result<GitFullStatus, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn changed_files_core(
-    _db: &SharedDb,
-    _session_id: &str,
-) -> Result<Vec<crate::worktree::ChangedFile>, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn file_diff_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _file_path: &str,
-) -> Result<DiffResponse, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stage_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _path: Option<&str>,
-    _all: bool,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn unstage_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _path: Option<&str>,
-    _all: bool,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn rename_branch_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _new_name: &str,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_list_core(
-    _db: &SharedDb,
-    _session_id: &str,
-) -> Result<Vec<crate::worktree::StashEntry>, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_create_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _message: &str,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_apply_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _index: u32,
-) -> Result<crate::worktree::StashApplyOutcome, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_pop_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _index: u32,
-) -> Result<crate::worktree::StashApplyOutcome, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_drop_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _index: u32,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_show_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _index: u32,
-) -> Result<Vec<String>, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn stash_branch_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _index: u32,
-    _branch_name: &str,
-) -> Result<(), String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn pull_target_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _target: &str,
-) -> Result<Vec<String>, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn branches_core(_db: &SharedDb, _workspace_id: &str) -> Result<Vec<String>, String> {
-    Err("not implemented".to_string())
 }
 
 #[cfg(test)]

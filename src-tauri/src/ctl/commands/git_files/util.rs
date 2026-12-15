@@ -1,0 +1,156 @@
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::emit_domain;
+use crate::ctl::CtlError;
+use crate::ctl::commands::blocking::{Pool, run_effect, run_read};
+use crate::ctl::commands::resolve::{ResolvedSession, resolve_session};
+use crate::ctl::confine::{self, Mode};
+use crate::mcp::{CallerInfo, DaemonContext};
+
+pub(super) type Out = Result<Value, CtlError>;
+
+pub(super) const OUTPUT_LIMIT: usize = 1024 * 1024;
+
+pub(super) fn invalid(message: impl Into<String>) -> CtlError {
+    CtlError::new("invalid_args", message)
+}
+
+pub(super) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str)
+}
+
+pub(super) fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, CtlError> {
+    arg_str(args, key).ok_or_else(|| invalid(format!("`{key}` is required")))
+}
+
+pub(super) fn arg_u64(args: &Value, key: &str) -> Option<u64> {
+    args.get(key).and_then(Value::as_u64)
+}
+
+pub(super) fn need_u32(args: &Value, key: &str) -> Result<u32, CtlError> {
+    arg_u64(args, key)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| invalid(format!("`{key}` is required")))
+}
+
+pub(super) fn json_of<T: Serialize>(value: &T) -> Out {
+    serde_json::to_value(value).map_err(|e| CtlError::new("internal", e.to_string()))
+}
+
+pub(super) fn with_session(mut value: Value, session_id: &str) -> Value {
+    match value.as_object_mut() {
+        Some(map) => {
+            map.insert("session_id".into(), json!(session_id));
+            value
+        }
+        None => json!({"session_id": session_id, "value": value}),
+    }
+}
+
+pub(super) fn db(ctx: &DaemonContext) -> crate::db::SharedDb {
+    ctx.db.clone()
+}
+
+/// Resolves the target and refuses when it differs from what the dialog showed.
+pub(super) fn session(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    pin: Option<&Value>,
+) -> Result<ResolvedSession, CtlError> {
+    let resolved = resolve_session(ctx, caller, args)?;
+    if let Some(pin) = pin.filter(|pin| pin.get("cwd").is_some()) {
+        let same = pin["session_id"] == json!(resolved.id)
+            && pin["cwd"] == json!(resolved.cwd)
+            && pin["worktree_branch"] == json!(resolved.worktree_branch);
+        if !same {
+            return Err(CtlError::new(
+                "target_changed",
+                "the session changed after the dialog was shown",
+            ));
+        }
+    }
+    Ok(resolved)
+}
+
+pub(super) async fn read<T: Send + 'static>(
+    ctx: &DaemonContext,
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, CtlError> {
+    run_read(&ctx.ctl.pools, Pool::Local, cwd, work).await
+}
+
+pub(super) async fn network<T: Send + 'static>(
+    ctx: &DaemonContext,
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, CtlError> {
+    run_read(&ctx.ctl.pools, Pool::Network, cwd, work).await
+}
+
+pub(super) async fn effect<T: Send + 'static>(
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, CtlError> {
+    run_effect(cwd, work).await
+}
+
+pub(super) fn changed(ctx: &DaemonContext, domain: &str, session_id: &str) {
+    emit_domain(&*ctx.ctl.host, domain, Some(session_id), None, None);
+}
+
+pub(super) fn cut_output(text: &str) -> (String, bool) {
+    let (cut, truncated) = crate::ctl::commands::blocking::cut_text(text, OUTPUT_LIMIT);
+    let truncated = truncated || cut.len() >= OUTPUT_LIMIT;
+    (cut, truncated)
+}
+
+pub(super) fn confine_path(
+    ctx: &DaemonContext,
+    root: &Path,
+    rel: &str,
+    mode: Mode,
+) -> Result<PathBuf, CtlError> {
+    let roots = confine::protected_roots_from(&ctx.ctl.confinement);
+    confine::resolve_confined_with(&roots, &ctx.ctl.confinement, root, rel, mode, None)
+}
+
+pub(super) fn relative_to(root: &Path, target: &Path) -> String {
+    let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    target
+        .strip_prefix(&root)
+        .unwrap_or(target)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Core errors carry their category as a `tag:` prefix or a well-known phrase; the envelope
+/// reason is what an agent branches on.
+pub(super) fn retag(error: CtlError) -> CtlError {
+    if error.reason != "failed" {
+        return error;
+    }
+    let message = error.message.clone();
+    for (prefix, reason) in [("not_text:", "not_text"), ("too_large:", "too_large")] {
+        if let Some(rest) = message.strip_prefix(prefix) {
+            return CtlError::new(reason, rest.trim().to_string());
+        }
+    }
+    if message.starts_with("unknown editor:") {
+        return CtlError::new("unknown_editor", message);
+    }
+    if message.contains("not found in PATH") {
+        return CtlError::new("editor_unavailable", message);
+    }
+    if message.contains("timed out") {
+        return CtlError::new("command_timeout", message);
+    }
+    if message.contains("path escapes") {
+        return CtlError::new("path_denied", message);
+    }
+    error
+}

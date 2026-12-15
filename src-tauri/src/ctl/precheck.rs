@@ -128,6 +128,15 @@ pub async fn run(
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
         Precheck::UiAction => ui_action(ctx, args).await,
         Precheck::RenameSession => rename_session(ctx, caller, args),
+        Precheck::FrontendReady
+        | Precheck::ResolveSession
+        | Precheck::ResolvePath
+        | Precheck::PlanReview
+        | Precheck::PlanTarget
+        | Precheck::Cleanup
+        | Precheck::GhAvailable => {
+            super::commands::git_files::prechecks::run(ctx, caller, check, args).await
+        }
     }
 }
 

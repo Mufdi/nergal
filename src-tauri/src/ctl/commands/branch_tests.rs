@@ -22,7 +22,11 @@ fn listed_sha(listing: &serde_json::Value, branch: &str) -> String {
 #[tokio::test]
 async fn list_then_delete_with_the_listed_sha() {
     let (gf, repo) = setup();
-    git(&repo, &["branch", "nergal/old"]);
+    git(&repo, &["checkout", "-q", "-b", "nergal/old"]);
+    std::fs::write(repo.join("old.txt"), "old\n").unwrap();
+    git(&repo, &["add", "old.txt"]);
+    git(&repo, &["commit", "-q", "-m", "old work"]);
+    git(&repo, &["checkout", "-q", "main"]);
     let listing = gf
         .run(&caller("S1"), "branch.list", json!({"workspace_id": "W1"}))
         .await;

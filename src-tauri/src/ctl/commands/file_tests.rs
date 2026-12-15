@@ -80,6 +80,7 @@ async fn write_asks_while_free_mode_is_off() {
     assert_eq!(reason(&denied), "confirmation_denied", "{denied}");
     assert!(!repo.join("new").exists());
 
+    let (gf, repo) = setup(ON);
     gf.allow();
     let allowed = gf
         .run(

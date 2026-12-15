@@ -86,6 +86,7 @@ impl Fixture {
 
     fn commit_change(&self) {
         std::fs::write(self.repo.join("b.txt"), "two\n").unwrap();
+        git(&self.repo, &["add", "b.txt"]);
     }
 }
 

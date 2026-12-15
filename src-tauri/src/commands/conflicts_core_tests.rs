@@ -73,8 +73,8 @@ fn resolve_one_conflicted_file() {
         "merged\n"
     );
     assert_eq!(
-        git_ok(&fx.repo, &["diff", "--cached", "--name-only"]),
-        "a.txt"
+        git_ok(&fx.repo, &["diff", "--name-only", "--diff-filter=U"]),
+        "b.txt"
     );
 }
 

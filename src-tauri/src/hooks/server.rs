@@ -1482,16 +1482,127 @@ fn release_plan_review(path: Option<PathBuf>) {
 #[cfg(not(unix))]
 fn release_plan_review(_path: Option<PathBuf>) {}
 
-#[allow(dead_code)]
-pub(crate) fn handle_plan_review(
-    _emit: &dyn Fn(&str, serde_json::Value),
-    _db: &SharedDb,
-    _plan_state: &SharedPlanState,
-    _agent_state: &AgentRuntimeState,
-    _event: &HookEvent,
-    _nergal_session_id: Option<&str>,
-    _ipc_dir: Option<&std::path::Path>,
+/// Stores the plan an ExitPlanMode hook delivered, keyed by the Nergal session id so ctl and the
+/// panel read the same slot, and registers the review FIFO only after the review plan is in place.
+pub(crate) fn close_plan_review(
+    agent_state: &AgentRuntimeState,
+    plan_state: &SharedPlanState,
+    nergal_session_id: &str,
 ) {
+    release_plan_review(
+        agent_state
+            .claude_code
+            .release_pending_plan_fifo(nergal_session_id),
+    );
+    if let Ok(mut state) = plan_state.lock() {
+        state.get_or_create(nergal_session_id).clear_review_plan();
+    }
+}
+
+pub(crate) fn handle_plan_review(
+    emit: &dyn Fn(&str, serde_json::Value),
+    db: &SharedDb,
+    plan_state: &SharedPlanState,
+    agent_state: &AgentRuntimeState,
+    event: &HookEvent,
+    nergal_session_id: Option<&str>,
+    ipc_dir: Option<&std::path::Path>,
+) {
+    let (tool_input, session_id, fifo_path) = match event {
+        HookEvent::PreToolUse {
+            tool_name,
+            tool_input,
+            session_id,
+            ..
+        } if tool_name == "ExitPlanMode" => (tool_input, session_id, None),
+        HookEvent::PlanReview {
+            tool_input,
+            session_id,
+            fifo_path,
+            ..
+        } => (tool_input, session_id, Some(fifo_path)),
+        _ => return,
+    };
+    let key = nergal_session_id.unwrap_or(session_id);
+    let reviewing = fifo_path.is_some();
+
+    let mut resolved = None;
+    if let Ok(mut state) = plan_state.lock() {
+        let mut dirs = cc_plan_dirs(db, nergal_session_id);
+        let runtime_dir = state.get_or_create(key).plans_dir.clone();
+        if !dirs.contains(&runtime_dir) {
+            dirs.push(runtime_dir);
+        }
+        if let Some((path, content)) = resolve_active_plan(tool_input, &dirs) {
+            let runtime = state.get_or_create(key);
+            runtime.set_plan(path.clone(), content.clone());
+            if reviewing {
+                runtime.set_review_plan(path.clone(), content.clone());
+            }
+            resolved = Some((path, content));
+        }
+    }
+
+    let decision_path = fifo_path.map(|fifo_path| {
+        tracing::debug!("PlanReview: fifo_path={fifo_path}");
+        register_review_fifo(agent_state, nergal_session_id, fifo_path, ipc_dir)
+    });
+
+    match resolved {
+        Some((path, content)) => {
+            let mut payload = serde_json::json!({
+                "path": path.display().to_string(),
+                "content": content,
+                "session_id": key,
+            });
+            if let Some(decision_path) = decision_path {
+                payload["decision_path"] = serde_json::Value::String(decision_path);
+            }
+            emit("plan:ready", payload);
+        }
+        None if reviewing => tracing::warn!(
+            "PlanReview: no active plan resolved, the hook waits with no review in the panel"
+        ),
+        None => {}
+    }
+}
+
+#[cfg(unix)]
+fn register_review_fifo(
+    agent_state: &AgentRuntimeState,
+    nergal_session_id: Option<&str>,
+    fifo_path: &str,
+    ipc_dir: Option<&std::path::Path>,
+) -> String {
+    let decision = crate::plan_fifo::review_decision_path(fifo_path, ipc_dir);
+    if decision.is_none() && ipc_dir.is_some() {
+        tracing::warn!("PlanReview: FIFO {fifo_path} is outside the IPC dir, not registering");
+    }
+    if let (Some(path), Some(csid)) = (&decision, nergal_session_id) {
+        let new_path = std::path::PathBuf::from(path);
+        let replaced = agent_state
+            .claude_code
+            .register_pending_plan_fifo(csid, new_path.clone());
+        release_plan_review(replaced.filter(|old| *old != new_path));
+    }
+    decision.unwrap_or_default()
+}
+
+#[cfg(not(unix))]
+fn register_review_fifo(
+    agent_state: &AgentRuntimeState,
+    nergal_session_id: Option<&str>,
+    fifo_path: &str,
+    _ipc_dir: Option<&std::path::Path>,
+) -> String {
+    if let Some(csid) = nergal_session_id {
+        let new_path = std::path::PathBuf::from(fifo_path);
+        let replaced = agent_state
+            .claude_code
+            .register_pending_plan_fifo(csid, new_path.clone());
+        release_plan_review(replaced.filter(|old| *old != new_path));
+    }
+    fifo_path.to_string()
 }
 
 fn process_event(
@@ -1585,7 +1696,7 @@ fn process_event(
             _ => false,
         };
         if closes_review {
-            release_plan_review(agent_state.claude_code.release_pending_plan_fifo(csid));
+            close_plan_review(agent_state, plan_state, csid);
         }
         if let HookEvent::PostToolUse {
             tool_name,
@@ -1759,44 +1870,20 @@ fn process_event(
             finalize_session_obsidian(db, nergal_session_id);
         }
 
-        HookEvent::PreToolUse {
-            tool_name,
-            tool_input,
-            session_id,
-            ..
-        } => {
+        HookEvent::PreToolUse { tool_name, .. } => {
             tracing::debug!("PreToolUse: tool_name={tool_name}");
 
-            if tool_name == "ExitPlanMode"
-                && let Ok(mut state) = plan_state.lock()
-            {
-                let mut dirs = cc_plan_dirs(db, nergal_session_id);
-                let runtime_dir = state.get_or_create(session_id).plans_dir.clone();
-                if !dirs.contains(&runtime_dir) {
-                    dirs.push(runtime_dir);
-                }
-
-                if let Some((path, content)) = resolve_active_plan(tool_input, &dirs) {
-                    state
-                        .get_or_create(session_id)
-                        .set_plan(path.clone(), content.clone());
-
-                    #[derive(Clone, serde::Serialize)]
-                    struct PlanReady {
-                        path: String,
-                        content: String,
-                        session_id: String,
-                    }
-                    let _ = app.emit(
-                        "plan:ready",
-                        PlanReady {
-                            path: path.display().to_string(),
-                            content,
-                            session_id: nergal_session_id.unwrap_or(session_id).to_string(),
-                        },
-                    );
-                }
-            }
+            handle_plan_review(
+                &|name, payload| {
+                    let _ = app.emit(name, payload);
+                },
+                db,
+                plan_state,
+                agent_state,
+                event,
+                nergal_session_id,
+                crate::platform::ipc_dir().ok().as_deref(),
+            );
         }
 
         HookEvent::PostToolUse {
@@ -1898,84 +1985,18 @@ fn process_event(
         // `nergal hook setup` purges it from the user's settings.
         HookEvent::UserPromptSubmit { .. } => {}
 
-        HookEvent::PlanReview {
-            tool_input,
-            session_id,
-            fifo_path,
-            ..
-        } => {
-            tracing::debug!("PlanReview: fifo_path={fifo_path}");
-
-            #[cfg(unix)]
-            let decision_path = {
-                let ipc = match crate::platform::ipc_dir() {
-                    Ok(dir) => Some(dir),
-                    Err(e) => {
-                        tracing::warn!("PlanReview: cannot resolve the IPC dir: {e}");
-                        None
-                    }
-                };
-                let decision = crate::plan_fifo::review_decision_path(fifo_path, ipc.as_deref());
-                if decision.is_none() && ipc.is_some() {
-                    tracing::warn!(
-                        "PlanReview: FIFO {fifo_path} is outside the IPC dir, not registering"
-                    );
-                }
-                if let (Some(path), Some(csid)) = (&decision, nergal_session_id) {
-                    let new_path = std::path::PathBuf::from(path);
-                    let replaced = agent_state
-                        .claude_code
-                        .register_pending_plan_fifo(csid, new_path.clone());
-                    release_plan_review(replaced.filter(|old| *old != new_path));
-                }
-                decision.unwrap_or_default()
-            };
-            #[cfg(not(unix))]
-            let decision_path = {
-                if let Some(csid) = nergal_session_id {
-                    let new_path = std::path::PathBuf::from(fifo_path);
-                    let replaced = agent_state
-                        .claude_code
-                        .register_pending_plan_fifo(csid, new_path.clone());
-                    release_plan_review(replaced.filter(|old| *old != new_path));
-                }
-                fifo_path.clone()
-            };
-
-            if let Ok(mut state) = plan_state.lock() {
-                let mut dirs = cc_plan_dirs(db, nergal_session_id);
-                let runtime_dir = state.get_or_create(session_id).plans_dir.clone();
-                if !dirs.contains(&runtime_dir) {
-                    dirs.push(runtime_dir);
-                }
-
-                if let Some((path, content)) = resolve_active_plan(tool_input, &dirs) {
-                    state
-                        .get_or_create(session_id)
-                        .set_plan(path.clone(), content.clone());
-
-                    #[derive(Clone, serde::Serialize)]
-                    struct PlanReady {
-                        path: String,
-                        content: String,
-                        session_id: String,
-                        decision_path: String,
-                    }
-                    let _ = app.emit(
-                        "plan:ready",
-                        PlanReady {
-                            path: path.display().to_string(),
-                            content,
-                            session_id: nergal_session_id.unwrap_or(session_id).to_string(),
-                            decision_path,
-                        },
-                    );
-                } else {
-                    tracing::warn!(
-                        "PlanReview: no active plan resolved, the hook waits with no review in the panel"
-                    );
-                }
-            }
+        HookEvent::PlanReview { .. } => {
+            handle_plan_review(
+                &|name, payload| {
+                    let _ = app.emit(name, payload);
+                },
+                db,
+                plan_state,
+                agent_state,
+                event,
+                nergal_session_id,
+                crate::platform::ipc_dir().ok().as_deref(),
+            );
         }
 
         HookEvent::CwdChanged { session_id, cwd } => {
@@ -3346,6 +3367,10 @@ mod tests {
 #[cfg(test)]
 #[path = "hook_reject_tests.rs"]
 mod hook_reject_tests;
+
+#[cfg(test)]
+#[path = "plan_review_slot_tests.rs"]
+mod plan_review_slot_tests;
 
 #[cfg(test)]
 #[path = "agent_thread_id_tests.rs"]

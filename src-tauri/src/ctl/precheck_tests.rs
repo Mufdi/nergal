@@ -110,22 +110,22 @@ async fn file_content_is_not_logged() {
 
 #[tokio::test]
 async fn a_blocking_precheck_that_hangs_times_out() {
-    let (mut gf, _worktree) = setup(ON);
-    let slow = gf.stub_gh("sleep 60");
-    gf.use_gh(slow);
+    let (mut gf, worktree) = setup(ON);
+    gf.use_pools(0, 4);
 
     let started = std::time::Instant::now();
     let out = gf
         .run(
-            &caller("S1"),
-            "pr.create",
-            json!({"title": "t", "body": "b"}),
+            &external_caller(),
+            "session.cleanup-merged",
+            json!({"session_id": "S1"}),
         )
         .await;
 
     assert_eq!(reason(&out), "command_timeout", "{out}");
     assert!(started.elapsed() < std::time::Duration::from_secs(40));
     assert_eq!(gf.prompts(), 0);
+    assert!(worktree.exists());
 }
 
 #[tokio::test]

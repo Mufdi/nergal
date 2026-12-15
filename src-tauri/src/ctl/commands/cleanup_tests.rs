@@ -103,20 +103,33 @@ async fn last_root_session_is_refused() {
     let repo = gf.workspace("W1");
     let worktree = gf.worktree_session("S2", "W1", &repo, "nergal/two");
     gf.session("S0", "W1");
-    gf.env.ctx.with_db(|db| db.delete_session("S0")).unwrap();
-    let _ = worktree;
 
     let out = gf
         .run(
             &external_caller(),
             "session.cleanup-merged",
-            json!({"session_id": "S2"}),
+            json!({"session_id": "S0"}),
         )
         .await;
 
-    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(reason(&out), "failed", "{out}");
+    assert!(
+        out["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("last repo-root session"),
+        "{out}"
+    );
     assert_eq!(gf.prompts(), 0, "a refusal does not ask");
     assert!(gf.host().cleanup_calls().is_empty());
+    assert!(worktree.exists());
+    assert!(
+        gf.env
+            .ctx
+            .with_db(|db| db.find_session("S0"))
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]

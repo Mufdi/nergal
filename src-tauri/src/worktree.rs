@@ -8,14 +8,17 @@ use crate::platform_spawn::NoWindow;
 
 /// A `git` command with its console window suppressed on Windows. Every git
 /// invocation here runs in the background; without this each would flash a
-/// `cmd` window on Windows. No-op off Windows.
-fn git() -> Command {
+/// `cmd` window on Windows. No-op off Windows. Inside a `NoPrompt` guard it also
+/// refuses every credential prompt, so an unattended caller fails fast.
+pub(crate) fn git() -> Command {
     let mut c = Command::new("git");
     c.no_window();
+    apply_no_prompt(&mut c, false);
     c
 }
 
-#[allow(dead_code)]
+/// Snapshot of the process environment variables that decide whether Nergal may add its own
+/// SSH override; injected so a test never reads or sets the real process environment.
 #[derive(Debug, Clone, Default)]
 pub struct EnvView {
     pub git_ssh_command: Option<String>,
@@ -23,7 +26,6 @@ pub struct EnvView {
     pub extra_env: Vec<(String, String)>,
 }
 
-#[allow(dead_code)]
 impl EnvView {
     pub fn process() -> Self {
         Self {
@@ -34,22 +36,103 @@ impl EnvView {
     }
 }
 
-#[allow(dead_code)]
-pub struct NoPrompt {
-    _private: (),
+#[derive(Debug, Clone)]
+struct NoPromptState {
+    batch_ssh: bool,
+    extra_env: Vec<(String, String)>,
 }
 
-#[allow(dead_code)]
+thread_local! {
+    static NO_PROMPT: std::cell::RefCell<Option<NoPromptState>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While alive, every `git` and `gh` child started from this thread refuses credential prompts
+/// and (on unix) leaves the controlling terminal. The Tauri UI path never holds one, so a user
+/// who started Nergal from a terminal can still answer a prompt there.
+pub struct NoPrompt {
+    previous: Option<NoPromptState>,
+    _same_thread: std::marker::PhantomData<*const ()>,
+}
+
 impl NoPrompt {
-    pub fn for_cwd(_cwd: Option<&Path>, _env: &EnvView) -> Self {
-        Self { _private: () }
+    pub fn for_cwd(cwd: Option<&Path>, env: &EnvView) -> Self {
+        let batch_ssh = env.git_ssh_command.is_none()
+            && env.git_ssh.is_none()
+            && !core_ssh_command_configured(cwd, env);
+        let state = NoPromptState {
+            batch_ssh,
+            extra_env: env.extra_env.clone(),
+        };
+        let previous = NO_PROMPT.with(|slot| slot.borrow_mut().replace(state));
+        Self {
+            previous,
+            _same_thread: std::marker::PhantomData,
+        }
     }
 }
 
-#[allow(dead_code)]
-pub fn no_prompt_active() -> bool {
-    false
+impl Drop for NoPrompt {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        NO_PROMPT.with(|slot| *slot.borrow_mut() = previous);
+    }
 }
+
+#[cfg(test)]
+pub fn no_prompt_active() -> bool {
+    NO_PROMPT.with(|slot| slot.borrow().is_some())
+}
+
+fn core_ssh_command_configured(cwd: Option<&Path>, env: &EnvView) -> bool {
+    let mut probe = Command::new("git");
+    probe.no_window();
+    if let Some(cwd) = cwd {
+        probe.current_dir(cwd);
+    }
+    for (key, value) in &env.extra_env {
+        probe.env(key, value);
+    }
+    probe
+        .args(["config", "--get", "core.sshCommand"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+}
+
+fn apply_no_prompt(command: &mut Command, is_gh: bool) {
+    let Some(state) = NO_PROMPT.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("SSH_ASKPASS_REQUIRE", "never")
+        .env("GCM_INTERACTIVE", "never");
+    if is_gh {
+        command.env("GH_PROMPT_DISABLED", "1");
+    }
+    if state.batch_ssh {
+        command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    for (key, value) in &state.extra_env {
+        command.env(key, value);
+    }
+    detach_from_terminal(command);
+}
+
+#[cfg(unix)]
+fn detach_from_terminal(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe and touches no memory of the forked child.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn detach_from_terminal(_command: &mut Command) {}
 
 #[derive(Debug, Clone, Default)]
 pub struct GhOutput {
@@ -60,6 +143,10 @@ pub struct GhOutput {
     pub timed_out: bool,
 }
 
+pub const GH_HEAD_BYTES: usize = 1024 * 1024 + 1;
+
+/// The `gh` program plus the optional deadline of the read it serves. Every `gh` call goes
+/// through one, so a test replaces the binary with a stub and a ctl read bounds its whole chain.
 #[derive(Debug, Clone)]
 pub struct GhBin {
     pub program: PathBuf,
@@ -88,21 +175,99 @@ impl GhBin {
         self
     }
 
-    pub fn run(&self, _args: &[&str], _cwd: &Path) -> std::io::Result<GhOutput> {
-        Err(std::io::Error::other("gh runner is not built yet"))
+    pub fn run(&self, args: &[&str], cwd: &Path) -> std::io::Result<GhOutput> {
+        let Some(deadline) = self.deadline else {
+            return self.run_unbounded(args, cwd);
+        };
+        self.run_bounded(args, cwd, deadline)
+    }
+
+    fn run_unbounded(&self, args: &[&str], cwd: &Path) -> std::io::Result<GhOutput> {
+        let mut command = Command::new(&self.program);
+        command.no_window().args(args).current_dir(cwd);
+        apply_no_prompt(&mut command, true);
+        let out = command.output()?;
+        Ok(GhOutput {
+            success: out.status.success(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            truncated: false,
+            timed_out: false,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn run_bounded(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        deadline: std::time::Instant,
+    ) -> std::io::Result<GhOutput> {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Ok(GhOutput {
+                timed_out: true,
+                ..GhOutput::default()
+            });
+        }
+        let args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
+        let guard = NO_PROMPT.with(|slot| slot.borrow().clone());
+        let mut env = vec![
+            ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
+            ("SSH_ASKPASS_REQUIRE".to_string(), "never".to_string()),
+            ("GCM_INTERACTIVE".to_string(), "never".to_string()),
+            ("GH_PROMPT_DISABLED".to_string(), "1".to_string()),
+        ];
+        if let Some(state) = &guard {
+            if state.batch_ssh {
+                env.push((
+                    "GIT_SSH_COMMAND".to_string(),
+                    "ssh -o BatchMode=yes".to_string(),
+                ));
+            }
+            env.extend(state.extra_env.iter().cloned());
+        }
+        let extras = reclaim::RunExtras {
+            cwd: Some(cwd),
+            env: if guard.is_some() { &env } else { &[] },
+            head_cap: GH_HEAD_BYTES,
+            detach: guard.is_some(),
+        };
+        let finished = reclaim::run_limited_with(&self.program, &args, left, true, || {}, &extras)?;
+        let truncated =
+            finished.stdout.len() >= GH_HEAD_BYTES || finished.stderr_head.len() >= GH_HEAD_BYTES;
+        Ok(GhOutput {
+            success: finished.status.is_some_and(|status| status.success()),
+            stdout: finished.stdout,
+            stderr: finished.stderr_head,
+            truncated,
+            timed_out: finished.status.is_none(),
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn run_bounded(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        _deadline: std::time::Instant,
+    ) -> std::io::Result<GhOutput> {
+        self.run_unbounded(args, cwd)
     }
 
     pub fn resolves(&self) -> bool {
-        false
+        if self.program.components().count() > 1 {
+            return self.program.is_file();
+        }
+        which::which(&self.program).is_ok()
     }
 }
 
-#[allow(dead_code)]
+/// One deadline for a whole read, so chained `gh` calls cannot outlive its timeout.
 pub struct ReadBudget {
     deadline: std::time::Instant,
 }
 
-#[allow(dead_code)]
 impl ReadBudget {
     pub fn start(limit: std::time::Duration) -> Self {
         Self {
@@ -1249,19 +1414,18 @@ pub struct PrInfo {
 }
 
 /// Check if a PR exists for a branch via `gh pr view`.
-pub fn pr_status(cwd: &Path, branch: &str) -> Result<Option<PrInfo>> {
-    let output = Command::new("gh")
-        .args(["pr", "view", branch, "--json", "number,title,state,url"])
-        .current_dir(cwd)
-        .output();
+pub fn pr_status(gh: &GhBin, cwd: &Path, branch: &str) -> Result<Option<PrInfo>> {
+    let output = gh.run(
+        &["pr", "view", branch, "--json", "number,title,state,url"],
+        cwd,
+    );
 
     let Ok(output) = output else { return Ok(None) };
-    if !output.status.success() {
+    if !output.success {
         return Ok(None);
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let val: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+    let val: serde_json::Value = serde_json::from_str(&output.stdout).unwrap_or_default();
 
     let number = val.get("number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     let title = val
@@ -1293,22 +1457,29 @@ pub fn pr_status(cwd: &Path, branch: &str) -> Result<Option<PrInfo>> {
 }
 
 /// Create a PR via `gh pr create`.
-pub fn create_pr(cwd: &Path, branch: &str, base: &str, title: &str, body: &str) -> Result<PrInfo> {
-    let output = Command::new("gh")
-        .args([
-            "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body,
-        ])
-        .current_dir(cwd)
-        .output()
+pub fn create_pr(
+    gh: &GhBin,
+    cwd: &Path,
+    branch: &str,
+    base: &str,
+    title: &str,
+    body: &str,
+) -> Result<PrInfo> {
+    let output = gh
+        .run(
+            &[
+                "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body,
+            ],
+            cwd,
+        )
         .context("failed to execute gh pr create")?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("gh pr create failed: {stderr}");
+    if !output.success {
+        anyhow::bail!("gh pr create failed: {}", output.stderr);
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let url = stdout
+    let url = output
+        .stdout
         .lines()
         .rev()
         .find(|l| l.starts_with("https://"))
@@ -1316,7 +1487,7 @@ pub fn create_pr(cwd: &Path, branch: &str, base: &str, title: &str, body: &str) 
         .trim()
         .to_string();
 
-    if let Some(info) = pr_status(cwd, branch)? {
+    if let Some(info) = pr_status(gh, cwd, branch)? {
         return Ok(info);
     }
 
@@ -1467,17 +1638,17 @@ pub struct PrChecks {
 }
 
 /// Query CI checks for a PR via `gh pr checks <n> --json state,conclusion`.
-pub fn pr_checks(cwd: &Path, pr_number: u32) -> Result<PrChecks> {
+pub fn pr_checks(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<PrChecks> {
     let pr_arg = pr_number.to_string();
-    let output = Command::new("gh")
-        .args(["pr", "checks", &pr_arg, "--json", "state,conclusion"])
-        .current_dir(cwd)
-        .output()
+    let output = gh
+        .run(
+            &["pr", "checks", &pr_arg, "--json", "state,conclusion"],
+            cwd,
+        )
         .context("failed to execute gh pr checks")?;
 
     // gh exits non-zero when any check is failing; the JSON is still valid on stdout.
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let val: serde_json::Value = match serde_json::from_str(&stdout) {
+    let val: serde_json::Value = match serde_json::from_str(&output.stdout) {
         Ok(v) => v,
         Err(_) => {
             return Ok(PrChecks {
@@ -1520,11 +1691,9 @@ pub fn pr_checks(cwd: &Path, pr_number: u32) -> Result<PrChecks> {
 }
 
 /// Whether `gh` is installed and authenticated.
-pub fn gh_available() -> bool {
-    let Ok(output) = Command::new("gh").args(["auth", "status"]).output() else {
-        return false;
-    };
-    output.status.success()
+pub fn gh_available(gh: &GhBin) -> bool {
+    gh.run(&["auth", "status"], Path::new("."))
+        .is_ok_and(|output| output.success)
 }
 
 /// Pull `target` branch into the current worktree via `git merge --no-ff --no-commit`,
@@ -1668,23 +1837,22 @@ pub struct ShipResult {
 }
 
 /// Enable auto-merge on an existing PR via `gh pr merge --auto --squash`.
-pub fn enable_pr_auto_merge(cwd: &Path, pr_number: u32) -> Result<()> {
+pub fn enable_pr_auto_merge(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<()> {
     let pr_arg = pr_number.to_string();
-    let output = Command::new("gh")
-        .args(["pr", "merge", &pr_arg, "--auto", "--squash"])
-        .current_dir(cwd)
-        .output()
+    let output = gh
+        .run(&["pr", "merge", &pr_arg, "--auto", "--squash"], cwd)
         .context("failed to execute gh pr merge --auto")?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("gh pr merge --auto failed: {stderr}");
+    if !output.success {
+        anyhow::bail!("gh pr merge --auto failed: {}", output.stderr);
     }
     Ok(())
 }
 
 /// Compose commit (optional) + push + create PR. Invokes `on_stage` callback
 /// with `(ShipStage, Ok)` as each stage completes so the caller can emit events.
+#[allow(clippy::too_many_arguments)] // GhBin joined an already-wide public signature the tests call.
 pub fn ship<F: Fn(ShipStage, bool)>(
+    gh: &GhBin,
     cwd: &Path,
     branch: &str,
     base: &str,
@@ -1721,7 +1889,7 @@ pub fn ship<F: Fn(ShipStage, bool)>(
         }
     }
 
-    let pr_info = match create_pr(cwd, branch, base, pr_title, pr_body) {
+    let pr_info = match create_pr(gh, cwd, branch, base, pr_title, pr_body) {
         Ok(p) => {
             on_stage(ShipStage::Pr, true);
             p

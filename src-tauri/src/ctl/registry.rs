@@ -33,8 +33,16 @@ pub enum Precheck {
     DeleteWorkspace,
     UiAction,
     RenameSession,
+    FrontendReady,
+    ResolveSession,
+    ResolvePath,
+    PlanReview,
+    PlanTarget,
+    Cleanup,
+    GhAvailable,
 }
 
+#[derive(Clone, Copy)]
 pub struct CommandSpec {
     pub name: &'static str,
     pub summary: &'static str,
@@ -207,7 +215,7 @@ fn turns_on(args: &Value, name: &str, stored: bool) -> bool {
     !stored && args.get(name) == Some(&Value::Bool(true))
 }
 
-const fn spec(
+pub(crate) const fn spec(
     name: &'static str,
     summary: &'static str,
     args_schema: fn() -> Value,
@@ -228,7 +236,7 @@ const fn spec(
     }
 }
 
-const fn frontend_spec(
+pub(crate) const fn frontend_spec(
     name: &'static str,
     summary: &'static str,
     args_schema: fn() -> Value,
@@ -245,7 +253,7 @@ const fn frontend_spec(
     )
 }
 
-const fn backend_spec(
+pub(crate) const fn backend_spec(
     name: &'static str,
     summary: &'static str,
     args_schema: fn() -> Value,
@@ -262,7 +270,7 @@ const fn backend_spec(
     )
 }
 
-const fn internal_spec(
+pub(crate) const fn internal_spec(
     name: &'static str,
     summary: &'static str,
     args_schema: fn() -> Value,
@@ -280,9 +288,16 @@ const fn internal_spec(
     }
 }
 
-const fn with_precheck(spec: CommandSpec, precheck: Precheck) -> CommandSpec {
+pub(crate) const fn with_precheck(spec: CommandSpec, precheck: Precheck) -> CommandSpec {
     CommandSpec {
         precheck: Some(precheck),
+        ..spec
+    }
+}
+
+pub(crate) const fn with_timeout(spec: CommandSpec, secs: u64) -> CommandSpec {
+    CommandSpec {
+        timeout_secs: secs,
         ..spec
     }
 }
@@ -845,8 +860,16 @@ pub fn confirm_wait(budget: super::CallBudget, allowance: Duration) -> Duration 
     )
 }
 
-pub fn registry() -> &'static [CommandSpec] {
+static ALL: std::sync::LazyLock<Vec<CommandSpec>> = std::sync::LazyLock::new(|| {
     REGISTRY
+        .iter()
+        .chain(super::commands::git_files::REGISTRY.iter())
+        .copied()
+        .collect()
+});
+
+pub fn registry() -> &'static [CommandSpec] {
+    ALL.as_slice()
 }
 
 pub fn find(name: &str) -> Option<&'static CommandSpec> {

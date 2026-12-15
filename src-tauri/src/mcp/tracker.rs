@@ -346,12 +346,12 @@ pub fn get_pr_status(ctx: &DaemonContext, caller: &str, session_id: Option<&str>
         Ok((cwd, branch))
     })?;
 
-    let pr = crate::worktree::pr_status(&cwd, &branch)?;
+    let pr = crate::worktree::pr_status(&crate::worktree::GhBin::default(), &cwd, &branch)?;
     let Some(pr) = pr else {
         return Ok(json!({ "session_id": session_id, "has_pr": false }));
     };
     let checks = if pr.state == "OPEN" {
-        crate::worktree::pr_checks(&cwd, pr.number).ok()
+        crate::worktree::pr_checks(&crate::worktree::GhBin::default(), &cwd, pr.number).ok()
     } else {
         None
     };

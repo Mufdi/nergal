@@ -1,19 +1,19 @@
 mod annotations;
-mod branches;
+pub(crate) mod branches;
 mod config_misc;
-mod conflicts;
+pub(crate) mod conflicts;
 mod ctl_api;
-mod files;
-mod git;
+pub(crate) mod files;
+pub(crate) mod git;
 pub(crate) mod obsidian;
-mod openspec;
-mod plans;
+pub(crate) mod openspec;
+pub(crate) mod plans;
 mod session_layout;
 pub(crate) mod shared;
-mod ship_pr;
-mod tasks_costs;
+pub(crate) mod ship_pr;
+pub(crate) mod tasks_costs;
 mod terminal_links;
-mod workspaces_sessions;
+pub(crate) mod workspaces_sessions;
 
 pub use annotations::*;
 pub use branches::*;

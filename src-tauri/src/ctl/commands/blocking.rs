@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 
 use crate::ctl::CtlError;
+use crate::worktree::{EnvView, NoPrompt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pool {
@@ -17,6 +18,7 @@ pub const READ_LIMIT: Duration = Duration::from_secs(60);
 pub struct Pools {
     pub local: Arc<Semaphore>,
     pub network: Arc<Semaphore>,
+    pub read_limit: Duration,
 }
 
 impl Pools {
@@ -24,7 +26,13 @@ impl Pools {
         Self {
             local: Arc::new(Semaphore::new(local)),
             network: Arc::new(Semaphore::new(network)),
+            read_limit: READ_LIMIT,
         }
+    }
+
+    pub fn with_read_limit(mut self, limit: Duration) -> Self {
+        self.read_limit = limit;
+        self
     }
 
     pub fn production() -> Self {
@@ -32,36 +40,86 @@ impl Pools {
     }
 }
 
-fn not_implemented() -> CtlError {
-    CtlError::new("not_implemented", "blocking runner is not built yet")
+fn timeout_error() -> CtlError {
+    CtlError::new(
+        "command_timeout",
+        "the command did not finish in time; it may still be running in the background",
+    )
+}
+
+fn work_failed(message: String) -> CtlError {
+    CtlError::new("failed", message)
+}
+
+fn internal(what: &str) -> CtlError {
+    CtlError::new("internal", format!("{what} ended unexpectedly"))
 }
 
 pub async fn run_read_with<T: Send + 'static>(
-    _sem: Arc<Semaphore>,
-    _limit: Duration,
-    _work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    sem: Arc<Semaphore>,
+    limit: Duration,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, CtlError> {
-    Err(not_implemented())
+    let call = async move {
+        let permit = sem
+            .acquire_owned()
+            .await
+            .map_err(|_| internal("the read pool"))?;
+        let joined = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(|_| internal("the read"))?;
+        joined.map_err(work_failed)
+    };
+    tokio::time::timeout(limit, call)
+        .await
+        .map_err(|_| timeout_error())?
 }
 
 pub async fn run_read<T: Send + 'static>(
-    _pools: &Pools,
-    _pool: Pool,
-    _cwd: Option<&Path>,
-    _work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    pools: &Pools,
+    pool: Pool,
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, CtlError> {
-    Err(not_implemented())
+    let sem = match pool {
+        Pool::Local => pools.local.clone(),
+        Pool::Network => pools.network.clone(),
+    };
+    let cwd = cwd.map(Path::to_path_buf);
+    run_read_with(sem, pools.read_limit, move || {
+        let _guard = NoPrompt::for_cwd(cwd.as_deref(), &EnvView::process());
+        work()
+    })
+    .await
 }
 
 pub async fn run_effect<T: Send + 'static>(
-    _cwd: Option<&Path>,
-    _work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, CtlError> {
-    Err(not_implemented())
+    let cwd = cwd.map(Path::to_path_buf);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _guard = NoPrompt::for_cwd(cwd.as_deref(), &EnvView::process());
+        let _ = tx.send(work());
+    });
+    rx.await
+        .map_err(|_| internal("the command"))?
+        .map_err(work_failed)
 }
 
-pub fn cut_text(text: &str, _limit: usize) -> (String, bool) {
-    (text.to_string(), false)
+pub fn cut_text(text: &str, limit: usize) -> (String, bool) {
+    if text.len() <= limit {
+        return (text.to_string(), false);
+    }
+    let mut end = limit;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (text[..end].to_string(), true)
 }
 
 #[cfg(test)]

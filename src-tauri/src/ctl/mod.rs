@@ -66,6 +66,8 @@ pub struct CtlRuntime {
     pub skill_targets: Option<crate::agent_skill::SkillTargets>,
     pub plans: crate::plan_state::SharedPlanState,
     pub gh: crate::worktree::GhBin,
+    pub gh_auth_cache:
+        Arc<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (Instant, bool)>>>,
     pub pools: Arc<commands::blocking::Pools>,
     pub confinement: confine::ConfinementDirs,
     pub claude_projects_dir: std::path::PathBuf,
@@ -93,6 +95,7 @@ impl CtlRuntime {
                 crate::plan_state::PlanStateManager::new(std::path::PathBuf::new()),
             )),
             gh: crate::worktree::GhBin::default(),
+            gh_auth_cache: Arc::default(),
             pools: Arc::new(commands::blocking::Pools::production()),
             confinement: confine::ConfinementDirs::from_process(),
             claude_projects_dir: std::path::PathBuf::new(),
@@ -583,12 +586,33 @@ async fn run_call(
     let confirmed = confirm && audit.confirmation == Some(authorize::Confirmation::Confirmed);
     let Some(budget) = transport.budget() else {
         return Ok(CallEnd::Done(
-            dispatch(ctx, caller, spec, args, authorized, confirmed).await,
+            dispatch(
+                ctx,
+                caller,
+                spec,
+                args,
+                (authorized, confirmed, checked.pin.as_ref()),
+            )
+            .await,
         ));
     };
     let mut task = tokio::spawn({
-        let (ctx, caller, args) = (ctx.clone(), caller.clone(), args.clone());
-        async move { dispatch(&ctx, &caller, spec, &args, authorized, confirmed).await }
+        let (ctx, caller, args, pin) = (
+            ctx.clone(),
+            caller.clone(),
+            args.clone(),
+            checked.pin.clone(),
+        );
+        async move {
+            dispatch(
+                &ctx,
+                &caller,
+                spec,
+                &args,
+                (authorized, confirmed, pin.as_ref()),
+            )
+            .await
+        }
     });
     tokio::select! {
         joined = &mut task => Ok(CallEnd::Done(
@@ -659,8 +683,7 @@ async fn dispatch(
     caller: &CallerInfo,
     spec: &'static registry::CommandSpec,
     args: &Value,
-    authorized: commands::agent_control::AuthorizedOn,
-    confirmed: bool,
+    (authorized, confirmed, pin): (commands::agent_control::AuthorizedOn, bool, Option<&Value>),
 ) -> CallResult {
     use commands::{
         agent_control, layout, session, session_ops, settings, ui_actions, workspace, worktree,
@@ -703,6 +726,11 @@ async fn dispatch(
         "ui.actions" => Ok(ui_actions::list()),
         "ui.action" => ui_actions::run(ctx, args).await,
         "activity.list" => agent_control::activity_list(ctx, args),
+        _ if let Some(done) =
+            commands::git_files::dispatch(spec.name, ctx, caller, args, pin, confirmed).await =>
+        {
+            done
+        }
         _ if spec.executor == registry::Executor::Frontend => {
             if spec.name == "pane.split"
                 && let Some(session_id) = args.get("session_id").and_then(Value::as_str)

@@ -973,6 +973,7 @@ pub fn run() {
                 let mcp_agents = agent_state.clone();
                 let mcp_app = app_handle.clone();
                 let mcp_worktree_gate = worktree_gate.clone();
+                let mcp_plans = plan_state.clone();
                 let mcp_ctl_bridge = ctl_bridge.clone();
                 tauri::async_runtime::spawn(async move {
                     let path = crate::mcp::socket_path();
@@ -990,7 +991,17 @@ pub fn run() {
                                 .with_side_effects(std::sync::Arc::new(
                                     crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
                                 ))
-                                .with_skill_targets(crate::agent_skill::production_targets()),
+                                .with_skill_targets(crate::agent_skill::production_targets())
+                                .with_plans(mcp_plans)
+                                .with_claude_projects_dir(
+                                    dirs::home_dir()
+                                        .unwrap_or_default()
+                                        .join(".claude")
+                                        .join("projects"),
+                                )
+                                .with_transcripts_dir(
+                                    crate::config::Config::load().transcripts_directory,
+                                ),
                                 db: mcp_db,
                                 agents: mcp_agents,
                                 delivery: std::sync::Arc::new(

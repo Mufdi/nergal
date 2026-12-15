@@ -5,7 +5,6 @@ use super::shared::blocking;
 use super::shared::resolve_session_cwd;
 use crate::db::SharedDb;
 use crate::hooks::state::HookState;
-use crate::platform_spawn::NoWindow;
 
 #[tauri::command]
 pub async fn get_conflicted_files(
@@ -16,7 +15,10 @@ pub async fn get_conflicted_files(
     blocking(move || get_conflicted_files_blocking(&db, session_id)).await
 }
 
-fn get_conflicted_files_blocking(db: &SharedDb, session_id: String) -> Result<Vec<String>, String> {
+pub(crate) fn get_conflicted_files_blocking(
+    db: &SharedDb,
+    session_id: String,
+) -> Result<Vec<String>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
         resolve_session_cwd(&db, &session_id)?
@@ -30,11 +32,19 @@ pub fn get_file_conflict_versions(
     session_id: String,
     path: String,
 ) -> Result<crate::worktree::ConflictVersions, String> {
+    conflict_versions_core(db.inner(), &session_id, &path)
+}
+
+pub(crate) fn conflict_versions_core(
+    db: &SharedDb,
+    session_id: &str,
+    path: &str,
+) -> Result<crate::worktree::ConflictVersions, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::file_conflict_versions(&cwd, &path).map_err(|e| e.to_string())
+    crate::worktree::file_conflict_versions(&cwd, path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -44,13 +54,32 @@ pub fn save_conflict_resolution(
     path: String,
     merged: String,
 ) -> Result<Vec<String>, String> {
+    conflict_resolve_core(db.inner(), &session_id, &path, &merged)
+}
+
+/// Stages the path the guard resolved, not the raw argument, so `./a.txt` and an absolute
+/// path inside the worktree reach the same index entry.
+pub(crate) fn conflict_resolve_core(
+    db: &SharedDb,
+    session_id: &str,
+    path: &str,
+    merged: &str,
+) -> Result<Vec<String>, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    let abs = crate::fs_guard::resolve_within_base(&cwd, &path)?;
+    let abs = crate::fs_guard::resolve_within_base(&cwd, path)?;
     std::fs::write(&abs, merged).map_err(|e| format!("failed to write: {e}"))?;
-    crate::worktree::stage_file(&cwd, &path).map_err(|e| e.to_string())?;
+    let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
+    let relative = abs
+        .strip_prefix(&canonical_cwd)
+        .or_else(|_| abs.strip_prefix(&cwd))
+        .map_or_else(
+            |_| path.to_string(),
+            |rel| rel.to_string_lossy().into_owned(),
+        );
+    crate::worktree::stage_file(&cwd, &relative).map_err(|e| e.to_string())?;
     crate::worktree::conflicted_files(&cwd).map_err(|e| e.to_string())
 }
 
@@ -64,14 +93,33 @@ pub fn build_conflict_prompt(
     original_merged: String,
     intent: Option<String>,
 ) -> Result<String, String> {
+    build_conflict_prompt_core(
+        db.inner(),
+        &session_id,
+        &path,
+        &ours,
+        &theirs,
+        &original_merged,
+        intent.as_deref(),
+    )
+}
+
+pub(crate) fn build_conflict_prompt_core(
+    db: &SharedDb,
+    session_id: &str,
+    path: &str,
+    ours: &str,
+    theirs: &str,
+    original_merged: &str,
+    intent: Option<&str>,
+) -> Result<String, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     let branch = crate::worktree::current_branch(&cwd).unwrap_or_else(|_| "HEAD".into());
 
-    let status_out = std::process::Command::new("git")
-        .no_window()
+    let status_out = crate::worktree::git()
         .args(["status", "--short"])
         .current_dir(&cwd)
         .output();
@@ -81,7 +129,6 @@ pub fn build_conflict_prompt(
         .unwrap_or_default();
 
     let intent_section = intent
-        .as_deref()
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .map(|s| format!("\n\nMy intent for this resolution:\n{s}\n"))
@@ -121,8 +168,7 @@ pub fn enqueue_conflict_context(
     };
     let branch = crate::worktree::current_branch(&cwd).unwrap_or_else(|_| "HEAD".into());
 
-    let status_out = std::process::Command::new("git")
-        .no_window()
+    let status_out = crate::worktree::git()
         .args(["status", "--short"])
         .current_dir(&cwd)
         .output();
@@ -150,25 +196,6 @@ pub fn enqueue_conflict_context(
 
     // Return a short seed prompt the frontend will write to the terminal.
     Ok(format!("Resolve the merge conflict in {path}"))
-}
-
-#[allow(dead_code)]
-pub(crate) fn conflict_resolve_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _path: &str,
-    _merged: &str,
-) -> Result<Vec<String>, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn conflict_versions_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _path: &str,
-) -> Result<crate::worktree::ConflictVersions, String> {
-    Err("not implemented".to_string())
 }
 
 #[cfg(test)]

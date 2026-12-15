@@ -18,3 +18,27 @@ Branch HEAD before this change: `cfdb83d0` (FRI-688 code done). cargo 3374 passe
 - The spec says `session.transcript session_id=../x` returns `invalid_args`; the implementation notes imply `unknown_session` for an unknown Nergal id. The test follows the spec; reconcile in the code, not in the test.
 - Result shapes the tests assume (`git.diff` → `diff_text`, `plan.get` → `pending_review`, search → `entries`/`counts`) follow the spec where it names them; where a locked test conflicts with the spec, stop and report.
 - Not written in Red: the local TCP 401 credential-prompt cases of 1.8 and 2.1, `transcript_core`, the 3 MiB "Large diff is cut" case, the "only the plan content changed" variant of 7.6, and the 7.1 cases for the review slot cleared on release, replacement and claim. Task 0.2 stays open until the 7.1 run exists.
+
+## Build (2026-12-14)
+
+- Rust build left 12 locked tests failing; each was checked against the spec scenario. Final: `cargo test --lib` 3628 passed, 0 failed, 6 ignored; vitest 2354; clippy, fmt and tsc clean.
+
+### Locked-test rulings (orchestrator, 2026-12-14)
+
+| Test | Ruling | Edit |
+|---|---|---|
+| `conflicts_core_tests::resolve_one_conflicted_file` | Test wrong: during a merge `git diff --cached --name-only` also lists unmerged paths | Asserts that only `b.txt` is still unmerged (`--diff-filter=U`) |
+| `cleanup_core_tests::last_root_session_is_refused`, `cleanup_tests::last_root_session_is_refused` | Test wrong: the scenario targets the root session `S0`; the tests deleted `S0` and cleaned a worktree session | Target `S0`. Code: `cleanup_preview_core` now refuses the last root session too, so the `Cleanup` precheck refuses before any dialog (a call that cannot succeed does not ask) |
+| `cleanup_core_tests::worktree_removal_fails` | Test wrong: a locked worktree is not a reclaim failure; the directory fallback removes it | Holds a removal claim (`claim_removal`), the real `ReclaimIssue::InProgress` path; Linux-only like the reclaimer |
+| `git_tests::read_commands_return_the_core_output_with_the_session_echoed` | Test wrong: `git.commits` is the Tauri op, commits ahead of the target | Adds a commit `work` in the worktree first |
+| `branch_tests::list_then_delete_with_the_listed_sha` | Test wrong: `branch.list` lists branches with pending work (spec) | The branch gets a commit. Code bug found by the test: the executor wrote the restore record to the process data dir instead of the confinement `data_dir` (a test run appended to the operator's real record); now uses `ctx.ctl.confinement.data_dir` |
+| `ship_tests::pr_list_times_out_instead_of_hanging`, `precheck::tests::a_blocking_precheck_that_hangs_times_out` | Test wrong: a 40 s bound is below the spec's 60 s read limit; the precheck test hung `gh` through `GhAvailable`, which starts no process | Code: `Pools.read_limit` (default `READ_LIMIT`), injected by `Gf::use_pools`/`short_read_limit` at 1 s. The precheck test exhausts the Local pool (0 permits) under `session.cleanup-merged`, whose `Cleanup` precheck runs through that pool |
+| `annotation_tests::clear_asks`, `file_tests::write_asks_while_free_mode_is_off`, `task_tests::delete_one_task_asks` | Test wrong: Deny then Allow from the same caller hits the settled 30 s destructive cooldown (FRI-687) | The Allow half uses a fresh fixture |
+| ship tests (`ship_pr_core_tests` `commit_change`, `ship_tests::ship_in_free_mode_emits_the_stages`) | Test wrong: the scenario says one file is staged; the builder had added `stage_all` to `git_ship_core`, which the ShipDialog shares (it would commit files the user left unselected) | Tests stage the file; `stage_all` removed from `git_ship_core`, the GUI path is unchanged |
+
+Re-locked: 12 files in `.red-tests`.
+
+### Gates (2026-12-14)
+
+- `work-gates.sh 9a4c90c3 agent-control-git-files`: 2. Red locks PASS (36), 6a PASS, 6c PASS, 6d PASS, B5 security reviewer REQUIRED (run next). 6b WARN, justified: `#[allow(clippy::too_many_arguments)]` on `worktree::ship` (`worktree.rs:1853`): the `GhBin` parameter joined a public signature that already had seven arguments and that the locked Red tests call positionally; folding them into a struct would rewrite locked tests for no behaviour change.
+- Comment audit: one WHAT doc comment removed (`ctl/commands/schemas.rs`); the rest state a constraint or are moved pre-existing comments.

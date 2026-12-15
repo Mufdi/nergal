@@ -49,7 +49,7 @@ fn session_and_workspace_commands_map_to_their_ctl_commands() {
 }
 
 #[test]
-fn the_workspace_directory_setters_are_covered_here_and_the_getters_stay_with_fri_689() {
+fn the_workspace_directory_setters_and_getters_are_covered() {
     assert!(matches!(
         tauri("set_workspace_openspec_dir"),
         Some(Coverage::Covered(_))
@@ -58,22 +58,16 @@ fn the_workspace_directory_setters_are_covered_here_and_the_getters_stay_with_fr
         tauri("set_workspace_plans_dir"),
         Some(Coverage::Covered(_))
     ));
-    assert_eq!(
-        tauri("get_workspace_openspec_dir")
-            .as_ref()
-            .and_then(pending_issue),
-        Some("FRI-689")
-    );
-    assert_eq!(
-        tauri("get_workspace_plans_dir")
-            .as_ref()
-            .and_then(pending_issue),
-        Some("FRI-689")
-    );
-    assert_eq!(
-        tauri("search").as_ref().and_then(pending_issue),
-        Some("FRI-689")
-    );
+    for getter in [
+        "get_workspace_openspec_dir",
+        "get_workspace_plans_dir",
+        "search",
+    ] {
+        assert!(
+            matches!(tauri(getter), Some(Coverage::Covered(_))),
+            "{getter}"
+        );
+    }
 }
 
 #[test]

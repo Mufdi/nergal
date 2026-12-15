@@ -992,10 +992,18 @@ pub fn merge_session(
     session_id: String,
     target_branch: String,
 ) -> Result<MergeResult, String> {
+    merge_session_core(db.inner(), &session_id, &target_branch)
+}
+
+pub(crate) fn merge_session_core(
+    db: &SharedDb,
+    session_id: &str,
+    target_branch: &str,
+) -> Result<MergeResult, String> {
     let (branch, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
 
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
             return Err("session not found".into());
         };
 
@@ -1013,7 +1021,7 @@ pub fn merge_session(
     // Squash merge (stays on target after success)
     let commit_message = format!("squash merge {} into {}", branch, target_branch);
     if let Err(e) =
-        crate::worktree::squash_merge(&repo_path, &branch, &target_branch, &commit_message)
+        crate::worktree::squash_merge(&repo_path, &branch, target_branch, &commit_message)
     {
         let msg = e.to_string();
         let is_conflict = msg.starts_with("conflict:");
@@ -1070,12 +1078,39 @@ pub async fn cleanup_merged_session(
     agents: State<'_, AgentRuntimeState>,
     session_id: String,
 ) -> Result<CleanupResult, String> {
+    let db = db.inner().clone();
+    let agents = agents.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        cleanup_merged_session_core(&db, &agents, &AppCleanupEffects(app), &session_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(crate) struct AppCleanupEffects(pub tauri::AppHandle);
+
+impl CleanupEffects for AppCleanupEffects {
+    fn session_forgotten(&self) {
+        crate::pty::emit_liveness(&self.0);
+    }
+
+    fn threads_deleted(&self, ids: &[String]) {
+        emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(self.0.clone()), ids);
+    }
+}
+
+pub(crate) fn cleanup_merged_session_core(
+    db: &SharedDb,
+    agents: &AgentRuntimeState,
+    effects: &dyn CleanupEffects,
+    session_id: &str,
+) -> Result<CleanupResult, String> {
     // Scoped guard: extract session + repo_path, then drop before the
     // archive/remove_worktree/delete_branch I/O below.
     let (session, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        refuse_last_root_session(&db, &session_id)?;
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
+        refuse_last_root_session(&db, session_id)?;
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
             return Err("session not found".into());
         };
         let repo_path = db
@@ -1093,7 +1128,7 @@ pub async fn cleanup_merged_session(
     // the worktree IS the cwd for this session).
     if let Some(ref wt_path) = session.worktree_path {
         let plans_src = wt_path.join(".claude").join("plans");
-        match archive_plans(&plans_src, &repo_path, &session_id) {
+        match archive_plans(&plans_src, &repo_path, session_id) {
             Ok(Some(dest)) => archived_plans_path = Some(dest.display().to_string()),
             Ok(None) => {} // no plans to archive — silent
             Err(e) => {
@@ -1104,55 +1139,41 @@ pub async fn cleanup_merged_session(
         }
     }
 
-    let removal_warnings = {
-        let repo_path = repo_path.clone();
-        let worktree_path = session.worktree_path.clone();
-        let branch = session.worktree_branch.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut warnings: Vec<String> = Vec::new();
-            if let Some(wt_path) = &worktree_path {
-                let reclaimer = crate::worktree::DockerReclaimer::new();
-                if let Err(e) =
-                    crate::worktree::remove_worktree_reclaiming(&repo_path, wt_path, &reclaimer)
-                {
-                    if crate::worktree::is_reclaim_failure(&e) {
-                        tracing::warn!(error = %e, "worktree reclaim failed; session kept");
-                        return Err(e.to_string());
-                    }
-                    let msg = format!("worktree remove: {e}");
-                    tracing::warn!("{msg}");
-                    warnings.push(msg);
-                }
+    if let Some(wt_path) = &session.worktree_path {
+        let reclaimer = crate::worktree::DockerReclaimer::new();
+        if let Err(e) = crate::worktree::remove_worktree_reclaiming(&repo_path, wt_path, &reclaimer)
+        {
+            if crate::worktree::is_reclaim_failure(&e) {
+                tracing::warn!(error = %e, "worktree reclaim failed; session kept");
+                return Err(e.to_string());
             }
-            if let Some(branch) = &branch
-                && let Err(e) = crate::worktree::delete_branch(&repo_path, branch)
-            {
-                let msg = format!("branch delete: {e}");
-                tracing::warn!("{msg}");
-                warnings.push(msg);
-            }
-            Ok::<_, String>(warnings)
-        })
-        .await
-        .map_err(|e| e.to_string())??
-    };
-    warnings.extend(removal_warnings);
+            let msg = format!("worktree remove: {e}");
+            tracing::warn!("{msg}");
+            warnings.push(msg);
+        }
+    }
+    if let Some(branch) = &session.worktree_branch
+        && let Err(e) = crate::worktree::delete_branch(&repo_path, branch)
+    {
+        let msg = format!("branch delete: {e}");
+        tracing::warn!("{msg}");
+        warnings.push(msg);
+    }
 
     // Step 4: delete the DB row. Re-acquire and re-validate — the row may
     // have been removed by a concurrent delete while this one was unlocked.
     let db = db.lock().map_err(|e| e.to_string())?;
-    refuse_last_root_session(&db, &session_id)?;
+    refuse_last_root_session(&db, session_id)?;
     if db
-        .find_session(&session_id)
+        .find_session(session_id)
         .map_err(|e| e.to_string())?
         .is_some()
     {
-        match db.delete_session(&session_id) {
+        match db.delete_session(session_id) {
             Ok(thread_ids) => {
-                if agents.forget_session(&session_id) {
-                    crate::pty::emit_liveness(&app);
-                }
-                emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
+                agents.forget_session(session_id);
+                effects.session_forgotten();
+                effects.threads_deleted(&thread_ids);
             }
             Err(e) => {
                 let msg = format!("db delete: {e}");
@@ -1166,6 +1187,32 @@ pub async fn cleanup_merged_session(
         deleted: true,
         warnings,
         archived_plans_path,
+    })
+}
+
+pub(crate) fn cleanup_preview_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<CleanupPreview, String> {
+    let (cwd, branch, target) = {
+        let db = db.lock().map_err(|e| e.to_string())?;
+        refuse_last_root_session(&db, session_id)?;
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
+            return Err("session not found".into());
+        };
+        (
+            super::shared::resolve_session_cwd(&db, session_id)?,
+            session.worktree_branch,
+            super::shared::resolve_session_base(&db, session_id)?,
+        )
+    };
+    let commits_not_in_target = crate::worktree::commits_ahead_count(&cwd, &target).unwrap_or(0);
+    let dirty = crate::worktree::is_worktree_dirty(&cwd).unwrap_or(false);
+    Ok(CleanupPreview {
+        branch,
+        target,
+        commits_not_in_target,
+        dirty,
     })
 }
 
@@ -1388,7 +1435,6 @@ pub fn resolve_default_agent(project_path: String) -> Result<String, String> {
         .unwrap_or_else(|| AgentId::claude_code().as_str().to_string()))
 }
 
-#[allow(dead_code)]
 pub(crate) trait CleanupEffects {
     fn session_forgotten(&self);
     fn threads_deleted(&self, ids: &[String]);
@@ -1400,33 +1446,6 @@ pub(crate) struct CleanupPreview {
     pub target: String,
     pub commits_not_in_target: u32,
     pub dirty: bool,
-}
-
-#[allow(dead_code)]
-pub(crate) fn merge_session_core(
-    _db: &SharedDb,
-    _session_id: &str,
-    _target_branch: &str,
-) -> Result<MergeResult, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn cleanup_merged_session_core(
-    _db: &SharedDb,
-    _agents: &AgentRuntimeState,
-    _effects: &dyn CleanupEffects,
-    _session_id: &str,
-) -> Result<CleanupResult, String> {
-    Err("not implemented".to_string())
-}
-
-#[allow(dead_code)]
-pub(crate) fn cleanup_preview_core(
-    _db: &SharedDb,
-    _session_id: &str,
-) -> Result<CleanupPreview, String> {
-    Err("not implemented".to_string())
 }
 
 #[cfg(test)]

@@ -139,6 +139,9 @@ async fn pull_the_target_into_the_session() {
 #[tokio::test]
 async fn read_commands_return_the_core_output_with_the_session_echoed() {
     let s = setup(ON);
+    std::fs::write(s.w1.join("z.txt"), "z\n").unwrap();
+    git(&s.w1, &["add", "z.txt"]);
+    git(&s.w1, &["commit", "-q", "-m", "work"]);
     std::fs::write(s.w1.join("a.txt"), "1\n").unwrap();
     git(&s.w1, &["add", "a.txt"]);
 
@@ -165,7 +168,7 @@ async fn read_commands_return_the_core_output_with_the_session_echoed() {
     assert_eq!(info["result"]["branch"], "nergal/one");
     assert_eq!(changed["result"]["files"][0]["path"], "a.txt");
     assert!(diff["result"]["diff_text"].as_str().unwrap().contains("+1"));
-    assert_eq!(commits["result"]["commits"][0]["message"], "init");
+    assert_eq!(commits["result"]["commits"][0]["message"], "work");
     assert!(
         branches["result"]["branches"]
             .as_array()

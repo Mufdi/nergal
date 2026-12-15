@@ -488,7 +488,7 @@ The registry SHALL hold `summary.get`, `summary.set`, `summary.set-project-disab
 
 ### Requirement: Agent commands
 
-The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.overrides` and `agent.override-set`. `agent.list` SHALL return the registered agents with detection status, capabilities and permission presets. `agent.resolve` SHALL take `{project_path}` and return the agent id by the priority `agent_overrides[project] > default_agent > claude-code`. `agent.override-set` SHALL take `{project_path, agent}` with `agent` of `null` to remove the override, and SHALL return `unknown_agent` for an id that no adapter registers. `agent.rescan` SHALL run the same rescan as the Settings button. The key `default_agent` SHALL reject an unregistered id with `unknown_agent`. These commands SHALL be non-destructive.
+The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.overrides` and `agent.override-set`. `agent.list` SHALL return the registered agents with detection status, capabilities and permission presets. `agent.resolve` SHALL take `{project_path}` and return the agent id by the priority `agent_overrides[project] > default_agent > claude-code`. `agent.override-set` SHALL take `{project_path, agent}` with `agent` of `null` to remove the override, and SHALL return `unknown_agent` for an id that no adapter registers. `agent.rescan` SHALL run the same rescan as the Settings button. The key `default_agent` SHALL reject an unregistered id with `invalid_args`, through the existing default-agent check of `settings.set`. These commands SHALL be non-destructive.
 
 #### Scenario: Override a project
 
@@ -504,7 +504,7 @@ The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.ov
 #### Scenario: Default agent is validated
 
 - **WHEN** an agent runs `nergal ctl settings.set key=default_agent value='"nope"'`
-- **THEN** the error reason SHALL be `unknown_agent` and `default_agent` SHALL NOT change
+- **THEN** the error reason SHALL be `invalid_args` and `default_agent` SHALL NOT change
 
 #### Scenario: Remove an override
 
@@ -574,7 +574,19 @@ The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.downl
 
 ### Requirement: Remaining browser panel commands
 
-The registry SHALL hold `browser.validate-url`, `browser.ports`, `browser.port-info` and `browser.kill-port`. `browser.validate-url` SHALL return the normalized URL for `http`, `https` and `about:blank` and SHALL return `invalid_url` for any other scheme. `browser.ports` SHALL list the listening user ports. `browser.port-info` SHALL return the owner of a port. `browser.kill-port` SHALL take `{port}`, SHALL be destructive with rule `always`, and SHALL return `port_protected` for a port owned by the Nergal process or by the process tree of the caller, and `port_not_found` when nothing listens. Its precheck SHALL resolve the owner (the pid with its process start time, or the container) and pin it; the dialog details SHALL show the process label, project, pid or container and port. After "Allow" the owner SHALL be resolved again and the call SHALL return `target_changed` and signal nothing when the pid or start time differs or the owner became protected. The agent's control of the page itself belongs to the browser access tools and the command `browser.access-set`, and this change SHALL NOT add a second path to it.
+The registry SHALL hold `browser.validate-url`, `browser.ports`, `browser.port-info` and `browser.kill-port`. `browser.validate-url` SHALL return the normalized URL for `http`, `https` and `about:blank` and SHALL return `invalid_url` for any other scheme. `browser.ports` SHALL list the listening user ports except the port that serves the app frontend in a dev build, which `browser.port-info` SHALL answer with `port_not_found` and `browser.kill-port` SHALL refuse with `port_protected`. `browser.port-info` SHALL return the owner of a port. `browser.kill-port` SHALL take `{port}`, SHALL be destructive with rule `always`, and SHALL return `port_protected` for a port owned by the Nergal process or by the process tree of the caller, and `port_not_found` when nothing listens. Its precheck SHALL resolve the owner (the pid with its process start time, or the container) and pin it; the dialog details SHALL show the process label, project, pid or container and port. After "Allow" the owner SHALL be resolved again and the call SHALL return `target_changed` and signal nothing when the pid or start time differs or the owner became protected. The agent's control of the page itself belongs to the browser access tools and the command `browser.access-set`, and this change SHALL NOT add a second path to it.
+
+#### Scenario: The app dev port is hidden
+
+- **GIVEN** a dev build whose frontend is served on a known port
+- **WHEN** an agent runs `nergal ctl browser.ports` and `nergal ctl browser.port-info port=<that port>`
+- **THEN** the list SHALL omit that port and `browser.port-info` SHALL return `port_not_found`
+
+#### Scenario: Kill refuses the app dev port
+
+- **GIVEN** a dev build whose frontend is served on a known port
+- **WHEN** an agent runs `nergal ctl browser.kill-port port=<that port>`
+- **THEN** the error reason SHALL be `port_protected` and no signal SHALL be sent
 
 #### Scenario: Reject a script scheme
 
@@ -775,7 +787,7 @@ The registry SHALL hold `session.cost` and `session.worktree-status`. `session.c
 
 ### Requirement: Secrets are masked in dialogs, logs and results
 
-In the confirmation dialog, `confirm_args` SHALL reuse the exemption of `args_summary`: the `key` argument of `settings.get` and `settings.set` names a setting and SHALL stay visible, and `value` of `settings.set` SHALL be masked only when the named setting looks secret. An argument whose name has the segment `key`, `token`, `secret` or `password` SHALL be masked as `***` in the confirmation dialog, in the activity log and in the `args_summary` of every call, except the `key` argument of `settings.get` and `settings.set`, which names a setting. `settings.set` SHALL mask `value` when the setting name has such a segment. `settings.get` and `settings.list` SHALL mask the value of any config leaf whose name has such a segment. No command result SHALL include a credential read from the keyring. A test over the default config SHALL fail when a config field name has such a segment, so adding one forces a decision.
+In the confirmation dialog, the dialog argument masking SHALL reuse the exemption of `args_summary`: the `key` argument of `settings.get` and `settings.set` names a setting and SHALL stay visible, and `value` of `settings.set` SHALL be masked only when the named setting looks secret. An argument whose name has the segment `key`, `token`, `secret` or `password` SHALL be masked as `***` in the confirmation dialog, in the activity log and in the `args_summary` of every call, except the `key` argument of `settings.get` and `settings.set`, which names a setting. `settings.set` SHALL mask `value` when the setting name has such a segment. `settings.get` and `settings.list` SHALL mask the value of any config leaf whose name has such a segment. No command result SHALL include a credential read from the keyring. A test over the default config SHALL fail when a config field name has such a segment, so adding one forces a decision.
 
 #### Scenario: A settings.set dialog shows which setting changes
 
@@ -829,24 +841,24 @@ Every command of this change SHALL declare an execution allowance: 20 seconds fo
 
 ### Requirement: Confirmation shows the whole text
 
-For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL carry the whole text in `ConfirmPrompt.full_text`, escaped with `redact::visible_multiline`, a variant of `redact::visible` that keeps `\n` and `\t` as real characters and shows bidi, zero-width and every other control character (`\r` included) as `\u{...}` escapes, and not cut at the 200 and 1500 character limits. The webview dialog SHALL render `full_text` in a scrollable block with strict whitespace (`pre-wrap break-all`), after the other fields, and the same argument SHALL appear in `args_pretty` only as a placeholder naming its length, never a second, cut copy. Secret masking SHALL happen inside `confirm_args`. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog, in free mode as well, because the limit protects the event and the store and not only the dialog. Fields that execute code keep FRI-687's strict rendering and its 300-character refusal.
+For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL carry the whole text in one `details` line marked as a block, escaped with `redact::visible_multiline`, a variant of `redact::visible` that keeps `\n` and `\t` as real characters and shows bidi, zero-width and every other control character (`\r` included) as `\u{...}` escapes, and not cut at the 200 and 1500 character limits. The webview dialog SHALL render that block line in a scrollable block with strict whitespace (`pre-wrap break-all`), as it does every block detail line, and the same argument SHALL appear in `args_pretty` only as a placeholder naming its length, never a second, cut copy. Secret masking SHALL be applied per command to the dialog arguments, and the one-argument `confirm_args` SHALL keep its behavior. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog, in free mode as well, because the limit protects the event and the store and not only the dialog. Fields that execute code keep FRI-687's strict rendering and its 300-character refusal.
 
 #### Scenario: A long comment is shown whole
 
 - **GIVEN** agent control is on and free mode is off
 - **WHEN** an agent runs `linear.comment` with a 9 000-character text
-- **THEN** the dialog payload SHALL hold all 9 000 characters in `full_text` and the dialog SHALL render them in a scrollable block
+- **THEN** the dialog payload SHALL hold all 9 000 characters in its block detail line and the dialog SHALL render them in a scrollable block
 
 #### Scenario: A multi-line comment stays readable
 
 - **WHEN** an agent runs `linear.comment` with a markdown text of three lines
-- **THEN** the `full_text` of the dialog SHALL hold the three lines separated by real line breaks and no `\u{a}` escape
+- **THEN** the block detail line of the dialog SHALL hold the three lines separated by real line breaks and no `\u{a}` escape
 
 #### Scenario: Invisible characters are shown
 
 - **GIVEN** a comment text that holds a right-to-left override and a zero-width space
 - **WHEN** an agent runs `linear.comment` with it
-- **THEN** the `full_text` of the dialog SHALL show them as `\u{202e}` and `\u{200b}`
+- **THEN** the block detail line of the dialog SHALL show them as `\u{202e}` and `\u{200b}`
 
 #### Scenario: An oversized text is refused
 
@@ -887,7 +899,7 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 
 ### Requirement: Settings commands
 
-`settings.set` SHALL change only the keys of one explicit allowlist of settable leaf paths, kept in the registry with each key's value type, destructive flag, route (plain write or dedicated side-effect logic), optional range, optional safe values and optional validator that may read app context (the registered agent ids). A nullable key SHALL leave `value` untyped in the schema and the executor SHALL check it. A path that is not in the allowlist SHALL return `not_settable` when it exists in the serialized config (including every object key such as `agent_control`, `summary` and `cross_session`, and every descendant of an object) and `unknown_setting` when it does not exist. `settings.list` SHALL return every allowlisted key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. A value of the wrong type for the allowlisted key SHALL return `invalid_args` and SHALL NOT write, and so SHALL an integer outside the key's range and an enum value outside its options. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` SHALL return `not_settable` with the hint `use theme.set`, and `custom_themes` with the hint `use theme.custom-create, theme.custom-update or theme.custom-delete`. The key `keymap_overrides` SHALL return `not_settable` with the hint `use keymap.set`. The key `agent_overrides` SHALL return `not_settable` with the hint `use agent.override-set`, and `summary.disabled_projects` with the hint `use summary.set-project-disabled`. The ClickUp keys SHALL return `not_settable` with the hint `ClickUp is frozen`. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. A key with a validator SHALL run it before the write: `default_agent` SHALL return `unknown_agent` for an id that no adapter registers. An enum key SHALL be destructive unless its value is one of the key's safe values (`summary.backend` with `off`). Every successful write SHALL emit `config:changed`. Every serialized leaf of the default config SHALL be classified as allowlisted or not settable, with a reason for each not settable one, so a new config field cannot become settable by default and cannot be left unclassified. A test over `Config::default()` SHALL fail on any leaf that is in neither list, and on any not-settable entry that has no reason.
+`settings.set` SHALL change only the keys of one explicit allowlist of settable leaf paths, kept in the registry with each key's value type, destructive flag, route (plain write or dedicated side-effect logic), optional range, and optional safe values. A nullable key SHALL leave `value` untyped in the schema and the executor SHALL check it. A path that is not in the allowlist SHALL return `not_settable` when it exists in the serialized config (including every object key such as `agent_control`, `summary` and `cross_session`, and every descendant of an object) and `unknown_setting` when it does not exist. `settings.list` SHALL return every allowlisted key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. A value of the wrong type for the allowlisted key SHALL return `invalid_args` and SHALL NOT write, and so SHALL an integer outside the key's range and an enum value outside its options. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` SHALL return `not_settable` with the hint `use theme.set`, and `custom_themes` with the hint `use theme.custom-create, theme.custom-update or theme.custom-delete`. The key `keymap_overrides` SHALL return `not_settable` with the hint `use keymap.set`. The key `agent_overrides` SHALL return `not_settable` with the hint `use agent.override-set`, and `summary.disabled_projects` with the hint `use summary.set-project-disabled`. The ClickUp keys SHALL return `not_settable` with the hint `ClickUp is frozen`. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. `default_agent` SHALL return `invalid_args` for an id that no adapter registers, through the existing default-agent check. An enum key SHALL be destructive unless its value is one of the key's safe values (`summary.backend` with `off`). Every successful write SHALL emit `config:changed`. Every serialized leaf of the default config SHALL be classified as allowlisted or not settable, with a reason for each not settable one, so a new config field cannot become settable by default and cannot be left unclassified. A test over `Config::default()` SHALL fail on any leaf that is in neither list, and on any not-settable entry that has no reason.
 
 #### Scenario: Set a plain key
 
@@ -981,7 +993,7 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 #### Scenario: Unknown agent id
 
 - **WHEN** an agent runs `nergal ctl settings.set key=default_agent value='"nope"'`
-- **THEN** the error reason SHALL be `unknown_agent` and `default_agent` SHALL NOT change
+- **THEN** the error reason SHALL be `invalid_args` and `default_agent` SHALL NOT change
 
 #### Scenario: Unknown key
 

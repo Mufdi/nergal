@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Per-session browser access permission, off by default
-The system SHALL keep one permission per Nergal session that decides whether the agent of that session may use the browser panel. The permission SHALL be off for every session at start. It SHALL live in memory only, so it is off again after the app restarts, and it SHALL be removed when the session is closed for good. Turning the permission on is the only authorization the system asks for: while it is on, no tool call, no navigation, no form submit, no typing into any field, no upload and no script SHALL raise an approval dialog or a confirmation of any kind. The permission turns on in two ways only: the toggle "Agent access" in the browser toolbar (Tauri command `browser_agent_access_set`), and `nergal ctl browser.access-set` after the user's click (see "Agents request the permission through a ctl command"). No MCP tool and no setting SHALL turn it on. Turning it off (toggle, ctl or Stop) SHALL never ask. The toolbar caption SHALL state that the grant covers reading pages, clicking, typing, running scripts and uploading files with no further prompts, and that logins saved for the workspace are shared.
+The system SHALL keep one permission per Nergal session that decides whether the agent of that session may use the browser panel. The permission SHALL be off for every session at start. It SHALL live in memory only, so it is off again after the app restarts, and it SHALL be removed when the session is closed for good. Turning the permission on is the only authorization the system asks for: while it is on, no tool call, no navigation, no form submit, no typing into any field, no upload and no script SHALL raise an approval dialog or a confirmation of any kind. The permission turns on in two ways only: the toggle "Agent access" in the browser toolbar (Tauri command `browser_agent_access_set`), and the ctl command `browser.access-set`, run as `nergal ctl` or through the `ctl` MCP tool, after the user's click (see "Agents request the permission through a ctl command"). No MCP tool and no setting SHALL turn it on. Turning it off (toggle, ctl or Stop) SHALL never ask. The toolbar caption SHALL state that the grant covers reading pages, clicking, typing, running scripts and uploading files with no further prompts, and that logins saved for the workspace are shared.
 
 #### Scenario: Default is off
 - **WHEN** session `s1` is created and the app has just started
@@ -12,7 +12,7 @@ The system SHALL keep one permission per Nergal session that decides whether the
 - **GIVEN** the permission of session `s1` is off and the MCP server is enabled
 - **WHEN** the agent of `s1` calls `browser_snapshot`
 - **THEN** the call SHALL return `{ok:false, error:{reason:"browser_access_disabled"}}`
-- **AND** the hint SHALL contain the text `nergal ctl browser.access-set enabled=true` and the words "Agent access" and "browser toolbar"
+- **AND** the hint SHALL name the `ctl` tool with command `browser.access-set` and `"enabled": true`, the shell form `nergal ctl browser.access-set enabled=true`, and the words "Agent access" and "browser toolbar"
 - **AND** no code SHALL run in any page and no dialog SHALL open
 
 #### Scenario: Permission is per session
@@ -56,7 +56,7 @@ The system SHALL keep one permission per Nergal session that decides whether the
 - **THEN** its caption SHALL read "Lets this session's agent control pages here: read, click, type, run scripts and upload files, with no further prompts. Saved logins of this workspace are shared."
 
 ### Requirement: Agents request the permission through a ctl command
-The command registry of `agent-control-foundation` SHALL gain `browser.access-set` with arguments `{"enabled": bool, "session"?: string}` and `additionalProperties: false`, executor `backend`, not read-only. `session` SHALL default to the caller's own session; a caller that is not inside a session (an external terminal) SHALL pass it, or the call SHALL return `invalid_args`. An unknown session SHALL return `unknown_session`. A call is switch-enabling when `enabled` is true and the stored permission of the target session is off. A switch-enabling call SHALL always raise the one-click confirmation of FRI-687, also in free mode, and SHALL be limited like the switch dialogs of `agent-control.set` (one switch-enabling dialog pending at a time, a 60-second cooldown after a dialog that did not end in Allow). A call with `enabled: false`, or `enabled: true` on a session that is already on, SHALL run without a dialog. The command SHALL be reachable while Agent control is off. The dialog SHALL show the caller label, the target session name and the sentence "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace." The result SHALL be `{"session_id": string, "enabled": bool}`. Every call SHALL be logged by the ctl activity log, and the toast rule for mutating calls SHALL apply.
+The command registry of `agent-control-foundation` SHALL gain `browser.access-set` with arguments `{"enabled": bool, "session_id"?: string}` and `additionalProperties: false`, executor `backend`, not read-only. `session_id` SHALL default to the caller's own session. A caller that is not inside a session (an external terminal) SHALL pass it, or the call SHALL return `session_required`. An unknown session SHALL return `unknown_session`. The result SHALL be `{"session_id": string, "enabled": bool}`. The command SHALL be reachable through `nergal ctl` and through the `ctl` MCP tool, which is the path Codex uses.
 
 #### Scenario: Agent asks for access and the user allows
 - **GIVEN** the permission of session `api-fix` is off, Agent control is on, and the user is at the app
@@ -64,6 +64,19 @@ The command registry of `agent-control-foundation` SHALL gain `browser.access-se
 - **THEN** the permission of `api-fix` SHALL be on, the result SHALL be `{"session_id":"api-fix-id","enabled":true}`
 - **AND** the activity entry SHALL have confirmation `confirmed`, destructive `1` and outcome `ok`
 - **AND** a toast naming the caller `api-fix` SHALL show
+
+#### Scenario: Agent asks through the ctl tool
+- **GIVEN** a Codex session `api-fix` launched with `--ask-for-approval never --sandbox workspace-write`, Agent control on and the permission of `api-fix` off
+- **WHEN** the agent calls the `ctl` tool with `{"command":"browser.access-set","args":{"enabled":true}}` and the user clicks "Allow"
+- **THEN** the tool result SHALL have `isError: false` and the envelope result `{"session_id":"api-fix-id","enabled":true}`, and Codex SHALL report no `MCP tool call requires approval` error
+
+#### Scenario: External terminal must name a session
+- **GIVEN** a `zsh` outside every Nergal PTY runs the command
+- **WHEN** it runs `nergal ctl browser.access-set enabled=true` and then `nergal ctl browser.access-set enabled=true session_id=nope`
+- **THEN** the first call SHALL return `session_required` and the second SHALL return `unknown_session`, with no dialog for either
+
+### Requirement: Turning the permission on through ctl always asks
+A call of `browser.access-set` SHALL be switch-enabling when `enabled` is true and the stored permission of the target session is off. A switch-enabling call SHALL always raise the one-click confirmation of FRI-687, also in free mode, as a switch dialog: one switch dialog pending at a time for the whole app, and a 60-second cooldown after a dialog that did not end in Allow. A call with `enabled: false`, or `enabled: true` on a session that is already on, SHALL run without a dialog. The command SHALL be reachable while Agent control is off.
 
 #### Scenario: User denies the request
 - **GIVEN** the permission of `api-fix` is off
@@ -82,32 +95,30 @@ The command registry of `agent-control-foundation` SHALL gain `browser.access-se
 - **THEN** no dialog SHALL show and the permission SHALL be off
 
 #### Scenario: Already on needs no dialog
-- **GIVEN** the permission of `api-fix` is on
+- **GIVEN** the permission of `api-fix` is on and free mode is off
 - **WHEN** the agent runs `nergal ctl browser.access-set enabled=true`
 - **THEN** no dialog SHALL show and the result SHALL be `{"session_id":"api-fix-id","enabled":true}`
 
 #### Scenario: Reachable while Agent control is off
 - **GIVEN** Agent control is off and the permission of `api-fix` is off
-- **WHEN** the agent runs `nergal ctl browser.access-set enabled=true`
-- **THEN** the call SHALL NOT return `agent_control_disabled` and the confirmation dialog SHALL show
+- **WHEN** the agent runs `nergal ctl browser.access-set enabled=true` and the user clicks "Allow"
+- **THEN** the call SHALL NOT return `agent_control_disabled`, before or after the dialog, and the permission SHALL be on
 - **AND** `nergal ctl settings.get key=theme_mode` SHALL still return `agent_control_disabled`
 
-#### Scenario: External terminal must name a session
-- **GIVEN** a `zsh` outside every Nergal PTY runs the command
-- **WHEN** it runs `nergal ctl browser.access-set enabled=true` and then `nergal ctl browser.access-set enabled=true session=nope`
-- **THEN** the first call SHALL return `invalid_args` and the second SHALL return `unknown_session`, with no dialog for either
+### Requirement: The permission dialog names the caller, the target and the grant
+The confirmation dialog of a switch-enabling `browser.access-set` call SHALL show the caller label, a `Session` line with the target session name and id, and a `Grant` block with the sentence "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace." Every call SHALL be logged by the ctl activity log, and the toast rule for mutating calls SHALL apply.
 
 #### Scenario: Dialog names the target
 - **GIVEN** session `api-fix` asks for the permission of session `web-ui`
 - **WHEN** the dialog is built
-- **THEN** it SHALL show the caller `api-fix`, the target `web-ui` and the sentence of this requirement
+- **THEN** it SHALL show the caller `api-fix`, a `Session` line holding `web-ui` and its id, and the sentence of this requirement
 
 ### Requirement: Eighteen browser tools with a fixed contract
 The MCP server SHALL expose these tools, and only these, for the browser: `browser_snapshot {text?}`, `browser_navigate {url, new_tab?}`, `browser_history {action}`, `browser_click {ref, button?, double?}`, `browser_hover {ref}`, `browser_type {ref, text, append?, submit?}`, `browser_fill {fields, submit?}`, `browser_select {ref, value?, values?}`, `browser_press_key {key, ref?}`, `browser_scroll {ref?, direction?}`, `browser_wait {text?, text_gone?, selector?, load?, ms?}`, `browser_tabs {action, url?, tab_id?}`, `browser_screenshot {ref?, full_page?}`, `browser_upload {ref, paths}`, `browser_dialog {action, text?}`, `browser_drag {from_ref, to_ref}`, `browser_console {after?, level?, limit?}` and `browser_evaluate {code, timeout_ms?}`. `action` of `browser_history` SHALL be one of `back`, `forward`, `reload`. `button` SHALL be one of `left`, `right`, `middle`. `direction` SHALL be one of `up`, `down`, `left`, `right`, `top`, `bottom`. `action` of `browser_tabs` SHALL be one of `list`, `open`, `close`, `switch`; `open` SHALL require `url`, `close` and `switch` SHALL require `tab_id`. `action` of `browser_dialog` SHALL be one of `status`, `accept`, `dismiss`. `ms` SHALL be an integer from 0 to 30000. `fields` SHALL hold 1 to 20 entries `{ref, value}` with `value` a string or a boolean. `paths` SHALL hold 1 to 10 entries. `timeout_ms` SHALL be an integer from 1 to 30000. `limit` SHALL be an integer from 1 to 200. Every tool SHALL return one JSON object with `ok` and either a result or `error: {reason, message, hint}`. A tool failure SHALL be a successful JSON-RPC response whose result has `isError: true` and whose single text item holds that object; a success SHALL have `isError: false`. Two failures stay JSON-RPC errors, as for every other Nergal tool: `mcp_disabled` (code `-32001`) and the unidentified caller (`INVALID_PARAMS`). A tool SHALL reject arguments outside its schema with `invalid_args`. The only tool that runs JavaScript supplied by the caller SHALL be `browser_evaluate`.
 
 #### Scenario: tools/list carries the eighteen tools
 - **WHEN** a client sends `tools/list`
-- **THEN** the response SHALL contain the eighteen tool names above after the fifteen existing tools, in the order of this requirement
+- **THEN** the response SHALL contain the eighteen tool names above after the seventeen existing tools (the fifteen directory tools, `ctl` and `ctl_help`), in the order of this requirement
 - **AND** no tool named `browser_eval`, `browser_execute` or `browser_approval_respond`
 
 #### Scenario: Extra argument is rejected
@@ -532,7 +543,7 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **THEN** the call SHALL return `snapshot_failed` with the engine message
 
 ### Requirement: File upload by answering the file chooser
-`browser_upload {ref, paths}` SHALL attach files to the page through the file chooser of the engine. It SHALL accept 1 to 10 absolute paths of existing regular files of at most 50 MiB each, and SHALL return `invalid_args` for a relative path, a missing file, a directory or a larger file. Each path SHALL be canonicalized (symlinks and `..` resolved) before any check, and the canonical path is what is validated, checked against the canonical Nergal app data and config directories, handed to `select_files` and used by the fallback. It SHALL return `path_not_allowed` when the canonical path is inside the Nergal app data directory or the Nergal config directory. It SHALL arm the tab's file chooser for 10 seconds with the paths, click the element `ref` (an `input[type=file]`, or a button or label that opens a chooser), and the signal handler SHALL answer the chooser with the paths and return `{ok:true, attached:<n>, names:[basenames]}`. When no chooser opens within 1.5 seconds and the element is an `input[type=file]`, the tool SHALL attach the files by building one `File` per path (name, MIME type from the extension, bytes) and assigning them to the input through a `DataTransfer`, then dispatch `input` and `change`. The bytes SHALL travel as base64 function arguments of the engine call, not inside script text, and the fallback SHALL apply only when the files total at most 5 MiB; otherwise, and when the element is not an `input[type=file]`, the tool SHALL return `no_file_chooser`. The arm SHALL be cleared when the tool returns, whatever the outcome, so a chooser that opens late stays native. A chooser that opens while no upload is armed SHALL show the native chooser to the user, as before.
+`browser_upload {ref, paths}` SHALL attach files to the page through the file chooser of the engine. It SHALL accept 1 to 10 absolute paths of existing regular files of at most 50 MiB each, and SHALL return `invalid_args` for a relative path, a missing file, a directory or a larger file. Each path SHALL be canonicalized (symlinks and `..` resolved) before any check, and the canonical path is what is validated, checked against the canonical protected roots of the agent file tools (`ctl::confine::protected_roots`: the Nergal data, config and IPC directories, and the `.claude`, `.codex`, `.config`, `.ssh` and `.gnupg` folders and the `.nergal-active` sentinel of the home folder), handed to `select_files` and used by the fallback. It SHALL return `path_not_allowed` when the canonical path is inside a protected root. The browser profiles sit under the Nergal data directory, so they are covered. It SHALL arm the tab's file chooser for 10 seconds with the paths, click the element `ref` (an `input[type=file]`, or a button or label that opens a chooser), and the signal handler SHALL answer the chooser with the paths and return `{ok:true, attached:<n>, names:[basenames]}`. When no chooser opens within 1.5 seconds and the element is an `input[type=file]`, the tool SHALL attach the files by building one `File` per path (name, MIME type from the extension, bytes) and assigning them to the input through a `DataTransfer`, then dispatch `input` and `change`. The bytes SHALL travel as base64 function arguments of the engine call, not inside script text, and the fallback SHALL apply only when the files total at most 5 MiB; otherwise, and when the element is not an `input[type=file]`, the tool SHALL return `no_file_chooser`. The arm SHALL be cleared when the tool returns, whatever the outcome, so a chooser that opens late stays native. A chooser that opens while no upload is armed SHALL show the native chooser to the user, as before.
 
 #### Scenario: Chooser answered with paths
 - **GIVEN** an `input[type=file]` `e7` and the file `/work/report.pdf` of 20 KiB
@@ -551,6 +562,10 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 #### Scenario: Nergal's own data is refused
 - **WHEN** the agent calls `browser_upload` with a path inside the Nergal app data directory or config directory
 - **THEN** the call SHALL return `path_not_allowed` and no chooser SHALL be armed
+
+#### Scenario: Credential folders are refused
+- **WHEN** the agent calls `browser_upload` with `<home>/.ssh/id_ed25519` and then with a file under `<home>/.config`
+- **THEN** each call SHALL return `path_not_allowed` and no chooser SHALL be armed
 
 #### Scenario: Symlink into Nergal's data is refused
 - **GIVEN** `/work/link.db` is a symlink to a file inside the Nergal app data directory
@@ -742,7 +757,12 @@ The runtime SHALL record `console.log`, `console.info`, `console.warn`, `console
 - **THEN** the call SHALL return `script_error` or a rejected call, and no workspace data SHALL be returned
 
 ### Requirement: One action at a time, with timeouts
-The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs. Page scripts SHALL run through the engine's own script API, which reports an exception or a document change to the caller, and no engine call, `browser_evaluate` included, SHALL run before the tab has committed a document and the runtime answers (the engine's first `Committed` event, not the end of every subresource); it SHALL wait up to 5 seconds for it and otherwise return `page_unresponsive` with the message "the page did not commit a document within 5 seconds". A web process that terminates during an action SHALL end it with `page_unresponsive` and the message "the page crashed", not as a document change. A call that reaches a document where the runtime is not installed yet (a load in progress) SHALL wait for the next load of that tab to finish, for at most 5 seconds, and run once more. An action whose script already started and then lost its document (the page navigated during it) SHALL NOT run again: it SHALL return `page_unresponsive` with the message "the page navigated during the action".
+The system SHALL run at most one browser action per session at a time. A second call SHALL wait for up to 5 seconds, then SHALL return `busy`. An action SHALL return `page_unresponsive` when the page does not answer in 10 seconds (20 seconds for `browser_navigate`, 15 for `browser_screenshot` and `browser_upload`; `browser_wait` and `browser_evaluate` use their own time plus 2 seconds). A page crash (web process terminated) during an action SHALL return `page_unresponsive` and SHALL NOT affect other tabs. Page scripts SHALL run through the engine's own script API, which reports an exception or a document change to the caller, and no engine call, `browser_evaluate` included, SHALL run before the tab has committed a document and the runtime answers (the engine's first `Committed` event, not the end of every subresource); it SHALL wait up to 5 seconds for it and otherwise return `page_unresponsive` with the message "the page did not commit a document within 5 seconds". A web process that terminates during an action SHALL end it with `page_unresponsive` and the message "the page crashed", not as a document change. A call that reaches a document where the runtime is not installed yet (a load in progress) SHALL wait for the next load of that tab to finish, for at most 5 seconds, and run once more. An action whose script already started and then lost its document (the page navigated during it) SHALL NOT run again: it SHALL return `page_unresponsive` with the message "the page navigated during the action". A call that the client aborts (the MCP client sent `notifications/cancelled`, so the daemon connection closed) SHALL end with `stopped`, SHALL cancel its engine call and SHALL release the session lock; it SHALL NOT turn the permission off.
+
+#### Scenario: Aborted call frees the session
+- **GIVEN** a `browser_wait` with `{"text":"never","ms":30000}` is running
+- **WHEN** the client aborts the call
+- **THEN** the call SHALL end within 1 second, the next `browser_snapshot` SHALL run without waiting for the lock, and the permission SHALL still be on
 
 #### Scenario: Second call waits
 - **GIVEN** a `browser_navigate` call is waiting for a page to load
@@ -859,7 +879,7 @@ Every tool result that carries page content SHALL set `untrusted: true` and SHAL
 - **THEN** their runtime global names SHALL differ and SHALL NOT be `__nergal`
 
 ### Requirement: Browser tool calls are logged
-Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill`, the `value` and `values` of `browser_select` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key`, alone or with only `Shift`, logged as `<1 char>`, and named keys and combinations with `Control`, `Alt` or `Meta` as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without userinfo, query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL have their own retention (2000 rows, pruned by command prefix `browser_`) apart from the ctl rows (5000), so browser traffic and refusals never evict ctl confirmations or destructive rows. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
+Every browser tool call SHALL add one row to the `agent_activity` table of FRI-687: transport `mcp`, caller kind `session`, the caller session id and name, the tool name as `command`, a redacted `args_summary`, `destructive` 0, `confirmation` `not_needed`, and `outcome` (`ok`, `error`, `refused`, `cancelled`). Redaction SHALL be: the `text` of `browser_type`, every `value` of `browser_fill`, the `value` and `values` of `browser_select` and the `text` of `browser_dialog` logged as length only (`"<7 chars>"`; a boolean as itself), so a password is never written; a single printable character of `browser_press_key`, alone or with only `Shift`, logged as `<1 char>`, and named keys and combinations with `Control`, `Alt` or `Meta` as written; the `code` of `browser_evaluate` logged cut at 160 characters with its length; URLs logged without userinfo, query string and fragment; `paths` of `browser_upload` logged in full, each cut at 120 characters. A refused call (`browser_access_disabled`) SHALL be logged. Browser rows SHALL rank as noise in the retention of the table (a `browser_` command is not a registry command), so browser traffic and refusals never evict a confirmed or destructive ctl row. Browser rows SHALL NOT raise toasts. The log SHALL be written whether or not Agent control is on.
 
 #### Scenario: Typed text is not logged
 - **WHEN** the agent calls `browser_type` with `{"ref":"e3","text":"hunter2"}`
@@ -890,8 +910,8 @@ Every browser tool call SHALL add one row to the `agent_activity` table of FRI-6
 - **THEN** the row's `args_summary` SHALL contain `https://example.com/a` and SHALL NOT contain `secret` or `user:`
 
 #### Scenario: Browser rows never evict ctl rows
-- **GIVEN** 10 ctl rows and then 2100 browser rows are logged
-- **THEN** all 10 ctl rows SHALL remain and 2000 browser rows SHALL remain
+- **GIVEN** 10 confirmed ctl rows and then 5100 browser rows are logged
+- **THEN** all 10 ctl rows SHALL remain and the table SHALL hold at most 5000 rows
 
 #### Scenario: Upload paths are logged
 - **WHEN** the agent calls `browser_upload` with `{"ref":"e7","paths":["/work/report.pdf"]}`

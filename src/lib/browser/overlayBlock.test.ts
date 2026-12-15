@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import type { Rect } from "./childState";
+import {
+  blockingOverlays,
+  OVERLAY_SELECTORS,
+  rectsIntersect,
+  type OverlayCandidate,
+} from "./overlayBlock";
+
+const SLOT: Rect = { x: 600, y: 80, w: 500, h: 700 };
+const OVER_SLOT: Rect = { x: 650, y: 100, w: 200, h: 150 };
+const OFF_SLOT: Rect = { x: 10, y: 10, w: 200, h: 150 };
+
+function candidate(over: Partial<OverlayCandidate> = {}): OverlayCandidate {
+  return {
+    selector: '[role="menu"]',
+    rect: OVER_SLOT,
+    insideSlot: false,
+    floatingPanelId: null,
+    ...over,
+  };
+}
+
+describe("rectsIntersect", () => {
+  it("is true for overlapping rects", () => {
+    expect(rectsIntersect(SLOT, OVER_SLOT)).toBe(true);
+  });
+
+  it("Overlay outside the slot is ignored", () => {
+    expect(rectsIntersect(SLOT, OFF_SLOT)).toBe(false);
+  });
+});
+
+describe("blockingOverlays", () => {
+  it("Overlay outside the slot is ignored", () => {
+    expect(blockingOverlays([candidate({ rect: OFF_SLOT })], SLOT)).toHaveLength(0);
+  });
+
+  it("Toolbar port menu hides the page", () => {
+    const portMenu = candidate({ selector: "[data-nergal-overlay]", insideSlot: false });
+    expect(blockingOverlays([portMenu], SLOT)).toHaveLength(1);
+  });
+
+  it("ignores an element inside the slot subtree", () => {
+    expect(blockingOverlays([candidate({ insideSlot: true })], SLOT)).toHaveLength(0);
+  });
+
+  it("Floating panel over the page hides it", () => {
+    const other = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: "scratchpad" });
+    expect(blockingOverlays([other], SLOT)).toHaveLength(1);
+  });
+
+  it("The browser's own floating panel does not hide the page", () => {
+    const own = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: "browser" });
+    const other = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: "scratchpad" });
+    expect(blockingOverlays([own], SLOT)).toHaveLength(0);
+    expect(blockingOverlays([own, other], SLOT)).toEqual([other]);
+  });
+
+  it("counts a roleless element that only carries the overlay marker", () => {
+    expect(OVERLAY_SELECTORS).toContain("[data-nergal-overlay]");
+    const palette = candidate({ selector: "[data-nergal-overlay]" });
+    expect(blockingOverlays([palette], SLOT)).toHaveLength(1);
+  });
+
+  it("covers the dialog, menu and listbox roles", () => {
+    expect(OVERLAY_SELECTORS).toEqual(
+      expect.arrayContaining(['[role="dialog"]', '[role="menu"]', '[role="listbox"]']),
+    );
+  });
+});

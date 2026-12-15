@@ -20,6 +20,19 @@ export interface BrowserTab {
   cacheBust: number;
   /// Best-effort label derived from URL hostname or last path segment.
   label: string;
+  render?: "webview" | "iframe";
+  canBack?: boolean;
+  canForward?: boolean;
+  title?: string;
+}
+
+export interface BrowserPageEvent {
+  tab_id: string;
+  url: string;
+  title: string;
+  loading?: boolean;
+  can_back: boolean;
+  can_forward?: boolean;
 }
 
 export interface BrowserSessionState {
@@ -348,5 +361,12 @@ export const browserSetColorSchemeAction = atom(
         colorScheme: params.scheme,
       }));
     });
+  },
+);
+
+export const browserPageEventAction = atom(
+  null,
+  (_get, _set, _params: { sessionId: string; event: BrowserPageEvent }) => {
+    throw new Error("not implemented");
   },
 );

@@ -16,3 +16,13 @@ cac3108b6c77134089f0503c0ffd7d0136586c9f  src-tauri/src/browser_webview/focus_te
 0c1bb9c348b4783a13ffdab25270d371474c801e  src-tauri/src/browser_webview/create_tests.rs
 d361ecc8b23d3d33d5404163bd2c5d9f32ea8396  src-tauri/src/browser_webview/hooks_tests.rs
 c796e9b4cd27eb7987b182f075d8afbbac13555a  src-tauri/src/browser_webview/no_tauri_ipc_tests.rs
+f093dbb3c39525cc731bdacc851c0d57df8e13f4  src/lib/dom.test.ts
+2f2c6bf30184c83687b1866e332d6a34beb4844e  src/lib/browser/childState.test.ts
+cbbfcf892d5f41fb12263db22a457da0673d56b0  src/lib/browser/overlayBlock.test.ts
+e057c44d0841f690345712f70d7537b97d69e980  src/lib/browser/renderBackend.test.ts
+c20676f7adf48f277fbdac590ad00b7157ab73b9  src/lib/browser/childSeq.test.ts
+814bcf801e992f3d76268e7293e9ee8c9d7e9941  src/lib/browser/toasterPosition.test.ts
+c1265dc2e5064cb68b8bdfedebd8e061898337df  src/lib/browser/keyIntercepts.test.ts
+36adbc7965f3c8e0656f055b82012c526b5c83cb  src/lib/browser/portsList.test.ts
+f58228fcf7f9e486338795a3d3ce1145402add04  src/stores/browserPageEvent.test.ts
+6a870635dd1ff180228f49398ec66fc5c3e5d046  src/hooks/useKeyboardShortcuts.test.ts

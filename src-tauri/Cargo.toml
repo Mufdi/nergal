@@ -7,6 +7,8 @@ edition = "2024"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Without `unstable` tauri attaches a resize handler that aborts the app once the host is
+# wrapped for browser pages (docs/architecture.md, "Tauri upgrades: browser pages").
 tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
@@ -119,8 +121,8 @@ listeners = "0.6"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Pinned to wry's version so we share one webkit2gtk build. Used only to connect
-# the main webview's `web-process-terminated` signal for crash recovery (BUG-01).
+# Pinned to wry's version so we share one webkit2gtk build; re-check on every tauri or
+# wry bump (docs/architecture.md, "Tauri upgrades: browser pages").
 webkit2gtk = "=2.0.2"
 gtk = "0.18"
 

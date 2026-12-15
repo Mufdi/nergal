@@ -81,6 +81,17 @@ src-tauri/src/                    # Rust backend
 4. Events flow through tokio channels → Tauri `emit()` → Jotai atom updates.
 5. React components re-render on atom changes.
 
+## Tauri upgrades: browser pages
+
+The browser panel depends on tauri internals that can change in any minor release. Every bump of `tauri`, `tauri-runtime-wry` or `wry` re-checks these items before it merges:
+
+- `unstable` stays in `[dependencies] tauri`. Without it the main webview is built as window content, and tauri's undecorated resize handler (`tauri-runtime-wry/src/undecorated_resizing.rs`) unwraps `parent().parent()` as a `gtk::Window`. The host sits inside our `gtk::Overlay`, so that unwrap aborts the app on the first left click. A guard test fails if `unstable` leaves the dependency.
+- `webkit2gtk` in `src-tauri/Cargo.toml` matches the version wry uses (see `Cargo.lock`), so the app links one WebKit build.
+- Pages stay raw WebKit views. Tauri injects its IPC into every webview it creates, and `plugin:__TAURI_CHANNEL__|fetch` skips the ACL (`tauri/src/webview/mod.rs`, marked for removal in tauri v3). If a release removes that exemption or adds per-webview IPC opt-out, re-evaluate `add_child`. If a release fixes child bounds on Linux, re-evaluate the overlay shim.
+- Walk after the bump: open a page, click and type in it, drag a window edge, and check that `window.__TAURI_INTERNALS__` is undefined in the page's console.
+
+Design record: `openspec/changes/browser-child-webview/design.md` (Revisions 2 and 3), archived with the change.
+
 ## Release profile
 
 ```toml

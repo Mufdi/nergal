@@ -56,4 +56,5 @@ Adversarial and security reviews of `cfdb83d0..f08af84d` both FAILed; the fixer 
 
 - Round 2 fixes 21fe6fad, S-N1 user decision ce3eec63, round 3 fixes + pin sweep b3425c03 (records: the queue's reviews/agent-control-git-files/fixes-round2.md and fixes-round3.md, incl. the pin-sweep table). cargo 3762 / vitest 2372, clippy, fmt, tsc clean.
 - Gate 6b now counts 2 lines: the justified `too_many_arguments` allow above, and a false positive: `Iterator::skip` in the write-dialog tail (`.skip(chars.saturating_sub(TAIL_CHARS))`), not a skipped test.
+- Security r3 nit 4 (timed-out read keeps its permit), user decision option (b), c7ebb982: ctl reads start git with `core.fsmonitor=false` and `core.hooksPath=/dev/null` (`worktree::git()` under `NoPrompt::for_read`); effects and the Tauri UI keep the repo config. Killing the timed-out read's process group is FRI-703. cargo 3765.
 - Known residual races (fixes-round3.md): `git.push` pushes the branch name, not `<oid>:refs/heads/<branch>`, because the push core is shared with the Tauri UI; `git.stash.drop` compares then drops.

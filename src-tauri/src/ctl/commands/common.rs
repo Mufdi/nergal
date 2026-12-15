@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::ctl::CtlError;
 use crate::ctl::host::DetailLine;
 use crate::ctl::redact;
+use crate::db::SharedDb;
 use crate::mcp::DaemonContext;
 use crate::models::{Session, Workspace};
 
@@ -23,7 +24,15 @@ pub fn required_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, CtlError
 }
 
 pub fn session_row(ctx: &DaemonContext, session_id: &str) -> Result<Session, CtlError> {
-    ctx.with_db(|db| db.find_session(session_id))
+    session_row_in(&ctx.db, session_id)
+}
+
+pub fn session_row_in(db: &SharedDb, session_id: &str) -> Result<Session, CtlError> {
+    let guard = db
+        .lock()
+        .map_err(|_| CtlError::new("failed", "db lock poisoned"))?;
+    guard
+        .find_session(session_id)
         .map_err(failed)?
         .ok_or_else(|| {
             CtlError::new(

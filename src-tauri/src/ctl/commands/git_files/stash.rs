@@ -27,7 +27,7 @@ async fn stash(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let cwd = Some(target.cwd.as_path());
     let index = || {

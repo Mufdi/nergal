@@ -1450,6 +1450,9 @@ pub fn pr_status(gh: &GhBin, cwd: &Path, branch: &str) -> Result<Option<PrInfo>>
     );
 
     let Ok(output) = output else { return Ok(None) };
+    if output.timed_out {
+        anyhow::bail!("gh pr view timed out");
+    }
     if !output.success {
         return Ok(None);
     }
@@ -1675,6 +1678,9 @@ pub fn pr_checks(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<PrChecks> {
             cwd,
         )
         .context("failed to execute gh pr checks")?;
+    if output.timed_out {
+        anyhow::bail!("gh pr checks timed out");
+    }
 
     // gh exits non-zero when any check is failing; the JSON is still valid on stdout.
     let val: serde_json::Value = match serde_json::from_str(&output.stdout) {
@@ -1721,8 +1727,18 @@ pub fn pr_checks(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<PrChecks> {
 
 /// Whether `gh` is installed and authenticated.
 pub fn gh_available(gh: &GhBin) -> bool {
-    gh.run(&["auth", "status"], Path::new("."))
-        .is_ok_and(|output| output.success)
+    gh_available_bounded(gh).unwrap_or(false)
+}
+
+/// Like [`gh_available`], but a probe cut by the read deadline is an error, not "unavailable".
+pub fn gh_available_bounded(gh: &GhBin) -> Result<bool> {
+    let Ok(output) = gh.run(&["auth", "status"], Path::new(".")) else {
+        return Ok(false);
+    };
+    if output.timed_out {
+        anyhow::bail!("gh auth status timed out");
+    }
+    Ok(output.success)
 }
 
 /// Pull `target` branch into the current worktree via `git merge --no-ff --no-commit`,

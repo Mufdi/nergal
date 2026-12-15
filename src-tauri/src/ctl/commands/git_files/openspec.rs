@@ -23,16 +23,8 @@ pub(super) async fn run(
     Some(result.map_err(retag))
 }
 
-fn confined_dir(
-    ctx: &DaemonContext,
-    openspec_dir: &std::path::Path,
-    mode: Mode,
-) -> Result<(), CtlError> {
-    confine_path(ctx, openspec_dir, ".", mode).map(drop)
-}
-
 async fn list(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let changes = read(ctx, Some(&target.cwd), move || {
         core::openspec_list_core(&db, &id)
@@ -47,19 +39,21 @@ async fn read_artifact(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (change, path) = (
         need(args, "change")?.to_string(),
         need(args, "path")?.to_string(),
     );
-    let (db, id) = (db(ctx), target.id.clone());
-    let dir = read(ctx, None, move || core::openspec_dir_of(&db, &id)).await?;
-    confined_dir(ctx, &dir, Mode::Read)?;
-    let file =
-        core::read_artifact_path(&dir, &change, &path).map_err(|e| CtlError::new("failed", e))?;
-    confine_path(ctx, &dir, &file.to_string_lossy(), Mode::Read)?;
-    let text = read(ctx, None, move || {
-        std::fs::read_to_string(&file).map_err(|e| format!("failed to read the artifact: {e}"))
+    let (db, id, dirs) = (db(ctx), target.id.clone(), ctx.ctl.confinement.clone());
+    let (change_name, path_name) = (change.clone(), path.clone());
+    let text = read_ctl(ctx, None, move || {
+        let dir = core::openspec_dir_of(&db, &id).map_err(|e| CtlError::new("failed", e))?;
+        confine_blocking(&dirs, &dir, ".", Mode::Read)?;
+        let file = core::read_artifact_path(&dir, &change_name, &path_name)
+            .map_err(|e| CtlError::new("failed", e))?;
+        confine_blocking(&dirs, &dir, &file.to_string_lossy(), Mode::Read)?;
+        std::fs::read_to_string(&file)
+            .map_err(|e| CtlError::new("failed", format!("failed to read the artifact: {e}")))
     })
     .await?;
     let (content, truncated) = cut_output(&text);
@@ -78,19 +72,24 @@ pub(super) async fn vet_write(
     change: &str,
     path: &str,
 ) -> Result<std::path::PathBuf, CtlError> {
-    let (db, id) = (db(ctx), session_id.to_string());
-    let dir = read(ctx, None, move || core::openspec_dir_of(&db, &id)).await?;
-    confined_dir(ctx, &dir, Mode::Write)?;
-    let file = if core::is_archived_change(change) {
-        Err(CtlError::new("failed", "change not found or is archived"))
-    } else {
-        core::writable_artifact_path(&dir, change, path).map_err(|e| CtlError::new("failed", e))
-    }?;
-    confine_path(ctx, &dir, &file.to_string_lossy(), Mode::Write)
+    let (db, id, dirs) = (db(ctx), session_id.to_string(), ctx.ctl.confinement.clone());
+    let (change, path) = (change.to_string(), path.to_string());
+    read_ctl(ctx, None, move || {
+        let dir = core::openspec_dir_of(&db, &id).map_err(|e| CtlError::new("failed", e))?;
+        confine_blocking(&dirs, &dir, ".", Mode::Write)?;
+        let file = if core::is_archived_change(&change) {
+            Err(CtlError::new("failed", "change not found or is archived"))
+        } else {
+            core::writable_artifact_path(&dir, &change, &path)
+                .map_err(|e| CtlError::new("failed", e))
+        }?;
+        confine_blocking(&dirs, &dir, &file.to_string_lossy(), Mode::Write)
+    })
+    .await
 }
 
 async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (change, path, content) = (
         need(args, "change")?.to_string(),
         need(args, "path")?.to_string(),

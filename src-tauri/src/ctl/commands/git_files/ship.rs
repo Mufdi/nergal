@@ -37,14 +37,15 @@ pub(super) async fn run(
 }
 
 pub(super) fn read_gh(ctx: &DaemonContext) -> GhBin {
+    let budget = (ctx.ctl.pools.read_limit * 11 / 12).min(READ_BUDGET);
     ctx.ctl
         .gh
         .clone()
-        .with_deadline(ReadBudget::start(READ_BUDGET).deadline())
+        .with_deadline(ReadBudget::start(budget).deadline())
 }
 
 async fn ship(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let message = arg_str(args, "message").map(str::to_string);
     let title = need(args, "pr_title")?.to_string();
     let body = need(args, "pr_body")?.to_string();
@@ -85,7 +86,7 @@ async fn preview(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let data = read(ctx, Some(&target.cwd), move || {
         ship_pr::get_pr_preview_data_blocking(&db, id)
@@ -100,7 +101,7 @@ async fn create(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let title = need(args, "title")?.to_string();
     let body = need(args, "body")?.to_string();
     let (db, id, gh) = (db(ctx), target.id.clone(), ctx.ctl.gh.clone());
@@ -123,9 +124,10 @@ async fn status(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let unavailable = || json!({"session_id": target.id, "gh_available": false, "pr": null});
-    if !ctx.ctl.gh.resolves() {
+    let program = ctx.ctl.gh.clone();
+    if !read_ctl(ctx, None, move || Ok(program.resolves())).await? {
         return Ok(unavailable());
     }
     let gh = read_gh(ctx);
@@ -134,7 +136,7 @@ async fn status(
         None => {
             let probe = gh.clone();
             let ok = network(ctx, Some(&target.cwd), move || {
-                Ok(crate::worktree::gh_available(&probe))
+                crate::worktree::gh_available_bounded(&probe).map_err(|e| e.to_string())
             })
             .await?;
             if let Ok(mut cache) = ctx.ctl.gh_auth_cache.lock() {
@@ -194,7 +196,7 @@ async fn checks(
         .await?;
         return Ok(json!({"pr_number": number, "checks": checks}));
     }
-    let target = session(ctx, caller, args, pin).map_err(|e| {
+    let target = session(ctx, caller, args, pin).await.map_err(|e| {
         if e.reason == "session_required" {
             invalid("`pr.checks` needs `session_id`, or `workspace_id` with `pr_number`")
         } else {
@@ -220,7 +222,7 @@ async fn merge(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
     let workspace = need(args, "workspace_id")?.to_string();
     let number = need_u32(args, "pr_number")?;
     let strategy = arg_str(args, "strategy").map(str::to_string);
-    let repo = super::branch::workspace_repo(ctx, &workspace)?;
+    let repo = super::branch::workspace_repo(ctx, &workspace).await?;
     let head = pinned_head(pin);
     let (db, ws, gh) = (db(ctx), workspace.clone(), ctx.ctl.gh.clone());
     effect(Some(&repo), move || {
@@ -236,7 +238,7 @@ async fn auto_merge(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let number = need_u32(args, "pr_number")?;
     let head = pinned_head(pin);
     let (db, id, gh) = (db(ctx), target.id.clone(), ctx.ctl.gh.clone());

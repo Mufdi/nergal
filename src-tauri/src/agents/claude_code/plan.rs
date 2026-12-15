@@ -206,6 +206,28 @@ impl PlanManager {
     }
 }
 
+impl PlanManager {
+    /// Saves into `file`, the confined form of `expected`, so a path vetted by the caller is
+    /// the one written and the write never follows a symlink planted after the check.
+    pub fn save_edits_to(
+        &mut self,
+        content: String,
+        expected: &Path,
+        file: &Path,
+    ) -> Result<PathBuf> {
+        let Some(plan) = self.review_plan.as_mut().or(self.current_plan.as_mut()) else {
+            anyhow::bail!("no plan loaded to save edits to");
+        };
+        if plan.path != expected {
+            anyhow::bail!("target_changed: the plan changed after the dialog was shown");
+        }
+        crate::fs_guard::write_no_follow(file, content.as_bytes())
+            .with_context(|| format!("writing plan edits: {}", file.display()))?;
+        plan.content = content;
+        Ok(plan.path.clone())
+    }
+}
+
 /// Finds the `.md` file in `dir` whose content exactly matches `content`.
 ///
 /// CC writes the plan to its plansDirectory AND delivers the same markdown

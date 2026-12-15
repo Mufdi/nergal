@@ -61,7 +61,7 @@ const PUBLIC_NAMES: [&str; 56] = [
     "ui.action",
 ];
 
-const SUPPORTED_KEYWORDS: [&str; 10] = [
+const SUPPORTED_KEYWORDS: [&str; 11] = [
     "type",
     "enum",
     "required",
@@ -69,6 +69,7 @@ const SUPPORTED_KEYWORDS: [&str; 10] = [
     "additionalProperties",
     "minimum",
     "maximum",
+    "maxLength",
     "items",
     "description",
     "default",

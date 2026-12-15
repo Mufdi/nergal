@@ -59,7 +59,13 @@ pub fn protected_roots() -> Vec<PathBuf> {
 }
 
 const AGENT_CONFIG_DIRS: [&str; 3] = [".claude", ".codex", ".agents"];
-const AGENT_CONFIG_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", ".mcp.json"];
+const AGENT_CONFIG_FILES: [&str; 5] = [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    ".mcp.json",
+];
 
 fn first_component(path: &Path) -> Option<&std::ffi::OsStr> {
     path.components().next().map(|c| c.as_os_str())

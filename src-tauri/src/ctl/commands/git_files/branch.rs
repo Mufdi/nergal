@@ -50,12 +50,13 @@ async fn commits(ctx: &DaemonContext, args: &Value) -> Out {
     Ok(json!({"workspace_id": workspace, "branch": branch, "commits": commits}))
 }
 
-pub(super) fn workspace_repo(
+pub(super) async fn workspace_repo(
     ctx: &DaemonContext,
     workspace_id: &str,
 ) -> Result<std::path::PathBuf, CtlError> {
-    ctx.with_db(|db| db.workspace_repo_path(workspace_id))
-        .map_err(failed)?
+    let id = workspace_id.to_string();
+    db_read(ctx, move |db| db.workspace_repo_path(&id))
+        .await?
         .ok_or_else(|| {
             CtlError::new(
                 "unknown_workspace",
@@ -72,7 +73,7 @@ async fn open_session(
 ) -> Out {
     let workspace = need(args, "workspace_id")?.to_string();
     let branch = need(args, "branch")?.to_string();
-    let repo = workspace_repo(ctx, &workspace)?;
+    let repo = workspace_repo(ctx, &workspace).await?;
     let ticket =
         acquire_ticket(ctx, caller, &workspace, &repo, SpawnKind::Create, confirmed).await?;
     let opened = ctx

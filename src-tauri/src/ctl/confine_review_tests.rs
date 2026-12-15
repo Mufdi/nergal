@@ -68,3 +68,35 @@ fn nested_agent_config_stays_readable() {
 
     assert!(resolve(&state, "sub/CLAUDE.md", Mode::Read).is_ok());
 }
+
+#[test]
+fn auto_loaded_instruction_files_are_refused_at_any_depth() {
+    let state = roots();
+
+    for rel in [
+        "CLAUDE.local.md",
+        "AGENTS.override.md",
+        "docs/CLAUDE.local.md",
+        "packages/app/AGENTS.override.md",
+    ] {
+        let error = resolve(&state, rel, Mode::Write).expect_err(rel);
+        assert_eq!(error.reason, "path_denied", "{rel}: {}", error.message);
+        assert!(
+            resolve(&state, rel, Mode::Read).is_ok(),
+            "{rel} stays readable"
+        );
+    }
+}
+
+#[test]
+fn a_similarly_named_file_is_not_an_instruction_file() {
+    let state = roots();
+
+    for rel in [
+        "notes/CLAUDE.local.md.txt",
+        "AGENTS.override.md.bak",
+        "my-CLAUDE.local.md",
+    ] {
+        assert!(resolve(&state, rel, Mode::Write).is_ok(), "{rel}");
+    }
+}

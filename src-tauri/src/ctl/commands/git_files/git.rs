@@ -35,7 +35,7 @@ async fn status(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let status = read(ctx, Some(&target.cwd), move || {
         core::git_status_core(&db, &id)
@@ -45,7 +45,7 @@ async fn status(
 }
 
 async fn info(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let info = read(ctx, Some(&target.cwd), move || {
         core::get_session_git_info_blocking(&db, id)
@@ -60,7 +60,7 @@ async fn changed_files(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let files = read(ctx, Some(&target.cwd), move || {
         core::changed_files_core(&db, &id)
@@ -78,10 +78,9 @@ async fn changed_files(
 }
 
 async fn diff(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let file = need(args, "file_path")?;
-    let confined = confine_path(ctx, &target.cwd, file, Mode::Read)?;
-    let relative = relative_to(&target.cwd, &confined);
+    let (_, relative) = confine_relative(ctx, &target.cwd, file, Mode::Read).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let response = read(ctx, Some(&target.cwd), move || {
         core::file_diff_core(&db, &id, &relative)
@@ -104,7 +103,7 @@ async fn stage(
     pin: Option<&Value>,
     staging: bool,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let path = arg_str(args, "path").map(str::to_string);
     let all = args.get("all") == Some(&Value::Bool(true));
     if path.is_some() == all {
@@ -129,7 +128,7 @@ async fn commit(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let message = need(args, "message")?.trim().to_string();
     if message.is_empty() {
         return Err(invalid("`message` must not be blank"));
@@ -149,7 +148,7 @@ async fn rename_branch(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let new_name = need(args, "new_name")?.to_string();
     crate::ctl::commands::refs::validate_ref(&new_name)?;
     let (db, id, name) = (db(ctx), target.id.clone(), new_name.clone());
@@ -167,7 +166,7 @@ async fn commits(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let count = need_u32(args, "count")?;
     let (db, id) = (db(ctx), target.id.clone());
     let commits = read(ctx, Some(&target.cwd), move || {
@@ -190,7 +189,7 @@ async fn pull_target(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let branch = need(args, "target")?.to_string();
     let (db, id) = (db(ctx), target.id.clone());
     let conflicted = effect(Some(&target.cwd), move || {
@@ -202,7 +201,7 @@ async fn pull_target(
 }
 
 async fn push(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let pushed = effect(Some(&target.cwd), move || core::git_push_blocking(&db, id)).await?;
     changed(ctx, "git", &target.id);

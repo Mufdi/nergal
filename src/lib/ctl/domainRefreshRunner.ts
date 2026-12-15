@@ -1,7 +1,7 @@
 import type { createStore } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { taskMapAtom } from "@/stores/tasks";
-import { localBranchesCacheAtom, refreshGitInfoAtom } from "@/stores/git";
+import { gitHeaderMapAtom, gitInfoMapAtom, localBranchesCacheAtom, refreshGitInfoAtom } from "@/stores/git";
 import { loadLocalBranches } from "@/stores/localBranchesLoader";
 import { defaultPlanState, planStateMapAtom } from "@/stores/plan";
 import { specAnnotationMapAtom } from "@/stores/annotations";
@@ -13,9 +13,17 @@ type Store = ReturnType<typeof createStore>;
 
 async function run(store: Store, action: RefreshAction): Promise<void> {
   switch (action.kind) {
-    case "git":
+    case "git": {
       await store.set(refreshGitInfoAtom, action.sessionId);
+      const info = store.get(gitInfoMapAtom)[action.sessionId];
+      if (info) {
+        store.set(gitHeaderMapAtom, (prev) => ({
+          ...prev,
+          [action.sessionId]: { branch: info.branch, ahead: info.ahead, fetchedAt: Date.now() },
+        }));
+      }
       return;
+    }
     case "tasks": {
       const tasks = await invoke<Task[]>("get_tasks", { sessionId: action.sessionId });
       store.set(taskMapAtom, (prev) => ({ ...prev, [action.sessionId]: tasks }));
@@ -32,7 +40,8 @@ async function run(store: Store, action: RefreshAction): Promise<void> {
         );
         return;
       }
-      // A plan-scoped event names no spec key, so every spec set already loaded is re-read.
+      // A session-scoped event changed plan notes only; spec events always name their key.
+      if (!action.specKey && action.sessionId) return;
       const specPaths = action.specKey ? [action.specKey] : Object.keys(store.get(specAnnotationMapAtom));
       for (const specPath of specPaths) {
         const rows = await invoke<AnnotationRow[]>("get_spec_annotations", { specKey: specPath });

@@ -215,6 +215,21 @@ pub(crate) fn plan_save_core(
     Ok(path.display().to_string())
 }
 
+pub(crate) fn plan_save_confined_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+    content: &str,
+    expected: &std::path::Path,
+    file: &std::path::Path,
+) -> Result<String, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    let path = runtime
+        .save_edits_to(content.to_string(), expected, file)
+        .map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 pub(crate) fn plan_diff_core(
     plans: &SharedPlanState,
     session_id: &str,

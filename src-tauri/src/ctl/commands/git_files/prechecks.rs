@@ -1,12 +1,12 @@
 use serde_json::{Value, json};
 
 use super::plan::{active_plan, fingerprint, pending_decision};
-use super::util::{confine_path, relative_to};
+use super::util::{confine_relative, db_read, read_ctl, resolve_pooled, session_row_pooled};
 use crate::commands::workspaces_sessions as sessions;
 use crate::ctl::CtlError;
 use crate::ctl::commands::blocking::{Pool, run_read};
-use crate::ctl::commands::common::{detail, require_window, session_row};
-use crate::ctl::commands::resolve::{ResolvedSession, resolve_session};
+use crate::ctl::commands::common::{detail, require_window};
+use crate::ctl::commands::resolve::ResolvedSession;
 use crate::ctl::commands::session::check_spawn;
 use crate::ctl::confine::Mode;
 use crate::ctl::host::DetailLine;
@@ -52,7 +52,7 @@ async fn target_lines(
     ctx: &DaemonContext,
     target: &ResolvedSession,
 ) -> Result<Vec<DetailLine>, CtlError> {
-    let row = session_row(ctx, &target.id)?;
+    let row = session_row_pooled(ctx, &target.id).await?;
     let branch = match target.worktree_branch.clone() {
         Some(branch) => branch,
         None => {
@@ -75,7 +75,7 @@ async fn resolved(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<(ResolvedSession, Vec<DetailLine>), CtlError> {
-    let target = resolve_session(ctx, caller, args)?;
+    let target = resolve_pooled(ctx, caller, args).await?;
     let lines = target_lines(ctx, &target).await?;
     Ok((target, lines))
 }
@@ -95,10 +95,37 @@ async fn resolve(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     if !session_scoped(caller, args) {
-        return Ok(PrecheckOutcome::default());
+        return workspace_target(ctx, args).await;
     }
     let (target, details) = resolved(ctx, caller, args).await?;
     Ok(outcome(&target, details))
+}
+
+async fn workspace_target(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    let Some(workspace) = text("workspace_id") else {
+        return Ok(PrecheckOutcome::default());
+    };
+    let wanted = workspace.to_string();
+    let found = db_read(ctx, move |db| {
+        Ok(db
+            .get_workspaces()?
+            .into_iter()
+            .find(|row| row.id == wanted))
+    })
+    .await?;
+    let shown = match found {
+        Some(row) => format!("{} ({})", row.name, row.id),
+        None => workspace.to_string(),
+    };
+    let mut details = vec![detail("Workspace", &shown)];
+    if let Some(branch) = text("branch") {
+        details.push(detail("Branch", branch));
+    }
+    Ok(PrecheckOutcome {
+        details,
+        ..Default::default()
+    })
 }
 
 async fn resolve_path(
@@ -113,8 +140,8 @@ async fn resolve_path(
     if let Some(path) = path {
         let writes = args.get("content").is_some() || args.get("merged").is_some();
         let mode = if writes { Mode::Write } else { Mode::Read };
-        let confined = confine_path(ctx, &target.cwd, path, mode)?;
-        details.push(detail("Path", &relative_to(&target.cwd, &confined)));
+        let (_, relative) = confine_relative(ctx, &target.cwd, path, mode).await?;
+        details.push(detail("Path", &relative));
         if let Some(text) = args
             .get("content")
             .or_else(|| args.get("merged"))
@@ -150,7 +177,7 @@ async fn frontend_ready(
         .get("workspace_id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let repo = super::branch::workspace_repo(ctx, workspace)?;
+    let repo = super::branch::workspace_repo(ctx, workspace).await?;
     check_spawn(ctx, caller, workspace, &repo, SpawnKind::Create).await?;
     let branch = args
         .get("branch")
@@ -160,6 +187,18 @@ async fn frontend_ready(
         details: vec![detail("Workspace", workspace), detail("Branch", branch)],
         ..Default::default()
     })
+}
+
+async fn require_gh(ctx: &DaemonContext) -> Result<(), CtlError> {
+    let gh = ctx.ctl.gh.clone();
+    let resolves = read_ctl(ctx, None, move || Ok(gh.resolves())).await?;
+    if resolves {
+        return Ok(());
+    }
+    Err(CtlError::new(
+        "gh_unavailable",
+        "the GitHub CLI (`gh`) is not installed",
+    ))
 }
 
 async fn gh_available(
@@ -173,12 +212,7 @@ async fn gh_available(
     } else {
         PrecheckOutcome::default()
     };
-    if !ctx.ctl.gh.resolves() {
-        return Err(CtlError::new(
-            "gh_unavailable",
-            "the GitHub CLI (`gh`) is not installed",
-        ));
-    }
+    require_gh(ctx).await?;
     Ok(outcome_)
 }
 
@@ -187,12 +221,7 @@ async fn pr_merge(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
-    if !ctx.ctl.gh.resolves() {
-        return Err(CtlError::new(
-            "gh_unavailable",
-            "the GitHub CLI (`gh`) is not installed",
-        ));
-    }
+    require_gh(ctx).await?;
     let number = args
         .get("pr_number")
         .and_then(Value::as_u64)
@@ -203,7 +232,7 @@ async fn pr_merge(
             .get("workspace_id")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let repo = super::branch::workspace_repo(ctx, workspace)?;
+        let repo = super::branch::workspace_repo(ctx, workspace).await?;
         let details = vec![detail("Workspace", workspace)];
         (
             PrecheckOutcome {
@@ -231,7 +260,7 @@ async fn pr_merge(
     let (gh, number_arg) = (super::ship::read_gh(ctx), number.to_string());
     let pool_cwd = cwd.clone();
     let view = run_read(&ctx.ctl.pools, Pool::Network, Some(&pool_cwd), move || {
-        let fields = "title,author,headRefName,baseRefName,headRefOid";
+        let fields = "title,author,headRefName,baseRefName,headRefOid,isCrossRepository";
         let out = gh
             .run(&["pr", "view", &number_arg, "--json", fields], &cwd)
             .map_err(|e| format!("failed to invoke gh: {e}"))?;
@@ -253,15 +282,15 @@ async fn pr_merge(
             ),
         ));
     }
-    if !workspace_scoped
-        && session_branch
-            .as_deref()
-            .is_some_and(|branch| branch != head_ref)
-    {
-        return Err(CtlError::new(
-            "invalid_args",
-            format!("pull request {number} is not the pull request of this session branch"),
-        ));
+    if !workspace_scoped {
+        let own_branch = session_branch.as_deref() == Some(head_ref);
+        let from_fork = info.get("isCrossRepository").and_then(Value::as_bool) == Some(true);
+        if !own_branch || from_fork {
+            return Err(CtlError::new(
+                "invalid_args",
+                format!("pull request {number} is not the pull request of this session branch"),
+            ));
+        }
     }
     let author = info
         .get("author")
@@ -312,17 +341,17 @@ async fn plan_target(
         .ok_or_else(|| CtlError::new("no_plan", "this session has no plan to save into"))?;
     details.push(detail(
         "Plan",
-        &format!("{} ({} plan)", file_name(&active.path), active.slot),
+        &format!("{} ({} plan)", active.path.display(), active.slot),
     ));
     let mut out = outcome(&target, details);
     out.pin = Some(json!({"slot": active.slot, "path": active.path}));
     Ok(out)
 }
 
-fn applies_to_claude(ctx: &DaemonContext, session_id: &str) -> Result<(), CtlError> {
+async fn applies_to_claude(ctx: &DaemonContext, session_id: &str) -> Result<(), CtlError> {
     let agent = match ctx.agents.resolve(session_id) {
         Some(agent) => agent.as_str().to_string(),
-        None => session_row(ctx, session_id)?.agent_id,
+        None => session_row_pooled(ctx, session_id).await?.agent_id,
     };
     if agent == "claude-code" {
         return Ok(());
@@ -339,7 +368,7 @@ async fn plan_review(
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
     let (target, mut details) = resolved(ctx, caller, args).await?;
-    applies_to_claude(ctx, &target.id)?;
+    applies_to_claude(ctx, &target.id).await?;
     let decision = pending_decision(ctx, &target.id).ok_or_else(|| {
         CtlError::new(
             "no_pending_review",
@@ -383,7 +412,7 @@ async fn cleanup(
             "a session cannot clean itself up; ask another session or the user",
         ));
     }
-    let row = session_row(ctx, id)?;
+    let row = session_row_pooled(ctx, id).await?;
     let (db, sid) = (ctx.db.clone(), id.to_string());
     let guard_db = db.clone();
     let guard_id = sid.clone();

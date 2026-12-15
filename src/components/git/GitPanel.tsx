@@ -190,7 +190,6 @@ export function GitPanel({ sessionId }: GitPanelProps) {
     });
     const unlistenCtl = subscribe<{ domain: string; session_id?: string }>("ctl:domain-changed", (event) => {
       if (event.domain !== "git" || event.session_id !== sessionId) return;
-      refreshHeader();
       refreshConflicts(sessionId);
       refreshPendingMerge();
       refreshStashCount();

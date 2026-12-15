@@ -18,6 +18,14 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
         return Err(format!("{path} must be one of {}", listed.join(", ")));
     }
 
+    if let (Some(max), Some(text)) = (
+        schema.get("maxLength").and_then(Value::as_u64),
+        value.as_str(),
+    ) && text.len() as u64 > max
+    {
+        return Err(format!("{path} must be at most {max} bytes"));
+    }
+
     if let Some(number) = value.as_f64() {
         if let Some(min) = schema.get("minimum").and_then(Value::as_f64)
             && number < min

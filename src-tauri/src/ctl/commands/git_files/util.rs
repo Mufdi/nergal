@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use super::emit_domain;
 use crate::ctl::CtlError;
 use crate::ctl::commands::blocking::{Pool, run_effect, run_read};
-use crate::ctl::commands::resolve::{ResolvedSession, resolve_session};
+use crate::ctl::commands::common::session_row_in;
+use crate::ctl::commands::resolve::{ResolvedSession, resolve_session_in, session_id_of};
 use crate::ctl::confine::{self, Mode};
 use crate::mcp::{CallerInfo, DaemonContext};
 
@@ -55,13 +56,13 @@ pub(super) fn db(ctx: &DaemonContext) -> crate::db::SharedDb {
 }
 
 /// Resolves the target and refuses when it differs from what the dialog showed.
-pub(super) fn session(
+pub(super) async fn session(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
     pin: Option<&Value>,
 ) -> Result<ResolvedSession, CtlError> {
-    let resolved = resolve_session(ctx, caller, args)?;
+    let resolved = resolve_pooled(ctx, caller, args).await?;
     if let Some(pin) = pin.filter(|pin| pin.get("cwd").is_some()) {
         let same = pin["session_id"] == json!(resolved.id)
             && pin["cwd"] == json!(resolved.cwd)
@@ -74,6 +75,49 @@ pub(super) fn session(
         }
     }
     Ok(resolved)
+}
+
+/// The session lookup reads the database and the worktree path, so it never runs on the
+/// connection task.
+pub(super) async fn resolve_pooled(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<ResolvedSession, CtlError> {
+    let (db, id) = (db(ctx), session_id_of(caller, args)?);
+    read_ctl(ctx, None, move || resolve_session_in(&db, id)).await
+}
+
+pub(super) async fn session_row_pooled(
+    ctx: &DaemonContext,
+    id: &str,
+) -> Result<crate::models::Session, CtlError> {
+    let (db, id) = (db(ctx), id.to_string());
+    read_ctl(ctx, None, move || session_row_in(&db, &id)).await
+}
+
+fn locked<T>(
+    db: &crate::db::SharedDb,
+    work: impl FnOnce(&crate::db::Database) -> anyhow::Result<T>,
+) -> Result<T, String> {
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    work(&guard).map_err(|e| format!("{e:#}"))
+}
+
+pub(super) async fn db_read<T: Send + 'static>(
+    ctx: &DaemonContext,
+    work: impl FnOnce(&crate::db::Database) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, CtlError> {
+    let handle = db(ctx);
+    read(ctx, None, move || locked(&handle, work)).await
+}
+
+pub(super) async fn db_effect<T: Send + 'static>(
+    ctx: &DaemonContext,
+    work: impl FnOnce(&crate::db::Database) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, CtlError> {
+    let handle = db(ctx);
+    effect(None, move || locked(&handle, work)).await
 }
 
 pub(super) async fn read<T: Send + 'static>(
@@ -122,14 +166,60 @@ pub(super) fn caller_kind(caller: &CallerInfo) -> String {
     }
 }
 
-pub(super) fn confine_path(
+pub(super) fn confine_blocking(
+    dirs: &confine::ConfinementDirs,
+    root: &Path,
+    rel: &str,
+    mode: Mode,
+) -> Result<PathBuf, CtlError> {
+    let roots = confine::protected_roots_from(dirs);
+    confine::resolve_confined_with(&roots, dirs, root, rel, mode, None)
+}
+
+/// Runs work that reports a `CtlError` of its own on the read pool, so a precheck that touches
+/// the disk never blocks the connection task.
+pub(super) async fn read_ctl<T: Send + 'static>(
+    ctx: &DaemonContext,
+    cwd: Option<&Path>,
+    work: impl FnOnce() -> Result<T, CtlError> + Send + 'static,
+) -> Result<T, CtlError> {
+    read(ctx, cwd, move || Ok(work())).await?
+}
+
+pub(super) async fn confine_path(
     ctx: &DaemonContext,
     root: &Path,
     rel: &str,
     mode: Mode,
 ) -> Result<PathBuf, CtlError> {
-    let roots = confine::protected_roots_from(&ctx.ctl.confinement);
-    confine::resolve_confined_with(&roots, &ctx.ctl.confinement, root, rel, mode, None)
+    let (dirs, root, rel) = (
+        ctx.ctl.confinement.clone(),
+        root.to_path_buf(),
+        rel.to_string(),
+    );
+    read_ctl(ctx, None, move || {
+        confine_blocking(&dirs, &root, &rel, mode)
+    })
+    .await
+}
+
+pub(super) async fn confine_relative(
+    ctx: &DaemonContext,
+    root: &Path,
+    rel: &str,
+    mode: Mode,
+) -> Result<(PathBuf, String), CtlError> {
+    let (dirs, root, rel) = (
+        ctx.ctl.confinement.clone(),
+        root.to_path_buf(),
+        rel.to_string(),
+    );
+    read_ctl(ctx, None, move || {
+        let confined = confine_blocking(&dirs, &root, &rel, mode)?;
+        let relative = relative_to(&root, &confined);
+        Ok((confined, relative))
+    })
+    .await
 }
 
 pub(super) fn relative_to(root: &Path, target: &Path) -> String {

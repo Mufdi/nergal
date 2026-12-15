@@ -26,14 +26,13 @@ pub(super) async fn run(
     Some(result.map_err(retag))
 }
 
-fn relative_arg(
+async fn relative_arg(
     ctx: &DaemonContext,
     cwd: &std::path::Path,
     path: &str,
     mode: Mode,
 ) -> Result<String, crate::ctl::CtlError> {
-    let confined = confine_path(ctx, cwd, path, mode)?;
-    let relative = relative_to(cwd, &confined);
+    let (_, relative) = confine_relative(ctx, cwd, path, mode).await?;
     Ok(if relative.is_empty() {
         ".".into()
     } else {
@@ -42,13 +41,14 @@ fn relative_arg(
 }
 
 async fn list(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let relative = relative_arg(
         ctx,
         &target.cwd,
         arg_str(args, "path").unwrap_or("."),
         Mode::Read,
-    )?;
+    )
+    .await?;
     let root = target.cwd.clone();
     let entries = read(ctx, Some(&target.cwd), move || {
         core::list_directory_core(&root, &relative)
@@ -63,7 +63,7 @@ async fn search(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let query = need(args, "query")?.to_string();
     let root = target.cwd.clone();
     let hits = read(ctx, Some(&target.cwd), move || {
@@ -79,8 +79,8 @@ async fn read_file(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
-    let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Read)?;
+    let target = session(ctx, caller, args, pin).await?;
+    let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Read).await?;
     let offset = arg_u64(args, "offset").unwrap_or(0);
     let limit = arg_u64(args, "limit")
         .unwrap_or(READ_CHUNK)
@@ -100,8 +100,8 @@ async fn read_file(
 }
 
 async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
-    let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Write)?;
+    let target = session(ctx, caller, args, pin).await?;
+    let relative = relative_arg(ctx, &target.cwd, need(args, "path")?, Mode::Write).await?;
     let content = need(args, "content")?.to_string();
     let (root, path) = (target.cwd.clone(), relative.clone());
     effect(Some(&target.cwd), move || {
@@ -113,10 +113,10 @@ async fn write(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Opti
 }
 
 async fn open(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let editor = need(args, "editor_id")?.to_string();
     let file = match arg_str(args, "path") {
-        Some(path) => Some(confine_path(ctx, &target.cwd, path, Mode::Read)?),
+        Some(path) => Some(confine_path(ctx, &target.cwd, path, Mode::Read).await?),
         None => None,
     };
     let cwd = target.cwd.clone();

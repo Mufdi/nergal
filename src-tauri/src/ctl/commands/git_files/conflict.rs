@@ -22,7 +22,7 @@ pub(super) async fn run(
 }
 
 async fn list(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let files = read(ctx, Some(&target.cwd), move || {
         core::get_conflicted_files_blocking(&db, id)
@@ -37,9 +37,8 @@ async fn versions(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
-    let confined = confine_path(ctx, &target.cwd, need(args, "path")?, Mode::Read)?;
-    let relative = relative_to(&target.cwd, &confined);
+    let target = session(ctx, caller, args, pin).await?;
+    let (_, relative) = confine_relative(ctx, &target.cwd, need(args, "path")?, Mode::Read).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let versions = read(ctx, Some(&target.cwd), move || {
         core::conflict_versions_core(&db, &id, &relative)
@@ -54,8 +53,8 @@ async fn resolve(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
-    let confined = confine_path(ctx, &target.cwd, need(args, "path")?, Mode::Write)?;
+    let target = session(ctx, caller, args, pin).await?;
+    let confined = confine_path(ctx, &target.cwd, need(args, "path")?, Mode::Write).await?;
     let relative = relative_to(&target.cwd, &confined);
     let merged = need(args, "merged")?.to_string();
     let (db, id) = (db(ctx), target.id.clone());
@@ -73,7 +72,7 @@ async fn prompt(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (path, ours, theirs, merged) = (
         need(args, "path")?.to_string(),
         need(args, "ours")?.to_string(),

@@ -23,7 +23,7 @@ pub(super) async fn run(
 }
 
 async fn merge(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Option<&Value>) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let into = need(args, "target_branch")?.to_string();
     let (db, id) = (db(ctx), target.id.clone());
     let outcome = effect(Some(&target.cwd), move || {
@@ -36,6 +36,7 @@ async fn merge(ctx: &DaemonContext, caller: &CallerInfo, args: &Value, pin: Opti
     changed(ctx, "git", &target.id);
     Ok(json!({
         "session_id": target.id,
+        "success": outcome.success,
         "conflict": outcome.conflict,
         "message": outcome.message,
     }))
@@ -47,7 +48,7 @@ async fn pending(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let pending = read(ctx, Some(&target.cwd), move || {
         ship_pr::has_pending_merge_blocking(&db, id)
@@ -62,7 +63,7 @@ async fn complete(
     args: &Value,
     pin: Option<&Value>,
 ) -> Out {
-    let target = session(ctx, caller, args, pin)?;
+    let target = session(ctx, caller, args, pin).await?;
     let (db, id) = (db(ctx), target.id.clone());
     let hash = effect(Some(&target.cwd), move || {
         ship_pr::complete_pending_merge_core(&db, &id)

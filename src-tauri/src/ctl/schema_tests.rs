@@ -118,3 +118,13 @@ fn a_non_object_argument_fails_an_object_schema() {
     assert!(validate(&schema(), &json!("nope")).is_err());
     assert!(validate(&schema(), &json!(null)).is_err());
 }
+
+#[test]
+fn a_string_over_max_length_is_refused() {
+    let schema =
+        json!({"type": "object", "properties": {"note": {"type": "string", "maxLength": 4}}});
+
+    assert!(validate(&schema, &json!({"note": "abcd"})).is_ok());
+    let error = validate(&schema, &json!({"note": "abcde"})).unwrap_err();
+    assert!(error.contains("at most 4 bytes"), "{error}");
+}

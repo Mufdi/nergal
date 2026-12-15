@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use super::util::*;
 use crate::commands::{files, tasks_costs};
 use crate::ctl::CtlError;
-use crate::ctl::commands::common::session_row;
 use crate::mcp::DaemonContext;
 
 pub(super) async fn run(name: &str, ctx: &DaemonContext, args: &Value) -> Option<Out> {
@@ -57,7 +56,7 @@ async fn transcript(ctx: &DaemonContext, args: &Value) -> Out {
     if !tasks_costs::valid_transcript_id(id) {
         return Err(invalid("`session_id` is not a valid session id"));
     }
-    let session = session_row(ctx, id)?;
+    let session = session_row_pooled(ctx, id).await?;
     if session.agent_id != "claude-code" {
         return Err(CtlError::new(
             "not_applicable",
@@ -73,7 +72,7 @@ async fn transcript(ctx: &DaemonContext, args: &Value) -> Out {
             "the stored transcript id is not a valid session id",
         ));
     }
-    let tail = arg_u64(args, "tail").map_or(100, |n| n as usize);
+    let tail = arg_u64(args, "tail").map_or(50, |n| n as usize);
     let (dir, internal) = (ctx.ctl.claude_projects_dir.clone(), internal.clone());
     let entries = read(ctx, None, move || {
         tasks_costs::transcript_core(&dir, &internal, Some(tail))

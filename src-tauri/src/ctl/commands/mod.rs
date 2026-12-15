@@ -178,3 +178,11 @@ mod review_fix_notes_tests;
 #[cfg(test)]
 #[path = "review_fix_misc_tests.rs"]
 mod review_fix_misc_tests;
+
+#[cfg(test)]
+#[path = "round2_fix_tests.rs"]
+mod round2_fix_tests;
+
+#[cfg(test)]
+#[path = "round2_conformance_tests.rs"]
+mod round2_conformance_tests;

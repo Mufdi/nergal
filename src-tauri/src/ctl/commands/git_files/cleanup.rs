@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::emit_domain;
 use super::util::*;
-use crate::ctl::commands::common::{FRONTEND_WAIT, session_row};
+use crate::ctl::commands::common::FRONTEND_WAIT;
 use crate::mcp::DaemonContext;
 
 /// The dialog showed the unmerged-commit count and the dirty flag; deleting after either
@@ -34,7 +34,7 @@ async fn refuse_when_changed(
 
 pub(super) async fn cleanup(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
     let id = need(args, "session_id")?.to_string();
-    let session = session_row(ctx, &id)?;
+    let session = session_row_pooled(ctx, &id).await?;
     refuse_when_changed(ctx, &id, session.worktree_path.as_deref(), pin).await?;
     let result = ctx
         .ctl

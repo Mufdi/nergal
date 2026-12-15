@@ -151,7 +151,11 @@ pub(crate) fn pr_checks_core(
     gh: &GhBin,
 ) -> Result<Option<crate::worktree::PrChecks>, String> {
     let repo_path = workspace_repo(db, workspace_id)?;
-    Ok(crate::worktree::pr_checks(gh, &repo_path, pr_number).ok())
+    match crate::worktree::pr_checks(gh, &repo_path, pr_number) {
+        Ok(checks) => Ok(Some(checks)),
+        Err(error) if error.to_string().contains("timed out") => Err(error.to_string()),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Merge a PR via `gh pr merge <number>`. `strategy` is one of `squash`

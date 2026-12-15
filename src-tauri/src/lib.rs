@@ -2,6 +2,7 @@ pub mod agent_skill;
 pub mod agents;
 mod atomic_write;
 mod browser;
+mod browser_webview;
 pub mod cli;
 pub mod clickup;
 mod commands;
@@ -42,6 +43,12 @@ mod csp_tests;
 
 #[cfg(test)]
 mod lib_ctl_tests;
+
+#[cfg(test)]
+mod capabilities_tests;
+
+#[cfg(test)]
+mod main_window_lookup_tests;
 
 use agents::claude_code::plan::{PlanWatcher, SharedPlanWatcher};
 use agents::claude_code::transcript::TranscriptWatcher;

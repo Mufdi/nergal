@@ -7,7 +7,7 @@ edition = "2024"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -122,6 +122,7 @@ libc = "0.2"
 # Pinned to wry's version so we share one webkit2gtk build. Used only to connect
 # the main webview's `web-process-terminated` signal for crash recovery (BUG-01).
 webkit2gtk = "=2.0.2"
+gtk = "0.18"
 
 # clickup-sync / linear-sync: Personal API token storage in the OS keyring.
 # Per-target backend — no plaintext fallback, secret storage stays on a real
@@ -164,6 +165,7 @@ features = [
 [dev-dependencies]
 tempfile = "3"
 proptest = "1"
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1", features = ["test-util", "macros", "rt", "rt-multi-thread", "time"] }
 
 [profile.release]

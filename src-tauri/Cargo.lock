@@ -3335,6 +3335,7 @@ dependencies = [
  "eventsource-stream",
  "fs2",
  "futures-util",
+ "gtk",
  "image 0.24.9",
  "keyring",
  "libc",

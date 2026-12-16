@@ -13,6 +13,7 @@ use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
 use super::shape::{
     fit_result, page_title, page_url, shape_console, shape_evaluate, shape_snapshot,
 };
+use super::shared::MAX_AGENT_TABS;
 use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
@@ -25,6 +26,7 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
 const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
 const COMMIT_WAIT: Duration = Duration::from_secs(5);
 const POPUP_WAIT: Duration = Duration::from_secs(1);
+const ORPHAN_WAIT: Duration = Duration::from_secs(12);
 const POLL: Duration = Duration::from_millis(50);
 const SAME_DOCUMENT_SETTLE: Duration = Duration::from_millis(250);
 const WAIT_POLL: Duration = Duration::from_millis(250);
@@ -242,6 +244,7 @@ impl<'a> Run<'a> {
 
     fn begin(&self, tab: Option<&str>) -> ActionGuard<'a> {
         let host = self.host;
+        host.shared().clear_popup(self.session);
         let guard = host.access().begin(self.session, tab);
         on_action_start(host, host.access().now());
         host.emit_state(self.session);
@@ -608,11 +611,23 @@ impl<'a> Run<'a> {
 
     async fn open_in_new_tab(&mut self, url: &str) -> Result<Value, ToolError> {
         let host = self.host;
+        if host.shared().agent_tab_count(self.session) >= MAX_AGENT_TABS {
+            return Err(ToolError::browser_unavailable(format!(
+                "the agent already opened {MAX_AGENT_TABS} tabs in this session"
+            ))
+            .with_hint("close a tab you no longer need with browser_tabs close, then call again"));
+        }
         let guard = self.begin(None);
-        let tab = self
-            .guard(host.tab_open(self.session, url))
-            .await?
-            .map_err(nav_error)?;
+        let open = host.tab_open(self.session, url);
+        tokio::pin!(open);
+        let opened = match self.guard(&mut open).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                self.close_orphan(open).await;
+                return Err(error);
+            }
+        };
+        let tab = opened.map_err(nav_error)?;
         guard.retarget(&tab);
         let previous = host.shared().agent_tabs(self.session).target;
         host.shared().set_target(self.session, &tab, true);
@@ -622,6 +637,19 @@ impl<'a> Run<'a> {
         }
         let loaded = self.await_load(&tab, NO_LOAD, false).await?;
         Ok(self.loaded_page(&tab, loaded))
+    }
+
+    /// The frontend opens the tab whatever happens to the call, so a Stop or a cancel that cut
+    /// `tab_open` still has to learn the id and close it.
+    async fn close_orphan(&self, open: impl Future<Output = Result<String, HostError>>) {
+        let Ok(Ok(tab)) = timeout(ORPHAN_WAIT, open).await else {
+            return;
+        };
+        let host = self.host;
+        if let Err(error) = host.tab_close(self.session, &tab).await {
+            tracing::warn!("closing the tab {tab} opened during a stopped call failed: {error:?}");
+        }
+        host.shared().forget_tab(self.session, &tab);
     }
 
     async fn discard_new_tab(&self, tab: &str, previous: Option<String>) {

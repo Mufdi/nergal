@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::shared::BrowserAgentShared;
+use super::shared::{BrowserAgentShared, PopupClaim};
 use crate::browser_webview::hooks::ChildHooks;
 use crate::browser_webview::host::EventEmitter;
 
@@ -19,8 +19,10 @@ impl BrowserAgentHooks {
 
 impl ChildHooks for BrowserAgentHooks {
     fn on_new_window(&self, tab_id: &str, url: &str) -> bool {
-        if !self.shared.note_new_window(tab_id, url) {
-            return false;
+        match self.shared.claim_popup(tab_id) {
+            PopupClaim::NotAgent => return false,
+            PopupClaim::Swallow => return true,
+            PopupClaim::Accept => {}
         }
         let Some(session) = self.shared.session_of_tab(tab_id) else {
             return false;

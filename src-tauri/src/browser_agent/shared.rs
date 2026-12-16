@@ -10,6 +10,15 @@ use super::access::{BrowserAgentAccess, Clock, Indicator};
 use super::tabs::{AgentTabs, Mirror};
 use crate::browser_webview::registry::{BrowserWebviewRegistry, LoadState};
 
+pub const MAX_AGENT_TABS: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupClaim {
+    NotAgent,
+    Accept,
+    Swallow,
+}
+
 /// The one store of the agent's pins. The registry implements it, and eviction reads the same
 /// flag, so nothing the agent targets can be closed to make room.
 pub trait AgentPins: Send + Sync {
@@ -182,25 +191,42 @@ impl BrowserAgentShared {
         })
     }
 
-    /// True only while an agent action on `tab` is in flight; in the indicator tail a popup is the user's or the page's.
-    pub fn note_new_window(&self, tab: &str, _url: &str) -> bool {
+    pub fn agent_tab_count(&self, session: &str) -> usize {
+        self.with(|state| {
+            let Some(tabs) = state.agent_tabs.get(session) else {
+                return 0;
+            };
+            let mirror = state.mirrors.get(session);
+            tabs.opened
+                .iter()
+                .filter(|id| mirror.is_some_and(|m| m.tabs.iter().any(|t| &t.tab_id == *id)))
+                .count()
+        })
+    }
+
+    /// While an agent action on `tab` is in flight the popup is the agent's; in the indicator
+    /// tail it is the user's or the page's. A page can open popups in a loop, so one popup per
+    /// action is accepted and the rest are swallowed, as is any popup past the tab cap.
+    pub fn claim_popup(&self, tab: &str) -> PopupClaim {
         let Some(session) = self.session_of_tab(tab) else {
-            return false;
+            return PopupClaim::NotAgent;
         };
         let acting = self.access.is_on(&session)
             && self.access.in_flight_tab(&session).as_deref() == Some(tab);
-        if acting {
-            self.with(|state| {
-                state.popups.insert(
-                    session,
-                    Popup {
-                        pending_from: Some(tab.to_string()),
-                        opened: None,
-                    },
-                );
-            });
+        if !acting {
+            return PopupClaim::NotAgent;
         }
-        acting
+        if self.agent_tab_count(&session) >= MAX_AGENT_TABS {
+            return PopupClaim::Swallow;
+        }
+        self.with(|state| {
+            let popup = state.popups.entry(session).or_default();
+            if popup.pending_from.is_some() || popup.opened.is_some() {
+                return PopupClaim::Swallow;
+            }
+            popup.pending_from = Some(tab.to_string());
+            PopupClaim::Accept
+        })
     }
 
     pub fn tab_opened(&self, session: &str, from_tab: &str, tab_id: &str, url: &str) {

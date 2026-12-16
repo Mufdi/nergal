@@ -458,12 +458,20 @@ fn browser_access(
             bounded_label(&caller.label)
         ),
     };
-    let mut details = vec![detail(
-        "Session",
-        &format!("{} ({})", session.name, session.id),
-    )];
+    let mut details = vec![
+        detail("Session", &format!("{} ({})", session.name, session.id)),
+        detail("Agent", &session.agent_id),
+    ];
+    details.extend(place_lines(ctx, &session, ""));
     if cross {
         details.push(detail("Requested by", &requester));
+        if let Some(row) = caller
+            .session
+            .as_deref()
+            .and_then(|id| super::commands::common::session_row(ctx, id).ok())
+        {
+            details.extend(place_lines(ctx, &row, "Requester"));
+        }
     }
     details.push(full_text_detail("Grant", BROWSER_GRANT));
     Ok(PrecheckOutcome {
@@ -573,3 +581,7 @@ async fn active_session_id(ctx: &DaemonContext) -> Result<String, CtlError> {
 #[cfg(test)]
 #[path = "precheck_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "precheck_browser_tests.rs"]
+mod browser_tests;

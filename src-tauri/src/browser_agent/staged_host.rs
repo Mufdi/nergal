@@ -28,6 +28,7 @@ pub(crate) struct StagedHost {
     delay: Mutex<Option<Duration>>,
     loaded_title: Mutex<String>,
     stop_in_ensure_live: AtomicBool,
+    stop_in_tab_open: AtomicBool,
     history_urls: Mutex<VecDeque<String>>,
 }
 
@@ -40,6 +41,7 @@ impl StagedHost {
             delay: Mutex::new(None),
             loaded_title: Mutex::new("Loaded page".to_string()),
             stop_in_ensure_live: AtomicBool::new(false),
+            stop_in_tab_open: AtomicBool::new(false),
             history_urls: Mutex::new(VecDeque::new()),
         })
     }
@@ -47,6 +49,11 @@ impl StagedHost {
     pub(crate) fn stage_loads(&self, delay: Duration, title: &str) {
         *self.delay.lock().unwrap() = Some(delay);
         *self.loaded_title.lock().unwrap() = title.to_string();
+    }
+
+    /// The frontend opens the tab and only then does the Stop land, before the reply returns.
+    pub(crate) fn stop_during_tab_open(&self) {
+        self.stop_in_tab_open.store(true, Ordering::SeqCst);
     }
 
     pub(crate) fn script_history_urls(&self, urls: &[&str]) {
@@ -189,6 +196,10 @@ impl BrowserAgentHost for StagedHost {
 
     async fn tab_open(&self, session: &str, url: &str) -> Result<String, HostError> {
         let tab = self.inner.tab_open(session, url).await?;
+        if self.stop_in_tab_open.swap(false, Ordering::SeqCst) {
+            self.inner.revoke(session);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         self.stage(&tab, url, false);
         Ok(tab)
     }

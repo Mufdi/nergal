@@ -49,6 +49,8 @@ mod redact_tests;
 #[cfg(test)]
 mod review_fixes_r1_tests;
 #[cfg(test)]
+mod review_fixes_r2_security_tests;
+#[cfg(test)]
 mod review_fixes_r2_tests;
 #[cfg(test)]
 mod shape_tests;

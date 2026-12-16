@@ -2,6 +2,7 @@ use serde_json::{Map, Value};
 use url::Url;
 
 use super::key_spec::parse_key;
+use super::tools::validate;
 
 const ARGUMENT_MAX: usize = 80;
 const CODE_MAX: usize = 160;
@@ -9,16 +10,23 @@ const PATH_MAX: usize = 120;
 const URL_MAX: usize = 200;
 const MAX_SUMMARY: usize = crate::ctl::redact::MAX_SUMMARY;
 
+const SECRET_KEYS: [&str; 3] = ["text", "value", "values"];
+
+/// A call that fails validation may carry a secret under a key the redaction does not know, so
+/// only its key names are logged.
 pub fn args_summary(tool: &str, args: &Value) -> String {
+    if validate(tool, args).is_err() {
+        return finish(&keys_only(args).to_string());
+    }
     let mut value = args.clone();
+    if matches!(
+        tool,
+        "browser_type" | "browser_dialog" | "browser_fill" | "browser_select"
+    ) {
+        hide_secret_keys(&mut value);
+    }
     if let Some(map) = value.as_object_mut() {
         match tool {
-            "browser_type" | "browser_dialog" => hide(map, "text"),
-            "browser_fill" => hide_fill_values(map),
-            "browser_select" => {
-                hide(map, "value");
-                hide(map, "values");
-            }
             "browser_press_key" => redact_key(map),
             "browser_evaluate" => keep_code_start(map),
             "browser_navigate" | "browser_tabs" => redact_url(map),
@@ -28,6 +36,31 @@ pub fn args_summary(tool: &str, args: &Value) -> String {
         cap_remaining(map);
     }
     finish(&value.to_string())
+}
+
+fn keys_only(args: &Value) -> Value {
+    match args {
+        Value::Object(map) => {
+            serde_json::json!({"invalid_args_keys": map.keys().take(20).map(|key| cut(key, 40)).collect::<Vec<_>>()})
+        }
+        _ => serde_json::json!({"invalid_args_keys": []}),
+    }
+}
+
+fn hide_secret_keys(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                if SECRET_KEYS.contains(&key.as_str()) {
+                    hide_value(item);
+                } else {
+                    hide_secret_keys(item);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(hide_secret_keys),
+        _ => {}
+    }
 }
 
 fn finish(text: &str) -> String {
@@ -87,23 +120,6 @@ fn hide_value(value: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(hide_value),
         Value::Object(map) => map.values_mut().for_each(hide_value),
         _ => {}
-    }
-}
-
-fn hide(map: &mut Map<String, Value>, key: &str) {
-    if let Some(value) = map.get_mut(key) {
-        hide_value(value);
-    }
-}
-
-fn hide_fill_values(map: &mut Map<String, Value>) {
-    let Some(Value::Array(fields)) = map.get_mut("fields") else {
-        return;
-    };
-    for field in fields {
-        if let Some(entry) = field.as_object_mut() {
-            hide(entry, "value");
-        }
     }
 }
 

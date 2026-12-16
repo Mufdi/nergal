@@ -49,5 +49,12 @@ pub fn record_call(
         error_reason,
         duration_ms: i64::try_from(duration.as_millis()).unwrap_or(i64::MAX),
     };
-    crate::ctl::activity::record(&ctx.db, &*ctx.ctl.host, entry)
+    let id = crate::ctl::activity::record(&ctx.db, &*ctx.ctl.host, entry)?;
+    if let Some(pid) = caller.peer_pid {
+        let peer = crate::ctl::caller::peer_description(pid, &*ctx.ctl.proc_info);
+        if let Err(e) = ctx.with_db(|db| db.set_agent_activity_peer(id, &peer)) {
+            tracing::warn!("agent activity peer not recorded: {e:#}");
+        }
+    }
+    Some(id)
 }

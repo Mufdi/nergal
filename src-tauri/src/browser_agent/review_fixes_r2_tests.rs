@@ -149,7 +149,7 @@ async fn a_stop_between_ensure_live_and_the_lease_leaves_no_lease_behind() {
 #[test]
 fn a_scheme_less_url_loses_its_userinfo_in_the_log() {
     for raw in ["//u:secret@host/path?q=1", "//u:secret@host"] {
-        let summary = args_summary("browser_navigate", &json!({"url": raw}));
+        let summary = args_summary("browser_tabs", &json!({"action": "list", "url": raw}));
 
         assert!(!summary.contains("secret"), "{raw} -> {summary}");
         assert!(summary.contains("host"), "{raw} -> {summary}");

@@ -2,7 +2,7 @@ import { invoke } from "@/lib/tauri";
 import { LOCKED_SHORTCUT_IDS, canonicalKeys, validateCombo } from "@/lib/keymap";
 import { configAtom, configBaselineAtom } from "@/stores/config";
 import { appStore } from "@/stores/jotaiStore";
-import { resolvedShortcutsAtom, shortcutRegistryAtom } from "@/stores/shortcuts";
+import { applyKeymapOverrides, shortcutRegistryAtom } from "@/stores/shortcuts";
 import { refuse } from "./refuse";
 import type { CtlHandlers } from "./runRequest";
 
@@ -14,6 +14,10 @@ const REASON_BY_KIND = {
 
 function overrides(): Record<string, string> {
   return appStore.get(configBaselineAtom).keymap_overrides ?? {};
+}
+
+function resolvedWith(overridesMap: Record<string, string>) {
+  return applyKeymapOverrides(appStore.get(shortcutRegistryAtom), overridesMap);
 }
 
 function defaultOf(id: string): string | undefined {
@@ -49,7 +53,7 @@ export const keymapHandlers: CtlHandlers = {
   "keymap.list": () => {
     const current = overrides();
     return {
-      shortcuts: appStore.get(resolvedShortcutsAtom).map((a) => {
+      shortcuts: resolvedWith(current).map((a) => {
         const locked = LOCKED_SHORTCUT_IDS.has(a.id);
         const overridden = !locked && current[a.id] !== undefined && current[a.id] !== defaultOf(a.id);
         return { id: a.id, label: a.label, keys: a.keys, default_keys: defaultOf(a.id) ?? a.keys, locked, overridden };
@@ -66,10 +70,14 @@ export const keymapHandlers: CtlHandlers = {
     if (keys === null) {
       throw refuse("keymap_invalid", `"${raw}" is not a bindable combo. Use e.g. ctrl+alt+y or leader g`);
     }
-    const effective = appStore.get(resolvedShortcutsAtom).map((a) => ({ id: a.id, keys: a.keys }));
-    const verdict = validateCombo(keys, id, effective);
-    if (!verdict.ok) {
-      throw refuse(REASON_BY_KIND[verdict.kind ?? "invalid"], verdict.reason ?? "Invalid combo");
+    // Checked against the saved keymap (what the write lands on) and the unsaved draft,
+    // so neither a later Save nor a Cancel leaves two actions on one combo.
+    for (const map of [overrides(), appStore.get(configAtom).keymap_overrides ?? {}]) {
+      const effective = resolvedWith(map).map((a) => ({ id: a.id, keys: a.keys }));
+      const verdict = validateCombo(keys, id, effective);
+      if (!verdict.ok) {
+        throw refuse(REASON_BY_KIND[verdict.kind ?? "invalid"], verdict.reason ?? "Invalid combo");
+      }
     }
     const def = defaultOf(id);
     const stored = def !== undefined && (canonicalKeys(def) ?? def) === keys ? undefined : keys;

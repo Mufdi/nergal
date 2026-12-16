@@ -1001,11 +1001,14 @@ export const keymapOverridesAtom = atom((get) => get(configAtom).keymap_override
 /// declared OS-reservation bans in validateCombo instead of a UI lock.
 /// Overrides for ids no longer in the registry are inert here too: this maps
 /// over the current registry, so a stale override key is simply never looked up.
-export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) => {
-  const overrides = get(keymapOverridesAtom);
-  return get(shortcutRegistryAtom).map((action) => {
+export function applyKeymapOverrides(registry: ShortcutAction[], overrides: Record<string, string>): ShortcutAction[] {
+  return registry.map((action) => {
     if (LOCKED_SHORTCUT_IDS.has(action.id)) return action;
     const override = overrides[action.id];
     return override && override !== action.keys ? { ...action, keys: override } : action;
   });
-});
+}
+
+export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) =>
+  applyKeymapOverrides(get(shortcutRegistryAtom), get(keymapOverridesAtom)),
+);

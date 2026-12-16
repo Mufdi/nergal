@@ -46,6 +46,36 @@ describe("ctl config writes never persist the unsaved Settings draft", () => {
     expect(appStore.get(configAtom).keymap_overrides).toEqual({ "open-files": "ctrl+alt+u", "open-plan": "ctrl+alt+y" });
   });
 
+  it("keymap.set refuses a combo taken on disk even when the draft moved it away", async () => {
+    appStore.set(configBaselineAtom, { ...appStore.get(configBaselineAtom), keymap_overrides: { "open-files": "ctrl+alt+u" } });
+    appStore.set(configAtom, { ...appStore.get(configAtom), keymap_overrides: { "open-files": "ctrl+alt+j" } });
+
+    await expect(keymapHandlers["keymap.set"]({ action: "open-plan", keys: "ctrl+alt+u" })).rejects.toMatchObject({
+      name: "keymap_collision",
+    });
+    expect(savedConfigs()).toEqual([]);
+  });
+
+  it("keymap.set refuses a combo taken only in the unsaved draft", async () => {
+    appStore.set(configBaselineAtom, { ...appStore.get(configBaselineAtom), keymap_overrides: {} });
+    appStore.set(configAtom, { ...appStore.get(configAtom), keymap_overrides: { "open-files": "ctrl+alt+u" } });
+
+    await expect(keymapHandlers["keymap.set"]({ action: "open-plan", keys: "ctrl+alt+u" })).rejects.toMatchObject({
+      name: "keymap_collision",
+    });
+    expect(savedConfigs()).toEqual([]);
+  });
+
+  it("keymap.list reports the saved keys", async () => {
+    appStore.set(configBaselineAtom, { ...appStore.get(configBaselineAtom), keymap_overrides: { "open-files": "ctrl+alt+u" } });
+    appStore.set(configAtom, { ...appStore.get(configAtom), keymap_overrides: { "open-files": "ctrl+alt+j" } });
+
+    const { shortcuts } = (await keymapHandlers["keymap.list"]({})) as {
+      shortcuts: { id: string; keys: string; overridden: boolean }[];
+    };
+    expect(shortcuts.find((s) => s.id === "open-files")).toMatchObject({ keys: "ctrl+alt+u", overridden: true });
+  });
+
   it("theme.custom-delete reads the saved themes and active theme, not the draft", async () => {
     appStore.set(configBaselineAtom, {
       ...appStore.get(configBaselineAtom),

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,20 @@ pub trait FileProbe: Send + Sync {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
     fn metadata(&self, path: &Path) -> io::Result<FileMeta>;
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// The one read of a validated path: a real probe opens the file once, refuses a symlink and
+    /// checks the size on the open descriptor, so nothing swapped in after the validation is read.
+    fn read_bounded(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        let meta = self.metadata(path)?;
+        if !meta.is_file || meta.len > limit {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let bytes = self.read(path)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(bytes)
+    }
 }
 
 pub struct NoFiles;
@@ -59,6 +74,84 @@ impl FileProbe for RealFiles {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         std::fs::read(path)
     }
+
+    fn read_bounded(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        let file = open_without_symlinks(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() > limit {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+        file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct OpenHow {
+    flags: u64,
+    mode: u64,
+    resolve: u64,
+}
+
+/// `RESOLVE_NO_SYMLINKS` refuses a link in any component, not only the last. `O_NONBLOCK` keeps a
+/// FIFO swapped in for the file from blocking the open; the caller's `fstat` then refuses it.
+#[cfg(target_os = "linux")]
+fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let how = OpenHow {
+        flags: (libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY) as u64,
+        mode: 0,
+        resolve: libc::RESOLVE_NO_SYMLINKS,
+    };
+    // SAFETY: `c_path` is a NUL-terminated string and `how` a live struct of the size passed.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            libc::AT_FDCWD,
+            c_path.as_ptr(),
+            &how as *const OpenHow,
+            std::mem::size_of::<OpenHow>(),
+        )
+    };
+    if fd >= 0 {
+        // SAFETY: the kernel returned a fresh descriptor that nothing else owns.
+        return Ok(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOSYS) {
+        return open_nofollow(path);
+    }
+    Err(error)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
+    open_nofollow(path)
+}
+
+#[cfg(not(unix))]
+fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+#[cfg(unix)]
+fn open_nofollow(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
 }
 
 /// Resolves every path through `fs` first and checks the canonical result, so a symlink or a
@@ -84,6 +177,11 @@ pub fn validate_paths(
         let resolved = fs.canonicalize(path).map_err(|_| {
             ToolError::invalid_args(format!("`{raw}` does not exist or cannot be read"))
         })?;
+        if resolved.to_str().is_none() {
+            return Err(ToolError::invalid_args(format!(
+                "`{raw}` is not a valid UTF-8 path, which the browser cannot attach"
+            )));
+        }
         if protected_roots
             .iter()
             .any(|root| resolved.starts_with(root))
@@ -112,8 +210,14 @@ pub fn validate_paths(
 }
 
 #[derive(Default)]
+struct ArmState {
+    arms: HashMap<String, (Vec<PathBuf>, Instant)>,
+    answered: HashMap<String, usize>,
+}
+
+#[derive(Default)]
 pub struct ChooserArms {
-    arms: Mutex<HashMap<String, (Vec<PathBuf>, Instant)>>,
+    state: Mutex<ArmState>,
 }
 
 impl ChooserArms {
@@ -121,38 +225,54 @@ impl ChooserArms {
         Self::default()
     }
 
-    fn with<T>(
-        &self,
-        update: impl FnOnce(&mut HashMap<String, (Vec<PathBuf>, Instant)>) -> T,
-    ) -> T {
-        update(&mut self.arms.lock().unwrap_or_else(PoisonError::into_inner))
+    fn with<T>(&self, update: impl FnOnce(&mut ArmState) -> T) -> T {
+        update(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub fn arm(&self, tab: &str, paths: Vec<PathBuf>, now: Instant) {
-        self.with(|arms| arms.insert(tab.to_string(), (paths, now)));
+        self.with(|state| {
+            state.answered.remove(tab);
+            state.arms.insert(tab.to_string(), (paths, now));
+        });
     }
 
     pub fn is_armed(&self, tab: &str, now: Instant) -> bool {
-        self.with(|arms| {
-            arms.get(tab)
+        self.with(|state| {
+            state
+                .arms
+                .get(tab)
                 .is_some_and(|(_, at)| now.saturating_duration_since(*at) < CHOOSER_TTL)
         })
     }
 
     /// Takes the arm, so one upload answers one chooser.
     pub fn take(&self, tab: &str, now: Instant) -> Option<Vec<PathBuf>> {
-        self.with(|arms| {
-            let (paths, at) = arms.remove(tab)?;
+        self.with(|state| {
+            let (paths, at) = state.arms.remove(tab)?;
             (now.saturating_duration_since(at) < CHOOSER_TTL).then_some(paths)
         })
     }
 
+    pub fn note_answered(&self, tab: &str, count: usize) {
+        self.with(|state| state.answered.insert(tab.to_string(), count));
+    }
+
+    pub fn take_answered(&self, tab: &str) -> Option<usize> {
+        self.with(|state| state.answered.remove(tab))
+    }
+
     pub fn clear(&self, tab: &str) {
-        self.with(|arms| arms.remove(tab));
+        self.with(|state| {
+            state.arms.remove(tab);
+            state.answered.remove(tab);
+        });
     }
 
     pub fn clear_all(&self) {
-        self.with(HashMap::clear);
+        self.with(|state| {
+            state.arms.clear();
+            state.answered.clear();
+        });
     }
 }
 
@@ -235,4 +355,147 @@ fn mime_of(path: &Path) -> &'static str {
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         _ => "application/octet-stream",
     }
+}
+
+pub struct StagedInput<'a> {
+    pub original: &'a Path,
+    pub bytes: &'a [u8],
+}
+
+/// Where the bytes that were read once are put for the page to pick up. The engine's chooser
+/// takes a path, so the real store writes a private copy and the path handed over is that copy,
+/// never the file the agent could have swapped.
+pub trait UploadStore: Send + Sync {
+    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>>;
+    fn clear_session(&self, session: &str);
+    fn clear_all(&self);
+    fn root(&self) -> Option<PathBuf>;
+}
+
+pub struct PassThrough;
+
+impl UploadStore for PassThrough {
+    fn stage(&self, _session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+        Ok(files
+            .iter()
+            .map(|file| file.original.to_path_buf())
+            .collect())
+    }
+
+    fn clear_session(&self, _session: &str) {}
+
+    fn clear_all(&self) {}
+
+    fn root(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+pub struct PrivateCopies {
+    root: PathBuf,
+    next: AtomicU64,
+}
+
+impl PrivateCopies {
+    pub fn new(root: PathBuf) -> Self {
+        let resolved = create_private_dir(&root)
+            .ok()
+            .and_then(|()| dunce::canonicalize(&root).ok())
+            .unwrap_or(root);
+        Self {
+            root: resolved,
+            next: AtomicU64::new(0),
+        }
+    }
+
+    fn session_dir(&self, session: &str) -> PathBuf {
+        let safe: String = session
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.root.join(safe)
+    }
+}
+
+impl UploadStore for PrivateCopies {
+    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+        let batch = self
+            .session_dir(session)
+            .join(self.next.fetch_add(1, Ordering::Relaxed).to_string());
+        create_private_dir(&batch)?;
+        let mut copies = Vec::with_capacity(files.len());
+        for (index, file) in files.iter().enumerate() {
+            let name = file
+                .original
+                .file_name()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            let dir = batch.join(index.to_string());
+            create_private_dir(&dir)?;
+            let copy = dir.join(name);
+            write_private_file(&copy, file.bytes)?;
+            copies.push(copy);
+        }
+        Ok(copies)
+    }
+
+    fn clear_session(&self, session: &str) {
+        let _ = std::fs::remove_dir_all(self.session_dir(session));
+    }
+
+    fn clear_all(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+
+    fn root(&self) -> Option<PathBuf> {
+        Some(self.root.clone())
+    }
+}
+
+#[cfg(unix)]
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(bytes)
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    std::fs::write(path, bytes)
+}
+
+pub fn with_upload_root(mut roots: Vec<PathBuf>, store: &dyn UploadStore) -> Vec<PathBuf> {
+    roots.extend(store.root());
+    roots
 }

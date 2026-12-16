@@ -15,6 +15,7 @@ use super::dialogs::{DialogAnswer, DialogKind};
 use super::engine_args::{prepare, prepare_main_world};
 use super::engine_error::classify_failure;
 use super::host::{EngineCall, EngineValue, HostError, RawSnapshot, SnapshotRegion};
+use super::screenshot::check_surface_area;
 use super::shared::{BrowserAgentShared, state_payload};
 use crate::browser_webview::host::EventEmitter;
 use crate::browser_webview::layout_linux::{on_main_thread, with_view};
@@ -161,7 +162,11 @@ pub fn attach(
 
     let chooser_tab = tab.to_string();
     view.connect_run_file_chooser(move |_, request| {
-        let Some(paths) = shared.on_file_chooser(&chooser_tab, shared.access.now()) else {
+        let Some(paths) = shared.on_file_chooser_selecting(
+            &chooser_tab,
+            shared.access.now(),
+            request.selects_multiple(),
+        ) else {
             return false;
         };
         let names: Vec<String> = paths
@@ -182,12 +187,7 @@ pub fn attach(
 /// it hops to the main thread, and it closes the dialog whatever the answer, because an unclosed
 /// dialog leaves the page's script thread blocked. WebKit accepts `confirm_set_confirmed` only on
 /// a confirm and a beforeunload dialog, and `prompt_set_text` only on a prompt.
-pub fn dialog_answer(
-    app: &AppHandle,
-    _label: &str,
-    id: u64,
-    answer: DialogAnswer,
-) -> Result<(), HostError> {
+pub fn dialog_answer(app: &AppHandle, id: u64, answer: DialogAnswer) -> Result<(), HostError> {
     on_main_thread(app, move || {
         let Some(dialog) = HELD.with(|held| held.borrow_mut().remove(&id)) else {
             return Err(HostError::Engine(
@@ -212,6 +212,16 @@ pub fn dialog_answer(
         Ok(())
     })
     .map_err(|err| HostError::Engine(err.to_string()))?
+}
+
+/// Drops a dialog whose page is gone (a crash, a closed tab): there is nobody left to answer.
+pub fn forget_dialog(app: &AppHandle, id: u64) {
+    let forgotten = on_main_thread(app, move || {
+        HELD.with(|held| held.borrow_mut().remove(&id));
+    });
+    if let Err(error) = forgotten {
+        tracing::warn!("forgetting the held dialog {id} failed: {error}");
+    }
 }
 
 fn region_of(region: SnapshotRegion) -> Region {
@@ -262,7 +272,11 @@ fn copy_surface(result: Result<cairo::Surface, glib::Error>) -> Result<RawSnapsh
             "the engine returned an image in an unexpected pixel format".into(),
         ));
     }
-    let (width, height) = (image.width() as usize, image.height() as usize);
+    let (width, height) = (
+        image.width().max(0) as usize,
+        image.height().max(0) as usize,
+    );
+    check_surface_area(width as u64, height as u64).map_err(HostError::Engine)?;
     let stride = image.stride() as usize;
     let data = image
         .data()

@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
 use super::access::BrowserAgentAccess;
-use super::dialogs::{DialogAnswer, expire_dialogs};
+use super::dialogs::{DialogAnswer, DialogSink, expire_dialogs};
 #[cfg(target_os = "linux")]
 use super::engine_linux as engine;
 #[cfg(not(target_os = "linux"))]
@@ -21,7 +21,7 @@ use super::host::{
 use super::lease_settle::{hold_while_current, is_current};
 use super::shared::{BrowserAgentShared, state_payload};
 use super::stop;
-use super::uploads::{FileProbe, RealFiles};
+use super::uploads::{FileProbe, PrivateCopies, RealFiles, UploadStore, with_upload_root};
 use crate::browser_webview::bounds::Rect;
 use crate::browser_webview::commands::{
     BrowserEnv, OpenRequest, close_tab, env_from, history_action, navigate_tab, open_tab, recreate,
@@ -80,11 +80,28 @@ fn relayout(browser: &BrowserEnv, tab: &str) {
     }
 }
 
+struct AppDialogSink {
+    app: AppHandle,
+}
+
+impl DialogSink for AppDialogSink {
+    fn answer(&self, id: u64, answer: DialogAnswer) {
+        if let Err(error) = engine::dialog_answer(&self.app, id, answer) {
+            tracing::warn!("answering the held dialog {id} failed: {error:?}");
+        }
+    }
+
+    fn forget(&self, id: u64) {
+        engine::forget_dialog(&self.app, id);
+    }
+}
+
 pub struct AppBrowserAgentHost {
     app: AppHandle,
     shared: Arc<BrowserAgentShared>,
     frontend: Arc<dyn CtlHost>,
     leases: Arc<LeaseBook>,
+    uploads: Arc<PrivateCopies>,
 }
 
 impl AppBrowserAgentHost {
@@ -93,11 +110,20 @@ impl AppBrowserAgentHost {
         shared: Arc<BrowserAgentShared>,
         frontend: Arc<dyn CtlHost>,
     ) -> Self {
+        shared.attach_dialog_sink(Arc::new(AppDialogSink { app: app.clone() }));
+        let uploads = Arc::new(PrivateCopies::new(
+            dirs::cache_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("nergal")
+                .join("browser-uploads"),
+        ));
+        uploads.clear_all();
         Self {
             app,
             shared,
             frontend,
             leases: Arc::new(LeaseBook::default()),
+            uploads,
         }
     }
 
@@ -344,17 +370,16 @@ impl BrowserAgentHost for AppBrowserAgentHost {
         engine::snapshot(&self.app, &label, region).await
     }
 
-    fn dialog_answer(&self, tab: &str, id: u64, answer: DialogAnswer) -> Result<(), HostError> {
-        let label = self
-            .env()?
-            .registry
-            .label_of(tab)
-            .ok_or(HostError::DocumentGone)?;
-        engine::dialog_answer(&self.app, &label, id, answer)
+    fn dialog_answer(&self, _tab: &str, id: u64, answer: DialogAnswer) -> Result<(), HostError> {
+        engine::dialog_answer(&self.app, id, answer)
     }
 
     fn protected_roots(&self) -> Vec<PathBuf> {
-        crate::ctl::confine::protected_roots()
+        with_upload_root(crate::ctl::confine::protected_roots(), &*self.uploads)
+    }
+
+    fn upload_store(&self) -> Arc<dyn UploadStore> {
+        self.uploads.clone()
     }
 
     fn file_probe(&self) -> Arc<dyn FileProbe> {

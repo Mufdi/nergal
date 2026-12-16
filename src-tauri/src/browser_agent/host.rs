@@ -9,7 +9,7 @@ use super::access::BrowserAgentAccess;
 use super::dialogs::{DialogAnswer, dismiss_if_held};
 use super::shared::BrowserAgentShared;
 use super::tabs::Mirror;
-use super::uploads::{FileProbe, NoFiles};
+use super::uploads::{FileProbe, NoFiles, PassThrough, UploadStore};
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
 
@@ -92,6 +92,12 @@ pub trait BrowserAgentHost: Send + Sync {
         }
     }
 
+    /// The private copies a page may still be reading outlive the upload call, so they go with the
+    /// session's permission, not with the tool call.
+    fn clear_upload_copies(&self, session: &str) {
+        self.upload_store().clear_session(session);
+    }
+
     fn view(&self, session: &str) -> Mirror {
         self.shared().mirror(session)
     }
@@ -158,6 +164,10 @@ pub trait BrowserAgentHost: Send + Sync {
 
     fn file_probe(&self) -> Arc<dyn FileProbe> {
         Arc::new(NoFiles)
+    }
+
+    fn upload_store(&self) -> Arc<dyn UploadStore> {
+        Arc::new(PassThrough)
     }
 }
 

@@ -37,6 +37,7 @@ pub fn apply_tick(host: &dyn BrowserAgentHost, now: Instant) -> TickReport {
 pub fn release_holds(host: &dyn BrowserAgentHost, session: &str) {
     host.release_held_dialogs(session);
     host.clear_armed_choosers(session);
+    host.clear_upload_copies(session);
     host.shared().unpin_session(session);
 }
 

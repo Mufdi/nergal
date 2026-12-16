@@ -29,14 +29,11 @@ pub async fn snapshot(
     Err(unavailable())
 }
 
-pub fn dialog_answer(
-    _app: &AppHandle,
-    _label: &str,
-    _id: u64,
-    _answer: DialogAnswer,
-) -> Result<(), HostError> {
+pub fn dialog_answer(_app: &AppHandle, _id: u64, _answer: DialogAnswer) -> Result<(), HostError> {
     Err(unavailable())
 }
+
+pub fn forget_dialog(_app: &AppHandle, _id: u64) {}
 
 fn unavailable() -> HostError {
     HostError::Unavailable("the agent browser tools are not available on this platform".into())

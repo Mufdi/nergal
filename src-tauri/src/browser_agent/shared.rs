@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::access::{BrowserAgentAccess, Clock, Indicator};
-use super::dialogs::{DialogDecision, DialogInfo, DialogKind, DialogSlot, dialog_decision};
+use super::dialogs::{
+    DialogAnswer, DialogDecision, DialogInfo, DialogKind, DialogSink, DialogSlot, NoSink,
+    dialog_decision,
+};
 use super::tabs::{AgentTabs, Mirror};
 use super::uploads::{ChooserArms, ChooserDecision, chooser_decision};
 use crate::browser_webview::registry::{BrowserWebviewRegistry, LoadState};
@@ -93,6 +96,7 @@ pub struct BrowserAgentShared {
     pub arms: ChooserArms,
     state: Mutex<State>,
     pins: Mutex<Arc<dyn AgentPins>>,
+    sink: Mutex<Arc<dyn DialogSink>>,
     chord_registered: AtomicBool,
     popup_changed: Notify,
     activity: Notify,
@@ -120,6 +124,7 @@ impl BrowserAgentShared {
             arms: ChooserArms::new(),
             state: Mutex::new(State::default()),
             pins: Mutex::new(Arc::new(LocalPins::default())),
+            sink: Mutex::new(Arc::new(NoSink)),
             chord_registered: AtomicBool::new(false),
             popup_changed: Notify::new(),
             activity: Notify::new(),
@@ -132,6 +137,17 @@ impl BrowserAgentShared {
 
     pub fn attach_pins(&self, pins: Arc<dyn AgentPins>) {
         *self.pins.lock().unwrap_or_else(PoisonError::into_inner) = pins;
+    }
+
+    pub fn attach_dialog_sink(&self, sink: Arc<dyn DialogSink>) {
+        *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = sink;
+    }
+
+    pub fn dialog_sink(&self) -> Arc<dyn DialogSink> {
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn pin_store(&self) -> Arc<dyn AgentPins> {
@@ -191,6 +207,10 @@ impl BrowserAgentShared {
             }
         });
         self.pin_store().set_pin(tab, false);
+        self.arms.clear(tab);
+        if let Some(id) = self.dialogs.release_tab(tab) {
+            self.dialog_sink().forget(id);
+        }
     }
 
     pub fn session_of_tab(&self, tab: &str) -> Option<String> {
@@ -324,6 +344,7 @@ impl BrowserAgentShared {
         }
     }
 
+    #[cfg(test)]
     pub fn on_script_dialog(
         &self,
         tab: &str,
@@ -338,11 +359,28 @@ impl BrowserAgentShared {
 
     /// What the `run-file-chooser` handler calls: the paths to answer with, or none for the native chooser.
     pub fn on_file_chooser(&self, tab: &str, now: Instant) -> Option<Vec<std::path::PathBuf>> {
+        self.on_file_chooser_selecting(tab, now, true)
+    }
+
+    /// An input without `multiple` takes one file, so the answer is cut to one and that count is
+    /// what the tool reports as attached.
+    pub fn on_file_chooser_selecting(
+        &self,
+        tab: &str,
+        now: Instant,
+        multiple: bool,
+    ) -> Option<Vec<std::path::PathBuf>> {
         let on = self
             .session_of_tab(tab)
             .is_some_and(|session| self.access.is_on(&session));
         match chooser_decision(&self.arms, tab, on, now) {
-            ChooserDecision::Handled(paths) => Some(paths),
+            ChooserDecision::Handled(mut paths) => {
+                if !multiple {
+                    paths.truncate(1);
+                }
+                self.arms.note_answered(tab, paths.len());
+                Some(paths)
+            }
             ChooserDecision::Native => None,
         }
     }
@@ -411,6 +449,9 @@ impl BrowserAgentShared {
     #[cfg(target_os = "linux")]
     pub fn record_crash(&self, tab: &str) {
         self.with(|state| *state.crashes.entry(tab.to_string()).or_insert(0) += 1);
+        if let Some(id) = self.dialogs.release_tab(tab) {
+            self.dialog_sink().forget(id);
+        }
     }
 
     pub fn crash_seq(&self, tab: &str) -> u64 {
@@ -427,6 +468,9 @@ impl BrowserAgentShared {
             state.crashes.clear();
             state.native_dialogs.clear();
         });
+        for (_, info) in self.dialogs.held() {
+            self.dialog_sink().answer(info.id, DialogAnswer::Dismiss);
+        }
         self.dialogs.clear();
         self.arms.clear_all();
         let pins = self.pin_store();

@@ -984,6 +984,7 @@
       height: box.height,
       devicePixelRatio: devicePixelRatio,
       scrollHeight: Math.max(root ? root.scrollHeight : 0, document.body ? document.body.scrollHeight : 0),
+      scrollWidth: Math.max(root ? root.scrollWidth : 0, document.body ? document.body.scrollWidth : 0),
     };
   }
 
@@ -1005,7 +1006,7 @@
     el.files = transfer.files;
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return { attached: files.length, names: names };
+    return { attached: el.files ? el.files.length : 0, names: names };
   }
 
   function url() {

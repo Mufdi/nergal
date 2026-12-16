@@ -67,6 +67,19 @@ pub enum DialogDecision {
     Native,
 }
 
+pub trait DialogSink: Send + Sync {
+    fn answer(&self, id: u64, answer: DialogAnswer);
+    fn forget(&self, id: u64);
+}
+
+pub struct NoSink;
+
+impl DialogSink for NoSink {
+    fn answer(&self, _id: u64, _answer: DialogAnswer) {}
+
+    fn forget(&self, _id: u64) {}
+}
+
 struct Held {
     info: DialogInfo,
     since: Instant,
@@ -112,8 +125,8 @@ impl DialogSlot {
                     info: DialogInfo {
                         id,
                         kind,
-                        message: message.to_string(),
-                        default_text: default_text.map(str::to_string),
+                        message: cut(message),
+                        default_text: default_text.map(cut),
                     },
                     since: now,
                 },
@@ -190,6 +203,10 @@ impl DialogSlot {
         self.with(|inner| inner.held.clear());
     }
 
+    pub fn release_tab(&self, tab: &str) -> Option<u64> {
+        self.with(|inner| inner.held.remove(tab).map(|held| held.info.id))
+    }
+
     pub async fn appeared(&self, tab: &str) {
         loop {
             let changed = self.changed.notified();
@@ -263,5 +280,19 @@ pub fn expire_dialogs<H: BrowserAgentHost + ?Sized>(host: &H, now: Instant) -> u
             host.emit_state(&session);
         }
     }
-    expired.len()
+    expired.len() + sweep_closed_tabs(host)
+}
+
+/// A tab closed by the user takes its page, and the dialog with it, without any answer.
+fn sweep_closed_tabs<H: BrowserAgentHost + ?Sized>(host: &H) -> usize {
+    let shared = host.shared();
+    let mut swept = 0;
+    for (tab, info) in shared.dialogs.held() {
+        if host.tab_exists(&tab) || !shared.dialogs.release_if(&tab, info.id) {
+            continue;
+        }
+        shared.dialog_sink().forget(info.id);
+        swept += 1;
+    }
+    swept
 }

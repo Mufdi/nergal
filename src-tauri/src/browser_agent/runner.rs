@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use super::calls::{console_call, runtime_call};
 use super::dialogs::{DialogAnswer, DialogKind, dismiss_if_held, needs_page};
 use super::error::ToolError;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
-use super::screenshot::{CssRect, plan_output, render};
+use super::screenshot::{CssRect, plan_output_sized, render};
 use super::shape::{
     fit_result, page_title, page_url, shape_console, shape_evaluate, shape_snapshot,
 };
@@ -21,7 +22,10 @@ use super::shared::{BrowserAgentShared, MAX_AGENT_TABS};
 use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
-use super::uploads::{CHOOSER_WAIT, fallback_plan, validate_paths};
+use super::uploads::{
+    CHOOSER_WAIT, FALLBACK_MAX_BYTES, FileProbe, MAX_FILE_BYTES, StagedInput, UploadStore,
+    fallback_plan, validate_paths,
+};
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
 use crate::ctl::cancel::CancelToken;
@@ -434,6 +438,7 @@ impl<'a> Run<'a> {
         let crash_before = host.crash_seq(tab);
         let mut rerun = false;
         loop {
+            self.refuse_while_dialog_open(tab)?;
             let attempt = self
                 .guard(timeout(limit, async {
                     let work = async {
@@ -485,6 +490,7 @@ impl<'a> Run<'a> {
         let guard = self.begin(Some(&tab));
         self.prepare_tab(&tab).await?;
         self.ready(&tab).await?;
+        self.refuse_while_dialog_open(&tab)?;
         let current = self.host.load_state(&tab).unwrap_or(NO_LOAD);
         self.host.shared().swap_mark(self.session, &tab, current);
         Ok((tab, guard))
@@ -637,6 +643,7 @@ impl<'a> Run<'a> {
         let guard = self.begin(Some(&tab));
         self.prepare_tab(&tab).await?;
         self.ready(&tab).await?;
+        self.refuse_while_dialog_open(&tab)?;
         let current = self.host.load_state(&tab).unwrap_or(NO_LOAD);
         let previous = self
             .host
@@ -919,6 +926,49 @@ impl<'a> Run<'a> {
     }
 }
 
+struct StagedUpload {
+    copies: Vec<PathBuf>,
+    sizes: Vec<(PathBuf, u64)>,
+    inline: Option<Vec<Vec<u8>>>,
+}
+
+/// Reads every validated path once and works from those bytes only: the chooser gets a private
+/// copy of them and the `DataTransfer` fallback sends them, so a file swapped after the
+/// validation reaches neither. Bytes are kept only while the fallback could still carry them.
+fn read_and_stage(
+    files: &dyn FileProbe,
+    store: &dyn UploadStore,
+    session: &str,
+    paths: &[PathBuf],
+) -> Result<StagedUpload, ToolError> {
+    let mut contents = Vec::with_capacity(paths.len());
+    let mut sizes = Vec::with_capacity(paths.len());
+    for path in paths {
+        let unreadable =
+            || ToolError::invalid_args(format!("`{}` can no longer be read", path.display()));
+        let declared = files.metadata(path).map_err(|_| unreadable())?.len;
+        let bytes = files
+            .read_bounded(path, MAX_FILE_BYTES)
+            .map_err(|_| unreadable())?;
+        sizes.push((path.clone(), declared.max(bytes.len() as u64)));
+        contents.push(bytes);
+    }
+    let inputs: Vec<StagedInput<'_>> = paths
+        .iter()
+        .zip(&contents)
+        .map(|(original, bytes)| StagedInput { original, bytes })
+        .collect();
+    let copies = store.stage(session, &inputs).map_err(|_| {
+        ToolError::browser_unavailable("the files could not be prepared for the page")
+    })?;
+    let total: u64 = sizes.iter().map(|(_, len)| len).sum();
+    Ok(StagedUpload {
+        copies,
+        sizes,
+        inline: (total <= FALLBACK_MAX_BYTES).then_some(contents),
+    })
+}
+
 struct ArmGuard<'a> {
     shared: &'a BrowserAgentShared,
     tab: String,
@@ -952,6 +1002,7 @@ impl<'a> Run<'a> {
             return Ok(json!({"ok": true, "untrusted": true, "dialog": dialogs.status(&tab)}));
         }
         let info = dialogs.take(&tab)?;
+        let _guard = self.begin(Some(&tab));
         let answer = if action == "accept" {
             let text = (info.kind == DialogKind::Prompt).then(|| {
                 string_arg(args, "text")
@@ -993,9 +1044,18 @@ impl<'a> Run<'a> {
         )?;
         let element = string_arg(args, "ref").unwrap_or_default().to_string();
         let (tab, _guard) = self.enter_page().await?;
+        let staged = {
+            let (files, store) = (files.clone(), host.upload_store());
+            let (session, paths) = (self.session.to_string(), canonical.clone());
+            self.guard(tokio::task::spawn_blocking(move || {
+                read_and_stage(&*files, &*store, &session, &paths)
+            }))
+            .await?
+            .map_err(|error| ToolError::browser_unavailable(error.to_string()))??
+        };
         host.shared()
             .arms
-            .arm(&tab, canonical.clone(), host.access().now());
+            .arm(&tab, staged.copies.clone(), host.access().now());
         let _arm = ArmGuard {
             shared: host.shared(),
             tab: tab.clone(),
@@ -1019,29 +1079,33 @@ impl<'a> Run<'a> {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
         if self.await_chooser(&tab).await? {
+            let attached = host
+                .shared()
+                .arms
+                .take_answered(&tab)
+                .unwrap_or(staged.copies.len());
             return Ok(ToolOutput::of(
-                json!({"ok": true, "attached": canonical.len(), "names": names}),
+                json!({"ok": true, "attached": attached, "names": names}),
             ));
         }
         host.shared().arms.clear(&tab);
-        let mut sizes = Vec::with_capacity(canonical.len());
-        for path in &canonical {
-            let meta = files.metadata(path).map_err(|_| {
-                ToolError::invalid_args(format!("`{}` can no longer be read", path.display()))
-            })?;
-            sizes.push((path.clone(), meta.len));
-        }
-        let plan = fallback_plan(&sizes)?;
-        let mut payload = Vec::with_capacity(plan.len());
-        for file in &plan {
-            let bytes = files.read(&file.path).map_err(|_| {
-                ToolError::invalid_args(format!("`{}` can no longer be read", file.path.display()))
-            })?;
-            payload.push(json!({
-                "name": file.name,
-                "mime": file.mime,
-                "b64": STANDARD.encode(bytes),
-            }));
+        let plan = fallback_plan(&staged.sizes)?;
+        let inline = staged
+            .inline
+            .ok_or_else(|| ToolError::invalid_args("the files can no longer be read"))?;
+        let payload: Vec<Value> = plan
+            .iter()
+            .zip(&inline)
+            .map(|(file, bytes)| {
+                json!({
+                    "name": file.name,
+                    "mime": file.mime,
+                    "b64": STANDARD.encode(bytes),
+                })
+            })
+            .collect();
+        if host.shared().dialogs.info(&tab).is_some() {
+            return Ok(ToolOutput::of(self.dialog_output(&tab)));
         }
         let attach = runtime_call(
             "attachFiles",
@@ -1083,18 +1147,20 @@ impl<'a> Run<'a> {
             height: number("height"),
         };
         let device = |css: f64| (css * dpr).round().max(0.0) as u32;
-        let plan = plan_output(
+        let plan = plan_output_sized(
             device(css.width),
             device(css.height),
             dpr,
+            number("scrollWidth"),
             number("scrollHeight"),
             bool_arg(args, "full_page", false) && element.is_none(),
             element.map(|_| css),
         );
+        let crash_before = host.crash_seq(&tab);
         let raw = self
             .guard(timeout(SNAPSHOT_TIMEOUT, host.snapshot(&tab, plan.region)))
             .await?
-            .map_err(|_| self.unresponsive(&tab, host.crash_seq(&tab), SNAPSHOT_TIMEOUT))?
+            .map_err(|_| self.unresponsive(&tab, crash_before, SNAPSHOT_TIMEOUT))?
             .map_err(|error| ToolError::snapshot_failed(describe(&error)))?;
         let rendered = self
             .guard(tokio::task::spawn_blocking(move || render(&raw, &plan)))

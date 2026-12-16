@@ -42,6 +42,9 @@ pub(crate) mod engine_host;
 pub(crate) mod drop_probe_host;
 
 #[cfg(test)]
+pub(crate) mod patch_host;
+
+#[cfg(test)]
 pub(crate) mod staged_host;
 
 #[cfg(test)]
@@ -79,6 +82,12 @@ mod redact_tests;
 mod review_fixes_697_r1_tests;
 #[cfg(test)]
 mod review_fixes_697_r2_tests;
+#[cfg(test)]
+mod review_fixes_698_r1_screenshot_tests;
+#[cfg(test)]
+mod review_fixes_698_r1_tests;
+#[cfg(test)]
+mod review_fixes_698_r1_uploads_tests;
 #[cfg(test)]
 mod review_fixes_r1_tests;
 #[cfg(test)]

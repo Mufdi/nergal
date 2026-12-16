@@ -3,6 +3,8 @@ use super::host::{RawSnapshot, SnapshotRegion};
 pub const MAX_SIDE: u32 = 1568;
 pub const FULL_PAGE_CUT: u32 = 8000;
 pub const FULL_PAGE_LIMIT: u32 = 16000;
+pub const FULL_PAGE_AREA_LIMIT: u64 = 48_000_000;
+pub const SURFACE_AREA_BUDGET: u64 = 64_000_000;
 pub const PNG_LIMIT: usize = 1536 * 1024;
 const JPEG_QUALITY: u8 = 80;
 
@@ -49,12 +51,34 @@ fn device(css: f64, dpr: f64) -> u32 {
     (css * dpr).round().max(0.0) as u32
 }
 
-/// The page measures in CSS pixels and the engine snapshot is in device pixels, so every size here
-/// is multiplied by `dpr` first and the limits count device pixels. `viewport_*` are device pixels.
+#[cfg(test)]
 pub fn plan_output(
     viewport_w: u32,
     viewport_h: u32,
     dpr: f64,
+    scroll_height_css: f64,
+    full_page: bool,
+    element: Option<CssRect>,
+) -> CropPlan {
+    plan_output_sized(
+        viewport_w,
+        viewport_h,
+        dpr,
+        0.0,
+        scroll_height_css,
+        full_page,
+        element,
+    )
+}
+
+/// The page measures in CSS pixels and the engine snapshot is in device pixels, so every size here
+/// is multiplied by `dpr` first and the limits count device pixels. `viewport_*` are device pixels.
+/// A full-document capture is as wide as the document, so the width counts against the area limit.
+pub fn plan_output_sized(
+    viewport_w: u32,
+    viewport_h: u32,
+    dpr: f64,
+    scroll_width_css: f64,
     scroll_height_css: f64,
     full_page: bool,
     element: Option<CssRect>,
@@ -78,7 +102,9 @@ pub fn plan_output(
         ),
         None if full_page => {
             let document_h = device(scroll_height_css, dpr);
-            if document_h > FULL_PAGE_LIMIT {
+            let document_w = device(scroll_width_css, dpr).max(viewport_w);
+            let area = u64::from(document_w) * u64::from(document_h);
+            if document_h > FULL_PAGE_LIMIT || area > FULL_PAGE_AREA_LIMIT {
                 (SnapshotRegion::Visible, visible, true)
             } else {
                 (
@@ -140,18 +166,35 @@ pub fn argb32_to_rgba(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The engine hands the surface over whole, so its size is bounded before it is copied.
+pub fn check_surface_area(width: u64, height: u64) -> Result<(), String> {
+    if width.saturating_mul(height) > SURFACE_AREA_BUDGET {
+        return Err(format!(
+            "the page is too large to capture ({width}x{height} pixels)"
+        ));
+    }
+    Ok(())
+}
+
 pub fn render(raw: &RawSnapshot, plan: &CropPlan) -> Result<Rendered, String> {
+    check_surface_area(u64::from(raw.width), u64::from(raw.height))?;
     let expected = (raw.width as usize) * (raw.height as usize) * 4;
     if raw.width == 0 || raw.height == 0 || raw.argb32.len() != expected {
         return Err("the engine returned a snapshot with no usable pixels".into());
     }
-    let full = image::RgbaImage::from_raw(raw.width, raw.height, argb32_to_rgba(&raw.argb32))
-        .ok_or("the snapshot pixels do not fit their size")?;
     let x = plan.crop.x.min(raw.width - 1);
     let y = plan.crop.y.min(raw.height - 1);
     let w = plan.crop.w.min(raw.width - x).max(1);
     let h = plan.crop.h.min(raw.height - y).max(1);
-    let mut picture = image::imageops::crop_imm(&full, x, y, w, h).to_image();
+    let mut cropped = Vec::with_capacity((w as usize) * (h as usize) * 4);
+    for row in y..y + h {
+        let start = ((row as usize) * (raw.width as usize) + x as usize) * 4;
+        cropped.extend_from_slice(&argb32_to_rgba(
+            &raw.argb32[start..start + (w as usize) * 4],
+        ));
+    }
+    let mut picture = image::RgbaImage::from_raw(w, h, cropped)
+        .ok_or("the snapshot pixels do not fit their size")?;
     let (out_w, out_h) = scale_to(w, h, MAX_SIDE);
     if (out_w, out_h) != (w, h) {
         picture = image::imageops::resize(

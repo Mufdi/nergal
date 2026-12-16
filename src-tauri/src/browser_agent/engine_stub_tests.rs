@@ -31,7 +31,7 @@ async fn a_host_without_an_engine_reports_every_engine_seam_as_unavailable() {
 }
 
 #[test]
-fn the_signal_handlers_decide_through_the_pure_functions() {
+fn the_pure_decision_functions_behave_as_the_handlers_expect() {
     let dialog: fn(bool, bool) -> DialogDecision = dialog_decision;
     let chooser: fn(&ChooserArms, &str, bool, Instant) -> ChooserDecision = chooser_decision;
     let arms = ChooserArms::new();

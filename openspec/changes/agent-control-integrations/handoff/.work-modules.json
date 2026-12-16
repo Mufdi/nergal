@@ -40,6 +40,12 @@
       "at": "2026-12-16T22:00:00",
       "tool": "review-findings.py add",
       "notes": "parse() counts column-0 numbered lines inside an Important finding as new findings: the 3 numbered scenario steps of ADV1-2 became ADV1-3..5 (marked duplicate). Review prompts now ask for - bullets inside findings."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T23:30:00",
+      "tool": "auto-mode classifier + rtk hook",
+      "notes": "fixer-700-r1: two Bash calls rejected after the rtk hook rewrote them (git show -> rtk git show in a command writing files; cat >> evidence.md -> rtk read). Producing file content with git show or cat is unreliable under the rtk rewrite."
     }
   ]
 }

@@ -20,3 +20,18 @@
 {"type": "finding", "id": "SEC1-6", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-16T18:09:29", "severity": "nit", "title": "`system.diagnostics` lee el log completo en cada llamada"}
 {"type": "finding", "id": "SEC1-7", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-16T18:09:29", "severity": "nit", "title": "`agent.override-set` acepta `project_path` relativo, inexistente o sin límite"}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-16T18:09:29", "verdict": "FAIL", "findings": 7}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "mask_text rebuilt: quoted, escaped, separator-less, multi-word, scheme word kept", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-3", "verdict": "duplicate", "note": "same defect as ADV1-1, covered by its tests", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "deferred", "note": "blocked: locked keymapHandlers.test.ts and appearanceHandlers.test.ts seed only configAtom, a baseline read fails Valid override saves; their helpers must seed configBaselineAtom (task 11.7)", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "keymap.set is Depends on the ui_actions guarded rule; spec scenarios and tests added", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-2", "verdict": "fixed", "note": "Cf and default-ignorable ranges escaped; new tag test", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-6", "verdict": "fixed", "note": "settings::validate in precheck", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-7", "verdict": "fixed", "note": "agent.resolve uses resolve_agent_id_for_project", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-8", "verdict": "fixed", "note": "absolute_path in check_args", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-7", "verdict": "duplicate", "note": "same as ADV1-8", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-9", "verdict": "fixed", "note": "spec scenarios use real bindings", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-10", "verdict": "fixed", "note": "USER_KEYED_MAPS exempt from the name heuristic", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-4", "verdict": "fixed", "note": "mask_dialog_value walks arrays", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-5", "verdict": "fixed", "note": "pin of name,url,size; target_changed", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "SEC1-6", "verdict": "fixed", "note": "256 KiB tail read", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "handlers read configBaselineAtom, patch draft per action/theme; locked-test ruling in evidence.md", "commit": "4282efd0", "at": "2026-12-16T18:32:01"}

@@ -212,6 +212,52 @@ pub struct GatedWriteResult {
     pub closed_out: bool,
 }
 
+pub(crate) const MAX_COMMENT_LEN: usize = 10_000;
+
+pub(crate) fn checked_comment(comment: &str) -> Result<String, String> {
+    if comment.trim().is_empty() {
+        return Err("comment must not be empty".into());
+    }
+    if comment.chars().count() > MAX_COMMENT_LEN {
+        return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
+    }
+    Ok(sanitize_comment_text(comment))
+}
+
+pub(crate) fn optional_comment(comment: Option<&str>) -> Result<Option<String>, String> {
+    match comment {
+        Some(text) if !text.trim().is_empty() => checked_comment(text).map(Some),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) struct GatedRequest<'a> {
+    pub issue_id: &'a str,
+    pub state_id: Option<&'a str>,
+    pub comment: Option<String>,
+    pub close_out: bool,
+    pub session_id: &'a str,
+}
+
+/// The ctl path has already asked the user, so a token is issued and consumed inside the call
+/// and never leaves it.
+pub(crate) async fn run_gated(
+    request: GatedRequest<'_>,
+    db: &crate::db::SharedDb,
+    registry: &WritebackRegistry,
+    client: &dyn LinearApi,
+) -> Result<GatedWriteResult, String> {
+    let store = GatedTokenStore::default();
+    let issued = store.issue(
+        request.issue_id.to_string(),
+        request.state_id.map(str::to_string),
+        request.comment,
+        request.close_out,
+    );
+    let tok = store.take(&issued).map_err(|e| format!("{e:#}"))?;
+    execute_token(tok, request.session_id, db, registry, client).await
+}
+
 // ── Tauri commands ──
 
 /// Issue a gated-write token for posting a comment WITHOUT closing out the
@@ -225,14 +271,7 @@ pub async fn linear_request_comment_token(
     comment: String,
     store: tauri::State<'_, GatedTokenStore>,
 ) -> Result<String, String> {
-    if comment.trim().is_empty() {
-        return Err("comment must not be empty".into());
-    }
-    const MAX_COMMENT_LEN: usize = 10_000;
-    if comment.chars().count() > MAX_COMMENT_LEN {
-        return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
-    }
-    let sanitized = sanitize_comment_text(&comment);
+    let sanitized = checked_comment(&comment)?;
     Ok(store.issue(issue_id, None, Some(sanitized), false))
 }
 
@@ -253,16 +292,7 @@ pub async fn linear_request_closure_token(
     store: tauri::State<'_, GatedTokenStore>,
 ) -> Result<String, String> {
     // Validate + sanitize the comment before touching the DB.
-    let sanitized_comment = match comment {
-        Some(ref text) if !text.trim().is_empty() => {
-            const MAX_COMMENT_LEN: usize = 10_000;
-            if text.chars().count() > MAX_COMMENT_LEN {
-                return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
-            }
-            Some(sanitize_comment_text(text))
-        }
-        _ => None,
-    };
+    let sanitized_comment = optional_comment(comment.as_deref())?;
 
     // Server-side state validation (non-synthetic team membership).
     if let Some(ref sid) = state_id {

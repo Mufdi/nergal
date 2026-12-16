@@ -5,13 +5,14 @@ use crate::ctl::registry::{
     CommandSpec, DestructiveRule, Precheck, backend_spec, frontend_spec, internal_spec,
     with_precheck, with_timeout,
 };
-use crate::ctl::registry_args::{no_args, object};
+use crate::ctl::registry_args::{decided_by_precheck, no_args, object};
 
 const NEVER: DestructiveRule = DestructiveRule::Never;
 const ALWAYS: DestructiveRule = DestructiveRule::Always;
 
 const LOCAL_SECS: u64 = 20;
 const NETWORK_SECS: u64 = 30;
+const SLOW_SECS: u64 = 60;
 
 const fn local_read(
     name: &'static str,
@@ -41,6 +42,30 @@ const fn local_effect(
     with_timeout(
         backend_spec(name, summary, schema, destructive, false),
         LOCAL_SECS,
+    )
+}
+
+const fn network_effect(
+    name: &'static str,
+    summary: &'static str,
+    schema: fn() -> Value,
+    destructive: DestructiveRule,
+) -> CommandSpec {
+    with_timeout(
+        backend_spec(name, summary, schema, destructive, false),
+        NETWORK_SECS,
+    )
+}
+
+const fn slow_effect(
+    name: &'static str,
+    summary: &'static str,
+    schema: fn() -> Value,
+    destructive: DestructiveRule,
+) -> CommandSpec {
+    with_timeout(
+        backend_spec(name, summary, schema, destructive, false),
+        SLOW_SECS,
     )
 }
 
@@ -401,6 +426,209 @@ fn clear_args() -> Value {
         }}),
         &["conversations"],
     )
+}
+
+const ISSUE_HELP: &str = "A Linear identifier such as FRI-12 (any case) or the issue id";
+
+const LONG_TEXT_BYTES: u64 = 80_000;
+
+fn issue_prop() -> Value {
+    text(ISSUE_HELP)
+}
+
+fn issue_only() -> Value {
+    object(json!({"issue": issue_prop()}), &["issue"])
+}
+
+fn issues_args() -> Value {
+    object(
+        json!({
+            "team": text("Only the issues of this team id from linear.teams"),
+            "state": text("Only the issues in this state: its name in any case, or its id"),
+            "assignee": text("Only the issues of this user id, or me for the Linear user of the key"),
+            "query": text("Only the issues whose identifier or title contains this text"),
+            "include_stale": {"type": "boolean", "description": "Also list the issues the sync no longer sees"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50, "description": "How many issues to return"},
+        }),
+        &[],
+    )
+}
+
+fn states_args() -> Value {
+    object(
+        json!({
+            "team_id": text("A team id from linear.teams"),
+            "issue": issue_prop(),
+        }),
+        &[],
+    )
+}
+
+fn select_teams_args() -> Value {
+    object(
+        json!({"team_ids": {"type": "array", "items": {"type": "string"}, "description": "The team ids to sync, from linear.teams"}}),
+        &["team_ids"],
+    )
+}
+
+fn org_args() -> Value {
+    object(
+        json!({"org_id": text("A workspace id from linear.workspaces")}),
+        &["org_id"],
+    )
+}
+
+fn add_workspace_args() -> Value {
+    object(
+        json!({"api_key": text("A Linear personal API key; it is kept in the system keyring and never shown again")}),
+        &["api_key"],
+    )
+}
+
+fn set_state_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "state": text("A state of the issue's team: its name in any case, or its id (linear.states)"),
+        }),
+        &["issue", "state"],
+    )
+}
+
+fn mark_duplicate_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "canonical": text("The issue it duplicates"),
+            "state": text("The duplicate state of the issue's team: its name in any case, or its id"),
+        }),
+        &["issue", "canonical", "state"],
+    )
+}
+
+fn set_assignee_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "assignee": {"description": "A user id, me for the Linear user of the key, or null to unassign"},
+        }),
+        &["issue", "assignee"],
+    )
+}
+
+fn set_cycle_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "cycle": {"description": "A cycle id from linear.cycles, or null to remove the issue from its cycle"},
+        }),
+        &["issue", "cycle"],
+    )
+}
+
+fn bind_args() -> Value {
+    session_scoped(json!({"issue": issue_prop()}), &["issue"])
+}
+
+fn unbind_args() -> Value {
+    session_scoped(
+        json!({"issue": text("Only unbind when the session is bound to this issue")}),
+        &[],
+    )
+}
+
+fn comment_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "text": {"type": "string", "maxLength": LONG_TEXT_BYTES, "description": "The comment, at most 10000 characters; @mentions are neutralized"},
+        }),
+        &["issue", "text"],
+    )
+}
+
+fn close_out_args() -> Value {
+    session_scoped(
+        json!({
+            "issue": issue_prop(),
+            "state": text("The state to move the issue to: its name in any case, or its id"),
+            "comment": {"type": "string", "maxLength": LONG_TEXT_BYTES, "description": "A closing comment, at most 10000 characters; blank means none"},
+        }),
+        &["issue"],
+    )
+}
+
+fn verify_comment_args() -> Value {
+    object(
+        json!({
+            "issue": issue_prop(),
+            "body": {"type": "string", "maxLength": LONG_TEXT_BYTES, "description": "The comment text that was sent"},
+            "posted_at": {"type": "integer", "description": "The posted_at the comment call returned"},
+        }),
+        &["issue", "body", "posted_at"],
+    )
+}
+
+fn vault_list_args() -> Value {
+    workspace_only()
+}
+
+fn vault_note_args() -> Value {
+    object(
+        json!({
+            "workspace_id": text("A workspace id from workspace.list"),
+            "project_dir": text("The project folder under Projects, from linear.vault-list"),
+            "issue": text("The archived issue identifier, for example FRI-300"),
+        }),
+        &["workspace_id", "project_dir", "issue"],
+    )
+}
+
+fn vault_write_args() -> Value {
+    object(
+        json!({
+            "workspace_id": text("A workspace id from workspace.list"),
+            "project_dir": text("The project folder under Projects, from linear.vault-list"),
+            "issue": text("The archived issue identifier, for example FRI-300"),
+            "body": {"type": "string", "maxLength": LONG_TEXT_BYTES, "description": "The new note body, at most 20000 characters; the frontmatter is kept"},
+            "expected_hash": text("The hash from linear.vault-read; the write is refused when the note changed since"),
+        }),
+        &[
+            "workspace_id",
+            "project_dir",
+            "issue",
+            "body",
+            "expected_hash",
+        ],
+    )
+}
+
+fn reinject_args() -> Value {
+    session_scoped(json!({"issue": issue_prop()}), &["issue"])
+}
+
+fn send_issue_args() -> Value {
+    object(
+        json!({
+            "session_id": text("The live session that receives the issue as a prompt"),
+            "issue": issue_prop(),
+        }),
+        &["session_id", "issue"],
+    )
+}
+
+fn spawn_worktree_args() -> Value {
+    let mut schema = crate::ctl::registry::create_worktree_args();
+    if let Some(properties) = schema["properties"].as_object_mut() {
+        properties.remove("prompt");
+        properties.insert("issue".into(), issue_prop());
+    }
+    schema["required"] = json!(["issue"]);
+    schema
+}
+
+fn spawn_is_destructive(args: &Value, _: &crate::config::AgentControlConfig) -> bool {
+    crate::ctl::registry::has_escalation_input(args)
 }
 
 pub static ROWS: &[CommandSpec] = &[
@@ -826,5 +1054,218 @@ pub static ROWS: &[CommandSpec] = &[
             ALWAYS,
         ),
         "crosssession.clear",
+    ),
+    network_read(
+        "linear.status",
+        "Read the Linear sync state, the active workspace and whether its key sits in a file",
+        no_args,
+    ),
+    network_read(
+        "linear.validate-key",
+        "Check the stored key of the active workspace and name the Linear user it belongs to",
+        no_args,
+    ),
+    local_read(
+        "linear.teams",
+        "List the teams of the Linear mirror",
+        no_args,
+    ),
+    local_read(
+        "linear.issues",
+        "List the mirrored Linear issues, newest first, optionally filtered",
+        issues_args,
+    ),
+    local_read(
+        "linear.issue",
+        "Read one mirrored Linear issue with its latest comments",
+        issue_only,
+    ),
+    local_read(
+        "linear.projects",
+        "List the projects of the Linear mirror",
+        no_args,
+    ),
+    local_read(
+        "linear.states",
+        "List the workflow states of a team, by team id or by an issue of the team",
+        states_args,
+    ),
+    local_read(
+        "linear.cycles",
+        "List the cycles of a team, newest first, by team id or by an issue of the team",
+        states_args,
+    ),
+    local_read(
+        "linear.closed-out",
+        "List the issues marked as closed out from a session",
+        no_args,
+    ),
+    local_read(
+        "linear.workspaces",
+        "List the Linear workspaces with the active one flagged; keys are never returned",
+        no_args,
+    ),
+    local_read(
+        "linear.vault-list",
+        "List the archived Linear issue notes of a workspace's Obsidian vault",
+        vault_list_args,
+    ),
+    local_read(
+        "linear.vault-read",
+        "Read an archived Linear issue note: its body, whether it is editable and the hash for linear.vault-write",
+        vault_note_args,
+    ),
+    network_read(
+        "linear.verify-comment",
+        "Check whether a comment of linear.comment or linear.close-out reached Linear, before posting it again",
+        verify_comment_args,
+    ),
+    local_effect("linear.sync", "Start a Linear sync now", no_args, NEVER),
+    local_effect(
+        "linear.select-teams",
+        "Choose the teams the Linear sync mirrors, then sync",
+        select_teams_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.set-active-workspace",
+        "Make another added workspace the active one and sync it",
+        org_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.bind",
+        "Bind a Linear issue as the single active issue of a session",
+        bind_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.unbind",
+        "Clear the active Linear issue of a session",
+        unbind_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.pin",
+        "Pin a Linear issue to a session as context",
+        bind_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.unpin",
+        "Remove a pinned Linear issue from a session",
+        bind_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.reinject",
+        "Paste a Linear issue into the session's terminal without pressing Enter",
+        reinject_args,
+        NEVER,
+    ),
+    network_effect(
+        "linear.set-state",
+        "Move a Linear issue to a state of its team",
+        set_state_args,
+        NEVER,
+    ),
+    network_effect(
+        "linear.mark-duplicate",
+        "Mark an issue as a duplicate of another and move it to the duplicate state",
+        mark_duplicate_args,
+        NEVER,
+    ),
+    network_effect(
+        "linear.set-assignee",
+        "Assign a Linear issue to a user or to me, or unassign it with null",
+        set_assignee_args,
+        NEVER,
+    ),
+    network_effect(
+        "linear.set-cycle",
+        "Move a Linear issue into a cycle, or out of its cycle with null",
+        set_cycle_args,
+        NEVER,
+    ),
+    local_effect(
+        "linear.mark-closed-out",
+        "Mark an issue as closed out; this only sets the local marker",
+        issue_only,
+        NEVER,
+    ),
+    local_effect(
+        "linear.unmark-closed-out",
+        "Remove the closed-out marker of an issue",
+        issue_only,
+        NEVER,
+    ),
+    local_effect(
+        "linear.compose-prompt",
+        "Compose a Linear issue as the prompt block Nergal would send to an agent, without sending it",
+        issue_only,
+        NEVER,
+    ),
+    network_effect(
+        "linear.add-workspace",
+        "Add a Linear workspace from a personal API key and store the key; the first one becomes active",
+        add_workspace_args,
+        ALWAYS,
+    ),
+    local_effect(
+        "linear.remove-workspace",
+        "Remove a Linear workspace and delete its stored key",
+        org_args,
+        ALWAYS,
+    ),
+    checked(
+        network_effect(
+            "linear.comment",
+            "Post a comment on a Linear issue under the user's account",
+            comment_args,
+            ALWAYS,
+        ),
+        "linear.comment",
+    ),
+    checked(
+        slow_effect(
+            "linear.close-out",
+            "Close out the Linear issue bound to a session: move its state, post a comment, then unbind it",
+            close_out_args,
+            ALWAYS,
+        ),
+        "linear.close-out",
+    ),
+    checked(
+        local_effect(
+            "linear.vault-write",
+            "Replace the body of an archived Linear note in the vault, keeping its frontmatter",
+            vault_write_args,
+            ALWAYS,
+        ),
+        "linear.vault-write",
+    ),
+    checked(
+        slow_effect(
+            "linear.send-issue",
+            "Send a Linear issue to a live session as a prompt; a target that runs without approval prompts asks the user",
+            send_issue_args,
+            DestructiveRule::Depends {
+                when: "the target runs without approval prompts, or the composed text starts like a command",
+                predicate: decided_by_precheck,
+            },
+        ),
+        "linear.send-issue",
+    ),
+    checked(
+        slow_effect(
+            "linear.spawn-worktree",
+            "Create a worktree session whose first prompt is a Linear issue and bind the issue to it",
+            spawn_worktree_args,
+            DestructiveRule::Depends {
+                when: "a launch option bypasses permissions or runs a startup command",
+                predicate: spawn_is_destructive,
+            },
+        ),
+        "linear.spawn-worktree",
     ),
 ];

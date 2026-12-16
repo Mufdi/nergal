@@ -151,7 +151,6 @@ fn create_new_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
         .write_all(content)
 }
 
-/// Marks an open that failed because a symbolic link sits where the vetted path has none.
 #[derive(Debug)]
 pub(crate) struct SymlinkRefused;
 
@@ -216,8 +215,6 @@ mod walk {
         }
     }
 
-    /// Opens, and creates when missing, every folder of `path` from `/` without following a link,
-    /// and returns the last folder with the final name still to open.
     pub(super) fn parent_of(path: &Path) -> std::io::Result<(OwnedFd, &std::ffi::OsStr)> {
         if !path.is_absolute() {
             return Err(Error::from(ErrorKind::InvalidInput));
@@ -260,9 +257,8 @@ mod walk {
     }
 }
 
-/// Opens `path` for appending, creating the file and any missing folder, and follows no
-/// symbolic link in any component: each folder is opened from `/` with `O_NOFOLLOW`, so a
-/// component swapped for a link after the path was vetted fails instead of redirecting the write.
+/// Each folder is opened from `/` with `O_NOFOLLOW`, so a component swapped for a link after the
+/// path was vetted fails instead of redirecting the write.
 #[cfg(unix)]
 pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
     let (dir, last) = walk::parent_of(path)?;
@@ -283,8 +279,7 @@ pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::
     Ok(file)
 }
 
-/// Creates `path` and any missing folder without following a symbolic link in any component, and
-/// fails with `AlreadyExists` when the name is taken, so nothing is truncated or redirected.
+/// `AlreadyExists` when the name is taken, so nothing is truncated or redirected.
 #[cfg(unix)]
 pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write;

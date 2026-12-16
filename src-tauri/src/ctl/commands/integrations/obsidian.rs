@@ -76,7 +76,7 @@ pub(super) async fn precheck(
     }
 }
 
-fn no_vault() -> CtlError {
+pub(super) fn no_vault() -> CtlError {
     CtlError::new(
         "no_vault",
         "no Obsidian vault is configured for this workspace",
@@ -122,19 +122,19 @@ fn root_of(config: &ObsidianConfig) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-struct Scope {
-    workspace_id: String,
+pub(super) struct Scope {
+    pub(super) workspace_id: String,
     session_id: Option<String>,
     config: ObsidianConfig,
 }
 
 impl Scope {
-    fn root(&self) -> Result<PathBuf, CtlError> {
+    pub(super) fn root(&self) -> Result<PathBuf, CtlError> {
         root_of(&self.config).ok_or_else(no_vault)
     }
 }
 
-async fn workspace_scope(ctx: &DaemonContext, args: &Value) -> Result<Scope, CtlError> {
+pub(super) async fn workspace_scope(ctx: &DaemonContext, args: &Value) -> Result<Scope, CtlError> {
     let id = need(args, "workspace_id")?.to_string();
     workspace_exists(ctx, &id).await?;
     let config = resolved_config(ctx, &id).await?;

@@ -13,6 +13,7 @@ pub mod mirror;
 pub mod model;
 pub mod poller;
 pub mod vault_notes;
+pub mod write_cores;
 pub mod writeback;
 
 use std::time::Duration;
@@ -71,7 +72,7 @@ impl LinearSyncState {
     }
 }
 
-fn set_status(app: &AppHandle, status: SyncStatus) {
+pub(crate) fn set_status(app: &AppHandle, status: SyncStatus) {
     let state = app.state::<LinearSyncState>();
     if let Ok(mut guard) = state.status.lock() {
         if *guard == status {
@@ -165,14 +166,21 @@ pub fn linear_sync_status(state: tauri::State<'_, LinearSyncState>) -> SyncStatu
 /// runs a fresh cycle immediately (run_loop polls before its first sleep).
 #[tauri::command]
 pub fn linear_sync_now(app: AppHandle) {
-    let mut status = app.state::<LinearSyncState>().snapshot();
-    if status.state == "no_key" {
+    let Some(status) = status_after_sync_now(app.state::<LinearSyncState>().snapshot()) else {
         return;
+    };
+    set_status(&app, status);
+    restart(&app);
+}
+
+/// `None` while no workspace has a key: there is nothing to sync, so no cycle is started.
+pub(crate) fn status_after_sync_now(mut status: SyncStatus) -> Option<SyncStatus> {
+    if status.state == "no_key" {
+        return None;
     }
     status.state = "syncing".into();
     status.error = None;
-    set_status(&app, status);
-    restart(&app);
+    Some(status)
 }
 
 /// Persist the team selection and restart the poller.
@@ -193,7 +201,7 @@ pub fn linear_select_teams(
 
 // ── Multi-workspace (linear-mirror-enhancements) ──
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -207,6 +215,44 @@ pub fn linear_list_workspaces(
 ) -> Result<Vec<mirror::WorkspaceRow>, String> {
     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
     mirror::list_workspaces(guard.conn()).map_err(|e| format!("{e:#}"))
+}
+
+/// The first workspace becomes active; the wipe and epoch bump make the next sync seed it.
+pub(crate) fn record_workspace(
+    conn: &rusqlite::Connection,
+    org_id: &str,
+    name: &str,
+    url_key: Option<&str>,
+) -> anyhow::Result<bool> {
+    mirror::upsert_workspace(conn, org_id, name, url_key, now_secs())?;
+    let first = mirror::get_active_org(conn)?.is_none();
+    if first {
+        mirror::set_active_org(conn, Some(org_id))?;
+        mirror::bump_generation_and_wipe(conn)?;
+    }
+    Ok(first)
+}
+
+/// The mirror reflects the active workspace only, so removing that one empties it.
+pub(crate) fn forget_workspace(conn: &rusqlite::Connection, org_id: &str) -> anyhow::Result<bool> {
+    let active = mirror::get_active_org(conn)?;
+    mirror::remove_workspace(conn, org_id)?;
+    if active.as_deref() != Some(org_id) {
+        return Ok(false);
+    }
+    mirror::set_active_org(conn, None)?;
+    mirror::bump_generation_and_wipe(conn)?;
+    Ok(true)
+}
+
+/// Only a known workspace may become active: otherwise the mirror would be wiped for an org with
+/// no key and the panel stranded in an error.
+pub(crate) fn activate_workspace(conn: &rusqlite::Connection, org_id: &str) -> Result<(), String> {
+    if !mirror::workspace_exists(conn, org_id).map_err(|e| format!("{e:#}"))? {
+        return Err("unknown workspace".into());
+    }
+    mirror::set_active_org(conn, Some(org_id)).map_err(|e| format!("{e:#}"))?;
+    mirror::bump_generation_and_wipe(conn).map_err(|e| format!("{e:#}"))
 }
 
 /// Add a workspace: validate the key, resolve its organization, store the key
@@ -240,23 +286,8 @@ pub async fn linear_add_workspace(
 
     let make_active = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        mirror::upsert_workspace(
-            guard.conn(),
-            &org.id,
-            &org.name,
-            org.url_key.as_deref(),
-            now_secs(),
-        )
-        .map_err(|e| format!("{e:#}"))?;
-        let first = mirror::get_active_org(guard.conn())
+        record_workspace(guard.conn(), &org.id, &org.name, org.url_key.as_deref())
             .map_err(|e| format!("{e:#}"))?
-            .is_none();
-        if first {
-            mirror::set_active_org(guard.conn(), Some(&org.id)).map_err(|e| format!("{e:#}"))?;
-            // New active workspace: wipe + epoch bump so a fresh sync seeds it.
-            mirror::bump_generation_and_wipe(guard.conn()).map_err(|e| format!("{e:#}"))?;
-        }
-        first
     };
     if make_active {
         note_key_set(&app);
@@ -285,15 +316,7 @@ pub async fn linear_remove_workspace(
         .map_err(|e| format!("{e:#}"))?;
     let was_active = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        let active = mirror::get_active_org(guard.conn()).map_err(|e| format!("{e:#}"))?;
-        mirror::remove_workspace(guard.conn(), &org_id).map_err(|e| format!("{e:#}"))?;
-        if active.as_deref() == Some(org_id.as_str()) {
-            mirror::set_active_org(guard.conn(), None).map_err(|e| format!("{e:#}"))?;
-            mirror::bump_generation_and_wipe(guard.conn()).map_err(|e| format!("{e:#}"))?;
-            true
-        } else {
-            false
-        }
+        forget_workspace(guard.conn(), &org_id).map_err(|e| format!("{e:#}"))?
     };
     if was_active {
         note_key_cleared(&app);
@@ -313,13 +336,7 @@ pub fn linear_set_active_workspace(
 ) -> Result<(), String> {
     {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        // Guard: only a known workspace may become active — otherwise we'd wipe
-        // the mirror for an org with no key and strand the panel in an error.
-        if !mirror::workspace_exists(guard.conn(), &org_id).map_err(|e| format!("{e:#}"))? {
-            return Err("unknown workspace".into());
-        }
-        mirror::set_active_org(guard.conn(), Some(&org_id)).map_err(|e| format!("{e:#}"))?;
-        mirror::bump_generation_and_wipe(guard.conn()).map_err(|e| format!("{e:#}"))?;
+        activate_workspace(guard.conn(), &org_id)?;
     }
     note_key_set(&app);
     restart(&app);
@@ -338,7 +355,9 @@ where
 
 /// Identifiers of mirror issues still alive in Linear; stale rows (swept
 /// issues the mirror keeps) are excluded so their vault note stays editable.
-fn live_identifiers(db: &crate::db::SharedDb) -> Result<std::collections::HashSet<String>, String> {
+pub(crate) fn live_identifiers(
+    db: &crate::db::SharedDb,
+) -> Result<std::collections::HashSet<String>, String> {
     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
     let mut stmt = guard
         .conn()
@@ -1094,49 +1113,9 @@ pub async fn linear_set_issue_state(
     db: tauri::State<'_, crate::db::SharedDb>,
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
-    // Server-side state validation.
-    let pre = {
-        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        let team_id =
-            mirror::get_issue_team_id(guard.conn(), &issue_id).map_err(|e| format!("{e:#}"))?;
-        mirror::validate_state_for_team(guard.conn(), &team_id, &state_id)
-            .map_err(|e| format!("{e:#}"))?;
-        // Read the pre-write value for echo/conflict comparison.
-        use rusqlite::OptionalExtension;
-        guard
-            .conn()
-            .query_row(
-                "SELECT state_id FROM linear_issues WHERE id = ?1",
-                [&issue_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("{e:#}"))?
-            .flatten()
-    };
-
-    // Provisional record BEFORE the API call.
-    registry.record(
-        &issue_id,
-        writeback::WriteField::State,
-        &state_id,
-        pre.as_deref(),
-    );
-
     let stored = load_active_stored_key(&db).await?;
     let client = build_client(stored.key);
-    let input = client::IssueUpdateInput {
-        state_id: Some(state_id.clone()),
-        assignee_id: None,
-        cycle_id: None,
-    };
-    match client.issue_update(&issue_id, input).await {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            registry.clear_entry(&issue_id, &writeback::WriteField::State);
-            Err(format!("{e:#}"))
-        }
-    }
+    write_cores::set_state(&db, &client, &registry, &issue_id, &state_id).await
 }
 
 /// Mark an issue as a duplicate of `canonical_issue_id` and move it into
@@ -1152,54 +1131,17 @@ pub async fn linear_mark_issue_duplicate(
     db: tauri::State<'_, crate::db::SharedDb>,
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
-    let pre = {
-        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        let team_id =
-            mirror::get_issue_team_id(guard.conn(), &issue_id).map_err(|e| format!("{e:#}"))?;
-        mirror::validate_state_for_team(guard.conn(), &team_id, &state_id)
-            .map_err(|e| format!("{e:#}"))?;
-        use rusqlite::OptionalExtension;
-        guard
-            .conn()
-            .query_row(
-                "SELECT state_id FROM linear_issues WHERE id = ?1",
-                [&issue_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("{e:#}"))?
-            .flatten()
-    };
-
-    registry.record(
-        &issue_id,
-        writeback::WriteField::State,
-        &state_id,
-        pre.as_deref(),
-    );
-
     let stored = load_active_stored_key(&db).await?;
     let client = build_client(stored.key);
-    // Relation first — Linear requires it before the state can move to duplicate.
-    if let Err(e) = client
-        .issue_relation_create(&issue_id, &canonical_issue_id, "duplicate")
-        .await
-    {
-        registry.clear_entry(&issue_id, &writeback::WriteField::State);
-        return Err(format!("{e:#}"));
-    }
-    let input = client::IssueUpdateInput {
-        state_id: Some(state_id.clone()),
-        assignee_id: None,
-        cycle_id: None,
-    };
-    match client.issue_update(&issue_id, input).await {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            registry.clear_entry(&issue_id, &writeback::WriteField::State);
-            Err(format!("{e:#}"))
-        }
-    }
+    write_cores::mark_duplicate(
+        &db,
+        &client,
+        &registry,
+        &issue_id,
+        &canonical_issue_id,
+        &state_id,
+    )
+    .await
 }
 
 /// Update the issue's assignee (reversible, un-token-gated).
@@ -1216,45 +1158,9 @@ pub async fn linear_set_assignee(
     db: tauri::State<'_, crate::db::SharedDb>,
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
-    let pre = {
-        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        use rusqlite::OptionalExtension;
-        guard
-            .conn()
-            .query_row(
-                "SELECT assignee_id FROM linear_issues WHERE id = ?1",
-                [&issue_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("{e:#}"))?
-            .flatten()
-    };
-
-    // Provisional record BEFORE the API call.
-    let written = assignee_id.as_deref().unwrap_or("");
-    registry.record(
-        &issue_id,
-        writeback::WriteField::Assignee,
-        written,
-        pre.as_deref(),
-    );
-
     let stored = load_active_stored_key(&db).await?;
     let client = build_client(stored.key);
-    let input = client::IssueUpdateInput {
-        state_id: None,
-        // outer Some → include the key; inner None → set to null (unassign).
-        assignee_id: Some(assignee_id.clone()),
-        cycle_id: None,
-    };
-    match client.issue_update(&issue_id, input).await {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            registry.clear_entry(&issue_id, &writeback::WriteField::Assignee);
-            Err(format!("{e:#}"))
-        }
-    }
+    write_cores::set_assignee(&db, &client, &registry, &issue_id, assignee_id.as_deref()).await
 }
 
 /// Cycles for a team — feeds the cycle picker in the detail rail.
@@ -1277,45 +1183,9 @@ pub async fn linear_set_issue_cycle(
     db: tauri::State<'_, crate::db::SharedDb>,
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
-    let pre = {
-        let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-        use rusqlite::OptionalExtension;
-        guard
-            .conn()
-            .query_row(
-                "SELECT cycle_id FROM linear_issues WHERE id = ?1",
-                [&issue_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("{e:#}"))?
-            .flatten()
-    };
-
-    // Provisional record BEFORE the API call (empty string = removed from cycle).
-    let written = cycle_id.as_deref().unwrap_or("");
-    registry.record(
-        &issue_id,
-        writeback::WriteField::Cycle,
-        written,
-        pre.as_deref(),
-    );
-
     let stored = load_active_stored_key(&db).await?;
     let client = build_client(stored.key);
-    let input = client::IssueUpdateInput {
-        state_id: None,
-        assignee_id: None,
-        // outer Some → include the key; inner None → set to null (remove).
-        cycle_id: Some(cycle_id.clone()),
-    };
-    match client.issue_update(&issue_id, input).await {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            registry.clear_entry(&issue_id, &writeback::WriteField::Cycle);
-            Err(format!("{e:#}"))
-        }
-    }
+    write_cores::set_cycle(&db, &client, &registry, &issue_id, cycle_id.as_deref()).await
 }
 
 /// Record that an issue was closed out from this session (durable local marker,
@@ -1472,31 +1342,43 @@ pub fn restart(app: &AppHandle) {
     }));
 }
 
-pub fn note_key_set(app: &AppHandle) {
-    let mut status = app.state::<LinearSyncState>().snapshot();
+pub(crate) fn status_after_key_set(mut status: SyncStatus) -> SyncStatus {
     status.state = "syncing".into();
     status.viewer_id = None;
     status.viewer_name = None;
     status.selected_team_ids = Vec::new();
     status.error = None;
+    status
+}
+
+pub(crate) fn status_after_key_cleared() -> SyncStatus {
+    SyncStatus {
+        state: "no_key".into(),
+        ..SyncStatus::default()
+    }
+}
+
+pub(crate) fn status_after_teams_selected(
+    mut status: SyncStatus,
+    team_ids: &[String],
+) -> SyncStatus {
+    status.state = "syncing".into();
+    status.selected_team_ids = team_ids.to_vec();
+    status.error = None;
+    status
+}
+
+pub fn note_key_set(app: &AppHandle) {
+    let status = status_after_key_set(app.state::<LinearSyncState>().snapshot());
     set_status(app, status);
 }
 
 pub fn note_key_cleared(app: &AppHandle) {
-    set_status(
-        app,
-        SyncStatus {
-            state: "no_key".into(),
-            ..SyncStatus::default()
-        },
-    );
+    set_status(app, status_after_key_cleared());
 }
 
 pub fn note_teams_selected(app: &AppHandle, team_ids: &[String]) {
-    let mut status = app.state::<LinearSyncState>().snapshot();
-    status.state = "syncing".into();
-    status.selected_team_ids = team_ids.to_vec();
-    status.error = None;
+    let status = status_after_teams_selected(app.state::<LinearSyncState>().snapshot(), team_ids);
     set_status(app, status);
 }
 

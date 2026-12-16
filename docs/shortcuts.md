@@ -186,6 +186,8 @@ part of the nergal/agent dispute this switch arbitrates:
 
 Every id in `src/stores/shortcuts.ts` has a row in the `ACTIONS` table of `src-tauri/src/ctl/commands/ui_actions.rs` (the `ui.action` command lists and runs them). A row has a class (view, session, zone, dialog, editor or excluded) and a destructive rule (always, never, or depends on the focus zone). A new shortcut id without a row fails the Rust test that parses `shortcuts.ts`; add the row in the same change. Ids that another command replaces (`session-1..9` by `session.open`, `command-palette` by `palette.set`, `terminal-find` by `session.search-output`) are excluded and name that command.
 
+`keymap.set` (agent control) validates a binding with the same validator as the Settings keymap editor, so the never-bind list and the reserved combos above apply to it unchanged. It adds no binding of its own, and rebinding a protected action asks the user like `ui.action` does.
+
 ## Provenance
 
 Audited 2026-07-02 against the four installed agent CLIs: Claude Code 2.1.199,

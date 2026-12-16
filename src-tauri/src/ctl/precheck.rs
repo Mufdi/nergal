@@ -186,6 +186,17 @@ async fn create_worktree(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
+    create_worktree_judging(ctx, caller, args, true).await
+}
+
+/// `judge_text` is false when Nergal composed the prompt itself: its first character is fixed by
+/// the composer, so it can never be the agent's attempt to open with a command prefix.
+pub(crate) async fn create_worktree_judging(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    judge_text: bool,
+) -> Result<PrecheckOutcome, CtlError> {
     super::commands::common::require_window(ctx)?;
     session_ops::within_text_max(args, "prompt")?;
     session::check_create(ctx, caller, args).await?;
@@ -211,7 +222,7 @@ async fn create_worktree(
     Ok(PrecheckOutcome {
         force_destructive: creation_reason(
             session_escalates(&agent, options.as_ref(), None),
-            prompt,
+            prompt.filter(|_| judge_text),
         ),
         details,
         pin_agent: Some(agent),
@@ -264,6 +275,16 @@ async fn send_target(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
+    send_target_judging(ctx, caller, args, true).await
+}
+
+/// See `create_worktree_judging` for `judge_text`.
+pub(crate) async fn send_target_judging(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    judge_text: bool,
+) -> Result<PrecheckOutcome, CtlError> {
     let target = session_ops::plan_send(ctx, caller, args).await?;
     if let Some(reason) = ctx.delivery.not_ready_reason(&target.id) {
         return Err(session_ops::not_ready(reason));
@@ -272,7 +293,10 @@ async fn send_target(
     let mut details = session_details(ctx, &target, true);
     details.push(full_text_detail("Text", text));
     Ok(PrecheckOutcome {
-        force_destructive: reason_for(target_escalates(ctx, &target, true), Some(text)),
+        force_destructive: reason_for(
+            target_escalates(ctx, &target, true),
+            judge_text.then_some(text),
+        ),
         details,
         ..Default::default()
     })

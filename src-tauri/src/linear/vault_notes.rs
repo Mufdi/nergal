@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::atomic_write::write_atomic;
 
-const CHANGED_ON_DISK: &str = "The note changed on disk. Reopen it to edit.";
+pub(crate) const CHANGED_ON_DISK: &str = "The note changed on disk. Reopen it to edit.";
 const READ_ONLY: &str = "This note is read-only.";
 const LIVE_ISSUE: &str = "This note belongs to a live Linear issue and is read-only.";
 
@@ -79,7 +79,7 @@ impl VaultListing {
     }
 }
 
-fn is_issue_id(s: &str) -> bool {
+pub(crate) fn is_issue_id(s: &str) -> bool {
     s.strip_prefix("FRI-")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

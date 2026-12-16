@@ -797,8 +797,21 @@ pub fn validate_state_for_team(conn: &Connection, team_id: &str, state_id: &str)
     }
 }
 
-pub fn resolve_issue_id(_conn: &Connection, _reference: &str) -> Result<Option<String>> {
-    anyhow::bail!("not implemented")
+/// Accepts the Linear identifier in any case or the internal id; compared with `=`, so a `%` or
+/// `_` in the reference never behaves as a wildcard.
+pub fn resolve_issue_id(conn: &Connection, reference: &str) -> Result<Option<String>> {
+    let reference = reference.trim();
+    if reference.is_empty() {
+        return Ok(None);
+    }
+    let found = conn
+        .query_row(
+            "SELECT id FROM linear_issues WHERE id = ?1 OR identifier = ?1 COLLATE NOCASE LIMIT 1",
+            [reference],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(found)
 }
 
 /// Retrieve the `team_id` for a given issue from the mirror.

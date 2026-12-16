@@ -374,7 +374,7 @@ pub(super) fn tab_close_is_destructive(args: &Value, _: &AgentControlConfig) -> 
     args.get("discard") == Some(&Value::Bool(true))
 }
 
-pub(super) fn decided_by_precheck(_: &Value, _: &AgentControlConfig) -> bool {
+pub(crate) fn decided_by_precheck(_: &Value, _: &AgentControlConfig) -> bool {
     false
 }
 

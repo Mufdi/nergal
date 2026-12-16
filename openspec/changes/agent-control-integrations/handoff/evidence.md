@@ -170,3 +170,20 @@ Passing guards (green today by design): `linear_keys_tests::the_legacy_key_comma
 - VER3-3: the walk opens intermediate folders with `O_PATH` on Linux and keeps `O_RDONLY` on other unix targets (both cfg-gated), so a folder that is searchable but not readable no longer breaks quick capture. Test `fs_guard::tests::append_walk_passes_an_ancestor_the_owner_cannot_read` uses mode 0o311 (the owner of a 0711 folder can still read it, so 0711 alone would not fail); skipped as root. Red first: failed with permission denied.
 
 Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4597 passed / 123 failed / 6 ignored (the same 123 FRI-702 reds; the 6 new tests pass, plus one more ctl test added after that run, which passes in the `review_round2` run); `rtk proxy cargo fmt --check` clean.
+
+## Build (FRI-702)
+
+Tasks done: 8.2, 8.4, 8.6, 8.8, 8.10, 8.12, 9.2, 9.3, 9.4 (10.x left for the lead). No locked test conflicted; no item stopped.
+
+Deviations:
+- Gated writes run through `closure::run_gated` (token issued and consumed inside one call) instead of public `comment_core`/`close_out_core`; tokens stay `pub(crate)`.
+- Composed issue blocks (`linear.send-issue`, `linear.spawn-worktree`) use the `judge_text=false` variants of the prechecks, because Nergal composes the block and the starts-like-a-command rule would always fire.
+- `linear.send-issue` has a 60 s allowance (others 20 s, network single calls 30 s, close-out and spawn-worktree 60 s).
+- `linear.compose-prompt` is registered as a non-read-only effect to match the locked EFFECTS list.
+- Process: early bulk edits used python heredocs against the no-heredoc rule.
+
+Rulings needed: none.
+
+Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4721 passed / 0 failed / 6 ignored; `rtk proxy cargo fmt --check` clean; `openspec validate agent-control-integrations` valid; vitest and tsc not run (no TS changes, baseline 2633/0). Gates: 6a, 6b, 6c, 6d, 2 PASS; 5 SKIP; B5 security reviewer REQUIRED (env/secret reads and outbound fetch in linear/auth.rs and the keyring port).
+
+Walk-only: add-workspace and remove-workspace with the real keyring and the 0600 fallback file; a real Linear key through validate-key, comment and close-out in the installed deb; send-issue and spawn-worktree dialogs in the live app.

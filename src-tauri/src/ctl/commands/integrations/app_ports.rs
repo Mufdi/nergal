@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::ports::{
     AppPort, CheckedAsset, ContainerInfo, CreatedComment, HTTP_NOT_FOUND, HttpFetch,
     IntegrationPorts, LinearApi, PathsPort, PortOwnerInfo, ProcessPort, PtyPort, RemoteComment,
-    SecretStore,
+    RemoteOrganization, RemoteViewer, SecretStore,
 };
 use crate::db::SharedDb;
 use crate::linear::client::LinearClient;
@@ -20,7 +20,10 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub fn production(app: AppHandle, db: SharedDb) -> IntegrationPorts {
     IntegrationPorts {
-        linear: Arc::new(ActiveWorkspaceLinear { db }),
+        linear: Arc::new(ActiveWorkspaceLinear {
+            db,
+            app: app.clone(),
+        }),
         http: Arc::new(ReqwestHttp),
         process: Arc::new(OsProcess),
         secrets: Arc::new(KeyringSecrets),
@@ -69,11 +72,43 @@ impl LinearApi for LinearClient {
             })
             .collect())
     }
+
+    async fn relation_create(
+        &self,
+        issue_id: &str,
+        related_id: &str,
+        kind: &str,
+    ) -> Result<(), String> {
+        self.issue_relation_create(issue_id, related_id, kind)
+            .await
+            .map_err(error_text)
+    }
+
+    async fn resolve_organization(&self, _key: &str) -> Result<RemoteOrganization, String> {
+        let org = LinearClient::resolve_organization(self)
+            .await
+            .map_err(error_text)?;
+        Ok(RemoteOrganization {
+            id: org.id,
+            name: org.name,
+            url_key: org.url_key,
+        })
+    }
+
+    async fn viewer(&self) -> Result<RemoteViewer, String> {
+        let viewer = self.get_viewer().await.map_err(error_text)?;
+        Ok(RemoteViewer {
+            id: viewer.id,
+            name: viewer.name,
+            email: viewer.email,
+        })
+    }
 }
 
 /// The key belongs to whichever workspace is active at call time, so the client is built per call.
 struct ActiveWorkspaceLinear {
     db: SharedDb,
+    app: AppHandle,
 }
 
 impl ActiveWorkspaceLinear {
@@ -95,6 +130,47 @@ impl LinearApi for ActiveWorkspaceLinear {
 
     async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String> {
         LinearApi::issue_comments(&self.client().await?, issue_id).await
+    }
+
+    async fn relation_create(
+        &self,
+        issue_id: &str,
+        related_id: &str,
+        kind: &str,
+    ) -> Result<(), String> {
+        LinearApi::relation_create(&self.client().await?, issue_id, related_id, kind).await
+    }
+
+    /// The key being added is not stored yet, so it builds the client instead of the active one.
+    async fn resolve_organization(&self, key: &str) -> Result<RemoteOrganization, String> {
+        let client = crate::linear::build_client(key.to_string());
+        LinearApi::resolve_organization(&client, key).await
+    }
+
+    async fn viewer(&self) -> Result<RemoteViewer, String> {
+        LinearApi::viewer(&self.client().await?).await
+    }
+
+    fn sync_status(&self) -> crate::linear::SyncStatus {
+        self.app
+            .try_state::<crate::linear::LinearSyncState>()
+            .map(|state| state.snapshot())
+            .unwrap_or_default()
+    }
+
+    fn publish_sync_status(&self, status: crate::linear::SyncStatus) {
+        crate::linear::set_status(&self.app, status);
+    }
+
+    fn restart_sync(&self) {
+        crate::linear::restart(&self.app);
+    }
+
+    fn writeback(&self) -> Arc<crate::linear::writeback::WritebackRegistry> {
+        self.app
+            .try_state::<crate::linear::writeback::WritebackRegistry>()
+            .map(|registry| Arc::new(registry.inner().clone()))
+            .unwrap_or_default()
     }
 }
 
@@ -234,6 +310,11 @@ impl KeyringSecrets {
 
 impl SecretStore for KeyringSecrets {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
+        if let Some(org) = crate::linear::auth::org_of_account(name) {
+            return crate::linear::auth::load_key_for(org)
+                .map(|stored| stored.map(|stored| stored.key))
+                .map_err(error_text);
+        }
         match Self::entry(name)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -242,16 +323,30 @@ impl SecretStore for KeyringSecrets {
     }
 
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        if let Some(org) = crate::linear::auth::org_of_account(name) {
+            return crate::linear::auth::store_key_for(org, value)
+                .map(|_| ())
+                .map_err(error_text);
+        }
         Self::entry(name)?
             .set_password(value)
             .map_err(|e| format!("keyring write failed: {e}"))
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
+        if let Some(org) = crate::linear::auth::org_of_account(name) {
+            return crate::linear::auth::remove_key_for(org).map_err(error_text);
+        }
         match Self::entry(name)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(format!("keyring delete failed: {e}")),
         }
+    }
+
+    fn is_plaintext_fallback(&self, name: &str) -> bool {
+        crate::linear::auth::org_of_account(name)
+            .and_then(|org| crate::linear::auth::load_key_for(org).ok().flatten())
+            .is_some_and(|stored| stored.on_disk)
     }
 }
 

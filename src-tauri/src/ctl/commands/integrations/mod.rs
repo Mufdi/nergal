@@ -12,6 +12,13 @@ pub mod app_ports;
 mod browser;
 mod crosssession;
 mod hooks;
+mod linear_common;
+mod linear_gated;
+mod linear_keys;
+mod linear_prompts;
+mod linear_reads;
+mod linear_vault;
+mod linear_writes;
 mod obsidian;
 pub mod ports;
 mod rows;
@@ -35,7 +42,7 @@ pub async fn dispatch(
     caller: &CallerInfo,
     args: &Value,
     pin: Option<&Value>,
-    _confirmed: bool,
+    confirmed: bool,
 ) -> Option<Result<Value, CtlError>> {
     if let Some(done) = session_info::run(name, ctx, caller, args).await {
         return Some(done);
@@ -61,6 +68,24 @@ pub async fn dispatch(
     if let Some(done) = crosssession::run(name, ctx, caller, args).await {
         return Some(done);
     }
+    if let Some(done) = linear_keys::run(name, ctx, args).await {
+        return Some(done);
+    }
+    if let Some(done) = linear_reads::run(name, ctx, args).await {
+        return Some(done);
+    }
+    if let Some(done) = linear_writes::run(name, ctx, args).await {
+        return Some(done);
+    }
+    if let Some(done) = linear_gated::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = linear_prompts::run(name, ctx, caller, args, confirmed).await {
+        return Some(done);
+    }
+    if let Some(done) = linear_vault::run(name, ctx, args).await {
+        return Some(done);
+    }
     browser::run(name, ctx, caller, args, pin).await
 }
 
@@ -78,6 +103,11 @@ pub async fn precheck(
         "crosssession.clear" => crosssession::precheck_clear(args),
         "summary.set" => summary::precheck_set(args),
         "summary.set-project-disabled" => summary::precheck_project_disabled(args),
+        "linear.comment" => linear_gated::precheck_comment(ctx, args).await,
+        "linear.close-out" => linear_gated::precheck_close_out(ctx, caller, args).await,
+        "linear.vault-write" => linear_vault::precheck_write(ctx, args).await,
+        "linear.send-issue" => linear_prompts::precheck_send(ctx, caller, args).await,
+        "linear.spawn-worktree" => linear_prompts::precheck_spawn(ctx, caller, args).await,
         "obsidian.config-set" => match obsidian::precheck(name, ctx, args).await {
             Some(done) => done,
             None => Ok(PrecheckOutcome::default()),

@@ -120,7 +120,7 @@ fn session_list_args() -> Value {
     )
 }
 
-fn create_worktree_args() -> Value {
+pub(crate) fn create_worktree_args() -> Value {
     object(
         json!({
             "prompt": {"type": "string", "description": "The first turn of the new session"},

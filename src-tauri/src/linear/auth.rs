@@ -68,7 +68,7 @@ impl From<StoredSecret> for StoredKey {
 /// interpolated into a keyring account string AND a filename. Reject anything
 /// outside `[A-Za-z0-9-]` so a non-UUID value can never path-traverse out of the
 /// config dir or collide the `::`-delimited account namespace.
-fn validate_org_id(org_id: &str) -> Result<()> {
+pub(crate) fn validate_org_id(org_id: &str) -> Result<()> {
     if !org_id.is_empty()
         && org_id
             .bytes()
@@ -84,6 +84,14 @@ fn validate_org_id(org_id: &str) -> Result<()> {
 /// `linear-token` account is the legacy single-key store, migrated on first run.
 pub(crate) fn account_for(org_id: &str) -> String {
     format!("{KEYRING_ACCOUNT}::{org_id}")
+}
+
+/// The workspace a keyring account name belongs to, so a generic secret store can route a Linear
+/// account through the keyring-plus-fallback-file store instead of the bare keyring.
+pub(crate) fn org_of_account(account: &str) -> Option<&str> {
+    account
+        .strip_prefix(KEYRING_ACCOUNT)
+        .and_then(|rest| rest.strip_prefix("::"))
 }
 
 /// Per-workspace 0600 fallback filename when the keyring is unavailable.

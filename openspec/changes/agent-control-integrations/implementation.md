@@ -174,3 +174,16 @@ Resolution of the 103 `Pending("FRI-690")` Tauri rows at `9e4e79c7` (the list is
 | 6 | Linear mirror stale, state name not found | Error `unknown_state` lists the team's names in the hint |
 | 6 | `send-issue` into a busy session | `not_ready` with nothing pasted; same rule as `session.send` (it is that core) |
 | 7 | Closing test red because a sibling is unmerged | Order is fixed (this change last); the failure names the entries |
+
+## Build notes: Linear and ledger (FRI-702)
+
+Where the build differs from the plan above, anchored to the code:
+
+- Write cores live in `src-tauri/src/linear/write_cores.rs:70` (`set_state`), `:96` (`mark_duplicate`), `:124` (`set_assignee`) and `:149` (`set_cycle`), generic over `&dyn LinearApi`; the Tauri commands in `linear/mod.rs` call them, so both surfaces record the provisional `WritebackRegistry` entry before the request and clear it on failure. `mark_duplicate` creates the relation before it records the entry, so a refused relation leaves nothing behind.
+- Gated writes use `closure::run_gated` (`linear/closure.rs:244`) with `checked_comment` (`:217`) and `optional_comment`: it issues a `GatedTokenStore` token, takes it and calls `execute_token` in one call, so `issue`/`take` stay `pub(crate)` instead of the planned `pub(super)`, and the `comment_core`/`close_out_core` names are not used. `posted_at` is `linear::now_secs()` read just before the request.
+- Workspace DB steps are `record_workspace`, `forget_workspace` and `activate_workspace` (`linear/mod.rs:221`, `:237`, `:250`) and the status transitions `status_after_key_set`, `status_after_key_cleared`, `status_after_teams_selected` and `status_after_sync_now` are pure functions (`linear/mod.rs:1345`, `:1354`, `:1361`, `:177`); the `note_*` helpers and the ctl commands share them, and the ctl side publishes through `ports.linear.publish_sync_status` and `restart_sync`.
+- `LinearApi` gained `relation_create`, `resolve_organization` and `viewer`; the four app-level methods (`sync_status`, `publish_sync_status`, `restart_sync`, `writeback`) keep a default in `ports.rs`. `WritebackRegistry` is cheap to clone and shares its entries so the port hands out the Tauri-managed registry's state (`tracker_shared/writeback_registry.rs`).
+- `KeyringSecrets` (`ctl/commands/integrations/app_ports.rs`) routes `linear-token::<org>` accounts through `auth::load_key_for/store_key_for/remove_key_for`, so a key added over ctl keeps the 0600 fallback file and `is_plaintext_fallback` reports it.
+- `linear.send-issue` and `linear.spawn-worktree` call `precheck::send_target_judging` and `precheck::create_worktree_judging` with `judge_text = false` (`ctl/precheck.rs:282`, `:194`): Nergal composes the block, so its first character cannot be the agent's attempt at a command prefix, and only the bypass and startup-command reasons can ask. A user-authored `session.send` keeps judging the text.
+- Result DTOs are explicit snake_case structs in `ctl/commands/integrations/linear_common.rs`; `linear.vault-list` and `linear.vault-read` build theirs in `linear_vault.rs` and never return an absolute path except the canonical `path` of one read note.
+

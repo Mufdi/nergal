@@ -27,7 +27,7 @@
 //! §8 / "recent_writes crash-loss").
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Per-field class for conflict resolution (design Decision 3).
@@ -61,15 +61,25 @@ pub struct WriteEntry<F> {
 /// Composite key for the registry map.
 type Key<F> = (String, F);
 
+/// A clone shares the entries, so the ctl ports see the writes the Tauri commands record.
 pub struct WritebackRegistry<F: WriteFieldClass> {
-    entries: Mutex<HashMap<Key<F>, WriteEntry<F>>>,
+    entries: Arc<Mutex<HashMap<Key<F>, WriteEntry<F>>>>,
     ttl: Duration,
+}
+
+impl<F: WriteFieldClass> Clone for WritebackRegistry<F> {
+    fn clone(&self) -> Self {
+        Self {
+            entries: Arc::clone(&self.entries),
+            ttl: self.ttl,
+        }
+    }
 }
 
 impl<F: WriteFieldClass> WritebackRegistry<F> {
     pub fn new(ttl: Duration) -> Self {
         Self {
-            entries: Mutex::new(HashMap::new()),
+            entries: Arc::new(Mutex::new(HashMap::new())),
             ttl,
         }
     }

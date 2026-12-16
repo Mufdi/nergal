@@ -31,8 +31,6 @@ pub struct RemoteViewer {
     pub email: Option<String>,
 }
 
-const NOT_IMPLEMENTED: &str = "not implemented";
-
 #[async_trait]
 pub trait LinearApi: Send + Sync {
     async fn issue_update(&self, issue_id: &str, input: Value) -> Result<(), String>;
@@ -40,18 +38,14 @@ pub trait LinearApi: Send + Sync {
     async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String>;
     async fn relation_create(
         &self,
-        _issue_id: &str,
-        _related_id: &str,
-        _kind: &str,
-    ) -> Result<(), String> {
-        Err(NOT_IMPLEMENTED.into())
-    }
-    async fn resolve_organization(&self, _key: &str) -> Result<RemoteOrganization, String> {
-        Err(NOT_IMPLEMENTED.into())
-    }
-    async fn viewer(&self) -> Result<RemoteViewer, String> {
-        Err(NOT_IMPLEMENTED.into())
-    }
+        issue_id: &str,
+        related_id: &str,
+        kind: &str,
+    ) -> Result<(), String>;
+    async fn resolve_organization(&self, key: &str) -> Result<RemoteOrganization, String>;
+    async fn viewer(&self) -> Result<RemoteViewer, String>;
+    /// The four methods below only mean something for the port backed by the running app; a bare
+    /// API client has no poller to report on or restart.
     fn sync_status(&self) -> crate::linear::SyncStatus {
         crate::linear::SyncStatus::default()
     }
@@ -164,6 +158,23 @@ impl LinearApi for NoopPorts {
     }
 
     async fn issue_comments(&self, _issue_id: &str) -> Result<Vec<RemoteComment>, String> {
+        Err(HEADLESS.into())
+    }
+
+    async fn relation_create(
+        &self,
+        _issue_id: &str,
+        _related_id: &str,
+        _kind: &str,
+    ) -> Result<(), String> {
+        Err(HEADLESS.into())
+    }
+
+    async fn resolve_organization(&self, _key: &str) -> Result<RemoteOrganization, String> {
+        Err(HEADLESS.into())
+    }
+
+    async fn viewer(&self) -> Result<RemoteViewer, String> {
         Err(HEADLESS.into())
     }
 }

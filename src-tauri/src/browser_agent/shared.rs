@@ -75,6 +75,8 @@ struct State {
     popups: HashMap<String, Popup>,
     locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     marks: HashMap<String, (String, LoadState)>,
+    console_names: HashMap<String, String>,
+    crashes: HashMap<String, u64>,
 }
 
 /// Everything the tools and the hooks share that needs no webview: the permission, the tab mirrors,
@@ -230,6 +232,9 @@ impl BrowserAgentShared {
     }
 
     pub fn tab_opened(&self, session: &str, from_tab: &str, tab_id: &str, url: &str) {
+        if !self.access.is_on(session) {
+            return;
+        }
         self.set_target(session, tab_id, true);
         self.with(|state| {
             let popup = state.popups.entry(session.to_string()).or_default();
@@ -307,12 +312,27 @@ impl BrowserAgentShared {
         pins
     }
 
-    #[allow(dead_code)]
-    pub fn set_console_name(&self, _tab: &str, _name: &str) {}
+    pub fn set_console_name(&self, tab: &str, name: &str) {
+        self.with(|state| {
+            state
+                .console_names
+                .insert(tab.to_string(), name.to_string());
+        });
+    }
 
-    #[allow(dead_code)]
-    pub fn console_name(&self, _tab: &str) -> Option<String> {
-        None
+    pub fn console_name(&self, tab: &str) -> Option<String> {
+        self.with(|state| state.console_names.get(tab).cloned())
+    }
+
+    /// Counts the web process crashes of a tab, never reset: the runner compares it with the value
+    /// it read before the action, so a crash during the action is visible on the first one.
+    #[cfg(target_os = "linux")]
+    pub fn record_crash(&self, tab: &str) {
+        self.with(|state| *state.crashes.entry(tab.to_string()).or_insert(0) += 1);
+    }
+
+    pub fn crash_seq(&self, tab: &str) -> u64 {
+        self.with(|state| state.crashes.get(tab).copied().unwrap_or(0))
     }
 
     pub fn clear_all(&self) {
@@ -321,6 +341,7 @@ impl BrowserAgentShared {
             state.agent_tabs.clear();
             state.popups.clear();
             state.marks.clear();
+            state.console_names.clear();
         });
         let pins = self.pin_store();
         for tab in pins.pinned_tabs() {

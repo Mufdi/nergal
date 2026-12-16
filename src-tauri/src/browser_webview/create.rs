@@ -143,7 +143,7 @@ const EVICTION_ATTEMPTS: usize = 3;
 /// recreation returns to `Dormant`.
 pub fn create_child(
     env: &BrowserEnv,
-    spec: CreateSpec,
+    mut spec: CreateSpec,
     creation: Creation,
 ) -> Result<CreateOutcome> {
     let registry = &env.registry;
@@ -153,6 +153,7 @@ pub fn create_child(
     }
     let gate = registry.creation_gate(&spec.tab_id);
     let _held = gate.lock().unwrap_or_else(PoisonError::into_inner);
+    spec.user_scripts = env.hooks.user_scripts(&spec.tab_id, &spec.session_id);
     let events: Arc<dyn ChildEvents> = Arc::new(ChildEventSink::new(env.clone()));
     if let Err(err) = env.host.create(&spec, events) {
         registry.fail_creation(&spec.tab_id, creation.generation);

@@ -50,6 +50,8 @@ mod keyed_chord_tests;
 #[cfg(test)]
 mod lease_tests;
 #[cfg(test)]
+mod loading_follow_tests;
+#[cfg(test)]
 mod no_tauri_ipc_tests;
 #[cfg(test)]
 mod page_event_tests;

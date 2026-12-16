@@ -156,7 +156,7 @@ pub fn set_state(env: &BrowserEnv, req: SetStateRequest) -> Result<(), String> {
     }
 }
 
-fn recreate(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
+pub(crate) fn recreate(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
     let epoch = env.registry.epoch();
     let Some(recreation) = env.registry.begin_recreation(tab_id) else {
         return Ok(());

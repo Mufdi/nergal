@@ -161,6 +161,8 @@ fn runtime_value(value: EngineValue) -> Result<Value, ToolError> {
             .with_hint("take a new browser_snapshot: refs live as long as their document"),
         "not_actionable" => ToolError::not_actionable(message),
         "invalid_args" => ToolError::invalid_args(message),
+        "no_file_chooser" => ToolError::no_file_chooser(message),
+        "no_runtime" => ToolError::page_unresponsive("the page has no runtime yet"),
         _ => ToolError::script_error(if message.is_empty() {
             "the page runtime failed".to_string()
         } else {
@@ -459,7 +461,7 @@ impl<'a> Run<'a> {
             args.get("timeout_ms")
                 .and_then(Value::as_u64)
                 .unwrap_or(DEFAULT_EVALUATE_MS),
-        ) + ENGINE_SLACK;
+        );
         let call = evaluate_call(string_arg(args, "code").unwrap_or_default());
         let value = self.engine(&tab, call, limit, false).await?;
         let out = match &value {
@@ -618,6 +620,10 @@ impl<'a> Run<'a> {
             .with_hint("close a tab you no longer need with browser_tabs close, then call again"));
         }
         let guard = self.begin(None);
+        if !host.is_on(self.session) || *self.rx.borrow() != self.generation {
+            return Err(ToolError::stopped("the user stopped the agent")
+                .with_hint("the browser permission is off; the user turns it on again"));
+        }
         let open = host.tab_open(self.session, url);
         tokio::pin!(open);
         let opened = match self.guard(&mut open).await {

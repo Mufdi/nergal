@@ -3,6 +3,12 @@ pub mod activity;
 pub mod app_host;
 pub mod calls;
 pub mod commands;
+#[cfg(target_os = "linux")]
+pub mod engine_args;
+#[cfg(target_os = "linux")]
+pub mod engine_linux;
+#[cfg(not(target_os = "linux"))]
+pub mod engine_stub;
 pub mod error;
 pub mod hooks;
 pub mod host;
@@ -37,6 +43,9 @@ mod activity_tests;
 #[cfg(test)]
 mod commands_tests;
 #[cfg(test)]
+#[cfg(target_os = "linux")]
+mod engine_args_tests;
+#[cfg(test)]
 mod error_tests;
 #[cfg(test)]
 mod inject_tests;
@@ -45,6 +54,8 @@ mod key_spec_tests;
 #[cfg(test)]
 mod no_os_input_tests;
 #[cfg(test)]
+mod popup_after_stop_tests;
+#[cfg(test)]
 mod redact_tests;
 #[cfg(test)]
 mod review_fixes_r1_tests;
@@ -52,6 +63,8 @@ mod review_fixes_r1_tests;
 mod review_fixes_r2_security_tests;
 #[cfg(test)]
 mod review_fixes_r2_tests;
+#[cfg(test)]
+mod runtime_reason_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]

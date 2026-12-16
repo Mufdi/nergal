@@ -3337,6 +3337,7 @@ dependencies = [
  "futures-util",
  "gtk",
  "image 0.24.9",
+ "javascriptcore-rs",
  "keyring",
  "libc",
  "listeners",

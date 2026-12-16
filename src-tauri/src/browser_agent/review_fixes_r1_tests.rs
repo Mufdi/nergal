@@ -382,10 +382,10 @@ async fn a_new_tab_that_cannot_go_live_is_closed_and_the_previous_target_returns
 }
 
 #[tokio::test(start_paused = true)]
-async fn evaluate_gets_its_own_timeout_plus_two_seconds() {
+async fn evaluate_answers_inside_its_own_timeout() {
     let rig = rig_on();
     rig.fake
-        .script(ScriptedCall::json("{\"ok\":true}").after(Duration::from_millis(2500)));
+        .script(ScriptedCall::json("{\"ok\":true}").after(Duration::from_millis(800)));
 
     let reply = rig
         .tool(
@@ -398,10 +398,10 @@ async fn evaluate_gets_its_own_timeout_plus_two_seconds() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn evaluate_still_times_out_after_the_two_extra_seconds() {
+async fn evaluate_is_cut_at_its_own_timeout_not_two_seconds_later() {
     let rig = rig_on();
     rig.fake
-        .script(ScriptedCall::json("{\"ok\":true}").after(Duration::from_millis(3500)));
+        .script(ScriptedCall::json("{\"ok\":true}").after(Duration::from_millis(1500)));
 
     let reply = rig
         .tool(

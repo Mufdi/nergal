@@ -707,24 +707,30 @@ impl BrowserWebviewRegistry {
         });
     }
 
+    #[cfg(test)]
     pub fn set_agent_leases(&self, tab: &str, leases: u32) {
         self.with_slot(tab, |entry| entry.agent_leases = leases);
     }
 
-    /// Atomic under the registry lock; returns the count after the change, 0 for an unknown tab.
-    #[allow(dead_code)]
-    pub fn add_lease(&self, _tab: &str) -> u32 {
-        0
+    /// An increment and a saturating decrement under the registry lock: a plain setter would lose
+    /// a count when two callers race. Both return the count after the change, 0 for an unknown tab.
+    pub fn add_lease(&self, tab: &str) -> u32 {
+        self.with_slot(tab, |entry| {
+            entry.agent_leases = entry.agent_leases.saturating_add(1);
+            entry.agent_leases
+        })
+        .unwrap_or(0)
     }
 
-    /// Saturates at zero; returns the count after the change, 0 for an unknown tab.
-    #[allow(dead_code)]
-    pub fn release_lease(&self, _tab: &str) -> u32 {
-        0
+    pub fn release_lease(&self, tab: &str) -> u32 {
+        self.with_slot(tab, |entry| {
+            entry.agent_leases = entry.agent_leases.saturating_sub(1);
+            entry.agent_leases
+        })
+        .unwrap_or(0)
     }
 
-    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn agent_leases(&self, tab: &str) -> u32 {
         self.with_slot(tab, |entry| entry.agent_leases).unwrap_or(0)
     }

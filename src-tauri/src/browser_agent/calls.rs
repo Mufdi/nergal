@@ -34,11 +34,22 @@ pub fn evaluate_call(code: &str) -> EngineCall {
     }
 }
 
+fn console_body() -> String {
+    format!(
+        "return typeof window[name] === \"undefined\" ? {NO_RUNTIME} : window[name].read(after, level, limit);"
+    )
+}
+
+/// The runtime entries and the console recorder return their JSON as one string, which the engine
+/// hands over as that text. Every other call (`browser_evaluate`) returns its value as JSON, so
+/// a string result keeps its quotes.
+pub fn returns_json_text(call: &EngineCall) -> bool {
+    call.world.is_some() || call.body == console_body()
+}
+
 pub fn console_call(recorder: &str, args: &Value) -> EngineCall {
     EngineCall {
-        body: format!(
-            "return typeof window[name] === \"undefined\" ? {NO_RUNTIME} : window[name].read(after, level, limit);"
-        ),
+        body: console_body(),
         args: json!({
             "name": recorder,
             "after": args.get("after").cloned().unwrap_or(json!(0)),

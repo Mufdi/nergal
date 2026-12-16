@@ -20,8 +20,6 @@ pub struct PageScript {
 pub struct CreateSpec {
     pub tab_id: String,
     pub label: String,
-    // Kept for the agent-driven tools of FRI-691; no host reads it yet.
-    #[allow(dead_code)]
     pub session_id: String,
     pub profile_dir: PathBuf,
     pub url: String,
@@ -29,7 +27,6 @@ pub struct CreateSpec {
     pub visible: bool,
     pub focused: bool,
     pub policy: NavPolicy,
-    #[allow(dead_code)]
     pub user_scripts: Vec<PageScript>,
 }
 

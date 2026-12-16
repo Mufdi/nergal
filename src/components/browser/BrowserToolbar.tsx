@@ -331,14 +331,14 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
   );
 }
 
-/// Lenient parser for URL bar input. Users typically type
-/// "localhost:5173" or "5173" without the scheme; the backend's strict
-/// scheme validator would reject those. Normalize to a valid URL before
-/// dispatching, so the URL bar feels like a real browser's.
 function reportAgentFailure(action: AgentAccessAction, error: unknown): void {
   sileo.error({ ...agentAccessFailureNotice(action, error), fill: "#171717" });
 }
 
+/// Lenient parser for URL bar input. Users typically type
+/// "localhost:5173" or "5173" without the scheme; the backend's strict
+/// scheme validator would reject those. Normalize to a valid URL before
+/// dispatching, so the URL bar feels like a real browser's.
 function normalizeUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return trimmed;

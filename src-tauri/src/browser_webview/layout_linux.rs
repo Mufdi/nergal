@@ -16,8 +16,9 @@ use tauri::{AppHandle, Manager};
 use webkit2gtk::{
     CookieManagerExt, CookiePersistentStorage, DownloadExt, LoadEvent, NavigationPolicyDecision,
     NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision,
-    ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, WebContext, WebContextExt, WebViewExt,
-    WebsiteDataManager, WebsiteDataManagerExt,
+    ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, UserContentInjectedFrames,
+    UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext,
+    WebContextExt, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt,
 };
 
 use super::bounds::{self, Bounds, Rect};
@@ -28,7 +29,7 @@ use super::edge_resize::{Edge, cursor_change, edge_at};
 use super::focus::{FocusEffect, FocusEvent};
 use super::hardening::{PAGE_FOCUS_EVENT, SandboxPlan, page_focus_payload, sandbox_plan};
 use super::host::{
-    ChildEvents, ChildHost, CreateSpec, EventEmitter, HistoryAction, HistoryState,
+    ChildEvents, ChildHost, CreateSpec, EventEmitter, HistoryAction, HistoryState, PageScript,
     page_event_for_title_change, page_event_for_uri_change,
 };
 use super::key_filter::{Chord, Decision, code_from_evdev};
@@ -65,6 +66,48 @@ fn host_parts() -> Option<HostParts> {
 
 fn view_of(label: &str) -> Option<ChildView> {
     VIEWS.with(|views| views.borrow().get(label).cloned())
+}
+
+/// Runs `task` on the GTK main thread with the view of `label`. The closure must only start work
+/// (an engine call whose result a callback sends elsewhere) and return, so the main thread is never
+/// held for the length of a page script.
+pub(crate) fn with_view<T, F>(app: &AppHandle, label: &str, task: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&webkit2gtk::WebView) -> T + Send + 'static,
+{
+    let (tx, rx) = mpsc::channel();
+    let target = label.to_string();
+    app.run_on_main_thread(move || {
+        debug_assert!(gtk::is_initialized_main_thread());
+        let result = view_of(&target)
+            .map(|view| task(&view.widget))
+            .ok_or_else(|| anyhow!("unknown browser webview: {target}"));
+        let _ = tx.send(result);
+    })
+    .map_err(|err| anyhow!("dispatching to the main thread failed: {err}"))?;
+    rx.recv_timeout(MAIN_THREAD_TIMEOUT)
+        .map_err(|err| anyhow!("the main thread did not answer: {err}"))?
+}
+
+fn user_script_of(script: &PageScript) -> UserScript {
+    match &script.world {
+        Some(world) => UserScript::for_world(
+            &script.source,
+            UserContentInjectedFrames::AllFrames,
+            UserScriptInjectionTime::Start,
+            world,
+            &[],
+            &[],
+        ),
+        None => UserScript::new(
+            &script.source,
+            UserContentInjectedFrames::AllFrames,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ),
+    }
 }
 
 fn tab_ids() -> Vec<String> {
@@ -331,7 +374,14 @@ impl GtkHost {
         };
 
         let context = context_for(&spec.profile_dir)?;
-        let widget = webkit2gtk::WebView::with_context(&context);
+        let manager = UserContentManager::new();
+        for script in &spec.user_scripts {
+            manager.add_script(&user_script_of(script));
+        }
+        let widget = webkit2gtk::WebView::builder()
+            .web_context(&context)
+            .user_content_manager(&manager)
+            .build();
         let as_widget: gtk::Widget = widget.clone().upcast();
         let fixed = gtk::Fixed::new();
         as_widget.set_size_request(rect.w, rect.h);
@@ -360,6 +410,15 @@ impl GtkHost {
                 },
             );
         });
+        match env_from(&self.app) {
+            Ok(env) => env
+                .hooks
+                .on_created(&spec.tab_id, &spec.session_id, &widget),
+            Err(err) => tracing::warn!(
+                "browser webview {}: creation hook skipped: {err}",
+                spec.label
+            ),
+        }
         if spec.focused {
             widget.grab_focus();
         }
@@ -458,6 +517,11 @@ impl GtkHost {
         let page_events = events.clone();
         let page_tab = tab_id.clone();
         widget.connect_uri_notify(move |view| {
+            emit_page_event(view, &page_tab, &page_events, view.is_loading());
+        });
+        let page_events = events.clone();
+        let page_tab = tab_id.clone();
+        widget.connect_is_loading_notify(move |view| {
             emit_page_event(view, &page_tab, &page_events, view.is_loading());
         });
         let page_events = events.clone();

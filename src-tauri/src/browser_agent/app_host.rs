@@ -1,28 +1,79 @@
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
+#[cfg(target_os = "linux")]
+use super::engine_linux as engine;
+#[cfg(not(target_os = "linux"))]
+use super::engine_stub as engine;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError, PageInfo};
 use super::shared::{BrowserAgentShared, state_payload};
 use super::stop;
-use crate::browser_webview::commands::{BrowserEnv, env_from, history_action, navigate_tab};
+use crate::browser_webview::bounds::Rect;
+use crate::browser_webview::commands::{
+    BrowserEnv, OpenRequest, close_tab, env_from, history_action, navigate_tab, open_tab, recreate,
+};
+use crate::browser_webview::create::apply_current;
 use crate::browser_webview::host::HistoryAction;
-use crate::browser_webview::registry::LoadState;
+use crate::browser_webview::registry::{EntryState, LoadState};
 use crate::ctl::host::CtlHost;
+use crate::db::SharedDb;
 
 const FRONTEND_WAIT: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(300);
-const ENGINE_PENDING: &str =
-    "the page engine of the agent browser tools is not wired in this build";
+const COMMIT_WAIT: Duration = Duration::from_secs(5);
+const COMMIT_POLL: Duration = Duration::from_millis(50);
+const PENDING_WAIT: Duration = Duration::from_secs(5);
+const DEFAULT_RECT: Rect = Rect {
+    x: 0,
+    y: 0,
+    w: 1280,
+    h: 800,
+};
+
+/// The tabs that hold a registry lease. The runner asks for a lease on every action but the
+/// registry counts holders, so a second ask for a held tab must not add a second count.
+#[derive(Default)]
+struct LeaseBook(Mutex<HashSet<String>>);
+
+impl LeaseBook {
+    fn hold(&self, browser: &BrowserEnv, tab: &str) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.contains(tab) || browser.registry.add_lease(tab) == 0 {
+            return;
+        }
+        held.insert(tab.to_string());
+        drop(held);
+        relayout(browser, tab);
+    }
+
+    fn release(&self, browser: &BrowserEnv, tab: &str) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !held.remove(tab) {
+            return;
+        }
+        browser.registry.release_lease(tab);
+        drop(held);
+        relayout(browser, tab);
+    }
+}
+
+fn relayout(browser: &BrowserEnv, tab: &str) {
+    if let Err(err) = apply_current(browser, tab) {
+        tracing::warn!("re-laying out {tab} after a lease change failed: {err}");
+    }
+}
 
 pub struct AppBrowserAgentHost {
     app: AppHandle,
     shared: Arc<BrowserAgentShared>,
     frontend: Arc<dyn CtlHost>,
+    leases: Arc<LeaseBook>,
 }
 
 impl AppBrowserAgentHost {
@@ -35,6 +86,7 @@ impl AppBrowserAgentHost {
             app,
             shared,
             frontend,
+            leases: Arc::new(LeaseBook::default()),
         }
     }
 
@@ -122,8 +174,11 @@ impl BrowserAgentHost for AppBrowserAgentHost {
     }
 
     fn crash_seq(&self, tab: &str) -> u64 {
-        self.env()
-            .map_or(0, |env| u64::from(env.registry.is_crashed(tab)))
+        self.shared.crash_seq(tab)
+    }
+
+    fn console_recorder(&self, tab: &str) -> Option<String> {
+        self.shared.console_name(tab)
     }
 
     async fn navigate(&self, tab: &str, url: &str) -> Result<(), HostError> {
@@ -167,19 +222,39 @@ impl BrowserAgentHost for AppBrowserAgentHost {
         .map(|_| ())
     }
 
-    async fn ensure_live(&self, _session: &str, _tab: &str) -> Result<(), HostError> {
-        Err(HostError::Engine(ENGINE_PENDING.into()))
+    async fn ensure_live(&self, session: &str, tab: &str) -> Result<(), HostError> {
+        let url = self
+            .shared
+            .mirror(session)
+            .tabs
+            .into_iter()
+            .find(|entry| entry.tab_id == tab)
+            .map(|entry| entry.url)
+            .ok_or_else(|| HostError::Unavailable(format!("this session has no tab `{tab}`")))?;
+        let browser = self.env()?;
+        let db = self
+            .app
+            .try_state::<SharedDb>()
+            .map(|state| state.inner().clone())
+            .ok_or_else(|| HostError::Unavailable("the database is not available".into()))?;
+        let leases = self.leases.clone();
+        let (session, tab) = (session.to_string(), tab.to_string());
+        tauri::async_runtime::spawn_blocking(move || {
+            make_live(&browser, &db, &leases, &session, &tab, &url)
+        })
+        .await
+        .map_err(|e| HostError::Engine(e.to_string()))?
     }
 
     fn hold_lease(&self, _session: &str, tab: &str) {
-        if let Ok(env) = self.env() {
-            env.registry.set_agent_leases(tab, 1);
+        if let Ok(browser) = self.env() {
+            self.leases.hold(&browser, tab);
         }
     }
 
     fn release_lease(&self, _session: &str, tab: &str) {
-        if let Ok(env) = self.env() {
-            env.registry.set_agent_leases(tab, 0);
+        if let Ok(browser) = self.env() {
+            self.leases.release(&browser, tab);
         }
     }
 
@@ -206,7 +281,87 @@ impl BrowserAgentHost for AppBrowserAgentHost {
         }
     }
 
-    async fn call_async(&self, _tab: &str, _call: EngineCall) -> Result<EngineValue, HostError> {
-        Err(HostError::Unavailable(ENGINE_PENDING.into()))
+    async fn call_async(&self, tab: &str, call: EngineCall) -> Result<EngineValue, HostError> {
+        let browser = self.env()?;
+        let deadline = tokio::time::Instant::now() + COMMIT_WAIT;
+        while browser
+            .registry
+            .load_state(tab)
+            .is_none_or(|state| state.commit_seq == 0)
+        {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(HostError::NoRuntime);
+            }
+            tokio::time::sleep(COMMIT_POLL).await;
+        }
+        let label = browser
+            .registry
+            .label_of(tab)
+            .ok_or(HostError::DocumentGone)?;
+        engine::call(&self.app, &label, call).await
+    }
+}
+
+/// Idempotent. The lease comes first so a tab that is not displayed lays out parked instead of
+/// hidden; a tab the registry has never built is created from the mirror, and a creation that a
+/// frontend reset overtook is closed again.
+fn make_live(
+    browser: &BrowserEnv,
+    db: &SharedDb,
+    leases: &LeaseBook,
+    session: &str,
+    tab: &str,
+    url: &str,
+) -> Result<(), HostError> {
+    let registry = &browser.registry;
+    let epoch = registry.epoch();
+    match registry.state(tab) {
+        Some(EntryState::Live) => {
+            leases.hold(browser, tab);
+            Ok(())
+        }
+        Some(EntryState::Pending) => {
+            let deadline = std::time::Instant::now() + PENDING_WAIT;
+            while registry.state(tab) == Some(EntryState::Pending) {
+                if std::time::Instant::now() >= deadline {
+                    return Err(HostError::Unavailable(
+                        "the tab is still being created".into(),
+                    ));
+                }
+                std::thread::sleep(COMMIT_POLL);
+            }
+            leases.hold(browser, tab);
+            Ok(())
+        }
+        Some(EntryState::Dormant) => {
+            leases.hold(browser, tab);
+            recreate(browser, tab).map_err(|e| {
+                leases.release(browser, tab);
+                HostError::Unavailable(e)
+            })
+        }
+        Some(EntryState::Closing) => Err(HostError::Unavailable("the tab is closing".into())),
+        Some(EntryState::Placeholder) | None => {
+            let request = OpenRequest {
+                session_id: session.to_string(),
+                tab_id: tab.to_string(),
+                url: url.to_string(),
+                rect: DEFAULT_RECT,
+                visible: false,
+                seq: 0,
+            };
+            open_tab(browser, db, dirs::data_dir(), request).map_err(HostError::Unavailable)?;
+            leases.hold(browser, tab);
+            if registry.epoch() != epoch {
+                leases.release(browser, tab);
+                if let Err(err) = close_tab(browser, tab) {
+                    tracing::warn!("closing the superseded tab {tab} failed: {err}");
+                }
+                return Err(HostError::Unavailable(
+                    "the browser was reset while the tab was being created".into(),
+                ));
+            }
+            Ok(())
+        }
     }
 }

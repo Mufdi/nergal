@@ -125,6 +125,8 @@ libc = "0.2"
 # wry bump (docs/architecture.md, "Tauri upgrades: browser pages").
 webkit2gtk = "=2.0.2"
 gtk = "0.18"
+# webkit2gtk re-exports only ffi, gio and glib; reading an engine call result needs `ValueExt`.
+javascriptcore-rs = "1.1"
 
 # clickup-sync / linear-sync: Personal API token storage in the OS keyring.
 # Per-target backend — no plaintext fallback, secret storage stays on a real

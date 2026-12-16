@@ -1,12 +1,79 @@
+import { invoke } from "@/lib/tauri";
+import { LOCKED_SHORTCUT_IDS, canonicalKeys, validateCombo } from "@/lib/keymap";
+import { configAtom } from "@/stores/config";
+import { appStore } from "@/stores/jotaiStore";
+import { resolvedShortcutsAtom, shortcutRegistryAtom } from "@/stores/shortcuts";
+import { refuse } from "./refuse";
 import type { CtlHandlers } from "./runRequest";
 
-function notImplemented(name: string): never {
-  throw new Error(`${name} is not implemented`);
+const REASON_BY_KIND = {
+  invalid: "keymap_invalid",
+  reserved: "keymap_reserved",
+  collision: "keymap_collision",
+} as const;
+
+function overrides(): Record<string, string> {
+  return appStore.get(configAtom).keymap_overrides ?? {};
+}
+
+function defaultOf(id: string): string | undefined {
+  return appStore.get(shortcutRegistryAtom).find((a) => a.id === id)?.keys;
+}
+
+function requireKnown(args: Record<string, unknown>): string {
+  const id = String(args.action ?? "");
+  if (defaultOf(id) === undefined) {
+    throw refuse("unknown_shortcut", `unknown shortcut "${id}"; run keymap.list for the ids`);
+  }
+  return id;
+}
+
+async function saveOverrides(next: Record<string, string>): Promise<void> {
+  await invoke("save_config", { config: { keymap_overrides: next } });
 }
 
 export const keymapHandlers: CtlHandlers = {
-  "keymap.list": () => notImplemented("keymap.list"),
-  "keymap.set": () => notImplemented("keymap.set"),
-  "keymap.reset": () => notImplemented("keymap.reset"),
-  "keymap.reset-all": () => notImplemented("keymap.reset-all"),
+  "keymap.list": () => {
+    const current = overrides();
+    return {
+      shortcuts: appStore.get(resolvedShortcutsAtom).map((a) => {
+        const locked = LOCKED_SHORTCUT_IDS.has(a.id);
+        const overridden = !locked && current[a.id] !== undefined && current[a.id] !== defaultOf(a.id);
+        return { id: a.id, label: a.label, keys: a.keys, default_keys: defaultOf(a.id) ?? a.keys, locked, overridden };
+      }),
+    };
+  },
+  "keymap.set": async (args) => {
+    const id = requireKnown(args);
+    if (LOCKED_SHORTCUT_IDS.has(id)) {
+      throw refuse("keymap_locked", `shortcut "${id}" is structural and cannot be rebound`);
+    }
+    const raw = String(args.keys ?? "");
+    const keys = canonicalKeys(raw);
+    if (keys === null) {
+      throw refuse("keymap_invalid", `"${raw}" is not a bindable combo. Use e.g. ctrl+alt+y or leader g`);
+    }
+    const effective = appStore.get(resolvedShortcutsAtom).map((a) => ({ id: a.id, keys: a.keys }));
+    const verdict = validateCombo(keys, id, effective);
+    if (!verdict.ok) {
+      throw refuse(REASON_BY_KIND[verdict.kind ?? "invalid"], verdict.reason ?? "Invalid combo");
+    }
+    const next = { ...overrides() };
+    const def = defaultOf(id);
+    if (def !== undefined && (canonicalKeys(def) ?? def) === keys) delete next[id];
+    else next[id] = keys;
+    await saveOverrides(next);
+    return { action: id, keys, overridden: id in next };
+  },
+  "keymap.reset": async (args) => {
+    const id = requireKnown(args);
+    const next = { ...overrides() };
+    delete next[id];
+    await saveOverrides(next);
+    return { action: id, keys: defaultOf(id) };
+  },
+  "keymap.reset-all": async () => {
+    await saveOverrides({});
+    return { reset: true };
+  },
 };

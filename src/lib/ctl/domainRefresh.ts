@@ -1,4 +1,4 @@
-export type RefreshDomain = "git" | "tasks" | "annotations" | "plans" | "branches";
+export type RefreshDomain = "git" | "tasks" | "annotations" | "plans" | "branches" | "linear" | "scratchpad" | "vault-pins";
 
 export interface DomainChangedEvent {
   domain: string;
@@ -21,7 +21,10 @@ export type RefreshAction =
       deletedId?: string;
     }
   | { kind: "plans"; sessionId: string }
-  | { kind: "branches"; workspaceId: string };
+  | { kind: "branches"; workspaceId: string }
+  | { kind: "linear" }
+  | { kind: "scratchpad" }
+  | { kind: "vault-pins"; sessionId?: string };
 
 export function refreshPlan(event: DomainChangedEvent): RefreshAction[] {
   const { session_id: sessionId, workspace_id: workspaceId } = event;
@@ -53,6 +56,12 @@ export function refreshPlan(event: DomainChangedEvent): RefreshAction[] {
     }
     case "branches":
       return workspaceId ? [{ kind: "branches", workspaceId }] : [];
+    case "linear":
+      return [{ kind: "linear" }];
+    case "scratchpad":
+      return [{ kind: "scratchpad" }];
+    case "vault-pins":
+      return [sessionId ? { kind: "vault-pins", sessionId } : { kind: "vault-pins" }];
     default:
       return [];
   }

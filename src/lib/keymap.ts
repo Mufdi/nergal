@@ -205,8 +205,23 @@ export interface ComboValidation {
   clashId?: string;
 }
 
-export function canonicalKeys(_keys: string): string | null {
-  throw new Error("canonicalKeys is not implemented");
+/// The one spelling eventToKeys would capture for a combo, so a hand-typed
+/// "alt+ctrl+g" compares equal to the editor's "ctrl+alt+g" and to defaults.
+export function canonicalKeys(keys: string): string | null {
+  if (isChord(keys)) {
+    const continuation = canonicalKeys(chordContinuation(keys) ?? "");
+    return continuation === null ? null : `${CHORD_PREFIX}${continuation}`;
+  }
+  const parsed = parseKeys(keys);
+  if (!parsed) return null;
+  const token = CODE_TO_KEY[parsed.code];
+  if (!token) return null;
+  const parts: string[] = [];
+  if (parsed.ctrl) parts.push("ctrl");
+  if (parsed.shift) parts.push("shift");
+  if (parsed.alt) parts.push("alt");
+  parts.push(token);
+  return parts.join("+");
 }
 
 /// Collision scan shared by both validateCombo branches. The `L:` namespace
@@ -241,39 +256,49 @@ export function validateCombo(
   if (isChord(keys)) {
     const continuation = parseChord(keys);
     if (!continuation) {
-      return { ok: false, reason: "Unsupported key. Pick a letter, digit, function or arrow key." };
+      return { ok: false, kind: "invalid", reason: "Unsupported key. Pick a letter, digit, function or arrow key." };
     }
     if (continuation.ctrl || continuation.alt) {
-      return { ok: false, reason: "Leader continuations are plain keys or Shift+key — remove Ctrl/Alt." };
+      return { ok: false, kind: "invalid", reason: "Leader continuations are plain keys or Shift+key — remove Ctrl/Alt." };
     }
     // Bare `.` is the dispatcher's raw-mode sentinel — it resolves before the
     // continuation scan ever runs, so a `leader .` binding could never fire.
     if (continuation.code === "Period" && !continuation.shift) {
-      return { ok: false, reason: "The . key is reserved for send-to-terminal (raw mode). Pick another continuation." };
+      return { ok: false, kind: "invalid", reason: "The . key is reserved for send-to-terminal (raw mode). Pick another continuation." };
     }
     const sig = comboSignature(keys);
     const clash = sig ? findClash(sig, targetId, effective) : undefined;
     if (clash) {
-      return { ok: false, reason: `Already bound to "${clash.id}". Pick a free combo or rebind that one first.` };
+      return {
+      ok: false,
+      kind: "collision",
+      clashId: clash.id,
+      reason: `Already bound to "${clash.id}". Pick a free combo or rebind that one first.`,
+    };
     }
     return { ok: true };
   }
 
   const parsed = parseKeys(keys);
   if (!parsed) {
-    return { ok: false, reason: "Unsupported key. Pick a letter, digit, function or arrow key." };
+    return { ok: false, kind: "invalid", reason: "Unsupported key. Pick a letter, digit, function or arrow key." };
   }
   if (!parsed.ctrl && !parsed.alt) {
-    return { ok: false, reason: "Use Ctrl or Alt — bare or Shift-only combos would interfere with typing in the terminal." };
+    return { ok: false, kind: "invalid", reason: "Use Ctrl or Alt — bare or Shift-only combos would interfere with typing in the terminal." };
   }
   const sig = comboSignature(keys);
   const reserved = sig ? RESERVED_SIGNATURES.get(sig) : undefined;
   if (reserved) {
-    return { ok: false, reason: `Reserved by the system (${reserved}). Choose another combo.` };
+    return { ok: false, kind: "reserved", reason: `Reserved by the system (${reserved}). Choose another combo.` };
   }
   const clash = sig ? findClash(sig, targetId, effective) : undefined;
   if (clash) {
-    return { ok: false, reason: `Already bound to "${clash.id}". Pick a free combo or rebind that one first.` };
+    return {
+      ok: false,
+      kind: "collision",
+      clashId: clash.id,
+      reason: `Already bound to "${clash.id}". Pick a free combo or rebind that one first.`,
+    };
   }
   return { ok: true };
 }

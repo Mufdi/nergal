@@ -4,6 +4,9 @@ import { taskMapAtom } from "@/stores/tasks";
 import { gitHeaderMapAtom, gitInfoMapAtom, localBranchesCacheAtom, refreshGitInfoAtom } from "@/stores/git";
 import { loadLocalBranches } from "@/stores/localBranchesLoader";
 import { defaultPlanState, planStateMapAtom } from "@/stores/plan";
+import { refreshLinearMirror } from "@/stores/linear";
+import { reloadTabsFromBackend } from "@/stores/scratchpad";
+import { pinnedNotesMapAtom } from "@/stores/pinnedNotes";
 import type { Task } from "@/lib/types";
 import { applyAnnotationRefresh, parseAnnotationRows, type AnnotationRow } from "./annotationRefresh";
 import { refreshPlan, type DomainChangedEvent, type RefreshAction } from "./domainRefresh";
@@ -65,6 +68,22 @@ async function run(store: Store, action: RefreshAction): Promise<void> {
     case "branches": {
       const rows = await loadLocalBranches(action.workspaceId, { fresh: true });
       store.set(localBranchesCacheAtom, (prev) => ({ ...prev, [action.workspaceId]: rows }));
+      return;
+    }
+    case "linear":
+      await refreshLinearMirror(store);
+      return;
+    case "scratchpad":
+      await reloadTabsFromBackend();
+      return;
+    case "vault-pins": {
+      const sessionIds = action.sessionId ? [action.sessionId] : Object.keys(store.get(pinnedNotesMapAtom));
+      await Promise.all(
+        sessionIds.map(async (sessionId) => {
+          const paths = await invoke<string[]>("list_pinned_notes", { sessionId });
+          store.set(pinnedNotesMapAtom, (prev) => ({ ...prev, [sessionId]: paths }));
+        }),
+      );
       return;
     }
   }

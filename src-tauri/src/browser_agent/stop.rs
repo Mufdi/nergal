@@ -33,10 +33,11 @@ pub fn apply_tick(host: &dyn BrowserAgentHost, now: Instant) -> TickReport {
 }
 
 /// What every way of stopping a session does before the permission goes: nothing the page is
-/// holding for the agent may outlive the stop.
+/// holding for the agent may outlive the stop, and none of its tabs stays pinned against eviction.
 pub fn release_holds(host: &dyn BrowserAgentHost, session: &str) {
     host.release_held_dialogs(session);
     host.clear_armed_choosers(session);
+    host.shared().unpin_session(session);
 }
 
 /// The OS chord handler: revokes every session whose indicator is active.

@@ -27,7 +27,9 @@ import {
   browserWebviewSupportedAtom,
   localhostPortsAtom,
 } from "@/stores/browser";
+import { sileo } from "sileo";
 import { invoke } from "@/lib/tauri";
+import { agentAccessFailureNotice, type AgentAccessAction } from "@/lib/agentAccessFailure";
 import { indicatorView } from "@/lib/browser/agentIndicator";
 import { toggleCaption } from "@/lib/browser/agentCopy";
 import {
@@ -248,7 +250,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
       {agentView?.pill && (
         <button
           type="button"
-          onClick={() => void stopAgent(sessionId).catch(() => {})}
+          onClick={() => void stopAgent(sessionId).catch((e) => reportAgentFailure("stop", e))}
           className="nergal-focus-ring flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 text-[10px] text-primary hover:bg-primary/25"
         >
           {agentView.label}
@@ -263,7 +265,9 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         >
           <Switch
             checked={agentState?.enabled ?? false}
-            onCheckedChange={(enabled) => void setAgentAccess({ sessionId, enabled }).catch(() => {})}
+            onCheckedChange={(enabled) =>
+              void setAgentAccess({ sessionId, enabled }).catch((e) => reportAgentFailure("toggle", e))
+            }
             aria-label="Agent access"
           />
           Agent access
@@ -331,6 +335,10 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
 /// "localhost:5173" or "5173" without the scheme; the backend's strict
 /// scheme validator would reject those. Normalize to a valid URL before
 /// dispatching, so the URL bar feels like a real browser's.
+function reportAgentFailure(action: AgentAccessAction, error: unknown): void {
+  sileo.error({ ...agentAccessFailureNotice(action, error), fill: "#171717" });
+}
+
 function normalizeUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return trimmed;

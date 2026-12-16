@@ -28,6 +28,9 @@ pub(crate) mod recording_host;
 pub(crate) mod drop_probe_host;
 
 #[cfg(test)]
+pub(crate) mod staged_host;
+
+#[cfg(test)]
 mod access_tests;
 #[cfg(test)]
 mod activity_tests;
@@ -45,6 +48,8 @@ mod no_os_input_tests;
 mod redact_tests;
 #[cfg(test)]
 mod review_fixes_r1_tests;
+#[cfg(test)]
+mod review_fixes_r2_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]

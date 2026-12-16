@@ -74,6 +74,8 @@ mod review_fixes_r3_tests;
 #[cfg(test)]
 mod review_fixes_tests;
 #[cfg(test)]
+mod title_tests;
+#[cfg(test)]
 mod user_scripts_tests;
 #[cfg(test)]
 mod visibility_tests;

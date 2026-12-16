@@ -92,6 +92,7 @@ pub struct Entry {
     pub load_seq: u64,
     pub commit_seq: u64,
     pub url_seq: u64,
+    pub page_title: String,
     pub agent_leases: u32,
     pub agent_pin: bool,
     pub crash: CrashBudget,
@@ -119,6 +120,7 @@ impl Entry {
             load_seq: 0,
             commit_seq: 0,
             url_seq: 0,
+            page_title: String::new(),
             agent_leases: 0,
             agent_pin: false,
             crash: CrashBudget::new(),
@@ -586,9 +588,19 @@ impl BrowserWebviewRegistry {
         self.url(tab)
     }
 
+    /// Set by the engine's page events, so it never lags the frontend's mirror.
+    pub fn set_page_title(&self, tab: &str, title: &str) {
+        self.with_slot(tab, |entry| entry.page_title = title.to_string());
+    }
+
+    pub fn page_title(&self, tab: &str) -> Option<String> {
+        self.with_slot(tab, |entry| entry.page_title.clone())
+    }
+
     pub fn bump_commit(&self, tab: &str) -> u64 {
         self.with_slot(tab, |entry| {
             entry.commit_seq += 1;
+            entry.page_title.clear();
             entry.commit_seq
         })
         .unwrap_or(0)
@@ -717,10 +729,17 @@ impl BrowserWebviewRegistry {
         self.with_slot(tab, |entry| entry.agent_leases).unwrap_or(0)
     }
 
-    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
-    #[allow(dead_code)]
     pub fn set_agent_pin(&self, tab: &str, pinned: bool) {
         self.with_slot(tab, |entry| entry.agent_pin = pinned);
+    }
+
+    pub fn agent_pinned_tabs(&self) -> Vec<String> {
+        self.lock()
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.agent_pin)
+            .map(|(tab, _)| tab.clone())
+            .collect()
     }
 
     pub fn record_crash(&self, tab: &str, now: Instant) -> Option<CrashAction> {

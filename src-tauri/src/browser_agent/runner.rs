@@ -26,6 +26,7 @@ const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
 const COMMIT_WAIT: Duration = Duration::from_secs(5);
 const POPUP_WAIT: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(50);
+const SAME_DOCUMENT_SETTLE: Duration = Duration::from_millis(250);
 const WAIT_POLL: Duration = Duration::from_millis(250);
 const TAB_POLL: Duration = Duration::from_millis(200);
 const DEFAULT_WAIT_MS: u64 = 10_000;
@@ -287,9 +288,17 @@ impl<'a> Run<'a> {
             .await?
             .map_err(live_error)?;
         host.hold_lease(self.session, tab);
+        if !host
+            .access()
+            .confirm_lease(self.session, tab, self.generation)
+        {
+            host.release_lease(self.session, tab);
+            return Err(ToolError::stopped("the user stopped the agent"));
+        }
         if !host.tab_exists(tab) {
             return Err(tab_closed());
         }
+        host.shared().apply_pin(self.session, tab);
         self.tab = Some(tab.to_string());
         Ok(())
     }
@@ -334,7 +343,7 @@ impl<'a> Run<'a> {
     }
 
     fn unresponsive(&self, tab: &str, crash_before: u64, limit: Duration) -> ToolError {
-        if self.host.crash_seq(tab) != crash_before {
+        if self.host.crash_seq(tab) > crash_before {
             return ToolError::page_unresponsive("the page crashed");
         }
         let error = ToolError::page_unresponsive(format!(
@@ -377,7 +386,7 @@ impl<'a> Run<'a> {
                     rerun = true;
                     self.wait_next_commit(tab).await?;
                 }
-                Err(HostError::DocumentGone) if host.crash_seq(tab) != crash_before => {
+                Err(HostError::DocumentGone) if host.crash_seq(tab) > crash_before => {
                     return Err(ToolError::page_unresponsive("the page crashed"));
                 }
                 Err(error) => return Err(host_error(error)),
@@ -429,10 +438,10 @@ impl<'a> Run<'a> {
             .tabs
             .iter()
             .find(|entry| entry.tab_id == tab)
-            .map(|entry| (entry.url.clone(), entry.title.clone()));
+            .map(|entry| entry.url.clone());
         let (url, title) = match self.host.page_info(tab) {
             Some(info) => (info.url, info.title),
-            None => mirror_url.unwrap_or_default(),
+            None => (mirror_url.unwrap_or_default(), String::new()),
         };
         result["tab_id"] = Value::String(tab.to_string());
         result["origin"] = Value::String(origin_of(&url));
@@ -536,11 +545,20 @@ impl<'a> Run<'a> {
         }
     }
 
-    async fn await_load(&mut self, tab: &str, mark: LoadState) -> Result<bool, ToolError> {
+    /// `url_seq` rises when a load merely starts, so on its own it proves nothing for a
+    /// cross-document navigation. It counts only as a same-document navigation (fragment,
+    /// `pushState`): no load in flight and no commit for a settle period after the URL moved.
+    async fn await_load(
+        &mut self,
+        tab: &str,
+        mark: LoadState,
+        same_document: bool,
+    ) -> Result<bool, ToolError> {
         let host = self.host;
         let crash_before = host.crash_seq(tab);
         let started = Instant::now();
         let mut committed_at: Option<Instant> = None;
+        let mut url_only_since: Option<Instant> = None;
         loop {
             if let Some(state) = host.load_state(tab) {
                 if state.load_seq > mark.load_seq {
@@ -548,8 +566,14 @@ impl<'a> Run<'a> {
                 }
                 if state.commit_seq > mark.commit_seq {
                     committed_at.get_or_insert_with(Instant::now);
-                } else if state.url_seq > mark.url_seq {
-                    return Ok(true);
+                    url_only_since = None;
+                } else if same_document && state.url_seq > mark.url_seq && !state.loading {
+                    let since = *url_only_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= SAME_DOCUMENT_SETTLE {
+                        return Ok(true);
+                    }
+                } else {
+                    url_only_since = None;
                 }
             }
             if let Some(at) = committed_at
@@ -560,7 +584,7 @@ impl<'a> Run<'a> {
             if committed_at.is_none() && started.elapsed() >= NAVIGATE_TIMEOUT {
                 return Err(self.unresponsive(tab, crash_before, NAVIGATE_TIMEOUT));
             }
-            if host.crash_seq(tab) != crash_before {
+            if host.crash_seq(tab) > crash_before {
                 return Err(ToolError::page_unresponsive("the page crashed"));
             }
             self.guard(sleep(POLL)).await?;
@@ -596,7 +620,7 @@ impl<'a> Run<'a> {
             self.discard_new_tab(&tab, previous).await;
             return Err(error);
         }
-        let loaded = self.await_load(&tab, NO_LOAD).await?;
+        let loaded = self.await_load(&tab, NO_LOAD, false).await?;
         Ok(self.loaded_page(&tab, loaded))
     }
 
@@ -645,7 +669,7 @@ impl<'a> Run<'a> {
         self.guard(host.navigate(&tab, url.as_str()))
             .await?
             .map_err(nav_error)?;
-        let loaded = self.await_load(&tab, mark).await?;
+        let loaded = self.await_load(&tab, mark, true).await?;
         Ok(self.loaded_page(&tab, loaded))
     }
 
@@ -665,7 +689,7 @@ impl<'a> Run<'a> {
         self.guard(host.history(&tab, action))
             .await?
             .map_err(nav_error)?;
-        let loaded = self.await_load(&tab, mark).await?;
+        let loaded = self.await_load(&tab, mark, true).await?;
         Ok(self.loaded_page(&tab, loaded))
     }
 
@@ -694,11 +718,12 @@ impl<'a> Run<'a> {
                     ))
                     .with_hint("call browser_tabs with action list to see the tab ids"));
                 }
-                let _guard = self.begin(Some(id));
+                let _guard = self.begin(None);
                 self.guard(host.tab_close(self.session, id))
                     .await?
                     .map_err(nav_error)?;
                 shared.forget_tab(self.session, id);
+                host.release_lease(self.session, id);
                 Ok(json!({"ok": true, "tab_id": id}))
             }
         }

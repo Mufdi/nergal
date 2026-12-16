@@ -114,20 +114,11 @@ impl BrowserAgentHost for AppBrowserAgentHost {
     }
 
     fn page_info(&self, tab: &str) -> Option<PageInfo> {
-        let url = self.env().ok()?.registry.current_url(tab)?;
-        let title = self
-            .shared
-            .session_of_tab(tab)
-            .map(|session| self.shared.mirror(&session))
-            .and_then(|mirror| {
-                mirror
-                    .tabs
-                    .into_iter()
-                    .find(|candidate| candidate.tab_id == tab)
-            })
-            .map(|candidate| candidate.title)
-            .unwrap_or_default();
-        Some(PageInfo { url, title })
+        let registry = self.env().ok()?.registry;
+        Some(PageInfo {
+            url: registry.current_url(tab)?,
+            title: registry.page_title(tab).unwrap_or_default(),
+        })
     }
 
     fn crash_seq(&self, tab: &str) -> u64 {

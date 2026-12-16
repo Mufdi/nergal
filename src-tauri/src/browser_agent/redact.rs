@@ -156,6 +156,23 @@ fn redact_url(map: &mut Map<String, Value>) {
             url.set_fragment(None);
             cut(url.as_str(), URL_MAX)
         }
-        Err(_) => cut(raw.split(['?', '#']).next().unwrap_or(""), URL_MAX),
+        Err(_) => cut(
+            &strip_userinfo(raw.split(['?', '#']).next().unwrap_or("")),
+            URL_MAX,
+        ),
     };
+}
+
+/// A string `Url::parse` refused can still carry `user:secret@` in its authority.
+fn strip_userinfo(raw: &str) -> String {
+    let start = match raw.find("://") {
+        Some(at) => at + 3,
+        None if raw.starts_with("//") => 2,
+        None => 0,
+    };
+    let end = raw[start..].find('/').map_or(raw.len(), |at| start + at);
+    match raw[start..end].rfind('@') {
+        Some(at) => format!("{}{}", &raw[..start], &raw[start + at + 1..]),
+        None => raw.to_string(),
+    }
 }

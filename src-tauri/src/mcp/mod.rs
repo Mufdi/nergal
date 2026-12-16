@@ -38,7 +38,7 @@ pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 // JSON-RPC error codes: the standard band plus one nergal server error.
 const PARSE_ERROR: i64 = -32700;
-const METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
 /// Server is reachable but disabled by the user (default-off posture).
@@ -944,14 +944,9 @@ pub async fn dispatch(
                         ),
                     }
                 }
-                Some(browser) if browser.starts_with("browser_") => {
-                    let label = identity
-                        .and_then(|id| ctx.with_db(|db| db.find_session(id)).ok().flatten())
-                        .map_or_else(
-                            || identity.unwrap_or("unidentified").to_string(),
-                            |session| session.name,
-                        );
-                    let caller = CallerInfo::new(identity.map(str::to_string), label, None);
+                Some(browser) if crate::browser_agent::tools::is_browser_tool(browser) => {
+                    let caller = browser_caller(ctx, identity, None, None);
+                    let (_source, token) = crate::ctl::cancel::channel();
                     browser_tools::call(
                         req.id.clone(),
                         ctx,
@@ -959,7 +954,7 @@ pub async fn dispatch(
                         &caller,
                         browser,
                         &args,
-                        crate::ctl::cancel::CancelToken::never(),
+                        token,
                     )
                     .await
                 }
@@ -1217,18 +1212,11 @@ async fn handle_connection(
                 enabled && req.method == "tools/call" && browser_tools::is_browser_call(Some(name))
             });
         if let (Some(name), Some(session)) = (browser_name, identity.as_deref()) {
-            let caller = crate::ctl::caller::classify_caller(
-                &ctx.agents,
-                identity.clone(),
+            let caller = browser_caller(
+                &ctx,
+                identity.as_deref(),
                 conn_identity.peer_pid(),
                 conn_identity.recorded_start_time(),
-                &*ctx.ctl.proc_info,
-                &|id| {
-                    ctx.with_db(|db| db.find_session(id))
-                        .ok()
-                        .flatten()
-                        .map(|session| session.name)
-                },
             );
             let args = req
                 .params
@@ -1291,6 +1279,28 @@ where
             None
         }
     }
+}
+
+/// The one place a browser call's caller is built, for the connection path and `dispatch` alike.
+pub(crate) fn browser_caller(
+    ctx: &DaemonContext,
+    identity: Option<&str>,
+    peer_pid: Option<u32>,
+    recorded_start: Option<u64>,
+) -> CallerInfo {
+    crate::ctl::caller::classify_caller(
+        &ctx.agents,
+        identity.map(str::to_string),
+        peer_pid,
+        recorded_start,
+        &*ctx.ctl.proc_info,
+        &|id| {
+            ctx.with_db(|db| db.find_session(id))
+                .ok()
+                .flatten()
+                .map(|session| session.name)
+        },
+    )
 }
 
 /// Runs one browser tool call while watching the connection: a client that aborts cancels the

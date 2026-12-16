@@ -8,7 +8,44 @@ use tokio::sync::Notify;
 
 use super::access::{BrowserAgentAccess, Clock, Indicator};
 use super::tabs::{AgentTabs, Mirror};
-use crate::browser_webview::registry::LoadState;
+use crate::browser_webview::registry::{BrowserWebviewRegistry, LoadState};
+
+/// The one store of the agent's pins. The registry implements it, and eviction reads the same
+/// flag, so nothing the agent targets can be closed to make room.
+pub trait AgentPins: Send + Sync {
+    fn set_pin(&self, tab: &str, pinned: bool);
+    fn pinned_tabs(&self) -> Vec<String>;
+}
+
+/// Used where no registry is attached (the CLI daemon and the tests that do not need one).
+#[derive(Default)]
+struct LocalPins(Mutex<HashSet<String>>);
+
+impl AgentPins for LocalPins {
+    fn set_pin(&self, tab: &str, pinned: bool) {
+        let mut tabs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if pinned {
+            tabs.insert(tab.to_string());
+        } else {
+            tabs.remove(tab);
+        }
+    }
+
+    fn pinned_tabs(&self) -> Vec<String> {
+        let tabs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        tabs.iter().cloned().collect()
+    }
+}
+
+impl AgentPins for BrowserWebviewRegistry {
+    fn set_pin(&self, tab: &str, pinned: bool) {
+        self.set_agent_pin(tab, pinned);
+    }
+
+    fn pinned_tabs(&self) -> Vec<String> {
+        self.agent_pinned_tabs()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenedTab {
@@ -26,7 +63,6 @@ struct Popup {
 struct State {
     mirrors: HashMap<String, Mirror>,
     agent_tabs: HashMap<String, AgentTabs>,
-    pins: HashSet<String>,
     popups: HashMap<String, Popup>,
     locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     marks: HashMap<String, (String, LoadState)>,
@@ -37,6 +73,7 @@ struct State {
 pub struct BrowserAgentShared {
     pub access: BrowserAgentAccess,
     state: Mutex<State>,
+    pins: Mutex<Arc<dyn AgentPins>>,
     chord_registered: AtomicBool,
     popup_changed: Notify,
     activity: Notify,
@@ -61,6 +98,7 @@ impl BrowserAgentShared {
         Self {
             access,
             state: Mutex::new(State::default()),
+            pins: Mutex::new(Arc::new(LocalPins::default())),
             chord_registered: AtomicBool::new(false),
             popup_changed: Notify::new(),
             activity: Notify::new(),
@@ -69,6 +107,17 @@ impl BrowserAgentShared {
 
     fn with<T>(&self, update: impl FnOnce(&mut State) -> T) -> T {
         update(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub fn attach_pins(&self, pins: Arc<dyn AgentPins>) {
+        *self.pins.lock().unwrap_or_else(PoisonError::into_inner) = pins;
+    }
+
+    fn pin_store(&self) -> Arc<dyn AgentPins> {
+        self.pins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn set_mirror(&self, session: &str, mirror: Mirror) {
@@ -85,17 +134,33 @@ impl BrowserAgentShared {
         self.with(|state| state.agent_tabs.get(session).cloned().unwrap_or_default())
     }
 
+    /// The pin follows the target: the new target is pinned and the one it replaces is not.
     pub fn set_target(&self, session: &str, tab: &str, opened_by_agent: bool) {
-        self.with(|state| {
+        let previous = self.with(|state| {
             let tabs = state.agent_tabs.entry(session.to_string()).or_default();
-            tabs.target = Some(tab.to_string());
+            let previous = tabs.target.replace(tab.to_string());
             if opened_by_agent {
                 tabs.opened.insert(tab.to_string());
             }
+            previous
         });
+        let pins = self.pin_store();
+        if let Some(previous) = previous.filter(|previous| previous != tab) {
+            pins.set_pin(&previous, false);
+        }
+        pins.set_pin(tab, true);
+    }
+
+    /// The registry entry of a freshly created tab does not exist when `set_target` runs, so the
+    /// pin is applied again once the tab is live.
+    pub fn apply_pin(&self, session: &str, tab: &str) {
+        if self.agent_tabs(session).target.as_deref() == Some(tab) {
+            self.pin_store().set_pin(tab, true);
+        }
     }
 
     pub fn forget_tab(&self, session: &str, tab: &str) {
+        self.access.forget_tab(session, tab);
         self.with(|state| {
             if let Some(tabs) = state.agent_tabs.get_mut(session) {
                 if tabs.target.as_deref() == Some(tab) {
@@ -103,8 +168,8 @@ impl BrowserAgentShared {
                 }
                 tabs.opened.remove(tab);
             }
-            state.pins.remove(tab);
         });
+        self.pin_store().set_pin(tab, false);
     }
 
     pub fn session_of_tab(&self, tab: &str) -> Option<String> {
@@ -189,13 +254,11 @@ impl BrowserAgentShared {
     }
 
     pub fn pin(&self, tab: &str) {
-        self.with(|state| {
-            state.pins.insert(tab.to_string());
-        });
+        self.pin_store().set_pin(tab, true);
     }
 
     pub fn unpin_session(&self, session: &str) {
-        self.with(|state| {
+        let tabs: Vec<String> = self.with(|state| {
             let mut tabs: Vec<String> = state
                 .mirrors
                 .get(session)
@@ -204,18 +267,18 @@ impl BrowserAgentShared {
             if let Some(target) = state.agent_tabs.get(session).and_then(|t| t.target.clone()) {
                 tabs.push(target);
             }
-            for tab in tabs {
-                state.pins.remove(&tab);
-            }
+            tabs
         });
+        let pins = self.pin_store();
+        for tab in tabs {
+            pins.set_pin(&tab, false);
+        }
     }
 
     pub fn pinned(&self) -> Vec<String> {
-        self.with(|state| {
-            let mut pins: Vec<String> = state.pins.iter().cloned().collect();
-            pins.sort();
-            pins
-        })
+        let mut pins = self.pin_store().pinned_tabs();
+        pins.sort();
+        pins
     }
 
     #[allow(dead_code)]
@@ -230,10 +293,13 @@ impl BrowserAgentShared {
         self.with(|state| {
             state.mirrors.clear();
             state.agent_tabs.clear();
-            state.pins.clear();
             state.popups.clear();
             state.marks.clear();
         });
+        let pins = self.pin_store();
+        for tab in pins.pinned_tabs() {
+            pins.set_pin(&tab, false);
+        }
     }
 
     pub fn session_lock(&self, session: &str) -> Arc<tokio::sync::Mutex<()>> {

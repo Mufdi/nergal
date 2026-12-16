@@ -920,6 +920,11 @@ pub fn run() {
                 ctl_bridge.clone(),
             ));
             let browser_shared = Arc::new(browser_agent::shared::BrowserAgentShared::new());
+            browser_shared.attach_pins(
+                app.state::<Arc<browser_webview::registry::BrowserWebviewRegistry>>()
+                    .inner()
+                    .clone(),
+            );
             app.manage(Arc::new(browser_agent::hooks::BrowserAgentHooks::new(
                 browser_shared.clone(),
                 Arc::new(browser_webview::commands::TauriEmitter(app_handle.clone())),

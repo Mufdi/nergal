@@ -138,22 +138,16 @@ fn bidi_and_control_characters_are_spelled_out_in_the_summary() {
 }
 
 #[tokio::test]
-async fn a_made_up_browser_tool_name_is_logged_bounded_even_with_the_permission_off() {
+async fn a_made_up_browser_tool_name_is_an_unknown_tool_and_writes_no_row() {
     let rig = rig();
     let name = format!("browser_{}\u{202E}", "n".repeat(2 * 1024 * 1024));
 
-    rig.tool(&name, json!({"url": "u".repeat(2 * 1024 * 1024)}))
+    let response = rig
+        .dispatch(Some("s1"), true, &name, json!({"url": "u"}))
         .await;
 
-    let rows = rig.env.rows();
-    assert_eq!(rows.len(), 1, "{}", rows.len());
-    assert!(
-        rows[0].command.chars().count() <= 64 * 6,
-        "{}",
-        rows[0].command.len()
-    );
-    assert!(!rows[0].command.contains('\u{202E}'));
-    assert!(rows[0].args_summary.chars().count() <= 400);
+    assert_eq!(response.error.map(|error| error.code), Some(-32601));
+    assert!(rig.env.rows().is_empty());
 }
 
 #[tokio::test]

@@ -8,7 +8,9 @@ use super::commands::BrowserEnv;
 use super::crash_budget::crash_page_url;
 use super::focus::{FocusEffect, FocusEvent};
 use super::host::{ChildEvents, CreateSpec, PageEvent};
-use super::page_events::{EMIT_INTERVAL, MAX_URL_BYTES, PageEventCoalescer, Submit};
+use super::page_events::{
+    EMIT_INTERVAL, MAX_URL_BYTES, PageEventCoalescer, Submit, truncate_title,
+};
 use super::registry::CreationVerdict;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +88,9 @@ impl ChildEvents for ChildEventSink {
         }
         if event.url.len() > MAX_URL_BYTES {
             return;
+        }
+        if let Some(title) = &event.title {
+            registry.set_page_title(&event.tab_id, &truncate_title(title));
         }
         registry.adopt_page_url(&event.tab_id, &event.url);
         let was_loading = registry

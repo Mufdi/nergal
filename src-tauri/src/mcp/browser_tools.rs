@@ -15,7 +15,7 @@ pub fn browser_tool_definitions() -> Vec<Value> {
 }
 
 pub(crate) fn is_browser_call(name: Option<&str>) -> bool {
-    name.is_some_and(|name| name.starts_with("browser_"))
+    name.is_some_and(tools::is_browser_tool)
 }
 
 /// One browser tool call: identity, the runner, the activity row and the MCP result shape.

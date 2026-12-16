@@ -194,6 +194,35 @@ impl BrowserAgentAccess {
         }
     }
 
+    /// Refreshes the lease of `tab` only while `generation` is still the live one. A Stop that
+    /// landed after the admission has already drained the leases, so the caller that just took
+    /// the host lease must give it back when this returns false.
+    pub fn confirm_lease(&self, session: &str, tab: &str, generation: u64) -> bool {
+        let now = self.clock.now();
+        self.with(|sessions| {
+            let Some(state) = sessions
+                .get_mut(session)
+                .filter(|state| state.on && state.generation == generation)
+            else {
+                return false;
+            };
+            state.leases.insert(tab.to_string(), now);
+            true
+        })
+    }
+
+    pub fn forget_tab(&self, session: &str, tab: &str) {
+        self.with(|sessions| {
+            let Some(state) = sessions.get_mut(session) else {
+                return;
+            };
+            if state.acting.as_deref() == Some(tab) {
+                state.acting = None;
+            }
+            state.leases.remove(tab);
+        });
+    }
+
     pub fn acting_tab(&self, session: &str, now: Instant) -> Option<String> {
         self.with(|sessions| {
             let state = sessions.get(session)?;

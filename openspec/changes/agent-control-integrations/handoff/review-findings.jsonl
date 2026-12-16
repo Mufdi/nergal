@@ -84,3 +84,6 @@
 {"type": "finding", "id": "VER3-2", "reviewer": "verify", "round": 3, "model": "opus", "at": "2026-12-16T19:39:21", "severity": "nit", "title": "`vault_root` relativo se acepta y se guarda relativo"}
 {"type": "finding", "id": "VER3-3", "reviewer": "verify", "round": 3, "model": "opus", "at": "2026-12-16T19:39:21", "severity": "nit", "title": "El recorrido sin symlinks pide permiso de lectura en cada carpeta"}
 {"type": "run", "reviewer": "verify", "round": 3, "model": "opus", "at": "2026-12-16T19:39:21", "verdict": "PASS", "findings": 3}
+{"type": "verdict", "id": "VER3-1", "verdict": "fixed", "note": "Link-free create walk, absolute vault_root rule, O_PATH folders; tests red first", "commit": "a37f61c8", "at": "2026-12-16T20:17:07"}
+{"type": "verdict", "id": "VER3-2", "verdict": "fixed", "note": "Link-free create walk, absolute vault_root rule, O_PATH folders; tests red first", "commit": "a37f61c8", "at": "2026-12-16T20:17:07"}
+{"type": "verdict", "id": "VER3-3", "verdict": "fixed", "note": "Link-free create walk, absolute vault_root rule, O_PATH folders; tests red first", "commit": "a37f61c8", "at": "2026-12-16T20:17:07"}

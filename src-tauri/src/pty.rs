@@ -2621,12 +2621,16 @@ pub fn reinject_pinned_note(
         _ => return Err("note is outside the configured vault".to_string()),
     }
     let body = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let name = std::path::Path::new(&path)
+    let block = reinject_note_block(std::path::Path::new(&path), &body);
+    write_session_data(&state, &session_id, &block)
+}
+
+pub(crate) fn reinject_note_block(path: &std::path::Path, body: &str) -> String {
+    let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.clone());
-    let block = format!("\n{}\n", build_reinject_block(&name, &body));
-    write_session_data(&state, &session_id, &block)
+        .unwrap_or_else(|| path.display().to_string());
+    format!("\n{}\n", build_reinject_block(&name, body))
 }
 
 /// Stash a prompt to submit when the session's PTY spawns. The deep-link

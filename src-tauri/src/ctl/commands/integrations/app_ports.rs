@@ -367,4 +367,15 @@ impl AppPort for TauriApp {
             .ok_or_else(|| "templates watcher state unavailable".to_string())?;
         state.rewatch(dir, self.app.clone()).map_err(error_text)
     }
+
+    fn rebuild_pin_watcher(&self) {
+        let (Some(db), Some(watcher)) = (
+            self.app.try_state::<SharedDb>(),
+            self.app
+                .try_state::<crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState>(),
+        ) else {
+            return;
+        };
+        crate::commands::rebuild_pinned_watcher(&db, &watcher, &self.app);
+    }
 }

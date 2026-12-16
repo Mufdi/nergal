@@ -10,11 +10,16 @@ use crate::mcp::{CallerInfo, DaemonContext};
 mod agents;
 pub mod app_ports;
 mod browser;
+mod crosssession;
 mod hooks;
+mod obsidian;
 pub mod ports;
 mod rows;
+mod scratchpad;
 mod session_info;
+mod summary;
 mod updates;
+mod vault;
 
 const TEXT_CAP: usize = 20_000;
 
@@ -44,6 +49,18 @@ pub async fn dispatch(
     if let Some(done) = updates::run(name, ctx, caller, args, pin).await {
         return Some(done);
     }
+    if let Some(done) = scratchpad::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = summary::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = obsidian::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = crosssession::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
     browser::run(name, ctx, caller, args, pin).await
 }
 
@@ -57,6 +74,12 @@ pub async fn precheck(
         "updater.download" => updates::precheck_download(ctx, args),
         "browser.kill-port" => browser::precheck_kill(ctx, caller, args).await,
         "settings.set" => super::settings::validate(args).map(|_| PrecheckOutcome::default()),
+        "scratchpad.write" => scratchpad::precheck_write(ctx, args).await,
+        "crosssession.clear" => crosssession::precheck_clear(args),
+        "obsidian.config-set" => match obsidian::precheck(name, ctx, args).await {
+            Some(done) => done,
+            None => Ok(PrecheckOutcome::default()),
+        },
         _ => Ok(PrecheckOutcome::default()),
     }
 }

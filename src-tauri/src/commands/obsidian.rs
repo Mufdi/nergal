@@ -116,8 +116,22 @@ pub fn obsidian_pre_bootstrap(
     workspace_id: String,
 ) -> Result<Option<PreBootstrap>, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
-    let own = crate::obsidian::config::resolve(&workspace_id, |wid| db.get_obsidian_config(wid))
-        .map_err(|e| e.to_string())?;
+    let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
+    pre_bootstrap_core(&db, &workspace_id, &overrides)
+}
+
+pub(crate) fn pre_bootstrap_core(
+    db: &crate::db::Database,
+    workspace_id: &str,
+    overrides: &std::path::Path,
+) -> Result<Option<PreBootstrap>, String> {
+    let workspace_id = workspace_id.to_string();
+    let own = crate::obsidian::config::resolve_with(
+        &workspace_id,
+        |wid| db.get_obsidian_config(wid),
+        overrides,
+    )
+    .map_err(|e| e.to_string())?;
     let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
     let workspace_name = workspaces
         .iter()
@@ -137,8 +151,12 @@ pub fn obsidian_pre_bootstrap(
         if w.id == workspace_id {
             continue;
         }
-        let resolved = crate::obsidian::config::resolve(&w.id, |wid| db.get_obsidian_config(wid))
-            .map_err(|e| e.to_string())?;
+        let resolved = crate::obsidian::config::resolve_with(
+            &w.id,
+            |wid| db.get_obsidian_config(wid),
+            overrides,
+        )
+        .map_err(|e| e.to_string())?;
         if let Some(root) = resolved.vault_root.clone() {
             return Ok(Some(PreBootstrap {
                 expected_path: project_index_for(&root, &workspace_name),
@@ -348,7 +366,7 @@ pub fn obsidian_quick_capture(
 
 /// Read the full pin union from the DB and rewatch it (N2 hot reload). Logged,
 /// never fatal — a watcher hiccup must not fail the pin/unpin itself.
-fn rebuild_pinned_watcher(
+pub(crate) fn rebuild_pinned_watcher(
     db: &SharedDb,
     watcher: &crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState,
     app: &AppHandle,
@@ -477,7 +495,7 @@ fn read_note_guarded(vault_root: &std::path::Path, path: &str) -> Result<String,
 /// Resolve a wikilink target to the first matching `.md` under `vault_root`:
 /// a vault-relative path match (when the name is path-qualified) else a
 /// case-insensitive filename-stem match. Pure core for `resolve_vault_note`.
-fn resolve_note_in_vault(vault_root: &std::path::Path, name: &str) -> Option<String> {
+pub(crate) fn resolve_note_in_vault(vault_root: &std::path::Path, name: &str) -> Option<String> {
     let cleaned = name.trim().trim_start_matches('/');
     let cleaned = cleaned.strip_suffix(".md").unwrap_or(cleaned);
     let want_path = cleaned.to_lowercase();

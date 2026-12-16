@@ -91,6 +91,7 @@ pub trait AppPort: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
     fn scratchpad_own_writes(&self) -> Arc<crate::scratchpad::OwnWriteHashes>;
     fn rewatch_templates(&self, dir: Option<PathBuf>) -> Result<(), String>;
+    fn rebuild_pin_watcher(&self) {}
 }
 
 #[derive(Clone)]

@@ -44,12 +44,17 @@ impl QuickCaptureWriter {
                 .with_context(|| format!("writing inbox header to {}", path.display()))?;
         }
         let tag = tag.unwrap_or("nergal-inbox");
-        let block = format!(
-            "\n\n## {}\n{}\n\n#{}\n",
-            human_timestamp_local(),
-            text.trim_end(),
-            tag
-        );
+        // An empty tag is the agent-control form: the capture ends with the text it was given.
+        let block = if tag.is_empty() {
+            format!("\n\n## {}\n{}\n", human_timestamp_local(), text.trim_end())
+        } else {
+            format!(
+                "\n\n## {}\n{}\n\n#{}\n",
+                human_timestamp_local(),
+                text.trim_end(),
+                tag
+            )
+        };
         file.write_all(block.as_bytes())
             .with_context(|| format!("appending to {}", path.display()))?;
         file.sync_all().ok();

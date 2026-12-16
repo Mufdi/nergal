@@ -120,9 +120,31 @@ pub fn scratchpad_write_tab(
     state: State<'_, ScratchpadState>,
 ) -> Result<(), String> {
     let root = state.current_root();
-    let hash = write_note(&root, &tab_id, &content).map_err(|e| e.to_string())?;
-    state.own_writes.record(&tab_id, hash);
-    Ok(())
+    scratchpad_write_core(&root, &tab_id, &content, false, Some(&state.own_writes))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// `own_writes` is `None` for a write the editor did not make: recording its hash would make the
+/// watcher swallow the change event a cached tab needs to show it.
+pub fn scratchpad_write_core(
+    root: &std::path::Path,
+    tab_id: &str,
+    content: &str,
+    append: bool,
+    own_writes: Option<&OwnWriteHashes>,
+) -> anyhow::Result<[u8; 32]> {
+    let hash = if append {
+        let mut text = read_note(root, tab_id)?;
+        text.push_str(content);
+        write_note(root, tab_id, &text)?
+    } else {
+        write_note(root, tab_id, content)?
+    };
+    if let Some(own_writes) = own_writes {
+        own_writes.record(tab_id, hash);
+    }
+    Ok(hash)
 }
 
 #[tauri::command]

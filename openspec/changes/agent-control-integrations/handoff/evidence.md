@@ -57,3 +57,32 @@ Red-first was run for the masking and invisible-character tests against the prev
 ### Ruling: locked keymap and appearance handler tests seed the saved baseline (ADV1-2, 2026-12-16)
 
 The adversarial review (ADV1-2) found that `keymap.*` and `theme.custom-*` built their write from the Settings draft (`configAtom`), so an agent command persisted the user's unsaved Settings edits. The locked `keymapHandlers.test.ts` (`withOverrides`) and `appearanceHandlers.test.ts` (`withConfig`) seeded only `configAtom`, which encoded the defect. Orchestrator ruling: both helpers also seed `configBaselineAtom` with the same value (additive, no assertion changed); both files re-locked. The handlers now read the baseline, save it, and apply only the touched action or theme to the draft. New test `src/lib/ctl/ctlConfigDraft.test.ts` covers a draft that differs from the baseline. Task 11.7 [x].
+
+
+## Build (FRI-701)
+
+Scope: tasks 5.2, 5.4, 6.2, 6.4, 7.2 (scratchpad, AI summaries, Obsidian with the vault rules, cross-session). Groups 8 and 9 are FRI-702.
+
+What landed:
+- `integrations/{scratchpad,summary,obsidian,crosssession,vault}.rs`: the 9 scratchpad, 5 summary, 14 obsidian and 9 crosssession commands plus the internal frontend row `scratchpad.editors`, wired into `rows.rs`, `dispatch` and `precheck` (`scratchpad.write`, `obsidian.config-set`, `crosssession.clear`).
+- Cores extracted: `scratchpad_write_core` (append mode, own-write registry optional), `SummarySettings::from_config`, `summary_set_core`, `summary_set_project_disabled_core`, `mark_thread_seen_core`, `pre_bootstrap_core`, `injection_tier_core`, `pty::reinject_note_block`, `obsidian::config::resolve_with` and `override_fields` (the override file path comes from `PathsPort`). `AppPort::rebuild_pin_watcher` is a new default-no-op method implemented by `TauriApp`.
+- TS: `mountedEditors.ts` registry, `scratchpadHandlers.ts`, `...scratchpadHandlers` in `handlers.ts`, `scratchpad.editors` in `frontend-commands.json`, `registerMountedEditor` in the `ScratchpadEditor.tsx` mount effect (released in cleanup), test `src/components/scratchpad/scratchpadEditorMount.test.ts` (React 19 `act` + `createRoot` + happy-dom).
+
+Checks: `cargo clippy --all-targets -- -D warnings` clean (only the pre-existing `pulldown-cmark` manifest warning); `cargo test --lib` 4550 passed, 22 failed, 6 ignored (baseline 4476 / 96, so 74 turned green and none regressed); `rtk proxy cargo fmt --check` clean; `tsc --noEmit` clean; vitest 2632 passed, 1 failed (`handlers.test.ts`, the additive ruling below).
+
+Remaining red tests and owners:
+- FRI-702 (the `linear.*` commands are not registered yet): `domain_refresh_tests::{a_failure_emits_nothing, a_posted_comment_and_a_close_out_emit_the_linear_domain, a_read_emits_nothing, linear_field_writes_and_the_closed_out_markers_emit_the_linear_domain, linear_session_binding_commands_emit_the_linear_domain}`, `dto_tests::{every_read_result_is_snake_case, the_status_result_holds_snake_case_names}`, `multiline_tests::the_comment_dialog_carries_one_block_line_and_leaves_the_other_details_alone`, `reads_tests::a_read_never_asks`, `ctl::integrations_budget_tests::{a_caller_who_leaves_during_a_network_write_does_not_stop_it, a_long_close_out_over_mcp_answers_still_running_and_settles, an_mcp_budget_too_short_to_confirm_expires_and_posts_nothing, every_backend_command_declares_an_allowance_of_20_30_or_60_seconds, the_allowance_follows_the_class_of_the_command}`, `ctl::redact::integrations_tests::{a_long_comment_is_shown_whole_in_the_dialog_payload, an_oversized_text_is_refused_before_any_dialog_in_both_modes}`.
+- Closing set, green when the 35 `linear.*` rows exist (FRI-702): `mod_tests::{the_102_names_are_present_unique_and_match_the_pattern, the_always_set_is_pinned, the_depends_set_is_pinned, read_only_commands_are_never_destructive_and_flagged_read_only, every_schema_uses_only_supported_keywords}`. Each fails only on a missing `linear.*` name.
+- Needs a ruling (orchestrator): `mod_tests::frontend_commands_json_equals_the_registry_frontend_rows`. With `scratchpad.editors` added to both sides the only difference left is `session.open` and `session.close`: they are in `frontend-commands.json` (the window handles them) but their registry rows are `Executor::Backend`, so the locked equality cannot hold. Either the test filters those two names or the json drops them.
+- Needs a ruling (orchestrator): `src/lib/ctl/handlers.test.ts` fails "lists every frontend command" until `EXPECTED` gains one line, `  "scratchpad.editors",` after `  "notification.clear",` (additive, same shape as the FRI-700 ruling). The two other tests of that file pass.
+
+Deviations and readings:
+- `obsidian.quick-capture` writes no `#nergal-inbox` tag line: the locked test requires the note to end with the captured text. `QuickCaptureWriter::append` treats an empty tag as "no tag line"; the Tauri command still passes `None` and keeps the tag.
+- The quick-capture append keeps `O_APPEND` on the vetted canonical path instead of `write_no_follow` (which truncates); the new project note goes through `fs_guard::write_no_follow` (the shared `create_project_note_at` now does).
+- Cores take a root path and an optional registry instead of `ScratchpadState`, because the ctl runtime has only `PathsPort` and `AppPort::scratchpad_own_writes`. A ctl write forgets the tab's own-write hashes so the watcher event reaches a cached tab.
+- `scratchpad.write` asks the frontend for `scratchpad.editors` in the precheck (replace only, before the dialog) and again in the executor (both modes). `frontend_unavailable` passes; any other frontend error is `note_open`.
+- `scratchpad.restore` answers `unknown_tab` when the trash holds no copy of the id (also for an id that is already live).
+- Obsidian read, pin and reinject tools take the stored or overridden `vault_root`; every path goes through `vault::resolve` (protected roots, home dot-entries, `.git` and `.obsidian`, `.md` for notes). `obsidian.templates` refuses a templates folder outside the vault. `default_pinned_note_paths` entries and pins are stored as the canonical resolved path.
+- Read results reuse the existing structs: they already serialize in snake_case, so no new DTO was needed.
+
+Walk-only: real keyring write of `summary.set-api-key`, Scratchpad editor refusing a write while a note is open in the window, `obsidian.pin` refreshing the pin chips, and `crosssession.send` delivering into a live session.

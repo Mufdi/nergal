@@ -20,6 +20,7 @@ import { layoutHandlers } from "./layoutHandlers";
 import { keymapHandlers } from "./keymapHandlers";
 import { appearanceHandlers } from "./appearanceHandlers";
 import { notificationHandlers } from "./notificationHandlers";
+import { scratchpadHandlers } from "./scratchpadHandlers";
 import { runUiAction } from "./uiAction";
 import type { CtlHandlers } from "./runRequest";
 
@@ -119,6 +120,7 @@ export const ctlHandlers: CtlHandlers = {
   ...keymapHandlers,
   ...appearanceHandlers,
   ...notificationHandlers,
+  ...scratchpadHandlers,
   ...internalHandlers,
   "ui.action": runUiAction,
 };

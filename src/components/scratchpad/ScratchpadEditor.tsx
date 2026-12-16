@@ -21,6 +21,7 @@ import {
 import { appStore } from "@/stores/jotaiStore";
 import { useCodeMirrorMentionPicker } from "@/hooks/useCodeMirrorMentionPicker";
 import { obsidianWikilinkClickExtension } from "./obsidianWikilinkExtension";
+import { registerMountedEditor } from "./mountedEditors";
 
 const AUTOSAVE_DEBOUNCE_MS = 300;
 
@@ -85,6 +86,7 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
 
     let cancelled = false;
     const container = containerRef.current;
+    const releaseMounted = registerMountedEditor(tabId);
 
     (async () => {
       await loadTabContentIfNeeded(tabId);
@@ -138,6 +140,7 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
 
     return () => {
       cancelled = true;
+      releaseMounted();
       if (autosaveRef.current) {
         clearTimeout(autosaveRef.current);
         autosaveRef.current = null;

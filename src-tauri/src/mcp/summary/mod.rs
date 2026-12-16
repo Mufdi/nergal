@@ -22,7 +22,7 @@ use async_trait::async_trait;
 pub use secret::{clear_api_key, has_api_key, load_api_key, store_api_key};
 
 use crate::agents::{HeadlessOutput, HeadlessPrintCommand};
-use crate::config::{Config, SummaryBackend, SummaryConfig};
+use crate::config::{Config, ConfigHandle, SummaryBackend, SummaryConfig};
 use agent_cli::AgentCliBackend;
 use api_key::ApiKeyBackend;
 
@@ -171,16 +171,52 @@ pub struct SummarySettings {
     pub disabled_projects: Vec<String>,
 }
 
+impl SummarySettings {
+    pub fn from_config(cfg: SummaryConfig, has_api_key: bool) -> Self {
+        Self {
+            backend: cfg.backend,
+            agent_command: cfg.agent_command,
+            api_base_url: cfg.api_base_url,
+            api_model: cfg.api_model,
+            has_api_key,
+            disabled_projects: cfg.disabled_projects,
+        }
+    }
+}
+
 #[tauri::command]
 pub fn summary_get_settings() -> Result<SummarySettings, String> {
-    let cfg = Config::load().summary;
-    Ok(SummarySettings {
-        backend: cfg.backend,
-        agent_command: cfg.agent_command,
-        api_base_url: cfg.api_base_url,
-        api_model: cfg.api_model,
-        has_api_key: has_api_key().unwrap_or(false),
-        disabled_projects: cfg.disabled_projects,
+    Ok(SummarySettings::from_config(
+        Config::load().summary,
+        has_api_key().unwrap_or(false),
+    ))
+}
+
+/// Fields left `None` keep their stored value; `Some(None)` clears an optional one.
+#[derive(Default)]
+pub struct SummaryPatch {
+    pub backend: Option<SummaryBackend>,
+    pub agent_command: Option<Option<String>>,
+    pub api_base_url: Option<Option<String>>,
+    pub api_model: Option<Option<String>>,
+}
+
+pub fn summary_set_core(handle: &ConfigHandle, patch: SummaryPatch) -> Result<(), String> {
+    handle.update(|config| {
+        let summary = &mut config.summary;
+        if let Some(backend) = patch.backend {
+            summary.backend = backend;
+        }
+        if let Some(value) = patch.agent_command {
+            summary.agent_command = value;
+        }
+        if let Some(value) = patch.api_base_url {
+            summary.api_base_url = value;
+        }
+        if let Some(value) = patch.api_model {
+            summary.api_model = value;
+        }
+        Ok(())
     })
 }
 
@@ -194,29 +230,42 @@ pub fn summary_set_settings(
     api_base_url: Option<String>,
     api_model: Option<String>,
 ) -> Result<(), String> {
-    Config::update(|config| {
-        config.summary.backend = backend;
-        config.summary.agent_command = agent_command;
-        config.summary.api_base_url = api_base_url;
-        config.summary.api_model = api_model;
-        Ok(())
-    })
+    summary_set_core(
+        &ConfigHandle::app(),
+        SummaryPatch {
+            backend: Some(backend),
+            agent_command: Some(agent_command),
+            api_base_url: Some(api_base_url),
+            api_model: Some(api_model),
+        },
+    )
 }
 
-/// Per-project opt-out: add/remove a project from `disabled_projects`.
-#[tauri::command]
-pub fn summary_set_project_disabled(project_path: String, disabled: bool) -> Result<(), String> {
-    let key = Config::canonicalize_project_path(std::path::Path::new(&project_path));
-    Config::update(|config| {
+/// Per-project opt-out: add/remove a project from `disabled_projects`. Returns the
+/// canonical key the list holds.
+pub fn summary_set_project_disabled_core(
+    handle: &ConfigHandle,
+    project_path: &str,
+    disabled: bool,
+) -> Result<String, String> {
+    let key = Config::canonicalize_project_path(std::path::Path::new(project_path));
+    let stored = key.clone();
+    handle.update(move |config| {
         let list = &mut config.summary.disabled_projects;
-        let present = list.iter().any(|p| p == &key);
+        let present = list.iter().any(|p| p == &stored);
         if disabled && !present {
-            list.push(key);
+            list.push(stored);
         } else if !disabled && present {
-            list.retain(|p| p != &key);
+            list.retain(|p| p != &stored);
         }
         Ok(())
-    })
+    })?;
+    Ok(key)
+}
+
+#[tauri::command]
+pub fn summary_set_project_disabled(project_path: String, disabled: bool) -> Result<(), String> {
+    summary_set_project_disabled_core(&ConfigHandle::app(), &project_path, disabled).map(|_| ())
 }
 
 #[tauri::command]

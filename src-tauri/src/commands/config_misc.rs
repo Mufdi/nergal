@@ -129,12 +129,20 @@ pub fn get_context_injection_tier(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<String, String> {
+    Ok(injection_tier_core(&agents, &db, &session_id))
+}
+
+pub(crate) fn injection_tier_core(
+    agents: &AgentRuntimeState,
+    db: &SharedDb,
+    session_id: &str,
+) -> String {
     let agent_id = agents
-        .resolve(&session_id)
+        .resolve(session_id)
         .or_else(|| {
             db.lock()
                 .ok()
-                .and_then(|g| g.find_session(&session_id).ok().flatten())
+                .and_then(|g| g.find_session(session_id).ok().flatten())
                 .and_then(|s| AgentId::new(&s.agent_id).ok())
         })
         .unwrap_or_else(AgentId::claude_code);
@@ -143,7 +151,7 @@ pub fn get_context_injection_tier(
         .get(&agent_id)
         .map(|a| a.context_injection())
         .unwrap_or(crate::agents::ContextInjection::Unsupported);
-    Ok(tier.as_wire().to_string())
+    tier.as_wire().to_string()
 }
 
 #[cfg(test)]

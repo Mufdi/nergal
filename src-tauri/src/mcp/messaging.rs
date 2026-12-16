@@ -362,7 +362,7 @@ pub fn schedule_ready_drain_for_app(app: &tauri::AppHandle, session_id: &str) {
     );
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     // A far-future sentinel on a pre-epoch clock (rather than 0): a 0 here would
     // make every thread's `deadline_at = now + N` tiny and the sweeper would
     // close all active threads the instant the clock recovers (security review).
@@ -1022,13 +1022,16 @@ pub fn cross_session_mark_seen(
     db: tauri::State<'_, crate::db::SharedDb>,
     thread_id: String,
 ) -> Result<(), String> {
-    db.lock()
-        .map_err(|_| "db lock poisoned".to_string())?
-        .mark_cross_session_human_seen(&thread_id, now_secs())
-        .map_err(|e| format!("{e:#}"))?;
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    mark_thread_seen_core(&guard, &thread_id).map_err(|e| format!("{e:#}"))?;
+    drop(guard);
     use tauri::Emitter;
     let _ = app.emit("crossmsg:human-seen", json!({ "thread_id": thread_id }));
     Ok(())
+}
+
+pub(crate) fn mark_thread_seen_core(db: &crate::db::Database, thread_id: &str) -> Result<()> {
+    db.mark_cross_session_human_seen(thread_id, now_secs())
 }
 
 #[tauri::command]
@@ -1083,7 +1086,8 @@ pub fn clear_conversations_and_emit(
     Ok(deleted)
 }
 
-/// Tauri command only: an agent must never delete another session's history.
+/// No dedicated MCP tool clears history; the generic `ctl` tool reaches it as
+/// `crosssession.clear`, which always asks the user first.
 #[tauri::command]
 pub fn cross_session_clear_conversations(
     app: tauri::AppHandle,

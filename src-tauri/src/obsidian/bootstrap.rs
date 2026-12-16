@@ -41,7 +41,8 @@ pub fn create_project_note_at(
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     let body = render_template(workspace_name, workspace_path);
-    std::fs::write(target, body).with_context(|| format!("writing {}", target.display()))?;
+    crate::fs_guard::write_no_follow(target, body.as_bytes())
+        .with_context(|| format!("writing {}", target.display()))?;
     Ok(ProjectNoteOutcome {
         path: target.to_path_buf(),
         created: true,

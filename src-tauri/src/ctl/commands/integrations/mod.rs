@@ -130,3 +130,18 @@ mod skill_text_tests;
 
 #[cfg(test)]
 mod ports_wiring_tests;
+
+#[cfg(test)]
+mod scratchpad_tests;
+
+#[cfg(test)]
+mod summary_tests;
+
+#[cfg(test)]
+mod vault_tests;
+
+#[cfg(test)]
+mod obsidian_tests;
+
+#[cfg(test)]
+mod crosssession_tests;

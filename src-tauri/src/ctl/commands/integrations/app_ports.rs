@@ -352,4 +352,19 @@ impl AppPort for TauriApp {
             tracing::warn!("emit {event} failed: {error}");
         }
     }
+
+    fn scratchpad_own_writes(&self) -> Arc<crate::scratchpad::OwnWriteHashes> {
+        self.app
+            .try_state::<crate::scratchpad::commands::ScratchpadState>()
+            .map(|state| state.own_writes.clone())
+            .unwrap_or_default()
+    }
+
+    fn rewatch_templates(&self, dir: Option<PathBuf>) -> Result<(), String> {
+        let state = self
+            .app
+            .try_state::<crate::obsidian::templates_watcher::TemplatesWatcherState>()
+            .ok_or_else(|| "templates watcher state unavailable".to_string())?;
+        state.rewatch(dir, self.app.clone()).map_err(error_text)
+    }
 }

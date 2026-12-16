@@ -89,6 +89,8 @@ pub trait AppPort: Send + Sync {
     fn checked_assets(&self) -> Vec<CheckedAsset>;
     fn refresh_codex_trust(&self);
     fn emit(&self, event: &str, payload: Value);
+    fn scratchpad_own_writes(&self) -> Arc<crate::scratchpad::OwnWriteHashes>;
+    fn rewatch_templates(&self, dir: Option<PathBuf>) -> Result<(), String>;
 }
 
 #[derive(Clone)]
@@ -221,6 +223,14 @@ impl AppPort for NoopPorts {
     fn refresh_codex_trust(&self) {}
 
     fn emit(&self, _event: &str, _payload: Value) {}
+
+    fn scratchpad_own_writes(&self) -> Arc<crate::scratchpad::OwnWriteHashes> {
+        Arc::default()
+    }
+
+    fn rewatch_templates(&self, _dir: Option<PathBuf>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 impl IntegrationPorts {

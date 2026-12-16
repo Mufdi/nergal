@@ -21,3 +21,8 @@ a42d82e25061a46d2d1a6f92bb2258c195aa16c9  src-tauri/src/ctl/redact_integrations_
 c562ebffe59ca73733595d2c671c92b0635d06dc  src/lib/ctl/scratchpadHandlers.test.ts
 0d561681c69eff6ef51aa05a9e26b62d4e727504  src/stores/scratchpadCtlWrite.test.ts
 d450f06ddf1ac0a0c5ea80243117d2ec5ce9ca80  src/lib/ctl/handlers.test.ts
+d76d50989e33b3ae66f0674d901a98189a8ce546  src-tauri/src/ctl/commands/integrations/scratchpad_tests.rs
+7081e8f9d3ef5f5af1327e086cfb636a689b3ec1  src-tauri/src/ctl/commands/integrations/summary_tests.rs
+0a3c6458b78758f83ec07ebd1ae4d5f6f591527c  src-tauri/src/ctl/commands/integrations/vault_tests.rs
+970746b743dc27d6d827dc8030388aa81d0cbf5c  src-tauri/src/ctl/commands/integrations/obsidian_tests.rs
+604983d32d9bdcbd0945bab4506636202dabd3c4  src-tauri/src/ctl/commands/integrations/crosssession_tests.rs

@@ -34,6 +34,12 @@
       "date": "2026-12-15",
       "findings": "B0 repair f1150706: 103 Pending(FRI-690) rows (93 + 10 cross_session; plan missed cross_session_set_enabled -> Covered(settings.set)); false claims corrected (confine.rs exists, maxLength exists, DetailLine.block replaces full_text, confirm_args_for, Precheck::Integration(&str)); send-issue via session_ops::send; dev-port filter. Re-triaged XL; user chose split FRI-700 base/settings/frontend executors/small domains, FRI-701 scratchpad/summaries/Obsidian/cross-session, FRI-702 Linear + ledger closure (last); user accepted the 4 unsettled planner decisions",
       "iprev": "REVISE at cap (3 rounds), last findings applied"
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T22:00:00",
+      "tool": "review-findings.py add",
+      "notes": "parse() counts column-0 numbered lines inside an Important finding as new findings: the 3 numbered scenario steps of ADV1-2 became ADV1-3..5 (marked duplicate). Review prompts now ask for - bullets inside findings."
     }
   ]
 }

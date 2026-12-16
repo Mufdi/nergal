@@ -541,3 +541,44 @@ async fn a_non_text_summary_command_is_refused_before_any_dialog() {
     }
     assert_eq!(ig.gf.prompts(), 0);
 }
+
+#[tokio::test]
+async fn a_relative_vault_root_is_refused_and_never_stored() {
+    let (ig, vault) = world_with(FREE);
+
+    // "src" exists relative to the test working directory, so only the absolute-path rule can refuse it.
+    for relative in ["Vault", "src"] {
+        let out = config_set(&ig, json!({"vault_root": relative})).await;
+
+        assert_eq!(reason(&out), "path_denied", "{relative}: {out}");
+        assert!(
+            out["error"]["message"].to_string().contains("vault_root"),
+            "{relative}: {out}"
+        );
+        assert_eq!(
+            stored(&ig).unwrap().vault_root.as_deref(),
+            Some(text(&vault).as_str())
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn create_project_note_refuses_a_parent_swapped_for_a_link() {
+    let (ig, vault) = world_with(FREE);
+    let outside = tempfile::tempdir().unwrap();
+    let target = vault.join("Swapped").join("index.md");
+    let canonical = dunce::canonicalize(&vault).unwrap();
+    std::os::unix::fs::symlink(outside.path(), canonical.join("Swapped")).unwrap();
+
+    let out = ig
+        .run(
+            &caller("S1"),
+            "obsidian.create-project-note",
+            json!({"workspace_id": "W1", "target_path": text(&target)}),
+        )
+        .await;
+
+    assert_eq!(reason(&out), "path_denied", "{out}");
+    assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}

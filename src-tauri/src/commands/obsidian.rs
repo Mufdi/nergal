@@ -271,7 +271,7 @@ pub fn obsidian_create_project_note(
 
     let expanded = crate::obsidian::config::expand_home(&target_path);
     let target = std::path::Path::new(&expanded);
-    let outcome = crate::obsidian::bootstrap::create_project_note_at(
+    let outcome = crate::obsidian::bootstrap::create_project_note_in_vault(
         target,
         &workspace_name,
         &workspace_path,

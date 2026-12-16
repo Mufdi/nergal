@@ -513,6 +513,12 @@ fn validate(dirs: &ConfinementDirs, merged: &mut Merged) -> Result<(), CtlError>
         return if carries { Err(no_vault()) } else { Ok(()) };
     };
     if root_changed {
+        if !Path::new(&root).is_absolute() {
+            return Err(path_error(
+                "vault_root",
+                CtlError::new("path_denied", "must be an absolute folder"),
+            ));
+        }
         vault::check_root(dirs, &root).map_err(|e| path_error("vault_root", e))?;
     }
     if !PATH_FIELDS.iter().any(|field| wants(field)) {
@@ -683,15 +689,24 @@ async fn create_project_note(ctx: &DaemonContext, args: &Value) -> Out {
     })
     .await?
     .ok_or_else(|| CtlError::new("unknown_workspace", "the workspace no longer exists"))?;
-    let outcome = effect(None, move || {
-        crate::obsidian::bootstrap::create_project_note_at(
+    let outcome = effect(
+        None,
+        move || match crate::obsidian::bootstrap::create_project_note_at(
             &target,
             &workspace.name,
             &workspace.repo_path,
-        )
-        .map_err(|e| format!("{e:#}"))
-    })
-    .await?;
+        ) {
+            Ok(outcome) => Ok(Ok(outcome)),
+            Err(error) if crate::obsidian::channels::is_symlink_refusal(&error) => {
+                Ok(Err(CtlError::new(
+                    "path_denied",
+                    "a symbolic link appeared in the note path after it was checked",
+                )))
+            }
+            Err(error) => Err(format!("{error:#}")),
+        },
+    )
+    .await??;
     Ok(json!({"path": outcome.path.to_string_lossy(), "created": outcome.created}))
 }
 

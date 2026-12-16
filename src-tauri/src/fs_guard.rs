@@ -141,25 +141,14 @@ pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()
     std::fs::write(path, content)
 }
 
-/// Creates `path` and fails with `AlreadyExists` when anything is there already, a dangling
-/// symbolic link included, so a file that appears concurrently is never truncated or followed.
-pub(crate) fn create_new_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+#[cfg(not(unix))]
+fn create_new_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)
-    };
-    #[cfg(not(unix))]
-    let file = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(path);
-    file?.write_all(content)
+        .open(path)?
+        .write_all(content)
 }
 
 /// Marks an open that failed because a symbolic link sits where the vetted path has none.
@@ -180,15 +169,22 @@ pub(crate) fn is_symlink_refusal(error: &std::io::Error) -> bool {
         .is_some_and(|inner| inner.is::<SymlinkRefused>())
 }
 
-/// Opens `path` for appending, creating the file and any missing folder, and follows no
-/// symbolic link in any component: each folder is opened from `/` with `O_NOFOLLOW`, so a
-/// component swapped for a link after the path was vetted fails instead of redirecting the write.
 #[cfg(unix)]
-pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+mod walk {
     use std::ffi::CString;
     use std::io::{Error, ErrorKind};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    use super::SymlinkRefused;
+
+    /// `O_PATH` needs no read permission, so an ancestor that is only searchable (a 0711 home)
+    /// still opens; other unix targets lack it and keep `O_RDONLY`.
+    #[cfg(target_os = "linux")]
+    const FOLDER_ACCESS: libc::c_int = libc::O_PATH;
+    #[cfg(not(target_os = "linux"))]
+    const FOLDER_ACCESS: libc::c_int = libc::O_RDONLY;
 
     fn open_at(dir: libc::c_int, name: &[u8], flags: libc::c_int) -> std::io::Result<OwnedFd> {
         let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
@@ -220,36 +216,59 @@ pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::
         }
     }
 
-    if !path.is_absolute() {
-        return Err(Error::from(ErrorKind::InvalidInput));
-    }
-    let mut names = Vec::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::RootDir => {}
-            std::path::Component::Normal(name) => names.push(name),
-            _ => return Err(Error::from(ErrorKind::InvalidInput)),
+    /// Opens, and creates when missing, every folder of `path` from `/` without following a link,
+    /// and returns the last folder with the final name still to open.
+    pub(super) fn parent_of(path: &Path) -> std::io::Result<(OwnedFd, &std::ffi::OsStr)> {
+        if !path.is_absolute() {
+            return Err(Error::from(ErrorKind::InvalidInput));
         }
-    }
-    let (last, parents) = names
-        .split_last()
-        .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
-    let directory = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
-    for name in parents {
-        let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory) {
-            Ok(next) => next,
-            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
-                make_dir_at(dir.as_raw_fd(), name.as_bytes())?;
-                open_at(dir.as_raw_fd(), name.as_bytes(), directory).map_err(swapped)?
+        let mut names = Vec::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::RootDir => {}
+                std::path::Component::Normal(name) => names.push(name),
+                _ => return Err(Error::from(ErrorKind::InvalidInput)),
             }
-            Err(error) => return Err(swapped(error)),
-        };
-        dir = next;
+        }
+        let (last, parents) = names
+            .split_last()
+            .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
+        let directory = FOLDER_ACCESS | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
+        for name in parents {
+            let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory) {
+                Ok(next) => next,
+                Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                    make_dir_at(dir.as_raw_fd(), name.as_bytes())?;
+                    open_at(dir.as_raw_fd(), name.as_bytes(), directory).map_err(swapped)?
+                }
+                Err(error) => return Err(swapped(error)),
+            };
+            dir = next;
+        }
+        Ok((dir, last))
     }
-    let file = open_at(
-        dir.as_raw_fd(),
-        last.as_bytes(),
+
+    pub(super) fn open_final(
+        dir: &OwnedFd,
+        name: &std::ffi::OsStr,
+        flags: libc::c_int,
+    ) -> std::io::Result<std::fs::File> {
+        open_at(dir.as_raw_fd(), name.as_bytes(), flags)
+            .map(std::fs::File::from)
+            .map_err(swapped)
+    }
+}
+
+/// Opens `path` for appending, creating the file and any missing folder, and follows no
+/// symbolic link in any component: each folder is opened from `/` with `O_NOFOLLOW`, so a
+/// component swapped for a link after the path was vetted fails instead of redirecting the write.
+#[cfg(unix)]
+pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    let (dir, last) = walk::parent_of(path)?;
+    let file = walk::open_final(
+        &dir,
+        last,
         libc::O_WRONLY
             | libc::O_APPEND
             | libc::O_CREAT
@@ -257,13 +276,38 @@ pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::
             | libc::O_NONBLOCK
             | libc::O_NOCTTY
             | libc::O_CLOEXEC,
-    )
-    .map_err(swapped)?;
-    let file = std::fs::File::from(file);
+    )?;
     if !file.metadata()?.file_type().is_file() {
-        return Err(Error::from(ErrorKind::InvalidInput));
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
     Ok(file)
+}
+
+/// Creates `path` and any missing folder without following a symbolic link in any component, and
+/// fails with `AlreadyExists` when the name is taken, so nothing is truncated or redirected.
+#[cfg(unix)]
+pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let (dir, last) = walk::parent_of(path)?;
+    let mut file = walk::open_final(
+        &dir,
+        last,
+        libc::O_WRONLY
+            | libc::O_CREAT
+            | libc::O_EXCL
+            | libc::O_NOFOLLOW
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC,
+    )?;
+    file.write_all(content)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    create_new_no_follow(path, content)
 }
 
 #[cfg(not(unix))]
@@ -440,5 +484,49 @@ mod tests {
         write_no_follow(&file, b"old content").unwrap();
         write_no_follow(&file, b"new").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_walk_passes_an_ancestor_the_owner_cannot_read() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let base = tempfile::tempdir().unwrap();
+        let ancestor = dunce::canonicalize(base.path()).unwrap().join("closed");
+        std::fs::create_dir_all(ancestor.join("vault")).unwrap();
+        let note = ancestor.join("vault").join("Inbox.md");
+        // 0o311: x for traversal and w for the create, but no r, which is what a 0711 ancestor
+        // owned by another user looks like to us.
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o311)).unwrap();
+
+        let opened = open_append_without_symlinks(&note);
+        let created = create_new_without_symlinks(&ancestor.join("vault").join("n.md"), b"x");
+
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o755)).unwrap();
+        opened.unwrap();
+        created.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_new_walk_refuses_a_swapped_parent_and_an_existing_file() {
+        let base = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(base.path()).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("swapped")).unwrap();
+
+        let error = create_new_without_symlinks(&root.join("swapped/a/n.md"), b"x").unwrap_err();
+        assert!(is_symlink_refusal(&error), "{error}");
+        assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+
+        create_new_without_symlinks(&root.join("fresh/a/n.md"), b"x").unwrap();
+        let again = create_new_without_symlinks(&root.join("fresh/a/n.md"), b"y").unwrap_err();
+        assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            std::fs::read_to_string(root.join("fresh/a/n.md")).unwrap(),
+            "x"
+        );
     }
 }

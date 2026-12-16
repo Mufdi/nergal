@@ -22,20 +22,46 @@ pub fn create_project_note(
         .join("Projects")
         .join(slugify_for_vault(workspace_name))
         .join("index.md");
-    create_project_note_at(&target, workspace_name, workspace_path)
+    create_project_note_in_vault(&target, workspace_name, workspace_path)
 }
 
+/// The window path: the vault may sit behind a link the user chose, so the folders that exist
+/// are resolved first and only the part that is created afterwards is walked without links.
+pub fn create_project_note_in_vault(
+    target: &Path,
+    workspace_name: &str,
+    workspace_path: &Path,
+) -> Result<ProjectNoteOutcome> {
+    create_project_note_at(
+        &resolve_existing_prefix(target),
+        workspace_name,
+        workspace_path,
+    )
+}
+
+fn resolve_existing_prefix(target: &Path) -> PathBuf {
+    let mut tail = Vec::new();
+    let mut cursor = target;
+    while let (Some(parent), Some(name)) = (cursor.parent(), cursor.file_name()) {
+        if let Ok(mut resolved) = dunce::canonicalize(cursor) {
+            resolved.extend(tail.iter().rev());
+            return resolved;
+        }
+        tail.push(name);
+        cursor = parent;
+    }
+    target.to_path_buf()
+}
+
+/// For a path that was vetted just before: no component may be a link, so one swapped in after
+/// the check fails with a symlink refusal instead of redirecting the write.
 pub fn create_project_note_at(
     target: &Path,
     workspace_name: &str,
     workspace_path: &Path,
 ) -> Result<ProjectNoteOutcome> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
-    }
     let body = render_template(workspace_name, workspace_path);
-    match crate::fs_guard::create_new_no_follow(target, body.as_bytes()) {
+    match crate::fs_guard::create_new_without_symlinks(target, body.as_bytes()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             return Ok(ProjectNoteOutcome {
@@ -213,5 +239,58 @@ mod tests {
             mocs.replace('\\', "/"),
             "/home/user/Vault/Projects/demo/MOCs"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_a_parent_swapped_for_a_link_after_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("Projects")).unwrap();
+        let target = root.join("Projects").join("demo").join("index.md");
+
+        let Err(error) = create_project_note_at(&target, "demo", Path::new("/x")) else {
+            panic!("the swapped parent was followed");
+        };
+
+        let refused = error.chain().any(|cause| {
+            cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(crate::fs_guard::is_symlink_refusal)
+        });
+        assert!(refused, "{error:#}");
+        assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_creates_missing_parents_without_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dunce::canonicalize(dir.path())
+            .unwrap()
+            .join("Projects")
+            .join("demo")
+            .join("index.md");
+
+        let out = create_project_note_at(&target, "demo", Path::new("/x")).unwrap();
+
+        assert!(out.created);
+        assert!(target.is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_window_path_still_works_when_the_vault_root_is_a_link() {
+        let real = tempfile::tempdir().unwrap();
+        let holder = tempfile::tempdir().unwrap();
+        let link = holder.path().join("vault-link");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        let cfg = cfg_with_vault(link.to_str().unwrap());
+
+        let out = create_project_note(&cfg, "demo", Path::new("/x")).unwrap();
+
+        assert!(out.created);
+        assert!(real.path().join("Projects/demo/index.md").is_file());
     }
 }

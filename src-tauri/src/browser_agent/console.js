@@ -6,6 +6,8 @@
 
   var RING = 200;
   var TEXT = 500;
+  var RESULT_LIMIT = 64 * 1024;
+  var CONSOLE_LIMIT = 1024 * 1024;
   var LEVELS = ["log", "info", "warn", "error", "debug"];
 
   var uncurry = Function.prototype.bind.bind(Function.prototype.call);
@@ -14,6 +16,8 @@
   var join = uncurry(Array.prototype.join);
   var apply = uncurry(Function.prototype.apply);
   var stringify = JSON.stringify;
+  var slice = uncurry(String.prototype.slice);
+  var failure = Error;
   var toText = String;
   var freeze = Object.freeze;
   var define = Object.defineProperty;
@@ -114,8 +118,30 @@
     return stringify({ ok: true, document: documentToken, entries: entries, next: next });
   }
 
+  function bound(text) {
+    if (typeof text !== "string" || text.length > CONSOLE_LIMIT) {
+      return stringify({ ok: true, entries: [], next: 0, truncated: true });
+    }
+    return text;
+  }
+
+  function readCapped(after, level, limit) {
+    return bound(read(after, level, limit));
+  }
+
+  function capture(value) {
+    var text;
+    try {
+      text = stringify(value);
+    } catch (_) {
+      throw new failure("the returned value cannot be serialized to JSON");
+    }
+    if (typeof text !== "string") return undefined;
+    return slice(text, 0, RESULT_LIMIT + 1);
+  }
+
   define(window, NAME, {
-    value: freeze({ read: read }),
+    value: freeze({ read: read, readCapped: readCapped, bound: bound, capture: capture }),
     writable: false,
     configurable: false,
     enumerable: false,

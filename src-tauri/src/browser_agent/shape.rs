@@ -105,7 +105,7 @@ pub fn shape_snapshot(raw: &str) -> Result<Value, ToolError> {
 
 pub fn shape_console(raw: &str) -> Result<Value, ToolError> {
     let parsed = parse_runtime(raw)?;
-    let mut truncated = false;
+    let mut truncated = parsed["truncated"] == true;
     let entries: Vec<Value> = parsed["entries"]
         .as_array()
         .map(|list| {

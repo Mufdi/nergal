@@ -167,7 +167,7 @@ fn a_tab_made_live_by_ensure_live_carries_both_scripts_and_a_recorder_name() {
 }
 
 #[test]
-fn a_recreated_dormant_tab_gets_new_scripts_and_a_new_recorder_name() {
+fn a_recreated_dormant_tab_gets_new_scripts_and_keeps_the_recorder_name() {
     let agent = agent();
     agent.ensure_live("bt-1").expect("the tab is built");
     let first = agent.shared.console_name("bt-1");
@@ -180,7 +180,7 @@ fn a_recreated_dormant_tab_gets_new_scripts_and_a_new_recorder_name() {
     assert_eq!(creates[1].user_scripts.len(), 2);
     let second = agent.shared.console_name("bt-1");
     assert!(second.is_some());
-    assert_ne!(first, second);
+    assert_eq!(first, second);
 }
 
 #[test]

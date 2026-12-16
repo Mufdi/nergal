@@ -71,3 +71,23 @@ Measured on WebKitGTK 2.50.4, X11 (GNOME/mutter), probe layout equal to `layout_
 - Nit: `loading_follow_tests.rs` renamed to `the_sink_lowers_loading_when_a_page_event_says_the_load_ended`, which is what it tests; the notify hookup stays walk-only.
 - Walk rows: a fragment navigation and a history step across `pushState` entries return `loaded:true`; Stop during `browser_navigate new_tab` leaves no tab; killing the web process during a slow `browser_navigate` returns `page_unresponsive` "the page crashed".
 - Checks: full `cargo test` with the FRI-698 Red files present: every failure is in the new Red files; this test passes.
+
+## Fixes r1 (FRI-697)
+
+What changed: the Stop during `ensure_live` lease and hidden view (`app_host.rs` `make_live_under` with the call's generation, `lease_settle.rs`); `browser_type` writes the whole value once on number, date, time, month, week and datetime-local inputs; Enter outside a form returns ok; a 250 ms crash grace after `DocumentGone`; the recorder name is the constant `__nergalConsole` (spec scenario, D3, W8, tasks 4.6 and implementation phase D updated); `browser_evaluate` returns only the recorder's `capture` result, wrapped in the engine layer (`calls::evaluate_script`, `engine_linux::evaluate`, host trait `evaluate_async`); `DocumentGone` only when the whole engine message equals the sentence (`engine_error.rs`); one `RUNTIME_WORLD`; no call-kind switch (every engine call returns one string); adjacent inline text nodes join without spaces; stale comment removed. Design Revision 3 records it.
+
+Readings chosen:
+- The console read is cut at 1 MiB inside the page (`readCapped`, `truncated: true` on an empty read when exceeded), not 64 KiB, because locked `consoleCore.test.ts` reads 200 x 500 characters.
+- The evaluate wrapper lives in the engine layer, not in `evaluate_call`: locked `wait_evaluate_tests.rs` asserts the host-level body equals the agent's code. The default `evaluate_async` keeps that for every fake.
+- The `DocumentGone` rule is the whole message, not the glib domain: design D3 records that every engine failure arrives in `WebKitJavascriptError`, so the domain cannot tell a vanished document from a page exception. Re-check on the G3 rig whether the engine's own error has a distinct code.
+- No `timeout_ms + 2 s` backstop was added: the tool returns at `timeout_ms` and never awaits the cancel (locked test `a_promise_that_never_settles_returns_page_unresponsive_about_at_timeout_ms` asserts under 2 s). The spec sentence says that.
+
+Checks: `cargo test`: 4224 passed, 79 failed (the 77 FRI-698 Red failures plus 2 locked tests that pin per-view recorder names: `inject_tests::recorder_name_is_not_fixed`, `inject_tests::a_recreated_tab_gets_a_new_recorder_name`); `a_recreated_dormant_tab_gets_new_scripts_and_a_new_recorder_name` in `hooks_tests.rs` already fails before its name assertion (FRI-698 Red) and conflicts after it. `pnpm test`: 289 files, 2593 tests passed. `tsc --noEmit` clean, `clippy --all-targets -D warnings` clean, `cargo fmt --check` clean, `openspec validate browser-agent-tools` valid.
+
+Walk-only: W8 gained a row to kill the tab's web process during an action and expect "the page crashed" (the crash-signal timing is a hypothesis the fake cannot measure); a real page whose getter returns a huge string through `browser_evaluate` should come back truncated without the app growing.
+
+## Rulings r1 (FRI-697)
+
+1. The orchestrator edited and re-locked `inject_tests.rs` (`recorder_name_is_the_same_in_every_view`, `a_recreated_tab_keeps_the_recorder_name`) and `hooks_tests.rs` (`a_recreated_dormant_tab_gets_new_scripts_and_keeps_the_recorder_name`) for the constant recorder name.
+2. The console read is bounded before it crosses into the main process with its own 1 MiB limit (`readCapped`, `truncated` flag); the 64 KiB cap stays for evaluate.
+3. Accepted: the `DocumentGone` rule is the whole message (the glib domain cannot separate the cases), and no `timeout_ms + 2 s` backstop exists because the tool returns at `timeout_ms`.

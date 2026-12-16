@@ -7,7 +7,7 @@ use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::access::ActionGuard;
-use super::calls::{console_call, evaluate_call, runtime_call};
+use super::calls::{console_call, runtime_call};
 use super::error::ToolError;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
 use super::shape::{
@@ -34,6 +34,7 @@ const TAB_POLL: Duration = Duration::from_millis(200);
 const DEFAULT_WAIT_MS: u64 = 10_000;
 const DEFAULT_EVALUATE_MS: u64 = 10_000;
 const ENGINE_SLACK: Duration = Duration::from_secs(2);
+const CRASH_GRACE: Duration = Duration::from_millis(250);
 
 pub const MINIMIZED_HINT: &str = "The Nergal window is minimized or hidden; restore it.";
 
@@ -98,6 +99,18 @@ struct Run<'a> {
     rx: watch::Receiver<u64>,
     cancel: &'a mut CancelToken,
     tab: Option<String>,
+}
+
+#[derive(Clone)]
+enum Call {
+    Raw(EngineCall),
+    Evaluate(String),
+}
+
+impl From<EngineCall> for Call {
+    fn from(call: EngineCall) -> Self {
+        Self::Raw(call)
+    }
 }
 
 fn tab_closed() -> ToolError {
@@ -347,6 +360,22 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// WebKit fails the pending call when the web process dies, but the termination signal reaches
+    /// the main thread a moment later, so the crash counter is read after a short wait.
+    async fn crashed_within_grace(&mut self, tab: &str, before: u64) -> Result<bool, ToolError> {
+        let host = self.host;
+        let deadline = Instant::now() + CRASH_GRACE;
+        loop {
+            if host.crash_seq(tab) > before {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            self.guard(sleep(POLL)).await?;
+        }
+    }
+
     fn unresponsive(&self, tab: &str, crash_before: u64, limit: Duration) -> ToolError {
         if self.host.crash_seq(tab) > crash_before {
             return ToolError::page_unresponsive("the page crashed");
@@ -365,16 +394,22 @@ impl<'a> Run<'a> {
     async fn engine(
         &mut self,
         tab: &str,
-        call: EngineCall,
+        call: impl Into<Call>,
         limit: Duration,
         runtime: bool,
     ) -> Result<EngineValue, ToolError> {
+        let call = call.into();
         let host = self.host;
         let crash_before = host.crash_seq(tab);
         let mut rerun = false;
         loop {
             let attempt = self
-                .guard(timeout(limit, host.call_async(tab, call.clone())))
+                .guard(timeout(limit, async {
+                    match &call {
+                        Call::Raw(raw) => host.call_async(tab, raw.clone()).await,
+                        Call::Evaluate(code) => host.evaluate_async(tab, code).await,
+                    }
+                }))
                 .await?;
             let Ok(result) = attempt else {
                 return Err(self.unresponsive(tab, crash_before, limit));
@@ -391,8 +426,12 @@ impl<'a> Run<'a> {
                     rerun = true;
                     self.wait_next_commit(tab).await?;
                 }
-                Err(HostError::DocumentGone) if host.crash_seq(tab) > crash_before => {
-                    return Err(ToolError::page_unresponsive("the page crashed"));
+                Err(HostError::DocumentGone) => {
+                    return Err(if self.crashed_within_grace(tab, crash_before).await? {
+                        ToolError::page_unresponsive("the page crashed")
+                    } else {
+                        host_error(HostError::DocumentGone)
+                    });
                 }
                 Err(error) => return Err(host_error(error)),
             }
@@ -462,8 +501,10 @@ impl<'a> Run<'a> {
                 .and_then(Value::as_u64)
                 .unwrap_or(DEFAULT_EVALUATE_MS),
         );
-        let call = evaluate_call(string_arg(args, "code").unwrap_or_default());
-        let value = self.engine(&tab, call, limit, false).await?;
+        let code = string_arg(args, "code").unwrap_or_default().to_string();
+        let value = self
+            .engine(&tab, Call::Evaluate(code), limit, false)
+            .await?;
         let out = match &value {
             EngineValue::Json(text) => shape_evaluate(Some(text)),
             EngineValue::Undefined => shape_evaluate(None),

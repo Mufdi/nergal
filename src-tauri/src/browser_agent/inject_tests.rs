@@ -57,31 +57,25 @@ fn the_hook_returns_the_runtime_and_the_console_recorder() {
 }
 
 #[test]
-fn recorder_name_is_not_fixed() {
+fn recorder_name_is_the_same_in_every_view() {
     let (shared, hooks) = hooks();
 
     let (_, first) = split(hooks.user_scripts("bt-1", "s1"));
     let (_, second) = split(hooks.user_scripts("bt-2", "s1"));
 
-    let first_name = recorder_name(&shared, "bt-1", &first);
-    let second_name = recorder_name(&shared, "bt-2", &second);
-    assert_ne!(first_name, second_name);
-    for name in [&first_name, &second_name] {
-        assert_ne!(name, "__nergal");
-        assert_eq!(name.len(), 16, "{name}");
-        assert!(name.chars().all(|c| c.is_ascii_hexdigit()), "{name}");
-    }
+    assert_eq!(recorder_name(&shared, "bt-1", &first), "__nergalConsole");
+    assert_eq!(recorder_name(&shared, "bt-2", &second), "__nergalConsole");
 }
 
 #[test]
-fn a_recreated_tab_gets_a_new_recorder_name() {
+fn a_recreated_tab_keeps_the_recorder_name() {
     let (shared, hooks) = hooks();
     let (_, first) = split(hooks.user_scripts("bt-1", "s1"));
     let before = recorder_name(&shared, "bt-1", &first);
 
     let (_, again) = split(hooks.user_scripts("bt-1", "s1"));
 
-    assert_ne!(recorder_name(&shared, "bt-1", &again), before);
+    assert_eq!(recorder_name(&shared, "bt-1", &again), before);
 }
 
 #[test]

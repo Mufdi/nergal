@@ -25,6 +25,7 @@
     "": 1, text: 1, search: 1, email: 1, url: 1, tel: 1, password: 1, number: 1, date: 1,
     "datetime-local": 1, month: 1, time: 1, week: 1,
   };
+  var WHOLE_VALUE_INPUTS = { number: 1, date: 1, "datetime-local": 1, month: 1, time: 1, week: 1 };
   var BUTTON_INPUTS = { button: 1, submit: 1, reset: 1, image: 1 };
   var LABELABLE = { input: 1, select: 1, textarea: 1, button: 1, meter: 1, output: 1, progress: 1 };
   var NAMED_KEYS = {
@@ -291,10 +292,10 @@
     var stop = false;
 
     function pushText(raw) {
-      var text = squash(raw);
+      var text = safe(raw).replace(/\s+/g, " ");
       if (!text || length > textLimit) return;
-      tokens.push(" " + text + " ");
-      length += text.length + 2;
+      tokens.push(text);
+      length += text.length;
     }
 
     function visit(el) {
@@ -562,11 +563,34 @@
     if (isDisabled(el) || el.readOnly) throw fail("not_actionable", ref + " is not editable");
   }
 
-  function submitFormOf(el) {
+  function submitFormOf(el, required) {
     var form = el.form || el.closest("form");
-    if (!form) throw fail("not_actionable", "the element is not inside a form");
+    if (!form) {
+      if (required === false) return;
+      throw fail("not_actionable", "the element is not inside a form");
+    }
     if (typeof form.requestSubmit === "function") form.requestSubmit();
     else form.submit();
+  }
+
+  function writesWholeValue(el) {
+    return el.localName === "input" && WHOLE_VALUE_INPUTS[inputType(el)] === 1;
+  }
+
+  function typeWholeValue(el, text, append) {
+    var accepted = [];
+    Array.from(text).forEach(function (ch) {
+      var key = ch === "\n" ? "Enter" : ch;
+      var down = keyEvent(el, "keydown", NO_MODS, key);
+      if (down && keyEvent(el, "keypress", NO_MODS, key)) accepted.push(ch);
+      keyEvent(el, "keyup", NO_MODS, key);
+    });
+    var next = (append ? el.value : "") + accepted.join("");
+    if (el.value === next) return;
+    var before = inputEvent("beforeinput", { cancelable: true, data: next, inputType: "insertText" });
+    if (!el.dispatchEvent(before)) return;
+    nativeSet(el, next);
+    el.dispatchEvent(inputEvent("input", { data: next, inputType: "insertText" }));
   }
 
   function type(ref, text, opts) {
@@ -576,7 +600,9 @@
     requireTextTarget(el, ref);
     scrollInto(el);
     focusElement(el);
-    if (isTextField(el)) {
+    if (isTextField(el) && writesWholeValue(el)) {
+      typeWholeValue(el, text, options.append === true);
+    } else if (isTextField(el)) {
       if (options.append === true) {
         setCaret(el, el.value.length);
       } else if (el.value !== "") {
@@ -773,7 +799,7 @@
       tabFrom(el, spec.shift);
     } else if (name === "Enter") {
       if (el.localName === "textarea") insertIntoField(el, "\n");
-      else if (field) submitFormOf(el);
+      else if (field) submitFormOf(el, false);
       else if (isEditableHost(el)) document.execCommand("insertParagraph");
       else if (activates(el) && el.localName !== "input") el.click();
       else if (activates(el) && BUTTON_INPUTS[inputType(el)] === 1) el.click();

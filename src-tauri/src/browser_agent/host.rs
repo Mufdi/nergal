@@ -127,6 +127,13 @@ pub trait BrowserAgentHost: Send + Sync {
 
     async fn call_async(&self, tab: &str, call: EngineCall) -> Result<EngineValue, HostError>;
 
+    /// The page controls what the agent's code returns, so a host that talks to a real engine
+    /// bounds the value inside the page before it crosses into this process.
+    async fn evaluate_async(&self, tab: &str, code: &str) -> Result<EngineValue, HostError> {
+        self.call_async(tab, super::calls::evaluate_call(code))
+            .await
+    }
+
     async fn snapshot(
         &self,
         _tab: &str,

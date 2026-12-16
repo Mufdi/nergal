@@ -13,6 +13,14 @@ pub async fn call(
     ))
 }
 
+pub async fn evaluate(
+    _app: &AppHandle,
+    _label: &str,
+    _code: &str,
+) -> Result<EngineValue, HostError> {
+    Err(unavailable())
+}
+
 pub async fn snapshot(
     _app: &AppHandle,
     _label: &str,

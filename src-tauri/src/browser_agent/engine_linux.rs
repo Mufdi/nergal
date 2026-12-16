@@ -3,13 +3,11 @@ use tauri::AppHandle;
 use tokio::sync::oneshot;
 use webkit2gtk::{WebViewExt, gio, gio::prelude::CancellableExt, glib};
 
-use super::calls::returns_json_text;
+use super::calls::evaluate_script;
 use super::engine_args::prepare;
+use super::engine_error::classify_failure;
 use super::host::{EngineCall, EngineValue, HostError};
 use crate::browser_webview::layout_linux::with_view;
-
-/// What the engine reports to a call whose document was replaced while the call was pending.
-const DOCUMENT_GONE: &str = "no longer reachable";
 
 /// Fires the engine's cancellable when the tool future is dropped, whether the runner timed out,
 /// the user pressed Stop or the client aborted the call.
@@ -21,6 +19,19 @@ impl Drop for CancelOnDrop {
     }
 }
 
+pub async fn evaluate(app: &AppHandle, label: &str, code: &str) -> Result<EngineValue, HostError> {
+    call(
+        app,
+        label,
+        EngineCall {
+            body: evaluate_script(code),
+            args: serde_json::json!({}),
+            world: None,
+        },
+    )
+    .await
+}
+
 pub async fn call(
     app: &AppHandle,
     label: &str,
@@ -29,7 +40,6 @@ pub async fn call(
     let (tx, rx) = oneshot::channel();
     let cancellable = gio::Cancellable::new();
     let _cancel = CancelOnDrop(cancellable.clone());
-    let as_text = returns_json_text(&call);
     let EngineCall { body, args, world } = call;
     let (body, variant) = prepare(&body, &args)?;
     let app = app.clone();
@@ -43,7 +53,7 @@ pub async fn call(
                 None,
                 Some(&cancellable),
                 move |result| {
-                    let _ = tx.send(convert(result, as_text));
+                    let _ = tx.send(convert(result));
                 },
             );
         })
@@ -55,22 +65,14 @@ pub async fn call(
         .map_err(|_| HostError::Engine("the page went away before the call finished".into()))?
 }
 
-fn convert(
-    result: Result<javascriptcore::Value, glib::Error>,
-    as_text: bool,
-) -> Result<EngineValue, HostError> {
-    let value = result.map_err(|err| {
-        let message = err.message();
-        if message.contains(DOCUMENT_GONE) {
-            HostError::DocumentGone
-        } else {
-            HostError::Engine(message.to_string())
-        }
-    })?;
+/// Every call hands back one string (the runtime and recorder entries return their JSON text,
+/// the evaluate script returns the recorder's capped serialization), taken as the text itself.
+fn convert(result: Result<javascriptcore::Value, glib::Error>) -> Result<EngineValue, HostError> {
+    let value = result.map_err(|err| classify_failure(err.message()))?;
     if value.is_undefined() {
         return Ok(EngineValue::Undefined);
     }
-    if as_text && value.is_string() {
+    if value.is_string() {
         return Ok(EngineValue::Json(value.to_str().to_string()));
     }
     value

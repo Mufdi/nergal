@@ -23,13 +23,13 @@ b8527ac80be0388187ca9078b8baa417e5b7e012  src/lib/browser/viewMirror.test.ts
 101b3c04c1b36108375a7e90f53f1adcf0371510  src/lib/browser/runtimeCore.test.ts
 c72866eaec5e661ea696b183e63528f606e29f13  src/lib/browser/consoleCore.test.ts
 abc8b55f24258409e77498604c3b58cdd9c2d54e  src-tauri/src/browser_agent/wait_evaluate_tests.rs
-09e354566c08af9e695d6ef17515cca0b28b2314  src-tauri/src/browser_agent/inject_tests.rs
+38984a9c708623f031ccc4e12f1de3bf1e92dbcd  src-tauri/src/browser_agent/inject_tests.rs
 190673294f8fd6b0fd435abfeb6de0d86215b6d0  src-tauri/src/browser_webview/lease_tests.rs
 8b9876414a94eb8bf3e73ef3265ad235d97e5c3f  src-tauri/src/browser_webview/user_scripts_tests.rs
 756db1f77e86dbb85b98da7768774584b9962c2b  src-tauri/src/browser_agent/dialogs_tests.rs
 653dd1520960c15ad45c8032fdb04f0b9e3877c6  src-tauri/src/browser_agent/engine_host.rs
 6740b6db02e37e9428d08bf46f7c6dac03f69463  src-tauri/src/browser_agent/engine_stub_tests.rs
 aa3d9bfae1bad4e7cdb75d10fe1dd9141deee28c  src-tauri/src/browser_agent/engine_tools_tests.rs
-e90f09a79f664b6c36bb9f1ed71b10dcdf2fab1e  src-tauri/src/browser_agent/hooks_tests.rs
+858ceeae962774f7aef66e41cb3e1453f77cee25  src-tauri/src/browser_agent/hooks_tests.rs
 ada5ea7c5590eafc5402a15495fcd6e0b95ee67c  src-tauri/src/browser_agent/screenshot_tests.rs
 7b348ea158d97f35ff6281560d110b5a12c36b8c  src-tauri/src/browser_agent/uploads_tests.rs

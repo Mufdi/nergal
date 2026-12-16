@@ -6,6 +6,7 @@ pub mod commands;
 pub mod dialogs;
 #[cfg(target_os = "linux")]
 pub mod engine_args;
+pub mod engine_error;
 #[cfg(target_os = "linux")]
 pub mod engine_linux;
 #[cfg(not(target_os = "linux"))]
@@ -14,6 +15,7 @@ pub mod error;
 pub mod hooks;
 pub mod host;
 pub mod key_spec;
+pub mod lease_settle;
 pub mod redact;
 pub mod runner;
 pub mod screenshot;
@@ -66,11 +68,15 @@ mod inject_tests;
 #[cfg(test)]
 mod key_spec_tests;
 #[cfg(test)]
+mod lease_settle_tests;
+#[cfg(test)]
 mod no_os_input_tests;
 #[cfg(test)]
 mod popup_after_stop_tests;
 #[cfg(test)]
 mod redact_tests;
+#[cfg(test)]
+mod review_fixes_697_r1_tests;
 #[cfg(test)]
 mod review_fixes_r1_tests;
 #[cfg(test)]

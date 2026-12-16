@@ -8,11 +8,13 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
+use super::access::BrowserAgentAccess;
 #[cfg(target_os = "linux")]
 use super::engine_linux as engine;
 #[cfg(not(target_os = "linux"))]
 use super::engine_stub as engine;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError, PageInfo};
+use super::lease_settle::{hold_while_current, is_current};
 use super::shared::{BrowserAgentShared, state_payload};
 use super::stop;
 use crate::browser_webview::bounds::Rect;
@@ -101,6 +103,25 @@ impl AppBrowserAgentHost {
             self.release_lease(session, tab);
         }
         self.shared.unpin_session(session);
+    }
+
+    async fn committed_label(&self, tab: &str) -> Result<String, HostError> {
+        let browser = self.env()?;
+        let deadline = tokio::time::Instant::now() + COMMIT_WAIT;
+        while browser
+            .registry
+            .load_state(tab)
+            .is_none_or(|state| state.commit_seq == 0)
+        {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(HostError::NoRuntime);
+            }
+            tokio::time::sleep(COMMIT_POLL).await;
+        }
+        browser
+            .registry
+            .label_of(tab)
+            .ok_or(HostError::DocumentGone)
     }
 
     async fn frontend_tab_call(&self, command: &str, args: Value) -> Result<Value, HostError> {
@@ -238,13 +259,25 @@ impl BrowserAgentHost for AppBrowserAgentHost {
             .try_state::<SharedDb>()
             .map(|state| state.inner().clone())
             .ok_or_else(|| HostError::Unavailable("the database is not available".into()))?;
+        let generation = self
+            .shared
+            .access
+            .admit(session)
+            .ok_or_else(|| HostError::Unavailable("the user stopped the agent".into()))?
+            .generation;
+        let shared = self.shared.clone();
         let leases = self.leases.clone();
         let (session, tab) = (session.to_string(), tab.to_string());
         tauri::async_runtime::spawn_blocking(move || {
-            make_live(
+            let hold = Hold {
+                access: &shared.access,
+                generation,
+            };
+            make_live_under(
                 &browser,
                 &db,
                 &leases,
+                Some(&hold),
                 dirs::data_dir(),
                 &session,
                 &tab,
@@ -291,29 +324,28 @@ impl BrowserAgentHost for AppBrowserAgentHost {
     }
 
     async fn call_async(&self, tab: &str, call: EngineCall) -> Result<EngineValue, HostError> {
-        let browser = self.env()?;
-        let deadline = tokio::time::Instant::now() + COMMIT_WAIT;
-        while browser
-            .registry
-            .load_state(tab)
-            .is_none_or(|state| state.commit_seq == 0)
-        {
-            if tokio::time::Instant::now() >= deadline {
-                return Err(HostError::NoRuntime);
-            }
-            tokio::time::sleep(COMMIT_POLL).await;
-        }
-        let label = browser
-            .registry
-            .label_of(tab)
-            .ok_or(HostError::DocumentGone)?;
+        let label = self.committed_label(tab).await?;
         engine::call(&self.app, &label, call).await
+    }
+
+    async fn evaluate_async(&self, tab: &str, code: &str) -> Result<EngineValue, HostError> {
+        let label = self.committed_label(tab).await?;
+        engine::evaluate(&self.app, &label, code).await
     }
 }
 
-/// Idempotent. The lease comes first so a tab that is not displayed lays out parked instead of
-/// hidden; a tab the registry has never built is created from the mirror, and a creation that a
-/// frontend reset overtook is closed again.
+/// The generation the call was admitted under: a Stop that lands while the view is built
+/// leaves a blocking thread that must not keep a lease or a hidden view.
+pub(crate) struct Hold<'a> {
+    pub(crate) access: &'a BrowserAgentAccess,
+    pub(crate) generation: u64,
+}
+
+fn superseded() -> HostError {
+    HostError::Unavailable("the user stopped the agent".into())
+}
+
+#[cfg(test)]
 pub(crate) fn make_live(
     browser: &BrowserEnv,
     db: &SharedDb,
@@ -323,12 +355,46 @@ pub(crate) fn make_live(
     tab: &str,
     url: &str,
 ) -> Result<(), HostError> {
+    make_live_under(browser, db, leases, None, data_dir, session, tab, url)
+}
+
+/// Idempotent. The lease comes first so a tab that is not displayed lays out parked instead of
+/// hidden; a tab the registry has never built is created from the mirror, and a creation that a
+/// frontend reset or a Stop overtook is closed again.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_live_under(
+    browser: &BrowserEnv,
+    db: &SharedDb,
+    leases: &LeaseBook,
+    hold: Option<&Hold<'_>>,
+    data_dir: Option<PathBuf>,
+    session: &str,
+    tab: &str,
+    url: &str,
+) -> Result<(), HostError> {
     let registry = &browser.registry;
     let epoch = registry.epoch();
+    let take = || match hold {
+        Some(hold) => hold_while_current(
+            hold.access,
+            session,
+            tab,
+            hold.generation,
+            || leases.hold(browser, tab),
+            || leases.release(browser, tab),
+        ),
+        None => {
+            leases.hold(browser, tab);
+            true
+        }
+    };
     match registry.state(tab) {
         Some(EntryState::Live) => {
-            leases.hold(browser, tab);
-            Ok(())
+            if take() {
+                Ok(())
+            } else {
+                Err(superseded())
+            }
         }
         Some(EntryState::Pending) => {
             let deadline = std::time::Instant::now() + PENDING_WAIT;
@@ -340,11 +406,12 @@ pub(crate) fn make_live(
                 }
                 std::thread::sleep(COMMIT_POLL);
             }
-            leases.hold(browser, tab);
-            Ok(())
+            if take() { Ok(()) } else { Err(superseded()) }
         }
         Some(EntryState::Dormant) => {
-            leases.hold(browser, tab);
+            if !take() {
+                return Err(superseded());
+            }
             recreate(browser, tab).map_err(|e| {
                 leases.release(browser, tab);
                 HostError::Unavailable(e)
@@ -352,6 +419,9 @@ pub(crate) fn make_live(
         }
         Some(EntryState::Closing) => Err(HostError::Unavailable("the tab is closing".into())),
         Some(EntryState::Placeholder) | None => {
+            if hold.is_some_and(|hold| !is_current(hold.access, session, hold.generation)) {
+                return Err(superseded());
+            }
             let request = OpenRequest {
                 session_id: session.to_string(),
                 tab_id: tab.to_string(),
@@ -361,15 +431,21 @@ pub(crate) fn make_live(
                 seq: 0,
             };
             open_tab(browser, db, data_dir, request).map_err(HostError::Unavailable)?;
-            leases.hold(browser, tab);
-            if registry.epoch() != epoch {
-                leases.release(browser, tab);
+            let kept = take();
+            if !kept || registry.epoch() != epoch {
+                if kept {
+                    leases.release(browser, tab);
+                }
                 if let Err(err) = close_tab(browser, tab) {
                     tracing::warn!("closing the superseded tab {tab} failed: {err}");
                 }
-                return Err(HostError::Unavailable(
-                    "the browser was reset while the tab was being created".into(),
-                ));
+                return Err(if kept {
+                    HostError::Unavailable(
+                        "the browser was reset while the tab was being created".into(),
+                    )
+                } else {
+                    superseded()
+                });
             }
             Ok(())
         }

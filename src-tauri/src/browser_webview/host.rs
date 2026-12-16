@@ -8,6 +8,14 @@ use super::bounds::Rect;
 use super::policy::NavPolicy;
 use super::visibility::Visibility;
 
+/// Plain data so a creation spec stays `Send` and free of GTK types; the Linux host turns each
+/// one into a `UserScript` of the view's own content manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageScript {
+    pub source: String,
+    pub world: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateSpec {
     pub tab_id: String,
@@ -21,6 +29,8 @@ pub struct CreateSpec {
     pub visible: bool,
     pub focused: bool,
     pub policy: NavPolicy,
+    #[allow(dead_code)]
+    pub user_scripts: Vec<PageScript>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

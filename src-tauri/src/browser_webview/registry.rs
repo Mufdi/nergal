@@ -699,6 +699,18 @@ impl BrowserWebviewRegistry {
         self.with_slot(tab, |entry| entry.agent_leases = leases);
     }
 
+    /// Atomic under the registry lock; returns the count after the change, 0 for an unknown tab.
+    #[allow(dead_code)]
+    pub fn add_lease(&self, _tab: &str) -> u32 {
+        0
+    }
+
+    /// Saturates at zero; returns the count after the change, 0 for an unknown tab.
+    #[allow(dead_code)]
+    pub fn release_lease(&self, _tab: &str) -> u32 {
+        0
+    }
+
     // Phase-2 seam of FRI-691; only tests raise leases and pins today.
     #[allow(dead_code)]
     pub fn agent_leases(&self, tab: &str) -> u32 {

@@ -25,6 +25,9 @@ pub(crate) mod fake_host;
 pub(crate) mod recording_host;
 
 #[cfg(test)]
+pub(crate) mod drop_probe_host;
+
+#[cfg(test)]
 mod access_tests;
 #[cfg(test)]
 mod activity_tests;
@@ -32,6 +35,8 @@ mod activity_tests;
 mod commands_tests;
 #[cfg(test)]
 mod error_tests;
+#[cfg(test)]
+mod inject_tests;
 #[cfg(test)]
 mod key_spec_tests;
 #[cfg(test)]
@@ -46,3 +51,5 @@ mod shape_tests;
 mod stop_chord_tests;
 #[cfg(test)]
 mod tabs_tests;
+#[cfg(test)]
+mod wait_evaluate_tests;

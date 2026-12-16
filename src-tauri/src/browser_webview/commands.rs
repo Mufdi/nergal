@@ -132,6 +132,7 @@ pub fn open_tab(
         visible: desired.visible,
         focused: false,
         policy: env.policy.clone(),
+        user_scripts: Vec::new(),
     };
     let creation = Creation { epoch, generation };
     match create_child(env, spec, creation).map_err(stringify)? {
@@ -193,6 +194,7 @@ fn recreation_spec(env: &BrowserEnv, recreation: Recreation) -> Result<CreateSpe
         visible: recreation.desired.visible,
         focused: false,
         policy: env.policy.clone(),
+        user_scripts: Vec::new(),
     })
 }
 

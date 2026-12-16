@@ -20,3 +20,9 @@ bca79d92d6d3c822a9abe777beff6cc6edd48098  src/lib/browser/agentIndicator.test.ts
 0c8ce113e3c946b1254c776b363a587769aef7c1  src/lib/browser/agentCopy.test.ts
 b8527ac80be0388187ca9078b8baa417e5b7e012  src/lib/browser/viewMirror.test.ts
 33213787101be5600ed9d42a8dd66920f7af4017  src/lib/ctl/activityToast.test.ts
+101b3c04c1b36108375a7e90f53f1adcf0371510  src/lib/browser/runtimeCore.test.ts
+c72866eaec5e661ea696b183e63528f606e29f13  src/lib/browser/consoleCore.test.ts
+abc8b55f24258409e77498604c3b58cdd9c2d54e  src-tauri/src/browser_agent/wait_evaluate_tests.rs
+09e354566c08af9e695d6ef17515cca0b28b2314  src-tauri/src/browser_agent/inject_tests.rs
+190673294f8fd6b0fd435abfeb6de0d86215b6d0  src-tauri/src/browser_webview/lease_tests.rs
+8b9876414a94eb8bf3e73ef3265ad235d97e5c3f  src-tauri/src/browser_webview/user_scripts_tests.rs

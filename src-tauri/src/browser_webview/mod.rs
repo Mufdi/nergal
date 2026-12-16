@@ -23,9 +23,10 @@ pub mod profile;
 pub mod registry;
 pub mod visibility;
 
-// The fake records every host call, and some recorded fields are asserted by no test.
+// The fake records every host call, and some recorded fields are asserted by no test. It stores
+// whole creation specs, which the user scripts push past the large-variant threshold.
 #[cfg(test)]
-#[allow(dead_code)]
+#[allow(dead_code, clippy::large_enum_variant)]
 mod fake_host;
 
 #[cfg(test)]
@@ -46,6 +47,8 @@ mod hooks_tests;
 mod key_filter_tests;
 #[cfg(test)]
 mod keyed_chord_tests;
+#[cfg(test)]
+mod lease_tests;
 #[cfg(test)]
 mod no_tauri_ipc_tests;
 #[cfg(test)]
@@ -70,5 +73,7 @@ mod review_fixes_r2_tests;
 mod review_fixes_r3_tests;
 #[cfg(test)]
 mod review_fixes_tests;
+#[cfg(test)]
+mod user_scripts_tests;
 #[cfg(test)]
 mod visibility_tests;

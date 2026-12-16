@@ -218,6 +218,14 @@ impl BrowserAgentShared {
         })
     }
 
+    #[allow(dead_code)]
+    pub fn set_console_name(&self, _tab: &str, _name: &str) {}
+
+    #[allow(dead_code)]
+    pub fn console_name(&self, _tab: &str) -> Option<String> {
+        None
+    }
+
     pub fn clear_all(&self) {
         self.with(|state| {
             state.mirrors.clear();

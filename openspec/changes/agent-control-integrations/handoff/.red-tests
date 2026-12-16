@@ -1,0 +1,6 @@
+f3cc5defc665e90170bf324d7a0862896a3a650c  src/lib/keymap.test.ts
+0ef4fa3f059f5784b20e2c57f4f195db472f7bca  src/lib/ctl/keymapHandlers.test.ts
+53537a303e8b72466b96d1d741ea61c09c286a61  src/lib/ctl/appearanceHandlers.test.ts
+afee499fdcbb82244d925dd38240267ad965488b  src/lib/ctl/notificationHandlers.test.ts
+36f3701c258459ec32fff1698ade11c2e1eefc9b  src/lib/ctl/domainRefreshIntegrations.test.ts
+fc63917edeebaf951000976d874506c4d0db67c7  src/components/settings/keymapEditorAgreement.test.ts

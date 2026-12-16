@@ -201,6 +201,12 @@ export interface ComboValidation {
   ok: boolean;
   /// Remediation-style message when `ok` is false.
   reason?: string;
+  kind?: "invalid" | "reserved" | "collision";
+  clashId?: string;
+}
+
+export function canonicalKeys(_keys: string): string | null {
+  throw new Error("canonicalKeys is not implemented");
 }
 
 /// Collision scan shared by both validateCombo branches. The `L:` namespace

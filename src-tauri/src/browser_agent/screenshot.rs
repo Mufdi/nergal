@@ -1,9 +1,10 @@
-use super::host::SnapshotRegion;
+use super::host::{RawSnapshot, SnapshotRegion};
 
 pub const MAX_SIDE: u32 = 1568;
 pub const FULL_PAGE_CUT: u32 = 8000;
 pub const FULL_PAGE_LIMIT: u32 = 16000;
 pub const PNG_LIMIT: usize = 1536 * 1024;
+const JPEG_QUALITY: u8 = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CssRect {
@@ -36,31 +37,172 @@ pub enum ImageFormat {
     Jpeg,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn device(css: f64, dpr: f64) -> u32 {
+    (css * dpr).round().max(0.0) as u32
+}
+
+/// The page measures in CSS pixels and the engine snapshot is in device pixels, so every size here
+/// is multiplied by `dpr` first and the limits count device pixels. `viewport_*` are device pixels.
 pub fn plan_output(
-    _viewport_w: u32,
-    _viewport_h: u32,
-    _dpr: f64,
-    _scroll_height_css: f64,
-    _full_page: bool,
-    _element: Option<CssRect>,
+    viewport_w: u32,
+    viewport_h: u32,
+    dpr: f64,
+    scroll_height_css: f64,
+    full_page: bool,
+    element: Option<CssRect>,
 ) -> CropPlan {
+    let visible = PixelRect {
+        x: 0,
+        y: 0,
+        w: viewport_w,
+        h: viewport_h,
+    };
+    let (region, crop, truncated) = match element {
+        Some(rect) => (
+            SnapshotRegion::Visible,
+            PixelRect {
+                x: device(rect.x, dpr),
+                y: device(rect.y, dpr),
+                w: device(rect.width, dpr).max(1),
+                h: device(rect.height, dpr).max(1),
+            },
+            false,
+        ),
+        None if full_page => {
+            let document_h = device(scroll_height_css, dpr);
+            if document_h > FULL_PAGE_LIMIT {
+                (SnapshotRegion::Visible, visible, true)
+            } else {
+                (
+                    SnapshotRegion::FullDocument,
+                    PixelRect {
+                        h: document_h.clamp(1, FULL_PAGE_CUT),
+                        ..visible
+                    },
+                    document_h > FULL_PAGE_CUT,
+                )
+            }
+        }
+        None => (SnapshotRegion::Visible, visible, false),
+    };
+    let (out_w, out_h) = scale_to(crop.w, crop.h, MAX_SIDE);
     CropPlan {
-        region: SnapshotRegion::Visible,
-        crop: PixelRect::default(),
-        out_w: 0,
-        out_h: 0,
-        truncated: false,
+        region,
+        crop,
+        out_w,
+        out_h,
+        truncated,
     }
 }
 
-pub fn scale_to(_w: u32, _h: u32, _max_side: u32) -> (u32, u32) {
-    (0, 0)
+pub fn scale_to(w: u32, h: u32, max_side: u32) -> (u32, u32) {
+    let longest = w.max(h);
+    if longest <= max_side || longest == 0 {
+        return (w, h);
+    }
+    let scale = |side: u32| ((f64::from(side) * f64::from(max_side)) / f64::from(longest)).round();
+    ((scale(w) as u32).max(1), (scale(h) as u32).max(1))
 }
 
-pub fn pick_format(_png_len: usize) -> ImageFormat {
-    ImageFormat::Png
+pub fn pick_format(png_len: usize) -> ImageFormat {
+    if png_len > PNG_LIMIT {
+        ImageFormat::Jpeg
+    } else {
+        ImageFormat::Png
+    }
 }
 
-pub fn argb32_to_rgba(_bytes: &[u8]) -> Vec<u8> {
-    Vec::new()
+/// Cairo's ARGB32 is premultiplied and stored as BGRA bytes on little-endian machines.
+pub fn argb32_to_rgba(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for &[blue, green, red, alpha] in bytes.as_chunks::<4>().0 {
+        match alpha {
+            255 => out.extend_from_slice(&[red, green, blue, 255]),
+            0 => out.extend_from_slice(&[0, 0, 0, 0]),
+            alpha => {
+                let straight = |channel: u8| {
+                    let value =
+                        (u32::from(channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha);
+                    value.min(255) as u8
+                };
+                out.extend_from_slice(&[straight(red), straight(green), straight(blue), alpha]);
+            }
+        }
+    }
+    out
+}
+
+pub fn render(raw: &RawSnapshot, plan: &CropPlan) -> Result<Rendered, String> {
+    let expected = (raw.width as usize) * (raw.height as usize) * 4;
+    if raw.width == 0 || raw.height == 0 || raw.argb32.len() != expected {
+        return Err("the engine returned a snapshot with no usable pixels".into());
+    }
+    let full = image::RgbaImage::from_raw(raw.width, raw.height, argb32_to_rgba(&raw.argb32))
+        .ok_or("the snapshot pixels do not fit their size")?;
+    let x = plan.crop.x.min(raw.width - 1);
+    let y = plan.crop.y.min(raw.height - 1);
+    let w = plan.crop.w.min(raw.width - x).max(1);
+    let h = plan.crop.h.min(raw.height - y).max(1);
+    let mut picture = image::imageops::crop_imm(&full, x, y, w, h).to_image();
+    let (out_w, out_h) = scale_to(w, h, MAX_SIDE);
+    if (out_w, out_h) != (w, h) {
+        picture = image::imageops::resize(
+            &picture,
+            out_w,
+            out_h,
+            image::imageops::FilterType::Triangle,
+        );
+    }
+    let png = encode_png(&picture)?;
+    if pick_format(png.len()) == ImageFormat::Png {
+        return Ok(Rendered {
+            mime: "image/png",
+            bytes: png,
+            width: out_w,
+            height: out_h,
+        });
+    }
+    Ok(Rendered {
+        mime: "image/jpeg",
+        bytes: encode_jpeg(&picture)?,
+        width: out_w,
+        height: out_h,
+    })
+}
+
+fn encode_png(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder;
+
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut bytes)
+        .write_image(
+            picture.as_raw(),
+            picture.width(),
+            picture.height(),
+            image::ColorType::Rgba8,
+        )
+        .map_err(|err| format!("encoding the PNG failed: {err}"))?;
+    Ok(bytes)
+}
+
+fn encode_jpeg(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let rgb = image::DynamicImage::ImageRgba8(picture.clone()).to_rgb8();
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
+        .encode(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ColorType::Rgb8,
+        )
+        .map_err(|err| format!("encoding the JPEG failed: {err}"))?;
+    Ok(bytes)
 }

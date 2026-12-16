@@ -6,7 +6,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::access::BrowserAgentAccess;
-use super::dialogs::DialogAnswer;
+use super::dialogs::{DialogAnswer, dismiss_if_held};
 use super::shared::BrowserAgentShared;
 use super::tabs::Mirror;
 use super::uploads::{FileProbe, NoFiles};
@@ -75,12 +75,22 @@ pub trait BrowserAgentHost: Send + Sync {
 
     fn revoke(&self, session: &str);
 
-    /// Dismisses every dialog the page holds for `session`. Stop, the toggle and the prune call it
-    /// before `revoke`; the dialog engine of FRI-698 overrides it.
-    fn release_held_dialogs(&self, _session: &str) {}
+    /// Dismisses every dialog held on a tab of `session`. Stop, the toggle and the prune call it
+    /// before `revoke`, because the pure permission book cannot reach a dialog.
+    fn release_held_dialogs(&self, session: &str) {
+        for tab in self.view(session).tabs {
+            if let Some(info) = self.shared().dialogs.info(&tab.tab_id) {
+                dismiss_if_held(self, &tab.tab_id, info.id);
+            }
+        }
+    }
 
     /// Forgets the file choosers `session` armed. Same call sites as `release_held_dialogs`.
-    fn clear_armed_choosers(&self, _session: &str) {}
+    fn clear_armed_choosers(&self, session: &str) {
+        for tab in self.view(session).tabs {
+            self.shared().arms.clear(&tab.tab_id);
+        }
+    }
 
     fn view(&self, session: &str) -> Mirror {
         self.shared().mirror(session)

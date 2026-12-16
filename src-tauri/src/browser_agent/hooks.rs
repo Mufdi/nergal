@@ -60,11 +60,18 @@ impl ChildHooks for BrowserAgentHooks {
     }
 
     #[cfg(target_os = "linux")]
-    fn on_created(&self, tab_id: &str, _session_id: &str, view: &webkit2gtk::WebView) {
+    fn on_created(&self, tab_id: &str, session_id: &str, view: &webkit2gtk::WebView) {
         use webkit2gtk::WebViewExt;
 
         let shared = self.shared.clone();
         let tab = tab_id.to_string();
         view.connect_web_process_terminated(move |_, _| shared.record_crash(&tab));
+        super::engine_linux::attach(
+            view,
+            tab_id,
+            session_id,
+            self.shared.clone(),
+            self.emitter.clone(),
+        );
     }
 }

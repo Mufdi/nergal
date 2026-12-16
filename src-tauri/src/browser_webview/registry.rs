@@ -469,7 +469,9 @@ impl BrowserWebviewRegistry {
             .get_mut(tab)
             .filter(|entry| entry.has_webview_slot())
             .and_then(|entry| {
-                if entry.state != EntryState::Dormant || !entry.desired.visible {
+                if entry.state != EntryState::Dormant
+                    || !(entry.desired.visible || entry.agent_leases > 0)
+                {
                     return None;
                 }
                 entry.state = EntryState::Pending;
@@ -653,6 +655,18 @@ impl BrowserWebviewRegistry {
             .values()
             .filter(|entry| entry.state == EntryState::Live)
             .count()
+    }
+
+    /// True when the cap is reached and nothing can be evicted to make room, so the agent's
+    /// creation must refuse where a user's open goes one over.
+    pub fn saturated_by_protected(&self) -> bool {
+        let inner = self.lock();
+        let live = inner
+            .entries
+            .values()
+            .filter(|entry| entry.state == EntryState::Live)
+            .count();
+        live >= LIVE_CAP && Self::pick_victim(&inner).is_none()
     }
 
     pub fn evict_candidate(&self) -> Option<String> {

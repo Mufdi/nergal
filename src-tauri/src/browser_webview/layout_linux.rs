@@ -68,6 +68,26 @@ fn view_of(label: &str) -> Option<ChildView> {
     VIEWS.with(|views| views.borrow().get(label).cloned())
 }
 
+/// Runs `task` on the GTK main thread and returns its result. A caller that already is the main
+/// thread (a synchronous Tauri command) runs it in place, because waiting for itself would stall
+/// until the timeout.
+pub(crate) fn on_main_thread<T, F>(app: &AppHandle, task: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    if gtk::is_initialized_main_thread() {
+        return Ok(task());
+    }
+    let (tx, rx) = mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(task());
+    })
+    .map_err(|err| anyhow!("dispatching to the main thread failed: {err}"))?;
+    rx.recv_timeout(MAIN_THREAD_TIMEOUT)
+        .map_err(|err| anyhow!("the main thread did not answer: {err}"))
+}
+
 /// Runs `task` on the GTK main thread with the view of `label`. The closure must only start work
 /// (an engine call whose result a callback sends elsewhere) and return, so the main thread is never
 /// held for the length of a page script.
@@ -76,18 +96,12 @@ where
     T: Send + 'static,
     F: FnOnce(&webkit2gtk::WebView) -> T + Send + 'static,
 {
-    let (tx, rx) = mpsc::channel();
     let target = label.to_string();
-    app.run_on_main_thread(move || {
-        debug_assert!(gtk::is_initialized_main_thread());
-        let result = view_of(&target)
+    on_main_thread(app, move || {
+        view_of(&target)
             .map(|view| task(&view.widget))
-            .ok_or_else(|| anyhow!("unknown browser webview: {target}"));
-        let _ = tx.send(result);
-    })
-    .map_err(|err| anyhow!("dispatching to the main thread failed: {err}"))?;
-    rx.recv_timeout(MAIN_THREAD_TIMEOUT)
-        .map_err(|err| anyhow!("the main thread did not answer: {err}"))?
+            .ok_or_else(|| anyhow!("unknown browser webview: {target}"))
+    })?
 }
 
 fn user_script_of(script: &PageScript) -> UserScript {

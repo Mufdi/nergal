@@ -7,12 +7,15 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::access::{BrowserAgentAccess, Clock, Indicator};
-use super::dialogs::{DialogKind, DialogSlot};
+use super::dialogs::{DialogDecision, DialogInfo, DialogKind, DialogSlot, dialog_decision};
 use super::tabs::{AgentTabs, Mirror};
-use super::uploads::ChooserArms;
+use super::uploads::{ChooserArms, ChooserDecision, chooser_decision};
 use crate::browser_webview::registry::{BrowserWebviewRegistry, LoadState};
 
 pub const MAX_AGENT_TABS: usize = 8;
+
+/// A native dialog has no close signal, so how long one still counts as possibly open is a window.
+const NATIVE_DIALOG_WINDOW: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PopupClaim {
@@ -79,6 +82,7 @@ struct State {
     marks: HashMap<String, (String, LoadState)>,
     console_names: HashMap<String, String>,
     crashes: HashMap<String, u64>,
+    native_dialogs: HashMap<String, Instant>,
 }
 
 /// Everything the tools and the hooks share that needs no webview: the permission, the tab mirrors,
@@ -290,26 +294,74 @@ impl BrowserAgentShared {
         }
     }
 
-    /// What the `script-dialog` handler calls: true when the dialog is held for the agent, false
-    /// when the native one must show.
+    /// What the `script-dialog` handler calls: the id of the held dialog, or none when the native
+    /// one must show. A dialog is held only while the permission is on and the agent acts on the tab.
+    pub fn hold_script_dialog(
+        &self,
+        tab: &str,
+        kind: DialogKind,
+        message: &str,
+        default_text: Option<&str>,
+        now: Instant,
+    ) -> Option<u64> {
+        let (on, acting) = match self.session_of_tab(tab) {
+            Some(session) => (
+                self.access.is_on(&session),
+                self.access.acting_tab(&session, now).as_deref() == Some(tab),
+            ),
+            None => (false, false),
+        };
+        match dialog_decision(on, acting) {
+            DialogDecision::Handled => {
+                let id = self.dialogs.hold(tab, kind, message, default_text, now);
+                self.kick();
+                Some(id)
+            }
+            DialogDecision::Native => {
+                self.with(|state| state.native_dialogs.insert(tab.to_string(), now));
+                None
+            }
+        }
+    }
+
     pub fn on_script_dialog(
         &self,
-        _tab: &str,
-        _kind: DialogKind,
-        _message: &str,
-        _default_text: Option<&str>,
-        _now: Instant,
+        tab: &str,
+        kind: DialogKind,
+        message: &str,
+        default_text: Option<&str>,
+        now: Instant,
     ) -> bool {
-        false
+        self.hold_script_dialog(tab, kind, message, default_text, now)
+            .is_some()
     }
 
     /// What the `run-file-chooser` handler calls: the paths to answer with, or none for the native chooser.
-    pub fn on_file_chooser(&self, _tab: &str, _now: Instant) -> Option<Vec<std::path::PathBuf>> {
-        None
+    pub fn on_file_chooser(&self, tab: &str, now: Instant) -> Option<Vec<std::path::PathBuf>> {
+        let on = self
+            .session_of_tab(tab)
+            .is_some_and(|session| self.access.is_on(&session));
+        match chooser_decision(&self.arms, tab, on, now) {
+            ChooserDecision::Handled(paths) => Some(paths),
+            ChooserDecision::Native => None,
+        }
     }
 
-    pub fn native_dialog_recent(&self, _tab: &str, _now: Instant) -> bool {
-        false
+    pub fn native_dialog_recent(&self, tab: &str, now: Instant) -> bool {
+        self.with(|state| {
+            state
+                .native_dialogs
+                .get(tab)
+                .is_some_and(|at| now.saturating_duration_since(*at) < NATIVE_DIALOG_WINDOW)
+        })
+    }
+
+    pub fn held_dialog_of(&self, session: &str) -> Option<DialogInfo> {
+        let mirror = self.mirror(session);
+        mirror
+            .tabs
+            .iter()
+            .find_map(|tab| self.dialogs.info(&tab.tab_id))
     }
 
     pub fn pin(&self, tab: &str) {
@@ -352,8 +404,9 @@ impl BrowserAgentShared {
         self.with(|state| state.console_names.get(tab).cloned())
     }
 
-    /// Counts the web process crashes of a tab, never reset: the runner compares it with the value
-    /// it read before the action, so a crash during the action is visible on the first one.
+    /// Counts the web process crashes of a tab: the runner compares it with the value it read
+    /// before the action, so a crash during the action is visible on the first one. Only
+    /// `clear_all` resets it, because a frontend reset closes every page and starts the counts over.
     #[cfg(target_os = "linux")]
     pub fn record_crash(&self, tab: &str) {
         self.with(|state| *state.crashes.entry(tab.to_string()).or_insert(0) += 1);
@@ -370,7 +423,11 @@ impl BrowserAgentShared {
             state.popups.clear();
             state.marks.clear();
             state.console_names.clear();
+            state.crashes.clear();
+            state.native_dialogs.clear();
         });
+        self.dialogs.clear();
+        self.arms.clear_all();
         let pins = self.pin_store();
         for tab in pins.pinned_tabs() {
             pins.set_pin(&tab, false);
@@ -435,6 +492,9 @@ pub fn state_payload(shared: &BrowserAgentShared, session: &str, now: Instant) -
     });
     if active && let Some(tab) = shared.access.acting_tab(session, now) {
         payload["tab_id"] = Value::String(tab);
+    }
+    if let Some(dialog) = shared.held_dialog_of(session) {
+        payload["dialog"] = dialog.brief();
     }
     payload
 }

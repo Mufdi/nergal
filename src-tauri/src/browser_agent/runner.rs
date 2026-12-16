@@ -2,21 +2,26 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::access::ActionGuard;
 use super::calls::{console_call, runtime_call};
+use super::dialogs::{DialogAnswer, DialogKind, dismiss_if_held, needs_page};
 use super::error::ToolError;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
+use super::screenshot::{CssRect, plan_output, render};
 use super::shape::{
     fit_result, page_title, page_url, shape_console, shape_evaluate, shape_snapshot,
 };
-use super::shared::MAX_AGENT_TABS;
+use super::shared::{BrowserAgentShared, MAX_AGENT_TABS};
 use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
+use super::uploads::{CHOOSER_WAIT, fallback_plan, validate_paths};
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
 use crate::ctl::cancel::CancelToken;
@@ -35,6 +40,8 @@ const DEFAULT_WAIT_MS: u64 = 10_000;
 const DEFAULT_EVALUATE_MS: u64 = 10_000;
 const ENGINE_SLACK: Duration = Duration::from_secs(2);
 const CRASH_GRACE: Duration = Duration::from_millis(250);
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(15);
+const NATIVE_DIALOG_HINT: &str = "a native page dialog may be waiting for the user";
 
 pub const MINIMIZED_HINT: &str = "The Nergal window is minimized or hidden; restore it.";
 
@@ -89,7 +96,7 @@ pub async fn run_tool(
     let _held = run.lock(lock).await?;
     let outcome = run.dispatch(name, args).await;
     host.shared().kick();
-    outcome.map(ToolOutput::of)
+    outcome
 }
 
 struct Run<'a> {
@@ -99,6 +106,13 @@ struct Run<'a> {
     rx: watch::Receiver<u64>,
     cancel: &'a mut CancelToken,
     tab: Option<String>,
+}
+
+/// What an engine call came back with: its value, or the dialog the page raised while the call
+/// was running, which blocks the page's script thread until somebody answers it.
+enum Engine {
+    Value(EngineValue),
+    Dialog,
 }
 
 #[derive(Clone)]
@@ -283,7 +297,21 @@ impl<'a> Run<'a> {
         Ok(resolve_target(&mirror, &agent)?.tab_id)
     }
 
-    async fn dispatch(&mut self, name: &str, args: &Value) -> Result<Value, ToolError> {
+    async fn dispatch(&mut self, name: &str, args: &Value) -> Result<ToolOutput, ToolError> {
+        if needs_page(name) && !is_plain_sleep(name, args) {
+            self.check_window()?;
+            let tab = self.target_tab()?;
+            self.refuse_while_dialog_open(&tab)?;
+        }
+        match name {
+            "browser_screenshot" => self.screenshot(args).await,
+            "browser_upload" => self.upload(args).await,
+            "browser_dialog" => self.dialog(args).await.map(ToolOutput::of),
+            _ => self.value_tool(name, args).await.map(ToolOutput::of),
+        }
+    }
+
+    async fn value_tool(&mut self, name: &str, args: &Value) -> Result<Value, ToolError> {
         match name {
             "browser_tabs" => self.tabs(args).await,
             "browser_navigate" => self.navigate(args).await,
@@ -291,11 +319,6 @@ impl<'a> Run<'a> {
             "browser_wait" => self.wait(args).await,
             "browser_evaluate" => self.evaluate(args).await,
             "browser_console" => self.console(args).await,
-            "browser_screenshot" | "browser_upload" | "browser_dialog" => {
-                Err(ToolError::browser_unavailable(format!(
-                    "{name} is not available in this build yet"
-                )))
-            }
             _ => self.runtime_tool(name, args).await,
         }
     }
@@ -384,10 +407,18 @@ impl<'a> Run<'a> {
             "the page did not answer in {} seconds",
             limit.as_secs().max(1)
         ));
-        if self.host.minimized_state_reported() {
+        let mut hints = Vec::new();
+        if !self.host.minimized_state_reported() {
+            hints.push(MINIMIZED_HINT);
+        }
+        let now = self.host.access().now();
+        if self.host.shared().native_dialog_recent(tab, now) {
+            hints.push(NATIVE_DIALOG_HINT);
+        }
+        if hints.is_empty() {
             error
         } else {
-            error.with_hint(MINIMIZED_HINT)
+            error.with_hint(hints.join(" "))
         }
     }
 
@@ -397,7 +428,7 @@ impl<'a> Run<'a> {
         call: impl Into<Call>,
         limit: Duration,
         runtime: bool,
-    ) -> Result<EngineValue, ToolError> {
+    ) -> Result<Engine, ToolError> {
         let call = call.into();
         let host = self.host;
         let crash_before = host.crash_seq(tab);
@@ -405,14 +436,24 @@ impl<'a> Run<'a> {
         loop {
             let attempt = self
                 .guard(timeout(limit, async {
-                    match &call {
-                        Call::Raw(raw) => host.call_async(tab, raw.clone()).await,
-                        Call::Evaluate(code) => host.evaluate_async(tab, code).await,
+                    let work = async {
+                        match &call {
+                            Call::Raw(raw) => host.call_async(tab, raw.clone()).await,
+                            Call::Evaluate(code) => host.evaluate_async(tab, code).await,
+                        }
+                    };
+                    tokio::select! {
+                        biased;
+                        result = work => Some(result),
+                        () = host.shared().dialogs.appeared(tab) => None,
                     }
                 }))
                 .await?;
-            let Ok(result) = attempt else {
+            let Ok(raced) = attempt else {
                 return Err(self.unresponsive(tab, crash_before, limit));
+            };
+            let Some(result) = raced else {
+                return Ok(Engine::Dialog);
             };
             let result = match result {
                 Ok(EngineValue::Json(text)) if runtime && is_no_runtime(&text) => {
@@ -421,7 +462,7 @@ impl<'a> Run<'a> {
                 other => other,
             };
             match result {
-                Ok(value) => return Ok(value),
+                Ok(value) => return Ok(Engine::Value(value)),
                 Err(HostError::NoRuntime) if !rerun => {
                     rerun = true;
                     self.wait_next_commit(tab).await?;
@@ -449,6 +490,46 @@ impl<'a> Run<'a> {
         Ok((tab, guard))
     }
 
+    fn refuse_while_dialog_open(&self, tab: &str) -> Result<(), ToolError> {
+        let Some(info) = self.host.shared().dialogs.info(tab) else {
+            return Ok(());
+        };
+        let brief = info.brief();
+        Err(ToolError::dialog_open(format!(
+            "a {} dialog is open on this tab: {}",
+            info.kind.as_str(),
+            brief["message"].as_str().unwrap_or_default()
+        ))
+        .with_hint(
+            "call browser_dialog with status, accept or dismiss; browser_navigate, browser_history and closing the tab dismiss it",
+        ))
+    }
+
+    fn dialog_output(&self, tab: &str) -> Value {
+        let mut out = json!({"ok": true, "untrusted": true});
+        if let Some(info) = self.host.shared().dialogs.info(tab) {
+            out["dialog"] = info.brief();
+        }
+        out
+    }
+
+    fn attach_dialog(&self, tab: &str, out: &mut Value) {
+        if let Some(info) = self.host.shared().dialogs.info(tab) {
+            out["dialog"] = info.brief();
+            out["untrusted"] = Value::Bool(true);
+        }
+    }
+
+    /// Navigate, history and closing a tab cannot proceed while the page waits for an answer.
+    fn dismiss_held_dialog(&self, tab: &str) -> Option<Value> {
+        let info = self.host.shared().dialogs.info(tab)?;
+        if !dismiss_if_held(self.host, tab, info.id) {
+            return None;
+        }
+        self.host.emit_state(self.session);
+        Some(json!({"type": info.kind.as_str(), "message": info.brief()["message"]}))
+    }
+
     async fn with_popup(&mut self, tab: &str, mut out: Value) -> Result<Value, ToolError> {
         let host = self.host;
         let opened = self
@@ -464,14 +545,18 @@ impl<'a> Run<'a> {
     async fn runtime_tool(&mut self, name: &str, args: &Value) -> Result<Value, ToolError> {
         let (tab, _guard) = self.enter_page().await?;
         let call = runtime_call_for(name, args);
-        let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
-        let out = if name == "browser_snapshot" {
+        let value = match self.engine(&tab, call, ACTION_TIMEOUT, true).await? {
+            Engine::Value(value) => value,
+            Engine::Dialog => return Ok(self.dialog_output(&tab)),
+        };
+        let mut out = if name == "browser_snapshot" {
             let mut snapshot = shape_snapshot(&engine_text(value)?)?;
             self.describe_page(&tab, &mut snapshot);
             snapshot
         } else {
             action_result(runtime_value(value)?)
         };
+        self.attach_dialog(&tab, &mut out);
         self.with_popup(&tab, out).await
     }
 
@@ -502,13 +587,18 @@ impl<'a> Run<'a> {
                 .unwrap_or(DEFAULT_EVALUATE_MS),
         );
         let code = string_arg(args, "code").unwrap_or_default().to_string();
-        let value = self
+        let value = match self
             .engine(&tab, Call::Evaluate(code), limit, false)
-            .await?;
-        let out = match &value {
+            .await?
+        {
+            Engine::Value(value) => value,
+            Engine::Dialog => return Ok(self.dialog_output(&tab)),
+        };
+        let mut out = match &value {
             EngineValue::Json(text) => shape_evaluate(Some(text)),
             EngineValue::Undefined => shape_evaluate(None),
         };
+        self.attach_dialog(&tab, &mut out);
         self.with_popup(&tab, out).await
     }
 
@@ -520,7 +610,10 @@ impl<'a> Run<'a> {
             ));
         };
         let call = console_call(&recorder, args);
-        let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
+        let value = match self.engine(&tab, call, ACTION_TIMEOUT, true).await? {
+            Engine::Value(value) => value,
+            Engine::Dialog => return Ok(self.dialog_output(&tab)),
+        };
         shape_console(&engine_text(value)?)
     }
 
@@ -566,14 +659,18 @@ impl<'a> Run<'a> {
             }
             if wants_find && met {
                 let call = runtime_call("find", vec![("query", query.clone())]);
-                let value = self
+                let value = match self
                     .engine(
                         &tab,
                         call,
                         limit.saturating_sub(waited_so_far) + ENGINE_SLACK,
                         true,
                     )
-                    .await?;
+                    .await?
+                {
+                    Engine::Value(value) => value,
+                    Engine::Dialog => return Ok(self.dialog_output(&tab)),
+                };
                 met &= runtime_value(value)?["met"] == true;
             }
             let waited = started.elapsed();
@@ -611,6 +708,9 @@ impl<'a> Run<'a> {
             if host.crash_seq(tab) > crash_before {
                 return Err(ToolError::page_unresponsive("the page crashed"));
             }
+            if host.shared().dialogs.info(tab).is_some() {
+                return Ok(false);
+            }
             if let Some(state) = host.load_state(tab) {
                 if state.load_seq > mark.load_seq {
                     return Ok(true);
@@ -644,14 +744,24 @@ impl<'a> Run<'a> {
             Some(info) => (info.url, info.title),
             None => (String::new(), String::new()),
         };
-        json!({
+        let mut out = json!({
             "ok": true,
             "untrusted": true,
             "tab_id": tab,
             "url": page_url(&url),
             "title": page_title(&title),
             "loaded": loaded,
-        })
+        });
+        self.attach_dialog(tab, &mut out);
+        out
+    }
+
+    fn loaded_with(&self, tab: &str, loaded: bool, dismissed: Option<Value>) -> Value {
+        let mut out = self.loaded_page(tab, loaded);
+        if let Some(dismissed) = dismissed {
+            out["dismissed_dialog"] = dismissed;
+        }
+        out
     }
 
     async fn open_in_new_tab(&mut self, url: &str) -> Result<Value, ToolError> {
@@ -741,13 +851,14 @@ impl<'a> Run<'a> {
         let host = self.host;
         let _guard = self.begin(Some(&tab));
         self.prepare_tab(&tab).await?;
+        let dismissed = self.dismiss_held_dialog(&tab);
         let mark = host.load_state(&tab).unwrap_or(NO_LOAD);
         host.shared().swap_mark(self.session, &tab, mark);
         self.guard(host.navigate(&tab, url.as_str()))
             .await?
             .map_err(nav_error)?;
         let loaded = self.await_load(&tab, mark, true).await?;
-        Ok(self.loaded_page(&tab, loaded))
+        Ok(self.loaded_with(&tab, loaded, dismissed))
     }
 
     async fn history(&mut self, args: &Value) -> Result<Value, ToolError> {
@@ -761,13 +872,14 @@ impl<'a> Run<'a> {
         let host = self.host;
         let _guard = self.begin(Some(&tab));
         self.prepare_tab(&tab).await?;
+        let dismissed = self.dismiss_held_dialog(&tab);
         let mark = host.load_state(&tab).unwrap_or(NO_LOAD);
         host.shared().swap_mark(self.session, &tab, mark);
         self.guard(host.history(&tab, action))
             .await?
             .map_err(nav_error)?;
         let loaded = self.await_load(&tab, mark, true).await?;
-        Ok(self.loaded_page(&tab, loaded))
+        Ok(self.loaded_with(&tab, loaded, dismissed))
     }
 
     async fn tabs(&mut self, args: &Value) -> Result<Value, ToolError> {
@@ -796,15 +908,241 @@ impl<'a> Run<'a> {
                     .with_hint("call browser_tabs with action list to see the tab ids"));
                 }
                 let _guard = self.begin(None);
+                let dismissed = self.dismiss_held_dialog(id);
                 self.guard(host.tab_close(self.session, id))
                     .await?
                     .map_err(nav_error)?;
                 shared.forget_tab(self.session, id);
                 host.release_lease(self.session, id);
-                Ok(json!({"ok": true, "tab_id": id}))
+                let mut out = json!({"ok": true, "tab_id": id});
+                if let Some(dismissed) = dismissed {
+                    out["dismissed_dialog"] = dismissed;
+                }
+                Ok(out)
             }
         }
     }
+}
+
+struct ArmGuard<'a> {
+    shared: &'a BrowserAgentShared,
+    tab: String,
+}
+
+impl Drop for ArmGuard<'_> {
+    fn drop(&mut self) {
+        self.shared.arms.clear(&self.tab);
+    }
+}
+
+fn string_list(args: &Value, key: &str) -> Vec<String> {
+    args.get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl<'a> Run<'a> {
+    async fn dialog(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let tab = self.target_tab()?;
+        let host = self.host;
+        let dialogs = &host.shared().dialogs;
+        let action = string_arg(args, "action").unwrap_or("status");
+        if action == "status" {
+            return Ok(json!({"ok": true, "untrusted": true, "dialog": dialogs.status(&tab)}));
+        }
+        let info = dialogs.take(&tab)?;
+        let answer = if action == "accept" {
+            let text = (info.kind == DialogKind::Prompt).then(|| {
+                string_arg(args, "text")
+                    .map(str::to_string)
+                    .or_else(|| info.default_text.clone())
+                    .unwrap_or_default()
+            });
+            DialogAnswer::Accept { text }
+        } else {
+            DialogAnswer::Dismiss
+        };
+        host.dialog_answer(&tab, info.id, answer)
+            .map_err(|error| ToolError::browser_unavailable(describe(&error)))?;
+        host.emit_state(self.session);
+        Ok(json!({"ok": true}))
+    }
+
+    async fn await_chooser(&mut self, tab: &str) -> Result<bool, ToolError> {
+        let host = self.host;
+        let deadline = Instant::now() + CHOOSER_WAIT;
+        loop {
+            if !host.shared().arms.is_armed(tab, host.access().now()) {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            self.guard(sleep(POLL)).await?;
+        }
+    }
+
+    async fn upload(&mut self, args: &Value) -> Result<ToolOutput, ToolError> {
+        let host = self.host;
+        let files = host.file_probe();
+        let canonical = validate_paths(
+            &string_list(args, "paths"),
+            &host.protected_roots(),
+            &*files,
+        )?;
+        let element = string_arg(args, "ref").unwrap_or_default().to_string();
+        let (tab, _guard) = self.enter_page().await?;
+        host.shared()
+            .arms
+            .arm(&tab, canonical.clone(), host.access().now());
+        let _arm = ArmGuard {
+            shared: host.shared(),
+            tab: tab.clone(),
+        };
+        let click = runtime_call(
+            "click",
+            vec![
+                ("ref", json!(element)),
+                ("opts", json!({"button": "left", "double": false})),
+            ],
+        );
+        match self.engine(&tab, click, ACTION_TIMEOUT, true).await? {
+            Engine::Dialog => return Ok(ToolOutput::of(self.dialog_output(&tab))),
+            Engine::Value(value) => {
+                runtime_value(value)?;
+            }
+        }
+        let names: Vec<String> = canonical
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        if self.await_chooser(&tab).await? {
+            return Ok(ToolOutput::of(
+                json!({"ok": true, "attached": canonical.len(), "names": names}),
+            ));
+        }
+        host.shared().arms.clear(&tab);
+        let mut sizes = Vec::with_capacity(canonical.len());
+        for path in &canonical {
+            let meta = files.metadata(path).map_err(|_| {
+                ToolError::invalid_args(format!("`{}` can no longer be read", path.display()))
+            })?;
+            sizes.push((path.clone(), meta.len));
+        }
+        let plan = fallback_plan(&sizes)?;
+        let mut payload = Vec::with_capacity(plan.len());
+        for file in &plan {
+            let bytes = files.read(&file.path).map_err(|_| {
+                ToolError::invalid_args(format!("`{}` can no longer be read", file.path.display()))
+            })?;
+            payload.push(json!({
+                "name": file.name,
+                "mime": file.mime,
+                "b64": STANDARD.encode(bytes),
+            }));
+        }
+        let attach = runtime_call(
+            "attachFiles",
+            vec![("ref", json!(element)), ("files", Value::Array(payload))],
+        );
+        let value = match self.engine(&tab, attach, ACTION_TIMEOUT, true).await? {
+            Engine::Value(value) => value,
+            Engine::Dialog => return Ok(ToolOutput::of(self.dialog_output(&tab))),
+        };
+        let attached = runtime_value(value)?["attached"]
+            .as_u64()
+            .unwrap_or(plan.len() as u64);
+        Ok(ToolOutput::of(
+            json!({"ok": true, "attached": attached, "names": names}),
+        ))
+    }
+
+    async fn screenshot(&mut self, args: &Value) -> Result<ToolOutput, ToolError> {
+        let host = self.host;
+        let (tab, _guard) = self.enter_page().await?;
+        let element = string_arg(args, "ref");
+        let measure = runtime_call(
+            "rect",
+            vec![("ref", element.map_or(Value::Null, |element| json!(element)))],
+        );
+        let value = match self.engine(&tab, measure, ACTION_TIMEOUT, true).await? {
+            Engine::Value(value) => value,
+            Engine::Dialog => return Ok(ToolOutput::of(self.dialog_output(&tab))),
+        };
+        let rect = runtime_value(value)?;
+        let number = |key: &str| rect[key].as_f64().unwrap_or(0.0);
+        let dpr = Some(number("devicePixelRatio"))
+            .filter(|ratio| *ratio > 0.0)
+            .unwrap_or(1.0);
+        let css = CssRect {
+            x: number("x"),
+            y: number("y"),
+            width: number("width"),
+            height: number("height"),
+        };
+        let device = |css: f64| (css * dpr).round().max(0.0) as u32;
+        let plan = plan_output(
+            device(css.width),
+            device(css.height),
+            dpr,
+            number("scrollHeight"),
+            bool_arg(args, "full_page", false) && element.is_none(),
+            element.map(|_| css),
+        );
+        let raw = self
+            .guard(timeout(SNAPSHOT_TIMEOUT, host.snapshot(&tab, plan.region)))
+            .await?
+            .map_err(|_| self.unresponsive(&tab, host.crash_seq(&tab), SNAPSHOT_TIMEOUT))?
+            .map_err(|error| ToolError::snapshot_failed(describe(&error)))?;
+        let rendered = self
+            .guard(tokio::task::spawn_blocking(move || render(&raw, &plan)))
+            .await?
+            .map_err(|error| ToolError::snapshot_failed(error.to_string()))?
+            .map_err(ToolError::snapshot_failed)?;
+        let mut out = json!({
+            "ok": true,
+            "untrusted": true,
+            "width": rendered.width,
+            "height": rendered.height,
+            "truncated": plan.truncated,
+        });
+        if plan.truncated {
+            out["hint"] = Value::String(
+                "the page is taller than the capture limit; scroll and capture again for the rest"
+                    .into(),
+            );
+        }
+        Ok(ToolOutput {
+            json: out,
+            image: Some(ImagePart {
+                mime: rendered.mime.to_string(),
+                data_b64: STANDARD.encode(&rendered.bytes),
+            }),
+        })
+    }
+}
+
+fn describe(error: &HostError) -> String {
+    match error {
+        HostError::Engine(message) | HostError::Unavailable(message) => message.clone(),
+        HostError::NoRuntime => "the page has no runtime yet".into(),
+        HostError::DocumentGone => "the page navigated during the call".into(),
+    }
+}
+
+fn is_plain_sleep(name: &str, args: &Value) -> bool {
+    name == "browser_wait"
+        && !bool_arg(args, "load", false)
+        && ["text", "text_gone", "selector"]
+            .iter()
+            .all(|key| args.get(key).is_none())
 }
 
 fn origin_of(url: &str) -> String {

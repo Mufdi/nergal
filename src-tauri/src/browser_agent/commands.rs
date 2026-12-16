@@ -28,10 +28,14 @@ pub fn access_grant(host: &dyn BrowserAgentHost, session: &str, confirmed: bool)
 pub fn access_get(host: &dyn BrowserAgentHost, session: &str) -> Value {
     let access = host.access();
     let active = access.indicator(session, access.now()) == Indicator::Active;
-    json!({
+    let mut state = json!({
         "enabled": host.is_on(session),
         "state": if active { "active" } else { "idle" },
-    })
+    });
+    if let Some(dialog) = host.shared().held_dialog_of(session) {
+        state["dialog"] = dialog.brief();
+    }
+    state
 }
 
 /// `browser_agent_stop`: the pill, the chip and `leader k`.

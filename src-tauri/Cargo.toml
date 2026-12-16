@@ -127,6 +127,8 @@ webkit2gtk = "=2.0.2"
 gtk = "0.18"
 # webkit2gtk re-exports only ffi, gio and glib; reading an engine call result needs `ValueExt`.
 javascriptcore-rs = "1.1"
+# Naming the type of the surface that `WebViewExt::snapshot` hands back.
+cairo-rs = "0.18"
 
 # clickup-sync / linear-sync: Personal API token storage in the OS keyring.
 # Per-target backend — no plaintext fallback, secret storage stays on a real

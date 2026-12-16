@@ -9,14 +9,18 @@ use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
 use super::access::BrowserAgentAccess;
+use super::dialogs::{DialogAnswer, expire_dialogs};
 #[cfg(target_os = "linux")]
 use super::engine_linux as engine;
 #[cfg(not(target_os = "linux"))]
 use super::engine_stub as engine;
-use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError, PageInfo};
+use super::host::{
+    BrowserAgentHost, EngineCall, EngineValue, HostError, PageInfo, RawSnapshot, SnapshotRegion,
+};
 use super::lease_settle::{hold_while_current, is_current};
 use super::shared::{BrowserAgentShared, state_payload};
 use super::stop;
+use super::uploads::{FileProbe, RealFiles};
 use crate::browser_webview::bounds::Rect;
 use crate::browser_webview::commands::{
     BrowserEnv, OpenRequest, close_tab, env_from, history_action, navigate_tab, open_tab, recreate,
@@ -138,8 +142,10 @@ impl AppBrowserAgentHost {
                 host.shared.kicked().await;
                 loop {
                     tokio::time::sleep(TICK).await;
-                    stop::apply_tick(&*host, host.shared.access.now());
-                    if !host.shared.access.has_pending() {
+                    let now = host.shared.access.now();
+                    stop::apply_tick(&*host, now);
+                    expire_dialogs(&*host, now);
+                    if !host.shared.access.has_pending() && !host.shared.dialogs.any_held() {
                         break;
                     }
                 }
@@ -332,6 +338,28 @@ impl BrowserAgentHost for AppBrowserAgentHost {
         let label = self.committed_label(tab).await?;
         engine::evaluate(&self.app, &label, code).await
     }
+
+    async fn snapshot(&self, tab: &str, region: SnapshotRegion) -> Result<RawSnapshot, HostError> {
+        let label = self.committed_label(tab).await?;
+        engine::snapshot(&self.app, &label, region).await
+    }
+
+    fn dialog_answer(&self, tab: &str, id: u64, answer: DialogAnswer) -> Result<(), HostError> {
+        let label = self
+            .env()?
+            .registry
+            .label_of(tab)
+            .ok_or(HostError::DocumentGone)?;
+        engine::dialog_answer(&self.app, &label, id, answer)
+    }
+
+    fn protected_roots(&self) -> Vec<PathBuf> {
+        crate::ctl::confine::protected_roots()
+    }
+
+    fn file_probe(&self) -> Arc<dyn FileProbe> {
+        Arc::new(RealFiles)
+    }
 }
 
 /// The generation the call was admitted under: a Stop that lands while the view is built
@@ -339,6 +367,15 @@ impl BrowserAgentHost for AppBrowserAgentHost {
 pub(crate) struct Hold<'a> {
     pub(crate) access: &'a BrowserAgentAccess,
     pub(crate) generation: u64,
+}
+
+fn refuse_when_saturated(browser: &BrowserEnv) -> Result<(), HostError> {
+    if browser.registry.saturated_by_protected() {
+        return Err(HostError::Unavailable(
+            "every live browser page is in use by an agent".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn superseded() -> HostError {
@@ -409,6 +446,7 @@ pub(crate) fn make_live_under(
             if take() { Ok(()) } else { Err(superseded()) }
         }
         Some(EntryState::Dormant) => {
+            refuse_when_saturated(browser)?;
             if !take() {
                 return Err(superseded());
             }
@@ -422,6 +460,7 @@ pub(crate) fn make_live_under(
             if hold.is_some_and(|hold| !is_current(hold.access, session, hold.generation)) {
                 return Err(superseded());
             }
+            refuse_when_saturated(browser)?;
             let request = OpenRequest {
                 session_id: session.to_string(),
                 tab_id: tab.to_string(),

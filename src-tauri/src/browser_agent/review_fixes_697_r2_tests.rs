@@ -72,15 +72,11 @@ fn the_main_world_carrier_refuses_a_value_the_engine_cannot_take() {
 }
 
 #[test]
-fn the_evaluate_body_rethrows_through_the_recorders_own_error_builder() {
+fn the_evaluate_body_stores_an_error_through_the_recorders_own_builder() {
     let script = evaluate_script("return 1");
 
     assert!(script.contains("catch (error)"), "{script}");
-    assert!(
-        script.contains(&format!("window.{CONSOLE_NAME}.scriptError(error)")),
-        "{script}"
-    );
-    assert!(script.contains("script error: "), "{script}");
+    assert!(script.contains(".fail(__nergalId, error)"), "{script}");
 }
 
 #[test]

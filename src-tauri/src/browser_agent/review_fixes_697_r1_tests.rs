@@ -77,16 +77,14 @@ fn the_host_level_evaluate_call_still_carries_the_agent_code_untouched() {
 }
 
 #[test]
-fn the_evaluate_script_returns_only_what_the_recorder_captured() {
+fn the_evaluate_script_keeps_only_what_the_recorder_captured() {
     let script = evaluate_script("return document.title // note");
 
     assert!(
         script.contains("return document.title // note\n})()"),
         "{script}"
     );
-    assert!(script.contains(&format!(
-        "return window.{CONSOLE_NAME}.capture(__nergalValue);"
-    )));
+    assert!(script.contains("keep(__nergalId, __nergalRecorder.capture(__nergalValue))"));
     assert!(!script.contains("JSON.stringify"));
 }
 

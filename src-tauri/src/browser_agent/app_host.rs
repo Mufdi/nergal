@@ -503,25 +503,44 @@ pub(crate) fn make_live_under(
             };
             open_tab(browser, db, data_dir, request).map_err(HostError::Unavailable)?;
             let kept = take();
-            let reset = registry.epoch() != epoch;
-            if !kept || reset {
-                if kept && added.get() {
-                    leases.release(browser, tab);
-                }
-                if (reset || added.get())
-                    && let Err(err) = close_tab(browser, tab)
-                {
-                    tracing::warn!("closing the superseded tab {tab} failed: {err}");
-                }
-                return Err(if kept {
-                    HostError::Unavailable(
-                        "the browser was reset while the tab was being created".into(),
-                    )
-                } else {
-                    superseded()
-                });
-            }
+            settle_new_view(
+                browser,
+                leases,
+                tab,
+                kept,
+                added.get(),
+                registry.epoch() != epoch,
+            )?;
             Ok(())
         }
     }
+}
+
+/// A view this call built is closed again only when the call that added its lease is the one
+/// being undone: a superseded call that added nothing leaves the view to the newer call that
+/// holds it.
+pub(crate) fn settle_new_view(
+    browser: &BrowserEnv,
+    leases: &LeaseBook,
+    tab: &str,
+    kept: bool,
+    added: bool,
+    reset: bool,
+) -> Result<(), HostError> {
+    if kept && !reset {
+        return Ok(());
+    }
+    if kept && added {
+        leases.release(browser, tab);
+    }
+    if (reset || added)
+        && let Err(err) = close_tab(browser, tab)
+    {
+        tracing::warn!("closing the superseded tab {tab} failed: {err}");
+    }
+    Err(if kept {
+        HostError::Unavailable("the browser was reset while the tab was being created".into())
+    } else {
+        superseded()
+    })
 }

@@ -11,6 +11,8 @@
   var ERROR_LIMIT = 4096;
   var ERROR_PREFIX = "script error: ";
   var ERROR_FALLBACK = "the script threw an error";
+  var TRUNCATED = '{"ok":true,"entries":[],"next":0,"truncated":true}';
+  var KEPT = 8;
   var LEVELS = ["log", "info", "warn", "error", "debug"];
 
   var uncurry = Function.prototype.bind.bind(Function.prototype.call);
@@ -38,6 +40,7 @@
   })();
 
   var ring = [];
+  var kept = [];
   var nextId = 1;
 
   function wellFormed(text) {
@@ -123,7 +126,7 @@
 
   function bound(text) {
     if (typeof text !== "string" || text.length > CONSOLE_LIMIT) {
-      return stringify({ ok: true, entries: [], next: 0, truncated: true });
+      return TRUNCATED;
     }
     return text;
   }
@@ -154,6 +157,32 @@
     return slice(text, 0, RESULT_LIMIT + 1);
   }
 
+  function put(id, tag, text) {
+    push(kept, { id: id, tag: tag, text: text });
+    if (kept.length > KEPT) shift(kept);
+  }
+
+  function keep(id, text) {
+    if (typeof text === "string") put(id, "v", text);
+    else put(id, "u", "");
+  }
+
+  function fail(id, error) {
+    put(id, "e", scriptError(error));
+  }
+
+  function take(id) {
+    for (var i = 0; i < kept.length; i += 1) {
+      if (kept[i].id === id) {
+        var item = kept[i];
+        for (var j = i; j < kept.length - 1; j += 1) kept[j] = kept[j + 1];
+        kept.length -= 1;
+        return item.tag + item.text;
+      }
+    }
+    return "x";
+  }
+
   define(window, NAME, {
     value: freeze({
       read: read,
@@ -161,6 +190,9 @@
       bound: bound,
       capture: capture,
       scriptError: scriptError,
+      keep: keep,
+      fail: fail,
+      take: take,
     }),
     writable: false,
     configurable: false,

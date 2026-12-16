@@ -15,21 +15,27 @@ function runConsole(page: Page, args: { after: number; limit: number; level?: st
   return fn(page.window, args.after, args.level, args.limit);
 }
 
-async function runEvaluate(page: Page, code: string): Promise<unknown> {
+const AsyncFunction = Object.getPrototypeOf(async () => 0).constructor as new (
+  ...a: string[]
+) => (...a: unknown[]) => Promise<unknown>;
+
+async function settle(page: Page, code: string): Promise<string> {
   const body = evaluateBody.replace("__NERGAL_AGENT_CODE__", code);
-  const AsyncFunction = Object.getPrototypeOf(async () => 0).constructor as new (
-    ...a: string[]
-  ) => (...a: unknown[]) => Promise<unknown>;
-  return new AsyncFunction("window", body)(page.window);
+  await new AsyncFunction("window", "__nergalId", body)(page.window, 1);
+  const recorder = (page.window as unknown as Record<string, { take(id: number): string }>)[NAME];
+  return recorder.take(1);
+}
+
+async function runEvaluate(page: Page, code: string): Promise<unknown> {
+  const taken = await settle(page, code);
+  if (taken[0] !== "v") throw new Error(`not a value: ${taken}`);
+  return taken.slice(1);
 }
 
 async function rejection(page: Page, code: string): Promise<unknown> {
-  try {
-    await runEvaluate(page, code);
-  } catch (error) {
-    return error;
-  }
-  throw new Error("the evaluate body did not throw");
+  const taken = await settle(page, code);
+  if (taken[0] !== "e") throw new Error(`not an error: ${taken}`);
+  return taken.slice(1);
 }
 
 function recorded(): Page {
@@ -113,12 +119,14 @@ describe("errors of the evaluate body", () => {
     expect(error).toBe(`script error: ${sentence}`);
   });
 
-  it("report a missing recorder without calling the page's Error", async () => {
+  it("stores nothing and rejects nothing when the recorder is missing", async () => {
     const page = createPage(`<p>x</p>`);
+    const body = evaluateBody.replace("__NERGAL_AGENT_CODE__", "return 1");
 
-    const error = await rejection(page, `return 1`);
+    const done = await new AsyncFunction("window", "__nergalId", body)(page.window, 1);
 
-    expect(error).toMatch(/^script error: the page runtime is not installed/);
+    expect(done).toBe(0);
+    expect(NAME in (page.window as unknown as object)).toBe(false);
   });
 
   it("still return the captured value on success", async () => {

@@ -83,6 +83,8 @@ mod review_fixes_697_r1_tests;
 #[cfg(test)]
 mod review_fixes_697_r2_tests;
 #[cfg(test)]
+mod review_fixes_697_r3_tests;
+#[cfg(test)]
 mod review_fixes_698_r1_screenshot_tests;
 #[cfg(test)]
 mod review_fixes_698_r1_tests;

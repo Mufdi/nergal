@@ -1,13 +1,11 @@
+const __nergalRecorder = window.__nergalConsole;
+if (typeof __nergalRecorder === "undefined") return 0;
 try {
-  if (typeof window.__nergalConsole === "undefined") {
-    throw "the page runtime is not installed, so the result cannot be bounded";
-  }
   const __nergalValue = await (async () => {
 __NERGAL_AGENT_CODE__
 })();
-  return window.__nergalConsole.capture(__nergalValue);
+  __nergalRecorder.keep(__nergalId, __nergalRecorder.capture(__nergalValue));
 } catch (error) {
-  throw typeof window.__nergalConsole === "undefined"
-    ? "script error: the page runtime is not installed, so the result cannot be bounded"
-    : window.__nergalConsole.scriptError(error);
+  __nergalRecorder.fail(__nergalId, error);
 }
+return 0;

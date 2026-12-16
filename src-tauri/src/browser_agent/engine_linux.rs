@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use javascriptcore::ValueExt;
 use tauri::AppHandle;
@@ -10,7 +11,9 @@ use webkit2gtk::{
     SnapshotRegion as Region, WebViewExt, gio, gio::prelude::CancellableExt, glib,
 };
 
-use super::calls::evaluate_script;
+use super::calls::{
+    EVALUATION_ID, bound_reply, evaluate_script, main_world_script, settle_evaluation, take_script,
+};
 use super::dialogs::{DialogAnswer, DialogKind};
 use super::engine_args::{prepare, prepare_main_world};
 use super::engine_error::classify_failure;
@@ -36,17 +39,21 @@ impl Drop for CancelOnDrop {
     }
 }
 
+static EVALUATIONS: AtomicU64 = AtomicU64::new(1);
+
+/// The agent's code runs through the async call, whose completion value the page can replace
+/// through its own `Promise.prototype.then` (measured on 2.50.4), so that value is dropped
+/// unread. The outcome travels through the recorder and comes back from a synchronous call, whose
+/// primitive string the page cannot touch.
 pub async fn evaluate(app: &AppHandle, label: &str, code: &str) -> Result<EngineValue, HostError> {
-    call(
-        app,
-        label,
-        EngineCall {
-            body: evaluate_script(code),
-            args: serde_json::json!({}),
-            world: None,
-        },
-    )
-    .await
+    let id = EVALUATIONS.fetch_add(1, Ordering::Relaxed);
+    let (body, variant) = prepare_main_world(
+        &evaluate_script(code),
+        &serde_json::json!({ (EVALUATION_ID): id }),
+    )?;
+    launch(app, label, body, variant, None, ignore_value).await?;
+    let reply = run_script(app, label, take_script(id)).await?;
+    settle_evaluation(&reply)
 }
 
 pub async fn call(
@@ -54,15 +61,30 @@ pub async fn call(
     label: &str,
     call: EngineCall,
 ) -> Result<EngineValue, HostError> {
+    let EngineCall { body, args, world } = call;
+    if world.is_none() {
+        let script = main_world_script(&EngineCall {
+            body,
+            args,
+            world: None,
+        })?;
+        return run_script(app, label, script).await.map(EngineValue::Json);
+    }
+    let (body, variant) = prepare(&body, &args)?;
+    launch(app, label, body, variant, world, convert).await
+}
+
+async fn launch(
+    app: &AppHandle,
+    label: &str,
+    body: String,
+    variant: Option<glib::Variant>,
+    world: Option<String>,
+    settle: fn(Result<javascriptcore::Value, glib::Error>) -> Result<EngineValue, HostError>,
+) -> Result<EngineValue, HostError> {
     let (tx, rx) = oneshot::channel();
     let cancellable = gio::Cancellable::new();
     let _cancel = CancelOnDrop(cancellable.clone());
-    let EngineCall { body, args, world } = call;
-    let (body, variant) = if world.is_none() {
-        prepare_main_world(&body, &args)?
-    } else {
-        prepare(&body, &args)?
-    };
     let app = app.clone();
     let label = label.to_string();
     tauri::async_runtime::spawn_blocking(move || {
@@ -74,7 +96,7 @@ pub async fn call(
                 None,
                 Some(&cancellable),
                 move |result| {
-                    let _ = tx.send(convert(result));
+                    let _ = tx.send(settle(result));
                 },
             );
         })
@@ -86,8 +108,47 @@ pub async fn call(
         .map_err(|_| HostError::Engine("the page went away before the call finished".into()))?
 }
 
-/// Every call hands back one string (the runtime and recorder entries return their JSON text,
-/// the evaluate script returns the recorder's capped serialization), taken as the text itself.
+async fn run_script(app: &AppHandle, label: &str, script: String) -> Result<String, HostError> {
+    let (tx, rx) = oneshot::channel();
+    let cancellable = gio::Cancellable::new();
+    let _cancel = CancelOnDrop(cancellable.clone());
+    let app = app.clone();
+    let label = label.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        with_view(&app, &label, move |view| {
+            view.evaluate_javascript(&script, None, None, Some(&cancellable), move |result| {
+                let _ = tx.send(primitive_reply(result));
+            });
+        })
+    })
+    .await
+    .map_err(|err| HostError::Engine(err.to_string()))?
+    .map_err(|err| HostError::Unavailable(err.to_string()))?;
+    rx.await
+        .map_err(|_| HostError::Engine("the page went away before the call finished".into()))?
+}
+
+fn ignore_value(
+    result: Result<javascriptcore::Value, glib::Error>,
+) -> Result<EngineValue, HostError> {
+    result
+        .map(|_| EngineValue::Undefined)
+        .map_err(|err| classify_failure(err.message()))
+}
+
+fn primitive_reply(
+    result: Result<javascriptcore::Value, glib::Error>,
+) -> Result<String, HostError> {
+    let value = result.map_err(|err| classify_failure(err.message()))?;
+    if !value.is_string() {
+        return Err(HostError::Engine(
+            "the recorder did not answer with text".to_string(),
+        ));
+    }
+    bound_reply(value.to_str().to_string())
+}
+
+/// The runtime entries return their JSON text, taken as the text itself.
 fn convert(result: Result<javascriptcore::Value, glib::Error>) -> Result<EngineValue, HostError> {
     let value = result.map_err(|err| classify_failure(err.message()))?;
     if value.is_undefined() {

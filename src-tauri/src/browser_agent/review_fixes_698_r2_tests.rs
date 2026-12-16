@@ -11,7 +11,7 @@ use super::engine_host::{engine_rig, opaque_white};
 use super::fake_host::ScriptedCall;
 use super::host::BrowserAgentHost;
 use super::patch_host::{PatchHost, patch_rig};
-use super::uploads::{PrivateCopies, StagedInput, UploadStore};
+use super::uploads::{PrivateCopies, SessionEpoch, StagedInput, UploadStore};
 
 #[derive(Default)]
 struct CountingStore {
@@ -19,7 +19,12 @@ struct CountingStore {
 }
 
 impl UploadStore for CountingStore {
-    fn stage(&self, _session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+    fn stage_at(
+        &self,
+        _session: &str,
+        _epoch: SessionEpoch,
+        files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>> {
         Ok(files
             .iter()
             .map(|file| file.original.to_path_buf())
@@ -40,7 +45,12 @@ impl UploadStore for CountingStore {
 struct OverBudgetStore;
 
 impl UploadStore for OverBudgetStore {
-    fn stage(&self, _session: &str, _files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+    fn stage_at(
+        &self,
+        _session: &str,
+        _epoch: SessionEpoch,
+        _files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>> {
         Err(io::ErrorKind::QuotaExceeded.into())
     }
 
@@ -131,7 +141,7 @@ fn a_write_that_ends_after_its_session_was_cleared_deletes_what_it_wrote() {
     let store = PrivateCopies::with_budget(dir.path().join("uploads"), 1 << 20);
     let written = Mutex::new(Vec::new());
 
-    let result = store.stage_then("s1", &[input(b"late")], |copies| {
+    let result = store.stage_then("s1", store.epoch("s1"), &[input(b"late")], |copies| {
         written.lock().unwrap().extend_from_slice(copies);
         store.clear_session("s1");
     });
@@ -148,7 +158,9 @@ fn clearing_every_copy_also_cancels_a_write_in_flight() {
     let dir = tempfile::tempdir().unwrap();
     let store = PrivateCopies::with_budget(dir.path().join("uploads"), 1 << 20);
 
-    let result = store.stage_then("s1", &[input(b"late")], |_| store.clear_all());
+    let result = store.stage_then("s1", store.epoch("s1"), &[input(b"late")], |_| {
+        store.clear_all()
+    });
 
     assert!(result.is_err());
 }
@@ -327,4 +339,20 @@ mod linux_fs {
 
         assert!(open_by_walk(&root.join("b.txt")).is_err());
     }
+}
+
+#[test]
+fn a_session_cleared_while_its_files_were_being_read_leaves_no_copy_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("uploads");
+    let store = PrivateCopies::with_budget(root.clone(), 1 << 20);
+    let epoch = store.epoch("s1");
+
+    store.clear_session("s1");
+    let result = store.stage_at("s1", epoch, &[input(b"read before the close")]);
+
+    assert!(result.is_err());
+    let leftovers = std::fs::read_dir(&root).unwrap().flatten().count();
+    assert_eq!(leftovers, 0);
+    assert!(store.stage("s1", &[input(&[1; 16])]).is_ok());
 }

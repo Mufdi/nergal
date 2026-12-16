@@ -450,6 +450,8 @@ fn mime_of(path: &Path) -> &'static str {
     }
 }
 
+pub type SessionEpoch = (u64, u64);
+
 pub struct StagedInput<'a> {
     pub original: &'a Path,
     pub bytes: &'a [u8],
@@ -459,7 +461,20 @@ pub struct StagedInput<'a> {
 /// takes a path, so the real store writes a private copy and the path handed over is that copy,
 /// never the file the agent could have swapped.
 pub trait UploadStore: Send + Sync {
-    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>>;
+    fn epoch(&self, _session: &str) -> SessionEpoch {
+        (0, 0)
+    }
+
+    fn stage_at(
+        &self,
+        session: &str,
+        epoch: SessionEpoch,
+        files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>>;
+
+    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+        self.stage_at(session, self.epoch(session), files)
+    }
     fn clear_session(&self, session: &str);
     fn clear_all(&self);
     fn root(&self) -> Option<PathBuf>;
@@ -468,7 +483,12 @@ pub trait UploadStore: Send + Sync {
 pub struct PassThrough;
 
 impl UploadStore for PassThrough {
-    fn stage(&self, _session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+    fn stage_at(
+        &self,
+        _session: &str,
+        _epoch: SessionEpoch,
+        files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>> {
         Ok(files
             .iter()
             .map(|file| file.original.to_path_buf())
@@ -494,7 +514,7 @@ struct CopyLedger {
 }
 
 impl CopyLedger {
-    fn epoch(&self, session: &str) -> (u64, u64) {
+    fn epoch(&self, session: &str) -> SessionEpoch {
         (self.all, self.epochs.get(session).copied().unwrap_or(0))
     }
 }
@@ -574,17 +594,21 @@ impl PrivateCopies {
     pub(crate) fn stage_then(
         &self,
         session: &str,
+        epoch: SessionEpoch,
         files: &[StagedInput<'_>],
         after: impl FnOnce(&[PathBuf]),
     ) -> io::Result<Vec<PathBuf>> {
         let need: u64 = files.iter().map(|file| file.bytes.len() as u64).sum();
-        let epoch = self.ledger(|ledger| {
+        self.ledger(|ledger| {
+            if ledger.epoch(session) != epoch {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
             let used = ledger.used.entry(session.to_string()).or_default();
             if used.saturating_add(need) > self.budget {
                 return Err(io::Error::from(io::ErrorKind::QuotaExceeded));
             }
             *used += need;
-            Ok(ledger.epoch(session))
+            Ok(())
         })?;
         let (batch, written) = self.write_batch(session, files);
         if let Ok(copies) = &written {
@@ -611,8 +635,17 @@ impl PrivateCopies {
 }
 
 impl UploadStore for PrivateCopies {
-    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
-        self.stage_then(session, files, |_| {})
+    fn epoch(&self, session: &str) -> SessionEpoch {
+        self.ledger(|ledger| ledger.epoch(session))
+    }
+
+    fn stage_at(
+        &self,
+        session: &str,
+        epoch: SessionEpoch,
+        files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>> {
+        self.stage_then(session, epoch, files, |_| {})
     }
 
     fn clear_session(&self, session: &str) {

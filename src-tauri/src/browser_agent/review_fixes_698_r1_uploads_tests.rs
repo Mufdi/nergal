@@ -11,8 +11,8 @@ use super::fake_host::ScriptedCall;
 use super::host::BrowserAgentHost;
 use super::patch_host::{PatchHost, patch_rig};
 use super::uploads::{
-    FileMeta, FileProbe, PassThrough, PrivateCopies, RealFiles, StagedInput, UploadStore,
-    validate_paths, with_upload_root,
+    FileMeta, FileProbe, PassThrough, PrivateCopies, RealFiles, SessionEpoch, StagedInput,
+    UploadStore, validate_paths, with_upload_root,
 };
 use crate::ctl::confine::protected_roots_from;
 
@@ -257,7 +257,12 @@ struct RecordingStore {
 }
 
 impl UploadStore for RecordingStore {
-    fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
+    fn stage_at(
+        &self,
+        session: &str,
+        _epoch: SessionEpoch,
+        files: &[StagedInput<'_>],
+    ) -> io::Result<Vec<PathBuf>> {
         self.staged.lock().unwrap().push((
             session.to_string(),
             files.iter().map(|file| file.bytes.to_vec()).collect(),

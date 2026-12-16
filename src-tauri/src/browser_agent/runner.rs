@@ -24,8 +24,8 @@ use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
 use super::uploads::{
-    CHOOSER_WAIT, FALLBACK_MAX_BYTES, FileProbe, MAX_FILE_BYTES, SESSION_COPY_BUDGET, StagedInput,
-    UploadStore, fallback_plan, is_pseudo_fs_error, validate_paths,
+    CHOOSER_WAIT, FALLBACK_MAX_BYTES, FileProbe, MAX_FILE_BYTES, SESSION_COPY_BUDGET, SessionEpoch,
+    StagedInput, UploadStore, fallback_plan, is_pseudo_fs_error, validate_paths,
 };
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
@@ -955,6 +955,7 @@ fn read_and_stage(
     files: &dyn FileProbe,
     store: &dyn UploadStore,
     session: &str,
+    epoch: SessionEpoch,
     paths: &[PathBuf],
 ) -> Result<StagedUpload, ToolError> {
     let mut contents = Vec::with_capacity(paths.len());
@@ -981,7 +982,7 @@ fn read_and_stage(
         .zip(&contents)
         .map(|(original, bytes)| StagedInput { original, bytes })
         .collect();
-    let copies = store.stage(session, &inputs).map_err(|error| {
+    let copies = store.stage_at(session, epoch, &inputs).map_err(|error| {
         if error.kind() == io::ErrorKind::QuotaExceeded {
             ToolError::invalid_args(format!(
                 "this session already holds the {} GiB limit of private upload copies; they are freed when the session closes",
@@ -1077,8 +1078,9 @@ impl<'a> Run<'a> {
         let staged = {
             let (files, store) = (files.clone(), host.upload_store());
             let (session, paths) = (self.session.to_string(), canonical.clone());
+            let epoch = store.epoch(&session);
             self.guard(tokio::task::spawn_blocking(move || {
-                read_and_stage(&*files, &*store, &session, &paths)
+                read_and_stage(&*files, &*store, &session, epoch, &paths)
             }))
             .await?
             .map_err(|error| ToolError::browser_unavailable(error.to_string()))??

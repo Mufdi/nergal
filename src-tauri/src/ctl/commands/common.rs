@@ -65,6 +65,10 @@ pub fn detail(label: &str, value: &str) -> DetailLine {
     }
 }
 
+pub fn multiline_detail(label: &str, text: &str) -> DetailLine {
+    detail(label, text)
+}
+
 /// Text an agent sends to another agent: never cut, because the part the user cannot see is
 /// the part that runs. Callers bound its length before the dialog.
 pub fn full_text_detail(label: &str, text: &str) -> DetailLine {

@@ -3,6 +3,7 @@ pub mod blocking;
 pub mod browser_access;
 pub mod common;
 pub mod git_files;
+pub mod integrations;
 pub mod layout;
 pub mod refs;
 pub mod resolve;
@@ -198,3 +199,7 @@ mod round2_conformance_tests;
 
 #[cfg(test)]
 mod browser_access_tests;
+
+#[cfg(test)]
+#[path = "settings_complete_tests.rs"]
+mod settings_complete_tests;

@@ -4,3 +4,17 @@ f3cc5defc665e90170bf324d7a0862896a3a650c  src/lib/keymap.test.ts
 afee499fdcbb82244d925dd38240267ad965488b  src/lib/ctl/notificationHandlers.test.ts
 36f3701c258459ec32fff1698ade11c2e1eefc9b  src/lib/ctl/domainRefreshIntegrations.test.ts
 fc63917edeebaf951000976d874506c4d0db67c7  src/components/settings/keymapEditorAgreement.test.ts
+8e925f47eb8247c86ecf861215be22e1df0918fd  src-tauri/src/ctl/commands/integrations/agents_tests.rs
+71178b764cecbc9f1e9da8f7741152490afe4224  src-tauri/src/ctl/commands/integrations/browser_tests.rs
+0ab4fc126ea8a1a24962c5d0f3dd0fd7e9a6dd40  src-tauri/src/ctl/commands/integrations/domain_refresh_tests.rs
+e87301dd4779614f10deb97fecdbfb3e23b99e52  src-tauri/src/ctl/commands/integrations/dto_tests.rs
+53efb0351c4c9bc3f4db4e8ca4295e793d60dc85  src-tauri/src/ctl/commands/integrations/hooks_tests.rs
+5144757db0fbeeb7bfdb3ec0bbf606f5640b85e6  src-tauri/src/ctl/commands/integrations/mod_tests.rs
+6e02b157ed2496d69d019be8795fe872a8db1496  src-tauri/src/ctl/commands/integrations/multiline_tests.rs
+6b150783d86605f62181acc128528cae17c0371a  src-tauri/src/ctl/commands/integrations/reads_tests.rs
+e6ff8110001a00f6e28d9fc9dd698b10bc7988d6  src-tauri/src/ctl/commands/integrations/session_info_tests.rs
+b046c2a829fb0892f7553f3ebc38498aca5d5625  src-tauri/src/ctl/commands/integrations/skill_text_tests.rs
+42164b549d3b507fa1fa59a34f9c4306a65c0021  src-tauri/src/ctl/commands/integrations/updater_tests.rs
+67f02c8d456c7c6c6a734ac28542fb537ac1d4f9  src-tauri/src/ctl/commands/settings_complete_tests.rs
+46e049f25292181257eaa0f3a9bf91058f6c4b87  src-tauri/src/ctl/integrations_budget_tests.rs
+a42d82e25061a46d2d1a6f92bb2258c195aa16c9  src-tauri/src/ctl/redact_integrations_tests.rs

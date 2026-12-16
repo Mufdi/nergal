@@ -75,6 +75,7 @@ pub struct CtlRuntime {
     pub editors: Arc<EditorHooks>,
     pub editor_opens: Arc<std::sync::Mutex<EditorOpens>>,
     pub browser: Arc<dyn crate::browser_agent::host::BrowserAgentHost>,
+    pub ports: Arc<commands::integrations::ports::IntegrationPorts>,
 }
 
 pub type EditorOpens = std::collections::HashMap<String, std::collections::VecDeque<Instant>>;
@@ -131,7 +132,13 @@ impl CtlRuntime {
             editors: Arc::new(EditorHooks::system()),
             editor_opens: Arc::default(),
             browser: Arc::new(crate::browser_agent::host::NoopBrowserAgentHost::default()),
+            ports: Arc::new(commands::integrations::ports::IntegrationPorts::noop()),
         }
+    }
+
+    pub fn with_ports(mut self, ports: commands::integrations::ports::IntegrationPorts) -> Self {
+        self.ports = Arc::new(ports);
+        self
     }
 
     pub fn with_browser(
@@ -858,6 +865,10 @@ mod execute_sessions_tests;
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+#[cfg(test)]
+#[path = "integrations_budget_tests.rs"]
+mod integrations_budget_tests;
 
 /// An unreadable row fails closed: the user is asked rather than the relaunch assumed benign.
 pub(crate) fn open_escalates(

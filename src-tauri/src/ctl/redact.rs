@@ -7,7 +7,7 @@ const MAX_SHELL_COMMAND: usize = 40;
 const MAX_LABEL: usize = 80;
 const SECRET_SEGMENTS: [&str; 4] = ["key", "token", "secret", "password"];
 
-fn looks_secret(name: &str) -> bool {
+pub(crate) fn looks_secret(name: &str) -> bool {
     name.split(['_', '.', '-'])
         .any(|segment| SECRET_SEGMENTS.contains(&segment.to_ascii_lowercase().as_str()))
 }
@@ -318,6 +318,26 @@ fn executing_in(args: &Value) -> bool {
     matches!(args, Value::Object(map) if executing_setting(map))
 }
 
+pub fn mask_for_dialog(_command: &str, args: &Value) -> Value {
+    args.clone()
+}
+
+pub fn confirm_args_for(command: &str, args: &Value) -> String {
+    confirm_args(&mask_for_dialog(command, args))
+}
+
+pub fn mask_secret_leaves(tree: &Value) -> Value {
+    tree.clone()
+}
+
+pub fn visible_multiline(text: &str) -> String {
+    visible(text)
+}
+
+pub fn mask_text(text: &str, _home: &std::path::Path) -> String {
+    text.to_string()
+}
+
 #[cfg(test)]
 #[path = "redact_tests.rs"]
 mod tests;
@@ -337,3 +357,7 @@ mod sessions_tests;
 #[cfg(test)]
 #[path = "redact_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "redact_integrations_tests.rs"]
+mod integrations_tests;

@@ -3,6 +3,7 @@ pub enum SettableKind {
     Bool,
     String,
     Int,
+    IntOrNull,
     Enum(&'static [&'static str]),
     StringOrNull,
     StringList,
@@ -14,6 +15,7 @@ impl SettableKind {
             Self::Bool => "boolean",
             Self::String => "string",
             Self::Int => "integer",
+            Self::IntOrNull => "integer_or_null",
             Self::Enum(_) => "enum",
             Self::StringOrNull => "string_or_null",
             Self::StringList => "string_list",
@@ -25,6 +27,7 @@ impl SettableKind {
             Self::Bool => value.is_boolean(),
             Self::String => value.is_string(),
             Self::Int => value.is_i64() || value.is_u64(),
+            Self::IntOrNull => value.is_null() || value.is_i64() || value.is_u64(),
             Self::Enum(options) => value.as_str().is_some_and(|text| options.contains(&text)),
             Self::StringOrNull => value.is_string() || value.is_null(),
             Self::StringList => value
@@ -47,6 +50,8 @@ pub struct SettableKey {
     pub kind: SettableKind,
     pub destructive: bool,
     pub route: Route,
+    pub range: Option<(i64, i64)>,
+    pub safe_values: &'static [&'static str],
 }
 
 const fn key(
@@ -60,6 +65,8 @@ const fn key(
         kind,
         destructive,
         route,
+        range: None,
+        safe_values: &[],
     }
 }
 

@@ -565,6 +565,11 @@ impl<'a> Run<'a> {
         let mut committed_at: Option<Instant> = None;
         let mut url_only_since: Option<Instant> = None;
         loop {
+            // WebKit drops `is-loading` when the web process dies, which raises `load_seq`;
+            // checking the crash first keeps a crash mid-load from reading as a finished load.
+            if host.crash_seq(tab) > crash_before {
+                return Err(ToolError::page_unresponsive("the page crashed"));
+            }
             if let Some(state) = host.load_state(tab) {
                 if state.load_seq > mark.load_seq {
                     return Ok(true);
@@ -588,9 +593,6 @@ impl<'a> Run<'a> {
             }
             if committed_at.is_none() && started.elapsed() >= NAVIGATE_TIMEOUT {
                 return Err(self.unresponsive(tab, crash_before, NAVIGATE_TIMEOUT));
-            }
-            if host.crash_seq(tab) > crash_before {
-                return Err(ToolError::page_unresponsive("the page crashed"));
             }
             self.guard(sleep(POLL)).await?;
         }

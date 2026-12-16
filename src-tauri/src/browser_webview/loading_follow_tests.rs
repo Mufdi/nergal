@@ -17,7 +17,7 @@ fn event(url: &str, loading: bool) -> super::host::PageEvent {
 }
 
 #[test]
-fn a_same_document_navigation_leaves_loading_false_again() {
+fn the_sink_lowers_loading_when_a_page_event_says_the_load_ended() {
     let rig = rig();
     assert!(rig.open("s1", "bt-1").is_ok());
     let sink = ChildEventSink::with_interval(rig.env.clone(), Duration::from_millis(60));

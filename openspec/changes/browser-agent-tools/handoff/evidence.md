@@ -64,3 +64,10 @@ Measured on WebKitGTK 2.50.4, X11 (GNOME/mutter), probe layout equal to `layout_
 - Nit, `close_orphan` after Stop: `open_in_new_tab` checks the permission and the generation after `begin` and before building the `tab_open` future, and returns `stopped` without ever running it. No unit test: a Stop that lands between the lock and the guard cannot be staged through the fake without a hook inside `run_tool`; walk row: Stop pressed during a `browser_navigate new_tab` leaves no tab behind.
 - Nit, `BrowserToolbar.tsx`: `reportAgentFailure` moved above the `normalizeUrl` comment block. `tsc --noEmit` clean.
 - Checks after these edits: clippy clean, fmt clean, `browser_agent::` and `browser_webview::` tests 354 passed.
+
+## Re-verify r2 (FRI-696)
+
+- Re-verify closed the four verify-r2 findings and found one new Important: the `is-loading` notify that closed the fragment case lowers `loading` when the web process dies, so `await_load` read `load_seq` first and reported a crash mid-navigation as `loaded:true`. `runner.rs` `await_load` now checks `crash_seq` before `load_seq` on every poll. Test `runtime_reason_tests.rs` `a_crash_during_a_navigation_is_not_reported_as_loaded` (crash and load raised in the same tick).
+- Nit: `loading_follow_tests.rs` renamed to `the_sink_lowers_loading_when_a_page_event_says_the_load_ended`, which is what it tests; the notify hookup stays walk-only.
+- Walk rows: a fragment navigation and a history step across `pushState` entries return `loaded:true`; Stop during `browser_navigate new_tab` leaves no tab; killing the web process during a slow `browser_navigate` returns `page_unresponsive` "the page crashed".
+- Checks: full `cargo test` with the FRI-698 Red files present: every failure is in the new Red files; this test passes.

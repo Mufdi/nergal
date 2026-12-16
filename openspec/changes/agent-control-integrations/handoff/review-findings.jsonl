@@ -35,3 +35,9 @@
 {"type": "verdict", "id": "SEC1-5", "verdict": "fixed", "note": "pin of name,url,size; target_changed", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
 {"type": "verdict", "id": "SEC1-6", "verdict": "fixed", "note": "256 KiB tail read", "commit": "6068cfba", "at": "2026-12-16T18:29:08"}
 {"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "handlers read configBaselineAtom, patch draft per action/theme; locked-test ruling in evidence.md", "commit": "4282efd0", "at": "2026-12-16T18:32:01"}
+{"type": "finding", "id": "VER2-1", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-16T18:39:14", "severity": "important", "title": "`keymap.set` busca colisiones en el borrador pero escribe sobre el baseline", "plan_covered": false}
+{"type": "finding", "id": "VER2-2", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-16T18:39:14", "severity": "nit", "title": "`keymap.reset` devuelve una acción protegida a su default sin diálogo"}
+{"type": "finding", "id": "VER2-3", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-16T18:39:14", "severity": "nit", "title": "`mask_text` deja pasar valores con barra invertida y tapa palabras inocuas"}
+{"type": "finding", "id": "VER2-4", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-16T18:39:14", "severity": "nit", "title": "`diagnostics_of_a_huge_log_stay_bounded` no ejercita el tope"}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-16T18:39:14", "verdict": "FAIL", "findings": 4}
+{"type": "verdict", "id": "VER2-1", "verdict": "fixed", "note": "collision check on baseline AND draft; keymap.list from baseline; applyKeymapOverrides extracted", "commit": "00a8b600", "at": "2026-12-16T18:40:11"}

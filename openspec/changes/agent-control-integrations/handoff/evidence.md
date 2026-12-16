@@ -86,3 +86,8 @@ Deviations and readings:
 - Read results reuse the existing structs: they already serialize in snake_case, so no new DTO was needed.
 
 Walk-only: real keyring write of `summary.set-api-key`, Scratchpad editor refusing a write while a note is open in the window, `obsidian.pin` refreshing the pin chips, and `crosssession.send` delivering into a live session.
+
+### Rulings at the FRI-701 build (2026-12-16)
+
+- handlers.test.ts EXPECTED gains the internal frontend name scratchpad.editors (additive, as with the nine FRI-700 names); re-locked in agent-control-integrations and agent-control-foundation.
+- mod_tests::frontend_commands_json_equals_the_registry_frontend_rows compared only Executor::Frontend rows, but session.open and session.close are Backend rows whose executor finishes with a frontend call of the same name (ctl/commands/session.rs), so frontend-commands.json rightly lists them. The test now adds those two forwarded names explicitly; frontend-commands.json is unchanged. Re-locked.

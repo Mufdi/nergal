@@ -9,7 +9,7 @@ fc63917edeebaf951000976d874506c4d0db67c7  src/components/settings/keymapEditorAg
 0ab4fc126ea8a1a24962c5d0f3dd0fd7e9a6dd40  src-tauri/src/ctl/commands/integrations/domain_refresh_tests.rs
 e87301dd4779614f10deb97fecdbfb3e23b99e52  src-tauri/src/ctl/commands/integrations/dto_tests.rs
 53efb0351c4c9bc3f4db4e8ca4295e793d60dc85  src-tauri/src/ctl/commands/integrations/hooks_tests.rs
-5144757db0fbeeb7bfdb3ec0bbf606f5640b85e6  src-tauri/src/ctl/commands/integrations/mod_tests.rs
+180c5d3655238559c8a88599cc8b0b73dded8c3a  src-tauri/src/ctl/commands/integrations/mod_tests.rs
 6e02b157ed2496d69d019be8795fe872a8db1496  src-tauri/src/ctl/commands/integrations/multiline_tests.rs
 6b150783d86605f62181acc128528cae17c0371a  src-tauri/src/ctl/commands/integrations/reads_tests.rs
 e6ff8110001a00f6e28d9fc9dd698b10bc7988d6  src-tauri/src/ctl/commands/integrations/session_info_tests.rs
@@ -20,7 +20,7 @@ b046c2a829fb0892f7553f3ebc38498aca5d5625  src-tauri/src/ctl/commands/integration
 a42d82e25061a46d2d1a6f92bb2258c195aa16c9  src-tauri/src/ctl/redact_integrations_tests.rs
 c562ebffe59ca73733595d2c671c92b0635d06dc  src/lib/ctl/scratchpadHandlers.test.ts
 0d561681c69eff6ef51aa05a9e26b62d4e727504  src/stores/scratchpadCtlWrite.test.ts
-d450f06ddf1ac0a0c5ea80243117d2ec5ce9ca80  src/lib/ctl/handlers.test.ts
+2f2cc846e5953c7e1fe629994369bc680997c71c  src/lib/ctl/handlers.test.ts
 d76d50989e33b3ae66f0674d901a98189a8ce546  src-tauri/src/ctl/commands/integrations/scratchpad_tests.rs
 7081e8f9d3ef5f5af1327e086cfb636a689b3ec1  src-tauri/src/ctl/commands/integrations/summary_tests.rs
 0a3c6458b78758f83ec07ebd1ae4d5f6f591527c  src-tauri/src/ctl/commands/integrations/vault_tests.rs

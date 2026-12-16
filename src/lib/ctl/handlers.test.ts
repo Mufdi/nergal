@@ -59,6 +59,7 @@ const EXPECTED = [
   "theme.custom-delete",
   "notification.history",
   "notification.clear",
+  "scratchpad.editors",
 ];
 
 describe("ctl frontend handlers", () => {

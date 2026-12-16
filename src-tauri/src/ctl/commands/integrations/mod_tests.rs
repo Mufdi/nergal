@@ -140,10 +140,13 @@ fn frontend_commands_json_equals_the_registry_frontend_rows() {
     ))
     .unwrap();
     let from_json: HashSet<&str> = listed.iter().map(String::as_str).collect();
+    // Backend rows whose executor finishes by calling the frontend handler of the same name.
+    let forwarded = ["session.open", "session.close"];
     let from_registry: HashSet<&str> = registry()
         .iter()
         .filter(|spec| spec.executor == Executor::Frontend)
         .map(|spec| spec.name)
+        .chain(forwarded)
         .collect();
 
     assert_eq!(from_json, from_registry);

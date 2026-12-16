@@ -76,11 +76,9 @@ fn set_at_path(root: &mut Value, path: &str, value: Value) -> Option<()> {
     Some(())
 }
 
-pub fn set(
-    handle: &ConfigHandle,
-    effects: &dyn SideEffects,
-    args: &Value,
-) -> Result<Value, CtlError> {
+/// Everything about a write that does not depend on the config on disk, so the precheck can
+/// refuse before a dialog and the executor can check again after it.
+pub fn validate(args: &Value) -> Result<(&'static settable::SettableKey, Value), CtlError> {
     let key = args
         .get("key")
         .and_then(Value::as_str)
@@ -109,6 +107,16 @@ pub fn set(
             format!("`{key}` must be between {low} and {high}"),
         ));
     }
+    Ok((setting, value))
+}
+
+pub fn set(
+    handle: &ConfigHandle,
+    effects: &dyn SideEffects,
+    args: &Value,
+) -> Result<Value, CtlError> {
+    let (setting, value) = validate(args)?;
+    let key = setting.path;
 
     let outcome = match setting.route {
         Route::SideEffect => effects.apply(key, handle, &value),

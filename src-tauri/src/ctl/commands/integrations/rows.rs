@@ -107,6 +107,12 @@ fn keymap_set_args() -> Value {
     )
 }
 
+fn keymap_set_is_destructive(args: &Value, _: &crate::config::AgentControlConfig) -> bool {
+    args.get("action")
+        .and_then(Value::as_str)
+        .is_some_and(crate::ctl::commands::ui_actions::guarded_by_rule)
+}
+
 fn keymap_reset_args() -> Value {
     object(
         json!({"action": text("A shortcut id from keymap.list")}),
@@ -297,9 +303,12 @@ pub static ROWS: &[CommandSpec] = &[
     ),
     frontend_spec(
         "keymap.set",
-        "Rebind a shortcut after the same checks as the Settings keymap editor",
+        "Rebind a shortcut after the same checks as the Settings keymap editor; rebinding an action that ui.action would ask about asks too",
         keymap_set_args,
-        NEVER,
+        DestructiveRule::Depends {
+            when: "the shortcut belongs to an action that ui.action asks about (push, merge, clear tasks and the like)",
+            predicate: keymap_set_is_destructive,
+        },
         false,
     ),
     frontend_spec(

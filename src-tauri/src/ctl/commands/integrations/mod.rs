@@ -41,7 +41,7 @@ pub async fn dispatch(
     if let Some(done) = hooks::run(name, ctx, caller, args).await {
         return Some(done);
     }
-    if let Some(done) = updates::run(name, ctx, caller, args).await {
+    if let Some(done) = updates::run(name, ctx, caller, args, pin).await {
         return Some(done);
     }
     browser::run(name, ctx, caller, args, pin).await
@@ -56,6 +56,7 @@ pub async fn precheck(
     match name {
         "updater.download" => updates::precheck_download(ctx, args),
         "browser.kill-port" => browser::precheck_kill(ctx, caller, args).await,
+        "settings.set" => super::settings::validate(args).map(|_| PrecheckOutcome::default()),
         _ => Ok(PrecheckOutcome::default()),
     }
 }
@@ -68,6 +69,9 @@ const CAPPED_TEXT: [(&str, &str); 4] = [
 ];
 
 pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
+    if command == "agent.override-set" {
+        super::absolute_path(command, args, "project_path")?;
+    }
     for (name, field) in CAPPED_TEXT {
         if name != command {
             continue;
@@ -145,3 +149,6 @@ mod obsidian_tests;
 
 #[cfg(test)]
 mod crosssession_tests;
+
+#[cfg(test)]
+mod review_round1_tests;

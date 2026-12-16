@@ -97,8 +97,19 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 - [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check && cd .. && npx tsc --noEmit && pnpm test` pass.
 - [ ] 10.2 `openspec validate agent-control-integrations` passes (without `--strict`).
 - [ ] 10.3 Walk (installed deb, agent control on, free mode off), a few rows only:
-  - `nergal ctl keymap.set action=open-files keys="leader g"` from a terminal prints `keymap_collision` naming `open-git`; Settings keymap shows no change.
+  - `nergal ctl keymap.set action=open-files keys="leader g"` from a terminal prints `keymap_collision` naming `focus-worktree-gate`; Settings keymap shows no change.
   - `nergal ctl linear.comment issue=<real issue> text="walk check"` shows one dialog with the full text; Allow posts one comment, Deny posts none.
   - `nergal ctl summary.set-api-key api_key=<test value>` shows `***` in the dialog and in the Agent activity row.
   - `nergal ctl theme.custom-create base_id=v1-dark primary="#22d3ee"` adds a theme to the Appearance picker without reopening Settings.
   - `nergal ctl browser.kill-port port=<dev server port>` asks, then the dev server stops.
+
+
+## 11. Review fixes, round 1 of FRI-700
+
+- [x] 11.1 Test (Red) then fix the masking: quoted, escaped, separator-less and multi-word secret forms, `Authorization` scheme words, arrays in the dialog, project-path keys of `agent_overrides`, and the whole `Cf` and default-ignorable range in `visible_multiline`. (verified: src-tauri/src/ctl/redact.rs:117, src-tauri/src/ctl/redact.rs:352, src-tauri/src/ctl/redact.rs:403, src-tauri/src/ctl/redact.rs:455; tests in src-tauri/src/ctl/redact_round1_tests.rs)
+- [x] 11.2 Test (Red) then make `keymap.set` a `depends` row: "Rebinding a guarded action asks", "Rebinding a harmless action does not ask". (verified: src-tauri/src/ctl/commands/integrations/rows.rs:110, src-tauri/src/ctl/commands/ui_actions.rs:618)
+- [x] 11.3 Test (Red) then validate `settings.set` type, range and enum in a precheck, before the dialog. (verified: src-tauri/src/ctl/commands/settings.rs:81, src-tauri/src/ctl/commands/integrations/mod.rs:59)
+- [x] 11.4 Test (Red) then resolve `agent.resolve` through `resolve_agent_id_for_project` and require an absolute `project_path` in `agent.override-set`. (verified: src-tauri/src/ctl/commands/integrations/agents.rs:45, src-tauri/src/ctl/commands/integrations/mod.rs:72)
+- [x] 11.5 Test (Red) then pin the asset of `updater.download` and read only the tail of the log in `system.diagnostics`. (verified: src-tauri/src/ctl/commands/integrations/updates.rs:190, src-tauri/src/updater.rs:457)
+- [x] 11.6 Fix the keymap scenarios of the delta specs to the real bindings (`focus-worktree-gate` holds `leader g`; the default of `open-git` is `ctrl+shift+g`). (verified: openspec/changes/agent-control-integrations/specs/agent-control/spec.md:665)
+- [ ] 11.7 Make the `keymap.*` and `theme.custom-*` handlers build their write from `configBaselineAtom` and apply the same key change to the draft; blocked until the locked `keymapHandlers.test.ts` and `appearanceHandlers.test.ts` seed `configBaselineAtom` as well as `configAtom`.

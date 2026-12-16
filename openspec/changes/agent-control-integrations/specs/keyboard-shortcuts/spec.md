@@ -6,9 +6,9 @@ The Settings keymap editor and the ctl command `keymap.set` SHALL validate a bin
 
 #### Scenario: Editor and command agree on a collision
 
-- **GIVEN** `open-git` uses `leader g`
+- **GIVEN** `focus-worktree-gate` uses `leader g`
 - **WHEN** the editor records `leader g` for `open-files`, and separately an agent runs `nergal ctl keymap.set action=open-files keys="leader g"`
-- **THEN** both SHALL be refused, and the message of each SHALL name `open-git`
+- **THEN** both SHALL be refused, and the message of each SHALL name `focus-worktree-gate`
 
 #### Scenario: Editor and command agree on a bare global key
 

@@ -42,9 +42,8 @@ fn resolve(ctx: &DaemonContext, args: &Value) -> Out {
         .ctl
         .config
         .load_read_only()
-        .resolve_agent_for_project(Path::new(project))
-        .unwrap_or_else(|| AgentId::claude_code().as_str().to_string());
-    Ok(json!({"project_path": project, "agent": agent}))
+        .resolve_agent_id_for_project(Path::new(project));
+    Ok(json!({"project_path": project, "agent": agent.as_str()}))
 }
 
 fn overrides(ctx: &DaemonContext) -> Value {

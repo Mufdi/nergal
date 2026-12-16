@@ -18,12 +18,13 @@ pub(super) async fn run(
     ctx: &DaemonContext,
     _caller: &CallerInfo,
     args: &Value,
+    pin: Option<&Value>,
 ) -> Option<Out> {
     Some(match name {
         "updater.check" => check(ctx).await,
         "updater.release-notes" => release_notes(ctx).await,
         "updater.downloaded" => downloaded(ctx, args).await,
-        "updater.download" => download(ctx, args).await,
+        "updater.download" => download(ctx, args, pin).await,
         "system.health" => health(ctx).await,
         "system.diagnostics" => diagnostics(ctx).await,
         "provider.status" => provider_status(ctx, args).await,
@@ -181,12 +182,26 @@ pub(super) fn precheck_download(
             detail("From", &host),
             detail("Saved to", &target.to_string_lossy()),
         ],
+        pin: Some(pin_of(&asset)),
         ..PrecheckOutcome::default()
     })
 }
 
-async fn download(ctx: &DaemonContext, args: &Value) -> Out {
+fn pin_of(asset: &CheckedAsset) -> Value {
+    json!({"name": asset.name, "url": asset.url, "size": asset.size})
+}
+
+async fn download(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
     let asset = checked_asset(ctx, args)?;
+    let pin =
+        pin.ok_or_else(|| CtlError::new("internal", "download ran without a pinned asset"))?;
+    if *pin != pin_of(&asset) {
+        return Err(CtlError::new(
+            "target_changed",
+            "the asset list changed after the dialog; nothing was downloaded",
+        )
+        .with_hint("run `updater.check` and retry"));
+    }
     let target = download_target(ctx, &asset)?;
     if updater::staged_download_complete(&target, Some(asset.size)).await {
         return Ok(json!({

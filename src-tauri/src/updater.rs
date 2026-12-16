@@ -446,15 +446,36 @@ pub(crate) fn log_path() -> PathBuf {
         .join("nergal.log")
 }
 
+/// 150 lines of a verbose log stay well under this; the cap bounds memory when the log grows
+/// to hundreds of megabytes and an agent asks for the diagnostics in a loop.
+pub(crate) const LOG_TAIL_MAX_BYTES: u64 = 256 * 1024;
+
 pub(crate) fn read_log_tail(log_path: &Path, n: usize) -> String {
-    match std::fs::read_to_string(log_path) {
-        Ok(content) => {
-            let lines: Vec<&str> = content.lines().collect();
-            let start = lines.len().saturating_sub(n);
-            lines[start..].join("\n")
-        }
-        Err(_) => "(no log file — only written when launched from the app launcher)".to_string(),
-    }
+    read_log_tail_capped(log_path, n, LOG_TAIL_MAX_BYTES)
+}
+
+pub(crate) fn read_log_tail_capped(log_path: &Path, n: usize, max_bytes: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let read = || -> std::io::Result<String> {
+        let mut file = std::fs::File::open(log_path)?;
+        let len = file.metadata()?.len();
+        let cut = len > max_bytes;
+        file.seek(SeekFrom::Start(len.saturating_sub(max_bytes)))?;
+        let mut bytes = Vec::new();
+        file.take(max_bytes).read_to_end(&mut bytes)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let whole = if cut {
+            text.split_once('\n').map_or("", |(_, rest)| rest)
+        } else {
+            &text
+        };
+        let lines: Vec<&str> = whole.lines().collect();
+        Ok(lines[lines.len().saturating_sub(n)..].join("\n"))
+    };
+    read().unwrap_or_else(|_| {
+        "(no log file — only written when launched from the app launcher)".to_string()
+    })
 }
 
 pub(crate) const DIAGNOSTICS_LOG_LINES: usize = 150;

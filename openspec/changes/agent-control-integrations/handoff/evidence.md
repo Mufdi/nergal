@@ -42,3 +42,14 @@ Deviations and readings:
 - `agent.override-set` canonicalizes the project path like the Tauri command.
 
 Walk-only: dev-port protection of `browser.kill-port` under `pnpm tauri dev`; real keyring access; a real download to the Downloads folder; the `hooks.setup` dialog on the installed app.
+
+
+## Review fixes r1 (FRI-700)
+
+Fixed (tests in `src-tauri/src/ctl/redact_round1_tests.rs` and `src-tauri/src/ctl/commands/integrations/review_round1_tests.rs`): `mask_text` covers quoted, escaped, separator-less and multi-word forms and keeps the `Authorization` scheme word; `visible_multiline` escapes the whole `Cf` and default-ignorable range (tags included); `mask_for_dialog` walks arrays; `agent_overrides` keys are no longer tested as secret names; `keymap.set` is a `depends` row that asks for actions guarded in the `ui.action` table; `settings.set` refuses an invalid value before the dialog; `agent.resolve` uses the launcher resolver; `agent.override-set` needs an absolute path; `updater.download` pins `{name, url, size}`; `system.diagnostics` reads at most 256 KiB of the log.
+
+Checks: `cargo clippy --all-targets -- -D warnings` clean; `cargo test --lib` 4476 passed, 96 failed, 6 ignored (the 96 are the FRI-701 and FRI-702 Red tests, same count as before; 22 new tests pass); `rtk proxy cargo fmt --check` clean; `tsc --noEmit` clean; `pnpm test` 3 failed (the known FRI-701 Red), 2623 passed. `openspec validate agent-control-integrations` is valid.
+
+Not fixed: task 11.7. The keymap and custom-theme handlers still write the Settings draft because the locked `keymapHandlers.test.ts` and `appearanceHandlers.test.ts` seed only `configAtom`; reading the baseline fails "Valid override saves" and "keeps the themes that already exist". Their `withOverrides` and `withConfig` helpers need to seed `configBaselineAtom` too.
+
+Red-first was run for the masking and invisible-character tests against the previous `redact.rs` (9 of 10 failed); the other new tests were written with the fix in the same step.

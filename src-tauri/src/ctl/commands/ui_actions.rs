@@ -613,6 +613,12 @@ fn row(id: &str) -> Option<&'static ActionRow> {
     ACTIONS.iter().find(|row| row.id == id)
 }
 
+/// Rebinding an action that `ui.action` can ask about moves it onto keys the user presses
+/// by habit, so the rebind needs the same consent.
+pub fn guarded_by_rule(id: &str) -> bool {
+    row(id).is_some_and(|entry| entry.rule != ActionRule::Never)
+}
+
 pub fn is_destructive(args: &Value, _: &crate::config::AgentControlConfig) -> bool {
     let Some(entry) = args.get("id").and_then(Value::as_str).and_then(row) else {
         return false;

@@ -227,3 +227,15 @@ The plan was written at `b6d83ff0` against the designs of the siblings. FRI-687,
 - **R12. Sizing.** The change is XL (102 commands, three specs plus the ledger, backend, frontend and a security-sensitive Linear change). The three sub-issues of `tasks.md` (core and small domains; scratchpad, summaries, Obsidian and cross-session; Linear and ledger closure) are each L or smaller. The closing ledger test is the last task of the third.
 
 Decisions made in this revision that the user did not settle (reversible, flagged in the B0 report): R4 (keep `invalid_args`), R8 (`session.send` core for `linear.send-issue`), R10 (hide and protect the dev port), R11 (skill and tool description text), the `obsidian.pins` merge of two Tauri rows, and `cross_session_set_enabled` covered by `settings.set`.
+
+
+## Revision 2: Review round 1 of FRI-700 (2026-12-16)
+
+The two reviews of the core slice changed these decisions; each is reversible.
+
+- `keymap.set` is `Depends`, not `Never`. Rebinding an action that has a rule other than `Never` in the `ui.action` table (`ui_actions::guarded_by_rule`) asks once with free mode off, because an agent could otherwise move `push-session`, `complete-merge` or `clear-completed-tasks` onto keys the user presses by habit, which turns a command that asks into one that does not. Alternative: keep it `Never` and rely on the user noticing the new binding in Settings. Rejected: the user decided (2026-12-16) that a rebind of a guarded action costs one click. Rebinding a harmless action stays dialog-free. The dialog payload already shows `action` and `keys` through `confirm_args_for`.
+- `settings.set` validates type, range and enum in a precheck (`settings::validate`, wired as `Precheck::Integration("settings.set")`) so an invalid value shows no dialog and does not spend the destructive cooldown. The executor validates again because the config can change during the dialog.
+- `updater.download` pins `{name, url, size}` of the asset the dialog showed and compares it in the executor, as `browser.kill-port` does with its owner; a concurrent `updater.check` yields `target_changed`.
+- `system.diagnostics` reads only the last 262144 bytes of the log (`updater::read_log_tail_capped`), dropping the line the cap may have cut.
+- `redact::is_unsafe_char` covers the Unicode `Cf` category and the default-ignorable code points through an explicit range table (no new dependency), and `mask_text` builds its patterns from one name pattern so quoted, escaped, separator-less and multi-word forms share it.
+- Open: the keymap and custom-theme frontend handlers still build their write from the Settings draft (`configAtom`) instead of the on-disk baseline (`configBaselineAtom`). The fix is a baseline read plus the same key change applied to the draft, but the locked tests `keymapHandlers.test.ts` and `appearanceHandlers.test.ts` seed only `configAtom`, so the fix waits for their helpers to seed the baseline too.

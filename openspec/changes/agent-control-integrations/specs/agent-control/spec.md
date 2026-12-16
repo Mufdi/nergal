@@ -488,7 +488,7 @@ The registry SHALL hold `summary.get`, `summary.set`, `summary.set-project-disab
 
 ### Requirement: Agent commands
 
-The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.overrides` and `agent.override-set`. `agent.list` SHALL return the registered agents with detection status, capabilities and permission presets. `agent.resolve` SHALL take `{project_path}` and return the agent id by the priority `agent_overrides[project] > default_agent > claude-code`. `agent.override-set` SHALL take `{project_path, agent}` with `agent` of `null` to remove the override, and SHALL return `unknown_agent` for an id that no adapter registers. `agent.rescan` SHALL run the same rescan as the Settings button. The key `default_agent` SHALL reject an unregistered id with `invalid_args`, through the existing default-agent check of `settings.set`. These commands SHALL be non-destructive.
+The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.overrides` and `agent.override-set`. `agent.list` SHALL return the registered agents with detection status, capabilities and permission presets. `agent.resolve` SHALL take `{project_path}` and return the agent id by the priority `agent_overrides[project] > default_agent > claude-code`, through the resolver the session launcher uses, so it never reports an id that cannot start (a stale or malformed `default_agent` falls through to `claude-code`). `agent.override-set` SHALL take `{project_path, agent}` with `agent` of `null` to remove the override, SHALL return `path_not_absolute` for a relative `project_path` before it changes anything, and SHALL return `unknown_agent` for an id that no adapter registers. `agent.rescan` SHALL run the same rescan as the Settings button. The key `default_agent` SHALL reject an unregistered id with `invalid_args`, through the existing default-agent check of `settings.set`. These commands SHALL be non-destructive.
 
 #### Scenario: Override a project
 
@@ -500,6 +500,17 @@ The registry SHALL hold `agent.list`, `agent.rescan`, `agent.resolve`, `agent.ov
 
 - **WHEN** an agent runs `nergal ctl agent.override-set project_path=/work/app agent=nope`
 - **THEN** the error reason SHALL be `unknown_agent` and `agent_overrides` SHALL NOT change
+
+#### Scenario: A malformed default agent resolves to the launcher's agent
+
+- **GIVEN** `default_agent` holds `Claude-Code`, which is not a valid agent id
+- **WHEN** an agent runs `nergal ctl agent.resolve project_path=/work/app`
+- **THEN** the result SHALL hold `"agent":"claude-code"`
+
+#### Scenario: A relative project path is refused
+
+- **WHEN** an agent runs `nergal ctl agent.override-set project_path=app agent=codex`
+- **THEN** the error reason SHALL be `path_not_absolute` and `agent_overrides` SHALL NOT change
 
 #### Scenario: Default agent is validated
 
@@ -529,7 +540,7 @@ The registry SHALL hold `hooks.status`, `hooks.setup` and `hooks.setup-codex`. `
 
 ### Requirement: Updater, diagnostics and provider status commands
 
-The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.download`, `updater.downloaded`, `system.health`, `system.diagnostics` and `provider.status`. `updater.download` SHALL take `{asset}`, the name of an asset from the last `updater.check` result, SHALL NOT accept a URL, SHALL be destructive with rule `always`, and SHALL return `unknown_asset` for a name that result does not hold. `updater.check`, `updater.release-notes`, `updater.downloaded`, `system.health`, `system.diagnostics` and `provider.status` SHALL be non-destructive reads. `system.diagnostics` SHALL return the same bundle as the Settings button with the user's home directory replaced by `~` and secrets masked in every shape: `name=value`, `name: value`, JSON `"name":"value"`, `Authorization: Bearer <token>`, and bare `lin_api_`, `sk-`, `ghp_` and `github_pat_` tokens. `provider.status` SHALL take `{provider}` of `claude` or `openai`, and SHALL return `unknown_provider` for another value. Installing an update, revealing a download and opening the log file SHALL stay human-only.
+The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.download`, `updater.downloaded`, `system.health`, `system.diagnostics` and `provider.status`. `updater.download` SHALL take `{asset}`, the name of an asset from the last `updater.check` result, SHALL NOT accept a URL, SHALL be destructive with rule `always`, SHALL return `unknown_asset` for a name that result does not hold, and SHALL pin the `{name, url, size}` of the asset the dialog showed and return `target_changed` without downloading when a later `updater.check` replaced it before the executor ran. `updater.check`, `updater.release-notes`, `updater.downloaded`, `system.health`, `system.diagnostics` and `provider.status` SHALL be non-destructive reads. `system.diagnostics` SHALL return the same bundle as the Settings button with the user's home directory replaced by `~` and secrets masked in every shape: `name=value`, `name: value`, a name without separator (`apikey=`, `accesstoken=`), JSON `"name":"value"` with plain or escaped quotes, a quoted value with spaces masked whole, `Authorization` headers quoted or not with the scheme word kept and the credential masked (`Bearer`, `Basic`, `token`), a bare `bearer <token>`, and bare `lin_api_`, `sk-`, `ghp_` and `github_pat_` tokens. It SHALL read only the last 262144 bytes of the log, so a very large log cannot exhaust memory. `provider.status` SHALL take `{provider}` of `claude` or `openai`, and SHALL return `unknown_provider` for another value. Installing an update, revealing a download and opening the log file SHALL stay human-only.
 
 #### Scenario: Download needs a checked asset
 
@@ -566,6 +577,24 @@ The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.downl
 - **GIVEN** the log tail holds `token: abc123`, `{"api_key":"abc123"}`, `Authorization: Bearer abc123` and a bare `ghp_abc123def`
 - **WHEN** an agent runs `nergal ctl system.diagnostics`
 - **THEN** the result SHALL NOT contain `abc123` or `ghp_abc123def`
+
+#### Scenario: Diagnostics mask quoted and scheme forms
+
+- **GIVEN** the log tail holds `{"Authorization":"Bearer abc123"}`, `Authorization: token abc123`, `password: "two words"` and `\"api_key\":\"abc123\"`
+- **WHEN** an agent runs `nergal ctl system.diagnostics`
+- **THEN** the result SHALL NOT contain `abc123`, `two` or `words`, and SHALL contain `Authorization: token ***`
+
+#### Scenario: Diagnostics read only the tail of a large log
+
+- **GIVEN** the log holds 1 000 000 bytes
+- **WHEN** an agent runs `nergal ctl system.diagnostics`
+- **THEN** at most the last 262144 bytes of the log SHALL be read and the first line of that window, which the cap may have cut, SHALL be dropped
+
+#### Scenario: A replaced asset is not downloaded
+
+- **GIVEN** the dialog of `updater.download` showed an asset and a later `updater.check` replaced the asset list before the user clicked "Allow"
+- **WHEN** the user clicks "Allow"
+- **THEN** the error reason SHALL be `target_changed` and nothing SHALL download
 
 #### Scenario: Unknown provider
 
@@ -658,19 +687,31 @@ The registry SHALL hold `crosssession.threads`, `crosssession.thread-messages`, 
 
 ### Requirement: Keymap commands
 
-The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.reset-all`, executed by the frontend. `keymap.list` SHALL return, for every shortcut action, `{id, label, default_keys, keys, locked, overridden}`. `keymap.set` SHALL take `{action, keys}` and SHALL apply the validator of the Settings keymap editor: it SHALL return `unknown_shortcut` for an id that is not in the registry, `keymap_locked` for a locked action, `keymap_invalid` for keys that do not parse or break the plain-combo and leader-continuation rules, `keymap_reserved` for an OS-reserved combo, and `keymap_collision` when another action already uses the keys. A `keymap_collision` message SHALL name the conflicting action id. A valid call SHALL save only `keymap_overrides`, the stored value SHALL be the canonical keys string produced by a new `canonicalKeys(keys)` helper in `keymap.ts` (parse with `parseKeys`, re-emit in the modifier order and key token of `eventToKeys`, chords included), and bindings SHALL be compared through `comboSignature`, whose value is never stored, so `alt+ctrl+g` and `ctrl+alt+g` are the same binding, and a binding equal to the action's default under that comparison SHALL remove the override instead of storing it. The locked check SHALL live in the handler, since the editor validator does not know it. The shared validator SHALL keep returning `{ok:true}` for a valid combo, so the existing editor and its tests are unchanged. `keymap.reset` SHALL remove one override and SHALL be non-destructive. `keymap.reset-all` SHALL be destructive with rule `always`.
+The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.reset-all`, executed by the frontend. `keymap.list` SHALL return, for every shortcut action, `{id, label, default_keys, keys, locked, overridden}`. `keymap.set` SHALL take `{action, keys}` and SHALL apply the validator of the Settings keymap editor: it SHALL return `unknown_shortcut` for an id that is not in the registry, `keymap_locked` for a locked action, `keymap_invalid` for keys that do not parse or break the plain-combo and leader-continuation rules, `keymap_reserved` for an OS-reserved combo, and `keymap_collision` when another action already uses the keys. A `keymap_collision` message SHALL name the conflicting action id. A valid call SHALL save only `keymap_overrides`, the stored value SHALL be the canonical keys string produced by a new `canonicalKeys(keys)` helper in `keymap.ts` (parse with `parseKeys`, re-emit in the modifier order and key token of `eventToKeys`, chords included), and bindings SHALL be compared through `comboSignature`, whose value is never stored, so `alt+ctrl+g` and `ctrl+alt+g` are the same binding, and a binding equal to the action's default under that comparison SHALL remove the override instead of storing it. The locked check SHALL live in the handler, since the editor validator does not know it. The shared validator SHALL keep returning `{ok:true}` for a valid combo, so the existing editor and its tests are unchanged. `keymap.set` SHALL be destructive with rule `depends` when the target action has a rule other than `never` in the `ui.action` table (push, merge, clear completed tasks, close and the like), because an agent could otherwise move that action onto keys the user presses by habit; rebinding any other action SHALL stay without a dialog. The dialog SHALL name the action and the new keys. `keymap.reset` SHALL remove one override and SHALL be non-destructive. `keymap.reset-all` SHALL be destructive with rule `always`.
 
 #### Scenario: Collision names the other action
 
-- **GIVEN** the action `open-git` uses `leader g`
+- **GIVEN** the action `focus-worktree-gate` uses `leader g`
 - **WHEN** an agent runs `nergal ctl keymap.set action=open-files keys="leader g"`
-- **THEN** the error reason SHALL be `keymap_collision`, the message SHALL contain `open-git`, and `keymap_overrides` SHALL NOT change
+- **THEN** the error reason SHALL be `keymap_collision`, the message SHALL contain `focus-worktree-gate`, and `keymap_overrides` SHALL NOT change
 
 #### Scenario: Valid override saves
 
 - **GIVEN** no action uses `ctrl+alt+y`
 - **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=ctrl+alt+y`
 - **THEN** `keymap_overrides` SHALL hold `open-git` as `ctrl+alt+y` and the resolved shortcut SHALL use it at once
+
+#### Scenario: Rebinding a guarded action asks
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl keymap.set action=push-session keys=ctrl+alt+y`
+- **THEN** a dialog SHALL show naming `push-session` and `ctrl+alt+y`, and `keymap_overrides` SHALL NOT change until the user clicks "Allow"
+
+#### Scenario: Rebinding a harmless action does not ask
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=ctrl+alt+y`
+- **THEN** no dialog SHALL show and `keymap_overrides` SHALL hold `open-git` as `ctrl+alt+y`
 
 #### Scenario: Locked action
 
@@ -689,8 +730,8 @@ The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.
 
 #### Scenario: Setting the default removes the override
 
-- **GIVEN** `open-git` has an override and its default is `leader g`
-- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys="leader g"`
+- **GIVEN** `open-git` has an override and its default is `ctrl+shift+g`
+- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=ctrl+shift+g`
 - **THEN** `keymap_overrides` SHALL NOT hold `open-git`
 
 #### Scenario: A non-canonical binding is stored canonically
@@ -700,8 +741,8 @@ The registry SHALL hold `keymap.list`, `keymap.set`, `keymap.reset` and `keymap.
 
 #### Scenario: A non-canonical default still removes the override
 
-- **GIVEN** the default of `open-git` is `ctrl+alt+g` and an override exists
-- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=Alt+Ctrl+G`
+- **GIVEN** the default of `open-git` is `ctrl+shift+g` and an override exists
+- **WHEN** an agent runs `nergal ctl keymap.set action=open-git keys=Shift+Ctrl+G`
 - **THEN** `keymap_overrides` SHALL NOT hold `open-git`
 
 #### Scenario: Reset one
@@ -787,7 +828,7 @@ The registry SHALL hold `session.cost` and `session.worktree-status`. `session.c
 
 ### Requirement: Secrets are masked in dialogs, logs and results
 
-In the confirmation dialog, the dialog argument masking SHALL reuse the exemption of `args_summary`: the `key` argument of `settings.get` and `settings.set` names a setting and SHALL stay visible, and `value` of `settings.set` SHALL be masked only when the named setting looks secret. An argument whose name has the segment `key`, `token`, `secret` or `password` SHALL be masked as `***` in the confirmation dialog, in the activity log and in the `args_summary` of every call, except the `key` argument of `settings.get` and `settings.set`, which names a setting. `settings.set` SHALL mask `value` when the setting name has such a segment. `settings.get` and `settings.list` SHALL mask the value of any config leaf whose name has such a segment. No command result SHALL include a credential read from the keyring. A test over the default config SHALL fail when a config field name has such a segment, so adding one forces a decision.
+In the confirmation dialog, the dialog argument masking SHALL reuse the exemption of `args_summary`: the `key` argument of `settings.get` and `settings.set` names a setting and SHALL stay visible, and `value` of `settings.set` SHALL be masked only when the named setting looks secret. An argument whose name has the segment `key`, `token`, `secret` or `password` SHALL be masked as `***` in the confirmation dialog, in the activity log and in the `args_summary` of every call, except the `key` argument of `settings.get` and `settings.set`, which names a setting. `settings.set` SHALL mask `value` when the setting name has such a segment. `settings.get` and `settings.list` SHALL mask the value of any config leaf whose name has such a segment. No command result SHALL include a credential read from the keyring. The masking SHALL walk arrays and nested objects of the arguments. The keys of a config map whose keys are user data (`agent_overrides`, whose keys are project paths, and `keymap_overrides`) SHALL NOT be tested against the segment rule, so a project folder named `api-key-service` keeps its agent visible. A test over the default config SHALL fail when a config field name has such a segment, so adding one forces a decision.
 
 #### Scenario: A settings.set dialog shows which setting changes
 
@@ -805,6 +846,17 @@ In the confirmation dialog, the dialog argument masking SHALL reuse the exemptio
 - **GIVEN** the config gains a field named `webhook_secret` with the value `s3cr3t`
 - **WHEN** an agent runs `nergal ctl settings.get --json`
 - **THEN** the value of `webhook_secret` SHALL be `***`
+
+#### Scenario: A secret inside an array argument is masked
+
+- **WHEN** an agent runs a command whose argument is `[{"api_key": "sk-leak"}]`
+- **THEN** the `ctl:confirm` payload SHALL NOT contain `sk-leak`
+
+#### Scenario: A project path is not a secret name
+
+- **GIVEN** `agent_overrides` holds `/work/api-key-service` as `codex`
+- **WHEN** an agent runs `nergal ctl settings.get`
+- **THEN** the value of that override SHALL be `codex`
 
 #### Scenario: Default config has no secret-looking leaf
 
@@ -841,7 +893,7 @@ Every command of this change SHALL declare an execution allowance: 20 seconds fo
 
 ### Requirement: Confirmation shows the whole text
 
-For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL carry the whole text in one `details` line marked as a block, escaped with `redact::visible_multiline`, a variant of `redact::visible` that keeps `\n` and `\t` as real characters and shows bidi, zero-width and every other control character (`\r` included) as `\u{...}` escapes, and not cut at the 200 and 1500 character limits. The webview dialog SHALL render that block line in a scrollable block with strict whitespace (`pre-wrap break-all`), as it does every block detail line, and the same argument SHALL appear in `args_pretty` only as a placeholder naming its length, never a second, cut copy. Secret masking SHALL be applied per command to the dialog arguments, and the one-argument `confirm_args` SHALL keep its behavior. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog, in free mode as well, because the limit protects the event and the store and not only the dialog. Fields that execute code keep FRI-687's strict rendering and its 300-character refusal.
+For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vault-write` and the content of `scratchpad.write` with `mode=replace`, the confirmation SHALL carry the whole text in one `details` line marked as a block, escaped with `redact::visible_multiline`, a variant of `redact::visible` that keeps `\n` and `\t` as real characters and shows bidi, zero-width, every other control character (`\r` included), the whole Unicode `Cf` category and every default-ignorable code point (tag characters U+E0000 to U+E0FFF, U+2060 to U+206F, variation selectors, U+00AD, U+180E, U+3164, U+115F, U+1160) as `\u{...}` escapes, and not cut at the 200 and 1500 character limits. The webview dialog SHALL render that block line in a scrollable block with strict whitespace (`pre-wrap break-all`), as it does every block detail line, and the same argument SHALL appear in `args_pretty` only as a placeholder naming its length, never a second, cut copy. Secret masking SHALL be applied per command to the dialog arguments, and the one-argument `confirm_args` SHALL keep its behavior. A text longer than 20 000 characters SHALL return `invalid_args` before the dialog, in free mode as well, because the limit protects the event and the store and not only the dialog. Fields that execute code keep FRI-687's strict rendering and its 300-character refusal.
 
 #### Scenario: A long comment is shown whole
 
@@ -859,6 +911,12 @@ For `linear.comment`, the comment of `linear.close-out`, the body of `linear.vau
 - **GIVEN** a comment text that holds a right-to-left override and a zero-width space
 - **WHEN** an agent runs `linear.comment` with it
 - **THEN** the block detail line of the dialog SHALL show them as `\u{202e}` and `\u{200b}`
+
+#### Scenario: Tag characters are shown
+
+- **GIVEN** a comment text that holds the tag character U+E0041 and a word joiner U+2060
+- **WHEN** an agent runs `linear.comment` with it
+- **THEN** the block detail line of the dialog SHALL show them as `\u{e0041}` and `\u{2060}`
 
 #### Scenario: An oversized text is refused
 
@@ -882,7 +940,7 @@ A successful mutation of this change SHALL emit `ctl:domain-changed` so the open
 
 ### Requirement: Destructive rules of the integration commands
 
-The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
+The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `keymap.set` (the target action has a rule other than `never` in the `ui.action` table), `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
 
 #### Scenario: The always set is pinned
 
@@ -899,7 +957,7 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 
 ### Requirement: Settings commands
 
-`settings.set` SHALL change only the keys of one explicit allowlist of settable leaf paths, kept in the registry with each key's value type, destructive flag, route (plain write or dedicated side-effect logic), optional range, and optional safe values. A nullable key SHALL leave `value` untyped in the schema and the executor SHALL check it. A path that is not in the allowlist SHALL return `not_settable` when it exists in the serialized config (including every object key such as `agent_control`, `summary` and `cross_session`, and every descendant of an object) and `unknown_setting` when it does not exist. `settings.list` SHALL return every allowlisted key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. A value of the wrong type for the allowlisted key SHALL return `invalid_args` and SHALL NOT write, and so SHALL an integer outside the key's range and an enum value outside its options. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` SHALL return `not_settable` with the hint `use theme.set`, and `custom_themes` with the hint `use theme.custom-create, theme.custom-update or theme.custom-delete`. The key `keymap_overrides` SHALL return `not_settable` with the hint `use keymap.set`. The key `agent_overrides` SHALL return `not_settable` with the hint `use agent.override-set`, and `summary.disabled_projects` with the hint `use summary.set-project-disabled`. The ClickUp keys SHALL return `not_settable` with the hint `ClickUp is frozen`. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. `default_agent` SHALL return `invalid_args` for an id that no adapter registers, through the existing default-agent check. An enum key SHALL be destructive unless its value is one of the key's safe values (`summary.backend` with `off`). Every successful write SHALL emit `config:changed`. Every serialized leaf of the default config SHALL be classified as allowlisted or not settable, with a reason for each not settable one, so a new config field cannot become settable by default and cannot be left unclassified. A test over `Config::default()` SHALL fail on any leaf that is in neither list, and on any not-settable entry that has no reason.
+`settings.set` SHALL change only the keys of one explicit allowlist of settable leaf paths, kept in the registry with each key's value type, destructive flag, route (plain write or dedicated side-effect logic), optional range, and optional safe values. A nullable key SHALL leave `value` untyped in the schema and the executor SHALL check it. A path that is not in the allowlist SHALL return `not_settable` when it exists in the serialized config (including every object key such as `agent_control`, `summary` and `cross_session`, and every descendant of an object) and `unknown_setting` when it does not exist. `settings.list` SHALL return every allowlisted key as `{key, type, value, destructive}` with dot paths for nested fields (for example `cross_session.enabled`). `settings.get` SHALL take `{"key"?: string}` and SHALL return the whole config, or the value at the dot path. `settings.set` SHALL take `{"key": string, "value": any}`. A value of the wrong type for the allowlisted key SHALL return `invalid_args` and SHALL NOT write, and so SHALL an integer outside the key's range and an enum value outside its options. These checks SHALL run before the confirmation dialog, so an invalid value shows no dialog and does not use the destructive cooldown, and SHALL run again in the executor. The keys `agent_control.enabled` and `agent_control.free_mode` SHALL return `not_settable` with the hint `use agent-control.set`. The keys `theme_mode` SHALL return `not_settable` with the hint `use theme.set`, and `custom_themes` with the hint `use theme.custom-create, theme.custom-update or theme.custom-delete`. The key `keymap_overrides` SHALL return `not_settable` with the hint `use keymap.set`. The key `agent_overrides` SHALL return `not_settable` with the hint `use agent.override-set`, and `summary.disabled_projects` with the hint `use summary.set-project-disabled`. The ClickUp keys SHALL return `not_settable` with the hint `ClickUp is frozen`. A key whose dedicated Tauri command has side effects SHALL run that command's logic: `mcp_server_enabled` (agent MCP registration), `cross_session.enabled`, `agent_spawned_worktrees.enabled`, `notification_level` and `scratchpad_path`. `default_agent` SHALL return `invalid_args` for an id that no adapter registers, through the existing default-agent check. An enum key SHALL be destructive unless its value is one of the key's safe values (`summary.backend` with `off`). Every successful write SHALL emit `config:changed`. Every serialized leaf of the default config SHALL be classified as allowlisted or not settable, with a reason for each not settable one, so a new config field cannot become settable by default and cannot be left unclassified. A test over `Config::default()` SHALL fail on any leaf that is in neither list, and on any not-settable entry that has no reason.
 
 #### Scenario: Set a plain key
 
@@ -916,6 +974,12 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 
 - **WHEN** an agent runs `nergal ctl settings.set key=cross_session.max_hops value=500`
 - **THEN** the error reason SHALL be `invalid_args` and the disk SHALL keep the old `cross_session.max_hops`
+
+#### Scenario: An invalid value shows no dialog
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl settings.set key=cross_session.max_hops value=500`
+- **THEN** the error reason SHALL be `invalid_args`, no dialog SHALL show and the next valid destructive call SHALL NOT wait on a cooldown
 
 #### Scenario: Soft worktree cap of zero is valid
 

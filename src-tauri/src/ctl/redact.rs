@@ -112,15 +112,37 @@ pub fn bounded_command(name: &str) -> String {
         .collect()
 }
 
+/// Unicode `Cf` plus the Default_Ignorable_Code_Point set: characters that render as nothing
+/// (tags, joiners, variation selectors, fillers) and so can carry text the user cannot see.
 fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{0600}'..='\u{0605}'
                 | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08E2}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
         )
 }
 
@@ -327,6 +349,19 @@ const WHOLE_TEXT_ARGUMENTS: [(&str, &str); 4] = [
 
 const MASK: &str = "***";
 
+fn mask_dialog_value(command: &str, value: &Value) -> Value {
+    match value {
+        Value::Object(inner) => Value::Object(mask_dialog_map(command, inner, false)),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| mask_dialog_value(command, item))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 fn mask_dialog_map(command: &str, map: &Map<String, Value>, top: bool) -> Map<String, Value> {
     let names_a_setting = top && matches!(command, "settings.get" | "settings.set");
     let secret_setting = top
@@ -345,8 +380,7 @@ fn mask_dialog_map(command: &str, map: &Map<String, Value>, top: bool) -> Map<St
                     "({} characters, shown in full in the details above)",
                     text.chars().count()
                 )),
-                Value::Object(inner) => Value::Object(mask_dialog_map(command, inner, false)),
-                other => other.clone(),
+                other => mask_dialog_value(command, other),
             };
             (name.clone(), shown)
         })
@@ -364,6 +398,21 @@ pub fn confirm_args_for(command: &str, args: &Value) -> String {
     confirm_args(&mask_for_dialog(command, args))
 }
 
+/// Config maps whose keys are user data (project paths, action ids), not field names: a
+/// project folder called `api-key-service` is not a secret.
+const USER_KEYED_MAPS: [&str; 2] = ["agent_overrides", "keymap_overrides"];
+
+fn mask_user_keyed(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, inner)| (key.clone(), mask_secret_leaves(inner)))
+                .collect(),
+        ),
+        other => mask_secret_leaves(other),
+    }
+}
+
 pub fn mask_secret_leaves(tree: &Value) -> Value {
     match tree {
         Value::Object(map) => Value::Object(
@@ -371,6 +420,7 @@ pub fn mask_secret_leaves(tree: &Value) -> Value {
                 .map(|(name, value)| {
                     let shown = match value {
                         Value::Null => Value::Null,
+                        _ if USER_KEYED_MAPS.contains(&name.as_str()) => mask_user_keyed(value),
                         _ if looks_secret(name) && !value.is_object() => Value::String(MASK.into()),
                         other => mask_secret_leaves(other),
                     };
@@ -397,18 +447,36 @@ pub fn visible_multiline(text: &str) -> String {
         .collect()
 }
 
-const SECRET_PATTERNS: [&str; 3] = [
-    r#"(?i)(\bauthorization\s*[:=]\s*(?:bearer\s+|basic\s+)?)[^\s"',}]+"#,
-    r#"(?i)(["']?\b(?:[\w.-]*[_.-])?(?:token|secret|password|passwd|key)(?:[_.-][\w.-]*)?["']?\s*[:=]\s*["']?)[^\s"',}&]+"#,
-    r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+",
-];
+const AUTH_SCHEMES: &str = r"(?:(?:bearer|basic|token|digest|negotiate|ntlm)\s+)?";
+const SECRET_NAME: &str =
+    r"\b(?:[\w.-]*[_.-])?[a-z]*(?:key|token|secret|password|passwd)(?:[_.-][\w.-]*)?";
+const NAME_END: &str = r#"\\?["']?\s*[:=]\s*"#;
 
-static SECRET_SHAPES: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
-    SECRET_PATTERNS
-        .iter()
-        .filter_map(|pattern| regex::Regex::new(pattern).ok())
-        .collect()
-});
+static SECRET_SHAPES: std::sync::LazyLock<Vec<(regex::Regex, &'static str)>> =
+    std::sync::LazyLock::new(|| {
+        let name = format!("(?i)({SECRET_NAME}{NAME_END}");
+        let auth = format!(r#"(?i)(\bauthorization{NAME_END}"#);
+        let patterns: [(String, &str); 8] = [
+            (format!(r#"{auth}\\?"{AUTH_SCHEMES})[^"\\]+"#), "${1}***"),
+            (format!(r#"{auth}'{AUTH_SCHEMES})[^']+"#), "${1}***"),
+            (format!(r#"{auth}{AUTH_SCHEMES})[^\s"',}}\\]+"#), "${1}***"),
+            (format!(r#"{name}\\?")[^"\\]+"#), "${1}***"),
+            (format!(r#"{name}')[^']+"#), "${1}***"),
+            (format!(r#"{name})[^\s"',}}&\\]+"#), "${1}***"),
+            (r#"(?i)(\bbearer\s+)[^\s"',}\\]+"#.to_string(), "${1}***"),
+            (
+                r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+"
+                    .to_string(),
+                MASK,
+            ),
+        ];
+        patterns
+            .iter()
+            .filter_map(|(pattern, replacement)| {
+                regex::Regex::new(pattern).ok().map(|re| (re, *replacement))
+            })
+            .collect()
+    });
 
 fn tilde_home(text: &str, home: &std::path::Path) -> String {
     let home = home.to_string_lossy();
@@ -435,14 +503,11 @@ fn tilde_home(text: &str, home: &std::path::Path) -> String {
 /// A log or diagnostics text leaves the machine, so the home directory becomes `~` and every
 /// credential shape is replaced before the text is shown.
 pub fn mask_text(text: &str, home: &std::path::Path) -> String {
-    let masked = SECRET_SHAPES.iter().fold(text.to_string(), |acc, shape| {
-        let replacement = if shape.captures_len() > 1 {
-            "${1}***"
-        } else {
-            MASK
-        };
-        shape.replace_all(&acc, replacement).into_owned()
-    });
+    let masked = SECRET_SHAPES
+        .iter()
+        .fold(text.to_string(), |acc, (shape, replacement)| {
+            shape.replace_all(&acc, *replacement).into_owned()
+        });
     tilde_home(&masked, home)
 }
 
@@ -469,3 +534,7 @@ mod review_tests;
 #[cfg(test)]
 #[path = "redact_integrations_tests.rs"]
 mod integrations_tests;
+
+#[cfg(test)]
+#[path = "redact_round1_tests.rs"]
+mod round1_tests;

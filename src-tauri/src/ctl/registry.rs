@@ -369,15 +369,18 @@ static REGISTRY: &[CommandSpec] = &[
         DestructiveRule::Never,
         true,
     ),
-    backend_spec(
-        "settings.set",
-        "Change one allowlisted setting",
-        settings_set_args,
-        DestructiveRule::Depends {
-            when: "the setting runs code, moves a path the app executes, raises a limit, or turns a capability on",
-            predicate: settings_set_is_destructive,
-        },
-        false,
+    with_precheck(
+        backend_spec(
+            "settings.set",
+            "Change one allowlisted setting",
+            settings_set_args,
+            DestructiveRule::Depends {
+                when: "the setting runs code, moves a path the app executes, raises a limit, or turns a capability on",
+                predicate: settings_set_is_destructive,
+            },
+            false,
+        ),
+        Precheck::Integration("settings.set"),
     ),
     frontend_spec(
         "theme.list",

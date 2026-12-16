@@ -544,6 +544,10 @@ pub async fn browser_webview_close_all(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn browser_webview_app_port(app: AppHandle) -> Option<u16> {
+    app_dev_port(&app)
+}
+
+pub(crate) fn app_dev_port(app: &AppHandle) -> Option<u16> {
     if !tauri::is_dev() {
         return None;
     }

@@ -318,8 +318,46 @@ fn executing_in(args: &Value) -> bool {
     matches!(args, Value::Object(map) if executing_setting(map))
 }
 
-pub fn mask_for_dialog(_command: &str, args: &Value) -> Value {
-    args.clone()
+const WHOLE_TEXT_ARGUMENTS: [(&str, &str); 4] = [
+    ("linear.comment", "text"),
+    ("linear.close-out", "comment"),
+    ("linear.vault-write", "body"),
+    ("scratchpad.write", "content"),
+];
+
+const MASK: &str = "***";
+
+fn mask_dialog_map(command: &str, map: &Map<String, Value>, top: bool) -> Map<String, Value> {
+    let names_a_setting = top && matches!(command, "settings.get" | "settings.set");
+    let secret_setting = top
+        && command == "settings.set"
+        && map
+            .get("key")
+            .and_then(Value::as_str)
+            .is_some_and(looks_secret);
+    map.iter()
+        .map(|(name, value)| {
+            let masked = looks_secret(name) && !(names_a_setting && name == "key");
+            let whole_text = top && WHOLE_TEXT_ARGUMENTS.contains(&(command, name.as_str()));
+            let shown = match value {
+                _ if masked || (secret_setting && name == "value") => Value::String(MASK.into()),
+                Value::String(text) if whole_text => Value::String(format!(
+                    "({} characters, shown in full in the details above)",
+                    text.chars().count()
+                )),
+                Value::Object(inner) => Value::Object(mask_dialog_map(command, inner, false)),
+                other => other.clone(),
+            };
+            (name.clone(), shown)
+        })
+        .collect()
+}
+
+pub fn mask_for_dialog(command: &str, args: &Value) -> Value {
+    match args {
+        Value::Object(map) => Value::Object(mask_dialog_map(command, map, true)),
+        other => other.clone(),
+    }
 }
 
 pub fn confirm_args_for(command: &str, args: &Value) -> String {
@@ -327,15 +365,85 @@ pub fn confirm_args_for(command: &str, args: &Value) -> String {
 }
 
 pub fn mask_secret_leaves(tree: &Value) -> Value {
-    tree.clone()
+    match tree {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(name, value)| {
+                    let shown = match value {
+                        Value::Null => Value::Null,
+                        _ if looks_secret(name) && !value.is_object() => Value::String(MASK.into()),
+                        other => mask_secret_leaves(other),
+                    };
+                    (name.clone(), shown)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(mask_secret_leaves).collect()),
+        other => other.clone(),
+    }
 }
 
+/// Line breaks and tabs stay real so a multi-line text reads as written; every other control,
+/// bidi and zero-width character is spelled out like in `visible`.
 pub fn visible_multiline(text: &str) -> String {
-    visible(text)
+    text.chars()
+        .flat_map(|c| {
+            if matches!(c, '\n' | '\t') || !is_unsafe_char(c) {
+                vec![c]
+            } else {
+                format!("\\u{{{:x}}}", c as u32).chars().collect::<Vec<_>>()
+            }
+        })
+        .collect()
 }
 
-pub fn mask_text(text: &str, _home: &std::path::Path) -> String {
-    text.to_string()
+const SECRET_PATTERNS: [&str; 3] = [
+    r#"(?i)(\bauthorization\s*[:=]\s*(?:bearer\s+|basic\s+)?)[^\s"',}]+"#,
+    r#"(?i)(["']?\b(?:[\w.-]*[_.-])?(?:token|secret|password|passwd|key)(?:[_.-][\w.-]*)?["']?\s*[:=]\s*["']?)[^\s"',}&]+"#,
+    r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+",
+];
+
+static SECRET_SHAPES: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
+    SECRET_PATTERNS
+        .iter()
+        .filter_map(|pattern| regex::Regex::new(pattern).ok())
+        .collect()
+});
+
+fn tilde_home(text: &str, home: &std::path::Path) -> String {
+    let home = home.to_string_lossy();
+    let home = home.trim_end_matches('/');
+    if home.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(home) {
+        let after = &rest[at + home.len()..];
+        let continues = after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+        out.push_str(&rest[..at]);
+        out.push_str(if continues { home } else { "~" });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A log or diagnostics text leaves the machine, so the home directory becomes `~` and every
+/// credential shape is replaced before the text is shown.
+pub fn mask_text(text: &str, home: &std::path::Path) -> String {
+    let masked = SECRET_SHAPES.iter().fold(text.to_string(), |acc, shape| {
+        let replacement = if shape.captures_len() > 1 {
+            "${1}***"
+        } else {
+            MASK
+        };
+        shape.replace_all(&acc, replacement).into_owned()
+    });
+    tilde_home(&masked, home)
 }
 
 #[cfg(test)]

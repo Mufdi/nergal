@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use super::settable::{self, Route};
 use crate::config::{Config, ConfigHandle};
 use crate::ctl::CtlError;
+use crate::ctl::redact::mask_secret_leaves;
 
 /// Dedicated logic for keys with side effects, injected so tests never touch agent configs.
 pub trait SideEffects: Send + Sync {
@@ -10,7 +11,7 @@ pub trait SideEffects: Send + Sync {
 }
 
 fn config_json(handle: &ConfigHandle) -> Value {
-    serde_json::to_value(handle.load_read_only()).unwrap_or(Value::Null)
+    mask_secret_leaves(&serde_json::to_value(handle.load_read_only()).unwrap_or(Value::Null))
 }
 
 fn at_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
@@ -96,6 +97,16 @@ pub fn set(
                 "`{key}` expects a value of type {}",
                 setting.kind.type_name()
             ),
+        ));
+    }
+
+    let integer = value.as_i64().or_else(|| value.as_u64().map(|_| i64::MAX));
+    if let (Some((low, high)), Some(number)) = (setting.range, integer)
+        && !(low..=high).contains(&number)
+    {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!("`{key}` must be between {low} and {high}"),
         ));
     }
 

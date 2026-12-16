@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::ports::{
     AppPort, CheckedAsset, ContainerInfo, CreatedComment, HttpFetch, IntegrationPorts, LinearApi,
-    PathsPort, PortOwnerInfo, ProcessPort, PtyPort, SecretStore,
+    PathsPort, PortOwnerInfo, ProcessPort, PtyPort, RemoteComment, SecretStore,
 };
 
 #[derive(Default)]
@@ -66,6 +66,22 @@ impl LinearApi for FakeLinear {
             id: format!("comment-{}", comments.len()),
             created_at: "2026-12-15T10:00:00Z".into(),
         })
+    }
+
+    async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String> {
+        self.wait().await;
+        Ok(self
+            .comments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(issue, _)| issue == issue_id)
+            .map(|(_, body)| RemoteComment {
+                body: Some(body.clone()),
+                author_id: None,
+                created_at: Some("2026-12-15T10:00:00Z".into()),
+            })
+            .collect())
     }
 }
 
@@ -302,6 +318,7 @@ impl PtyPort for FakePty {
 pub(crate) struct FakeApp {
     pub dev_port: Mutex<Option<u16>>,
     pub rescans: AtomicUsize,
+    pub trust_refreshes: AtomicUsize,
     pub assets: Mutex<Vec<CheckedAsset>>,
     pub emitted: Mutex<Vec<(String, Value)>>,
 }
@@ -313,6 +330,10 @@ impl FakeApp {
 
     pub(crate) fn rescan_count(&self) -> usize {
         self.rescans.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn trust_refresh_count(&self) -> usize {
+        self.trust_refreshes.load(Ordering::SeqCst)
     }
 
     pub(crate) fn events(&self, name: &str) -> Vec<Value> {
@@ -342,6 +363,10 @@ impl AppPort for FakeApp {
 
     fn checked_assets(&self) -> Vec<CheckedAsset> {
         self.assets.lock().unwrap().clone()
+    }
+
+    fn refresh_codex_trust(&self) {
+        self.trust_refreshes.fetch_add(1, Ordering::SeqCst);
     }
 
     fn emit(&self, event: &str, payload: Value) {

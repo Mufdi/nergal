@@ -417,6 +417,15 @@ impl LinearClient {
         issue_id: &str,
         input: IssueUpdateInput,
     ) -> Result<UpdatedIssue> {
+        self.issue_update_value(issue_id, serde_json::to_value(input)?)
+            .await
+    }
+
+    pub async fn issue_update_value(
+        &self,
+        issue_id: &str,
+        input: serde_json::Value,
+    ) -> Result<UpdatedIssue> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct IssueUpdatePayload {
@@ -453,9 +462,20 @@ impl LinearClient {
     /// Returns the created comment id on success.  Returns `Err` on a GraphQL
     /// error OR when `success != true` (Decision 8).
     pub async fn comment_create(&self, issue_id: &str, body: &str) -> Result<String> {
+        Ok(self.comment_create_full(issue_id, body).await?.0)
+    }
+
+    pub async fn comment_create_full(
+        &self,
+        issue_id: &str,
+        body: &str,
+    ) -> Result<(String, Option<String>)> {
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct CreatedComment {
             id: String,
+            #[serde(default)]
+            created_at: Option<String>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -471,7 +491,7 @@ impl LinearClient {
         const MUTATION: &str = "mutation Comment($input: CommentCreateInput!) {
   commentCreate(input: $input) {
     success
-    comment { id }
+    comment { id createdAt }
   }
 }";
         let d: Data = self
@@ -485,7 +505,7 @@ impl LinearClient {
         }
         d.comment_create
             .comment
-            .map(|c| c.id)
+            .map(|c| (c.id, c.created_at))
             .ok_or_else(|| anyhow!("commentCreate succeeded but returned no comment"))
     }
 

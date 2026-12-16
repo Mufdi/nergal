@@ -211,7 +211,7 @@ struct SummaryIncidentUpdate {
     created_at: String,
 }
 
-fn provider_summary_endpoint(provider: &str) -> Option<&'static str> {
+pub(crate) fn provider_summary_endpoint(provider: &str) -> Option<&'static str> {
     match provider {
         "claude" => Some("https://status.claude.com/api/v2/summary.json"),
         "openai" => Some("https://status.openai.com/api/v2/summary.json"),
@@ -240,6 +240,19 @@ pub async fn get_provider_status_detail(provider: String) -> Result<ProviderStat
         .await
         .map_err(|e| e.to_string())?;
 
+    Ok(provider_detail_from(provider, body))
+}
+
+pub(crate) fn provider_detail_from_value(
+    provider: String,
+    body: serde_json::Value,
+) -> Result<ProviderStatusDetail, String> {
+    let body: SummaryResponse =
+        serde_json::from_value(body).map_err(|e| format!("provider status body: {e}"))?;
+    Ok(provider_detail_from(provider, body))
+}
+
+fn provider_detail_from(provider: String, body: SummaryResponse) -> ProviderStatusDetail {
     // Only the actionable rows: non-operational components (skip group headers
     // and healthy rows) and the unresolved incidents summary.json carries.
     let components = body
@@ -269,7 +282,7 @@ pub async fn get_provider_status_detail(provider: String) -> Result<ProviderStat
         })
         .collect();
 
-    Ok(ProviderStatusDetail {
+    ProviderStatusDetail {
         provider,
         page_name: body.page.name,
         page_url: body.page.url,
@@ -277,7 +290,7 @@ pub async fn get_provider_status_detail(provider: String) -> Result<ProviderStat
         description: body.status.description,
         components,
         incidents,
-    })
+    }
 }
 
 #[cfg(test)]

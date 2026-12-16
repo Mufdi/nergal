@@ -54,6 +54,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use super::writeback::{self, CommentOutcome, WriteField, WritebackRegistry};
+use crate::ctl::commands::integrations::ports::{CreatedComment, LinearApi};
 
 /// A token expires this long after issuance.  Short enough to make replay
 /// implausible; long enough for the async round-trip through the webview.
@@ -303,7 +304,16 @@ pub async fn linear_execute_gated_write(
 
     let stored = super::load_active_stored_key(&db).await?;
     let client = super::build_client(stored.key);
+    execute_token(tok, &session_id, &db, &registry, &client).await
+}
 
+async fn execute_token(
+    tok: GatedToken,
+    session_id: &str,
+    db: &crate::db::SharedDb,
+    registry: &WritebackRegistry,
+    client: &dyn LinearApi,
+) -> Result<GatedWriteResult, String> {
     // ── 1. State half ──
     let state_outcome = match tok.state_id {
         None => StateOutcome::Skipped,
@@ -349,14 +359,13 @@ pub async fn linear_execute_gated_write(
                         assignee_id: None,
                         cycle_id: None,
                     };
+                    let input = serde_json::to_value(&input).map_err(|e| format!("{e:#}"))?;
                     match client.issue_update(&tok.issue_id, input).await {
-                        Ok(_) => StateOutcome::Ok,
+                        Ok(()) => StateOutcome::Ok,
                         Err(e) => {
                             // Clear provisional record on failure.
                             registry.clear_entry(&tok.issue_id, &WriteField::State);
-                            StateOutcome::Failed {
-                                error: format!("{e:#}"),
-                            }
+                            StateOutcome::Failed { error: e }
                         }
                     }
                 }
@@ -383,7 +392,7 @@ pub async fn linear_execute_gated_write(
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
             match client.comment_create(&tok.issue_id, text).await {
-                Ok(comment_id) => {
+                Ok(CreatedComment { id: comment_id, .. }) => {
                     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
                     if let Err(e) = super::mirror::upsert_comment(
                         guard.conn(),
@@ -401,7 +410,7 @@ pub async fn linear_execute_gated_write(
                     }
                     CommentOutcome::Posted { id: comment_id }
                 }
-                Err(e) => writeback::classify_comment_error(e),
+                Err(e) => writeback::classify_comment_error(anyhow::anyhow!(e)),
             }
         }
     };
@@ -411,14 +420,14 @@ pub async fn linear_execute_gated_write(
         // Unbind the issue from the session regardless of Linear outcomes.
         if let Err(e) = {
             let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-            guard.set_active_linear_issue(&session_id, None)
+            guard.set_active_linear_issue(session_id, None)
         } {
             tracing::warn!(session = %session_id, "linear closure unbind failed: {e:#}");
         }
         // A closed issue is done — drop its pin so it stops re-seeding spawns.
         if let Err(e) = {
             let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-            guard.remove_pinned_linear_issue(&session_id, &tok.issue_id)
+            guard.remove_pinned_linear_issue(session_id, &tok.issue_id)
         } {
             tracing::warn!(session = %session_id, "linear closure unpin failed: {e:#}");
         }

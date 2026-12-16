@@ -1,6 +1,6 @@
 ---
 name: nergal
-description: Control the Nergal desktop app you are running in (sessions, workspaces, layout, settings, worktree requests) through its agent control interface. Use when the user asks you to change Nergal itself, such as the theme, the panel layout, another session, or a workspace.
+description: Control the Nergal desktop app you are running in (sessions, workspaces, layout, settings, worktree requests, Linear, Obsidian, the scratchpad, AI summaries, cross-session messages, keymap, custom themes) through its agent control interface. Use when the user asks you to change Nergal itself, such as the theme, the panel layout, another session, or a workspace.
 ---
 <!-- managed by Nergal -->
 

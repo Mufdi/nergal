@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use serde_json::Value;
 
 use crate::ctl::CtlError;
@@ -5,33 +7,85 @@ use crate::ctl::precheck::PrecheckOutcome;
 use crate::ctl::registry::CommandSpec;
 use crate::mcp::{CallerInfo, DaemonContext};
 
+mod agents;
+pub mod app_ports;
+mod browser;
+mod hooks;
 pub mod ports;
+mod rows;
+mod session_info;
+mod updates;
+
+const TEXT_CAP: usize = 20_000;
+
+static ALL_ROWS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| rows::ROWS.to_vec());
 
 pub fn rows() -> &'static [CommandSpec] {
-    &[]
+    ALL_ROWS.as_slice()
 }
 
 pub async fn dispatch(
-    _name: &str,
-    _ctx: &DaemonContext,
-    _caller: &CallerInfo,
-    _args: &Value,
-    _pin: Option<&Value>,
+    name: &str,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    pin: Option<&Value>,
     _confirmed: bool,
 ) -> Option<Result<Value, CtlError>> {
-    None
+    if let Some(done) = session_info::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = agents::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = hooks::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    if let Some(done) = updates::run(name, ctx, caller, args).await {
+        return Some(done);
+    }
+    browser::run(name, ctx, caller, args, pin).await
 }
 
 pub async fn precheck(
-    _name: &str,
-    _ctx: &DaemonContext,
-    _caller: &CallerInfo,
-    _args: &Value,
+    name: &str,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
-    Ok(PrecheckOutcome::default())
+    match name {
+        "updater.download" => updates::precheck_download(ctx, args),
+        "browser.kill-port" => browser::precheck_kill(ctx, caller, args).await,
+        _ => Ok(PrecheckOutcome::default()),
+    }
 }
 
-pub fn check_args(_command: &str, _args: &Value) -> Result<(), CtlError> {
+const CAPPED_TEXT: [(&str, &str); 4] = [
+    ("linear.comment", "text"),
+    ("linear.close-out", "comment"),
+    ("linear.vault-write", "body"),
+    ("scratchpad.write", "content"),
+];
+
+pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
+    for (name, field) in CAPPED_TEXT {
+        if name != command {
+            continue;
+        }
+        let Some(text) = args.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        if text.chars().count() > TEXT_CAP {
+            return Err(CtlError::new(
+                "invalid_args",
+                format!("`{field}` is longer than {TEXT_CAP} characters"),
+            )
+            .with_hint("shorten it, or split it across several calls"));
+        }
+        if command == "linear.comment" && text.trim().is_empty() {
+            return Err(CtlError::new("invalid_args", "`text` must not be blank"));
+        }
+    }
     Ok(())
 }
 
@@ -73,3 +127,6 @@ mod browser_tests;
 
 #[cfg(test)]
 mod skill_text_tests;
+
+#[cfg(test)]
+mod ports_wiring_tests;

@@ -1035,6 +1035,12 @@ pub fn run() {
                                     crate::ctl::caller::default_proc_info(),
                                 )
                                 .with_browser(mcp_browser)
+                                .with_ports(
+                                    crate::ctl::commands::integrations::app_ports::production(
+                                        mcp_app.clone(),
+                                        mcp_db.clone(),
+                                    ),
+                                )
                                 .with_side_effects(std::sync::Arc::new(
                                     crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
                                 ))

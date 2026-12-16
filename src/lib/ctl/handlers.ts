@@ -17,6 +17,9 @@ import { openSessionAction } from "@/stores/sessionPlacement";
 import { themeList, themeSetPlan } from "./themeHandlers";
 import { internalHandlers } from "./internalHandlers";
 import { layoutHandlers } from "./layoutHandlers";
+import { keymapHandlers } from "./keymapHandlers";
+import { appearanceHandlers } from "./appearanceHandlers";
+import { notificationHandlers } from "./notificationHandlers";
 import { runUiAction } from "./uiAction";
 import type { CtlHandlers } from "./runRequest";
 
@@ -113,6 +116,9 @@ export const ctlHandlers: CtlHandlers = {
   "session.activate-new": activateNew,
   ...layoutHandlers,
   ...browserHandlers,
+  ...keymapHandlers,
+  ...appearanceHandlers,
+  ...notificationHandlers,
   ...internalHandlers,
   "ui.action": runUiAction,
 };

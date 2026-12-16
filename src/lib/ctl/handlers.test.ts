@@ -50,6 +50,15 @@ const EXPECTED = [
   "ui.openspec-retarget",
   "ui.pending-deletes",
   "session.removed",
+  "keymap.list",
+  "keymap.set",
+  "keymap.reset",
+  "keymap.reset-all",
+  "theme.custom-create",
+  "theme.custom-update",
+  "theme.custom-delete",
+  "notification.history",
+  "notification.clear",
 ];
 
 describe("ctl frontend handlers", () => {

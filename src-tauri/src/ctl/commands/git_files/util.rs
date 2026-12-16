@@ -11,37 +11,37 @@ use crate::ctl::commands::resolve::{ResolvedSession, resolve_session_in, session
 use crate::ctl::confine::{self, Mode};
 use crate::mcp::{CallerInfo, DaemonContext};
 
-pub(super) type Out = Result<Value, CtlError>;
+pub(crate) type Out = Result<Value, CtlError>;
 
-pub(super) const OUTPUT_LIMIT: usize = 1024 * 1024;
+pub(crate) const OUTPUT_LIMIT: usize = 1024 * 1024;
 
-pub(super) fn invalid(message: impl Into<String>) -> CtlError {
+pub(crate) fn invalid(message: impl Into<String>) -> CtlError {
     CtlError::new("invalid_args", message)
 }
 
-pub(super) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
 
-pub(super) fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, CtlError> {
+pub(crate) fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, CtlError> {
     arg_str(args, key).ok_or_else(|| invalid(format!("`{key}` is required")))
 }
 
-pub(super) fn arg_u64(args: &Value, key: &str) -> Option<u64> {
+pub(crate) fn arg_u64(args: &Value, key: &str) -> Option<u64> {
     args.get(key).and_then(Value::as_u64)
 }
 
-pub(super) fn need_u32(args: &Value, key: &str) -> Result<u32, CtlError> {
+pub(crate) fn need_u32(args: &Value, key: &str) -> Result<u32, CtlError> {
     arg_u64(args, key)
         .and_then(|n| u32::try_from(n).ok())
         .ok_or_else(|| invalid(format!("`{key}` is required")))
 }
 
-pub(super) fn json_of<T: Serialize>(value: &T) -> Out {
+pub(crate) fn json_of<T: Serialize>(value: &T) -> Out {
     serde_json::to_value(value).map_err(|e| CtlError::new("internal", e.to_string()))
 }
 
-pub(super) fn with_session(mut value: Value, session_id: &str) -> Value {
+pub(crate) fn with_session(mut value: Value, session_id: &str) -> Value {
     match value.as_object_mut() {
         Some(map) => {
             map.insert("session_id".into(), json!(session_id));
@@ -51,12 +51,12 @@ pub(super) fn with_session(mut value: Value, session_id: &str) -> Value {
     }
 }
 
-pub(super) fn db(ctx: &DaemonContext) -> crate::db::SharedDb {
+pub(crate) fn db(ctx: &DaemonContext) -> crate::db::SharedDb {
     ctx.db.clone()
 }
 
 /// Resolves the target and refuses when it differs from what the dialog showed.
-pub(super) async fn session(
+pub(crate) async fn session(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
@@ -79,7 +79,7 @@ pub(super) async fn session(
 
 /// The session lookup reads the database and the worktree path, so it never runs on the
 /// connection task.
-pub(super) async fn resolve_pooled(
+pub(crate) async fn resolve_pooled(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
@@ -88,7 +88,7 @@ pub(super) async fn resolve_pooled(
     read_ctl(ctx, None, move || resolve_session_in(&db, id)).await
 }
 
-pub(super) async fn session_row_pooled(
+pub(crate) async fn session_row_pooled(
     ctx: &DaemonContext,
     id: &str,
 ) -> Result<crate::models::Session, CtlError> {
@@ -104,7 +104,7 @@ fn locked<T>(
     work(&guard).map_err(|e| format!("{e:#}"))
 }
 
-pub(super) async fn db_read<T: Send + 'static>(
+pub(crate) async fn db_read<T: Send + 'static>(
     ctx: &DaemonContext,
     work: impl FnOnce(&crate::db::Database) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, CtlError> {
@@ -112,7 +112,7 @@ pub(super) async fn db_read<T: Send + 'static>(
     read(ctx, None, move || locked(&handle, work)).await
 }
 
-pub(super) async fn db_effect<T: Send + 'static>(
+pub(crate) async fn db_effect<T: Send + 'static>(
     ctx: &DaemonContext,
     work: impl FnOnce(&crate::db::Database) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, CtlError> {
@@ -120,7 +120,7 @@ pub(super) async fn db_effect<T: Send + 'static>(
     effect(None, move || locked(&handle, work)).await
 }
 
-pub(super) async fn read<T: Send + 'static>(
+pub(crate) async fn read<T: Send + 'static>(
     ctx: &DaemonContext,
     cwd: Option<&Path>,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -128,7 +128,7 @@ pub(super) async fn read<T: Send + 'static>(
     run_read(&ctx.ctl.pools, Pool::Local, cwd, work).await
 }
 
-pub(super) async fn network<T: Send + 'static>(
+pub(crate) async fn network<T: Send + 'static>(
     ctx: &DaemonContext,
     cwd: Option<&Path>,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -136,18 +136,18 @@ pub(super) async fn network<T: Send + 'static>(
     run_read(&ctx.ctl.pools, Pool::Network, cwd, work).await
 }
 
-pub(super) async fn effect<T: Send + 'static>(
+pub(crate) async fn effect<T: Send + 'static>(
     cwd: Option<&Path>,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, CtlError> {
     run_effect(cwd, work).await
 }
 
-pub(super) fn changed(ctx: &DaemonContext, domain: &str, session_id: &str) {
+pub(crate) fn changed(ctx: &DaemonContext, domain: &str, session_id: &str) {
     emit_domain(&*ctx.ctl.host, domain, Some(session_id), None, None);
 }
 
-pub(super) fn cut_output(text: &str) -> (String, bool) {
+pub(crate) fn cut_output(text: &str) -> (String, bool) {
     let (cut, truncated) = crate::ctl::commands::blocking::cut_text(text, OUTPUT_LIMIT);
     let truncated = truncated || cut.len() >= OUTPUT_LIMIT;
     (cut, truncated)
@@ -155,7 +155,7 @@ pub(super) fn cut_output(text: &str) -> (String, bool) {
 
 /// Names the caller by kind so text it writes for a human or another agent cannot pass as the
 /// user's own.
-pub(super) fn caller_kind(caller: &CallerInfo) -> String {
+pub(crate) fn caller_kind(caller: &CallerInfo) -> String {
     let label = crate::ctl::redact::bounded_label(&caller.label);
     if caller.session.is_some() {
         format!("agent session {label}")
@@ -168,7 +168,7 @@ pub(super) fn caller_kind(caller: &CallerInfo) -> String {
 
 /// The session name is chosen by the agent itself, so the stored origin and the text sent to
 /// another agent also carry the id the daemon assigned.
-pub(super) fn caller_origin(caller: &CallerInfo) -> String {
+pub(crate) fn caller_origin(caller: &CallerInfo) -> String {
     match &caller.session {
         Some(id) => format!(
             "{} [session id {}]",
@@ -179,7 +179,7 @@ pub(super) fn caller_origin(caller: &CallerInfo) -> String {
     }
 }
 
-pub(super) fn confine_blocking(
+pub(crate) fn confine_blocking(
     dirs: &confine::ConfinementDirs,
     root: &Path,
     rel: &str,
@@ -191,7 +191,7 @@ pub(super) fn confine_blocking(
 
 /// Runs work that reports a `CtlError` of its own on the read pool, so a precheck that touches
 /// the disk never blocks the connection task.
-pub(super) async fn read_ctl<T: Send + 'static>(
+pub(crate) async fn read_ctl<T: Send + 'static>(
     ctx: &DaemonContext,
     cwd: Option<&Path>,
     work: impl FnOnce() -> Result<T, CtlError> + Send + 'static,
@@ -199,7 +199,7 @@ pub(super) async fn read_ctl<T: Send + 'static>(
     read(ctx, cwd, move || Ok(work())).await?
 }
 
-pub(super) async fn confine_path(
+pub(crate) async fn confine_path(
     ctx: &DaemonContext,
     root: &Path,
     rel: &str,
@@ -216,7 +216,7 @@ pub(super) async fn confine_path(
     .await
 }
 
-pub(super) async fn confine_relative(
+pub(crate) async fn confine_relative(
     ctx: &DaemonContext,
     root: &Path,
     rel: &str,
@@ -235,7 +235,7 @@ pub(super) async fn confine_relative(
     .await
 }
 
-pub(super) fn relative_to(root: &Path, target: &Path) -> String {
+pub(crate) fn relative_to(root: &Path, target: &Path) -> String {
     let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     target
         .strip_prefix(&root)
@@ -246,13 +246,13 @@ pub(super) fn relative_to(root: &Path, target: &Path) -> String {
 
 /// Core errors carry their category as a `tag:` prefix or a well-known phrase; the envelope
 /// reason is what an agent branches on.
-pub(super) fn retag(error: CtlError) -> CtlError {
+pub(crate) fn retag(error: CtlError) -> CtlError {
     retag_with(error, false)
 }
 
 /// A read that timed out is safe to repeat. An effect that reports "timed out" (a push over a
 /// dead connection) may have partly run, so it keeps `failed` instead of suggesting a retry.
-pub(super) fn retag_read(error: CtlError) -> CtlError {
+pub(crate) fn retag_read(error: CtlError) -> CtlError {
     retag_with(error, true)
 }
 

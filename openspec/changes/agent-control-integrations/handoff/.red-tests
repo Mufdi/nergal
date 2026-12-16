@@ -20,3 +20,4 @@ b046c2a829fb0892f7553f3ebc38498aca5d5625  src-tauri/src/ctl/commands/integration
 a42d82e25061a46d2d1a6f92bb2258c195aa16c9  src-tauri/src/ctl/redact_integrations_tests.rs
 c562ebffe59ca73733595d2c671c92b0635d06dc  src/lib/ctl/scratchpadHandlers.test.ts
 0d561681c69eff6ef51aa05a9e26b62d4e727504  src/stores/scratchpadCtlWrite.test.ts
+d450f06ddf1ac0a0c5ea80243117d2ec5ce9ca80  src/lib/ctl/handlers.test.ts

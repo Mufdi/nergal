@@ -1363,7 +1363,7 @@ pub fn linear_read_projects(
 
 // ── Poller lifecycle ──
 
-fn build_client(key: String) -> LinearClient {
+pub(crate) fn build_client(key: String) -> LinearClient {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
@@ -1374,7 +1374,9 @@ fn build_client(key: String) -> LinearClient {
 /// Load the active workspace's key for a one-shot command (validate/detail/
 /// image). Errors with a clear message when no workspace is active or its key
 /// is missing.
-async fn load_active_stored_key(db: &crate::db::SharedDb) -> Result<auth::StoredKey, String> {
+pub(crate) async fn load_active_stored_key(
+    db: &crate::db::SharedDb,
+) -> Result<auth::StoredKey, String> {
     let active = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
         mirror::get_active_org(guard.conn()).map_err(|e| format!("{e:#}"))?

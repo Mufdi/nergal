@@ -1,8 +1,12 @@
+use std::sync::Arc;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use super::ports_fakes::FakePorts;
 use crate::config::AgentControlConfig;
 use crate::ctl::commands::git_files_support::Gf;
+use crate::ctl::confirm_gate::ConfirmGate;
 use crate::linear::{mirror, model};
 use crate::mcp::CallerInfo;
 
@@ -16,7 +20,10 @@ impl Ig {
         let mut gf = Gf::new(control);
         let fake = FakePorts::new(gf.root());
         let ports = fake.ports();
-        gf.runtime(|ctl| ctl.with_ports(ports));
+        gf.runtime(|mut ctl| {
+            ctl.confirm_gate = Arc::new(ConfirmGate::with_destructive_cooldown(Duration::ZERO));
+            ctl.with_ports(ports)
+        });
         Self { gf, fake }
     }
 

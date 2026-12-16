@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use tauri::State;
 
 use super::shared::blocking;
@@ -237,31 +239,44 @@ pub fn check_session_has_commits(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<WorktreeStatus, String> {
-    let (wt_path, repo_path) = {
-        let db = db.lock().map_err(|e| e.to_string())?;
+    let Some((wt_path, repo_path)) = worktree_paths_of(&db, &session_id)? else {
+        return Ok(WorktreeStatus {
+            dirty: false,
+            commits_ahead: false,
+        });
+    };
+    worktree_status_core(&wt_path, &repo_path)
+}
 
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
-            return Err("session not found".into());
-        };
+pub(crate) fn worktree_paths_of(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<Option<(PathBuf, PathBuf)>, String> {
+    let db = db.lock().map_err(|e| e.to_string())?;
 
-        let Some(wt_path) = session.worktree_path else {
-            return Ok(WorktreeStatus {
-                dirty: false,
-                commits_ahead: false,
-            });
-        };
+    let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
+        return Err("session not found".into());
+    };
 
-        let repo_path = db
-            .workspace_repo_path(&session.workspace_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("workspace not found")?;
+    let Some(wt_path) = session.worktree_path else {
+        return Ok(None);
+    };
 
-        (wt_path, repo_path)
-    }; // guard dropped here
+    let repo_path = db
+        .workspace_repo_path(&session.workspace_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("workspace not found")?;
 
-    let dirty = crate::worktree::is_worktree_dirty(&wt_path).unwrap_or(false);
+    Ok(Some((wt_path, repo_path)))
+}
 
-    let branches = crate::worktree::list_branches(&repo_path).map_err(|e| e.to_string())?;
+pub(crate) fn worktree_status_core(
+    wt_path: &Path,
+    repo_path: &Path,
+) -> Result<WorktreeStatus, String> {
+    let dirty = crate::worktree::is_worktree_dirty(wt_path).unwrap_or(false);
+
+    let branches = crate::worktree::list_branches(repo_path).map_err(|e| e.to_string())?;
     let main_branch = if branches.iter().any(|b| b == "main") {
         "main"
     } else if branches.iter().any(|b| b == "master") {
@@ -273,7 +288,7 @@ pub fn check_session_has_commits(
         });
     };
 
-    let commits_ahead = crate::worktree::has_commits_ahead(&wt_path, main_branch).unwrap_or(false);
+    let commits_ahead = crate::worktree::has_commits_ahead(wt_path, main_branch).unwrap_or(false);
 
     Ok(WorktreeStatus {
         dirty,

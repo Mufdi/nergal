@@ -19,7 +19,7 @@ mod rows;
 mod search;
 mod ship;
 mod stash;
-mod util;
+pub(crate) mod util;
 
 pub use rows::GIT_FILES_REGISTRY as REGISTRY;
 

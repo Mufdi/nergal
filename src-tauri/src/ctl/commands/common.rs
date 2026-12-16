@@ -65,8 +65,14 @@ pub fn detail(label: &str, value: &str) -> DetailLine {
     }
 }
 
+/// A comment or note body the user must read whole before allowing it: uncut, line breaks kept,
+/// invisible characters spelled out.
 pub fn multiline_detail(label: &str, text: &str) -> DetailLine {
-    detail(label, text)
+    DetailLine {
+        label: label.to_string(),
+        value: redact::visible_multiline(text),
+        block: true,
+    }
 }
 
 /// Text an agent sends to another agent: never cut, because the part the user cannot see is

@@ -1363,6 +1363,10 @@ pub struct AvailableAgent {
 pub async fn list_available_agents(
     agents: State<'_, AgentRuntimeState>,
 ) -> Result<Vec<AvailableAgent>, String> {
+    Ok(list_available_agents_core(agents.inner()).await)
+}
+
+pub(crate) async fn list_available_agents_core(agents: &AgentRuntimeState) -> Vec<AvailableAgent> {
     let detections = agents.registry.scan().await;
     let mut out = Vec::with_capacity(detections.len());
     for (id, det) in detections {
@@ -1397,7 +1401,7 @@ pub async fn list_available_agents(
                 .map(|s| s.as_str()),
         });
     }
-    Ok(out)
+    out
 }
 
 /// Same work as the CLI `rescan_agents` control message, for the UI's Rescan button.

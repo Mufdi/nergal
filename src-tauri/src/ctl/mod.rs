@@ -566,7 +566,7 @@ async fn run_call(
         let prompt = host::ConfirmPrompt {
             caller_label: redact::bounded_label(&caller.label),
             command: spec.name.to_string(),
-            args_pretty: redact::confirm_args(args),
+            args_pretty: redact::confirm_args_for(spec.name, args),
             why: format!(
                 "{}\n{}",
                 caller_identity(caller, &*ctx.ctl.proc_info),
@@ -780,6 +780,12 @@ async fn dispatch(
         "browser.access-set" => commands::browser_access::set(ctx, caller, args, confirmed),
         _ if let Some(done) =
             commands::git_files::dispatch(spec.name, ctx, caller, args, pin, confirmed).await =>
+        {
+            done
+        }
+        _ if let Some(done) =
+            commands::integrations::dispatch(spec.name, ctx, caller, args, pin, confirmed)
+                .await =>
         {
             done
         }

@@ -43,6 +43,7 @@ fn absolute_path(command: &str, args: &Value, field: &str) -> Result<(), CtlErro
 /// Checks the schema cannot express, run before any dialog or window call.
 pub fn check_args(command: &str, args: &Value) -> Result<(), CtlError> {
     layout::check_args(command, args)?;
+    integrations::check_args(command, args)?;
     match command {
         "workspace.create" => absolute_path(command, args, "path"),
         "workspace.set-openspec-dir" | "workspace.set-plans-dir" => {

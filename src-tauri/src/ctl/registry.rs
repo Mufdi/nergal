@@ -54,6 +54,7 @@ pub enum Precheck {
     SpecNotesClear,
     TaskScope,
     BrowserAccess,
+    Integration(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -226,7 +227,10 @@ fn settings_set_is_destructive(args: &Value, _: &AgentControlConfig) -> bool {
         super::commands::settable::SettableKind::Bool => {
             args.get("value") == Some(&Value::Bool(true))
         }
-        _ => true,
+        _ => !args
+            .get("value")
+            .and_then(Value::as_str)
+            .is_some_and(|value| setting.safe_values.contains(&value)),
     }
 }
 
@@ -923,6 +927,7 @@ static ALL: std::sync::LazyLock<Vec<CommandSpec>> = std::sync::LazyLock::new(|| 
     REGISTRY
         .iter()
         .chain(super::commands::git_files::REGISTRY.iter())
+        .chain(super::commands::integrations::rows().iter())
         .copied()
         .collect()
 });

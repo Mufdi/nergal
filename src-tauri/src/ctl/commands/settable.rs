@@ -70,8 +70,27 @@ const fn key(
     }
 }
 
+const fn bounded(
+    path: &'static str,
+    kind: SettableKind,
+    destructive: bool,
+    range: (i64, i64),
+) -> SettableKey {
+    SettableKey {
+        range: Some(range),
+        ..key(path, kind, destructive, Route::Plain)
+    }
+}
+
+const fn turning_off_is_safe(setting: SettableKey, safe: &'static [&'static str]) -> SettableKey {
+    SettableKey {
+        safe_values: safe,
+        ..setting
+    }
+}
+
 use Route::{Plain, SideEffect};
-use SettableKind::{Bool, Enum, Int, String, StringOrNull};
+use SettableKind::{Bool, Enum, Int, IntOrNull, String, StringList, StringOrNull};
 
 pub static SETTABLE: &[SettableKey] = &[
     key("preferred_editor", String, false, Plain),
@@ -79,7 +98,12 @@ pub static SETTABLE: &[SettableKey] = &[
     key("panel_focus_pulse", Bool, false, Plain),
     key("panel_glow", Bool, false, Plain),
     key("default_agent", StringOrNull, false, Plain),
-    key("keyboard_ownership", String, false, Plain),
+    key(
+        "keyboard_ownership",
+        Enum(&["nergal", "agent"]),
+        false,
+        Plain,
+    ),
     key("linear_default_view", StringOrNull, false, Plain),
     key("linear_show_completed", Bool, false, Plain),
     key("linear_show_vault", Bool, false, Plain),
@@ -93,11 +117,40 @@ pub static SETTABLE: &[SettableKey] = &[
     key("transcripts_directory", String, true, Plain),
     key("summary.agent_command", StringOrNull, true, Plain),
     key("summary.api_base_url", StringOrNull, true, Plain),
-    key(
+    bounded(
         "agent_spawned_worktrees.soft_worktree_cap",
         Int,
         true,
-        Plain,
+        (0, 200),
+    ),
+    bounded("linear_poll_interval_secs", IntOrNull, false, (10, 86_400)),
+    bounded("linear_active_window_days", IntOrNull, false, (0, 3_650)),
+    key("linear_hidden_states", StringList, false, Plain),
+    key("linear_collapsed_groups", StringList, false, Plain),
+    turning_off_is_safe(
+        key(
+            "summary.backend",
+            Enum(&["off", "agent_cli", "api_key"]),
+            true,
+            Plain,
+        ),
+        &["off"],
+    ),
+    key("summary.api_model", StringOrNull, false, Plain),
+    bounded("summary.history_window_days", Int, false, (0, 365)),
+    bounded("cross_session.max_hops", Int, true, (1, 20)),
+    bounded("cross_session.deadline_secs", Int, true, (60, 604_800)),
+    bounded(
+        "agent_spawned_worktrees.max_pending_per_session",
+        Int,
+        true,
+        (1, 50),
+    ),
+    bounded(
+        "agent_spawned_worktrees.request_timeout_secs",
+        Int,
+        true,
+        (60, 86_400),
     ),
     key("mcp_server_enabled", Bool, true, SideEffect),
     key("cross_session.enabled", Bool, true, SideEffect),
@@ -114,34 +167,17 @@ pub static SETTABLE: &[SettableKey] = &[
 pub static NOT_SETTABLE: &[(&str, &str)] = &[
     ("agent_control", "use agent-control.set"),
     ("theme_mode", "use theme.set"),
-    ("custom_themes", "use theme.set"),
     (
-        "keymap_overrides",
-        "not settable until key collisions can be checked",
+        "custom_themes",
+        "use theme.custom-create, theme.custom-update or theme.custom-delete",
     ),
-    (
-        "agent_overrides",
-        "per-project agent overrides are edited in Settings",
-    ),
+    ("keymap_overrides", "use keymap.set"),
+    ("agent_overrides", "use agent.override-set"),
     ("clickup_poll_interval_secs", "ClickUp is frozen"),
     ("clickup_default_view", "ClickUp is frozen"),
-    ("linear_poll_interval_secs", "polling is tuned in Settings"),
-    ("linear_active_window_days", "tuned in Settings"),
-    ("linear_hidden_states", "edited in the Linear panel"),
-    ("linear_collapsed_groups", "edited in the Linear panel"),
-    ("summary.backend", "choose the summary backend in Settings"),
-    ("summary.api_model", "edited in Settings"),
-    ("summary.disabled_projects", "edited in the project menu"),
-    ("summary.history_window_days", "edited in Settings"),
-    ("cross_session.deadline_secs", "tuned in Settings"),
-    ("cross_session.max_hops", "tuned in Settings"),
     (
-        "agent_spawned_worktrees.max_pending_per_session",
-        "tuned in Settings",
-    ),
-    (
-        "agent_spawned_worktrees.request_timeout_secs",
-        "tuned in Settings",
+        "summary.disabled_projects",
+        "use summary.set-project-disabled",
     ),
 ];
 

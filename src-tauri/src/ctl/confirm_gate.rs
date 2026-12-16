@@ -26,9 +26,18 @@ struct Inner {
 
 /// Bounds the dialogs agents can raise: a flood of them would exhaust the
 /// connection permits and bury the user's real prompts.
-#[derive(Default)]
 pub struct ConfirmGate {
     inner: Arc<Mutex<Inner>>,
+    destructive_cooldown: Duration,
+}
+
+impl Default for ConfirmGate {
+    fn default() -> Self {
+        Self {
+            inner: Arc::default(),
+            destructive_cooldown: DESTRUCTIVE_COOLDOWN,
+        }
+    }
 }
 
 #[must_use]
@@ -36,6 +45,7 @@ pub struct ConfirmPermit {
     inner: Arc<Mutex<Inner>>,
     kind: ConfirmKind,
     caller_key: String,
+    destructive_cooldown: Duration,
 }
 
 fn pending() -> CtlError {
@@ -46,6 +56,14 @@ fn pending() -> CtlError {
 }
 
 impl ConfirmGate {
+    #[cfg(test)]
+    pub fn with_destructive_cooldown(destructive_cooldown: Duration) -> Self {
+        Self {
+            destructive_cooldown,
+            ..Self::default()
+        }
+    }
+
     pub fn admit(
         &self,
         kind: ConfirmKind,
@@ -95,6 +113,7 @@ impl ConfirmGate {
             inner: self.inner.clone(),
             kind,
             caller_key: caller_key.to_string(),
+            destructive_cooldown: self.destructive_cooldown,
         })
     }
 }
@@ -114,7 +133,7 @@ impl ConfirmPermit {
             ConfirmKind::Destructive => {
                 inner
                     .destructive_cooldown
-                    .insert(self.caller_key.clone(), now + DESTRUCTIVE_COOLDOWN);
+                    .insert(self.caller_key.clone(), now + self.destructive_cooldown);
             }
         }
     }

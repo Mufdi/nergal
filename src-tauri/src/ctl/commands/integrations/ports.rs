@@ -10,11 +10,21 @@ pub struct CreatedComment {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteComment {
+    pub body: Option<String>,
+    pub author_id: Option<String>,
+    pub created_at: Option<String>,
+}
+
 #[async_trait]
 pub trait LinearApi: Send + Sync {
     async fn issue_update(&self, issue_id: &str, input: Value) -> Result<(), String>;
     async fn comment_create(&self, issue_id: &str, body: &str) -> Result<CreatedComment, String>;
+    async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String>;
 }
+
+pub const HTTP_NOT_FOUND: &str = "HTTP 404";
 
 #[async_trait]
 pub trait HttpFetch: Send + Sync {
@@ -77,6 +87,7 @@ pub trait AppPort: Send + Sync {
     async fn rescan_agents(&self);
     fn remember_assets(&self, assets: Vec<CheckedAsset>);
     fn checked_assets(&self) -> Vec<CheckedAsset>;
+    fn refresh_codex_trust(&self);
     fn emit(&self, event: &str, payload: Value);
 }
 
@@ -102,6 +113,10 @@ impl LinearApi for NoopPorts {
     }
 
     async fn comment_create(&self, _issue_id: &str, _body: &str) -> Result<CreatedComment, String> {
+        Err(HEADLESS.into())
+    }
+
+    async fn issue_comments(&self, _issue_id: &str) -> Result<Vec<RemoteComment>, String> {
         Err(HEADLESS.into())
     }
 }
@@ -202,6 +217,8 @@ impl AppPort for NoopPorts {
     fn checked_assets(&self) -> Vec<CheckedAsset> {
         Vec::new()
     }
+
+    fn refresh_codex_trust(&self) {}
 
     fn emit(&self, _event: &str, _payload: Value) {}
 }

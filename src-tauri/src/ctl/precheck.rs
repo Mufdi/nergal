@@ -144,6 +144,9 @@ pub async fn run(
         Precheck::UiAction => ui_action(ctx, args).await,
         Precheck::RenameSession => rename_session(ctx, caller, args),
         Precheck::BrowserAccess => browser_access(ctx, caller, args),
+        Precheck::Integration(name) => {
+            super::commands::integrations::precheck(name, ctx, caller, args).await
+        }
         Precheck::FrontendReady
         | Precheck::ResolveSession
         | Precheck::ResolvePath

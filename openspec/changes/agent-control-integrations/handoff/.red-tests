@@ -18,3 +18,5 @@ b046c2a829fb0892f7553f3ebc38498aca5d5625  src-tauri/src/ctl/commands/integration
 67f02c8d456c7c6c6a734ac28542fb537ac1d4f9  src-tauri/src/ctl/commands/settings_complete_tests.rs
 46e049f25292181257eaa0f3a9bf91058f6c4b87  src-tauri/src/ctl/integrations_budget_tests.rs
 a42d82e25061a46d2d1a6f92bb2258c195aa16c9  src-tauri/src/ctl/redact_integrations_tests.rs
+c562ebffe59ca73733595d2c671c92b0635d06dc  src/lib/ctl/scratchpadHandlers.test.ts
+0d561681c69eff6ef51aa05a9e26b62d4e727504  src/stores/scratchpadCtlWrite.test.ts

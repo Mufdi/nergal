@@ -76,6 +76,34 @@ fn ordinary_words_that_contain_key_are_left_alone() {
 }
 
 #[test]
+fn a_quoted_value_with_escapes_is_masked_whole() {
+    for (line, leaked) in [
+        (r#"{"password":"\u0041bcSECRET"}"#, "SECRET"),
+        (r#"{"api_key":"abc\/def"}"#, "def"),
+        (r#"{"token":"a\"b-TAIL"}"#, "TAIL"),
+    ] {
+        let out = masked(line);
+
+        assert!(!out.contains(leaked), "`{line}` became `{out}`");
+        assert!(out.ends_with(r#"***"}"#), "`{line}` became `{out}`");
+    }
+}
+
+#[test]
+fn an_unquoted_value_with_a_backslash_is_masked_whole() {
+    let out = masked(r"password=ab\cd next=1");
+
+    assert_eq!(out, "password=*** next=1");
+}
+
+#[test]
+fn harmless_words_ending_in_key_are_left_alone() {
+    for line in ["monkey: banana", "hotkey: ctrl+k", "turkey=roast"] {
+        assert_eq!(masked(line), line);
+    }
+}
+
+#[test]
 fn the_dialog_masks_a_secret_inside_an_array_argument() {
     let out = mask_for_dialog(
         "linear.comment",

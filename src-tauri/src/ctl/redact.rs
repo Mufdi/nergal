@@ -448,21 +448,24 @@ pub fn visible_multiline(text: &str) -> String {
 }
 
 const AUTH_SCHEMES: &str = r"(?:(?:bearer|basic|token|digest|negotiate|ntlm)\s+)?";
-const SECRET_NAME: &str =
-    r"\b(?:[\w.-]*[_.-])?[a-z]*(?:key|token|secret|password|passwd)(?:[_.-][\w.-]*)?";
+const SECRET_NAME: &str = r"\b(?:[\w.-]*[_.-])?(?:api|access|private|client|secret|auth|refresh|session|app)?(?:key|token|secret|password|passwd)(?:[_.-][\w.-]*)?";
 const NAME_END: &str = r#"\\?["']?\s*[:=]\s*"#;
 
 static SECRET_SHAPES: std::sync::LazyLock<Vec<(regex::Regex, &'static str)>> =
     std::sync::LazyLock::new(|| {
         let name = format!("(?i)({SECRET_NAME}{NAME_END}");
         let auth = format!(r#"(?i)(\bauthorization{NAME_END}"#);
-        let patterns: [(String, &str); 8] = [
+        let patterns: [(String, &str); 9] = [
             (format!(r#"{auth}\\?"{AUTH_SCHEMES})[^"\\]+"#), "${1}***"),
             (format!(r#"{auth}'{AUTH_SCHEMES})[^']+"#), "${1}***"),
             (format!(r#"{auth}{AUTH_SCHEMES})[^\s"',}}\\]+"#), "${1}***"),
-            (format!(r#"{name}\\?")[^"\\]+"#), "${1}***"),
+            (format!(r#"{name}\\")[^"\\]+"#), "${1}***"),
+            (format!(r#"{name}")(?:[^"\\]|\\.)+"#), "${1}***"),
             (format!(r#"{name}')[^']+"#), "${1}***"),
-            (format!(r#"{name})[^\s"',}}&\\]+"#), "${1}***"),
+            (
+                format!(r#"{name})(?:[^\s"',}}&\\]|\\[^\s"',}}&])+"#),
+                "${1}***",
+            ),
             (r#"(?i)(\bbearer\s+)[^\s"',}\\]+"#.to_string(), "${1}***"),
             (
                 r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+"

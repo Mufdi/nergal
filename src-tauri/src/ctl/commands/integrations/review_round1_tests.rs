@@ -68,6 +68,47 @@ async fn rebinding_a_guarded_action_in_free_mode_does_not_ask() {
     assert_eq!(ig.gf.prompts(), 0);
 }
 
+async fn reset(ig: &Ig, action: &str) -> Value {
+    ig.gf
+        .host()
+        .script_frontend("keymap.reset", vec![Ok(json!({"action": action}))]);
+    ig.run(&caller("S1"), "keymap.reset", json!({"action": action}))
+        .await
+}
+
+#[tokio::test]
+async fn reset_of_a_protected_action_asks() {
+    let ig = Ig::new(ON);
+    ig.gf.deny();
+
+    let out = reset(&ig, "push-session").await;
+
+    assert_eq!(reason(&out), "confirmation_denied", "{out}");
+    assert_eq!(ig.gf.prompts(), 1);
+    assert!(ig.gf.host().calls_to("keymap.reset").is_empty());
+}
+
+#[tokio::test]
+async fn reset_of_a_harmless_action_does_not_ask() {
+    let ig = Ig::new(ON);
+
+    let out = reset(&ig, "open-git").await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(ig.gf.prompts(), 0);
+}
+
+#[tokio::test]
+async fn rebinding_browser_agent_stop_asks() {
+    let ig = Ig::new(ON);
+    ig.gf.deny();
+
+    let out = rebind(&ig, "browser-agent-stop", "ctrl+alt+y").await;
+
+    assert_eq!(reason(&out), "confirmation_denied", "{out}");
+    assert_eq!(ig.gf.prompts(), 1);
+}
+
 #[tokio::test]
 async fn an_out_of_range_setting_is_refused_before_the_dialog() {
     let ig = Ig::new(ON);
@@ -215,7 +256,7 @@ fn a_small_log_is_returned_whole_up_to_the_line_count() {
 async fn diagnostics_of_a_huge_log_stay_bounded() {
     let ig = Ig::new(ON);
     std::fs::create_dir_all(ig.fake.paths.log.parent().unwrap()).unwrap();
-    let line = format!("{}\n", "y".repeat(200));
+    let line = format!("{}\n", "y".repeat(4_096));
     std::fs::write(&ig.fake.paths.log, line.repeat(5_000)).unwrap();
 
     let out = ig.run(&caller("S1"), "system.diagnostics", json!({})).await;

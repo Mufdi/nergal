@@ -91,3 +91,11 @@ Walk-only: real keyring write of `summary.set-api-key`, Scratchpad editor refusi
 
 - handlers.test.ts EXPECTED gains the internal frontend name scratchpad.editors (additive, as with the nine FRI-700 names); re-locked in agent-control-integrations and agent-control-foundation.
 - mod_tests::frontend_commands_json_equals_the_registry_frontend_rows compared only Executor::Frontend rows, but session.open and session.close are Backend rows whose executor finishes with a frontend call of the same name (ctl/commands/session.rs), so frontend-commands.json rightly lists them. The test now adds those two forwarded names explicitly; frontend-commands.json is unchanged. Re-locked.
+
+### Review fixes r3 (FRI-700)
+
+- VER2-2: `keymap.reset` is now `depends` and `keymap.set` shares the protected set (rule other than `never` in `ui.action`, plus `browser-agent-stop`): `src-tauri/src/ctl/commands/integrations/rows.rs:112`, `:546`. Tests `reset_of_a_protected_action_asks`, `reset_of_a_harmless_action_does_not_ask`, `rebinding_browser_agent_stop_asks` in `review_round1_tests.rs`. Delta spec updated with one scenario per branch.
+- `keymap.reset-all` stays `always` (user decision 2026-12-16 asks when a protected action has an override, which `always` already covers): the locked `mod_tests::the_always_set_is_pinned` pins it in the always set, so a `depends` rule with an override-aware predicate was not applied. Revisit only with a change to that locked test.
+- VER2-3: `src-tauri/src/ctl/redact.rs:451` (known secret-name prefixes), `:462-463` (escape-aware quoted values), unquoted value allows backslashes. Tests `a_quoted_value_with_escapes_is_masked_whole`, `an_unquoted_value_with_a_backslash_is_masked_whole`, `harmless_words_ending_in_key_are_left_alone` in `redact_round1_tests.rs` (red before the redact change, green after).
+- VER2-4: `diagnostics_of_a_huge_log_stay_bounded` writes 4 KiB lines, 150 lines are about 600 KB, above `LOG_TAIL_MAX_BYTES` (256 KiB), so an uncapped read returns more than the cap and the assertion fails.
+- Checks: clippy `--all-targets -D warnings` clean, `cargo test --lib` 4557 passed / 21 failed (the FRI-702 Linear red tests) / 6 ignored, rustfmt check clean, `openspec validate` valid.

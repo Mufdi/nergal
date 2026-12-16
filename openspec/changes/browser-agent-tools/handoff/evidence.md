@@ -17,3 +17,16 @@
 - `AppBrowserAgentHost.ensure_live` and `call_async` return `Unavailable` until FRI-697; `crash_seq` is 0 or 1 from `is_crashed`; the pin plumbing to the registry (`agent_pin`) is not wired yet. The idle ticker wakes on `shared.kick()` and sleeps when `access.has_pending()` is false.
 - Anchor drift: `ctl/mod.rs` `run_call` forced-destructive branch now reads `checked.always_ask`; `RUNS_WHILE_OFF` is `[&str; 4]`.
 - Races fixed while testing: the runner `guard` checks `tab_exists` before awaiting and is `biased` toward Stop; `lock()` reports `stopped` before `browser_access_disabled`.
+
+## Build (FRI-697, runtime scripts)
+
+- `runtime.js` (isolated world IIFE) implements every Phase D entry: `snapshot`, `info`, `rect`, `click`, `hover`, `type`, `fill`, `select`, `press`, `scroll`, `drag`, `find`, `attachFiles`, `url`. Each returns a JSON string `{ok, ...}` or `{ok:false, error: <reason>, message}` (reasons `stale_ref`, `not_actionable`, `invalid_args`, `no_file_chooser`, `script_error`). The entry object is frozen and defined non-writable, non-configurable on `globalThis.__nergalAgent`.
+- `console.js` (main world) takes the per-view name from the `__NERGAL_CONSOLE_NAME__` placeholder, installs one frozen `read(after, level, limit)` object with `Object.defineProperty`, wraps `console.log/info/warn/error/debug` and listens to `error` and `unhandledrejection` through `addEventListener`; built-ins are captured at install time.
+- Tests: `runtimeCore.test.ts` 30 and `consoleCore.test.ts` 5 pass. `pnpm test`: 281 files passed, 6 failed (only the FRI-700 Red files: `keymap.test.ts`, `keymapEditorAgreement.test.ts`, `ctl/appearanceHandlers`, `ctl/keymapHandlers`, `ctl/notificationHandlers`, `ctl/domainRefreshIntegrations`), 55 failed tests, 2517 passed. `tsc --noEmit` clean.
+- Spec readings chosen:
+  - `console.js` `next` is the id of the last entry scanned, an exclusive cursor (`id > after`); ids restart per document and `document` is a random token per install.
+  - Strings that reach JSON are made well formed (`toWellFormed`) and cut by code points, because a lone surrogate escape fails `serde_json`; the runtime pre-cuts names at 80, text at 6000, values at 200 and sets `truncated` itself.
+  - Password, file, checkbox, radio and button inputs carry no `value` in the snapshot; selects report the selected option labels.
+  - `find` returns `{ok:true, met}`; `rect` without a ref reports the viewport box; `scroll` returns the final `scrollX`/`scrollY`; `drag` returns only the six HTML5 drag event names in `fired` and fires `drop` even when `dragover` was not cancelled (best effort).
+  - `attachFiles` on a non-file input returns reason `no_file_chooser` (the Rust runner currently maps unknown reasons to `script_error`).
+  - Not covered by happy-dom, left to walk rows on the real engine: layout visibility, `scrollIntoView`, `execCommand` paths (contenteditable type/fill/press), `DataTransfer` drag and upload, scroll positions, tab order.

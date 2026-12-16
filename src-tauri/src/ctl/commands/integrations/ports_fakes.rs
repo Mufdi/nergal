@@ -323,9 +323,14 @@ pub(crate) struct FakeApp {
     pub emitted: Mutex<Vec<(String, Value)>>,
     pub own_writes: Arc<crate::scratchpad::OwnWriteHashes>,
     pub template_watches: Mutex<Vec<Option<PathBuf>>>,
+    pub templates_bound: Mutex<Option<String>>,
 }
 
 impl FakeApp {
+    pub(crate) fn bind_templates_to(&self, workspace_id: &str) {
+        *self.templates_bound.lock().unwrap() = Some(workspace_id.to_string());
+    }
+
     pub(crate) fn template_rewatches(&self) -> Vec<Option<PathBuf>> {
         self.template_watches.lock().unwrap().clone()
     }
@@ -390,6 +395,10 @@ impl AppPort for FakeApp {
         self.template_watches.lock().unwrap().push(dir);
         Ok(())
     }
+
+    fn templates_workspace(&self) -> Option<String> {
+        self.templates_bound.lock().unwrap().clone()
+    }
 }
 
 pub(crate) struct FakePorts {
@@ -402,6 +411,13 @@ pub(crate) struct FakePorts {
     pub app: Arc<FakeApp>,
 }
 
+/// The window of the fixtures shows the first seeded workspace.
+fn window_on_w1() -> FakeApp {
+    let app = FakeApp::default();
+    app.bind_templates_to("W1");
+    app
+}
+
 impl FakePorts {
     pub(crate) fn new(root: &Path) -> Self {
         Self {
@@ -411,7 +427,7 @@ impl FakePorts {
             secrets: Arc::default(),
             paths: Arc::new(FakePaths::under(root)),
             pty: Arc::default(),
-            app: Arc::default(),
+            app: Arc::new(window_on_w1()),
         }
     }
 

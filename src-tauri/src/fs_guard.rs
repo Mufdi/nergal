@@ -141,6 +141,148 @@ pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()
     std::fs::write(path, content)
 }
 
+/// Creates `path` and fails with `AlreadyExists` when anything is there already, a dangling
+/// symbolic link included, so a file that appears concurrently is never truncated or followed.
+pub(crate) fn create_new_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path);
+    file?.write_all(content)
+}
+
+/// Marks an open that failed because a symbolic link sits where the vetted path has none.
+#[derive(Debug)]
+pub(crate) struct SymlinkRefused;
+
+impl std::fmt::Display for SymlinkRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a symbolic link was found in a path that was checked to have none")
+    }
+}
+
+impl std::error::Error for SymlinkRefused {}
+
+pub(crate) fn is_symlink_refusal(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<SymlinkRefused>())
+}
+
+/// Opens `path` for appending, creating the file and any missing folder, and follows no
+/// symbolic link in any component: each folder is opened from `/` with `O_NOFOLLOW`, so a
+/// component swapped for a link after the path was vetted fails instead of redirecting the write.
+#[cfg(unix)]
+pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::io::{Error, ErrorKind};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    fn open_at(dir: libc::c_int, name: &[u8], flags: libc::c_int) -> std::io::Result<OwnedFd> {
+        let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is `AT_FDCWD` or a descriptor the caller owns.
+        let fd = unsafe { libc::openat(dir, c_name.as_ptr(), flags, 0o644 as libc::c_uint) };
+        if fd < 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: `openat` returned a fresh descriptor that nothing else owns.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    fn make_dir_at(dir: libc::c_int, name: &[u8]) -> std::io::Result<()> {
+        let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is a descriptor the caller owns.
+        let made = unsafe { libc::mkdirat(dir, c_name.as_ptr(), 0o755) };
+        if made != 0 && Error::last_os_error().raw_os_error() != Some(libc::EEXIST) {
+            return Err(Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn swapped(error: Error) -> Error {
+        match error.raw_os_error() {
+            Some(libc::ELOOP | libc::ENOTDIR) => {
+                Error::new(ErrorKind::InvalidInput, SymlinkRefused)
+            }
+            _ => error,
+        }
+    }
+
+    if !path.is_absolute() {
+        return Err(Error::from(ErrorKind::InvalidInput));
+    }
+    let mut names = Vec::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::RootDir => {}
+            std::path::Component::Normal(name) => names.push(name),
+            _ => return Err(Error::from(ErrorKind::InvalidInput)),
+        }
+    }
+    let (last, parents) = names
+        .split_last()
+        .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
+    let directory = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
+    for name in parents {
+        let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory) {
+            Ok(next) => next,
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                make_dir_at(dir.as_raw_fd(), name.as_bytes())?;
+                open_at(dir.as_raw_fd(), name.as_bytes(), directory).map_err(swapped)?
+            }
+            Err(error) => return Err(swapped(error)),
+        };
+        dir = next;
+    }
+    let file = open_at(
+        dir.as_raw_fd(),
+        last.as_bytes(),
+        libc::O_WRONLY
+            | libc::O_APPEND
+            | libc::O_CREAT
+            | libc::O_NOFOLLOW
+            | libc::O_NONBLOCK
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC,
+    )
+    .map_err(swapped)?;
+    let file = std::fs::File::from(file);
+    if !file.metadata()?.file_type().is_file() {
+        return Err(Error::from(ErrorKind::InvalidInput));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

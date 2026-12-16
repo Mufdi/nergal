@@ -243,8 +243,15 @@ async fn templates(ctx: &DaemonContext, args: &Value) -> Out {
         None => None,
     };
     let app = ctx.ctl.ports.app.clone();
-    let watched = dir.clone();
-    effect(None, move || app.rewatch_templates(watched)).await?;
+    let (watched, workspace) = (dir.clone(), scope.workspace_id.clone());
+    effect(None, move || {
+        if app.templates_workspace().as_deref() == Some(workspace.as_str()) {
+            app.rewatch_templates(watched)
+        } else {
+            Ok(())
+        }
+    })
+    .await?;
     let mut config = scope.config;
     config.templates_path = dir.map(|dir| dir.to_string_lossy().into_owned());
     let listed = read(ctx, None, move || {
@@ -446,57 +453,111 @@ fn merge(stored: ObsidianConfig, patch: &Map<String, Value>) -> Result<Merged, C
     })
 }
 
-/// Only fields in the call are checked, plus every stored path when the vault root itself
-/// changes: a stored value outside the vault that the call does not touch is left alone.
-fn validate(dirs: &ConfinementDirs, merged: &Merged) -> Result<(), CtlError> {
-    let config = &merged.config;
-    let root_changed = merged.touched.contains(&"vault_root");
-    let wants = |field: &str| root_changed || merged.touched.contains(&field);
-    let path_fields = [
-        "session_log_path",
-        "quick_capture_path",
-        "moc_path",
-        "templates_path",
-        "search_subdir",
-        "default_pinned_note_paths",
-    ];
-    if root_changed {
-        match config.vault_root.as_deref() {
-            Some(root) => {
-                vault::check_root(dirs, Path::new(root))
-                    .map_err(|e| path_error("vault_root", e))?;
-            }
-            None => return Ok(()),
-        }
+const PATH_FIELDS: [&str; 6] = [
+    "session_log_path",
+    "quick_capture_path",
+    "moc_path",
+    "templates_path",
+    "search_subdir",
+    "default_pinned_note_paths",
+];
+
+fn carries_a_path(config: &ObsidianConfig, field: &str) -> bool {
+    let set = |value: &Option<String>| value.as_deref().is_some_and(|text| !text.is_empty());
+    match field {
+        "session_log_path" => set(&config.session_log_path),
+        "quick_capture_path" => set(&config.quick_capture_path),
+        "moc_path" => set(&config.moc_path),
+        "templates_path" => set(&config.templates_path),
+        "search_subdir" => set(&config.search_subdir),
+        _ => !config.default_pinned_note_paths.is_empty(),
     }
-    if !path_fields.iter().any(|field| wants(field)) {
+}
+
+/// The stored form is the canonical path `vault::resolve` returns, so no later reader joins a
+/// relative value against its own working directory.
+fn settle_absolute(
+    dirs: &ConfinementDirs,
+    root: &Path,
+    field: &str,
+    slot: &mut Option<String>,
+    mode: Mode,
+    kind: Kind,
+) -> Result<(), CtlError> {
+    let Some(path) = slot.clone() else {
+        return Ok(());
+    };
+    if !Path::new(&path).is_absolute() {
+        return Err(path_error(
+            field,
+            CtlError::new("path_denied", "must be an absolute path inside the vault"),
+        ));
+    }
+    let canonical =
+        vault::resolve(dirs, root, &path, mode, kind).map_err(|e| path_error(field, e))?;
+    *slot = Some(canonical.to_string_lossy().into_owned());
+    Ok(())
+}
+
+/// Only fields in the call are checked, plus every stored path when the vault root itself
+/// changes: a stored value outside the vault that the call does not touch is left alone. The
+/// checked fields come back in their canonical form.
+fn validate(dirs: &ConfinementDirs, merged: &mut Merged) -> Result<(), CtlError> {
+    let touched = merged.touched.clone();
+    let root_changed = touched.contains(&"vault_root");
+    let wants = |field: &str| root_changed || touched.contains(&field);
+    let Some(root) = root_of(&merged.config) else {
+        let carries = touched
+            .iter()
+            .any(|field| PATH_FIELDS.contains(field) && carries_a_path(&merged.config, field));
+        return if carries { Err(no_vault()) } else { Ok(()) };
+    };
+    if root_changed {
+        vault::check_root(dirs, &root).map_err(|e| path_error("vault_root", e))?;
+    }
+    if !PATH_FIELDS.iter().any(|field| wants(field)) {
         return Ok(());
     }
-    let root = root_of(config).ok_or_else(no_vault)?;
-    let check = |field: &str, path: &str, mode: Mode, kind: Kind| {
-        vault::resolve(dirs, &root, path, mode, kind)
-            .map(|_| ())
-            .map_err(|e| path_error(field, e))
-    };
-    if wants("session_log_path")
-        && let Some(path) = config.session_log_path.as_deref()
-    {
-        check("session_log_path", path, Mode::Write, Kind::Note)?;
+    let config = &mut merged.config;
+    if wants("session_log_path") {
+        settle_absolute(
+            dirs,
+            &root,
+            "session_log_path",
+            &mut config.session_log_path,
+            Mode::Write,
+            Kind::Note,
+        )?;
     }
-    if wants("quick_capture_path")
-        && let Some(path) = config.quick_capture_path.as_deref()
-    {
-        check("quick_capture_path", path, Mode::Write, Kind::Note)?;
+    if wants("quick_capture_path") {
+        settle_absolute(
+            dirs,
+            &root,
+            "quick_capture_path",
+            &mut config.quick_capture_path,
+            Mode::Write,
+            Kind::Note,
+        )?;
     }
-    if wants("moc_path")
-        && let Some(path) = config.moc_path.as_deref()
-    {
-        check("moc_path", path, Mode::Write, Kind::Folder)?;
+    if wants("moc_path") {
+        settle_absolute(
+            dirs,
+            &root,
+            "moc_path",
+            &mut config.moc_path,
+            Mode::Write,
+            Kind::Folder,
+        )?;
     }
-    if wants("templates_path")
-        && let Some(path) = config.templates_path.as_deref()
-    {
-        check("templates_path", path, Mode::Read, Kind::Folder)?;
+    if wants("templates_path") {
+        settle_absolute(
+            dirs,
+            &root,
+            "templates_path",
+            &mut config.templates_path,
+            Mode::Read,
+            Kind::Folder,
+        )?;
     }
     if wants("search_subdir") {
         let value = merged
@@ -508,8 +569,10 @@ fn validate(dirs: &ConfinementDirs, merged: &Merged) -> Result<(), CtlError> {
         }
     }
     if wants("default_pinned_note_paths") {
-        for path in &config.default_pinned_note_paths {
-            check("default_pinned_note_paths", path, Mode::Read, Kind::Note)?;
+        for pin in &mut config.default_pinned_note_paths {
+            let resolved = vault::resolve(dirs, &root, pin, Mode::Read, Kind::Note)
+                .map_err(|e| path_error("default_pinned_note_paths", e))?;
+            *pin = resolved.to_string_lossy().into_owned();
         }
     }
     Ok(())
@@ -525,8 +588,8 @@ async fn precheck_config_set(
     let stored = stored_config(ctx, &id).await?;
     let (dirs, shown) = (ctx.ctl.confinement.clone(), stored.clone());
     let merged = read_ctl(ctx, None, move || {
-        let merged = merge(shown, &patch)?;
-        validate(&dirs, &merged)?;
+        let mut merged = merge(shown, &patch)?;
+        validate(&dirs, &mut merged)?;
         Ok(merged)
     })
     .await?;
@@ -573,11 +636,11 @@ async fn config_set(ctx: &DaemonContext, args: &Value) -> Out {
             .get_obsidian_config(&fresh)
             .map_err(|e| format!("{e:#}"))?
             .unwrap_or_else(ObsidianConfig::defaults);
-        let merged = match merge(stored, &patch) {
+        let mut merged = match merge(stored, &patch) {
             Ok(merged) => merged,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        if let Err(refusal) = validate(&dirs, &merged) {
+        if let Err(refusal) = validate(&dirs, &mut merged) {
             return Ok(Err(refusal));
         }
         guard
@@ -604,7 +667,8 @@ async fn config_set(ctx: &DaemonContext, args: &Value) -> Out {
 
 async fn create_project_note(ctx: &DaemonContext, args: &Value) -> Out {
     let scope = workspace_scope(ctx, args).await?;
-    let root = scope.root()?;
+    let saved = stored_config(ctx, &scope.workspace_id).await?;
+    let root = root_of(&saved).ok_or_else(no_vault)?;
     let target = vault_path(
         ctx,
         &root,
@@ -653,17 +717,27 @@ async fn quick_capture(ctx: &DaemonContext, args: &Value) -> Out {
     let mut config = scope.config;
     config.quick_capture_path = Some(target.to_string_lossy().into_owned());
     let repo = repo.map(|path| path.to_string_lossy().into_owned());
-    let written = effect(None, move || {
-        crate::obsidian::channels::QuickCaptureWriter::append(
-            &config,
-            &text,
-            Some(""),
-            repo.as_deref(),
+    let written =
+        effect(
+            None,
+            move || match crate::obsidian::channels::QuickCaptureWriter::append_vetted(
+                &config,
+                &text,
+                None,
+                repo.as_deref(),
+            ) {
+                Ok(path) => Ok(Ok(path)),
+                Err(error) if crate::obsidian::channels::is_symlink_refusal(&error) => {
+                    Ok(Err(CtlError::new(
+                        "path_denied",
+                        "a symbolic link appeared in the quick capture path after it was checked",
+                    )))
+                }
+                Err(error) => Err(format!("{error:#}")),
+            },
         )
-        .map_err(|e| format!("{e:#}"))
-    })
-    .await?
-    .ok_or_else(|| CtlError::new("not_configured", "no quick capture note is configured"))?;
+        .await??
+        .ok_or_else(|| CtlError::new("not_configured", "no quick capture note is configured"))?;
     let shown = written.to_string_lossy().into_owned();
     ctx.ctl
         .ports
@@ -696,14 +770,10 @@ async fn pin(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
 async fn unpin(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     let scope = session_scope(ctx, caller, args).await?;
     let session = scope.session_id.clone().unwrap_or_default();
+    let root = scope.root()?;
     let given = need(args, "path")?.to_string();
-    let named = match root_of(&scope.config) {
-        Some(root) => vault_path(ctx, &root, &given, Mode::Read, Kind::Note)
-            .await
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| given.clone()),
-        None => given.clone(),
-    };
+    let resolved = vault_path(ctx, &root, &given, Mode::Read, Kind::Note).await?;
+    let named = resolved.to_string_lossy().into_owned();
     let wanted = session.clone();
     let pinned = db_effect(ctx, move |db| {
         db.remove_pinned_note(&wanted, &named)?;
@@ -715,11 +785,32 @@ async fn unpin(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     Ok(json!({"session_id": session, "pins": pinned}))
 }
 
+/// The same readiness rules as `session.send`: a paste into another session's input box would
+/// mix into the draft its user is typing.
+fn refuse_unless_ready_for_a_paste(ctx: &DaemonContext, session: &str) -> Result<(), CtlError> {
+    use crate::ctl::commands::session_ops::not_ready;
+    use crate::mcp::delivery::NotReady;
+    let delivery = &*ctx.delivery;
+    if let Some(reason) = delivery.not_ready_reason(session) {
+        return Err(not_ready(reason));
+    }
+    if delivery.ready_for_wake(session).is_none() {
+        return Err(not_ready(NotReady::WrongGroup));
+    }
+    if !delivery.draft_clean(session) {
+        return Err(not_ready(NotReady::DraftDirty));
+    }
+    Ok(())
+}
+
 async fn reinject_note(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     let scope = session_scope(ctx, caller, args).await?;
     let session = scope.session_id.clone().unwrap_or_default();
     let root = scope.root()?;
     let resolved = vault_path(ctx, &root, need(args, "path")?, Mode::Read, Kind::Note).await?;
+    if caller.session.as_deref() != Some(session.as_str()) {
+        refuse_unless_ready_for_a_paste(ctx, &session)?;
+    }
     let pty = ctx.ctl.ports.pty.clone();
     let (target, wanted) = (resolved.clone(), session.clone());
     effect(None, move || {

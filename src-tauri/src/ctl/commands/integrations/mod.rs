@@ -76,6 +76,8 @@ pub async fn precheck(
         "settings.set" => super::settings::validate(args).map(|_| PrecheckOutcome::default()),
         "scratchpad.write" => scratchpad::precheck_write(ctx, args).await,
         "crosssession.clear" => crosssession::precheck_clear(args),
+        "summary.set" => summary::precheck_set(args),
+        "summary.set-project-disabled" => summary::precheck_project_disabled(args),
         "obsidian.config-set" => match obsidian::precheck(name, ctx, args).await {
             Some(done) => done,
             None => Ok(PrecheckOutcome::default()),
@@ -175,3 +177,6 @@ mod crosssession_tests;
 
 #[cfg(test)]
 mod review_round1_tests;
+
+#[cfg(test)]
+mod review_round2_tests;

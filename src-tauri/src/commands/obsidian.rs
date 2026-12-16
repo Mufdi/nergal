@@ -326,6 +326,7 @@ pub fn obsidian_watch_templates(
         .as_deref()
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from);
+    state.bind_workspace(&workspace_id);
     state.rewatch(dir.clone(), app).map_err(|e| e.to_string())?;
     crate::obsidian::templates::list_templates(&resolved).map_err(|e| e.to_string())
 }

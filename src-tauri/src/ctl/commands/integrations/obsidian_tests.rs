@@ -441,7 +441,10 @@ async fn quick_capture_appends_in_the_vault() {
     let body = std::fs::read_to_string(&quick).unwrap();
     assert!(body.starts_with("# Quick\n"), "{body}");
     assert!(body.contains("idea"), "{body}");
-    assert!(body.trim_end().ends_with("another idea"), "{body}");
+    assert!(
+        body.trim_end().ends_with("another idea\n\n#nergal-inbox"),
+        "{body}"
+    );
     assert!(first["result"].to_string().contains("Quick.md"), "{first}");
     assert_eq!(ig.gf.prompts(), 0);
 }

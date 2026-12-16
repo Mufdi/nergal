@@ -18,6 +18,19 @@ use crate::scratchpad::{
 
 const EDITORS: &str = "scratchpad.editors";
 
+const KNOWN_PANELS: [&str; 6] = [
+    "scratchpad",
+    "quick-capture",
+    "browser-v4",
+    "linear-issue-detail",
+    "linear-vault-detail",
+    "clickup-task-detail",
+];
+
+/// The panels have no opacity control; they open at 0.9 or 0.96, so this floor only stops a
+/// stored value from making a window unreadable.
+const MIN_OPACITY: f64 = 0.3;
+
 pub(super) async fn run(
     name: &str,
     ctx: &DaemonContext,
@@ -115,6 +128,12 @@ async fn create(ctx: &DaemonContext, caller: &CallerInfo) -> Out {
 async fn close(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     let tab = need(args, "tab_id")?.to_string();
     let root = root_of(ctx);
+    let (probe_root, probe_id) = (root.clone(), tab.clone());
+    read(ctx, None, move || {
+        Ok(existing_tab(&probe_root, &probe_id).map(|_| ()))
+    })
+    .await??;
+    refuse_if_open(ctx, &tab).await?;
     let own_writes = ctx.ctl.ports.app.scratchpad_own_writes();
     let id = tab.clone();
     effect(None, move || {
@@ -161,6 +180,13 @@ async fn geometry(ctx: &DaemonContext, args: &Value) -> Out {
 
 async fn set_geometry(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     let panel = need(args, "panel_id")?.to_string();
+    if !KNOWN_PANELS.contains(&panel.as_str()) {
+        return Err(CtlError::new(
+            "invalid_args",
+            format!("`{panel}` is not a panel with a saved geometry"),
+        )
+        .with_hint(format!("the panels are {}", KNOWN_PANELS.join(", "))));
+    }
     let geometry_json = need(args, "geometry_json")?.to_string();
     let opacity = args
         .get("opacity")
@@ -178,6 +204,7 @@ async fn set_geometry(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) ->
             "`geometry_json` must be a JSON text",
         ));
     }
+    let opacity = opacity.max(MIN_OPACITY);
     let id = panel.clone();
     db_effect(ctx, move |db| {
         db.set_panel_geometry(&id, &geometry_json, opacity)

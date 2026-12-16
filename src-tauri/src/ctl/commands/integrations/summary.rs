@@ -4,6 +4,7 @@ use crate::config::SummaryBackend;
 use crate::ctl::CtlError;
 use crate::ctl::commands::common::failed;
 use crate::ctl::commands::git_files::util::{Out, arg_str, effect, json_of, need, read};
+use crate::ctl::precheck::PrecheckOutcome;
 use crate::mcp::summary::{
     SummaryPatch, SummarySettings, summary_set_core, summary_set_project_disabled_core,
 };
@@ -68,23 +69,39 @@ fn parse_backend(args: &Value) -> Result<Option<SummaryBackend>, CtlError> {
     }
 }
 
-async fn set(ctx: &DaemonContext, args: &Value) -> Out {
-    let patch = SummaryPatch {
+fn patch_of(args: &Value) -> Result<SummaryPatch, CtlError> {
+    Ok(SummaryPatch {
         backend: parse_backend(args)?,
         agent_command: optional_text(args, "agent_command")?,
         api_base_url: optional_text(args, "api_base_url")?,
         api_model: optional_text(args, "api_model")?,
-    };
+    })
+}
+
+fn disabled_of(args: &Value) -> Result<bool, CtlError> {
+    args.get("disabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| CtlError::new("invalid_args", "`disabled` must be true or false"))
+}
+
+pub(super) fn precheck_set(args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    patch_of(args).map(|_| PrecheckOutcome::default())
+}
+
+pub(super) fn precheck_project_disabled(args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    need(args, "project_path")?;
+    disabled_of(args).map(|_| PrecheckOutcome::default())
+}
+
+async fn set(ctx: &DaemonContext, args: &Value) -> Out {
+    let patch = patch_of(args)?;
     summary_set_core(&ctx.ctl.config, patch).map_err(failed)?;
     get(ctx).await
 }
 
 async fn set_project_disabled(ctx: &DaemonContext, args: &Value) -> Out {
     let project = need(args, "project_path")?.to_string();
-    let disabled = args
-        .get("disabled")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| CtlError::new("invalid_args", "`disabled` must be true or false"))?;
+    let disabled = disabled_of(args)?;
     let key =
         summary_set_project_disabled_core(&ctx.ctl.config, &project, disabled).map_err(failed)?;
     Ok(json!({"project_path": key, "disabled": disabled}))

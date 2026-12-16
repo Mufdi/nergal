@@ -661,23 +661,29 @@ pub static ROWS: &[CommandSpec] = &[
         "Read the AI summary settings; the API key is never returned, only whether one is stored",
         no_args,
     ),
-    local_effect(
+    checked(
+        local_effect(
+            "summary.set",
+            "Change the AI summary backend and its fields; turning summaries on or naming a command or URL asks the user",
+            summary_set_args,
+            DestructiveRule::Depends {
+                when: "the call turns a backend on or sets a command or base URL",
+                predicate: summary_set_is_destructive,
+            },
+        ),
         "summary.set",
-        "Change the AI summary backend and its fields; turning summaries on or naming a command or URL asks the user",
-        summary_set_args,
-        DestructiveRule::Depends {
-            when: "the call turns a backend on or sets a command or base URL",
-            predicate: summary_set_is_destructive,
-        },
     ),
-    local_effect(
+    checked(
+        local_effect(
+            "summary.set-project-disabled",
+            "Opt a project out of AI summaries, or back in (opting in asks the user)",
+            project_disabled_args,
+            DestructiveRule::Depends {
+                when: "disabled is false",
+                predicate: summary_enabling_is_destructive,
+            },
+        ),
         "summary.set-project-disabled",
-        "Opt a project out of AI summaries, or back in (opting in asks the user)",
-        project_disabled_args,
-        DestructiveRule::Depends {
-            when: "disabled is false",
-            predicate: summary_enabling_is_destructive,
-        },
     ),
     local_effect(
         "summary.set-api-key",

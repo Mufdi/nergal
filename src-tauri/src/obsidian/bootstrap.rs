@@ -30,19 +30,23 @@ pub fn create_project_note_at(
     workspace_name: &str,
     workspace_path: &Path,
 ) -> Result<ProjectNoteOutcome> {
-    if target.exists() {
-        return Ok(ProjectNoteOutcome {
-            path: target.to_path_buf(),
-            created: false,
-        });
-    }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     let body = render_template(workspace_name, workspace_path);
-    crate::fs_guard::write_no_follow(target, body.as_bytes())
-        .with_context(|| format!("writing {}", target.display()))?;
+    match crate::fs_guard::create_new_no_follow(target, body.as_bytes()) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok(ProjectNoteOutcome {
+                path: target.to_path_buf(),
+                created: false,
+            });
+        }
+        Err(error) => {
+            return Err(error).with_context(|| format!("writing {}", target.display()));
+        }
+    }
     Ok(ProjectNoteOutcome {
         path: target.to_path_buf(),
         created: true,
@@ -180,6 +184,20 @@ mod tests {
         let out = create_project_note(&cfg, "demo", Path::new("/x")).unwrap();
         assert!(!out.created);
         assert_eq!(std::fs::read_to_string(&out.path).unwrap(), "pre-existing");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_never_follows_or_truncates_what_appears_at_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let aimed_at = dir.path().join("elsewhere.md");
+        let target = dir.path().join("index.md");
+        std::os::unix::fs::symlink(&aimed_at, &target).unwrap();
+
+        let out = create_project_note_at(&target, "demo", Path::new("/x")).unwrap();
+
+        assert!(!out.created);
+        assert!(!aimed_at.exists(), "the link was followed");
     }
 
     #[test]

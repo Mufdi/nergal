@@ -99,3 +99,24 @@ Walk-only: real keyring write of `summary.set-api-key`, Scratchpad editor refusi
 - VER2-3: `src-tauri/src/ctl/redact.rs:451` (known secret-name prefixes), `:462-463` (escape-aware quoted values), unquoted value allows backslashes. Tests `a_quoted_value_with_escapes_is_masked_whole`, `an_unquoted_value_with_a_backslash_is_masked_whole`, `harmless_words_ending_in_key_are_left_alone` in `redact_round1_tests.rs` (red before the redact change, green after).
 - VER2-4: `diagnostics_of_a_huge_log_stay_bounded` writes 4 KiB lines, 150 lines are about 600 KB, above `LOG_TAIL_MAX_BYTES` (256 KiB), so an uncapped read returns more than the cap and the assertion fails.
 - Checks: clippy `--all-targets -D warnings` clean, `cargo test --lib` 4557 passed / 21 failed (the FRI-702 Linear red tests) / 6 ignored, rustfmt check clean, `openspec validate` valid.
+
+## Review fixes r2 (FRI-701)
+
+Fixed in `src-tauri/src/ctl/commands/integrations/{obsidian,scratchpad,summary,rows,mod}.rs`, `src-tauri/src/obsidian/{channels,bootstrap,templates_watcher}.rs`, `src-tauri/src/fs_guard.rs`. Tests: `integrations/review_round2_tests.rs` (25), plus one test in each of `obsidian/channels.rs` (3), `obsidian/bootstrap.rs` (1) and `obsidian/templates_watcher.rs` (1). Before the fix 15 of the 30 new tests and the re-asserted locked test failed (16 failures in the red run); the rest are characterization or mutation-checked guards (see `reviews/agent-control-integrations/fixes-701-r2.md`).
+
+Checks: `cargo clippy --all-targets -D warnings` clean; `cargo test --lib` 4587 passed / 21 failed (the same FRI-702 Linear red tests) / 6 ignored; `rtk proxy cargo fmt --check` clean. No TypeScript changed.
+
+### Ruling: quick capture ends with the inbox tag line (ADV2-5, orchestrator, 2026-12-17)
+
+The main spec `obsidian-quick-capture` wins over the locked Red test: a ctl capture writes the same block as the window, ending with the `#nergal-inbox` line. The builder's empty-tag form of `QuickCaptureWriter::append` is removed. The locked test `obsidian_tests::quick_capture_appends_in_the_vault` had one assertion that required the note to end with the captured text; it now accepts the tag line after the text (`ends_with("another idea\n\n#nergal-inbox")`). Only that assertion changed. The file `src-tauri/src/ctl/commands/integrations/obsidian_tests.rs` must be re-locked (new `git hash-object` in `.red-tests`).
+
+### Readings chosen
+
+- ADV2-2: a relative note or folder path (`session_log_path`, `quick_capture_path`, `moc_path`, `templates_path`) is refused with `path_denied`, because the spec says "absolute"; an absolute one is stored as the canonical path of the check. `default_pinned_note_paths` entries may be vault-relative (spec) and are stored canonical (ADV2-3, SEC2-4 duplicate).
+- ADV2-1: with no resulting `vault_root`, a call that carries a path field with a value returns `no_vault`; clearing the root alone, or clearing a field, still works.
+- ADV2-4: the window records the workspace whose templates it watches (`TemplatesWatcherState::bind_workspace`, set by `obsidian_watch_templates`); ctl rewatches only for that workspace. `AppPort::templates_workspace` is the seam; the fake app starts bound to `W1`, so the locked `obsidian_templates_rewatches_once` is unchanged.
+- ADV2-8: `obsidian.unpin` follows the spec literally (`path_denied` outside the vault); the user removes a stale out-of-vault pin in the panel. The spec says so now.
+- ADV2-11: the registry schema already refused `backend=foo` and a text `disabled` before the dialog; the real gap was a non-text `agent_command`, `api_base_url` or `api_model` (the schema has no `type` there), which opened the dialog and failed after it. `summary.set` and `summary.set-project-disabled` now validate in the precheck.
+- SEC2-1: `QuickCaptureWriter::append_vetted` opens through `fs_guard::open_append_without_symlinks` (walk from `/`, `openat` with `O_NOFOLLOW|O_DIRECTORY` per folder, `mkdirat` for missing ones, `O_APPEND|O_NOFOLLOW` for the note, regular-file check on the open descriptor). The window command keeps `append` because a user may keep the vault behind a link.
+- SEC2-5: no GUI control sets the opacity (panels open at 0.9 or 0.96), so the minimum 0.3 is a floor, not a slider limit. Accepted ids: `scratchpad`, `quick-capture`, `browser-v4`, `linear-issue-detail`, `linear-vault-detail`, `clickup-task-detail`.
+- SEC2-6 (user decision 2026-12-17): `crosssession.send` to a bypassed session does not ask; one sentence in the delta spec says why.

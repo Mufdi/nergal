@@ -368,6 +368,12 @@ impl AppPort for TauriApp {
         state.rewatch(dir, self.app.clone()).map_err(error_text)
     }
 
+    fn templates_workspace(&self) -> Option<String> {
+        self.app
+            .try_state::<crate::obsidian::templates_watcher::TemplatesWatcherState>()
+            .and_then(|state| state.bound_workspace())
+    }
+
     fn rebuild_pin_watcher(&self) {
         let (Some(db), Some(watcher)) = (
             self.app.try_state::<SharedDb>(),

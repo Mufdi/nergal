@@ -52,6 +52,18 @@
       "at": "2026-12-17T01:40:00",
       "tool": "block-poll-loops hook",
       "notes": "false positive: denied a one-shot ps -eo ... | grep (pgrep|sleep |cargo test) check for stray loops before a handoff; no loop in the command. Used bg.py list instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T19:30:00",
+      "tool": "bg.py wait --grep",
+      "notes": "fixer-701-r2: wait crashes with a Python traceback when the --grep regex has an unescaped parenthesis (re.error) instead of reporting a bad pattern."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T19:30:00",
+      "tool": "bg.py run",
+      "notes": "fixer-701-r2: run always logs to its cache dir (~/.cache/work-engine/bg/<name>/log) and has no option for the log path the brief asks for; agents redirect output inside the command instead."
     }
   ]
 }

@@ -26,3 +26,10 @@ d76d50989e33b3ae66f0674d901a98189a8ce546  src-tauri/src/ctl/commands/integration
 0a3c6458b78758f83ec07ebd1ae4d5f6f591527c  src-tauri/src/ctl/commands/integrations/vault_tests.rs
 69fd37bed6cbfbf7c117cb97666d526f861ca8c2  src-tauri/src/ctl/commands/integrations/obsidian_tests.rs
 604983d32d9bdcbd0945bab4506636202dabd3c4  src-tauri/src/ctl/commands/integrations/crosssession_tests.rs
+fb2e344e3bd29d6063b48d6eaebd0105a06920b0  src-tauri/src/linear/mirror_resolve_tests.rs
+45f1385da5b830ef48e08fbdcad09cba7aab96b1  src-tauri/src/ctl/commands/integrations/linear_keys_tests.rs
+3889284c095002597f4bd32991546ba002676989  src-tauri/src/ctl/commands/integrations/linear_writes_tests.rs
+37d6e366cfa45f79683aff1b60bf8aaa2c3dd2a0  src-tauri/src/ctl/commands/integrations/linear_gated_tests.rs
+b1cf310512faf710aba32fda8fabeb1bdc97ced8  src-tauri/src/ctl/commands/integrations/linear_prompts_tests.rs
+5140cda247bef14d65df2f686b80b59bb38a9461  src-tauri/src/ctl/commands/integrations/linear_vault_tests.rs
+5c170e1fc3f642978b5dee053c45f4125f8ac613  src-tauri/src/ctl/coverage_integrations_tests.rs

@@ -1816,3 +1816,7 @@ mod vault_notes_tests;
 #[cfg(test)]
 #[path = "live_identifiers_tests.rs"]
 mod live_identifiers_tests;
+
+#[cfg(test)]
+#[path = "mirror_resolve_tests.rs"]
+mod mirror_resolve_tests;

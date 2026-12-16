@@ -63,7 +63,7 @@ pub const TOKEN_TTL: Duration = Duration::from_secs(30);
 /// A confirmed gated-write token.  Scoped to `(issue_id, state_id?, comment?,
 /// close_out)`.  Single-use (destructive `take`) and short-lived (TOKEN_TTL).
 #[derive(Debug)]
-struct GatedToken {
+pub(crate) struct GatedToken {
     issue_id: String,
     /// `None` → state half not selected; skip the state write.
     state_id: Option<String>,
@@ -93,7 +93,7 @@ impl Default for GatedTokenStore {
 
 impl GatedTokenStore {
     /// Issue a new token.  The caller is responsible for validating inputs.
-    fn issue(
+    pub(crate) fn issue(
         &self,
         issue_id: String,
         state_id: Option<String>,
@@ -119,7 +119,7 @@ impl GatedTokenStore {
     /// Consume and return the token — single-use destructive take.
     ///
     /// Returns `Err` if the token is unknown or expired.
-    fn take(&self, token_str: &str) -> Result<GatedToken> {
+    pub(crate) fn take(&self, token_str: &str) -> Result<GatedToken> {
         let mut guard = self
             .tokens
             .lock()

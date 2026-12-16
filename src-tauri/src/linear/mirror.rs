@@ -797,6 +797,10 @@ pub fn validate_state_for_team(conn: &Connection, team_id: &str, state_id: &str)
     }
 }
 
+pub fn resolve_issue_id(_conn: &Connection, _reference: &str) -> Result<Option<String>> {
+    anyhow::bail!("not implemented")
+}
+
 /// Retrieve the `team_id` for a given issue from the mirror.
 ///
 /// Used by the state-validation helper when only the `issue_id` is available.

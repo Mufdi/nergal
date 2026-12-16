@@ -14,3 +14,7 @@
 
 - `coverage_sessions_tests::the_workspace_directory_setters_are_covered_here_and_the_getters_stay_with_fri_689` → renamed `the_workspace_directory_setters_and_getters_are_covered`: FRI-689 covers `get_workspace_openspec_dir`, `get_workspace_plans_dir` and `search`, and its own coverage test requires zero `Pending("FRI-689")`. Re-locked.
 - `mcp::review_round2_tests::the_shim_tells_the_daemon_how_long_a_request_waited` (not locked) failed once under full-suite load: the wait is measured from the moment the shim reads the line, so a late read shrinks it below the fixed 200 ms bound. It now asserts the fifth request reports a wait and that it waited longer than the first.
+
+## Ruling from the FRI-702 Red (2026-12-16)
+
+- `coverage_sessions_tests::the_cross_session_commands_move_to_fri_690` → rewritten as `the_cross_session_commands_are_resolved` by `agent-control-integrations` task 9.1: no `cross_session_*` row stays `Pending("FRI-690")`. Re-locked. Detail in `agent-control-integrations/handoff/evidence.md` "Ruling: FRI-702 Red".

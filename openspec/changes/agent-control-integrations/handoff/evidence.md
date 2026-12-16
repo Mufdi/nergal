@@ -120,3 +120,45 @@ The main spec `obsidian-quick-capture` wins over the locked Red test: a ctl capt
 - SEC2-1: `QuickCaptureWriter::append_vetted` opens through `fs_guard::open_append_without_symlinks` (walk from `/`, `openat` with `O_NOFOLLOW|O_DIRECTORY` per folder, `mkdirat` for missing ones, `O_APPEND|O_NOFOLLOW` for the note, regular-file check on the open descriptor). The window command keeps `append` because a user may keep the vault behind a link.
 - SEC2-5: no GUI control sets the opacity (panels open at 0.9 or 0.96), so the minimum 0.3 is a floor, not a slider limit. Accepted ids: `scratchpad`, `quick-capture`, `browser-v4`, `linear-issue-detail`, `linear-vault-detail`, `clickup-task-detail`.
 - SEC2-6 (user decision 2026-12-17): `crosssession.send` to a bypassed session does not ask; one sentence in the delta spec says why.
+
+## Red (FRI-702)
+
+Scope: tasks 8.1, 8.3, 8.5, 8.7, 8.9, 8.11 and 9.1 (Linear commands and ledger closure). Checks: `cargo clippy --all-targets -- -D warnings` clean (only the known `pulldown-cmark` manifest warning), `rtk proxy cargo fmt --check` clean, `cargo test --lib` 4591 passed / 123 failed / 6 ignored (the 21 FRI-701/702 cross-slice reds are unchanged; 102 new reds; nothing else turned red).
+
+Test files and red counts (every red fails on `unknown_command` for a `linear.*` name, an unimplemented stub, or the pending ledger; none is a setup panic or a compile error):
+- `src-tauri/src/linear/mirror_resolve_tests.rs` (8 red): `mirror::resolve_issue_id` (identifier any case, internal id, unknown, SQL wildcards) plus ctl-level "Read by identifier", "Unknown issue", "List is bounded". Wired in `linear/mod.rs`.
+- `src-tauri/src/ctl/commands/integrations/linear_keys_tests.rs` (19 red, 1 guard): workspace add, remove and set-active, masking of the secret, fallback warning, validate, sync, select-teams, ordering (validate, store, record). Guard that passes today: `the_legacy_key_commands_are_not_commands`.
+- `src-tauri/src/ctl/commands/integrations/linear_writes_tests.rs` (15 red): state by name, unknown state (the hint lists the team states), viewer, registry record before and after the call, set-cycle `null`, duplicate relation before the state, closed-out markers.
+- `src-tauri/src/ctl/commands/integrations/linear_gated_tests.rs` (26 red, 1 guard): comment, close-out, verify-comment, dialog contents, free mode, agent control off, session defaults. Guard: `the_human_path_still_needs_a_token` (uses `GatedTokenStore::issue/take`, now `pub(crate)`).
+- `src-tauri/src/ctl/commands/integrations/linear_prompts_tests.rs` (16 red): send-issue, compose-prompt, reinject, spawn-worktree, bind, unbind, pin, unpin, sanitizing.
+- `src-tauri/src/ctl/commands/integrations/linear_vault_tests.rs` (12 red): vault list, read, write, escapes, link out of the vault, live issue, no vault.
+- `src-tauri/src/ctl/coverage_integrations_tests.rs` (5 red, 3 guards): `ledger_has_no_pending_entries`, `the_closed_ledger_passes`, the section 5 resolutions, plus guards for the checkers and `not_agent_facing_reasons_are_meaningful`.
+- Edited locked file: `src-tauri/src/ctl/coverage_sessions_tests.rs` (1 red): `the_cross_session_commands_move_to_fri_690` rewritten as `the_cross_session_commands_are_resolved`. Re-lock it in `agent-control-sessions-layout/handoff/.red-tests`.
+- Shared helpers (unlocked): `src-tauri/src/ctl/commands/integrations/linear_support.rs`; fakes extended in `ports_fakes.rs`.
+
+### Ruling: FRI-702 Red
+
+- The locked `coverage_sessions_tests::the_cross_session_commands_move_to_fri_690` is rewritten as `the_cross_session_commands_are_resolved` (task 9.1 text is the ruling): no `cross_session_*` row is pending, `cross_session_set_enabled` is `Covered("settings.set")`, every other row is `Covered("crosssession.*")`. No other assertion of that file changed.
+- Task 9.1 names `coverage_tests.rs`, but that file is locked in `agent-control-foundation/handoff/.red-tests` and the brief forbids editing it. The new tests live in the sibling `coverage_integrations_tests.rs`, wired in `ctl/coverage.rs` as `integrations_tests` (same pattern as `coverage_git_files_tests.rs`). The 102-name `every_command_of_this_change_backs_a_ledger_row` was not written: several of the 102 names have no Tauri counterpart (`keymap.*`, `notification.*`, `linear.states`), so the assertion cannot hold.
+
+### Seams and stubs added for the Red (builder notes)
+
+Stubs (production code, all return `Err("not implemented")` or a no-op; replace them):
+- `LinearApi` (`ports.rs`) gains default methods `relation_create(issue, related, kind)`, `resolve_organization(key) -> RemoteOrganization`, `viewer() -> RemoteViewer`, `sync_status()`, `publish_sync_status(SyncStatus)`, `restart_sync()` and `writeback() -> Arc<WritebackRegistry>`. The builder should drop the defaults and implement them on `LinearClient` and `ActiveWorkspaceLinear` (`app_ports.rs`); `NoopPorts` can keep the headless answers. The ctl cores must take the registry from `ports.linear.writeback()` (the fake observes it) and publish status through `publish_sync_status` and `restart_sync` (the `note_*` helpers need an `AppHandle`, so a core cannot call them).
+- `SecretStore::is_plaintext_fallback(name)` (default `false`): after `set`, the add-workspace result carries `key_on_disk` and a `warning` that names the fallback file; `linear.status` reports it for the active workspace.
+- `linear::mirror::resolve_issue_id(conn, reference) -> Result<Option<String>>`: `Ok(None)` for an unknown reference (the ctl layer maps it to `unknown_issue`); identifier in any case or internal id; no SQL wildcard matching.
+- `linear::auth::account_for` is `pub(crate)`; `GatedTokenStore::issue/take` and `GatedToken` are `pub(crate)` (the tests need them).
+
+Fakes (`ports_fakes.rs`, `linear_support.rs`, both unlocked): `FakeLinear` logs the order of `update:`, `comment:` and `relation:` calls, can fail with a message (`fail_with("HTTP 400 ...")` is `failed`; a message with no `HTTP`, such as `lose_comment_responses()`, is `uncertain` and the comment is stored), stamps comments with the current time (so `posted_at` verifies inside the 5 s tolerance), scripts the organization and viewer, keeps the sync status and restart count, and exposes the writeback registry. `FakeSecrets` can simulate the plaintext fallback and refuse writes.
+
+Readings the builder must follow or rule against:
+- Arg names: `issue` (identifier or id), `state`, `assignee` (`me`, an id or `null`), `cycle`, `canonical`, `api_key`, `org_id`, `team_ids`, `session_id`, `workspace_id`, `project_dir`, `body`, `expected_hash`, `text`, `comment`, `posted_at`.
+- Result keys: `linear.comment` and `linear.close-out` return `state`, `comment` (`{"status": "posted"|"uncertain"|"failed"|"skipped"}`), `closed_out`, `posted_at` (integer seconds) and `comment_sent`; `linear.verify-comment` returns `landed`; `linear.vault-list` returns `issues[]` with `id`, `project_dir`, `hash`; `linear.vault-read` returns `body`, `editable`, `hash` and `path` (canonical, inside the vault); `linear.status` returns `state`, `active_workspace_id`, `key_on_disk` and `warning`; `linear.send-issue` returns `delivered`; `linear.spawn-worktree` returns `session_id`.
+- Reasons: `unknown_issue`, `unknown_state`, `viewer_unknown`, `no_linear_key`, `session_required`, `session_not_bound`, `note_changed`, `path_denied`, `no_vault`, `failed` (API rejection, live issue in `vault-write`), `invalid_args` (blank or over 10 000 characters, a limit over 200, a composed block over 16 000 with a hint naming `session.send`). A refused `set-active-workspace` for a workspace that was never added only has to be `ok:false`.
+- `linear.add-workspace` makes the first workspace active and restarts the sync once; a later workspace does not take over and does not restart. `linear.remove-workspace` of the active one clears the active org and publishes `no_key`.
+- `linear.issue` returns at least `id` and `identifier` from the mirror; the network detail (comments) needs its own `LinearApi` seam if the builder wants it faked.
+- Write cores must not require an active workspace or a stored key when the port is the fake (the budget tests run them with none); the `no_linear_key` check belongs to `validate-key`.
+- `linear.spawn-worktree` is tested with the fake host: the block is `PendingWorktreeRequest.prompt`, and the issue is bound to the `session.id` the host build returns.
+- The confirm sentence of `linear.comment` and `linear.close-out` must contain the word "account".
+
+Passing guards (green today by design): `linear_keys_tests::the_legacy_key_commands_are_not_commands`, `linear_gated_tests::the_human_path_still_needs_a_token`, `coverage_integrations_tests::{a_reason_is_required, not_agent_facing_reasons_are_meaningful, the_pending_check_names_the_entry_it_refuses}`.

@@ -17,11 +17,49 @@ pub struct RemoteComment {
     pub created_at: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteOrganization {
+    pub id: String,
+    pub name: String,
+    pub url_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteViewer {
+    pub id: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+const NOT_IMPLEMENTED: &str = "not implemented";
+
 #[async_trait]
 pub trait LinearApi: Send + Sync {
     async fn issue_update(&self, issue_id: &str, input: Value) -> Result<(), String>;
     async fn comment_create(&self, issue_id: &str, body: &str) -> Result<CreatedComment, String>;
     async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String>;
+    async fn relation_create(
+        &self,
+        _issue_id: &str,
+        _related_id: &str,
+        _kind: &str,
+    ) -> Result<(), String> {
+        Err(NOT_IMPLEMENTED.into())
+    }
+    async fn resolve_organization(&self, _key: &str) -> Result<RemoteOrganization, String> {
+        Err(NOT_IMPLEMENTED.into())
+    }
+    async fn viewer(&self) -> Result<RemoteViewer, String> {
+        Err(NOT_IMPLEMENTED.into())
+    }
+    fn sync_status(&self) -> crate::linear::SyncStatus {
+        crate::linear::SyncStatus::default()
+    }
+    fn publish_sync_status(&self, _status: crate::linear::SyncStatus) {}
+    fn restart_sync(&self) {}
+    fn writeback(&self) -> Arc<crate::linear::writeback::WritebackRegistry> {
+        Arc::default()
+    }
 }
 
 pub const HTTP_NOT_FOUND: &str = "HTTP 404";
@@ -59,6 +97,9 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<String>, String>;
     fn set(&self, name: &str, value: &str) -> Result<(), String>;
     fn delete(&self, name: &str) -> Result<(), String>;
+    fn is_plaintext_fallback(&self, _name: &str) -> bool {
+        false
+    }
 }
 
 pub trait PathsPort: Send + Sync {

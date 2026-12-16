@@ -64,6 +64,24 @@
       "at": "2026-12-16T19:30:00",
       "tool": "bg.py run",
       "notes": "fixer-701-r2: run always logs to its cache dir (~/.cache/work-engine/bg/<name>/log) and has no option for the log path the brief asks for; agents redirect output inside the command instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "bg.py run --cwd",
+      "notes": "red-702: the --cwd option was not honoured; the job died after 2 s and recorded the wrong cwd. Worked with bash -c \"cd <dir> && <cmd> > <log> 2>&1\"."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "block-secret-reads hook",
+      "notes": "red-702: blocked a python3 -I heredoc that only wrote test text containing words like key/keyring (false positive on content, not a credentials read). Wrote the text with Edit."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "rtk hook + Bash retry",
+      "notes": "red-702: a Bash call with several cat commands was rewritten to rtk read and came back asking for a retry. Used the Read tool instead."
     }
   ]
 }

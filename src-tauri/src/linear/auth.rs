@@ -82,7 +82,7 @@ fn validate_org_id(org_id: &str) -> Result<()> {
 
 /// Per-workspace keyring account: `linear-token::<org_id>`. The bare
 /// `linear-token` account is the legacy single-key store, migrated on first run.
-fn account_for(org_id: &str) -> String {
+pub(crate) fn account_for(org_id: &str) -> String {
     format!("{KEYRING_ACCOUNT}::{org_id}")
 }
 

@@ -9,15 +9,56 @@ use serde_json::Value;
 
 use super::ports::{
     AppPort, CheckedAsset, ContainerInfo, CreatedComment, HttpFetch, IntegrationPorts, LinearApi,
-    PathsPort, PortOwnerInfo, ProcessPort, PtyPort, RemoteComment, SecretStore,
+    PathsPort, PortOwnerInfo, ProcessPort, PtyPort, RemoteComment, RemoteOrganization,
+    RemoteViewer, SecretStore,
 };
+use crate::linear::SyncStatus;
+use crate::linear::writeback::WritebackRegistry;
 
 #[derive(Default)]
 pub(crate) struct FakeLinear {
     pub updates: Mutex<Vec<(String, Value)>>,
     pub comments: Mutex<Vec<(String, String)>>,
+    pub posted_at: Mutex<Vec<i64>>,
+    pub remote_extra: Mutex<Vec<(String, String, i64)>>,
+    pub log: Mutex<Vec<String>>,
     pub delay: Mutex<Duration>,
     pub reject: AtomicBool,
+    pub failure: Mutex<Option<String>>,
+    pub comment_lost: AtomicBool,
+    pub organization: Mutex<Option<RemoteOrganization>>,
+    pub viewer: Mutex<Option<RemoteViewer>>,
+    pub status: Mutex<SyncStatus>,
+    pub restarts: AtomicUsize,
+    pub registry: Arc<WritebackRegistry>,
+    pub entries_at_update: Mutex<Vec<usize>>,
+}
+
+fn now_epoch() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn iso8601_utc(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 impl FakeLinear {
@@ -33,6 +74,62 @@ impl FakeLinear {
         self.updates.lock().unwrap().clone()
     }
 
+    pub(crate) fn order(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+
+    pub(crate) fn registry(&self) -> Arc<WritebackRegistry> {
+        self.registry.clone()
+    }
+
+    pub(crate) fn fail_with(&self, message: &str) {
+        *self.failure.lock().unwrap() = Some(message.to_string());
+    }
+
+    pub(crate) fn lose_comment_responses(&self) {
+        self.comment_lost.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn seed_remote_comment(&self, issue_id: &str, body: &str, epoch: i64) {
+        self.remote_extra
+            .lock()
+            .unwrap()
+            .push((issue_id.to_string(), body.to_string(), epoch));
+    }
+
+    pub(crate) fn script_organization(&self, id: &str, name: &str) {
+        *self.organization.lock().unwrap() = Some(RemoteOrganization {
+            id: id.to_string(),
+            name: name.to_string(),
+            url_key: Some("example".into()),
+        });
+    }
+
+    pub(crate) fn script_viewer(&self, id: &str, name: &str, email: &str) {
+        *self.viewer.lock().unwrap() = Some(RemoteViewer {
+            id: id.to_string(),
+            name: Some(name.to_string()),
+            email: Some(email.to_string()),
+        });
+    }
+
+    pub(crate) fn sync_state(&self) -> SyncStatus {
+        self.sync_status()
+    }
+
+    pub(crate) fn restart_count(&self) -> usize {
+        self.restarts.load(Ordering::SeqCst)
+    }
+
+    fn refusal(&self) -> Option<String> {
+        if let Some(message) = self.failure.lock().unwrap().clone() {
+            return Some(message);
+        }
+        self.reject
+            .load(Ordering::SeqCst)
+            .then(|| "rejected by the fake API".to_string())
+    }
+
     async fn wait(&self) {
         let delay = *self.delay.lock().unwrap();
         if !delay.is_zero() {
@@ -44,10 +141,15 @@ impl FakeLinear {
 #[async_trait]
 impl LinearApi for FakeLinear {
     async fn issue_update(&self, issue_id: &str, input: Value) -> Result<(), String> {
+        self.entries_at_update
+            .lock()
+            .unwrap()
+            .push(self.registry.entries_for(issue_id).len());
         self.wait().await;
-        if self.reject.load(Ordering::SeqCst) {
-            return Err("rejected by the fake API".into());
+        if let Some(message) = self.refusal() {
+            return Err(message);
         }
+        self.log.lock().unwrap().push(format!("update:{issue_id}"));
         self.updates
             .lock()
             .unwrap()
@@ -57,31 +159,111 @@ impl LinearApi for FakeLinear {
 
     async fn comment_create(&self, issue_id: &str, body: &str) -> Result<CreatedComment, String> {
         self.wait().await;
-        if self.reject.load(Ordering::SeqCst) {
-            return Err("rejected by the fake API".into());
+        let lost = self.comment_lost.load(Ordering::SeqCst);
+        if !lost && let Some(message) = self.refusal() {
+            return Err(message);
         }
+        let at = now_epoch();
+        self.log.lock().unwrap().push(format!("comment:{issue_id}"));
         let mut comments = self.comments.lock().unwrap();
         comments.push((issue_id.to_string(), body.to_string()));
+        self.posted_at.lock().unwrap().push(at);
+        if lost {
+            return Err("operation timed out".into());
+        }
         Ok(CreatedComment {
             id: format!("comment-{}", comments.len()),
-            created_at: "2026-12-15T10:00:00Z".into(),
+            created_at: iso8601_utc(at),
         })
     }
 
     async fn issue_comments(&self, issue_id: &str) -> Result<Vec<RemoteComment>, String> {
         self.wait().await;
-        Ok(self
+        let stamps = self.posted_at.lock().unwrap().clone();
+        let mut found: Vec<RemoteComment> = self
             .comments
             .lock()
             .unwrap()
             .iter()
-            .filter(|(issue, _)| issue == issue_id)
-            .map(|(_, body)| RemoteComment {
+            .enumerate()
+            .filter(|(_, (issue, _))| issue == issue_id)
+            .map(|(index, (_, body))| RemoteComment {
                 body: Some(body.clone()),
                 author_id: None,
-                created_at: Some("2026-12-15T10:00:00Z".into()),
+                created_at: Some(iso8601_utc(stamps.get(index).copied().unwrap_or(0))),
             })
-            .collect())
+            .collect();
+        found.extend(
+            self.remote_extra
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(issue, _, _)| issue == issue_id)
+                .map(|(_, body, epoch)| RemoteComment {
+                    body: Some(body.clone()),
+                    author_id: None,
+                    created_at: Some(iso8601_utc(*epoch)),
+                }),
+        );
+        Ok(found)
+    }
+
+    async fn relation_create(
+        &self,
+        issue_id: &str,
+        related_id: &str,
+        kind: &str,
+    ) -> Result<(), String> {
+        self.wait().await;
+        if let Some(message) = self.refusal() {
+            return Err(message);
+        }
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("relation:{issue_id}:{related_id}:{kind}"));
+        Ok(())
+    }
+
+    async fn resolve_organization(&self, _key: &str) -> Result<RemoteOrganization, String> {
+        self.wait().await;
+        self.organization
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "HTTP 401 invalid key".to_string())
+    }
+
+    async fn viewer(&self) -> Result<RemoteViewer, String> {
+        self.wait().await;
+        self.viewer
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "HTTP 401 invalid key".to_string())
+    }
+
+    fn sync_status(&self) -> SyncStatus {
+        let status = self.status.lock().unwrap().clone();
+        if status.state.is_empty() {
+            return SyncStatus {
+                state: "idle".into(),
+                ..status
+            };
+        }
+        status
+    }
+
+    fn publish_sync_status(&self, status: SyncStatus) {
+        *self.status.lock().unwrap() = status;
+    }
+
+    fn restart_sync(&self) {
+        self.restarts.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn writeback(&self) -> Arc<WritebackRegistry> {
+        self.registry.clone()
     }
 }
 
@@ -214,9 +396,23 @@ pub(crate) struct FakeSecrets {
     pub delay: Mutex<Duration>,
     pub entered: AtomicBool,
     pub finished: AtomicBool,
+    pub fallback: AtomicBool,
+    pub refuse_writes: AtomicBool,
 }
 
 impl FakeSecrets {
+    pub(crate) fn use_plaintext_fallback(&self) {
+        self.fallback.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn refuse_writes(&self) {
+        self.refuse_writes.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn named(&self, name: &str) -> Option<String> {
+        self.store.lock().unwrap().get(name).cloned()
+    }
+
     pub(crate) fn slow(&self, delay: Duration) {
         *self.delay.lock().unwrap() = delay;
     }
@@ -233,6 +429,9 @@ impl SecretStore for FakeSecrets {
 
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
         self.entered.store(true, Ordering::SeqCst);
+        if self.refuse_writes.load(Ordering::SeqCst) {
+            return Err("the keyring refused the write".into());
+        }
         let delay = *self.delay.lock().unwrap();
         if !delay.is_zero() {
             std::thread::sleep(delay);
@@ -248,6 +447,10 @@ impl SecretStore for FakeSecrets {
     fn delete(&self, name: &str) -> Result<(), String> {
         self.store.lock().unwrap().remove(name);
         Ok(())
+    }
+
+    fn is_plaintext_fallback(&self, name: &str) -> bool {
+        self.fallback.load(Ordering::SeqCst) && self.store.lock().unwrap().contains_key(name)
     }
 }
 

@@ -777,3 +777,7 @@ mod ui_actions_tests;
 #[cfg(test)]
 #[path = "coverage_git_files_tests.rs"]
 mod git_files_tests;
+
+#[cfg(test)]
+#[path = "coverage_integrations_tests.rs"]
+mod integrations_tests;

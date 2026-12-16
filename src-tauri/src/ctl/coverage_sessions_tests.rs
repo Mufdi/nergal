@@ -71,7 +71,7 @@ fn the_workspace_directory_setters_and_getters_are_covered() {
 }
 
 #[test]
-fn the_cross_session_commands_move_to_fri_690() {
+fn the_cross_session_commands_are_resolved() {
     let rows: Vec<_> = TAURI_COMMANDS
         .iter()
         .filter(|(n, _)| n.starts_with("cross_session_"))
@@ -79,8 +79,18 @@ fn the_cross_session_commands_move_to_fri_690() {
 
     assert!(rows.len() >= 9, "{}", rows.len());
     for (name, c) in rows {
-        assert_eq!(pending_issue(c), Some("FRI-690"), "{name}");
+        assert_eq!(pending_issue(c), None, "{name} is still pending");
+        if *name != "cross_session_set_enabled" {
+            assert!(
+                matches!(c, Coverage::Covered(command) if command.starts_with("crosssession.")),
+                "{name}: {c:?}"
+            );
+        }
     }
+    assert_eq!(
+        tauri("cross_session_set_enabled"),
+        Some(Coverage::Covered("settings.set"))
+    );
 }
 
 #[test]

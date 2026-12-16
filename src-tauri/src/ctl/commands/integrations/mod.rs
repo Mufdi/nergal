@@ -180,3 +180,21 @@ mod review_round1_tests;
 
 #[cfg(test)]
 mod review_round2_tests;
+
+#[cfg(test)]
+mod linear_support;
+
+#[cfg(test)]
+mod linear_keys_tests;
+
+#[cfg(test)]
+mod linear_writes_tests;
+
+#[cfg(test)]
+mod linear_gated_tests;
+
+#[cfg(test)]
+mod linear_prompts_tests;
+
+#[cfg(test)]
+mod linear_vault_tests;

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::commands::{session_closed, stop};
 use super::engine_host::{confinement, engine_rig};
 use super::fake_host::ScriptedCall;
 use super::host::BrowserAgentHost;
@@ -345,23 +344,6 @@ async fn the_fallback_sends_the_bytes_that_were_read_once() {
         .unwrap_or_default()
         .to_string();
     assert_eq!(sent, "Zmlyc3Q=");
-}
-
-#[tokio::test(start_paused = true)]
-async fn stop_and_session_close_clear_the_copies_of_that_session() {
-    let store = Arc::new(RecordingStore::default());
-    let patched = patch_rig(|engine| {
-        let probe = engine.file_probe();
-        PatchHost::with_files(engine, probe, store.clone())
-    });
-
-    stop(&*patched.host, "s1");
-    session_closed(&*patched.host, "s1");
-
-    assert_eq!(
-        *store.cleared.lock().unwrap(),
-        vec!["s1".to_string(), "s1".to_string()]
-    );
 }
 
 #[tokio::test(start_paused = true)]

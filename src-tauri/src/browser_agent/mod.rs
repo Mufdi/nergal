@@ -91,6 +91,8 @@ mod review_fixes_698_r1_tests;
 #[cfg(test)]
 mod review_fixes_698_r1_uploads_tests;
 #[cfg(test)]
+mod review_fixes_698_r2_tests;
+#[cfg(test)]
 mod review_fixes_r1_tests;
 #[cfg(test)]
 mod review_fixes_r2_security_tests;

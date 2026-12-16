@@ -129,6 +129,17 @@ pub fn plan_output_sized(
     }
 }
 
+/// Which side a full-page capture was cut on: past the area limit while within the height limit it
+/// is the width that pushed it over.
+pub fn cut_dimension(document_w: u32, document_h: u32) -> &'static str {
+    let area = u64::from(document_w) * u64::from(document_h);
+    if area > FULL_PAGE_AREA_LIMIT && document_h <= FULL_PAGE_LIMIT {
+        "wider"
+    } else {
+        "taller"
+    }
+}
+
 pub fn scale_to(w: u32, h: u32, max_side: u32) -> (u32, u32) {
     let longest = w.max(h);
     if longest <= max_side || longest == 0 {

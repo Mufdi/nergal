@@ -92,8 +92,8 @@ pub trait BrowserAgentHost: Send + Sync {
         }
     }
 
-    /// The private copies a page may still be reading outlive the upload call, so they go with the
-    /// session's permission, not with the tool call.
+    /// WebKit reads a chooser's path when the form is submitted, which can be after Stop or after
+    /// the permission went off, so the copies go only when the session itself closes.
     fn clear_upload_copies(&self, session: &str) {
         self.upload_store().clear_session(session);
     }

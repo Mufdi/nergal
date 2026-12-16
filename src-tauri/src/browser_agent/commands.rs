@@ -64,5 +64,6 @@ pub fn tab_opened(
 pub fn session_closed(host: &dyn BrowserAgentHost, session: &str) {
     release_holds(host, session);
     host.revoke(session);
+    host.clear_upload_copies(session);
     host.shared().close_session(session);
 }

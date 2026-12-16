@@ -357,7 +357,7 @@ impl BrowserAgentShared {
             .is_some()
     }
 
-    /// What the `run-file-chooser` handler calls: the paths to answer with, or none for the native chooser.
+    #[cfg(test)]
     pub fn on_file_chooser(&self, tab: &str, now: Instant) -> Option<Vec<std::path::PathBuf>> {
         self.on_file_chooser_selecting(tab, now, true)
     }

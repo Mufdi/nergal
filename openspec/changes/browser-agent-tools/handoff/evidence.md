@@ -136,3 +136,14 @@ Walk-only: W8 gained a row to kill the tab's web process during an action and ex
 - Reworded old tests whose subject changed shape: `review_fixes_697_r1_tests.rs` (evaluate script), `review_fixes_697_r2_tests.rs` (error builder), `review697r2.test.ts` (helpers read the outcome through `take`). No locked file edited.
 - Residual (recorded in D8): the page can still make WebKit transfer a large completion value for the async evaluate call; Rust drops it unread, which bounds retention, not the transfer.
 - Walk-only: patch `Promise.prototype.then` in a page and call `browser_console` and `browser_evaluate`; both must return normally.
+
+## Fixes r2 (FRI-698)
+
+- Copies: kept through Stop and permission off (WebKit reads the path at submit), removed on session close and at app start; per-session budget of 1 GiB (`invalid_args` naming the limit); a write that ends after its session was cleared deletes what it wrote (epoch check in `PrivateCopies`).
+- Pseudo files: `/proc`, `/sys`, `/dev` are refused roots of the upload, and `fstatfs` on the open descriptor refuses proc, sysfs, devpts, debugfs, tracefs, securityfs, cgroup and cgroup2 with `path_not_allowed`. The ENOSYS fallback and the non-Linux unix open walk the path with `openat(O_NOFOLLOW | O_DIRECTORY)`.
+- `browser_wait`: every branch returns `{ok:true, dialog}` when a dialog is held, including during the pause between polls.
+- Screenshot hint names the cut side (`wider`/`taller`); `on_file_chooser` is `cfg(test)`.
+- Accepted: WebKit allocates the full surface before `check_surface_area` (design Risks; walk-only).
+- Red evidence: the new tests were run first against stubs with the old behavior and failed (12 of 18), then passed.
+- The r1 test `stop_and_session_close_clear_the_copies_of_that_session` asserted the removed behavior and was replaced by `review_fixes_698_r2_tests.rs`. No locked file edited.
+- User decision (2026-12-16, FRI-697 residual): accepted. A hostile page can still make WebKit transfer an inflated completion value of the main-world `browser_evaluate` call to the UI process before Nergal drops it unread (probe: probe-697-then-result in the work folder, outside the repo). Recorded in design D8 Risks; walk row: patch `Promise.prototype.then` on a page, `browser_console` and `browser_evaluate` still return normally.

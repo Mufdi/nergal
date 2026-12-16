@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use super::calls::{console_call, runtime_call};
 use super::dialogs::{DialogAnswer, DialogKind, dismiss_if_held, needs_page};
 use super::error::ToolError;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
-use super::screenshot::{CssRect, plan_output_sized, render};
+use super::screenshot::{CssRect, cut_dimension, plan_output_sized, render};
 use super::shape::{
     fit_result, page_title, page_url, shape_console, shape_evaluate, shape_snapshot,
 };
@@ -23,8 +24,8 @@ use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
 use super::uploads::{
-    CHOOSER_WAIT, FALLBACK_MAX_BYTES, FileProbe, MAX_FILE_BYTES, StagedInput, UploadStore,
-    fallback_plan, validate_paths,
+    CHOOSER_WAIT, FALLBACK_MAX_BYTES, FileProbe, MAX_FILE_BYTES, SESSION_COPY_BUDGET, StagedInput,
+    UploadStore, fallback_plan, is_pseudo_fs_error, validate_paths,
 };
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
@@ -653,6 +654,9 @@ impl<'a> Run<'a> {
         let started = Instant::now();
         let limit = Duration::from_millis(ms);
         loop {
+            if self.host.shared().dialogs.info(&tab).is_some() {
+                return Ok(self.dialog_output(&tab));
+            }
             let mut met = true;
             let waited_so_far = started.elapsed();
             if wants_load {
@@ -686,7 +690,19 @@ impl<'a> Run<'a> {
                     "the condition did not hold within {ms} ms"
                 )));
             }
-            self.guard(sleep(WAIT_POLL.min(limit - waited))).await?;
+            let host = self.host;
+            let nap = WAIT_POLL.min(limit - waited);
+            let dialog_raised = self
+                .guard(async {
+                    tokio::select! {
+                        () = host.shared().dialogs.appeared(&tab) => true,
+                        () = sleep(nap) => false,
+                    }
+                })
+                .await?;
+            if dialog_raised {
+                return Ok(self.dialog_output(&tab));
+            }
         }
     }
 
@@ -947,9 +963,16 @@ fn read_and_stage(
         let unreadable =
             || ToolError::invalid_args(format!("`{}` can no longer be read", path.display()));
         let declared = files.metadata(path).map_err(|_| unreadable())?.len;
-        let bytes = files
-            .read_bounded(path, MAX_FILE_BYTES)
-            .map_err(|_| unreadable())?;
+        let bytes = files.read_bounded(path, MAX_FILE_BYTES).map_err(|error| {
+            if is_pseudo_fs_error(&error) {
+                ToolError::path_not_allowed(format!(
+                    "`{}` is not a regular file on disk",
+                    path.display()
+                ))
+            } else {
+                unreadable()
+            }
+        })?;
         sizes.push((path.clone(), declared.max(bytes.len() as u64)));
         contents.push(bytes);
     }
@@ -958,8 +981,15 @@ fn read_and_stage(
         .zip(&contents)
         .map(|(original, bytes)| StagedInput { original, bytes })
         .collect();
-    let copies = store.stage(session, &inputs).map_err(|_| {
-        ToolError::browser_unavailable("the files could not be prepared for the page")
+    let copies = store.stage(session, &inputs).map_err(|error| {
+        if error.kind() == io::ErrorKind::QuotaExceeded {
+            ToolError::invalid_args(format!(
+                "this session already holds the {} GiB limit of private upload copies; they are freed when the session closes",
+                SESSION_COPY_BUDGET / (1024 * 1024 * 1024)
+            ))
+        } else {
+            ToolError::browser_unavailable("the files could not be prepared for the page")
+        }
     })?;
     let total: u64 = sizes.iter().map(|(_, len)| len).sum();
     Ok(StagedUpload {
@@ -1175,10 +1205,13 @@ impl<'a> Run<'a> {
             "truncated": plan.truncated,
         });
         if plan.truncated {
-            out["hint"] = Value::String(
-                "the page is taller than the capture limit; scroll and capture again for the rest"
-                    .into(),
+            let cut = cut_dimension(
+                device(number("scrollWidth").max(0.0)).max(device(css.width)),
+                device(number("scrollHeight").max(0.0)),
             );
+            out["hint"] = Value::String(format!(
+                "the page is {cut} than the capture limit; scroll and capture again for the rest"
+            ));
         }
         Ok(ToolOutput {
             json: out,

@@ -77,6 +77,7 @@ impl FileProbe for RealFiles {
 
     fn read_bounded(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
         let file = open_without_symlinks(path)?;
+        refuse_pseudo_filesystem(&file)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.len() > limit {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -129,14 +130,14 @@ fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
     }
     let error = io::Error::last_os_error();
     if error.raw_os_error() == Some(libc::ENOSYS) {
-        return open_nofollow(path);
+        return open_by_walk(path);
     }
     Err(error)
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
 fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
-    open_nofollow(path)
+    open_by_walk(path)
 }
 
 #[cfg(not(unix))]
@@ -144,15 +145,106 @@ fn open_without_symlinks(path: &Path) -> io::Result<std::fs::File> {
     std::fs::File::open(path)
 }
 
+/// Without `openat2`, `O_NOFOLLOW` alone guards only the last component, so each parent is opened
+/// as a directory without following links, from `/`, and a parent swapped for a link fails the walk.
 #[cfg(unix)]
-fn open_nofollow(path: &Path) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
+pub(crate) fn open_by_walk(path: &Path) -> io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
 
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
+    fn open_at(dir: libc::c_int, name: &[u8], flags: libc::c_int) -> io::Result<OwnedFd> {
+        let c_name =
+            CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is `AT_FDCWD` or a descriptor owned by the caller.
+        let fd = unsafe { libc::openat(dir, c_name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `openat` returned a fresh descriptor that nothing else owns.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    let mut names = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) => names.push(name),
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        }
+    }
+    let (last, parents) = names
+        .split_last()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let directory = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
+    for name in parents {
+        dir = open_at(dir.as_raw_fd(), name.as_bytes(), directory)?;
+    }
+    let file = open_at(
+        dir.as_raw_fd(),
+        last.as_bytes(),
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+    )?;
+    Ok(std::fs::File::from(file))
 }
+
+#[derive(Debug)]
+struct PseudoFilesystem;
+
+impl std::fmt::Display for PseudoFilesystem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a pseudo filesystem")
+    }
+}
+
+impl std::error::Error for PseudoFilesystem {}
+
+pub fn is_pseudo_fs_error(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<PseudoFilesystem>())
+}
+
+/// `/proc/<pid>/environ` reports a size of 0 and reads another process's environment, so the size
+/// check cannot catch it; the filesystem of the open descriptor decides, wherever it is mounted.
+#[cfg(target_os = "linux")]
+fn refuse_pseudo_filesystem(file: &std::fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    const PSEUDO_MAGICS: [u64; 8] = [
+        0x9fa0,      // proc
+        0x6265_6572, // sysfs
+        0x1cd1,      // devpts
+        0x6462_6720, // debugfs
+        0x7472_6163, // tracefs
+        0x7363_6673, // securityfs
+        0x0027_e0eb, // cgroup
+        0x6367_7270, // cgroup2
+    ];
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the descriptor is open and `stat` is a live buffer of the size the call fills.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fstatfs` returned 0, so it filled the struct.
+    let kind = unsafe { stat.assume_init() }.f_type as u64;
+    if PSEUDO_MAGICS.contains(&kind) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            PseudoFilesystem,
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn refuse_pseudo_filesystem(_file: &std::fs::File) -> io::Result<()> {
+    Ok(())
+}
+
+const PSEUDO_ROOTS: [&str; 3] = ["/proc", "/sys", "/dev"];
 
 /// Resolves every path through `fs` first and checks the canonical result, so a symlink or a
 /// `..` cannot reach a protected root. The canonical paths are the ones armed and attached.
@@ -185,6 +277,7 @@ pub fn validate_paths(
         if protected_roots
             .iter()
             .any(|root| resolved.starts_with(root))
+            || PSEUDO_ROOTS.iter().any(|root| resolved.starts_with(root))
         {
             return Err(ToolError::path_not_allowed(format!(
                 "`{raw}` is inside a folder the browser tools never read"
@@ -391,13 +484,34 @@ impl UploadStore for PassThrough {
     }
 }
 
+pub const SESSION_COPY_BUDGET: u64 = 1024 * 1024 * 1024;
+
+#[derive(Default)]
+struct CopyLedger {
+    used: HashMap<String, u64>,
+    epochs: HashMap<String, u64>,
+    all: u64,
+}
+
+impl CopyLedger {
+    fn epoch(&self, session: &str) -> (u64, u64) {
+        (self.all, self.epochs.get(session).copied().unwrap_or(0))
+    }
+}
+
 pub struct PrivateCopies {
     root: PathBuf,
     next: AtomicU64,
+    budget: u64,
+    ledger: Mutex<CopyLedger>,
 }
 
 impl PrivateCopies {
     pub fn new(root: PathBuf) -> Self {
+        Self::with_budget(root, SESSION_COPY_BUDGET)
+    }
+
+    pub fn with_budget(root: PathBuf, budget: u64) -> Self {
         let resolved = create_private_dir(&root)
             .ok()
             .and_then(|()| dunce::canonicalize(&root).ok())
@@ -405,6 +519,8 @@ impl PrivateCopies {
         Self {
             root: resolved,
             next: AtomicU64::new(0),
+            budget,
+            ledger: Mutex::new(CopyLedger::default()),
         }
     }
 
@@ -421,34 +537,97 @@ impl PrivateCopies {
             .collect();
         self.root.join(safe)
     }
+
+    fn ledger<T>(&self, update: impl FnOnce(&mut CopyLedger) -> T) -> T {
+        update(&mut self.ledger.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn write_batch(
+        &self,
+        session: &str,
+        files: &[StagedInput<'_>],
+    ) -> (PathBuf, io::Result<Vec<PathBuf>>) {
+        let batch = self
+            .session_dir(session)
+            .join(self.next.fetch_add(1, Ordering::Relaxed).to_string());
+        let written = (|| {
+            create_private_dir(&batch)?;
+            let mut copies = Vec::with_capacity(files.len());
+            for (index, file) in files.iter().enumerate() {
+                let name = file
+                    .original
+                    .file_name()
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+                let dir = batch.join(index.to_string());
+                create_private_dir(&dir)?;
+                let copy = dir.join(name);
+                write_private_file(&copy, file.bytes)?;
+                copies.push(copy);
+            }
+            Ok(copies)
+        })();
+        (batch, written)
+    }
+
+    /// `after` runs between the write and the check that the session was not cleared meanwhile; it
+    /// exists so a test can clear at exactly that point.
+    pub(crate) fn stage_then(
+        &self,
+        session: &str,
+        files: &[StagedInput<'_>],
+        after: impl FnOnce(&[PathBuf]),
+    ) -> io::Result<Vec<PathBuf>> {
+        let need: u64 = files.iter().map(|file| file.bytes.len() as u64).sum();
+        let epoch = self.ledger(|ledger| {
+            let used = ledger.used.entry(session.to_string()).or_default();
+            if used.saturating_add(need) > self.budget {
+                return Err(io::Error::from(io::ErrorKind::QuotaExceeded));
+            }
+            *used += need;
+            Ok(ledger.epoch(session))
+        })?;
+        let (batch, written) = self.write_batch(session, files);
+        if let Ok(copies) = &written {
+            after(copies);
+        }
+        let cleared = self.ledger(|ledger| {
+            let cleared = ledger.epoch(session) != epoch;
+            if !cleared
+                && written.is_err()
+                && let Some(used) = ledger.used.get_mut(session)
+            {
+                *used = used.saturating_sub(need);
+            }
+            cleared
+        });
+        if cleared || written.is_err() {
+            let _ = std::fs::remove_dir_all(&batch);
+        }
+        if cleared {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        written
+    }
 }
 
 impl UploadStore for PrivateCopies {
     fn stage(&self, session: &str, files: &[StagedInput<'_>]) -> io::Result<Vec<PathBuf>> {
-        let batch = self
-            .session_dir(session)
-            .join(self.next.fetch_add(1, Ordering::Relaxed).to_string());
-        create_private_dir(&batch)?;
-        let mut copies = Vec::with_capacity(files.len());
-        for (index, file) in files.iter().enumerate() {
-            let name = file
-                .original
-                .file_name()
-                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-            let dir = batch.join(index.to_string());
-            create_private_dir(&dir)?;
-            let copy = dir.join(name);
-            write_private_file(&copy, file.bytes)?;
-            copies.push(copy);
-        }
-        Ok(copies)
+        self.stage_then(session, files, |_| {})
     }
 
     fn clear_session(&self, session: &str) {
+        self.ledger(|ledger| {
+            ledger.used.remove(session);
+            *ledger.epochs.entry(session.to_string()).or_default() += 1;
+        });
         let _ = std::fs::remove_dir_all(self.session_dir(session));
     }
 
     fn clear_all(&self) {
+        self.ledger(|ledger| {
+            ledger.used.clear();
+            ledger.all += 1;
+        });
         let Ok(entries) = std::fs::read_dir(&self.root) else {
             return;
         };

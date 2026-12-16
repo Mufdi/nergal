@@ -104,7 +104,7 @@ stays available.
 
 ## Mode-independent exceptions
 
-Three chord groups stay fixed regardless of `keyboard_ownership` — they aren't
+Four chord groups stay fixed regardless of `keyboard_ownership` — they aren't
 part of the nergal/agent dispute this switch arbitrates:
 
 - **Quake tab-management overrides** — `Ctrl+W` / `Ctrl+Shift+T` while a quake
@@ -133,12 +133,14 @@ part of the nergal/agent dispute this switch arbitrates:
   is a deliberate survivor here even though the *global* zen shortcut moved to
   `leader 0`: it's a different mechanism (OS-level bypass, iframe-scoped) kept
   alive specifically because the registry can't reach the iframe.
-- **Browser agent stop**: `leader k` (`browser-agent-stop`) turns the agent
-  permission off for every session whose browser indicator is showing, the same
-  as the Stop button in the pill and the status-bar chip. The OS-level chord
-  `Ctrl+Alt+Shift+.` is registered by the backend only while an agent action
-  runs; on Wayland the grab may not fire, so the pill, the chip and `leader k`
-  are the guaranteed paths. It is not in the frontend registry.
+- **Browser agent stop**: `leader k` (`browser-agent-stop`, a regular registry
+  entry) turns the agent permission off for every session whose browser
+  indicator is showing, the same as the status-bar chip. The Stop button in the
+  pill stops only the session it belongs to. The OS-level chord
+  `Ctrl+Alt+Shift+.` is not in the frontend registry: the backend registers it
+  only while an agent action runs and it stops every session with an indicator.
+  On Wayland the grab may not fire, so the pill, the chip and `leader k` are the
+  guaranteed paths.
 
 ## Leader mechanics summary
 

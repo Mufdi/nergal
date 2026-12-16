@@ -1,22 +1,23 @@
 use serde_json::{Map, Value};
 use url::Url;
 
+use super::key_spec::parse_key;
+
 const ARGUMENT_MAX: usize = 80;
 const CODE_MAX: usize = 160;
 const PATH_MAX: usize = 120;
 const URL_MAX: usize = 200;
+const MAX_SUMMARY: usize = crate::ctl::redact::MAX_SUMMARY;
 
 pub fn args_summary(tool: &str, args: &Value) -> String {
     let mut value = args.clone();
     if let Some(map) = value.as_object_mut() {
-        cut_plain_strings(map);
         match tool {
-            "browser_type" => hide(map, "text"),
-            "browser_dialog" => hide(map, "text"),
+            "browser_type" | "browser_dialog" => hide(map, "text"),
             "browser_fill" => hide_fill_values(map),
             "browser_select" => {
                 hide(map, "value");
-                hide_each(map, "values");
+                hide(map, "values");
             }
             "browser_press_key" => redact_key(map),
             "browser_evaluate" => keep_code_start(map),
@@ -24,28 +25,50 @@ pub fn args_summary(tool: &str, args: &Value) -> String {
             "browser_upload" => cut_each(map, "paths", PATH_MAX),
             _ => {}
         }
+        cap_remaining(map);
     }
-    value.to_string()
+    finish(&value.to_string())
+}
+
+fn finish(text: &str) -> String {
+    let visible = crate::ctl::redact::visible(text);
+    if visible.chars().count() <= MAX_SUMMARY {
+        return visible;
+    }
+    let kept: String = visible.chars().take(MAX_SUMMARY - 1).collect();
+    format!("{kept}…")
 }
 
 fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-fn cut_plain_strings(map: &mut Map<String, Value>) {
-    for (key, value) in map.iter_mut() {
-        if matches!(key.as_str(), "code" | "paths" | "url" | "key") {
-            continue;
-        }
-        cut_value(value);
+fn limit_of(key: &str) -> usize {
+    match key {
+        "code" => CODE_MAX,
+        "paths" => PATH_MAX,
+        "url" => URL_MAX,
+        _ => ARGUMENT_MAX,
     }
 }
 
-fn cut_value(value: &mut Value) {
+fn cap_remaining(map: &mut Map<String, Value>) {
+    for (key, value) in map.iter_mut() {
+        cap_value(value, limit_of(key));
+    }
+}
+
+fn cap_value(value: &mut Value, max: usize) {
     match value {
-        Value::String(text) => *text = cut(text, ARGUMENT_MAX),
-        Value::Array(items) => items.iter_mut().for_each(cut_value),
-        Value::Object(map) => map.values_mut().for_each(cut_value),
+        Value::String(text) => {
+            if text.chars().count() > max {
+                *text = cut(text, max);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| cap_value(item, max)),
+        Value::Object(map) => map
+            .iter_mut()
+            .for_each(|(key, item)| cap_value(item, limit_of(key).min(max))),
         _ => {}
     }
 }
@@ -58,20 +81,18 @@ fn length_only(text: &str) -> String {
 }
 
 fn hide_value(value: &mut Value) {
-    if let Value::String(text) = value {
-        *text = length_only(text);
+    match value {
+        Value::String(text) => *text = length_only(text),
+        Value::Number(number) => *value = Value::String(length_only(&number.to_string())),
+        Value::Array(items) => items.iter_mut().for_each(hide_value),
+        Value::Object(map) => map.values_mut().for_each(hide_value),
+        _ => {}
     }
 }
 
 fn hide(map: &mut Map<String, Value>, key: &str) {
     if let Some(value) = map.get_mut(key) {
         hide_value(value);
-    }
-}
-
-fn hide_each(map: &mut Map<String, Value>, key: &str) {
-    if let Some(Value::Array(items)) = map.get_mut(key) {
-        items.iter_mut().for_each(hide_value);
     }
 }
 
@@ -97,15 +118,19 @@ fn cut_each(map: &mut Map<String, Value>, key: &str, max: usize) {
 }
 
 fn redact_key(map: &mut Map<String, Value>) {
-    let Some(Value::String(spec)) = map.get_mut("key") else {
+    let Some(value) = map.get_mut("key") else {
         return;
     };
-    let (modifiers, key) = match spec.strip_suffix('+') {
-        Some(rest) => (rest.strip_suffix('+').unwrap_or(rest), "+"),
-        None => spec.rsplit_once('+').unwrap_or(("", spec.as_str())),
+    let Value::String(spec) = value else {
+        hide_value(value);
+        return;
     };
-    let only_shift = modifiers.split('+').all(|m| m.is_empty() || m == "Shift");
-    if only_shift && key.chars().count() == 1 {
+    let Ok(parsed) = parse_key(spec) else {
+        *spec = length_only(spec);
+        return;
+    };
+    let only_shift = !(parsed.ctrl || parsed.alt || parsed.meta);
+    if only_shift && parsed.key.chars().count() == 1 {
         *spec = "<1 char>".to_string();
     }
 }

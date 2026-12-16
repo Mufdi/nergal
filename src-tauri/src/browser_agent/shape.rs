@@ -12,10 +12,13 @@ pub const ENTRY_LIMIT: usize = 200;
 /// Room for the fields the runner adds after shaping (tab id, url, origin, title).
 const ENVELOPE_MARGIN: usize = 4 * 1024;
 
+pub const TITLE_LIMIT: usize = 512;
+pub const URL_LIMIT: usize = 2048;
+
 const TEXT_FIELDS: [&str; 5] = ["ref", "role", "value", "href", "input_type"];
 const FLAG_FIELDS: [&str; 2] = ["checked", "disabled"];
 
-fn cut_chars(text: &str, max: usize) -> (String, bool) {
+pub fn cut_chars(text: &str, max: usize) -> (String, bool) {
     match text.char_indices().nth(max) {
         Some((end, _)) => (text[..end].to_string(), true),
         None => (text.to_string(), false),
@@ -159,4 +162,25 @@ pub fn shape_evaluate(json_text: Option<&str>) -> Value {
         "result": result,
         "truncated": truncated,
     })
+}
+
+pub fn page_title(title: &str) -> String {
+    cut_chars(title, TITLE_LIMIT).0
+}
+
+pub fn page_url(url: &str) -> String {
+    cut_chars(url, URL_LIMIT).0
+}
+
+/// Drops trailing snapshot nodes until the whole result, envelope fields included, is under the limit.
+pub fn fit_result(result: &mut Value) {
+    while result.to_string().len() >= RESULT_LIMIT {
+        let Some(nodes) = result.get_mut("nodes").and_then(Value::as_array_mut) else {
+            return;
+        };
+        if nodes.pop().is_none() {
+            return;
+        }
+        result["truncated"] = Value::Bool(true);
+    }
 }

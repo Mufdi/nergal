@@ -10,7 +10,9 @@ use super::access::ActionGuard;
 use super::calls::{console_call, evaluate_call, runtime_call};
 use super::error::ToolError;
 use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
-use super::shape::{shape_console, shape_evaluate, shape_snapshot};
+use super::shape::{
+    fit_result, page_title, page_url, shape_console, shape_evaluate, shape_snapshot,
+};
 use super::stop::on_action_start;
 use super::tabs::{resolve_target, switch_target, tabs_list};
 use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
@@ -28,6 +30,7 @@ const WAIT_POLL: Duration = Duration::from_millis(250);
 const TAB_POLL: Duration = Duration::from_millis(200);
 const DEFAULT_WAIT_MS: u64 = 10_000;
 const DEFAULT_EVALUATE_MS: u64 = 10_000;
+const ENGINE_SLACK: Duration = Duration::from_secs(2);
 
 pub const MINIMIZED_HINT: &str = "The Nergal window is minimized or hidden; restore it.";
 
@@ -100,10 +103,9 @@ fn tab_closed() -> ToolError {
 
 fn live_error(error: HostError) -> ToolError {
     match error {
-        HostError::Unavailable(message) | HostError::Engine(message) => {
-            ToolError::browser_unavailable(message)
-                .with_hint("close a tab you no longer need, then call again")
-        }
+        HostError::Unavailable(message) => ToolError::browser_unavailable(message)
+            .with_hint("close a tab you no longer need, then call again"),
+        HostError::Engine(message) => ToolError::browser_unavailable(message),
         other => host_error(other),
     }
 }
@@ -400,7 +402,8 @@ impl<'a> Run<'a> {
             .guard(host.shared().wait_opened_tab(self.session, tab, POPUP_WAIT))
             .await?;
         if let Some(opened) = opened {
-            out["opened_tab"] = json!({"tab_id": opened.tab_id, "url": opened.url});
+            out["untrusted"] = Value::Bool(true);
+            out["opened_tab"] = json!({"tab_id": opened.tab_id, "url": page_url(&opened.url)});
         }
         Ok(out)
     }
@@ -433,8 +436,9 @@ impl<'a> Run<'a> {
         };
         result["tab_id"] = Value::String(tab.to_string());
         result["origin"] = Value::String(origin_of(&url));
-        result["url"] = Value::String(url);
-        result["title"] = Value::String(title);
+        result["url"] = Value::String(page_url(&url));
+        result["title"] = Value::String(page_title(&title));
+        fit_result(result);
     }
 
     async fn evaluate(&mut self, args: &Value) -> Result<Value, ToolError> {
@@ -443,7 +447,7 @@ impl<'a> Run<'a> {
             args.get("timeout_ms")
                 .and_then(Value::as_u64)
                 .unwrap_or(DEFAULT_EVALUATE_MS),
-        );
+        ) + ENGINE_SLACK;
         let call = evaluate_call(string_arg(args, "code").unwrap_or_default());
         let value = self.engine(&tab, call, limit, false).await?;
         let out = match &value {
@@ -500,13 +504,21 @@ impl<'a> Run<'a> {
         let limit = Duration::from_millis(ms);
         loop {
             let mut met = true;
+            let waited_so_far = started.elapsed();
             if wants_load {
                 let seq = self.host.load_state(&tab).map_or(0, |s| s.load_seq);
                 met &= seq > previous.load_seq;
             }
             if wants_find && met {
                 let call = runtime_call("find", vec![("query", query.clone())]);
-                let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
+                let value = self
+                    .engine(
+                        &tab,
+                        call,
+                        limit.saturating_sub(waited_so_far) + ENGINE_SLACK,
+                        true,
+                    )
+                    .await?;
                 met &= runtime_value(value)?["met"] == true;
             }
             let waited = started.elapsed();
@@ -560,7 +572,14 @@ impl<'a> Run<'a> {
             Some(info) => (info.url, info.title),
             None => (String::new(), String::new()),
         };
-        json!({"ok": true, "tab_id": tab, "url": url, "title": title, "loaded": loaded})
+        json!({
+            "ok": true,
+            "untrusted": true,
+            "tab_id": tab,
+            "url": page_url(&url),
+            "title": page_title(&title),
+            "loaded": loaded,
+        })
     }
 
     async fn open_in_new_tab(&mut self, url: &str) -> Result<Value, ToolError> {
@@ -571,10 +590,26 @@ impl<'a> Run<'a> {
             .await?
             .map_err(nav_error)?;
         guard.retarget(&tab);
+        let previous = host.shared().agent_tabs(self.session).target;
         host.shared().set_target(self.session, &tab, true);
-        self.prepare_tab(&tab).await?;
+        if let Err(error) = self.prepare_tab(&tab).await {
+            self.discard_new_tab(&tab, previous).await;
+            return Err(error);
+        }
         let loaded = self.await_load(&tab, NO_LOAD).await?;
         Ok(self.loaded_page(&tab, loaded))
+    }
+
+    async fn discard_new_tab(&self, tab: &str, previous: Option<String>) {
+        let host = self.host;
+        let shared = host.shared();
+        if let Err(error) = host.tab_close(self.session, tab).await {
+            tracing::warn!("closing the tab {tab} left by a failed agent open failed: {error:?}");
+        }
+        shared.forget_tab(self.session, tab);
+        if let Some(previous) = previous {
+            shared.set_target(self.session, &previous, false);
+        }
     }
 
     async fn navigate(&mut self, args: &Value) -> Result<Value, ToolError> {
@@ -659,6 +694,7 @@ impl<'a> Run<'a> {
                     ))
                     .with_hint("call browser_tabs with action list to see the tab ids"));
                 }
+                let _guard = self.begin(Some(id));
                 self.guard(host.tab_close(self.session, id))
                     .await?
                     .map_err(nav_error)?;

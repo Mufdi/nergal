@@ -6,13 +6,25 @@ use super::commands::common::{
 };
 use super::commands::{session, session_ops, workspace, worktree};
 use super::host::DetailLine;
+use super::redact::bounded_label;
 use super::registry::Precheck;
 use super::spawn_guard::SpawnKind;
 use crate::mcp::worktree_sessions::{RequestKind, session_escalates};
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
 
-const BROWSER_GRANT: &str = "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace.";
+macro_rules! browser_grant_text {
+    () => {
+        "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace."
+    };
+}
+
+const BROWSER_GRANT: &str = browser_grant_text!();
+
+const BROWSER_GRANT_FOR_ANOTHER: &str = concat!(
+    "The request comes from another session than the one it would control: the lines Session and Requested by name both, and the agent that asked is not the one that gets the control. ",
+    browser_grant_text!()
+);
 
 const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
 
@@ -435,12 +447,32 @@ fn browser_access(
     if !turning_on || ctx.ctl.browser.is_on(&session.id) {
         return Ok(PrecheckOutcome::default());
     }
+    let cross = caller.session.as_deref() != Some(session.id.as_str());
+    let requester = match caller.session.as_deref() {
+        Some(id) if cross => super::commands::common::session_row(ctx, id)
+            .map(|row| format!("{} ({id})", bounded_label(&row.name)))
+            .unwrap_or_else(|_| id.to_string()),
+        Some(_) => String::new(),
+        None => format!(
+            "a process outside any session ({})",
+            bounded_label(&caller.label)
+        ),
+    };
+    let mut details = vec![detail(
+        "Session",
+        &format!("{} ({})", session.name, session.id),
+    )];
+    if cross {
+        details.push(detail("Requested by", &requester));
+    }
+    details.push(full_text_detail("Grant", BROWSER_GRANT));
     Ok(PrecheckOutcome {
-        force_destructive: Some(BROWSER_GRANT),
-        details: vec![
-            detail("Session", &format!("{} ({})", session.name, session.id)),
-            full_text_detail("Grant", BROWSER_GRANT),
-        ],
+        force_destructive: Some(if cross {
+            BROWSER_GRANT_FOR_ANOTHER
+        } else {
+            BROWSER_GRANT
+        }),
+        details,
         pin_session: Some(session.id),
         always_ask: true,
         ..Default::default()

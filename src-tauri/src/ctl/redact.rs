@@ -1,7 +1,7 @@
 use serde_json::{Map, Value};
 
 const MAX_STRING: usize = 80;
-const MAX_SUMMARY: usize = 400;
+pub(crate) const MAX_SUMMARY: usize = 400;
 const MAX_COMMAND: usize = 64;
 const MAX_SHELL_COMMAND: usize = 40;
 const MAX_LABEL: usize = 80;

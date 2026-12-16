@@ -41,7 +41,7 @@ pub fn record_call(
         .into(),
         caller_session_id: caller.session.clone(),
         caller_label: crate::ctl::redact::bounded_label(&caller.label),
-        command: tool.to_string(),
+        command: crate::ctl::redact::visible(&crate::ctl::redact::bounded_command(tool)),
         args_summary: args_summary(tool, args),
         destructive: false,
         confirmation: "not_needed".into(),

@@ -22,6 +22,9 @@ pub mod tools;
 pub(crate) mod fake_host;
 
 #[cfg(test)]
+pub(crate) mod recording_host;
+
+#[cfg(test)]
 mod access_tests;
 #[cfg(test)]
 mod activity_tests;
@@ -35,6 +38,8 @@ mod key_spec_tests;
 mod no_os_input_tests;
 #[cfg(test)]
 mod redact_tests;
+#[cfg(test)]
+mod review_fixes_r1_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]

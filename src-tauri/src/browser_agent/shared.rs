@@ -117,17 +117,13 @@ impl BrowserAgentShared {
         })
     }
 
-    /// True when the agent is acting on `tab`, so the popup is the agent's and not the user's.
+    /// True only while an agent action on `tab` is in flight; in the indicator tail a popup is the user's or the page's.
     pub fn note_new_window(&self, tab: &str, _url: &str) -> bool {
         let Some(session) = self.session_of_tab(tab) else {
             return false;
         };
         let acting = self.access.is_on(&session)
-            && self
-                .access
-                .acting_tab(&session, self.access.now())
-                .as_deref()
-                == Some(tab);
+            && self.access.in_flight_tab(&session).as_deref() == Some(tab);
         if acting {
             self.with(|state| {
                 state.popups.insert(

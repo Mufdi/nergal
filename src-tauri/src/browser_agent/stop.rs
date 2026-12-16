@@ -32,10 +32,18 @@ pub fn apply_tick(host: &dyn BrowserAgentHost, now: Instant) -> TickReport {
     report
 }
 
+/// What every way of stopping a session does before the permission goes: nothing the page is
+/// holding for the agent may outlive the stop.
+pub fn release_holds(host: &dyn BrowserAgentHost, session: &str) {
+    host.release_held_dialogs(session);
+    host.clear_armed_choosers(session);
+}
+
 /// The OS chord handler: revokes every session whose indicator is active.
 pub fn stop_all_active(host: &dyn BrowserAgentHost, now: Instant) -> Vec<String> {
     let active = host.shared().access.active_sessions(now);
     for session in &active {
+        release_holds(host, session);
         host.revoke(session);
     }
     active

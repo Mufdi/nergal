@@ -118,6 +118,21 @@ impl BrowserAgentAccess {
         });
     }
 
+    /// Check and set under one lock: a Stop that lands between a separate `is_on` and `grant`
+    /// could otherwise be overwritten without a dialog.
+    pub fn grant_if(&self, session: &str, confirmed: bool) -> bool {
+        self.with(|sessions| {
+            let state = sessions
+                .entry(session.to_string())
+                .or_insert_with(SessionState::new);
+            if state.on {
+                return true;
+            }
+            state.on = confirmed;
+            confirmed
+        })
+    }
+
     pub fn remove(&self, session: &str) {
         self.with(|sessions| {
             sessions.remove(session);
@@ -183,6 +198,16 @@ impl BrowserAgentAccess {
         self.with(|sessions| {
             let state = sessions.get(session)?;
             state.active(now).then(|| state.acting.clone()).flatten()
+        })
+    }
+
+    /// The tab of an action that has not ended; the 3 s indicator tail does not count.
+    pub fn in_flight_tab(&self, session: &str) -> Option<String> {
+        self.with(|sessions| {
+            let state = sessions.get(session)?;
+            (state.in_flight > 0)
+                .then(|| state.acting.clone())
+                .flatten()
         })
     }
 

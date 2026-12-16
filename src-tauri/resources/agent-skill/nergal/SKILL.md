@@ -23,8 +23,8 @@ Codex runs shell commands in a sandbox that blocks the unix socket Nergal listen
 
 Both live in the Nergal settings and both are off by default.
 
-- Agent control must be on for the commands to run; `ctl_help` works either way. Turning it on through a command always asks the user for one click.
-- Free mode removes the confirmation dialogs of destructive commands. With it off, every destructive call asks the user; with it on, nothing asks. Turning it on through a command also always asks one click. Never switch either one on to save yourself a dialog; suggest it only when the user wants fewer prompts.
+- Agent control must be on for the commands to run; `ctl_help` works either way, and so does `browser.access-set`, which runs with Agent control off and always asks the user for one click. Turning Agent control on through a command also always asks one click.
+- Free mode removes the confirmation dialogs of destructive commands. With it off, every destructive call asks the user; with it on, nothing asks, except `browser.access-set enabled=true`, which always asks one click. Turning it on through a command also always asks one click. Never switch either one on to save yourself a dialog; suggest it only when the user wants fewer prompts.
 
 `agent-control.status` shows both; `agent-control.set` changes them.
 

@@ -58,6 +58,13 @@ pub trait BrowserAgentHost: Send + Sync {
 
     fn revoke(&self, session: &str);
 
+    /// Dismisses every dialog the page holds for `session`. Stop, the toggle and the prune call it
+    /// before `revoke`; the dialog engine of FRI-698 overrides it.
+    fn release_held_dialogs(&self, _session: &str) {}
+
+    /// Forgets the file choosers `session` armed. Same call sites as `release_held_dialogs`.
+    fn clear_armed_choosers(&self, _session: &str) {}
+
     fn view(&self, session: &str) -> Mirror {
         self.shared().mirror(session)
     }

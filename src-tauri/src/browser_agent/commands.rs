@@ -2,12 +2,26 @@ use serde_json::{Value, json};
 
 use super::access::Indicator;
 use super::host::BrowserAgentHost;
+use super::stop::release_holds;
 use super::tabs::Mirror;
 
 /// `browser_agent_access_set`: the toolbar toggle. Never asks, in either direction.
 pub fn access_set(host: &dyn BrowserAgentHost, session: &str, enabled: bool) {
+    if !enabled {
+        release_holds(host, session);
+    }
     host.set_on(session, enabled);
     host.emit_state(session);
+}
+
+/// `browser.access-set enabled=true`: grants only when the permission is already on or the user
+/// confirmed, checked and set under one lock. Returns whether the permission is on afterwards.
+pub fn access_grant(host: &dyn BrowserAgentHost, session: &str, confirmed: bool) -> bool {
+    let granted = host.access().grant_if(session, confirmed);
+    if granted {
+        host.emit_state(session);
+    }
+    granted
 }
 
 /// `browser_agent_access_get`: `{enabled, state}`.
@@ -22,6 +36,7 @@ pub fn access_get(host: &dyn BrowserAgentHost, session: &str) -> Value {
 
 /// `browser_agent_stop`: the pill, the chip and `leader k`.
 pub fn stop(host: &dyn BrowserAgentHost, session: &str) {
+    release_holds(host, session);
     host.revoke(session);
 }
 
@@ -43,6 +58,7 @@ pub fn tab_opened(
 
 /// `browser_agent_session_closed`: the prune hook of a permanently closed session.
 pub fn session_closed(host: &dyn BrowserAgentHost, session: &str) {
+    release_holds(host, session);
     host.revoke(session);
     host.shared().close_session(session);
 }

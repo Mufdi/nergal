@@ -177,7 +177,7 @@ impl BrowserAgentHost for AppBrowserAgentHost {
     }
 
     async fn ensure_live(&self, _session: &str, _tab: &str) -> Result<(), HostError> {
-        Err(HostError::Unavailable(ENGINE_PENDING.into()))
+        Err(HostError::Engine(ENGINE_PENDING.into()))
     }
 
     fn hold_lease(&self, _session: &str, tab: &str) {

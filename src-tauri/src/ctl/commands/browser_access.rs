@@ -14,12 +14,15 @@ pub fn set(
     let session = session_row(ctx, &session_id_of(caller, args)?)?;
     let enabled = args.get("enabled") == Some(&Value::Bool(true));
     let host = &*ctx.ctl.browser;
-    if enabled && !host.is_on(&session.id) && !confirmed {
-        return Err(CtlError::new(
-            "invalid_state",
-            "the browser permission was not confirmed by the user",
-        ));
+    if enabled {
+        if !crate::browser_agent::commands::access_grant(host, &session.id, confirmed) {
+            return Err(CtlError::new(
+                "invalid_state",
+                "the browser permission was not confirmed by the user",
+            ));
+        }
+    } else {
+        crate::browser_agent::commands::access_set(host, &session.id, false);
     }
-    crate::browser_agent::commands::access_set(host, &session.id, enabled);
     Ok(json!({"session_id": session.id, "enabled": enabled}))
 }

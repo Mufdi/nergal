@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::error::ToolError;
+use super::shape::{page_title, page_url};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,15 +86,15 @@ pub fn tabs_list(mirror: &Mirror, agent: &AgentTabs) -> Value {
         .map(|tab| {
             json!({
                 "tab_id": tab.tab_id,
-                "url": tab.url,
-                "title": tab.title,
+                "url": page_url(&tab.url),
+                "title": page_title(&tab.title),
                 "user_active": mirror.active_tab_id.as_deref() == Some(tab.tab_id.as_str()),
                 "agent_target": target == Some(tab.tab_id.as_str()),
                 "opened_by_agent": agent.opened.contains(&tab.tab_id),
             })
         })
         .collect();
-    json!({"ok": true, "tabs": tabs})
+    json!({"ok": true, "untrusted": true, "tabs": tabs})
 }
 
 pub fn switch_target(

@@ -8,6 +8,9 @@
   var TEXT = 500;
   var RESULT_LIMIT = 64 * 1024;
   var CONSOLE_LIMIT = 1024 * 1024;
+  var ERROR_LIMIT = 4096;
+  var ERROR_PREFIX = "script error: ";
+  var ERROR_FALLBACK = "the script threw an error";
   var LEVELS = ["log", "info", "warn", "error", "debug"];
 
   var uncurry = Function.prototype.bind.bind(Function.prototype.call);
@@ -129,6 +132,17 @@
     return bound(read(after, level, limit));
   }
 
+  function scriptError(error) {
+    var text = ERROR_FALLBACK;
+    try {
+      var message = typeof error === "string" ? error : error.message;
+      if (typeof message === "string") text = message;
+    } catch (_) {
+      void 0;
+    }
+    return slice(ERROR_PREFIX + slice(text, 0, ERROR_LIMIT), 0, ERROR_LIMIT);
+  }
+
   function capture(value) {
     var text;
     try {
@@ -141,7 +155,13 @@
   }
 
   define(window, NAME, {
-    value: freeze({ read: read, readCapped: readCapped, bound: bound, capture: capture }),
+    value: freeze({
+      read: read,
+      readCapped: readCapped,
+      bound: bound,
+      capture: capture,
+      scriptError: scriptError,
+    }),
     writable: false,
     configurable: false,
     enumerable: false,

@@ -400,6 +400,7 @@ impl BrowserAgentShared {
         });
     }
 
+    #[cfg(test)]
     pub fn console_name(&self, tab: &str) -> Option<String> {
         self.with(|state| state.console_names.get(tab).cloned())
     }

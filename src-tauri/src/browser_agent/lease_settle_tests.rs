@@ -22,7 +22,10 @@ fn a_lease_taken_after_a_stop_is_given_back() {
         "s1",
         "bt-1",
         generation,
-        || held.set(held.get() + 1),
+        || {
+            held.set(held.get() + 1);
+            true
+        },
         || released.set(released.get() + 1),
     );
 
@@ -40,7 +43,7 @@ fn a_lease_taken_before_a_stop_is_listed_for_the_stop_to_release() {
         "s1",
         "bt-1",
         generation,
-        || {},
+        || true,
         || released.set(released.get() + 1),
     );
     let report = access.revoke("s1");

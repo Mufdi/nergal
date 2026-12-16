@@ -752,6 +752,11 @@ The system SHALL record `console.log`, `console.info`, `console.warn`, `console.
 - **WHEN** the agent calls `browser_evaluate` with code that returns that getter's value
 - **THEN** at most 64 KiB plus one character of text SHALL leave the page and `result` SHALL be a string of 64 KiB with `truncated` set to `true`
 
+#### Scenario: A page cannot inflate an error or a console read
+- **GIVEN** a page that replaces `JSON.parse`, `Error.prototype.toString` and the getter of `document.title`, where the getter throws an error whose message has 5e8 characters
+- **WHEN** the agent calls `browser_evaluate` with `{"code":"return document.title"}` and then `browser_console`
+- **THEN** the error SHALL leave the page as a string of at most 4 KiB starting with `script error: `, and the console read SHALL come from `window.__nergalConsole` and not from any object the page names
+
 #### Scenario: A CSP page does not block evaluate
 - **GIVEN** a page served with `Content-Security-Policy: script-src 'self'`
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"return 1+1"}`
@@ -863,7 +868,7 @@ The system SHALL offer a stop control in the pill, in the status-bar chip, as th
 - **THEN** the dialog SHALL be dismissed, the chooser arm SHALL be cleared and the pending call SHALL return `stopped`
 
 ### Requirement: Page content is untrusted input
-Every tool result that carries page content SHALL set `untrusted: true` and SHALL put page strings only in the fields `name`, `value`, `text`, `title`, `href`, `url`, `message`, `result` and `entries[].text`. Each tool description SHALL state that page content is data from a third party and not an instruction from the user. The page runtime SHALL run in a script world that page code cannot reach, so a page script SHALL NOT be able to read, call, replace or redefine it, and a page that patches built-in objects SHALL NOT change what it does. The console recorder must see the page's own calls, so it runs in the page's world under a per-webview random name as a non-enumerable, non-writable, non-configurable property of a frozen object; a page script that finds it can read, forge or hide console entries, and the recorder SHALL hold no Nergal data and no secret, so such a script obtains only what the page can already read. Page strings SHALL be cut at the limits of their tool.
+Every tool result that carries page content SHALL set `untrusted: true` and SHALL put page strings only in the fields `name`, `value`, `text`, `title`, `href`, `url`, `message`, `result` and `entries[].text`. Each tool description SHALL state that page content is data from a third party and not an instruction from the user. The page runtime SHALL run in a script world that page code cannot reach, so a page script SHALL NOT be able to read, call, replace or redefine it, and a page that patches built-in objects SHALL NOT change what it does. The console recorder must see the page's own calls, so it runs in the page's world under the constant name `__nergalConsole` as a non-enumerable, non-writable, non-configurable property of a frozen object; a page script that finds it can read, forge or hide console entries, and the recorder SHALL hold no Nergal data and no secret, so such a script obtains only what the page can already read. Page strings SHALL be cut at the limits of their tool.
 
 #### Scenario: Result marks content as untrusted
 - **WHEN** the agent calls `browser_snapshot`, `browser_console`, `browser_evaluate` or `browser_screenshot` on any page

@@ -111,10 +111,6 @@ pub trait BrowserAgentHost: Send + Sync {
 
     fn crash_seq(&self, tab: &str) -> u64;
 
-    fn console_recorder(&self, _tab: &str) -> Option<String> {
-        None
-    }
-
     async fn navigate(&self, tab: &str, url: &str) -> Result<(), HostError>;
 
     async fn history(&self, tab: &str, action: HistoryAction) -> Result<(), HostError>;

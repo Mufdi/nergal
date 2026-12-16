@@ -604,12 +604,7 @@ impl<'a> Run<'a> {
 
     async fn console(&mut self, args: &Value) -> Result<Value, ToolError> {
         let (tab, _guard) = self.enter_page().await?;
-        let Some(recorder) = self.host.console_recorder(&tab) else {
-            return Err(ToolError::browser_unavailable(
-                "the console recorder is not installed on this page",
-            ));
-        };
-        let call = console_call(&recorder, args);
+        let call = console_call(args);
         let value = match self.engine(&tab, call, ACTION_TIMEOUT, true).await? {
             Engine::Value(value) => value,
             Engine::Dialog => return Ok(self.dialog_output(&tab)),

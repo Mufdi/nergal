@@ -84,7 +84,7 @@ fn the_evaluate_script_returns_only_what_the_recorder_captured() {
         script.contains("return document.title // note\n})()"),
         "{script}"
     );
-    assert!(script.ends_with(&format!(
+    assert!(script.contains(&format!(
         "return window.{CONSOLE_NAME}.capture(__nergalValue);"
     )));
     assert!(!script.contains("JSON.stringify"));
@@ -155,7 +155,7 @@ async fn a_navigation_with_no_crash_still_reports_navigated_after_the_grace() {
 
 #[test]
 fn the_console_body_reads_through_the_capped_entry() {
-    let call = super::calls::console_call(CONSOLE_NAME, &json!({}));
+    let call = super::calls::console_call(&json!({}));
 
     assert!(call.body.contains(".readCapped("), "{}", call.body);
 }

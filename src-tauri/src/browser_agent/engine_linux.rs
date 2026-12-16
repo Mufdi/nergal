@@ -12,7 +12,7 @@ use webkit2gtk::{
 
 use super::calls::evaluate_script;
 use super::dialogs::{DialogAnswer, DialogKind};
-use super::engine_args::prepare;
+use super::engine_args::{prepare, prepare_main_world};
 use super::engine_error::classify_failure;
 use super::host::{EngineCall, EngineValue, HostError, RawSnapshot, SnapshotRegion};
 use super::shared::{BrowserAgentShared, state_payload};
@@ -57,7 +57,11 @@ pub async fn call(
     let cancellable = gio::Cancellable::new();
     let _cancel = CancelOnDrop(cancellable.clone());
     let EngineCall { body, args, world } = call;
-    let (body, variant) = prepare(&body, &args)?;
+    let (body, variant) = if world.is_none() {
+        prepare_main_world(&body, &args)?
+    } else {
+        prepare(&body, &args)?
+    };
     let app = app.clone();
     let label = label.to_string();
     tauri::async_runtime::spawn_blocking(move || {

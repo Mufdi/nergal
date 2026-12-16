@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,14 +50,17 @@ const DEFAULT_RECT: Rect = Rect {
 pub(crate) struct LeaseBook(Mutex<HashSet<String>>);
 
 impl LeaseBook {
-    pub(crate) fn hold(&self, browser: &BrowserEnv, tab: &str) {
+    /// Whether this call added the lease. A caller that finds the tab already held did not add
+    /// it, so it must not give it back.
+    pub(crate) fn hold(&self, browser: &BrowserEnv, tab: &str) -> bool {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if held.contains(tab) || browser.registry.add_lease(tab) == 0 {
-            return;
+            return false;
         }
         held.insert(tab.to_string());
         drop(held);
         relayout(browser, tab);
+        true
     }
 
     pub(crate) fn release(&self, browser: &BrowserEnv, tab: &str) {
@@ -203,10 +207,6 @@ impl BrowserAgentHost for AppBrowserAgentHost {
 
     fn crash_seq(&self, tab: &str) -> u64 {
         self.shared.crash_seq(tab)
-    }
-
-    fn console_recorder(&self, tab: &str) -> Option<String> {
-        self.shared.console_name(tab)
     }
 
     async fn navigate(&self, tab: &str, url: &str) -> Result<(), HostError> {
@@ -411,17 +411,22 @@ pub(crate) fn make_live_under(
 ) -> Result<(), HostError> {
     let registry = &browser.registry;
     let epoch = registry.epoch();
+    let added = Cell::new(false);
     let take = || match hold {
         Some(hold) => hold_while_current(
             hold.access,
             session,
             tab,
             hold.generation,
-            || leases.hold(browser, tab),
+            || {
+                let did = leases.hold(browser, tab);
+                added.set(did);
+                did
+            },
             || leases.release(browser, tab),
         ),
         None => {
-            leases.hold(browser, tab);
+            added.set(leases.hold(browser, tab));
             true
         }
     };
@@ -451,7 +456,9 @@ pub(crate) fn make_live_under(
                 return Err(superseded());
             }
             recreate(browser, tab).map_err(|e| {
-                leases.release(browser, tab);
+                if added.get() {
+                    leases.release(browser, tab);
+                }
                 HostError::Unavailable(e)
             })
         }
@@ -471,11 +478,14 @@ pub(crate) fn make_live_under(
             };
             open_tab(browser, db, data_dir, request).map_err(HostError::Unavailable)?;
             let kept = take();
-            if !kept || registry.epoch() != epoch {
-                if kept {
+            let reset = registry.epoch() != epoch;
+            if !kept || reset {
+                if kept && added.get() {
                     leases.release(browser, tab);
                 }
-                if let Err(err) = close_tab(browser, tab) {
+                if (reset || added.get())
+                    && let Err(err) = close_tab(browser, tab)
+                {
                     tracing::warn!("closing the superseded tab {tab} failed: {err}");
                 }
                 return Err(if kept {

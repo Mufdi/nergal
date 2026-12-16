@@ -590,6 +590,7 @@
     var before = inputEvent("beforeinput", { cancelable: true, data: next, inputType: "insertText" });
     if (!el.dispatchEvent(before)) return;
     nativeSet(el, next);
+    if (el.value !== next) throw fail("not_actionable", "the field refused the typed value");
     el.dispatchEvent(inputEvent("input", { data: next, inputType: "insertText" }));
   }
 

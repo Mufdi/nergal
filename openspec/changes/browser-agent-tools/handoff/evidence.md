@@ -30,3 +30,11 @@
   - `find` returns `{ok:true, met}`; `rect` without a ref reports the viewport box; `scroll` returns the final `scrollX`/`scrollY`; `drag` returns only the six HTML5 drag event names in `fired` and fires `drop` even when `dragover` was not cancelled (best effort).
   - `attachFiles` on a non-file input returns reason `no_file_chooser` (the Rust runner currently maps unknown reasons to `script_error`).
   - Not covered by happy-dom, left to walk rows on the real engine: layout visibility, `scrollIntoView`, `execCommand` paths (contenteditable type/fill/press), `DataTransfer` drag and upload, scroll positions, tab order.
+
+## Gates G1/G2/G3 (2026-12-16)
+
+Measured on WebKitGTK 2.50.4, X11 (GNOME/mutter), probe layout equal to `layout_linux.rs::create_on_main`. Raw tables are in `gate-g12-result.md` (G1, G2, G3 dialog half) and `gate-g3-result.md` (G3 call-path and isolated-world half) in the session work folder (outside the repo).
+
+- G1 PASS for X11: hide is enough for layout, timers and snapshots (all 9 states and the minimized and covered windows non-blank, timer 1 s fired); not enough for requestAnimationFrame and `visibilityState`, which need `Parked`. Parked at x = -10000 gave rAF 9 of 12, other offsets 10 of 10, so a non-left park offset is chosen and re-tested in W9. Minimized flips every child to hidden and stops rAF only, so `window_active()` gates only rAF- or visibility-dependent behaviour. Covered window: no effect. Wayland, other workspace and the OS stop chord under Wayland not measured (walk row W9).
+- G2 PASS: an engine-called click fires `run-file-chooser` in both worlds, `select_files` fills `input.files` with one change event; a click not made from an engine call does not fire it.
+- G3 PASS: a held dialog answered 2 s later works for alert, confirm, prompt and beforeunload; while held, page calls hang and `load_uri` and `go_back` return but do not navigate until the dialog closes (dismiss first); after a denied beforeunload `view.uri()` keeps the cancelled target.

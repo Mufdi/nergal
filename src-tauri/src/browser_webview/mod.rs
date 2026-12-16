@@ -27,7 +27,7 @@ pub mod visibility;
 // whole creation specs, which the user scripts push past the large-variant threshold.
 #[cfg(test)]
 #[allow(dead_code, clippy::large_enum_variant)]
-mod fake_host;
+pub(crate) mod fake_host;
 
 #[cfg(test)]
 mod bounds_tests;

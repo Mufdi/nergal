@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -5,8 +6,10 @@ use serde_json::Value;
 use url::Url;
 
 use super::access::BrowserAgentAccess;
+use super::dialogs::DialogAnswer;
 use super::shared::BrowserAgentShared;
 use super::tabs::Mirror;
+use super::uploads::{FileProbe, NoFiles};
 use crate::browser_webview::host::HistoryAction;
 use crate::browser_webview::registry::LoadState;
 
@@ -37,6 +40,20 @@ pub struct EngineCall {
 pub struct PageInfo {
     pub url: String,
     pub title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotRegion {
+    Visible,
+    FullDocument,
+}
+
+/// The engine's snapshot surface: cairo ARGB32 premultiplied, four bytes per pixel, rows without padding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawSnapshot {
+    pub width: u32,
+    pub height: u32,
+    pub argb32: Vec<u8>,
 }
 
 /// The daemon reaches the browser panel only through this seam. A call that is cancelled is
@@ -109,6 +126,26 @@ pub trait BrowserAgentHost: Send + Sync {
     fn emit_state(&self, session: &str);
 
     async fn call_async(&self, tab: &str, call: EngineCall) -> Result<EngineValue, HostError>;
+
+    async fn snapshot(
+        &self,
+        _tab: &str,
+        _region: SnapshotRegion,
+    ) -> Result<RawSnapshot, HostError> {
+        Err(unavailable())
+    }
+
+    fn dialog_answer(&self, _tab: &str, _id: u64, _answer: DialogAnswer) -> Result<(), HostError> {
+        Err(unavailable())
+    }
+
+    fn protected_roots(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn file_probe(&self) -> Arc<dyn FileProbe> {
+        Arc::new(NoFiles)
+    }
 }
 
 /// The default on a context that has no browser panel (the CLI daemon, tests that do not need one).

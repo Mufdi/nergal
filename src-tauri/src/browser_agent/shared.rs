@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::access::{BrowserAgentAccess, Clock, Indicator};
+use super::dialogs::{DialogKind, DialogSlot};
 use super::tabs::{AgentTabs, Mirror};
+use super::uploads::ChooserArms;
 use crate::browser_webview::registry::{BrowserWebviewRegistry, LoadState};
 
 pub const MAX_AGENT_TABS: usize = 8;
@@ -83,6 +85,8 @@ struct State {
 /// the agent's own tabs, popups and the per-session action lock.
 pub struct BrowserAgentShared {
     pub access: BrowserAgentAccess,
+    pub dialogs: DialogSlot,
+    pub arms: ChooserArms,
     state: Mutex<State>,
     pins: Mutex<Arc<dyn AgentPins>>,
     chord_registered: AtomicBool,
@@ -108,6 +112,8 @@ impl BrowserAgentShared {
     fn from_access(access: BrowserAgentAccess) -> Self {
         Self {
             access,
+            dialogs: DialogSlot::new(),
+            arms: ChooserArms::new(),
             state: Mutex::new(State::default()),
             pins: Mutex::new(Arc::new(LocalPins::default())),
             chord_registered: AtomicBool::new(false),
@@ -282,6 +288,28 @@ impl BrowserAgentShared {
                 return None;
             }
         }
+    }
+
+    /// What the `script-dialog` handler calls: true when the dialog is held for the agent, false
+    /// when the native one must show.
+    pub fn on_script_dialog(
+        &self,
+        _tab: &str,
+        _kind: DialogKind,
+        _message: &str,
+        _default_text: Option<&str>,
+        _now: Instant,
+    ) -> bool {
+        false
+    }
+
+    /// What the `run-file-chooser` handler calls: the paths to answer with, or none for the native chooser.
+    pub fn on_file_chooser(&self, _tab: &str, _now: Instant) -> Option<Vec<std::path::PathBuf>> {
+        None
+    }
+
+    pub fn native_dialog_recent(&self, _tab: &str, _now: Instant) -> bool {
+        false
     }
 
     pub fn pin(&self, tab: &str) {

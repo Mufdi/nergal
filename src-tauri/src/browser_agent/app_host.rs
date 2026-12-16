@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -39,10 +40,10 @@ const DEFAULT_RECT: Rect = Rect {
 /// The tabs that hold a registry lease. The runner asks for a lease on every action but the
 /// registry counts holders, so a second ask for a held tab must not add a second count.
 #[derive(Default)]
-struct LeaseBook(Mutex<HashSet<String>>);
+pub(crate) struct LeaseBook(Mutex<HashSet<String>>);
 
 impl LeaseBook {
-    fn hold(&self, browser: &BrowserEnv, tab: &str) {
+    pub(crate) fn hold(&self, browser: &BrowserEnv, tab: &str) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if held.contains(tab) || browser.registry.add_lease(tab) == 0 {
             return;
@@ -52,7 +53,7 @@ impl LeaseBook {
         relayout(browser, tab);
     }
 
-    fn release(&self, browser: &BrowserEnv, tab: &str) {
+    pub(crate) fn release(&self, browser: &BrowserEnv, tab: &str) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if !held.remove(tab) {
             return;
@@ -240,7 +241,15 @@ impl BrowserAgentHost for AppBrowserAgentHost {
         let leases = self.leases.clone();
         let (session, tab) = (session.to_string(), tab.to_string());
         tauri::async_runtime::spawn_blocking(move || {
-            make_live(&browser, &db, &leases, &session, &tab, &url)
+            make_live(
+                &browser,
+                &db,
+                &leases,
+                dirs::data_dir(),
+                &session,
+                &tab,
+                &url,
+            )
         })
         .await
         .map_err(|e| HostError::Engine(e.to_string()))?
@@ -305,10 +314,11 @@ impl BrowserAgentHost for AppBrowserAgentHost {
 /// Idempotent. The lease comes first so a tab that is not displayed lays out parked instead of
 /// hidden; a tab the registry has never built is created from the mirror, and a creation that a
 /// frontend reset overtook is closed again.
-fn make_live(
+pub(crate) fn make_live(
     browser: &BrowserEnv,
     db: &SharedDb,
     leases: &LeaseBook,
+    data_dir: Option<PathBuf>,
     session: &str,
     tab: &str,
     url: &str,
@@ -350,7 +360,7 @@ fn make_live(
                 visible: false,
                 seq: 0,
             };
-            open_tab(browser, db, dirs::data_dir(), request).map_err(HostError::Unavailable)?;
+            open_tab(browser, db, data_dir, request).map_err(HostError::Unavailable)?;
             leases.hold(browser, tab);
             if registry.epoch() != epoch {
                 leases.release(browser, tab);

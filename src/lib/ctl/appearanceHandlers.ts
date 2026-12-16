@@ -1,7 +1,8 @@
 import { invoke } from "@/lib/tauri";
 import { THEMES, INTERFACE_FONTS, MARKDOWN_FONTS, TERMINAL_FONTS, forkBuiltinTheme } from "@/lib/themes";
 import type { CustomTheme, CustomThemeFonts } from "@/lib/types";
-import { configAtom } from "@/stores/config";
+import type { Config } from "@/lib/types";
+import { configAtom, configBaselineAtom } from "@/stores/config";
 import { appStore } from "@/stores/jotaiStore";
 import { refuse } from "./refuse";
 import type { CtlHandlers } from "./runRequest";
@@ -15,7 +16,7 @@ const FONT_OPTIONS = {
 } as const;
 
 function customs(): CustomTheme[] {
-  return appStore.get(configAtom).custom_themes ?? [];
+  return appStore.get(configBaselineAtom).custom_themes ?? [];
 }
 
 function checkedPrimary(raw: unknown): string | undefined {
@@ -53,9 +54,15 @@ function requireCustom(id: unknown): CustomTheme {
   return found;
 }
 
-async function saveConfig(config: Record<string, unknown>): Promise<void> {
+// Built from the saved baseline and applied to the draft per theme, so an unsaved
+// Settings edit is neither persisted by an agent nor lost.
+async function saveConfig(config: Partial<Config>, patchDraft: (draft: Config) => Partial<Config>): Promise<void> {
   await invoke("save_config", { config });
+  appStore.set(configBaselineAtom, (prev) => ({ ...prev, ...config }));
+  appStore.set(configAtom, (prev) => ({ ...prev, ...patchDraft(prev) }));
 }
+
+const draftThemes = (draft: Config): CustomTheme[] => draft.custom_themes ?? [];
 
 export const appearanceHandlers: CtlHandlers = {
   "theme.custom-create": async (args) => {
@@ -73,7 +80,9 @@ export const appearanceHandlers: CtlHandlers = {
       primary: primary ?? forked.primary,
       fonts: { ...forked.fonts, ...fonts },
     };
-    await saveConfig({ custom_themes: [...existing, created] });
+    await saveConfig({ custom_themes: [...existing, created] }, (draft) => ({
+      custom_themes: [...draftThemes(draft), created],
+    }));
     return created;
   },
   "theme.custom-update": async (args) => {
@@ -86,14 +95,18 @@ export const appearanceHandlers: CtlHandlers = {
       primary: primary ?? current.primary,
       fonts: { ...current.fonts, ...fonts },
     };
-    await saveConfig({ custom_themes: customs().map((t) => (t.id === current.id ? updated : t)) });
+    const replace = (list: CustomTheme[]) => list.map((t) => (t.id === current.id ? updated : t));
+    await saveConfig({ custom_themes: replace(customs()) }, (draft) => ({ custom_themes: replace(draftThemes(draft)) }));
     return updated;
   },
   "theme.custom-delete": async (args) => {
     const target = requireCustom(args.id);
     const next = customs().filter((t) => t.id !== target.id);
-    const wasActive = appStore.get(configAtom).theme_mode === target.id;
-    await saveConfig(wasActive ? { custom_themes: next, theme_mode: target.base_id } : { custom_themes: next });
+    const wasActive = appStore.get(configBaselineAtom).theme_mode === target.id;
+    await saveConfig(wasActive ? { custom_themes: next, theme_mode: target.base_id } : { custom_themes: next }, (draft) => ({
+      custom_themes: draftThemes(draft).filter((t) => t.id !== target.id),
+      ...(draft.theme_mode === target.id ? { theme_mode: target.base_id } : {}),
+    }));
     return { deleted: target.id };
   },
 };

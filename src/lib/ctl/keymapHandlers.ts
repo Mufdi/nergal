@@ -1,6 +1,6 @@
 import { invoke } from "@/lib/tauri";
 import { LOCKED_SHORTCUT_IDS, canonicalKeys, validateCombo } from "@/lib/keymap";
-import { configAtom } from "@/stores/config";
+import { configAtom, configBaselineAtom } from "@/stores/config";
 import { appStore } from "@/stores/jotaiStore";
 import { resolvedShortcutsAtom, shortcutRegistryAtom } from "@/stores/shortcuts";
 import { refuse } from "./refuse";
@@ -13,7 +13,7 @@ const REASON_BY_KIND = {
 } as const;
 
 function overrides(): Record<string, string> {
-  return appStore.get(configAtom).keymap_overrides ?? {};
+  return appStore.get(configBaselineAtom).keymap_overrides ?? {};
 }
 
 function defaultOf(id: string): string | undefined {
@@ -28,8 +28,21 @@ function requireKnown(args: Record<string, unknown>): string {
   return id;
 }
 
-async function saveOverrides(next: Record<string, string>): Promise<void> {
+// Built from the saved baseline and applied to the draft per action, so an unsaved
+// Settings edit is neither persisted by an agent nor lost.
+async function saveOverrides(
+  next: Record<string, string>,
+  patchDraft: (draft: Record<string, string>) => Record<string, string>,
+): Promise<void> {
   await invoke("save_config", { config: { keymap_overrides: next } });
+  appStore.set(configBaselineAtom, (prev) => ({ ...prev, keymap_overrides: next }));
+  appStore.set(configAtom, (prev) => ({ ...prev, keymap_overrides: patchDraft({ ...(prev.keymap_overrides ?? {}) }) }));
+}
+
+function setOrDelete(map: Record<string, string>, id: string, keys: string | undefined): Record<string, string> {
+  if (keys === undefined) delete map[id];
+  else map[id] = keys;
+  return map;
 }
 
 export const keymapHandlers: CtlHandlers = {
@@ -58,22 +71,20 @@ export const keymapHandlers: CtlHandlers = {
     if (!verdict.ok) {
       throw refuse(REASON_BY_KIND[verdict.kind ?? "invalid"], verdict.reason ?? "Invalid combo");
     }
-    const next = { ...overrides() };
     const def = defaultOf(id);
-    if (def !== undefined && (canonicalKeys(def) ?? def) === keys) delete next[id];
-    else next[id] = keys;
-    await saveOverrides(next);
+    const stored = def !== undefined && (canonicalKeys(def) ?? def) === keys ? undefined : keys;
+    const next = setOrDelete({ ...overrides() }, id, stored);
+    await saveOverrides(next, (draft) => setOrDelete(draft, id, stored));
     return { action: id, keys, overridden: id in next };
   },
   "keymap.reset": async (args) => {
     const id = requireKnown(args);
-    const next = { ...overrides() };
-    delete next[id];
-    await saveOverrides(next);
+    const next = setOrDelete({ ...overrides() }, id, undefined);
+    await saveOverrides(next, (draft) => setOrDelete(draft, id, undefined));
     return { action: id, keys: defaultOf(id) };
   },
   "keymap.reset-all": async () => {
-    await saveOverrides({});
+    await saveOverrides({}, () => ({}));
     return { reset: true };
   },
 };

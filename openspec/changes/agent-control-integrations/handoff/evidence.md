@@ -53,3 +53,7 @@ Checks: `cargo clippy --all-targets -- -D warnings` clean; `cargo test --lib` 44
 Not fixed: task 11.7. The keymap and custom-theme handlers still write the Settings draft because the locked `keymapHandlers.test.ts` and `appearanceHandlers.test.ts` seed only `configAtom`; reading the baseline fails "Valid override saves" and "keeps the themes that already exist". Their `withOverrides` and `withConfig` helpers need to seed `configBaselineAtom` too.
 
 Red-first was run for the masking and invisible-character tests against the previous `redact.rs` (9 of 10 failed); the other new tests were written with the fix in the same step.
+
+### Ruling: locked keymap and appearance handler tests seed the saved baseline (ADV1-2, 2026-12-16)
+
+The adversarial review (ADV1-2) found that `keymap.*` and `theme.custom-*` built their write from the Settings draft (`configAtom`), so an agent command persisted the user's unsaved Settings edits. The locked `keymapHandlers.test.ts` (`withOverrides`) and `appearanceHandlers.test.ts` (`withConfig`) seeded only `configAtom`, which encoded the defect. Orchestrator ruling: both helpers also seed `configBaselineAtom` with the same value (additive, no assertion changed); both files re-locked. The handlers now read the baseline, save it, and apply only the touched action or theme to the draft. New test `src/lib/ctl/ctlConfigDraft.test.ts` covers a draft that differs from the baseline. Task 11.7 [x].

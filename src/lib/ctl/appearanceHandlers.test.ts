@@ -14,7 +14,7 @@ import { appearanceHandlers } from "@/lib/ctl/appearanceHandlers";
 import { INTERFACE_FONTS, MARKDOWN_FONTS, TERMINAL_FONTS } from "@/lib/themes";
 import type { CustomTheme } from "@/lib/types";
 import { appStore } from "@/stores/jotaiStore";
-import { configAtom } from "@/stores/config";
+import { configAtom, configBaselineAtom } from "@/stores/config";
 
 const existing: CustomTheme = {
   id: "c1",
@@ -30,6 +30,7 @@ const existing: CustomTheme = {
 
 function withConfig(patch: { custom_themes?: CustomTheme[]; theme_mode?: string }) {
   appStore.set(configAtom, { ...appStore.get(configAtom), custom_themes: [], theme_mode: "v1-dark", ...patch });
+  appStore.set(configBaselineAtom, { ...appStore.get(configBaselineAtom), custom_themes: [], theme_mode: "v1-dark", ...patch });
 }
 
 const savedConfigs = () =>

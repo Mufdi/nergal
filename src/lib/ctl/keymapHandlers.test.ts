@@ -14,12 +14,13 @@ vi.mock("@/components/terminal/paneRoom", () => ({ measurePaneCapacity: () => 3 
 import reasons from "@/lib/ctl/frontend-reasons.json";
 import { keymapHandlers } from "@/lib/ctl/keymapHandlers";
 import { appStore } from "@/stores/jotaiStore";
-import { configAtom } from "@/stores/config";
+import { configAtom, configBaselineAtom } from "@/stores/config";
 
 const handler = (name: string) => keymapHandlers[name];
 
 function withOverrides(overrides: Record<string, string>) {
   appStore.set(configAtom, { ...appStore.get(configAtom), keymap_overrides: overrides });
+  appStore.set(configBaselineAtom, { ...appStore.get(configBaselineAtom), keymap_overrides: overrides });
 }
 
 const savedConfigs = () => invokeMock.mock.calls.filter(([cmd]) => cmd === "save_config").map(([, args]) => args);

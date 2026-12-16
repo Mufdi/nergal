@@ -1,3 +1,4 @@
+import { browserHandlers } from "./browserHandlers";
 import { appStore } from "@/stores/jotaiStore";
 import { configAtom } from "@/stores/config";
 import { invoke } from "@/lib/tauri";
@@ -111,6 +112,7 @@ export const ctlHandlers: CtlHandlers = {
   "session.tabs": () => ({ session_ids: appStore.get(sessionTabIdsAtom), active: appStore.get(activeSessionIdAtom) }),
   "session.activate-new": activateNew,
   ...layoutHandlers,
+  ...browserHandlers,
   ...internalHandlers,
   "ui.action": runUiAction,
 };

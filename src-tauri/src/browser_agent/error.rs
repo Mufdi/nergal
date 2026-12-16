@@ -21,6 +21,8 @@ pub const REASONS: [&str; 18] = [
     "snapshot_failed",
 ];
 
+const ACCESS_HINT: &str = "Ask the user to turn on \"Agent access\" in the browser toolbar, or request it yourself: call the `ctl` tool with {\"command\": \"browser.access-set\", \"args\": {\"enabled\": true}} and the user answers a dialog. From a shell the same request is `nergal ctl browser.access-set enabled=true`.";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolError {
     pub reason: &'static str,
@@ -43,78 +45,89 @@ impl ToolError {
     }
 
     pub fn to_value(&self) -> Value {
-        json!({})
+        json!({
+            "ok": false,
+            "error": {
+                "reason": self.reason,
+                "message": self.message,
+                "hint": self.hint,
+            },
+        })
     }
 
     pub fn browser_access_disabled() -> Self {
-        Self::new("", "")
+        Self::new(
+            "browser_access_disabled",
+            "the browser permission of this session is off",
+        )
+        .with_hint(ACCESS_HINT)
     }
 
-    pub fn no_browser_tab(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn no_browser_tab(message: impl Into<String>) -> Self {
+        Self::new("no_browser_tab", message)
     }
 
-    pub fn tab_not_found(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn tab_not_found(message: impl Into<String>) -> Self {
+        Self::new("tab_not_found", message)
     }
 
-    pub fn browser_unavailable(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn browser_unavailable(message: impl Into<String>) -> Self {
+        Self::new("browser_unavailable", message)
     }
 
-    pub fn invalid_args(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn invalid_args(message: impl Into<String>) -> Self {
+        Self::new("invalid_args", message)
     }
 
-    pub fn stale_ref(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn stale_ref(message: impl Into<String>) -> Self {
+        Self::new("stale_ref", message)
     }
 
-    pub fn not_actionable(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn not_actionable(message: impl Into<String>) -> Self {
+        Self::new("not_actionable", message)
     }
 
-    pub fn origin_blocked(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn origin_blocked(message: impl Into<String>) -> Self {
+        Self::new("origin_blocked", message)
     }
 
-    pub fn busy(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn busy(message: impl Into<String>) -> Self {
+        Self::new("busy", message)
     }
 
-    pub fn page_unresponsive(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn page_unresponsive(message: impl Into<String>) -> Self {
+        Self::new("page_unresponsive", message)
     }
 
-    pub fn stopped(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn stopped(message: impl Into<String>) -> Self {
+        Self::new("stopped", message)
     }
 
-    pub fn dialog_open(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn dialog_open(message: impl Into<String>) -> Self {
+        Self::new("dialog_open", message)
     }
 
-    pub fn no_dialog(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn no_dialog(message: impl Into<String>) -> Self {
+        Self::new("no_dialog", message)
     }
 
-    pub fn wait_timeout(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn wait_timeout(message: impl Into<String>) -> Self {
+        Self::new("wait_timeout", message)
     }
 
-    pub fn no_file_chooser(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn no_file_chooser(message: impl Into<String>) -> Self {
+        Self::new("no_file_chooser", message)
     }
 
-    pub fn path_not_allowed(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn path_not_allowed(message: impl Into<String>) -> Self {
+        Self::new("path_not_allowed", message)
     }
 
-    pub fn script_error(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn script_error(message: impl Into<String>) -> Self {
+        Self::new("script_error", message)
     }
 
-    pub fn snapshot_failed(_message: impl Into<String>) -> Self {
-        Self::new("", "")
+    pub fn snapshot_failed(message: impl Into<String>) -> Self {
+        Self::new("snapshot_failed", message)
     }
 }

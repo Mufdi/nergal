@@ -14,6 +14,8 @@ import {
 } from "@/stores/browser";
 import { effectiveRender } from "@/lib/browser/renderBackend";
 import { visiblePorts } from "@/lib/browser/portsList";
+import { browserAgentStateAtom } from "@/stores/browserAgent";
+import { indicatorView } from "@/lib/browser/agentIndicator";
 import { BrowserToolbar } from "./BrowserToolbar";
 import { BrowserTabStrip } from "./BrowserTabStrip";
 import { BrowserIframeView } from "./BrowserIframeView";
@@ -30,6 +32,7 @@ export function BrowserPanel() {
   const session = useAtomValue(browserSessionForActiveAtom);
   const colorScheme = useAtomValue(browserColorSchemeForSessionAtom);
   const supported = useAtomValue(browserWebviewSupportedAtom);
+  const agentStates = useAtomValue(browserAgentStateAtom);
 
   if (!sessionId) {
     return <Placeholder text="Select a session first" />;
@@ -39,6 +42,7 @@ export function BrowserPanel() {
     <div className="flex h-full flex-col bg-background">
       <BrowserTabStrip sessionId={sessionId} />
       <BrowserToolbar sessionId={sessionId} />
+      <AgentStrip active={agentStates[sessionId] ? indicatorView(agentStates[sessionId], Date.now()).strip : false} />
       <div className="relative min-h-0 flex-1">
         {session.tabs.length === 0 ? (
           <BlankHomepage sessionId={sessionId} />
@@ -66,6 +70,11 @@ export function BrowserPanel() {
       </div>
     </div>
   );
+}
+
+// Reserves its 2 pixels while idle so the page slot below never shifts when the agent starts.
+function AgentStrip({ active }: { active: boolean }) {
+  return <div aria-hidden className={`h-0.5 shrink-0 ${active ? "bg-primary" : "bg-transparent"}`} />;
 }
 
 /// Shown when no URL is loaded. Surfaces detected dev-server ports as one-tap

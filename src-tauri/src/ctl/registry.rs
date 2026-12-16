@@ -863,6 +863,28 @@ static REGISTRY: &[CommandSpec] = &[
         args::workspace_only_args,
         false,
     ),
+    internal_spec(
+        "browser.tab-open",
+        "Open a browser tab for an agent in the session panel",
+        || {
+            object(
+                json!({"session_id": {"type": "string"}, "url": {"type": "string"}}),
+                &["session_id", "url"],
+            )
+        },
+        false,
+    ),
+    internal_spec(
+        "browser.tab-close",
+        "Close a browser tab of the session panel",
+        || {
+            object(
+                json!({"session_id": {"type": "string"}, "tab_id": {"type": "string"}}),
+                &["session_id", "tab_id"],
+            )
+        },
+        false,
+    ),
 ];
 
 const CREATING_COMMANDS: [&str; 4] = [

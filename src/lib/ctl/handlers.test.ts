@@ -17,6 +17,8 @@ const EXPECTED = [
   "session.close",
   "session.tabs",
   "session.activate-new",
+  "browser.tab-open",
+  "browser.tab-close",
   "layout.get",
   "layout.set",
   "pane.split",

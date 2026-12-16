@@ -440,6 +440,13 @@ pub const ACTIONS: &[ActionRow] = &[
         replaced_by: None,
     },
     ActionRow {
+        id: "browser-agent-stop",
+        label: "Stop Browser Agent",
+        class: ActionClass::Excluded,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
         id: "toggle-file-picker",
         label: "Toggle File Picker",
         class: ActionClass::View,

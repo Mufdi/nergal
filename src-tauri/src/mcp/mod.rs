@@ -243,19 +243,22 @@ fn tool_result(id: Option<Value>, value: Value, is_error: bool) -> JsonRpcRespon
         id,
         json!({
             "content": [{ "type": "text", "text": value.to_string() }],
-            "isError": !is_error,
+            "isError": is_error,
         }),
     )
 }
 
-#[allow(dead_code)]
-fn tool_ok_with_image(
-    id: Option<Value>,
-    value: Value,
-    _mime: &str,
-    _data: &str,
-) -> JsonRpcResponse {
-    tool_ok(id, value)
+fn tool_ok_with_image(id: Option<Value>, value: Value, mime: &str, data: &str) -> JsonRpcResponse {
+    ok(
+        id,
+        json!({
+            "content": [
+                { "type": "text", "text": value.to_string() },
+                { "type": "image", "data": data, "mimeType": mime },
+            ],
+            "isError": false,
+        }),
+    )
 }
 
 /// A `ctl` envelope as a tool result: a refusal is an error result carrying the reason, never a
@@ -431,7 +434,7 @@ pub fn initialize_result() -> Value {
 /// The tool registry — the daemon owns it; the shim vendors this exact list for
 /// degraded `tools/list` (single source, no drift).
 pub fn tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": "whoami",
             "description": "Identify the calling agent's own nergal session (or report unidentified).",
@@ -633,7 +636,9 @@ pub fn tool_definitions() -> Vec<Value> {
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
-    ]
+    ];
+    tools.extend(browser_tools::browser_tool_definitions());
+    tools
 }
 
 /// Routes `nergal/ctl` and the `ctl` tools to the ctl executor. The CLI method has its own
@@ -940,11 +945,13 @@ pub async fn dispatch(
                     }
                 }
                 Some(browser) if browser.starts_with("browser_") => {
-                    let caller = CallerInfo::new(
-                        identity.map(str::to_string),
-                        identity.unwrap_or("unidentified"),
-                        None,
-                    );
+                    let label = identity
+                        .and_then(|id| ctx.with_db(|db| db.find_session(id)).ok().flatten())
+                        .map_or_else(
+                            || identity.unwrap_or("unidentified").to_string(),
+                            |session| session.name,
+                        );
+                    let caller = CallerInfo::new(identity.map(str::to_string), label, None);
                     browser_tools::call(
                         req.id.clone(),
                         ctx,
@@ -1202,6 +1209,46 @@ async fn handle_connection(
             continue;
         }
         let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
+        let browser_name = req
+            .params
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| {
+                enabled && req.method == "tools/call" && browser_tools::is_browser_call(Some(name))
+            });
+        if let (Some(name), Some(session)) = (browser_name, identity.as_deref()) {
+            let caller = crate::ctl::caller::classify_caller(
+                &ctx.agents,
+                identity.clone(),
+                conn_identity.peer_pid(),
+                conn_identity.recorded_start_time(),
+                &*ctx.ctl.proc_info,
+                &|id| {
+                    ctx.with_db(|db| db.find_session(id))
+                        .ok()
+                        .flatten()
+                        .map(|session| session.name)
+                },
+            );
+            let args = req
+                .params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let resp = run_browser_call(
+                &mut stream,
+                &ctx,
+                (req.id.clone(), session, &caller),
+                name,
+                &args,
+            )
+            .await;
+            let Some(resp) = resp else { break };
+            if !is_notification && write_response(&mut stream, &resp).await.is_err() {
+                break;
+            }
+            continue;
+        }
         let resp = dispatch(&ctx, identity.as_deref(), enabled, &req).await;
         if is_notification {
             continue;
@@ -1238,6 +1285,32 @@ where
     let mut probe = [0u8; 1];
     tokio::select! {
         value = &mut call => Some(value),
+        _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
+            source.cancel();
+            let _ = (&mut call).await;
+            None
+        }
+    }
+}
+
+/// Runs one browser tool call while watching the connection: a client that aborts cancels the
+/// call and frees the session lock. `None` means the connection is gone.
+async fn run_browser_call<S>(
+    stream: &mut S,
+    ctx: &DaemonContext,
+    (id, session, caller): (Option<Value>, &str, &CallerInfo),
+    name: &str,
+    args: &Value,
+) -> Option<JsonRpcResponse>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let (source, token) = crate::ctl::cancel::channel();
+    let call = browser_tools::call(id, ctx, Some(session), caller, name, args, token);
+    tokio::pin!(call);
+    let mut probe = [0u8; 1];
+    tokio::select! {
+        response = &mut call => Some(response),
         _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
             source.cancel();
             let _ = (&mut call).await;

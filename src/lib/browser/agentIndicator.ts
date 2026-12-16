@@ -13,6 +13,21 @@ export interface AgentIndicatorView {
   notice: string | null;
 }
 
-export function indicatorView(_input: AgentIndicatorInput, _now: number): AgentIndicatorView {
-  return { pill: false, strip: false, chip: false, label: "", notice: null };
+export const INDICATOR_TAIL_MS = 3_000;
+const NOTICE_MAX = 80;
+
+export function indicatorView(input: AgentIndicatorInput, now: number): AgentIndicatorView {
+  const shown =
+    input.enabled && (input.state === "active" || now - input.lastActionAt <= INDICATOR_TAIL_MS);
+  const dialog = input.enabled ? input.dialog : undefined;
+  const message = dialog && dialog.message.length > NOTICE_MAX
+    ? `${dialog.message.slice(0, NOTICE_MAX)}…`
+    : dialog?.message;
+  return {
+    pill: shown,
+    strip: shown,
+    chip: shown,
+    label: shown ? "Agent is using this page" : "",
+    notice: dialog ? `A page dialog is held for the agent: ${message}` : null,
+  };
 }

@@ -695,8 +695,6 @@ impl BrowserWebviewRegistry {
         });
     }
 
-    // Phase-2 seam of FRI-691; only tests raise leases and pins today.
-    #[allow(dead_code)]
     pub fn set_agent_leases(&self, tab: &str, leases: u32) {
         self.with_slot(tab, |entry| entry.agent_leases = leases);
     }

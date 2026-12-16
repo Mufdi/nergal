@@ -259,5 +259,5 @@ async fn the_degraded_tool_list_equals_the_daemons_with_the_two_new_tools() {
         degraded["result"]["tools"],
         json!(crate::mcp::tool_definitions())
     );
-    assert_eq!(degraded["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(degraded["result"]["tools"].as_array().unwrap().len(), 35);
 }

@@ -1,8 +1,42 @@
-use serde_json::Value;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
 
+use serde_json::{Value, json};
+use tokio::sync::{OwnedMutexGuard, watch};
+use tokio::time::{Instant, sleep, timeout};
+
+use super::access::ActionGuard;
+use super::calls::{console_call, evaluate_call, runtime_call};
 use super::error::ToolError;
-use super::host::BrowserAgentHost;
+use super::host::{BrowserAgentHost, EngineCall, EngineValue, HostError};
+use super::shape::{shape_console, shape_evaluate, shape_snapshot};
+use super::stop::on_action_start;
+use super::tabs::{resolve_target, switch_target, tabs_list};
+use super::tools::{bool_arg, parse_navigation_url, string_arg, validate};
+use crate::browser_webview::host::HistoryAction;
+use crate::browser_webview::registry::LoadState;
 use crate::ctl::cancel::CancelToken;
+
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
+const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
+const COMMIT_WAIT: Duration = Duration::from_secs(5);
+const POPUP_WAIT: Duration = Duration::from_secs(1);
+const POLL: Duration = Duration::from_millis(50);
+const WAIT_POLL: Duration = Duration::from_millis(250);
+const TAB_POLL: Duration = Duration::from_millis(200);
+const DEFAULT_WAIT_MS: u64 = 10_000;
+const DEFAULT_EVALUATE_MS: u64 = 10_000;
+
+pub const MINIMIZED_HINT: &str = "The Nergal window is minimized or hidden; restore it.";
+
+const NO_LOAD: LoadState = LoadState {
+    loading: false,
+    load_seq: 0,
+    commit_seq: 0,
+    url_seq: 0,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImagePart {
@@ -16,14 +50,704 @@ pub struct ToolOutput {
     pub image: Option<ImagePart>,
 }
 
+impl ToolOutput {
+    fn of(json: Value) -> Self {
+        Self { json, image: None }
+    }
+}
+
 /// One tool call: permission, per-session lock, validation, target tab, the action and its
 /// timeouts. Every await ends early on Stop (the generation watch) and on `cancel`.
 pub async fn run_tool(
-    _host: &dyn BrowserAgentHost,
-    _session: &str,
-    _name: &str,
-    _args: &Value,
-    _cancel: &mut CancelToken,
+    host: &dyn BrowserAgentHost,
+    session: &str,
+    name: &str,
+    args: &Value,
+    cancel: &mut CancelToken,
 ) -> Result<ToolOutput, ToolError> {
-    Err(ToolError::new("", ""))
+    let admission = host
+        .access()
+        .admit(session)
+        .ok_or_else(ToolError::browser_access_disabled)?;
+    validate(name, args)?;
+    let mut run = Run {
+        host,
+        session,
+        generation: admission.generation,
+        rx: admission.rx,
+        cancel,
+        tab: None,
+    };
+    let lock = host.shared().session_lock(session);
+    let _held = run.lock(lock).await?;
+    let outcome = run.dispatch(name, args).await;
+    host.shared().kick();
+    outcome.map(ToolOutput::of)
+}
+
+struct Run<'a> {
+    host: &'a dyn BrowserAgentHost,
+    session: &'a str,
+    generation: u64,
+    rx: watch::Receiver<u64>,
+    cancel: &'a mut CancelToken,
+    tab: Option<String>,
+}
+
+fn tab_closed() -> ToolError {
+    ToolError::browser_unavailable("the tab was closed")
+}
+
+fn live_error(error: HostError) -> ToolError {
+    match error {
+        HostError::Unavailable(message) | HostError::Engine(message) => {
+            ToolError::browser_unavailable(message)
+                .with_hint("close a tab you no longer need, then call again")
+        }
+        other => host_error(other),
+    }
+}
+
+fn nav_error(error: HostError) -> ToolError {
+    match error {
+        HostError::Unavailable(message) | HostError::Engine(message) => {
+            ToolError::browser_unavailable(message)
+        }
+        other => host_error(other),
+    }
+}
+
+fn host_error(error: HostError) -> ToolError {
+    match error {
+        HostError::NoRuntime => ToolError::page_unresponsive("the page has no runtime yet"),
+        HostError::DocumentGone => {
+            ToolError::page_unresponsive("the page navigated during the action")
+        }
+        HostError::Engine(message) => ToolError::script_error(message),
+        HostError::Unavailable(message) => ToolError::browser_unavailable(message),
+    }
+}
+
+fn is_no_runtime(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .is_ok_and(|value| value["ok"] == false && value["error"] == "no_runtime")
+}
+
+fn runtime_value(value: EngineValue) -> Result<Value, ToolError> {
+    let EngineValue::Json(text) = value else {
+        return Err(ToolError::script_error("the page runtime returned nothing"));
+    };
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|_| ToolError::script_error("the page runtime returned invalid JSON"))?;
+    if parsed["ok"] == true {
+        return Ok(parsed);
+    }
+    let (reason, message) = match &parsed["error"] {
+        Value::String(reason) => (reason.as_str(), parsed["message"].as_str()),
+        Value::Object(error) => (
+            error.get("reason").and_then(Value::as_str).unwrap_or(""),
+            error.get("message").and_then(Value::as_str),
+        ),
+        _ => ("", None),
+    };
+    let message = message.unwrap_or(reason).to_string();
+    Err(match reason {
+        "stale_ref" => ToolError::stale_ref(message)
+            .with_hint("take a new browser_snapshot: refs live as long as their document"),
+        "not_actionable" => ToolError::not_actionable(message),
+        "invalid_args" => ToolError::invalid_args(message),
+        _ => ToolError::script_error(if message.is_empty() {
+            "the page runtime failed".to_string()
+        } else {
+            message
+        }),
+    })
+}
+
+fn engine_text(value: EngineValue) -> Result<String, ToolError> {
+    match value {
+        EngineValue::Json(text) => Ok(text),
+        EngineValue::Undefined => Err(ToolError::script_error("the page runtime returned nothing")),
+    }
+}
+
+impl<'a> Run<'a> {
+    async fn stopped(&mut self) -> ToolError {
+        loop {
+            tokio::select! {
+                changed = self.rx.changed() => {
+                    if changed.is_err()
+                        || *self.rx.borrow() != self.generation
+                        || !self.host.is_on(self.session)
+                    {
+                        return ToolError::stopped("the user stopped the agent")
+                            .with_hint("the browser permission is off; the user turns it on again");
+                    }
+                }
+                () = self.cancel.cancelled() => {
+                    return ToolError::stopped("the call was cancelled by the client");
+                }
+            }
+        }
+    }
+
+    async fn guard<T>(&mut self, work: impl Future<Output = T>) -> Result<T, ToolError> {
+        let host = self.host;
+        let watched = self.tab.clone();
+        // Callers that loop on a short sleep recreate the poller below before it ever fires.
+        if let Some(tab) = watched.as_deref()
+            && !host.tab_exists(tab)
+        {
+            return Err(tab_closed());
+        }
+        let closed = async move {
+            match watched {
+                Some(tab) => loop {
+                    sleep(TAB_POLL).await;
+                    if !host.tab_exists(&tab) {
+                        break;
+                    }
+                },
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            error = self.stopped() => Err(error),
+            () = closed => Err(tab_closed()),
+            out = work => Ok(out),
+        }
+    }
+
+    async fn lock(
+        &mut self,
+        lock: Arc<tokio::sync::Mutex<()>>,
+    ) -> Result<OwnedMutexGuard<()>, ToolError> {
+        let acquired = self.guard(timeout(LOCK_WAIT, lock.lock_owned())).await?;
+        let held = acquired.map_err(|_| {
+            ToolError::busy("another browser action of this session is still running")
+                .with_hint("wait for it to finish, then call again")
+        })?;
+        if *self.rx.borrow() != self.generation {
+            return Err(ToolError::stopped("the user stopped the agent"));
+        }
+        if !self.host.is_on(self.session) {
+            return Err(ToolError::browser_access_disabled());
+        }
+        Ok(held)
+    }
+
+    fn begin(&self, tab: Option<&str>) -> ActionGuard<'a> {
+        let host = self.host;
+        let guard = host.access().begin(self.session, tab);
+        on_action_start(host, host.access().now());
+        host.emit_state(self.session);
+        host.shared().kick();
+        guard
+    }
+
+    fn check_window(&self) -> Result<(), ToolError> {
+        if self.host.window_active() {
+            return Ok(());
+        }
+        Err(
+            ToolError::browser_unavailable("the Nergal window is minimized or hidden")
+                .with_hint(MINIMIZED_HINT),
+        )
+    }
+
+    fn target_tab(&self) -> Result<String, ToolError> {
+        let mirror = self.host.view(self.session);
+        let agent = self.host.shared().agent_tabs(self.session);
+        Ok(resolve_target(&mirror, &agent)?.tab_id)
+    }
+
+    async fn dispatch(&mut self, name: &str, args: &Value) -> Result<Value, ToolError> {
+        match name {
+            "browser_tabs" => self.tabs(args).await,
+            "browser_navigate" => self.navigate(args).await,
+            "browser_history" => self.history(args).await,
+            "browser_wait" => self.wait(args).await,
+            "browser_evaluate" => self.evaluate(args).await,
+            "browser_console" => self.console(args).await,
+            "browser_screenshot" | "browser_upload" | "browser_dialog" => {
+                Err(ToolError::browser_unavailable(format!(
+                    "{name} is not available in this build yet"
+                )))
+            }
+            _ => self.runtime_tool(name, args).await,
+        }
+    }
+
+    async fn prepare_tab(&mut self, tab: &str) -> Result<(), ToolError> {
+        let host = self.host;
+        self.guard(host.ensure_live(self.session, tab))
+            .await?
+            .map_err(live_error)?;
+        host.hold_lease(self.session, tab);
+        if !host.tab_exists(tab) {
+            return Err(tab_closed());
+        }
+        self.tab = Some(tab.to_string());
+        Ok(())
+    }
+
+    async fn ready(&mut self, tab: &str) -> Result<(), ToolError> {
+        let host = self.host;
+        let deadline = Instant::now() + COMMIT_WAIT;
+        loop {
+            if host
+                .load_state(tab)
+                .is_some_and(|state| state.commit_seq >= 1)
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(ToolError::page_unresponsive(
+                    "the page did not commit a document within 5 seconds",
+                ));
+            }
+            self.guard(sleep(POLL)).await?;
+        }
+    }
+
+    async fn wait_next_commit(&mut self, tab: &str) -> Result<(), ToolError> {
+        let host = self.host;
+        let base = host.load_state(tab).map_or(0, |state| state.commit_seq);
+        let deadline = Instant::now() + COMMIT_WAIT;
+        loop {
+            if host
+                .load_state(tab)
+                .is_some_and(|state| state.commit_seq > base)
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(ToolError::page_unresponsive(
+                    "the page did not finish loading within 5 seconds",
+                ));
+            }
+            self.guard(sleep(POLL)).await?;
+        }
+    }
+
+    fn unresponsive(&self, tab: &str, crash_before: u64, limit: Duration) -> ToolError {
+        if self.host.crash_seq(tab) != crash_before {
+            return ToolError::page_unresponsive("the page crashed");
+        }
+        let error = ToolError::page_unresponsive(format!(
+            "the page did not answer in {} seconds",
+            limit.as_secs().max(1)
+        ));
+        if self.host.minimized_state_reported() {
+            error
+        } else {
+            error.with_hint(MINIMIZED_HINT)
+        }
+    }
+
+    async fn engine(
+        &mut self,
+        tab: &str,
+        call: EngineCall,
+        limit: Duration,
+        runtime: bool,
+    ) -> Result<EngineValue, ToolError> {
+        let host = self.host;
+        let crash_before = host.crash_seq(tab);
+        let mut rerun = false;
+        loop {
+            let attempt = self
+                .guard(timeout(limit, host.call_async(tab, call.clone())))
+                .await?;
+            let Ok(result) = attempt else {
+                return Err(self.unresponsive(tab, crash_before, limit));
+            };
+            let result = match result {
+                Ok(EngineValue::Json(text)) if runtime && is_no_runtime(&text) => {
+                    Err(HostError::NoRuntime)
+                }
+                other => other,
+            };
+            match result {
+                Ok(value) => return Ok(value),
+                Err(HostError::NoRuntime) if !rerun => {
+                    rerun = true;
+                    self.wait_next_commit(tab).await?;
+                }
+                Err(HostError::DocumentGone) if host.crash_seq(tab) != crash_before => {
+                    return Err(ToolError::page_unresponsive("the page crashed"));
+                }
+                Err(error) => return Err(host_error(error)),
+            }
+        }
+    }
+
+    async fn enter_page(&mut self) -> Result<(String, ActionGuard<'a>), ToolError> {
+        self.check_window()?;
+        let tab = self.target_tab()?;
+        let guard = self.begin(Some(&tab));
+        self.prepare_tab(&tab).await?;
+        self.ready(&tab).await?;
+        let current = self.host.load_state(&tab).unwrap_or(NO_LOAD);
+        self.host.shared().swap_mark(self.session, &tab, current);
+        Ok((tab, guard))
+    }
+
+    async fn with_popup(&mut self, tab: &str, mut out: Value) -> Result<Value, ToolError> {
+        let host = self.host;
+        let opened = self
+            .guard(host.shared().wait_opened_tab(self.session, tab, POPUP_WAIT))
+            .await?;
+        if let Some(opened) = opened {
+            out["opened_tab"] = json!({"tab_id": opened.tab_id, "url": opened.url});
+        }
+        Ok(out)
+    }
+
+    async fn runtime_tool(&mut self, name: &str, args: &Value) -> Result<Value, ToolError> {
+        let (tab, _guard) = self.enter_page().await?;
+        let call = runtime_call_for(name, args);
+        let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
+        let out = if name == "browser_snapshot" {
+            let mut snapshot = shape_snapshot(&engine_text(value)?)?;
+            self.describe_page(&tab, &mut snapshot);
+            snapshot
+        } else {
+            action_result(runtime_value(value)?)
+        };
+        self.with_popup(&tab, out).await
+    }
+
+    fn describe_page(&self, tab: &str, result: &mut Value) {
+        let mirror_url = self
+            .host
+            .view(self.session)
+            .tabs
+            .iter()
+            .find(|entry| entry.tab_id == tab)
+            .map(|entry| (entry.url.clone(), entry.title.clone()));
+        let (url, title) = match self.host.page_info(tab) {
+            Some(info) => (info.url, info.title),
+            None => mirror_url.unwrap_or_default(),
+        };
+        result["tab_id"] = Value::String(tab.to_string());
+        result["origin"] = Value::String(origin_of(&url));
+        result["url"] = Value::String(url);
+        result["title"] = Value::String(title);
+    }
+
+    async fn evaluate(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let (tab, _guard) = self.enter_page().await?;
+        let limit = Duration::from_millis(
+            args.get("timeout_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_EVALUATE_MS),
+        );
+        let call = evaluate_call(string_arg(args, "code").unwrap_or_default());
+        let value = self.engine(&tab, call, limit, false).await?;
+        let out = match &value {
+            EngineValue::Json(text) => shape_evaluate(Some(text)),
+            EngineValue::Undefined => shape_evaluate(None),
+        };
+        self.with_popup(&tab, out).await
+    }
+
+    async fn console(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let (tab, _guard) = self.enter_page().await?;
+        let Some(recorder) = self.host.console_recorder(&tab) else {
+            return Err(ToolError::browser_unavailable(
+                "the console recorder is not installed on this page",
+            ));
+        };
+        let call = console_call(&recorder, args);
+        let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
+        shape_console(&engine_text(value)?)
+    }
+
+    async fn wait(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let ms = args
+            .get("ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_WAIT_MS);
+        let query = json!({
+            "text": args.get("text").cloned().unwrap_or(Value::Null),
+            "text_gone": args.get("text_gone").cloned().unwrap_or(Value::Null),
+            "selector": args.get("selector").cloned().unwrap_or(Value::Null),
+        });
+        let wants_find = ["text", "text_gone", "selector"]
+            .iter()
+            .any(|key| args.get(key).is_some());
+        let wants_load = bool_arg(args, "load", false);
+        if !wants_find && !wants_load {
+            let _guard = self.begin(None);
+            self.guard(sleep(Duration::from_millis(ms))).await?;
+            return Ok(json!({"ok": true, "waited_ms": ms}));
+        }
+
+        self.check_window()?;
+        let tab = self.target_tab()?;
+        let guard = self.begin(Some(&tab));
+        self.prepare_tab(&tab).await?;
+        self.ready(&tab).await?;
+        let current = self.host.load_state(&tab).unwrap_or(NO_LOAD);
+        let previous = self
+            .host
+            .shared()
+            .swap_mark(self.session, &tab, current)
+            .unwrap_or(current);
+        let started = Instant::now();
+        let limit = Duration::from_millis(ms);
+        loop {
+            let mut met = true;
+            if wants_load {
+                let seq = self.host.load_state(&tab).map_or(0, |s| s.load_seq);
+                met &= seq > previous.load_seq;
+            }
+            if wants_find && met {
+                let call = runtime_call("find", vec![("query", query.clone())]);
+                let value = self.engine(&tab, call, ACTION_TIMEOUT, true).await?;
+                met &= runtime_value(value)?["met"] == true;
+            }
+            let waited = started.elapsed();
+            if met {
+                let out = json!({"ok": true, "waited_ms": waited.as_millis() as u64});
+                drop(guard);
+                return Ok(out);
+            }
+            if waited >= limit {
+                return Err(ToolError::wait_timeout(format!(
+                    "the condition did not hold within {ms} ms"
+                )));
+            }
+            self.guard(sleep(WAIT_POLL.min(limit - waited))).await?;
+        }
+    }
+
+    async fn await_load(&mut self, tab: &str, mark: LoadState) -> Result<bool, ToolError> {
+        let host = self.host;
+        let crash_before = host.crash_seq(tab);
+        let started = Instant::now();
+        let mut committed_at: Option<Instant> = None;
+        loop {
+            if let Some(state) = host.load_state(tab) {
+                if state.load_seq > mark.load_seq {
+                    return Ok(true);
+                }
+                if state.commit_seq > mark.commit_seq {
+                    committed_at.get_or_insert_with(Instant::now);
+                } else if state.url_seq > mark.url_seq {
+                    return Ok(true);
+                }
+            }
+            if let Some(at) = committed_at
+                && at.elapsed() >= NAVIGATE_TIMEOUT
+            {
+                return Ok(false);
+            }
+            if committed_at.is_none() && started.elapsed() >= NAVIGATE_TIMEOUT {
+                return Err(self.unresponsive(tab, crash_before, NAVIGATE_TIMEOUT));
+            }
+            if host.crash_seq(tab) != crash_before {
+                return Err(ToolError::page_unresponsive("the page crashed"));
+            }
+            self.guard(sleep(POLL)).await?;
+        }
+    }
+
+    fn loaded_page(&self, tab: &str, loaded: bool) -> Value {
+        let (url, title) = match self.host.page_info(tab) {
+            Some(info) => (info.url, info.title),
+            None => (String::new(), String::new()),
+        };
+        json!({"ok": true, "tab_id": tab, "url": url, "title": title, "loaded": loaded})
+    }
+
+    async fn open_in_new_tab(&mut self, url: &str) -> Result<Value, ToolError> {
+        let host = self.host;
+        let guard = self.begin(None);
+        let tab = self
+            .guard(host.tab_open(self.session, url))
+            .await?
+            .map_err(nav_error)?;
+        guard.retarget(&tab);
+        host.shared().set_target(self.session, &tab, true);
+        self.prepare_tab(&tab).await?;
+        let loaded = self.await_load(&tab, NO_LOAD).await?;
+        Ok(self.loaded_page(&tab, loaded))
+    }
+
+    async fn navigate(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let url = parse_navigation_url(string_arg(args, "url").unwrap_or_default())?;
+        self.open_or_navigate(url, bool_arg(args, "new_tab", false))
+            .await
+    }
+
+    async fn open_or_navigate(&mut self, url: url::Url, new_tab: bool) -> Result<Value, ToolError> {
+        if self.host.app_origin_blocked(&url) {
+            return Err(ToolError::origin_blocked(
+                "the Nergal app origin is not reachable from the browser tools",
+            ));
+        }
+        self.check_window()?;
+        let existing = if new_tab {
+            None
+        } else {
+            match self.target_tab() {
+                Ok(tab) => Some(tab),
+                Err(error) if error.reason == "no_browser_tab" => None,
+                Err(error) => return Err(error),
+            }
+        };
+        let Some(tab) = existing else {
+            return self.open_in_new_tab(url.as_str()).await;
+        };
+        let host = self.host;
+        let _guard = self.begin(Some(&tab));
+        self.prepare_tab(&tab).await?;
+        let mark = host.load_state(&tab).unwrap_or(NO_LOAD);
+        host.shared().swap_mark(self.session, &tab, mark);
+        self.guard(host.navigate(&tab, url.as_str()))
+            .await?
+            .map_err(nav_error)?;
+        let loaded = self.await_load(&tab, mark).await?;
+        Ok(self.loaded_page(&tab, loaded))
+    }
+
+    async fn history(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let action = match string_arg(args, "action") {
+            Some("back") => HistoryAction::Back,
+            Some("forward") => HistoryAction::Forward,
+            _ => HistoryAction::Reload,
+        };
+        self.check_window()?;
+        let tab = self.target_tab()?;
+        let host = self.host;
+        let _guard = self.begin(Some(&tab));
+        self.prepare_tab(&tab).await?;
+        let mark = host.load_state(&tab).unwrap_or(NO_LOAD);
+        host.shared().swap_mark(self.session, &tab, mark);
+        self.guard(host.history(&tab, action))
+            .await?
+            .map_err(nav_error)?;
+        let loaded = self.await_load(&tab, mark).await?;
+        Ok(self.loaded_page(&tab, loaded))
+    }
+
+    async fn tabs(&mut self, args: &Value) -> Result<Value, ToolError> {
+        let host = self.host;
+        let shared = host.shared();
+        let mirror = host.view(self.session);
+        match string_arg(args, "action") {
+            Some("list") => Ok(tabs_list(&mirror, &shared.agent_tabs(self.session))),
+            Some("open") => {
+                let url = parse_navigation_url(string_arg(args, "url").unwrap_or_default())?;
+                self.open_or_navigate(url, true).await
+            }
+            Some("switch") => {
+                let id = string_arg(args, "tab_id").unwrap_or_default();
+                let mut tabs = shared.agent_tabs(self.session);
+                switch_target(&mirror, &mut tabs, id)?;
+                shared.set_target(self.session, id, false);
+                Ok(json!({"ok": true, "tab_id": id}))
+            }
+            _ => {
+                let id = string_arg(args, "tab_id").unwrap_or_default();
+                if !mirror.tabs.iter().any(|tab| tab.tab_id == id) {
+                    return Err(ToolError::tab_not_found(format!(
+                        "this session has no tab `{id}`"
+                    ))
+                    .with_hint("call browser_tabs with action list to see the tab ids"));
+                }
+                self.guard(host.tab_close(self.session, id))
+                    .await?
+                    .map_err(nav_error)?;
+                shared.forget_tab(self.session, id);
+                Ok(json!({"ok": true, "tab_id": id}))
+            }
+        }
+    }
+}
+
+fn origin_of(url: &str) -> String {
+    url::Url::parse(url)
+        .map(|parsed| crate::browser::loggable_url(&parsed))
+        .unwrap_or_default()
+}
+
+fn action_result(parsed: Value) -> Value {
+    let mut out = json!({"ok": true});
+    if let Some(fired) = parsed["fired"].as_array() {
+        let names: Vec<Value> = fired
+            .iter()
+            .filter_map(Value::as_str)
+            .take(32)
+            .map(|name| Value::String(name.chars().take(40).collect()))
+            .collect();
+        out["fired"] = Value::Array(names);
+    }
+    out
+}
+
+fn runtime_call_for(name: &str, args: &Value) -> EngineCall {
+    let get = |key: &str| args.get(key).cloned().unwrap_or(Value::Null);
+    match name {
+        "browser_snapshot" => runtime_call(
+            "snapshot",
+            vec![("opts", json!({"text": bool_arg(args, "text", true)}))],
+        ),
+        "browser_click" => runtime_call(
+            "click",
+            vec![
+                ("ref", get("ref")),
+                (
+                    "opts",
+                    json!({
+                        "button": string_arg(args, "button").unwrap_or("left"),
+                        "double": bool_arg(args, "double", false),
+                    }),
+                ),
+            ],
+        ),
+        "browser_hover" => runtime_call("hover", vec![("ref", get("ref"))]),
+        "browser_type" => runtime_call(
+            "type",
+            vec![
+                ("ref", get("ref")),
+                ("text", get("text")),
+                (
+                    "opts",
+                    json!({
+                        "append": bool_arg(args, "append", false),
+                        "submit": bool_arg(args, "submit", false),
+                    }),
+                ),
+            ],
+        ),
+        "browser_fill" => runtime_call(
+            "fill",
+            vec![
+                ("fields", get("fields")),
+                ("submit", json!(bool_arg(args, "submit", false))),
+            ],
+        ),
+        "browser_select" => {
+            let values = match args.get("values") {
+                Some(values) => values.clone(),
+                None => json!([get("value")]),
+            };
+            runtime_call("select", vec![("ref", get("ref")), ("values", values)])
+        }
+        "browser_press_key" => {
+            runtime_call("press", vec![("key", get("key")), ("ref", get("ref"))])
+        }
+        "browser_scroll" => runtime_call(
+            "scroll",
+            vec![("ref", get("ref")), ("direction", get("direction"))],
+        ),
+        _ => runtime_call(
+            "drag",
+            vec![("from", get("from_ref")), ("to", get("to_ref"))],
+        ),
+    }
 }

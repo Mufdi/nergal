@@ -42,8 +42,7 @@ const RESERVED_SHORTCUTS: &[(&str, &str)] = &[
     // the browser toolbar button.
 ];
 
-#[allow(dead_code)]
-pub const BROWSER_AGENT_STOP_CHORD: &str = "";
+pub const BROWSER_AGENT_STOP_CHORD: &str = "ctrl+alt+shift+period";
 
 const ALLOWED_SCHEMES: &[&str] = &["http", "https"];
 const ABOUT_BLANK: &str = "about:blank";
@@ -150,6 +149,34 @@ pub async fn browser_unregister_shortcuts(app: AppHandle) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+/// A global shortcut because the stop has to work while another window has the keyboard, which
+/// is exactly when the agent is driving a page the user is not looking at.
+pub fn agent_stop_chord_register(
+    app: &AppHandle,
+    on_press: impl Fn() + Send + Sync + 'static,
+) -> Result<(), String> {
+    let manager = app.global_shortcut();
+    let shortcut: Shortcut = BROWSER_AGENT_STOP_CHORD
+        .parse()
+        .map_err(|e| format!("invalid shortcut {BROWSER_AGENT_STOP_CHORD}: {e}"))?;
+    let _ = manager.unregister(shortcut);
+    manager
+        .on_shortcut(shortcut, move |_app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                on_press();
+            }
+        })
+        .map_err(|e| format!("register {BROWSER_AGENT_STOP_CHORD} failed: {e}"))
+}
+
+pub fn agent_stop_chord_unregister(app: &AppHandle) {
+    if let Ok(shortcut) = BROWSER_AGENT_STOP_CHORD.parse::<Shortcut>()
+        && let Err(e) = app.global_shortcut().unregister(shortcut)
+    {
+        tracing::warn!("unregister {BROWSER_AGENT_STOP_CHORD} failed: {e}");
+    }
 }
 
 fn basename(p: &str) -> &str {

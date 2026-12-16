@@ -83,7 +83,7 @@ async fn the_tool_list_is_unchanged() {
 
     assert_eq!(
         resp.result.unwrap()["tools"].as_array().map(Vec::len),
-        Some(17)
+        Some(35)
     );
 }
 

@@ -1,3 +1,4 @@
+import { startBrowserAgentBridge } from "@/stores/browserAgent";
 import { useEffect, useMemo, useRef } from "react";
 import { useAtomValue, useStore } from "jotai";
 import { invoke, subscribe } from "@/lib/tauri";
@@ -414,10 +415,12 @@ export function useBrowserChildViews(panelShown: boolean): void {
       if (store.get(leaderPendingAtom) === null) clearLeaderOrigin();
     });
     const unsubscribeEvents = registerBrowserListeners(store);
+    const unsubscribeAgent = startBrowserAgentBridge(store);
     return () => {
       unsubscribeLeader();
       unsubscribePending();
       unsubscribeEvents();
+      unsubscribeAgent();
     };
   }, [store]);
 }

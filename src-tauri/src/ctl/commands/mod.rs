@@ -1,5 +1,6 @@
 pub mod agent_control;
 pub mod blocking;
+pub mod browser_access;
 pub mod common;
 pub mod git_files;
 pub mod layout;

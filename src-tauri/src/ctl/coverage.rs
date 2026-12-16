@@ -494,6 +494,30 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ("linear_request_closure_token", Coverage::Pending("FRI-690")),
     ("linear_execute_gated_write", Coverage::Pending("FRI-690")),
     ("linear_verify_comment_landed", Coverage::Pending("FRI-690")),
+    (
+        "browser_agent_access_set",
+        Coverage::Covered("browser.access-set"),
+    ),
+    (
+        "browser_agent_access_get",
+        Coverage::NotAgentFacing("the toolbar reads the permission of its own session"),
+    ),
+    (
+        "browser_agent_stop",
+        Coverage::NotAgentFacing("the user's kill switch; an agent never revokes itself"),
+    ),
+    (
+        "browser_agent_session_closed",
+        Coverage::NotAgentFacing("prune hook of a permanently closed session"),
+    ),
+    (
+        "browser_agent_view_set",
+        Coverage::NotAgentFacing("the window mirrors its browser tabs for the agent tools"),
+    ),
+    (
+        "browser_agent_tab_opened",
+        Coverage::NotAgentFacing("the window reports a tab it opened for an agent popup"),
+    ),
     ("browser_validate_url", Coverage::Pending("FRI-690")),
     ("browser_get_listening_ports", Coverage::Pending("FRI-690")),
     (
@@ -685,6 +709,10 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     (
         "browser-focus-url",
         Coverage::NotAgentFacing("focus or navigation inside the window"),
+    ),
+    (
+        "browser-agent-stop",
+        Coverage::NotAgentFacing("the user's kill switch for the agent's browser access"),
     ),
     ("toggle-file-picker", Coverage::Covered("ui.action")),
     ("toggle-activity", Coverage::Covered("ui.action")),

@@ -52,7 +52,7 @@ fn the_tool_list_holds_the_two_new_tools_besides_the_fifteen() {
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
 
-    assert_eq!(names.len(), 17, "{names:?}");
+    assert_eq!(names.len(), 35, "{names:?}");
     assert!(names.contains(&"ctl".to_string()));
     assert!(names.contains(&"ctl_help".to_string()));
 }

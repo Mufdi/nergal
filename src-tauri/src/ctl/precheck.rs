@@ -12,6 +12,8 @@ use crate::mcp::worktree_sessions::{RequestKind, session_escalates};
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
 
+const BROWSER_GRANT: &str = "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace.";
+
 const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
 
 const BOTH_REASONS: &str = "The target session runs without approval prompts, and the text starts with `!`, `/` or `#`, so the target agent runs it as a command with no further check.";
@@ -129,7 +131,7 @@ pub async fn run(
         Precheck::DeleteWorkspace => delete_workspace(ctx, args).await,
         Precheck::UiAction => ui_action(ctx, args).await,
         Precheck::RenameSession => rename_session(ctx, caller, args),
-        Precheck::BrowserAccess => Ok(PrecheckOutcome::default()),
+        Precheck::BrowserAccess => browser_access(ctx, caller, args),
         Precheck::FrontendReady
         | Precheck::ResolveSession
         | Precheck::ResolvePath
@@ -418,6 +420,29 @@ async fn delete_session(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOut
             vec![detail("Terminal", terminal)],
         ]
         .concat(),
+        ..Default::default()
+    })
+}
+
+fn browser_access(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+) -> Result<PrecheckOutcome, CtlError> {
+    let session_id = super::commands::resolve::session_id_of(caller, args)?;
+    let session = super::commands::common::session_row(ctx, &session_id)?;
+    let turning_on = args.get("enabled") == Some(&Value::Bool(true));
+    if !turning_on || ctx.ctl.browser.is_on(&session.id) {
+        return Ok(PrecheckOutcome::default());
+    }
+    Ok(PrecheckOutcome {
+        force_destructive: Some(BROWSER_GRANT),
+        details: vec![
+            detail("Session", &format!("{} ({})", session.name, session.id)),
+            full_text_detail("Grant", BROWSER_GRANT),
+        ],
+        pin_session: Some(session.id),
+        always_ask: true,
         ..Default::default()
     })
 }

@@ -28,6 +28,16 @@ import {
   localhostPortsAtom,
 } from "@/stores/browser";
 import { invoke } from "@/lib/tauri";
+import { indicatorView } from "@/lib/browser/agentIndicator";
+import { toggleCaption } from "@/lib/browser/agentCopy";
+import {
+  browserAgentStateAtom,
+  loadAgentAccess,
+  setAgentAccessAction,
+  stopAgentAction,
+} from "@/stores/browserAgent";
+import { appStore } from "@/stores/jotaiStore";
+import { Switch } from "@/components/ui/switch";
 import { visiblePorts } from "@/lib/browser/portsList";
 import { colorToggleVisible, effectiveRender } from "@/lib/browser/renderBackend";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
@@ -54,6 +64,14 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
   const reload = useSetAtom(browserReloadAction);
   const setMode = useSetAtom(browserSetModeAction);
   const setColorScheme = useSetAtom(browserSetColorSchemeAction);
+  const agentState = useAtomValue(browserAgentStateAtom)[sessionId];
+  const setAgentAccess = useSetAtom(setAgentAccessAction);
+  const stopAgent = useSetAtom(stopAgentAction);
+  const agentView = agentState ? indicatorView(agentState, Date.now()) : null;
+
+  useEffect(() => {
+    void loadAgentAccess(appStore, sessionId).catch(() => {});
+  }, [sessionId]);
 
   const url = activeTab?.url ?? "";
   const tabId = activeTab?.id ?? null;
@@ -227,6 +245,33 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
           </TooltipContent>
         ) : null}
       </Tooltip>
+      {agentView?.pill && (
+        <button
+          type="button"
+          onClick={() => void stopAgent(sessionId).catch(() => {})}
+          className="nergal-focus-ring flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 text-[10px] text-primary hover:bg-primary/25"
+        >
+          {agentView.label}
+          <span className="font-medium uppercase tracking-wider">Stop</span>
+        </button>
+      )}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[10px] text-muted-foreground hover:bg-secondary/60" />
+          }
+        >
+          <Switch
+            checked={agentState?.enabled ?? false}
+            onCheckedChange={(enabled) => void setAgentAccess({ sessionId, enabled }).catch(() => {})}
+            aria-label="Agent access"
+          />
+          Agent access
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-64 text-[10px]">
+          {toggleCaption()}
+        </TooltipContent>
+      </Tooltip>
       {colorToggleVisible(render) && (
         <ToolbarButton
           title={colorScheme === "dark" ? "Switch to light" : "Switch to dark"}
@@ -249,6 +294,19 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         {mode === "dock" ? <ExternalLink size={14} /> : <Minimize2 size={14} />}
       </ToolbarButton>
     </div>
+    {agentState?.enabled && (
+      <div className="border-b border-border/60 bg-card/60 px-3 py-1 text-[10px] text-muted-foreground">
+        {toggleCaption()}
+      </div>
+    )}
+    {agentView?.notice && (
+      <div
+        role="status"
+        className="border-b border-border/60 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground"
+      >
+        {agentView.notice}
+      </div>
+    )}
     {notice && (
       <div
         role="status"

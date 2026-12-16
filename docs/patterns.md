@@ -79,7 +79,7 @@ opens a tmux/vim-style second-key namespace for anything that doesn't earn a
 Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
 `leader b`, cross-session `leader x`, files `leader shift+f`), git actions (`leader p/m/r`), session
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
-(`leader s` scratchpad, `leader o` ports, `leader h` notifications, `leader d`
+(`leader s` scratchpad, `leader o` ports, `leader k` stop the browser agent, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
 `leader g` focus the worktree-request popup), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next

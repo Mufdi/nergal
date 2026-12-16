@@ -21,6 +21,12 @@ pub fn record(db: &SharedDb, host: &dyn CtlHost, entry: ActivityEntry) -> Option
     payload["read_only"] = json!(registry::read_only(
         payload["command"].as_str().unwrap_or("")
     ));
+    if payload["command"]
+        .as_str()
+        .is_some_and(|command| command.starts_with("browser_"))
+    {
+        payload["source"] = json!("browser");
+    }
     host.emit("ctl:activity", payload);
     Some(id)
 }

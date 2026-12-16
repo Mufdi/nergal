@@ -35,6 +35,7 @@ import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseA
 import { invoke as invokeCmd } from "@/lib/tauri";
 import { scratchpadOpenAtom } from "./scratchpad";
 import { browserToggleModeAction, localhostPortsAtom, portsPopoverOpenAtom } from "./browser";
+import { stopIndicatedAgentsAction } from "./browserAgent";
 import { notificationHistoryOpenAtom } from "./notifications";
 import { obsidianEnabledAtom } from "./obsidian";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -592,6 +593,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
     s.set(portsPopoverOpenAtom, (p) => !p);
   } },
+  { id: "browser-agent-stop", label: "Stop Browser Agent", keys: "leader k", category: "panel", group: "surfaces", keywords: ["browser", "agent", "stop", "revoke", "access", "kill"], handler: () => { void store().set(stopIndicatedAgentsAction).catch(() => {}); } },
   { id: "toggle-notifications", label: "Toggle Notification History", keys: "leader h", category: "navigation", group: "surfaces", keywords: ["notifications", "history", "toasts", "alerts", "log", "bell"], handler: () => store().set(notificationHistoryOpenAtom, (p) => !p) },
   { id: "toggle-reading-mode", label: "Toggle Reading Mode", keys: "leader f", category: "navigation", group: "surfaces", keywords: ["reading", "read", "focus", "width", "narrow", "column", "zen"], handler: () => toggleReadingMode(store(), store().get(focusZoneAtom)) },
   { id: "nav-up", label: "Navigate Up", keys: "alt+arrowup", category: "navigation", keywords: ["navigate", "up", "item"], scope: "app", handler: () => navigateItems("up") },

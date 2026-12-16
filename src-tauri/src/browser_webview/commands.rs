@@ -285,7 +285,7 @@ pub fn handle_crash(env: &BrowserEnv, tab_id: &str, now: Instant) -> Result<Cras
     Ok(action)
 }
 
-struct TauriEmitter(AppHandle);
+pub(crate) struct TauriEmitter(pub(crate) AppHandle);
 
 impl EventEmitter for TauriEmitter {
     fn emit_to(&self, target: &str, event: &str, payload: serde_json::Value) {
@@ -295,7 +295,7 @@ impl EventEmitter for TauriEmitter {
     }
 }
 
-pub(super) fn env_from(app: &AppHandle) -> Result<BrowserEnv, String> {
+pub(crate) fn env_from(app: &AppHandle) -> Result<BrowserEnv, String> {
     let registry = app
         .try_state::<Arc<BrowserWebviewRegistry>>()
         .ok_or("browser webview registry is not managed")?;

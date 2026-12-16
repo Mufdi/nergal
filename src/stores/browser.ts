@@ -196,9 +196,37 @@ export const browserNewTabAction = atom(
   },
 );
 
+// Synchronous so the caller gets the id back before the next mirror push; the backend validates the URL again before it loads.
+function agentTabUrl(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("invalid_args");
+  }
+  return url;
+}
+
 export const browserAgentOpenTabAction = atom(
   null,
-  (_get, _set, _params: { sessionId: string; url: string }): string => "",
+  (_get, set, params: { sessionId: string; url: string }): string => {
+    const url = agentTabUrl(params.url);
+    const newTab: BrowserTab = {
+      id: makeTabId(),
+      url,
+      back: [],
+      forward: [],
+      reloadKey: 0,
+      cacheBust: 0,
+      label: deriveLabel(url),
+    };
+    set(browserSessionsAtom, (prev) =>
+      updateSession(prev, params.sessionId, (state) => ({
+        ...state,
+        tabs: [...state.tabs, newTab],
+        activeTabId: state.activeTabId ?? newTab.id,
+      })),
+    );
+    return newTab.id;
+  },
 );
 
 export const browserCloseTabAction = atom(

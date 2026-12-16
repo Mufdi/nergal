@@ -517,7 +517,7 @@ async fn run_call(
     let args = &pinned;
     if !destructive && checked.force_destructive.is_some() {
         destructive = true;
-        if stored.free_mode {
+        if stored.free_mode && !checked.always_ask {
             confirm = false;
             confirmation_if_run = authorize::Confirmation::FreeMode;
         } else {
@@ -547,7 +547,7 @@ async fn run_call(
                 wait
             }
         };
-        let kind = if spec.name == "agent-control.set" {
+        let kind = if matches!(spec.name, "agent-control.set" | "browser.access-set") {
             confirm_gate::ConfirmKind::Switch
         } else {
             confirm_gate::ConfirmKind::Destructive
@@ -770,6 +770,7 @@ async fn dispatch(
         "ui.actions" => Ok(ui_actions::list()),
         "ui.action" => ui_actions::run(ctx, args).await,
         "activity.list" => agent_control::activity_list(ctx, args),
+        "browser.access-set" => commands::browser_access::set(ctx, caller, args, confirmed),
         _ if let Some(done) =
             commands::git_files::dispatch(spec.name, ctx, caller, args, pin, confirmed).await =>
         {

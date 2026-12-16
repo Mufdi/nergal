@@ -15,6 +15,7 @@ export function shouldToast(
   now: number,
 ): ToastDecision {
   if (event.type === "switch-changed") return { toast: true, lastRefusedToastAt };
+  if (event.source === "browser") return { toast: false, lastRefusedToastAt };
   if (event.outcome === "refused") {
     const last = lastRefusedToastAt[event.caller_label];
     if (last !== undefined && now - last < REFUSED_TOAST_WINDOW_MS) {

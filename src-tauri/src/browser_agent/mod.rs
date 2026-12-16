@@ -1,5 +1,7 @@
 pub mod access;
 pub mod activity;
+pub mod app_host;
+pub mod calls;
 pub mod commands;
 pub mod error;
 pub mod hooks;
@@ -11,6 +13,8 @@ pub mod shape;
 pub mod shared;
 pub mod stop;
 pub mod tabs;
+pub mod tauri_commands;
+pub mod tools;
 
 // The fake records every host call, and some recorded fields are asserted by no test.
 #[cfg(test)]

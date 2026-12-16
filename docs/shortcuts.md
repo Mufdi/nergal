@@ -133,6 +133,12 @@ part of the nergal/agent dispute this switch arbitrates:
   is a deliberate survivor here even though the *global* zen shortcut moved to
   `leader 0`: it's a different mechanism (OS-level bypass, iframe-scoped) kept
   alive specifically because the registry can't reach the iframe.
+- **Browser agent stop**: `leader k` (`browser-agent-stop`) turns the agent
+  permission off for every session whose browser indicator is showing, the same
+  as the Stop button in the pill and the status-bar chip. The OS-level chord
+  `Ctrl+Alt+Shift+.` is registered by the backend only while an agent action
+  runs; on Wayland the grab may not fire, so the pill, the chip and `leader k`
+  are the guaranteed paths. It is not in the frontend registry.
 
 ## Leader mechanics summary
 

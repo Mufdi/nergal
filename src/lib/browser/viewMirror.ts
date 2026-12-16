@@ -12,6 +12,14 @@ export interface ViewMirror {
   tabs: MirrorTab[];
 }
 
-export function buildMirror(_state: BrowserSessionState): ViewMirror {
-  return { active_tab_id: null, tabs: [] };
+export function buildMirror(state: BrowserSessionState): ViewMirror {
+  return {
+    active_tab_id: state.activeTabId,
+    tabs: state.tabs.map((t) => ({
+      tab_id: t.id,
+      url: t.url,
+      title: t.title ?? "",
+      render: t.render ?? "webview",
+    })),
+  };
 }

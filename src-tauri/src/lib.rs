@@ -517,7 +517,6 @@ pub fn run() {
         .manage(agent_state.clone())
         .manage(worktree_gate.clone())
         .manage(Arc::new(browser_webview::registry::BrowserWebviewRegistry::new()))
-        .manage(Arc::new(browser_webview::hooks::NoHooks) as Arc<dyn browser_webview::hooks::ChildHooks>)
         .manage(ScratchpadState::new(scratchpad_root.clone()))
         .manage(crate::obsidian::templates_watcher::TemplatesWatcherState::new())
         .manage(crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState::new())
@@ -829,6 +828,12 @@ pub fn run() {
             // Live preview browser
             browser::browser_validate_url,
             browser::browser_get_listening_ports,
+            browser_agent::tauri_commands::browser_agent_access_set,
+            browser_agent::tauri_commands::browser_agent_access_get,
+            browser_agent::tauri_commands::browser_agent_stop,
+            browser_agent::tauri_commands::browser_agent_session_closed,
+            browser_agent::tauri_commands::browser_agent_view_set,
+            browser_agent::tauri_commands::browser_agent_tab_opened,
             browser::browser_register_shortcuts,
             browser::browser_unregister_shortcuts,
             browser::port_process_info,
@@ -910,6 +915,22 @@ pub fn run() {
             }
 
             let app_handle = app.handle().clone();
+            let ctl_host = std::sync::Arc::new(crate::ctl::app_host::AppCtlHost::new(
+                app_handle.clone(),
+                ctl_bridge.clone(),
+            ));
+            let browser_shared = Arc::new(browser_agent::shared::BrowserAgentShared::new());
+            app.manage(Arc::new(browser_agent::hooks::BrowserAgentHooks::new(
+                browser_shared.clone(),
+                Arc::new(browser_webview::commands::TauriEmitter(app_handle.clone())),
+            )) as Arc<dyn browser_webview::hooks::ChildHooks>);
+            let browser_host = Arc::new(browser_agent::app_host::AppBrowserAgentHost::new(
+                app_handle.clone(),
+                browser_shared,
+                ctl_host.clone(),
+            ));
+            app.manage(browser_host.clone());
+            browser_agent::app_host::AppBrowserAgentHost::spawn_ticker(browser_host.clone());
             // Always compute the socket path from the per-user IPC dir resolver
             // (keyed off getuid(), never stored in config). This guarantees that
             // both the GUI (bind) and the CLI hooks (connect) derive the identical
@@ -996,20 +1017,19 @@ pub fn run() {
                 let mcp_app = app_handle.clone();
                 let mcp_worktree_gate = worktree_gate.clone();
                 let mcp_plans = plan_state.clone();
-                let mcp_ctl_bridge = ctl_bridge.clone();
+                let mcp_ctl_host = ctl_host.clone();
+                let mcp_browser = browser_host.clone();
                 tauri::async_runtime::spawn(async move {
                     let path = crate::mcp::socket_path();
                     match crate::platform::PlatformListener::bind(&path) {
                         Ok(listener) => {
                             let ctx = crate::mcp::DaemonContext {
                                 ctl: crate::ctl::CtlRuntime::new(
-                                    std::sync::Arc::new(crate::ctl::app_host::AppCtlHost::new(
-                                        mcp_app.clone(),
-                                        mcp_ctl_bridge,
-                                    )),
+                                    mcp_ctl_host,
                                     crate::config::ConfigHandle::app(),
                                     crate::ctl::caller::default_proc_info(),
                                 )
+                                .with_browser(mcp_browser)
                                 .with_side_effects(std::sync::Arc::new(
                                     crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
                                 ))

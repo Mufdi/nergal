@@ -88,6 +88,12 @@
       "at": "2026-12-16T21:30:00",
       "tool": "subagent prompt rules",
       "notes": "red-702, fixer-701-r3, build-702 and fixer-702-r4 all used heredocs (and fixer-701-r3 cat >>) although every brief forbids them; no hook blocks a heredoc unless its text trips block-secret-reads. The rule is not enforced and is ignored about 4 times in 5."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T21:50:00",
+      "tool": "Grep tool in subagents",
+      "notes": "fixer-702-r5 (general-purpose sonnet) reported the Grep tool was not available in its session and fell back to grep through Bash (which the rtk hook rewrites)."
     }
   ]
 }

@@ -12,9 +12,9 @@ a7359fb7b06cd427cb21d96556e3d6ee8ccfb541  src-tauri/src/browser_agent/tabs_tests
 c0d5062d010a3d89ee34d1492f3587487d1c5335  src-tauri/src/mcp/browser_tools_tests.rs
 22f882972348a63debe32bea8e47c1f221f61303  src-tauri/src/mcp/annotations_tests.rs
 b365318ecef9828a85415864013b3b208fe20ff9  src-tauri/src/ctl/authorize_tests.rs
-92504541ea4790205d9b9cc0948646497f5f1fde  src-tauri/src/ctl/precheck_tests.rs
+1fe3ed0927be1da01864fb7cc8450e7cdada4001  src-tauri/src/ctl/precheck_tests.rs
 fc9dd7d9f53bde7ec44fdce241a7f8753af311bd  src-tauri/src/ctl/registry_tests.rs
-5e0e0007157df1c8baf33455765c43a1309a474e  src-tauri/src/ctl/commands/browser_access_tests.rs
+fe349335523ee2b9530531c9bcb09417cda18bf9  src-tauri/src/ctl/commands/browser_access_tests.rs
 71da6cac7cb1a37c935fbba4d08fee913211e0c4  src/stores/browserAgentOpenTab.test.ts
 bca79d92d6d3c822a9abe777beff6cc6edd48098  src/lib/browser/agentIndicator.test.ts
 0c8ce113e3c946b1254c776b363a587769aef7c1  src/lib/browser/agentCopy.test.ts

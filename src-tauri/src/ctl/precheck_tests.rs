@@ -226,7 +226,9 @@ mod browser_access {
 
         assert_eq!(
             out.force_destructive,
-            Some("It gives this agent control of the browser pages of this session; the Grant line says what that covers.")
+            Some(
+                "It gives this agent control of the browser pages of this session; the Grant line says what that covers."
+            )
         );
         assert!(out.always_ask, "free mode must not skip this dialog");
         assert_eq!(out.pin_session.as_deref(), Some("api-fix-id"));

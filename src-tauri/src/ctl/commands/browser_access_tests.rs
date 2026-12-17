@@ -220,7 +220,9 @@ async fn the_dialog_names_the_caller_the_target_and_the_grant() {
     assert!(grant.block);
     assert!(!prompts[0].why.contains(GRANT), "{}", prompts[0].why);
     assert!(
-        prompts[0].why.contains("the Grant line says what that covers"),
+        prompts[0]
+            .why
+            .contains("the Grant line says what that covers"),
         "{}",
         prompts[0].why
     );

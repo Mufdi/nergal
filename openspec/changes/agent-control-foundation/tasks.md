@@ -103,7 +103,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 14. Walk nit: agent toast titles keep the command name as written
 
 - [x] 14.1 Test (Red): `toast.test.ts` "keeps a literal title out of the title-case style sileo gives every title" and `agentActivity.test.ts` "agent toasts keep the command name as written".
-- [ ] 14.2 `Toast.literalTitle` passes `styles.title: "normal-case!"` to sileo (its title CSS is `text-transform: capitalize`, unlayered, so only an important utility wins); every agent activity toast sets it.
+- [x] 14.2 `Toast.literalTitle` passes `styles.title: "normal-case!"` to sileo (its title CSS is `text-transform: capitalize`, unlayered, so only an important utility wins); every agent activity toast sets it.
 
 ## 15. Verification
 

@@ -22,9 +22,17 @@ macro_rules! browser_grant_text {
 
 const BROWSER_GRANT: &str = browser_grant_text!();
 
+macro_rules! browser_grant_reason {
+    () => {
+        "It gives this agent control of the browser pages of this session; the Grant line says what that covers."
+    };
+}
+
+const BROWSER_GRANT_REASON: &str = browser_grant_reason!();
+
 const BROWSER_GRANT_FOR_ANOTHER: &str = concat!(
     "The request comes from another session than the one it would control: the lines Session and Requested by name both, and the agent that asked is not the one that gets the control. ",
-    browser_grant_text!()
+    browser_grant_reason!()
 );
 
 const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
@@ -531,7 +539,7 @@ fn browser_access(
         force_destructive: Some(if cross {
             BROWSER_GRANT_FOR_ANOTHER
         } else {
-            BROWSER_GRANT
+            BROWSER_GRANT_REASON
         }),
         details,
         pin_session: Some(session.id),

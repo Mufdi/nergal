@@ -108,7 +108,7 @@ Every Red task below runs against a core that takes plain dependencies (`&Shared
 ## 15. Walk nit: the external label is not named twice
 
 - [x] 15.1 Test (Red): `plan_tests.rs` `external_feedback_is_labeled_as_an_external_terminal` and `review_fix_plan_tests.rs` `reject_names_each_kind_of_caller` expect `Feedback from external terminal zsh (pid 4242) via nergal ctl:`.
-- [ ] 15.2 `caller_kind` (`ctl/commands/git_files/util.rs`) drops the leading `external: ` of an external caller label.
+- [x] 15.2 `caller_kind` (`ctl/commands/git_files/util.rs`) drops the leading `external: ` of an external caller label.
 
 ## 16. Verification
 

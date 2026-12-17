@@ -162,7 +162,8 @@ pub(crate) fn caller_kind(caller: &CallerInfo) -> String {
     } else if caller.is_unattributed() {
         "an unattributed caller".to_string()
     } else {
-        format!("external terminal {label}")
+        let process = label.strip_prefix("external: ").unwrap_or(&label);
+        format!("external terminal {process}")
     }
 }
 

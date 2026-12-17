@@ -12,6 +12,8 @@ export interface Toast {
   /// Optional action button. When present the toast renders via sileo.action
   /// (the only variant with a button) regardless of `type`.
   action?: { label: string; onClick: () => void };
+  /// Sileo title-cases every title; a command name such as `agent-control.set` must stay as written.
+  literalTitle?: boolean;
   /// When true the toast pops ephemerally but is NOT mirrored into the
   /// notification history — e.g. "Copied" feedback, which would otherwise
   /// pollute the very popover it was triggered from.
@@ -26,6 +28,7 @@ export const toastsAtom = atom(
       title: toast.message,
       description: toast.description,
       fill: "#171717",
+      styles: toast.literalTitle ? { title: "normal-case!" } : undefined,
     };
     if (toast.action) {
       const { label, onClick } = toast.action;

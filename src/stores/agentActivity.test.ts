@@ -81,8 +81,8 @@ describe("agent activity listeners", () => {
   });
 
   it("agent toasts keep the command name as written", () => {
-    listeners.get("ctl:activity")?.(entry(2, { command: "agent-control.set" }));
-    listeners.get("ctl:activity")?.(entry(3, { outcome: "refused", error_reason: "not_settable" }));
+    listeners.get("ctl:activity")?.(entry(2, { command: "keymap.reset-all" }));
+    listeners.get("ctl:activity")?.(entry(3, { outcome: "refused", error_reason: "not_settable", caller_label: "title-check" }));
 
     expect(toasts.map((t) => t.literalTitle)).toEqual([true, true]);
   });

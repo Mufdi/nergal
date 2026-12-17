@@ -990,13 +990,19 @@ Every browser tool call SHALL add one row to the `agent_activity` table of FRI-6
 
 ### Requirement: The permission ends with the agent process
 
-The browser permission of a session SHALL be revoked when the PTY of that session's agent ends, through the same revoke path as the Stop control, so the toolbar toggle turns off with it. An agent that is resumed or relaunched SHALL NOT inherit the permission and SHALL need to be granted again. The end of a PTY that is no longer the session's live PTY SHALL NOT revoke anything. A session without the permission SHALL emit no state change when its agent ends.
+The browser permission of a session SHALL be revoked when the PTY of that session's agent ends, and also when the agent ends inside a shell that stays alive: a top-level `SessionEnd` hook event (Claude Code and Codex both install it) whose reason is not `clear` or `resume`, for a session that has a live PTY, SHALL revoke it. Both go through the same revoke path as the Stop control, so the toolbar toggle turns off with it. An agent that is resumed or relaunched SHALL NOT inherit the permission and SHALL need to be granted again. The end of a PTY that is no longer the session's live PTY SHALL NOT revoke anything. A session without the permission SHALL emit no state change when its agent ends.
 
 #### Scenario: The browser permission is revoked when the agent process exits
 
 - **GIVEN** sessions `s1` and `s2` have the permission on
 - **WHEN** the agent process of `s1` exits
 - **THEN** `s1` SHALL be off and `s2` SHALL stay on
+
+#### Scenario: The browser permission ends when the agent exits inside a live shell
+
+- **GIVEN** session `s1` has the permission on and a live PTY
+- **WHEN** a top-level `SessionEnd` with reason `other` arrives for `s1`
+- **THEN** `s1` SHALL be off, and a `SessionEnd` with reason `clear` or `resume`, one from a nested agent, or one for a session with no live PTY SHALL leave it on
 
 #### Scenario: The permission goes through the host revoke that tells the toolbar
 

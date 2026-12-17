@@ -1278,6 +1278,11 @@ The repository SHALL hold a coverage ledger that puts every Tauri command in the
 - **WHEN** an agent runs `settings.set key=scratchpad_path value=<allowed folder>`
 - **THEN** the user SHALL be asked once, the line `Folder` SHALL carry the canonical path and nothing SHALL be created when the user denies
 
+#### Scenario: The default scratchpad folder can be restored through ctl
+
+- **WHEN** an agent runs `settings.set key=scratchpad_path value=<the default scratchpad folder>`
+- **THEN** the folder SHALL be accepted even though it sits under the protected config root, while any other path under that root (the root itself, a subfolder of the default, a sibling) SHALL still return `path_denied`
+
 #### Scenario: A scratchpad folder under agent configuration is refused before any dialog
 
 - **WHEN** an agent runs `settings.set key=scratchpad_path value=<repo>/.claude/rules`
@@ -1291,7 +1296,7 @@ The repository SHALL hold a coverage ledger that puts every Tauri command in the
 
 ### Requirement: Sending a Linear issue to a session with browser control asks
 
-`linear.send-issue` SHALL ask the user once while free mode is off when the target session has its browser permission on, as it does for a target that runs without approval prompts, because the issue text becomes a prompt of that session.
+`linear.send-issue` SHALL ask the user once while free mode is off when the target session has its browser permission on, as it does for a target that runs without approval prompts, because the issue text becomes a prompt of that session. `linear.reinject` and `obsidian.reinject-note` paste without submitting, so the text stays visible to the user before any Enter and they show no dialog for a target with the permission on.
 
 #### Scenario: Sending a Linear issue to a session with browser control asks the user
 

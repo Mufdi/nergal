@@ -73,8 +73,7 @@ fn wake(session: &str, browser_on: bool) -> String {
         notes: Mutex::new(Vec::new()),
     };
     assert_eq!(drain_idle(&db, &delivery, session, true), 1);
-    let note = delivery.notes.lock().unwrap().remove(0);
-    note
+    delivery.notes.lock().unwrap().remove(0)
 }
 
 #[test]

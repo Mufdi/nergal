@@ -263,3 +263,6 @@ mod scratchpad_path_sec6_tests;
 
 #[cfg(test)]
 mod linear_send_sec6_tests;
+
+#[cfg(test)]
+mod scratchpad_default_ver7_tests;

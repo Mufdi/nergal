@@ -908,6 +908,22 @@ fn handle_hook_line(
     }
 }
 
+/// The shell outlives the agent, so the PTY EOF alone never ends the browser permission of an
+/// agent that exits or crashes inside it.
+pub(crate) fn revoke_browser_on_session_end(
+    host: &dyn crate::browser_agent::host::BrowserAgentHost,
+    agent_state: &AgentRuntimeState,
+    session: &str,
+    top_level: bool,
+    reason: Option<&str>,
+) {
+    if crate::hooks::events::disarms_on_session_end(top_level, reason)
+        && agent_state.live_pty(session).is_some()
+    {
+        crate::browser_agent::commands::agent_exited(host, session);
+    }
+}
+
 /// Handle a `kind=control` message off the hook socket. Today the only op is
 /// `rescan_agents`: re-runs the registry's filesystem detection and emits an
 /// `agents:detected` event to the frontend with the fresh list. Future ops
@@ -1859,6 +1875,18 @@ fn process_event(
         }
 
         HookEvent::SessionEnd { session_id, reason } => {
+            if let Some(csid) = nergal_session_id
+                && let Some(browser) = app
+                    .try_state::<std::sync::Arc<crate::browser_agent::app_host::AppBrowserAgentHost>>()
+            {
+                revoke_browser_on_session_end(
+                    &**browser,
+                    agent_state,
+                    csid,
+                    top_level,
+                    reason.as_deref(),
+                );
+            }
             if let Some(csid) = nergal_session_id
                 && crate::hooks::events::disarms_on_session_end(top_level, reason.as_deref())
             {
@@ -3394,6 +3422,9 @@ mod permission_mode_tests;
 #[path = "server_session_start_mode_tests.rs"]
 mod session_start_mode_tests;
 
+#[cfg(test)]
+#[path = "server_browser_revoke_ver7_tests.rs"]
+mod browser_revoke_ver7_tests;
 #[cfg(test)]
 #[path = "plan_review_tests.rs"]
 mod plan_review_tests;

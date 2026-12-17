@@ -387,6 +387,15 @@ pub(super) fn check_scratchpad_root(
     path: &Path,
 ) -> Result<PathBuf, CtlError> {
     let canonical = canonical_with_missing_tail(path)?;
+    // The default folder sits under the protected config root, and an agent must be able to
+    // put it back after a change.
+    if canonical_with_missing_tail(&dirs.config_dir.join("scratchpad"))
+        .ok()
+        .as_ref()
+        == Some(&canonical)
+    {
+        return Ok(canonical);
+    }
     match super::vault::root_problem(dirs, &canonical) {
         Some(super::vault::RootProblem::ProtectedFolder) => {
             return Err(scratchpad_denied("overlaps a protected folder"));

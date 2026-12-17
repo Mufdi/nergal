@@ -150,3 +150,5 @@ Walk-only: W8 gained a row to kill the tab's web process during an action and ex
 - Verify r2 nit (FRI-698): upload copies are no longer orphaned when the session closes mid-read. `browser_upload` reads the session epoch before `spawn_blocking` and passes it to `UploadStore::stage_at`; the store refuses a stale epoch before writing and deletes what it wrote if the epoch changes afterwards. Test: `a_session_cleared_while_its_files_were_being_read_leaves_no_copy_behind` (red seen, then green).
 
 Batch security fixes (SEC6): the browser permission is revoked when the session's agent PTY ends (`browser_agent::commands::agent_exited`, called from the `pty.rs` EOF path); delta spec requirement "The permission ends with the agent process"; details in the evidence of agent-control-integrations.
+
+Batch security verify fixes (VER7): the permission is also revoked on a top-level `SessionEnd` (not `clear`/`resume`) of a session with a live PTY (`hooks::server::revoke_browser_on_session_end`), because the agent usually ends inside a shell that stays alive; details in the evidence of agent-control-integrations.

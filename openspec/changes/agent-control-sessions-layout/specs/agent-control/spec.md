@@ -931,7 +931,7 @@ Every Tauri command and shortcut action that the ledger tagged `pending` for FRI
 
 ### Requirement: A session with browser control is a target that escalates
 
-A session whose browser permission is on SHALL count as a target that escalates, like a session that runs without approval prompts, because a prompt sent to it would run with the browser authority the user gave to that session alone. `session.send`, `session.resume` and the MCP tool `request_session_resume` (its auto-approval) SHALL therefore ask the user once while free mode is off, through the same escalation seam as a bypassed target. The dialog of `session.send` and `session.resume` SHALL carry the line `Browser control: on`. Free mode SHALL still run these without a dialog. A session without the permission SHALL NOT be affected.
+A session whose browser permission is on SHALL count as a target that escalates, like a session that runs without approval prompts, because a prompt sent to it would run with the browser authority the user gave to that session alone. `session.send`, `session.resume` and the MCP tool `request_session_resume` (its auto-approval) SHALL therefore ask the user once while free mode is off, through the same escalation seam as a bypassed target. The dialog of `session.send` and `session.resume` SHALL carry the line `Browser control: on`. Free mode SHALL still run these without a dialog. A session without the permission SHALL NOT be affected. The worktree gate that a resume request waits in SHALL NOT show a browser line: a target whose agent is dead has already lost the permission, so the gate only differs from the dialog in a case that does not occur in normal use.
 
 #### Scenario: Sending a prompt to a session with browser control asks the user
 

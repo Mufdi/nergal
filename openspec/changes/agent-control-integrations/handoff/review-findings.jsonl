@@ -125,3 +125,6 @@
 {"type": "finding", "id": "VER5-2", "reviewer": "verify", "round": 5, "model": "opus", "at": "2026-12-16T21:33:03", "severity": "nit", "title": "`--args -` en una terminal espera EOF sin avisar"}
 {"type": "finding", "id": "VER5-3", "reviewer": "verify", "round": 5, "model": "opus", "at": "2026-12-16T21:33:03", "severity": "nit", "title": "`vault-read` y `vault-list` leen siguiendo links después del chequeo"}
 {"type": "run", "reviewer": "verify", "round": 5, "model": "opus", "at": "2026-12-16T21:33:03", "verdict": "PASS", "findings": 3}
+{"type": "verdict", "id": "VER5-1", "verdict": "fixed", "note": "run_gated awaits LinearApi::ready and validates the state before execute_token; locked keyring or stale state writes nothing", "commit": "5fac87f1", "at": "2026-12-16T21:46:12"}
+{"type": "verdict", "id": "VER5-2", "verdict": "fixed", "note": "--args - on a terminal returns a usage error that says to pipe the JSON object", "commit": "5fac87f1", "at": "2026-12-16T21:46:12"}
+{"type": "verdict", "id": "VER5-3", "verdict": "fixed", "note": "vault-read and vault-list open notes through a no-follow walk; swapped folder is refused or skipped", "commit": "5fac87f1", "at": "2026-12-16T21:46:12"}

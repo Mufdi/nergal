@@ -87,7 +87,7 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 ## 10. Walk fix: the first agent tab shows the Browser panel (design Revision 8)
 
 - [x] 10.1 Test (Red): "First agent tab shows the Browser panel", "First agent tab of another session", "Later agent tabs leave the panel alone" in `src/lib/ctl/browserFirstOpen.test.ts`.
-- [ ] 10.2 In the `browser.tab-open` handler (`src/lib/ctl/browserHandlers.ts`), show the Browser panel when the session had no tab before the open: `openPanel("browser", {focus: false})` for the active session, else set `activePanelViewMapAtom` to `browser` and `rightPanelCollapsedMapAtom` to `false` for that session.
+- [x] 10.2 In the `browser.tab-open` handler (`src/lib/ctl/browserHandlers.ts`), show the Browser panel when the session had no tab before the open: `openPanel("browser", {focus: false})` for the active session, else set `activePanelViewMapAtom` to `browser` and `rightPanelCollapsedMapAtom` to `false` for that session.
 
 ## 11. Verification
 

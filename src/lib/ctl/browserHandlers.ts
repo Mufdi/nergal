@@ -5,6 +5,9 @@ import {
   browserSessionsAtom,
 } from "@/stores/browser";
 import { pushMirrorNow } from "@/stores/browserAgent";
+import { activePanelViewMapAtom, rightPanelCollapsedMapAtom } from "@/stores/rightPanel";
+import { openPanel } from "@/stores/shortcuts";
+import { activeSessionIdAtom } from "@/stores/workspace";
 import { refuse } from "./refuse";
 import type { CtlHandlers } from "./runRequest";
 
@@ -14,16 +17,28 @@ function sessionId(args: Record<string, unknown>): string {
   return id;
 }
 
+// Only the first tab shows the panel: later agent tabs must not pull it away from what the user looks at.
+function showBrowserPanel(sid: string): void {
+  if (appStore.get(activeSessionIdAtom) === sid) {
+    openPanel("browser", { focus: false });
+    return;
+  }
+  appStore.set(activePanelViewMapAtom, (prev) => ({ ...prev, [sid]: "browser" }));
+  appStore.set(rightPanelCollapsedMapAtom, (prev) => ({ ...prev, [sid]: false }));
+}
+
 export const browserHandlers: CtlHandlers = {
   "browser.tab-open": async (args) => {
     const sid = sessionId(args);
     if (typeof args.url !== "string") throw refuse("invalid_args", "url is required");
+    const hadTabs = (appStore.get(browserSessionsAtom)[sid]?.tabs.length ?? 0) > 0;
     let tabId: string;
     try {
       tabId = appStore.set(browserAgentOpenTabAction, { sessionId: sid, url: args.url });
     } catch {
       throw refuse("invalid_args", "url must be an http or https URL");
     }
+    if (!hadTabs) showBrowserPanel(sid);
     await pushMirrorNow(appStore, sid);
     const tab = appStore.get(browserSessionsAtom)[sid]?.tabs.find((t) => t.id === tabId);
     return { tab_id: tabId, url: tab?.url ?? args.url, title: tab?.title ?? "" };

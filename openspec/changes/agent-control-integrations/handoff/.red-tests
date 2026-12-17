@@ -9,7 +9,7 @@ fc63917edeebaf951000976d874506c4d0db67c7  src/components/settings/keymapEditorAg
 0ab4fc126ea8a1a24962c5d0f3dd0fd7e9a6dd40  src-tauri/src/ctl/commands/integrations/domain_refresh_tests.rs
 e87301dd4779614f10deb97fecdbfb3e23b99e52  src-tauri/src/ctl/commands/integrations/dto_tests.rs
 53efb0351c4c9bc3f4db4e8ca4295e793d60dc85  src-tauri/src/ctl/commands/integrations/hooks_tests.rs
-180c5d3655238559c8a88599cc8b0b73dded8c3a  src-tauri/src/ctl/commands/integrations/mod_tests.rs
+a13e45ec87d36867ee024c60a9df6997a89420d8  src-tauri/src/ctl/commands/integrations/mod_tests.rs
 6e02b157ed2496d69d019be8795fe872a8db1496  src-tauri/src/ctl/commands/integrations/multiline_tests.rs
 6b150783d86605f62181acc128528cae17c0371a  src-tauri/src/ctl/commands/integrations/reads_tests.rs
 e6ff8110001a00f6e28d9fc9dd698b10bc7988d6  src-tauri/src/ctl/commands/integrations/session_info_tests.rs
@@ -33,3 +33,4 @@ fb2e344e3bd29d6063b48d6eaebd0105a06920b0  src-tauri/src/linear/mirror_resolve_te
 b1cf310512faf710aba32fda8fabeb1bdc97ced8  src-tauri/src/ctl/commands/integrations/linear_prompts_tests.rs
 5140cda247bef14d65df2f686b80b59bb38a9461  src-tauri/src/ctl/commands/integrations/linear_vault_tests.rs
 5c170e1fc3f642978b5dee053c45f4125f8ac613  src-tauri/src/ctl/coverage_integrations_tests.rs
+e63ed34da38094f8794dbaa16d3fb13770f27b6b  src-tauri/src/ctl/commands/integrations/app_restart_tests.rs

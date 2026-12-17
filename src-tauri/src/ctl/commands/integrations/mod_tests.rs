@@ -47,7 +47,7 @@ fn schema_keywords(schema: &Value, found: &mut Vec<String>) {
 }
 
 #[test]
-fn the_102_names_are_present_unique_and_match_the_pattern() {
+fn the_103_names_are_present_unique_and_match_the_pattern() {
     let pattern = regex::Regex::new(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$").unwrap();
     let listed: Vec<String> = help_json(Some(AgentControlConfig::default()), true)["commands"]
         .as_array()
@@ -58,8 +58,8 @@ fn the_102_names_are_present_unique_and_match_the_pattern() {
 
     let names = all_names();
     let unique: HashSet<_> = names.iter().collect();
-    assert_eq!(names.len(), 102);
-    assert_eq!(unique.len(), 102);
+    assert_eq!(names.len(), 103);
+    assert_eq!(unique.len(), 103);
     for name in names {
         assert!(pattern.is_match(name), "{name}");
         assert_eq!(

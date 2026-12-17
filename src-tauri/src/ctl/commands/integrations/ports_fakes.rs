@@ -573,6 +573,12 @@ impl FakeApp {
     }
 }
 
+impl FakeApp {
+    pub(crate) fn restart_requests(&self) -> usize {
+        0
+    }
+}
+
 #[async_trait]
 impl AppPort for FakeApp {
     fn app_port(&self) -> Option<u16> {

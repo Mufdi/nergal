@@ -205,6 +205,9 @@ mod hooks_tests;
 mod updater_tests;
 
 #[cfg(test)]
+mod app_restart_tests;
+
+#[cfg(test)]
 mod browser_tests;
 
 #[cfg(test)]

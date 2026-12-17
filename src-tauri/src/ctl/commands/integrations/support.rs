@@ -171,7 +171,7 @@ pub(crate) const OTHER_READS: [&str; 27] = [
     "session.cost",
 ];
 
-pub(crate) const EFFECTS: [&str; 62] = [
+pub(crate) const EFFECTS: [&str; 63] = [
     "linear.sync",
     "linear.select-teams",
     "linear.set-active-workspace",
@@ -214,6 +214,7 @@ pub(crate) const EFFECTS: [&str; 62] = [
     "hooks.setup",
     "hooks.setup-codex",
     "updater.download",
+    "app.restart",
     "browser.kill-port",
     "crosssession.threads",
     "crosssession.thread-messages",
@@ -263,7 +264,7 @@ pub(crate) const FRONTEND_NAMES: [&str; 9] = [
     "notification.clear",
 ];
 
-pub(crate) const ALWAYS: [&str; 14] = [
+pub(crate) const ALWAYS: [&str; 15] = [
     "linear.add-workspace",
     "linear.remove-workspace",
     "linear.comment",
@@ -274,6 +275,7 @@ pub(crate) const ALWAYS: [&str; 14] = [
     "hooks.setup",
     "hooks.setup-codex",
     "updater.download",
+    "app.restart",
     "crosssession.clear",
     "browser.kill-port",
     "keymap.reset-all",

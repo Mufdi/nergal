@@ -717,6 +717,28 @@ The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.downl
 - **WHEN** an agent runs `nergal ctl provider.status provider=nope`
 - **THEN** the error reason SHALL be `unknown_provider`
 
+### Requirement: An agent can restart Nergal
+
+The registry SHALL hold `app.restart`, which takes no arguments and restarts Nergal through the same restart path as the "Relaunch" button of the updater (Tauri `request_restart`). Its rule SHALL be `always`. Its dialog SHALL show the line `Live sessions: <n>`, the number of sessions with a live agent terminal, and the line `Effect: every live session terminal ends and the agents in it stop`. After "Allow" (or with free mode on, without a dialog) the command SHALL return `ok` with `{"restarting": true}`, SHALL write its activity row like any other call, and SHALL start the restart 1 second after it returns, so the activity row is stored and the result reaches the caller before the process exits; the caller's connection then closes. Without the app (headless) it SHALL return `failed` and SHALL NOT restart.
+
+#### Scenario: Restart asks and Deny keeps the app running
+
+- **GIVEN** agent control is on, free mode is off, and two sessions have a live agent terminal
+- **WHEN** an agent runs `nergal ctl app.restart` and the user clicks "Deny"
+- **THEN** the dialog SHALL show `Live sessions: 2` and the effect line, the error reason SHALL be `confirmation_denied`, and no restart SHALL be requested
+
+#### Scenario: Allow restarts after the result
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl app.restart` and the user clicks "Allow"
+- **THEN** the result SHALL be `{"restarting": true}`, the activity log SHALL hold an `app.restart` row with outcome `ok`, and one restart SHALL be requested
+
+#### Scenario: Free mode restarts without a dialog
+
+- **GIVEN** agent control is on and free mode is on
+- **WHEN** an agent runs `nergal ctl app.restart`
+- **THEN** no dialog SHALL appear and one restart SHALL be requested
+
 ### Requirement: Remaining browser panel commands
 
 The registry SHALL hold `browser.validate-url`, `browser.ports`, `browser.port-info` and `browser.kill-port`. `browser.validate-url` SHALL return the normalized URL for `http`, `https` and `about:blank` and SHALL return `invalid_url` for any other scheme. `browser.ports` SHALL list the listening user ports except the port that serves the app frontend in a dev build, which `browser.port-info` SHALL answer with `port_not_found` and `browser.kill-port` SHALL refuse with `port_protected`. `browser.port-info` SHALL return the owner of a port. `browser.kill-port` SHALL take `{port}`, SHALL be destructive with rule `always`, and SHALL return `port_protected` for a port owned by the Nergal process or by the process tree of the caller, and `port_not_found` when nothing listens. Its precheck SHALL resolve the owner (the pid with its process start time, or the container) and pin it; the dialog details SHALL show the process label, project, pid or container and port. After "Allow" the owner SHALL be resolved again and the call SHALL return `target_changed` and signal nothing when the pid or start time differs or the owner became protected. The agent's control of the page itself belongs to the browser access tools and the command `browser.access-set`, and this change SHALL NOT add a second path to it.
@@ -1068,7 +1090,7 @@ A successful mutation of this change SHALL emit `ctl:domain-changed` so the open
 
 ### Requirement: Destructive rules of the integration commands
 
-The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `keymap.set` and `keymap.reset` (the target action is protected: it has a rule other than `never` in the `ui.action` table, or it is `browser-agent-stop`), `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
+The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-workspace`, `linear.comment`, `linear.close-out`, `linear.vault-write`, `obsidian.config-set`, `summary.set-api-key`, `hooks.setup`, `hooks.setup-codex`, `updater.download`, `app.restart`, `crosssession.clear`, `browser.kill-port`, `keymap.reset-all` and `theme.custom-delete`. The commands with rule `depends` SHALL be `keymap.set` and `keymap.reset` (the target action is protected: it has a rule other than `never` in the `ui.action` table, or it is `browser-agent-stop`), `summary.set` (the backend is not `off`, or `agent_command` or `api_base_url` is set), `scratchpad.write` (`mode` is `replace`), `summary.set-project-disabled` (`disabled` is `false`), `linear.send-issue` (the target runs with bypassed permissions), `linear.spawn-worktree` (an escalation input is present) and `settings.set` (see "Settings commands"). Every other command of this change SHALL be `never`. A test SHALL assert the `always` set by name, so a change of class shows in review.
 
 #### Scenario: The always set is pinned
 

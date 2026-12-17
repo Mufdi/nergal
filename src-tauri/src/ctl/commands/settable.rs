@@ -161,7 +161,7 @@ pub static SETTABLE: &[SettableKey] = &[
         false,
         SideEffect,
     ),
-    key("scratchpad_path", String, false, SideEffect),
+    key("scratchpad_path", String, true, SideEffect),
 ];
 
 pub static NOT_SETTABLE: &[(&str, &str)] = &[

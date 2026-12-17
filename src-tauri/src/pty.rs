@@ -1473,6 +1473,11 @@ fn spawn_pty(
                 {
                     emit_liveness(&eof_app);
                     requeue_released(&eof_app, &eof_session, released);
+                    if let Some(browser) = eof_app.try_state::<std::sync::Arc<
+                        crate::browser_agent::app_host::AppBrowserAgentHost,
+                    >>() {
+                        crate::browser_agent::commands::agent_exited(&**browser, &eof_session);
+                    }
                 }
                 if let Some(change) = agents.clear_program_status_if(&eof_session, &eof_pty_id) {
                     use tauri::Emitter;

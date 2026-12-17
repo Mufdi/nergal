@@ -18,3 +18,5 @@
 ## Ruling from the FRI-702 Red (2026-12-16)
 
 - `coverage_sessions_tests::the_cross_session_commands_move_to_fri_690` → rewritten as `the_cross_session_commands_are_resolved` by `agent-control-integrations` task 9.1: no `cross_session_*` row stays `Pending("FRI-690")`. Re-locked. Detail in `agent-control-integrations/handoff/evidence.md` "Ruling: FRI-702 Red".
+
+Batch security fixes (SEC6): a session with browser control now escalates for `session.send`, `session.resume` and the MCP resume auto-approval; delta spec requirement "A session with browser control is a target that escalates"; details in the evidence of agent-control-integrations.

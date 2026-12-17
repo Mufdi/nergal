@@ -67,3 +67,11 @@ pub fn session_closed(host: &dyn BrowserAgentHost, session: &str) {
     host.clear_upload_copies(session);
     host.shared().close_session(session);
 }
+
+/// The permission belongs to the agent process the user granted it to, so it ends with that
+/// process: a resumed or relaunched agent has to be granted again.
+pub fn agent_exited(host: &dyn BrowserAgentHost, session: &str) {
+    if host.is_on(session) {
+        stop(host, session);
+    }
+}

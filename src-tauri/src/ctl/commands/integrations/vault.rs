@@ -25,22 +25,34 @@ fn dot_entry_below_home(dirs: &ConfinementDirs, path: &Path) -> bool {
         .is_some_and(|first| first.as_os_str().to_string_lossy().starts_with('.'))
 }
 
-/// A vault root that is, holds or sits under a protected folder would let a vault command reach
-/// agent or credential files, and `$HOME` itself holds all of them.
+pub(super) enum RootProblem {
+    ProtectedFolder,
+    HiddenInHome,
+}
+
+/// A root that is, holds or sits under a protected folder would let a command reach agent or
+/// credential files, and `$HOME` itself holds all of them.
+pub(super) fn root_problem(dirs: &ConfinementDirs, canonical: &Path) -> Option<RootProblem> {
+    for protected in confine::protected_roots_from(dirs) {
+        if canonical.starts_with(&protected) || protected.starts_with(canonical) {
+            return Some(RootProblem::ProtectedFolder);
+        }
+    }
+    dot_entry_below_home(dirs, canonical).then_some(RootProblem::HiddenInHome)
+}
+
 pub(super) fn check_root(dirs: &ConfinementDirs, root: &Path) -> Result<PathBuf, CtlError> {
     let canonical = dunce::canonicalize(root)
         .map_err(|_| denied("the vault folder does not exist or cannot be read"))?;
-    for protected in confine::protected_roots_from(dirs) {
-        if canonical.starts_with(&protected) || protected.starts_with(&canonical) {
-            return Err(denied("the vault folder overlaps a protected folder"));
+    match root_problem(dirs, &canonical) {
+        Some(RootProblem::ProtectedFolder) => {
+            Err(denied("the vault folder overlaps a protected folder"))
         }
-    }
-    if dot_entry_below_home(dirs, &canonical) {
-        return Err(denied(
+        Some(RootProblem::HiddenInHome) => Err(denied(
             "a vault folder inside a hidden entry of the home directory is not allowed",
-        ));
+        )),
+        None => Ok(canonical),
     }
-    Ok(canonical)
 }
 
 /// Callers use the returned canonical path and never join the raw input again.

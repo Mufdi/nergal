@@ -8,6 +8,7 @@ use crate::ctl::commands::git_files::emit_domain;
 use crate::ctl::commands::git_files::util::{
     Out, arg_str, db_effect, db_read, effect, json_of, need, read, read_ctl,
 };
+use crate::ctl::confine::ConfinementDirs;
 use crate::ctl::precheck::PrecheckOutcome;
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::scratchpad::commands::scratchpad_write_core;
@@ -343,4 +344,69 @@ async fn write(ctx: &DaemonContext, args: &Value) -> Out {
         "mode": if append { "append" } else { "replace" },
         "hash": hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
     }))
+}
+
+const AGENT_CONFIG_DIRS: [&str; 3] = [".claude", ".codex", ".agents"];
+
+fn scratchpad_denied(why: &str) -> CtlError {
+    CtlError::new("path_denied", format!("scratchpad_path {why}"))
+}
+
+/// The folder may not exist yet, so the deepest existing ancestor is canonicalized and the
+/// missing tail is appended. A `..` in that tail could step back out of what was checked.
+fn canonical_with_missing_tail(path: &Path) -> Result<PathBuf, CtlError> {
+    let mut existing = path.to_path_buf();
+    let mut tail = Vec::new();
+    let mut canonical = loop {
+        match dunce::canonicalize(&existing) {
+            Ok(found) => break found,
+            Err(_) => {
+                let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+                    return Err(scratchpad_denied("must be an absolute folder path"));
+                };
+                tail.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+        }
+    };
+    for name in tail.into_iter().rev() {
+        if name == ".." {
+            return Err(scratchpad_denied(
+                "must not climb out through a folder that does not exist",
+            ));
+        }
+        canonical.push(name);
+    }
+    Ok(canonical)
+}
+
+/// The same rule as the vault folder, plus any agent configuration folder: a note written there
+/// would be loaded by the agents of every later session.
+pub(super) fn check_scratchpad_root(
+    dirs: &ConfinementDirs,
+    path: &Path,
+) -> Result<PathBuf, CtlError> {
+    let canonical = canonical_with_missing_tail(path)?;
+    match super::vault::root_problem(dirs, &canonical) {
+        Some(super::vault::RootProblem::ProtectedFolder) => {
+            return Err(scratchpad_denied("overlaps a protected folder"));
+        }
+        Some(super::vault::RootProblem::HiddenInHome) => {
+            return Err(scratchpad_denied(
+                "inside a hidden entry of the home directory is not allowed",
+            ));
+        }
+        None => {}
+    }
+    let in_agent_config = canonical.components().any(|part| {
+        AGENT_CONFIG_DIRS
+            .iter()
+            .any(|name| part.as_os_str() == *name)
+    });
+    if in_agent_config {
+        return Err(scratchpad_denied(
+            "must not be, or sit under, an agent configuration folder (.claude, .codex, .agents)",
+        ));
+    }
+    Ok(canonical)
 }

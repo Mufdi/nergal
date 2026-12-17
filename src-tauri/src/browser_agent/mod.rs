@@ -112,3 +112,6 @@ mod tabs_tests;
 mod uploads_tests;
 #[cfg(test)]
 mod wait_evaluate_tests;
+
+#[cfg(test)]
+mod agent_exit_sec6_tests;

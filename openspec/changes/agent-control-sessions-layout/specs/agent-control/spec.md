@@ -928,3 +928,49 @@ Every Tauri command and shortcut action that the ledger tagged `pending` for FRI
 
 - **WHEN** the test suite runs
 - **THEN** every `pending` entry SHALL name a sub-issue other than FRI-688
+
+### Requirement: A session with browser control is a target that escalates
+
+A session whose browser permission is on SHALL count as a target that escalates, like a session that runs without approval prompts, because a prompt sent to it would run with the browser authority the user gave to that session alone. `session.send`, `session.resume` and the MCP tool `request_session_resume` (its auto-approval) SHALL therefore ask the user once while free mode is off, through the same escalation seam as a bypassed target. The dialog of `session.send` and `session.resume` SHALL carry the line `Browser control: on`. Free mode SHALL still run these without a dialog. A session without the permission SHALL NOT be affected.
+
+#### Scenario: Sending a prompt to a session with browser control asks the user
+
+- **GIVEN** agent control is on, free mode is off and session `S4` is live with its browser permission on
+- **WHEN** an agent in session `S1` runs `session.send session_id=S4 text=...`
+- **THEN** the user SHALL be asked once, the dialog SHALL carry the line `Browser control: on`, and nothing SHALL be pasted when the user denies
+
+#### Scenario: Sending a prompt to a session without browser control does not ask
+
+- **GIVEN** session `S4` is live and only another session has the browser permission
+- **WHEN** an agent runs `session.send session_id=S4 text=hi`
+- **THEN** no dialog SHALL be shown and the text SHALL be delivered
+
+#### Scenario: Free mode sends to a session with browser control without a dialog
+
+- **GIVEN** free mode is on and session `S4` has its browser permission on
+- **WHEN** an agent runs `session.send session_id=S4 text=hi`
+- **THEN** no dialog SHALL be shown and the text SHALL be delivered
+
+#### Scenario: Resuming a session with browser control asks the user
+
+- **GIVEN** agent control is on, free mode is off and session `S5` has its browser permission on
+- **WHEN** an agent runs `session.resume session_id=S5`
+- **THEN** the user SHALL be asked once with the line `Browser control: on`, and the session SHALL NOT be resumed when the user denies
+
+#### Scenario: A resume of a session with browser control waits in the gate
+
+- **GIVEN** agent control is on, free mode is off, `auto_approve` is available and session `T` has its browser permission on
+- **WHEN** a session requests `request_session_resume` for `T`
+- **THEN** the request SHALL be pending in the gate with `auto_approve` false and no session SHALL be spawned
+
+#### Scenario: A resume of a session without browser control is still approved at once
+
+- **GIVEN** the same setup with the browser permission of `T` off
+- **WHEN** a session requests `request_session_resume` for `T`
+- **THEN** the request SHALL be auto-approved and the resume SHALL start
+
+#### Scenario: Free mode approves a resume of a session with browser control at once
+
+- **GIVEN** free mode is on and session `T` has its browser permission on
+- **WHEN** a session requests `request_session_resume` for `T`
+- **THEN** the request SHALL be auto-approved

@@ -480,6 +480,12 @@ pub(crate) fn refresh_resume_escalation(
     req.allow_skip_in_cycle = stored.is_some_and(|lo| lo.allow_skip_in_cycle);
 }
 
+/// The revived agent would receive the requester's text with the browser authority the user gave
+/// to that session alone.
+fn resume_target_has_browser_control(ctx: &DaemonContext, req: &PendingWorktreeRequest) -> bool {
+    matches!(&req.kind, RequestKind::Resume { target_session_id } if ctx.ctl.browser.is_on(target_session_id))
+}
+
 /// Decides whether a request is approved without the gate: the switch is on,
 /// no escalation input (unless free mode), the webview can show the result,
 /// and the spawn limits pass. The returned ticket is held for the whole build.
@@ -490,9 +496,9 @@ fn try_auto_approve(
     req: &PendingWorktreeRequest,
 ) -> Option<crate::ctl::spawn_guard::SpawnTicket> {
     use crate::ctl::spawn_guard::{SpawnKind, SpawnRequest};
-    if !control.enabled
-        || !(control.free_mode || !request_needs_approval(req, &ctx.ctl.config.load_read_only()))
-        || !ctx.ctl.host.frontend_ready()
+    let needs_approval = request_needs_approval(req, &ctx.ctl.config.load_read_only())
+        || resume_target_has_browser_control(ctx, req);
+    if !control.enabled || !(control.free_mode || !needs_approval) || !ctx.ctl.host.frontend_ready()
     {
         return None;
     }
@@ -1852,3 +1858,7 @@ mod cores_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_escalates_tests.rs"]
 mod escalates_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_sec6_tests.rs"]
+mod sec6_tests;

@@ -1250,10 +1250,10 @@ pub static ROWS: &[CommandSpec] = &[
     checked(
         slow_effect(
             "linear.send-issue",
-            "Send a Linear issue to a live session as a prompt; a target that runs without approval prompts asks the user",
+            "Send a Linear issue to a live session as a prompt; a target that runs without approval prompts or has browser control asks the user",
             send_issue_args,
             DestructiveRule::Depends {
-                when: "the target runs without approval prompts",
+                when: "the target runs without approval prompts or has browser control",
                 predicate: decided_by_precheck,
             },
         ),

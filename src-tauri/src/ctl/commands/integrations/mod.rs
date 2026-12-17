@@ -98,7 +98,7 @@ pub async fn precheck(
     match name {
         "updater.download" => updates::precheck_download(ctx, args),
         "browser.kill-port" => browser::precheck_kill(ctx, caller, args).await,
-        "settings.set" => super::settings::validate(args).map(|_| PrecheckOutcome::default()),
+        "settings.set" => precheck_setting(args),
         "scratchpad.write" => scratchpad::precheck_write(ctx, args).await,
         "crosssession.clear" => crosssession::precheck_clear(args),
         "summary.set" => summary::precheck_set(args),
@@ -115,6 +115,28 @@ pub async fn precheck(
         },
         _ => Ok(PrecheckOutcome::default()),
     }
+}
+
+pub(crate) fn check_scratchpad_path(value: &str) -> Result<std::path::PathBuf, CtlError> {
+    scratchpad::check_scratchpad_root(
+        &crate::ctl::confine::ConfinementDirs::from_process(),
+        std::path::Path::new(value),
+    )
+}
+
+fn precheck_setting(args: &Value) -> Result<PrecheckOutcome, CtlError> {
+    let (setting, value) = super::settings::validate(args)?;
+    let mut outcome = PrecheckOutcome::default();
+    if setting.path == "scratchpad_path"
+        && let Some(path) = value.as_str()
+    {
+        let canonical = check_scratchpad_path(path)?;
+        outcome.details.push(super::common::detail(
+            "Folder",
+            &canonical.to_string_lossy(),
+        ));
+    }
+    Ok(outcome)
 }
 
 const CAPPED_TEXT: [(&str, &str); 4] = [
@@ -235,3 +257,9 @@ mod review_round4_tests;
 
 #[cfg(test)]
 mod review_round5_tests;
+
+#[cfg(test)]
+mod scratchpad_path_sec6_tests;
+
+#[cfg(test)]
+mod linear_send_sec6_tests;

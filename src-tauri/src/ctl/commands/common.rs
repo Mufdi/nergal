@@ -162,7 +162,7 @@ pub fn preset_of(options: Option<&crate::models::LaunchOptions>) -> String {
         .unwrap_or_else(|| "default".to_string())
 }
 
-pub fn target_escalates(ctx: &DaemonContext, session: &Session, live_mode: bool) -> bool {
+pub fn target_unprompted(ctx: &DaemonContext, session: &Session, live_mode: bool) -> bool {
     let mode = if live_mode {
         ctx.agents.permission_mode(&session.id)
     } else {
@@ -173,4 +173,14 @@ pub fn target_escalates(ctx: &DaemonContext, session: &Session, live_mode: bool)
         session.launch_options.as_ref(),
         mode.as_deref(),
     )
+}
+
+/// A browser grant is authority the user gave to that session alone; a prompt sent to it would
+/// inherit it without a dialog.
+pub fn target_has_browser_control(ctx: &DaemonContext, session: &Session) -> bool {
+    ctx.ctl.browser.is_on(&session.id)
+}
+
+pub fn target_escalates(ctx: &DaemonContext, session: &Session, live_mode: bool) -> bool {
+    target_unprompted(ctx, session, live_mode) || target_has_browser_control(ctx, session)
 }

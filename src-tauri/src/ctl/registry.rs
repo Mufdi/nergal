@@ -590,7 +590,7 @@ static REGISTRY: &[CommandSpec] = &[
             "Type a prompt into a live session that is idle; nothing is queued",
             args::session_send_args,
             DestructiveRule::Depends {
-                when: "the target runs without approval prompts",
+                when: "the target runs without approval prompts or has browser control",
                 predicate: args::decided_by_precheck,
             },
             false,
@@ -603,7 +603,7 @@ static REGISTRY: &[CommandSpec] = &[
             "Revive a session that has no live terminal and no open tab",
             args::session_resume_args,
             DestructiveRule::Depends {
-                when: "the revived session runs without approval prompts",
+                when: "the revived session runs without approval prompts or has browser control",
                 predicate: args::decided_by_precheck,
             },
             false,

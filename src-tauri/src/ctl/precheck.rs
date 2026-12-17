@@ -2,7 +2,8 @@ use serde_json::Value;
 
 use super::CtlError;
 use super::commands::common::{
-    detail, full_text_detail, preset_of, required_str, target_escalates,
+    detail, full_text_detail, preset_of, required_str, target_has_browser_control,
+    target_unprompted,
 };
 use super::commands::{session, session_ops, workspace, worktree};
 use super::host::DetailLine;
@@ -29,6 +30,10 @@ const BROWSER_GRANT_FOR_ANOTHER: &str = concat!(
 const RUNS_AS_COMMAND: &str = "The text starts with `!`, `/` or `#`, so the target agent runs it as a command (shell, slash command or memory note) instead of reading it as a prompt.";
 
 const BOTH_REASONS: &str = "The target session runs without approval prompts, and the text starts with `!`, `/` or `#`, so the target agent runs it as a command with no further check.";
+
+const BROWSER_TARGET: &str = "The target session has browser control, so what it receives can read, click, type, run scripts and upload files in its browser pages with no further prompt, using the logins saved for its workspace.";
+
+const BROWSER_AND_COMMAND: &str = "The target session has browser control, and the text starts with `!`, `/` or `#`, so the target agent runs it as a command and can then act in its browser pages with no further prompt.";
 
 const WITHOUT_APPROVAL: &str = "The target session runs without approval prompts, so what it receives runs with no further check.";
 
@@ -102,6 +107,9 @@ fn session_details(ctx: &DaemonContext, session: &Session, live_mode: bool) -> V
     if live_mode && let Some(mode) = ctx.agents.permission_mode(&session.id) {
         lines.push(detail("Mode now", &mode));
     }
+    if target_has_browser_control(ctx, session) {
+        lines.push(detail("Browser control", "on"));
+    }
     lines
 }
 
@@ -114,6 +122,23 @@ pub(crate) fn starts_like_command(text: &str) -> bool {
             .next(),
         Some('!' | '/' | '#')
     )
+}
+
+fn target_reason(
+    ctx: &DaemonContext,
+    session: &Session,
+    live_mode: bool,
+    text: Option<&str>,
+) -> Option<&'static str> {
+    if target_unprompted(ctx, session, live_mode) {
+        return reason_for(true, text);
+    }
+    let command = text.is_some_and(starts_like_command);
+    match (target_has_browser_control(ctx, session), command) {
+        (true, true) => Some(BROWSER_AND_COMMAND),
+        (true, false) => Some(BROWSER_TARGET),
+        (false, _) => reason_for(false, text),
+    }
 }
 
 fn reason_for(escalates: bool, text: Option<&str>) -> Option<&'static str> {
@@ -293,10 +318,7 @@ pub(crate) async fn send_target_judging(
     let mut details = session_details(ctx, &target, true);
     details.push(full_text_detail("Text", text));
     Ok(PrecheckOutcome {
-        force_destructive: reason_for(
-            target_escalates(ctx, &target, true),
-            judge_text.then_some(text),
-        ),
+        force_destructive: target_reason(ctx, &target, true, judge_text.then_some(text)),
         details,
         ..Default::default()
     })
@@ -321,10 +343,7 @@ async fn resume_target(
         details.push(full_text_detail("Message", message));
     }
     Ok(PrecheckOutcome {
-        force_destructive: reason_for(
-            target_escalates(ctx, &plan.session, false),
-            plan.message.as_deref(),
-        ),
+        force_destructive: target_reason(ctx, &plan.session, false, plan.message.as_deref()),
         details,
         ..Default::default()
     })
@@ -340,7 +359,7 @@ fn open_target(ctx: &DaemonContext, args: &Value) -> PrecheckOutcome {
     }
     match ctx.with_db(|db| db.find_session(session_id)) {
         Ok(Some(session)) => PrecheckOutcome {
-            force_destructive: target_escalates(ctx, &session, false).then_some(WITHOUT_APPROVAL),
+            force_destructive: target_unprompted(ctx, &session, false).then_some(WITHOUT_APPROVAL),
             details: session_details(ctx, &session, false),
             ..Default::default()
         },

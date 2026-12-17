@@ -987,3 +987,25 @@ Every browser tool call SHALL add one row to the `agent_activity` table of FRI-6
 - **GIVEN** the Agent control switch is off and the permission is on
 - **WHEN** the agent calls `browser_snapshot`
 - **THEN** one row SHALL be logged
+
+### Requirement: The permission ends with the agent process
+
+The browser permission of a session SHALL be revoked when the PTY of that session's agent ends, through the same revoke path as the Stop control, so the toolbar toggle turns off with it. An agent that is resumed or relaunched SHALL NOT inherit the permission and SHALL need to be granted again. The end of a PTY that is no longer the session's live PTY SHALL NOT revoke anything. A session without the permission SHALL emit no state change when its agent ends.
+
+#### Scenario: The browser permission is revoked when the agent process exits
+
+- **GIVEN** sessions `s1` and `s2` have the permission on
+- **WHEN** the agent process of `s1` exits
+- **THEN** `s1` SHALL be off and `s2` SHALL stay on
+
+#### Scenario: The permission goes through the host revoke that tells the toolbar
+
+- **GIVEN** session `s1` has the permission on
+- **WHEN** its agent process exits
+- **THEN** the host revoke SHALL run for `s1`, which emits the state the toolbar mirrors
+
+#### Scenario: An agent that never had the permission emits nothing when it exits
+
+- **GIVEN** session `s1` has the permission off
+- **WHEN** its agent process exits
+- **THEN** no revoke and no state event SHALL be produced

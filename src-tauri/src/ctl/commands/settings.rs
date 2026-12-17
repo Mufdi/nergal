@@ -107,6 +107,11 @@ pub fn validate(args: &Value) -> Result<(&'static settable::SettableKey, Value),
             format!("`{key}` must be between {low} and {high}"),
         ));
     }
+    if setting.path == "scratchpad_path"
+        && let Some(path) = value.as_str()
+    {
+        super::integrations::check_scratchpad_path(path)?;
+    }
     Ok((setting, value))
 }
 

@@ -183,3 +183,13 @@ Files: `ctl/commands/workspace.rs` (extend), `session.rs` (extend), `worktree.rs
 ## Task 0.2 result: Claude Code default MCP tool timeout
 
 The Claude Code MCP documentation (code.claude.com/docs/en/mcp, section on time limits for MCP tool calls) states that when `MCP_TOOL_TIMEOUT` is unset the limit is about 28 hours. That is far above the 120 s call budget, so Nergal sets no `MCP_TOOL_TIMEOUT` at launch. The rule stays: Nergal never lowers a value and would only raise a user value below the budget. `MCP_TIMEOUT` (60 s) is the start-of-response limit for HTTP, SSE and connector servers; the Nergal shim is a stdio server, so it does not apply.
+
+## Revision 3: settings `defaultMode` (group 14)
+
+Verified codebase facts (do not re-assume):
+- `session_escalates(agent, options, live_mode)` at `src-tauri/src/mcp/worktree_sessions.rs:437` is pure; its callers are `ctl/commands/common.rs:171` (`target_unprompted`), `ctl/precheck.rs:249` (`create_worktree_judging`), `ctl/precheck.rs:281` (`create_session`) and `mcp/worktree_sessions.rs:346` (`request_escalates`). The existing tests in `worktree_sessions_escalates_tests.rs` keep calling it unchanged.
+- The Claude Code adapter pushes no flag for `PermissionPreset::Default` (`agents/claude_code/adapter.rs:264`), so the CLI starts in `permissions.defaultMode`.
+- `agents/claude_code/plans_path.rs:57` already walks the user, project and local settings files for `plansDirectory`; the new reader follows its layout and adds the managed file.
+- A session's cwd is `worktree_path`, else `db.workspace_repo_path(workspace_id)` (`commands/plans.rs:404`); the create prechecks have the workspace repo (`session::target_repo`, `plan.workspace.repo_path`); a gate request has `req.repo_path`.
+
+Plan: `default_mode.rs` returns `ConfiguredMode::{Set, Unset, Unreadable}` from the first layer (managed, local, project, user) that sets `permissions.defaultMode`; a missing file is skipped, any other read error, a parse error or a non-string mode is `Unreadable`. `session_escalates_at` calls `session_escalates` and, only for `claude-code` with no live mode and the `default` preset (or no stored options), the settings closure. Callers pass `|| configured_default_mode(&cwd)`; with no cwd the closure returns `Unreadable` (fail closed). Risk: an extra file read per precheck, only on the narrow branch; no cache, so a settings edit is seen at once.

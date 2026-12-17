@@ -94,14 +94,20 @@
 
 - [x] 13.1 Add the agent-control classification note to `docs/shortcuts.md` and the new modules to `docs/architecture.md` (no keybinding change).
 
-## 14. Verification
+## 14. Walk fix: the settings `defaultMode` of a Claude Code session (design Revision 3)
 
-- [ ] 14.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [ ] 14.2 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 14.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [ ] 14.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [ ] 14.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
-- [ ] 14.6 Manual walk (real UI), reduced to what needs a human eye:
+- [x] 14.1 Test (Red): "Settings default mode escalates before the first hook", "Unparsable settings layer asks", "Reported mode wins over the settings" as unit tests of the layer reader (`agents/claude_code/default_mode_tests.rs`) and of `session_escalates_at` (`mcp/worktree_sessions_settings_mode_tests.rs`).
+- [ ] 14.2 Implement `ConfiguredMode`, `settings_layers`, `first_default_mode` and the per-OS managed settings path in `agents/claude_code/default_mode.rs`.
+- [ ] 14.3 Implement `session_escalates_at` and route `target_unprompted` (`ctl/commands/common.rs`), the `session.create` and `session.create-worktree` prechecks (`ctl/precheck.rs`) and `request_escalates` (`mcp/worktree_sessions.rs`) through it, with the session's worktree, else the workspace repository, as the cwd.
+
+## 15. Verification
+
+- [ ] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [ ] 15.2 `npx tsc --noEmit` and `pnpm test`.
+- [ ] 15.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [ ] 15.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [ ] 15.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [ ] 15.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.
@@ -113,3 +119,4 @@
   - Codex gets the skill: after enabling agent control, a new Codex session finds the `nergal` skill ("Codex gets the skill too", "Codex in the auto preset calls ctl" and "Codex runs state-changing tools without an approval prompt" are walk checks, not `cargo test`).
   - Claude Code: ask it to change the theme. It finds the `nergal` skill, uses `ctl` (or `nergal ctl`) and the theme changes.
   - Codex in the auto preset: ask it to change the theme. It uses the MCP `ctl` tool with no approval error, and the theme changes.
+  - With `permissions.defaultMode` `auto` in the user's Claude settings and free mode off, run `nergal ctl session.create` with a prompt, then `session.send` to the new session within a second. Both ask.

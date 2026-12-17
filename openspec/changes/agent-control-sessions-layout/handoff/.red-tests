@@ -32,3 +32,5 @@ af374e440b2156fcdc912f0581d0fc0ccbf13a01  src/lib/ctl/bridgeConfirmDetails.test.
 b1206fb55de2f11bf89955cb0f9064fb0ee75314  src/stores/openPanel.test.ts
 1ab05498cbe1fa135b5ae6cf258f5259e3cc570f  src/stores/settingsSectionRequest.test.ts
 9131160fafdb0b8d4087c17f338fd1293b1bbff8  src-tauri/src/mcp/annotations_tests.rs
+ea98e9eee3c6bfa396c8b0d6c14ee6af09b0649d  src-tauri/src/agents/claude_code/default_mode_tests.rs
+50ed8b6b88e431b3437e6ef407e028ae7530d589  src-tauri/src/mcp/worktree_sessions_settings_mode_tests.rs

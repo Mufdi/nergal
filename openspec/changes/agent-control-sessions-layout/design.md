@@ -368,3 +368,9 @@ The user can reverse any of these later.
 - Reading mode has no command beyond the `settings.set` keys.
 - `workspace.set-openspec-dir` and `set-plans-dir` stay commands, destructive when the value is non-blank.
 - The skill is installed for Claude Code and Codex.
+
+## Revision 3: The settings `defaultMode` of a Claude Code session (walk finding, 2026-12-17)
+
+The walk showed `session.send` delivering with no dialog to a Claude Code session one second after `session.create`, and asking twelve seconds later. The session had the `default` preset, so Nergal passed no permission flag and the CLI started in the user's `permissions.defaultMode` (`auto`); `session_escalates` only saw the stored preset and the live mode, and the live mode is unknown until the first hook. Every caller of the helper had the same gap (`session.create` with a prompt, `session.create-worktree`, `session.open`, `session.resume` and the auto-approval all pass no live mode).
+
+Decision (user, 2026-12-17): read the effective `defaultMode` from the Claude settings layers when the live mode is unknown (option a), and count a layer that cannot be read as escalating until a hook reports the mode (option b, as the fallback). `session_escalates` stays pure and unchanged; `session_escalates_at` adds the settings read behind a closure so it runs only for a Claude Code session with the `default` preset (or no stored options) and no reported mode. The reader lives in `agents/claude_code/default_mode.rs`, next to the `plansDirectory` reader that already walks the same layers. Codex keeps its current rule: its approval policy comes from the launch flags Nergal sets.

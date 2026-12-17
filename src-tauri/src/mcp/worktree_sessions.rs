@@ -450,6 +450,15 @@ pub(crate) fn session_escalates(
     stored || matches!(live_mode, Some("bypassPermissions" | "auto"))
 }
 
+pub(crate) fn session_escalates_at(
+    agent_id: &str,
+    options: Option<&LaunchOptions>,
+    live_mode: Option<&str>,
+    _configured: impl FnOnce() -> crate::agents::claude_code::default_mode::ConfiguredMode,
+) -> bool {
+    session_escalates(agent_id, options, live_mode)
+}
+
 /// A revived session relaunches with the options it was stored with, so a resume escalates
 /// exactly when those do: the requester's text then arrives as the first turn of an agent
 /// running without permission prompts.
@@ -1862,3 +1871,7 @@ mod escalates_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_sec6_tests.rs"]
 mod sec6_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_settings_mode_tests.rs"]
+mod settings_mode_tests;

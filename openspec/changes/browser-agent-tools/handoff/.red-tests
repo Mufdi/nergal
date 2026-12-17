@@ -33,3 +33,4 @@ aa3d9bfae1bad4e7cdb75d10fe1dd9141deee28c  src-tauri/src/browser_agent/engine_too
 858ceeae962774f7aef66e41cb3e1453f77cee25  src-tauri/src/browser_agent/hooks_tests.rs
 ada5ea7c5590eafc5402a15495fcd6e0b95ee67c  src-tauri/src/browser_agent/screenshot_tests.rs
 7b348ea158d97f35ff6281560d110b5a12c36b8c  src-tauri/src/browser_agent/uploads_tests.rs
+a96bb6cdfe1626c1651074a6fa46770ec589f7ca  src/lib/ctl/browserFirstOpen.test.ts

@@ -84,12 +84,17 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 - [x] (revised) 9.3 Implement the edits listed in `implementation.md` (atomic registry lease mutators; `PageScript`, `CreateSpec.user_scripts` and the default-bodied `ChildHooks::user_scripts` and `on_created`; `create_child` filling the scripts; in `layout_linux.rs` the per-view `UserContentManager` builder in place of `with_context`, the script application before `load_uri`, the `on_created` call and `with_view`), `browser_agent/hooks.rs` (`BrowserAgentHooks`), `ensure_live` (`make_live` in `browser_agent/app_host.rs`) and the lease glue, using the verdict of gate G1; phase 1's `effective_visibility` and `Parked` placement are used as built.
 - [x] (revised) 9.4 Implement the rest of `browser_agent/engine_linux.rs`: `attach(view: &WebView, ..)` called from `BrowserAgentHooks::on_created` (script-dialog handler over `dialog_decision` and the shared `DialogSlot`, run-file-chooser handler over `ChooserArms`, `web-process-terminated` bumping `crash_seq`, the main-thread `thread_local` for `ScriptDialog`), `dialog_answer`, and `snapshot_png` (the callback's `cairo::Surface` converted to an `ImageSurface`, then RGBA, then an `image` encode on a blocking thread).
 
-## 10. Verification
+## 10. Walk fix: the first agent tab shows the Browser panel (design Revision 8)
 
-- [x] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [x] 10.2 `pnpm exec tsc --noEmit` and `pnpm test`.
-- [x] 10.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing. Sweep user-facing Spanish copy, if any, for voseo.
-- [ ] 10.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
+- [x] 10.1 Test (Red): "First agent tab shows the Browser panel", "First agent tab of another session", "Later agent tabs leave the panel alone" in `src/lib/ctl/browserFirstOpen.test.ts`.
+- [ ] 10.2 In the `browser.tab-open` handler (`src/lib/ctl/browserHandlers.ts`), show the Browser panel when the session had no tab before the open: `openPanel("browser", {focus: false})` for the active session, else set `activePanelViewMapAtom` to `browser` and `rightPanelCollapsedMapAtom` to `false` for that session.
+
+## 11. Verification
+
+- [x] 11.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [x] 11.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [x] 11.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing. Sweep user-facing Spanish copy, if any, for voseo.
+- [ ] 11.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
 
 | ID | What to check | Where |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 ### Requirement: Linear workspace, key and sync commands
 
-With agent control on, the registry SHALL hold `linear.status`, `linear.validate-key`, `linear.workspaces`, `linear.add-workspace`, `linear.remove-workspace`, `linear.set-active-workspace`, `linear.sync`, `linear.teams` and `linear.select-teams`. The legacy single-key commands `linear_set_key` and `linear_clear_key` SHALL NOT be exposed: the poller reads the legacy key only when no workspace is active, and clearing it leaves the active workspace's key in place. `linear.status` SHALL return the sync state, the active workspace id, the selected team ids and `key_on_disk` of the active workspace, and SHALL NOT return a key. `key_on_disk` being `true` SHALL mean the key sits in the plaintext fallback file instead of the keyring, and the result SHALL then carry a `warning` that says so. `linear.validate-key` SHALL check the active workspace's key and return the viewer `id` and `name`, and SHALL NOT return the viewer email. `linear.add-workspace` SHALL take the key as `api_key`, and `linear.add-workspace` and `linear.remove-workspace` SHALL be destructive. `linear.add-workspace` SHALL validate the key, store it, then record the workspace, as the Tauri command does. Every result of this change SHALL use snake_case field names, whatever the Tauri command serializes: the integrations dispatcher SHALL convert the keys of a typed result (not the keys inside user content or config values) from camelCase to snake_case. A call that needs a key and finds none for the active workspace SHALL return `no_linear_key`.
+With agent control on, the registry SHALL hold `linear.status`, `linear.validate-key`, `linear.workspaces`, `linear.add-workspace`, `linear.remove-workspace`, `linear.set-active-workspace`, `linear.sync`, `linear.teams` and `linear.select-teams`. The legacy single-key commands `linear_set_key` and `linear_clear_key` SHALL NOT be exposed: the poller reads the legacy key only when no workspace is active, and clearing it leaves the active workspace's key in place. `linear.status` SHALL return the sync state, the active workspace id, the selected team ids and `key_on_disk` of the active workspace, and SHALL NOT return a key. `key_on_disk` being `true` SHALL mean the key sits in the plaintext fallback file instead of the keyring, and the result SHALL then carry a `warning` that says so. `linear.validate-key` SHALL check the active workspace's key and return the viewer `id` and `name`, and SHALL NOT return the viewer email. `linear.add-workspace` SHALL take the key as `api_key`, and `linear.add-workspace` and `linear.remove-workspace` SHALL be destructive. `linear.add-workspace` SHALL validate the key, store it, then record the workspace, as the Tauri command does. `linear.add-workspace` is a call whose dialog cannot name the organization, because Linear identifies it only after the key is sent: the dialog SHALL say so in a `Workspace` line, and the result and the activity-log row (`args_summary`) SHALL name the organization that was added. `nergal ctl` SHALL accept `--args -` to read the JSON object from stdin, and the help of `linear.add-workspace` SHALL recommend it, so the key stays out of argv and the shell history. `linear.select-teams` SHALL return `invalid_args` naming the first id that is not a team of `linear.teams`, SHALL store nothing in that case, and SHALL collapse a repeated id, so the list never holds more ids than there are teams. Every result of this change SHALL use snake_case field names, whatever the Tauri command serializes: each command SHALL return its own output type with snake_case fields (a DTO for each view that has a multi-word field), and a view whose fields are all one word (`linear.teams`, `linear.projects`, `linear.cycles`) MAY be serialized as it is; no generic key transform runs, so keys inside user content or config values are never rewritten. A call that needs a key and finds none for the active workspace SHALL return `no_linear_key`, and a comment or close-out SHALL return it before any write, so a close-out with no key neither unbinds the session nor marks the issue closed out.
 
 #### Scenario: Add a workspace
 
@@ -55,6 +55,23 @@ With agent control on, the registry SHALL hold `linear.status`, `linear.validate
 - **WHEN** an agent runs `nergal ctl linear.status --json`
 - **THEN** the result SHALL hold `key_on_disk` and SHALL NOT hold `keyOnDisk`
 
+#### Scenario: Select teams validates the ids
+
+- **GIVEN** the mirror holds team `t1` and no team `nope`
+- **WHEN** an agent runs `nergal ctl linear.select-teams team_ids='["t1","nope"]'`
+- **THEN** the error reason SHALL be `invalid_args`, its message SHALL name `nope`, and the stored selection SHALL not change
+
+#### Scenario: A key from stdin
+
+- **WHEN** a user runs `nergal ctl linear.add-workspace --args -` with `{"api_key":"lin_api_example"}` on stdin
+- **THEN** the call SHALL carry that `api_key` and the key SHALL appear in no argument of the process
+
+#### Scenario: The dialog names the organization only after Allow
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `nergal ctl linear.add-workspace` and the user clicks "Allow"
+- **THEN** the dialog SHALL hold a `Workspace` line that says the organization is known only after Allow, and the activity entry SHALL name the added organization
+
 #### Scenario: Sync does not ask
 
 - **GIVEN** agent control is on, free mode is off and a workspace is active
@@ -84,7 +101,7 @@ The registry SHALL hold the read commands `linear.issues`, `linear.issue`, `line
 
 ### Requirement: Linear session binding and prompt commands
 
-The registry SHALL hold `linear.bind`, `linear.unbind`, `linear.pin`, `linear.unpin`, `linear.compose-prompt`, `linear.send-issue`, `linear.reinject` and `linear.spawn-worktree`. `linear.bind`, `linear.unbind`, `linear.pin` and `linear.unpin` take `session_id` and `issue` and SHALL change the session's issue binding or pin list as the Tauri commands do. `linear.compose-prompt` SHALL return the composed block that the UI shows before a send. `linear.send-issue` SHALL deliver that block to a live session and submit it, only when the agent is ready (the rule of `session.send`), and SHALL be destructive when the target runs with bypassed permissions. `linear.reinject` SHALL paste the block without submitting and SHALL be non-destructive. `linear.spawn-worktree` SHALL create a worktree session whose first prompt is the composed issue block and SHALL bind the issue to it; it SHALL follow the rules, limits and destructive predicate of `session.create-worktree`. Every composed block SHALL pass through the PTY sanitizer before delivery.
+The registry SHALL hold `linear.bind`, `linear.unbind`, `linear.pin`, `linear.unpin`, `linear.compose-prompt`, `linear.send-issue`, `linear.reinject` and `linear.spawn-worktree`. `linear.bind`, `linear.unbind`, `linear.pin` and `linear.unpin` take `session_id` and `issue` and SHALL change the session's issue binding or pin list as the Tauri commands do. `linear.compose-prompt` SHALL return the composed block that the UI shows before a send. `linear.send-issue` SHALL deliver that block to a live session and submit it, only when the agent is ready (the rule of `session.send`), and SHALL be destructive when the target runs with bypassed permissions. `linear.reinject` SHALL paste the block without submitting and SHALL be non-destructive; into a session other than the caller's it SHALL apply the readiness rules of `session.send` (`not_ready` when the agent is busy or the user has a draft in its input). `linear.spawn-worktree` SHALL create a worktree session whose first prompt is the composed issue block and SHALL bind the issue to it; it SHALL follow the rules, limits and destructive predicate of `session.create-worktree`. Every composed block SHALL pass through the PTY sanitizer before delivery. The precheck of `linear.send-issue` and `linear.spawn-worktree` SHALL return the resolved issue id and the composed block as the pin, and the executor SHALL deliver that block without resolving or composing again, so the text delivered is the text the dialog showed even when a sync or a teammate changes the issue after the click. A block longer than 16 000 characters SHALL return `invalid_args` with a hint of the command's own, never an error that names `prompt`. Both commands SHALL refresh the open Linear panel on success.
 
 #### Scenario: Send an issue to a ready session
 
@@ -103,6 +120,18 @@ The registry SHALL hold `linear.bind`, `linear.unbind`, `linear.pin`, `linear.un
 - **GIVEN** agent control is on, free mode is off and `S1` runs with the `bypass` preset
 - **WHEN** an agent runs `nergal ctl linear.send-issue session_id=S1 issue=FRI-690`
 - **THEN** a dialog SHALL show before anything is pasted
+
+#### Scenario: The delivered text is the text the dialog showed
+
+- **GIVEN** agent control is on, free mode is off and `S1` runs with the `bypass` preset
+- **WHEN** an agent runs `nergal ctl linear.send-issue session_id=S1 issue=FRI-690` and the description of `FRI-690` changes in the mirror before the user clicks "Allow"
+- **THEN** the block pasted into `S1` SHALL hold the description the dialog showed, and the same SHALL hold for the first prompt of `linear.spawn-worktree`
+
+#### Scenario: Reinject into a busy session waits
+
+- **GIVEN** session `S2` is live and its agent is mid-turn
+- **WHEN** an agent in session `S1` runs `nergal ctl linear.reinject session_id=S2 issue=FRI-690`
+- **THEN** the error reason SHALL be `not_ready` and nothing SHALL be pasted
 
 #### Scenario: Reinject does not submit
 
@@ -151,7 +180,19 @@ The registry SHALL hold `linear.set-state`, `linear.mark-duplicate`, `linear.set
 
 ### Requirement: Comments and close-out replace the closure token under agent control
 
-`linear.comment` SHALL take `{issue, text}` and `linear.close-out` SHALL take `{session_id?, issue, state?, comment?}`. Both SHALL be destructive with rule `always`, and the confirmation dialog SHALL show the whole text (see "Confirmation shows the whole text"). `session_id` of `linear.close-out` SHALL default to the caller's own session; the command SHALL return `session_required` when there is none, and `session_not_bound` when that session is not bound to the issue, before any dialog. Each SHALL request and spend the closure token inside the one call, with the same validation, sanitizing, write order (state, then comment, then local close-out) and result shape as `linear_request_comment_token`, `linear_request_closure_token` and `linear_execute_gated_write`. No token SHALL appear in the arguments, the result, the log or the dialog. With free mode off the one-click confirmation SHALL replace the human token step: the call SHALL NOT run before the user clicks "Allow". With free mode on the call SHALL run with no dialog. For `linear.comment`, a text that is blank or longer than 10 000 characters SHALL return `invalid_args` before any dialog. For `linear.close-out`, a blank `comment` SHALL mean no comment, as in the human flow (`linear_request_closure_token`), and one longer than 10 000 characters SHALL return `invalid_args`. The Tauri commands and the MCP path SHALL keep requiring a token from the human flow, unchanged. The result SHALL carry the outcome of each half in the serialized shape of `linear_execute_gated_write` (`{"status":"posted","id":...}`, `{"status":"uncertain"}`, `{"status":"failed"}`), and a comment outcome of `uncertain` SHALL be followed by `linear.verify-comment`. The result SHALL include `posted_at`, the exact timestamp the core used when it posted (`verify_comment_landed` matches within 5 seconds), and `comment_sent`, the sanitized text that was actually posted (the sanitizer inserts a zero-width space after `@word`), and `linear.verify-comment` SHALL take that `posted_at` and SHALL compare against the sanitized form of the body it receives, so a comment with a mention is never reported as missing.
+`linear.comment` SHALL take `{issue, text}` and `linear.close-out` SHALL take `{session_id?, issue, state?, comment?}`. Both SHALL be destructive with rule `always`, and the confirmation dialog SHALL show the whole text (see "Confirmation shows the whole text"). `session_id` of `linear.close-out` SHALL default to the caller's own session; the command SHALL return `session_required` when there is none, and `session_not_bound` when that session is not bound to the issue, before any dialog. Each SHALL request and spend the closure token inside the one call, with the same validation, sanitizing, write order (state, then comment, then local close-out) and result shape as `linear_request_comment_token`, `linear_request_closure_token` and `linear_execute_gated_write`. No token SHALL appear in the arguments, the result, the log or the dialog. The dialog of both SHALL name the active workspace in a `Workspace` line, and the precheck SHALL return the resolved issue id, the active workspace and, for `linear.close-out`, the resolved state id as the pin: the executor SHALL use that pin and SHALL return `changed` and write nothing when the active workspace is no longer the pinned one. With free mode off the one-click confirmation SHALL replace the human token step: the call SHALL NOT run before the user clicks "Allow". With free mode on the call SHALL run with no dialog. For `linear.comment`, a text that is blank or longer than 10 000 characters SHALL return `invalid_args` before any dialog. For `linear.close-out`, a blank `comment` SHALL mean no comment, as in the human flow (`linear_request_closure_token`), and one longer than 10 000 characters SHALL return `invalid_args`. The Tauri commands and the MCP path SHALL keep requiring a token from the human flow, unchanged. The result SHALL carry the outcome of each half in the serialized shape of `linear_execute_gated_write` (`{"status":"posted","id":...}`, `{"status":"uncertain"}`, `{"status":"failed"}`), and a comment outcome of `uncertain` SHALL be followed by `linear.verify-comment`. The result SHALL include `posted_at`, the exact timestamp the core used when it posted (`verify_comment_landed` matches within 5 seconds), and `comment_sent`, the sanitized text that was actually posted (the sanitizer inserts a zero-width space after `@word`), and `linear.verify-comment` SHALL take that `posted_at` and SHALL compare against the sanitized form of the body it receives, so a comment with a mention is never reported as missing.
+
+#### Scenario: A workspace switch after the dialog is refused
+
+- **GIVEN** agent control is on, free mode is off and workspace `o1` is active
+- **WHEN** an agent runs `nergal ctl linear.comment issue=ENG-12 text=ok` and the active workspace becomes `o2` before the user clicks "Allow"
+- **THEN** the error reason SHALL be `changed` and nothing SHALL be posted
+
+#### Scenario: A close-out with no key writes nothing
+
+- **GIVEN** no key is usable for the active workspace and the session is bound to `FRI-1`
+- **WHEN** an agent runs `nergal ctl linear.close-out issue=FRI-1 comment=done`
+- **THEN** the error reason SHALL be `no_linear_key`, the session SHALL stay bound and `FRI-1` SHALL not be marked closed out
 
 #### Scenario: Comment asks with free mode off
 
@@ -220,7 +261,7 @@ The registry SHALL hold `linear.set-state`, `linear.mark-duplicate`, `linear.set
 
 ### Requirement: Linear vault notes
 
-The registry SHALL hold `linear.vault-list`, `linear.vault-read` and `linear.vault-write`. `linear.vault-list` SHALL take `{workspace_id}` and return the exported issue notes with, for each, `id`, `project_dir` and `hash`. `linear.vault-read` SHALL take `{workspace_id, project_dir, issue}` and return the note body, `editable` and the current `hash`. `linear.vault-write` SHALL take `{workspace_id, project_dir, issue, body, expected_hash}`, SHALL be destructive with rule `always`, and SHALL replace only the body of the note of a vault issue (not of a live mirror issue). It SHALL return `note_changed` and write nothing when `expected_hash` is not the current hash, and the dialog SHALL show the whole body (see "Confirmation shows the whole text"). Every note path SHALL pass "Vault file access rules" before it is read or written.
+The registry SHALL hold `linear.vault-list`, `linear.vault-read` and `linear.vault-write`. `linear.vault-list` SHALL take `{workspace_id}` and return the exported issue notes with, for each, `id`, `project_dir` and `hash`. `linear.vault-read` SHALL take `{workspace_id, project_dir, issue}` and return the note body, `editable` and the current `hash`. `linear.vault-write` SHALL take `{workspace_id, project_dir, issue, body, expected_hash}`, SHALL be destructive with rule `always`, and SHALL replace only the body of the note of a vault issue (not of a live mirror issue). It SHALL return `note_changed` and write nothing when `expected_hash` is not the current hash, and the dialog SHALL show the whole body (see "Confirmation shows the whole text"). Every note path (list, read and write) SHALL pass "Vault file access rules" (`vault::resolve`, in `Read` mode for list and read and in `Write` mode for write) before it is read or written, so a `Projects` folder or a project folder that is a link out of the vault, a protected folder and an agent configuration folder are refused with `path_denied`. `linear.vault-write` SHALL run on the effect thread and SHALL write without following a link in any component of the path (a temporary file in the folder of the note, then `renameat`), so a folder swapped for a link after the check returns `path_denied` and leaves the target untouched; a vault folder behind a link the user chose keeps working because the walk starts at the canonical root.
 
 #### Scenario: Write the body of a vault note
 
@@ -239,6 +280,18 @@ The registry SHALL hold `linear.vault-list`, `linear.vault-read` and `linear.vau
 - **GIVEN** the mirror lists `FRI-1` as a live issue
 - **WHEN** an agent runs `nergal ctl linear.vault-write workspace_id=W1 project_dir=Alpha issue=FRI-1 body="x" expected_hash=h`
 - **THEN** the error reason SHALL be `failed` and no file SHALL change
+
+#### Scenario: A Projects folder that is a link out of the vault
+
+- **GIVEN** `<vault>/Projects` is a link to a folder outside the vault that holds `X/Linear/FRI-9.md`
+- **WHEN** an agent runs `linear.vault-list`, `linear.vault-read project_dir=X issue=FRI-9` or `linear.vault-write` on it
+- **THEN** each error reason SHALL be `path_denied` and the file SHALL not change
+
+#### Scenario: A folder swapped for a link after the check
+
+- **GIVEN** the check of `linear.vault-write` passed for `Projects/Alpha/Linear/FRI-9.md`
+- **WHEN** `Projects/Alpha/Linear` becomes a link to another folder before the write
+- **THEN** the error reason SHALL be `path_denied` and no file in the other folder SHALL change
 
 #### Scenario: A project directory that escapes the vault
 
@@ -940,7 +993,7 @@ In the confirmation dialog, the dialog argument masking SHALL reuse the exemptio
 
 ### Requirement: Execution is bounded and a started effect finishes
 
-Every command of this change SHALL declare an execution allowance: 20 seconds for a local read or write, 30 seconds for a single network call, 60 seconds for `linear.close-out` and `linear.spawn-worktree`, and 30 seconds for `updater.download`, which relies on `still_running` and finishes in the background. A blocking call (keyring, network, subprocess, `/proc` scan, file scan) SHALL run on the Local or Network pool of the blocking helpers, and so SHALL every precheck. The MCP path SHALL answer `still_running` when the allowance outlives the call budget and `confirmation_expired` when the confirmation wait ran out, and SHALL leave the started effect running. The caller's departure SHALL be logged as `cancelled` only while a confirmation dialog is open, and a command SHALL NOT report an effect as failed because its caller left.
+Every command of this change SHALL declare an execution allowance: 20 seconds for a local read or write, 30 seconds for a single network call, 60 seconds for `linear.close-out`, `linear.spawn-worktree` and `linear.send-issue` (its core is `session.send`, which waits for the target to settle), and 30 seconds for `updater.download`, which relies on `still_running` and finishes in the background. A blocking call (keyring, network, subprocess, `/proc` scan, file scan) SHALL run on the Local or Network pool of the blocking helpers, and so SHALL every precheck. The MCP path SHALL answer `still_running` when the allowance outlives the call budget and `confirmation_expired` when the confirmation wait ran out, and SHALL leave the started effect running. The caller's departure SHALL be logged as `cancelled` only while a confirmation dialog is open, and a command SHALL NOT report an effect as failed because its caller left.
 
 #### Scenario: Caller leaves during a network write
 

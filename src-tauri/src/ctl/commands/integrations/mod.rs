@@ -77,10 +77,10 @@ pub async fn dispatch(
     if let Some(done) = linear_writes::run(name, ctx, args).await {
         return Some(done);
     }
-    if let Some(done) = linear_gated::run(name, ctx, caller, args).await {
+    if let Some(done) = linear_gated::run(name, ctx, caller, args, pin).await {
         return Some(done);
     }
-    if let Some(done) = linear_prompts::run(name, ctx, caller, args, confirmed).await {
+    if let Some(done) = linear_prompts::run(name, ctx, caller, args, confirmed, pin).await {
         return Some(done);
     }
     if let Some(done) = linear_vault::run(name, ctx, args).await {
@@ -105,6 +105,7 @@ pub async fn precheck(
         "summary.set-project-disabled" => summary::precheck_project_disabled(args),
         "linear.comment" => linear_gated::precheck_comment(ctx, args).await,
         "linear.close-out" => linear_gated::precheck_close_out(ctx, caller, args).await,
+        "linear.add-workspace" => Ok(linear_keys::precheck_add_workspace()),
         "linear.vault-write" => linear_vault::precheck_write(ctx, args).await,
         "linear.send-issue" => linear_prompts::precheck_send(ctx, caller, args).await,
         "linear.spawn-worktree" => linear_prompts::precheck_spawn(ctx, caller, args).await,
@@ -228,3 +229,6 @@ mod linear_prompts_tests;
 
 #[cfg(test)]
 mod linear_vault_tests;
+
+#[cfg(test)]
+mod review_round4_tests;

@@ -480,7 +480,7 @@ fn org_args() -> Value {
 
 fn add_workspace_args() -> Value {
     object(
-        json!({"api_key": text("A Linear personal API key; it is kept in the system keyring and never shown again")}),
+        json!({"api_key": text("A Linear personal API key; it is kept in the system keyring and never shown again. Pass it as JSON on stdin with `nergal ctl linear.add-workspace --args -` so it stays out of argv and shell history")}),
         &["api_key"],
     )
 }
@@ -1205,11 +1205,14 @@ pub static ROWS: &[CommandSpec] = &[
         issue_only,
         NEVER,
     ),
-    network_effect(
+    checked(
+        network_effect(
+            "linear.add-workspace",
+            "Add a Linear workspace from a personal API key and store the key; the first one becomes active",
+            add_workspace_args,
+            ALWAYS,
+        ),
         "linear.add-workspace",
-        "Add a Linear workspace from a personal API key and store the key; the first one becomes active",
-        add_workspace_args,
-        ALWAYS,
     ),
     local_effect(
         "linear.remove-workspace",
@@ -1250,7 +1253,7 @@ pub static ROWS: &[CommandSpec] = &[
             "Send a Linear issue to a live session as a prompt; a target that runs without approval prompts asks the user",
             send_issue_args,
             DestructiveRule::Depends {
-                when: "the target runs without approval prompts, or the composed text starts like a command",
+                when: "the target runs without approval prompts",
                 predicate: decided_by_precheck,
             },
         ),

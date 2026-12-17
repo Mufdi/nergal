@@ -13,12 +13,18 @@ use crate::mcp::{CallerInfo, DaemonContext};
 
 const SEND_BLOCK_MAX: usize = 16_000;
 
+const SEND_TOO_LONG_HINT: &str =
+    "send a shorter excerpt with `session.send`, or open the issue in the target session";
+
+const SPAWN_TOO_LONG_HINT: &str = "create the worktree with `session.create-worktree` and a shorter prompt, or shorten the issue in Linear";
+
 pub(super) async fn run(
     name: &str,
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
     confirmed: bool,
+    checked: Option<&Value>,
 ) -> Option<Out> {
     Some(match name {
         "linear.bind" => bind(ctx, caller, args).await,
@@ -27,10 +33,31 @@ pub(super) async fn run(
         "linear.unpin" => pin(ctx, caller, args, false).await,
         "linear.compose-prompt" => compose_prompt(ctx, args).await,
         "linear.reinject" => reinject(ctx, caller, args).await,
-        "linear.send-issue" => send_issue(ctx, caller, args).await,
-        "linear.spawn-worktree" => spawn_worktree(ctx, caller, args, confirmed).await,
+        "linear.send-issue" => send_issue(ctx, caller, args, checked).await,
+        "linear.spawn-worktree" => spawn_worktree(ctx, caller, args, confirmed, checked).await,
         _ => return None,
     })
+}
+
+/// The block the dialog showed and the issue it came from: the mirror can change after the
+/// dialog (a sync, or a teammate editing the issue), and the Allow covers the text on screen.
+fn pin_of(issue_id: &str, block: &str) -> Value {
+    json!({"issue_id": issue_id, "block": block})
+}
+
+fn pinned(pin: Option<&Value>) -> Result<(String, String), CtlError> {
+    let text = |key: &str| {
+        pin.and_then(|pin| pin.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    match (text("issue_id"), text("block")) {
+        (Some(issue), Some(block)) => Ok((issue, block)),
+        _ => Err(CtlError::new(
+            "internal",
+            "the call ran without its pinned block",
+        )),
+    }
 }
 
 async fn composed(ctx: &DaemonContext, issue_id: &str) -> Result<String, CtlError> {
@@ -120,12 +147,19 @@ async fn reinject(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out
     let session_id = known_session(ctx, caller, args).await?;
     let issue_id = issue_id_of(ctx, args, "issue").await?;
     let block = composed(ctx, &issue_id).await?;
+    if caller.session.as_deref() != Some(session_id.as_str()) {
+        super::obsidian::refuse_unless_ready_for_a_paste(ctx, &session_id)?;
+    }
     let (pty, target) = (ctx.ctl.ports.pty.clone(), session_id.clone());
     effect(None, move || pty.paste(&target, &block, false)).await?;
     Ok(json!({"session_id": session_id, "issue_id": issue_id, "submitted": false}))
 }
 
-async fn send_args(ctx: &DaemonContext, args: &Value) -> Result<(String, Value), CtlError> {
+async fn bounded_block(
+    ctx: &DaemonContext,
+    args: &Value,
+    hint: &'static str,
+) -> Result<(String, String), CtlError> {
     let issue_id = issue_id_of(ctx, args, "issue").await?;
     let block = composed(ctx, &issue_id).await?;
     if block.chars().count() > SEND_BLOCK_MAX {
@@ -133,12 +167,14 @@ async fn send_args(ctx: &DaemonContext, args: &Value) -> Result<(String, Value),
             "invalid_args",
             format!("the composed issue is longer than {SEND_BLOCK_MAX} characters"),
         )
-        .with_hint(
-            "send a shorter excerpt with `session.send`, or open the issue in the target session",
-        ));
+        .with_hint(hint));
     }
+    Ok((issue_id, block))
+}
+
+fn send_args(args: &Value, block: &str) -> Result<Value, CtlError> {
     let session_id = need(args, "session_id")?;
-    Ok((issue_id, json!({"session_id": session_id, "text": block})))
+    Ok(json!({"session_id": session_id, "text": block}))
 }
 
 pub(super) async fn precheck_send(
@@ -146,26 +182,33 @@ pub(super) async fn precheck_send(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
-    let (_, forwarded) = send_args(ctx, args).await?;
-    precheck::send_target_judging(ctx, caller, &forwarded, false).await
+    let (issue_id, block) = bounded_block(ctx, args, SEND_TOO_LONG_HINT).await?;
+    let mut outcome =
+        precheck::send_target_judging(ctx, caller, &send_args(args, &block)?, false).await?;
+    outcome.pin = Some(pin_of(&issue_id, &block));
+    Ok(outcome)
 }
 
-async fn send_issue(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
-    let (issue_id, forwarded) = send_args(ctx, args).await?;
-    let mut sent = session_ops::send(ctx, caller, &forwarded).await?;
+async fn send_issue(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    checked: Option<&Value>,
+) -> Out {
+    let (issue_id, block) = pinned(checked)?;
+    let mut sent = session_ops::send(ctx, caller, &send_args(args, &block)?).await?;
     sent["issue_id"] = json!(issue_id);
+    announce(ctx, args.get("session_id").and_then(Value::as_str));
     Ok(sent)
 }
 
-async fn spawn_args(ctx: &DaemonContext, args: &Value) -> Result<(String, Value), CtlError> {
-    let issue_id = issue_id_of(ctx, args, "issue").await?;
-    let block = composed(ctx, &issue_id).await?;
+fn spawn_args(args: &Value, block: &str) -> Value {
     let mut forwarded = args.clone();
     if let Some(map) = forwarded.as_object_mut() {
         map.remove("issue");
         map.insert("prompt".into(), json!(block));
     }
-    Ok((issue_id, forwarded))
+    forwarded
 }
 
 pub(super) async fn precheck_spawn(
@@ -173,8 +216,11 @@ pub(super) async fn precheck_spawn(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
-    let (_, forwarded) = spawn_args(ctx, args).await?;
-    precheck::create_worktree_judging(ctx, caller, &forwarded, false).await
+    let (issue_id, block) = bounded_block(ctx, args, SPAWN_TOO_LONG_HINT).await?;
+    let mut outcome =
+        precheck::create_worktree_judging(ctx, caller, &spawn_args(args, &block), false).await?;
+    outcome.pin = Some(pin_of(&issue_id, &block));
+    Ok(outcome)
 }
 
 async fn spawn_worktree(
@@ -182,8 +228,10 @@ async fn spawn_worktree(
     caller: &CallerInfo,
     args: &Value,
     confirmed: bool,
+    checked: Option<&Value>,
 ) -> Out {
-    let (issue_id, forwarded) = spawn_args(ctx, args).await?;
+    let (issue_id, block) = pinned(checked)?;
+    let forwarded = spawn_args(args, &block);
     let mut made = session::create_worktree_confirmed(ctx, caller, &forwarded, confirmed).await?;
     let new_session = made
         .get("session_id")

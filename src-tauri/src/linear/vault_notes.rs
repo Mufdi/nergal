@@ -208,6 +208,15 @@ fn issue_view(note: VaultNote, project_dir: &str, text: &str) -> VaultIssueView 
 }
 
 pub fn list_notes(vault_root: &Path) -> Vec<VaultIssueView> {
+    list_notes_where(vault_root, |_, _| true)
+}
+
+/// `accept` sees the project folder and the issue id before the file is read, so a note that is
+/// refused is never opened.
+pub fn list_notes_where(
+    vault_root: &Path,
+    accept: impl Fn(&str, &str) -> bool,
+) -> Vec<VaultIssueView> {
     let Ok(projects) = fs::read_dir(vault_root.join("Projects")) else {
         return Vec::new();
     };
@@ -229,6 +238,9 @@ pub fn list_notes(vault_root: &Path) -> Vec<VaultIssueView> {
             else {
                 continue;
             };
+            if !accept(&project_dir, stem) {
+                continue;
+            }
             if !path.is_file() {
                 continue;
             }
@@ -263,6 +275,15 @@ pub fn resolve_note_path(vault_root: &Path, project_dir: &str, id: &str) -> Resu
     let canon = fs::canonicalize(&candidate).map_err(|_| anyhow!("Note not found."))?;
     let projects =
         fs::canonicalize(vault_root.join("Projects")).map_err(|_| anyhow!("Note not found."))?;
+    if !canon.starts_with(&projects) || !is_note_shaped(&canon) {
+        bail!("Invalid note reference.");
+    }
+    Ok(canon)
+}
+
+/// A folder or file that is a link to somewhere else in the vault resolves to a path without
+/// this shape, which the containment check alone would accept.
+pub(crate) fn is_note_shaped(canon: &Path) -> bool {
     let in_linear_folder = canon
         .parent()
         .and_then(|p| p.file_name())
@@ -272,15 +293,26 @@ pub fn resolve_note_path(vault_root: &Path, project_dir: &str, id: &str) -> Resu
         .and_then(|n| n.to_str())
         .and_then(|n| n.strip_suffix(".md"))
         .is_some_and(is_issue_id);
-    if !canon.starts_with(&projects) || !in_linear_folder || !named_like_issue {
-        bail!("Invalid note reference.");
-    }
-    Ok(canon)
+    in_linear_folder && named_like_issue
+}
+
+fn read_text(path: &Path) -> Result<String> {
+    fs::read_to_string(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            anyhow!("Note not found.")
+        } else {
+            anyhow!("Could not read the note: {e}")
+        }
+    })
 }
 
 pub fn read_note(vault_root: &Path, project_dir: &str, id: &str) -> Result<VaultNoteView> {
     let path = resolve_note_path(vault_root, project_dir, id)?;
-    let text = fs::read_to_string(&path).map_err(|e| anyhow!("Could not read the note: {e}"))?;
+    read_note_at(&path, project_dir, id)
+}
+
+pub fn read_note_at(path: &Path, project_dir: &str, id: &str) -> Result<VaultNoteView> {
+    let text = read_text(path)?;
     let note = parse_note(&text).ok_or_else(|| anyhow!("Note not found."))?;
     if note.id != id {
         bail!("Note not found.");
@@ -302,7 +334,19 @@ pub fn write_body(
     expected_hash: &str,
 ) -> Result<()> {
     let path = resolve_note_path(vault_root, project_dir, id)?;
-    let text = fs::read_to_string(&path).map_err(|e| anyhow!("Could not read the note: {e}"))?;
+    write_body_with(&path, id, new_body, expected_hash, |path, next| {
+        write_atomic(path, next)
+    })
+}
+
+pub fn write_body_with(
+    path: &Path,
+    id: &str,
+    new_body: &str,
+    expected_hash: &str,
+    write: impl FnOnce(&Path, String) -> Result<()>,
+) -> Result<()> {
+    let text = read_text(path)?;
     if content_hash(&text) != expected_hash {
         bail!(CHANGED_ON_DISK);
     }
@@ -312,7 +356,7 @@ pub fn write_body(
     let mut next = String::with_capacity(note.frontmatter_len + new_body.len());
     next.push_str(&text[..note.frontmatter_len]);
     next.push_str(new_body);
-    write_atomic(&path, next)
+    write(path, next)
 }
 
 pub fn refuse_if_live(id: &str, live_identifiers: &HashSet<String>) -> Result<()> {

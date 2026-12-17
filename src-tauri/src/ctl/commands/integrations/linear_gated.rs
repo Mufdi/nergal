@@ -2,13 +2,13 @@ use serde_json::{Value, json};
 
 use super::linear_common::{announce, api_failure, issue_id_of, state_of};
 use crate::ctl::CtlError;
-use crate::ctl::commands::common::{detail, failed, multiline_detail};
+use crate::ctl::commands::common::{detail, multiline_detail};
 use crate::ctl::commands::git_files::util::{Out, db_read, need};
 use crate::ctl::commands::resolve::session_id_of;
 use crate::ctl::precheck::PrecheckOutcome;
 use crate::linear::closure::{self, GatedRequest};
+use crate::linear::mirror;
 use crate::linear::writeback::CommentOutcome;
-use crate::linear::{mirror, now_secs};
 use crate::mcp::{CallerInfo, DaemonContext};
 
 const COMMENT_REASON: &str = "The call posts this comment to Linear under your account, where your team reads it and Nergal cannot take it back.";
@@ -20,13 +20,78 @@ pub(super) async fn run(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
+    pin: Option<&Value>,
 ) -> Option<Out> {
     Some(match name {
-        "linear.comment" => comment(ctx, args).await,
-        "linear.close-out" => close_out(ctx, caller, args).await,
+        "linear.comment" => comment(ctx, args, pin).await,
+        "linear.close-out" => close_out(ctx, caller, args, pin).await,
         "linear.verify-comment" => verify_comment(ctx, args).await,
         _ => return None,
     })
+}
+
+/// What the dialog showed, so an Allow cannot land on another issue, workspace or state because
+/// the mirror or the active workspace moved between the precheck and the dispatch.
+struct Pin {
+    issue_id: String,
+    workspace_id: Option<String>,
+    state_id: Option<String>,
+}
+
+impl Pin {
+    fn to_value(&self) -> Value {
+        json!({
+            "issue_id": self.issue_id,
+            "workspace_id": self.workspace_id,
+            "state_id": self.state_id,
+        })
+    }
+
+    fn from_value(pin: Option<&Value>) -> Result<Self, CtlError> {
+        let pin = pin.ok_or_else(|| CtlError::new("internal", "the call ran without its pin"))?;
+        let text = |key: &str| pin.get(key).and_then(Value::as_str).map(str::to_string);
+        Ok(Self {
+            issue_id: text("issue_id")
+                .ok_or_else(|| CtlError::new("internal", "the pin names no issue"))?,
+            workspace_id: text("workspace_id"),
+            state_id: text("state_id"),
+        })
+    }
+}
+
+async fn active_workspace(ctx: &DaemonContext) -> Result<Option<(String, String)>, CtlError> {
+    db_read(ctx, |db| {
+        let Some(org) = mirror::get_active_org(db.conn())? else {
+            return Ok(None);
+        };
+        let name = mirror::list_workspaces(db.conn())?
+            .into_iter()
+            .find(|row| row.org_id == org)
+            .map_or_else(|| org.clone(), |row| row.name);
+        Ok(Some((org, name)))
+    })
+    .await
+}
+
+async fn refuse_if_workspace_moved(ctx: &DaemonContext, pin: &Pin) -> Result<(), CtlError> {
+    let now = active_workspace(ctx).await?.map(|(id, _)| id);
+    if now != pin.workspace_id {
+        return Err(CtlError::new(
+            "changed",
+            "the active Linear workspace changed after the dialog; nothing was posted",
+        )
+        .with_hint("check `linear.workspaces` and run the command again"));
+    }
+    Ok(())
+}
+
+fn workspace_detail(active: &Option<(String, String)>) -> crate::ctl::host::DetailLine {
+    detail(
+        "Workspace",
+        active
+            .as_ref()
+            .map_or("none is active", |(_, name)| name.as_str()),
+    )
 }
 
 fn invalid(message: String) -> CtlError {
@@ -60,20 +125,29 @@ pub(super) async fn precheck_comment(
     let text = need(args, "text")?;
     closure::checked_comment(text).map_err(invalid)?;
     let issue_id = issue_id_of(ctx, args, "issue").await?;
+    let active = active_workspace(ctx).await?;
+    let pin = Pin {
+        issue_id: issue_id.clone(),
+        workspace_id: active.as_ref().map(|(id, _)| id.clone()),
+        state_id: None,
+    };
     Ok(PrecheckOutcome {
         force_destructive: Some(COMMENT_REASON),
         details: vec![
+            workspace_detail(&active),
             detail("Issue", &issue_label(ctx, &issue_id).await),
             multiline_detail("Comment", text),
         ],
+        pin: Some(pin.to_value()),
         ..PrecheckOutcome::default()
     })
 }
 
-async fn comment(ctx: &DaemonContext, args: &Value) -> Out {
-    let issue_id = issue_id_of(ctx, args, "issue").await?;
+async fn comment(ctx: &DaemonContext, args: &Value, pin: Option<&Value>) -> Out {
+    let pin = Pin::from_value(pin)?;
+    refuse_if_workspace_moved(ctx, &pin).await?;
+    let issue_id = pin.issue_id;
     let sent = closure::checked_comment(need(args, "text")?).map_err(invalid)?;
-    let posted_at = now_secs();
     let ports = &ctx.ctl.ports.linear;
     let done = closure::run_gated(
         GatedRequest {
@@ -96,7 +170,7 @@ async fn comment(ctx: &DaemonContext, args: &Value) -> Out {
         "issue_id": issue_id,
         "comment": done.comment,
         "comment_sent": sent,
-        "posted_at": posted_at,
+        "posted_at": done.posted_at,
     }))
 }
 
@@ -112,9 +186,13 @@ async fn plan_close_out(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     args: &Value,
+    pinned: Option<&Pin>,
 ) -> Result<ClosePlan, CtlError> {
     let session_id = session_id_of(caller, args)?;
-    let issue_id = issue_id_of(ctx, args, "issue").await?;
+    let issue_id = match pinned {
+        Some(pin) => pin.issue_id.clone(),
+        None => issue_id_of(ctx, args, "issue").await?,
+    };
     let raw = args.get("comment").and_then(Value::as_str);
     let comment = closure::optional_comment(raw).map_err(invalid)?;
     let wanted = session_id.clone();
@@ -130,7 +208,10 @@ async fn plan_close_out(
     }
     let state = match args.get("state").and_then(Value::as_str) {
         Some(name) => {
-            let id = state_of(ctx, &issue_id, name).await?;
+            let id = match pinned.and_then(|pin| pin.state_id.clone()) {
+                Some(id) => id,
+                None => state_of(ctx, &issue_id, name).await?,
+            };
             Some((id, name.to_string()))
         }
         None => None,
@@ -151,8 +232,10 @@ pub(super) async fn precheck_close_out(
     caller: &CallerInfo,
     args: &Value,
 ) -> Result<PrecheckOutcome, CtlError> {
-    let plan = plan_close_out(ctx, caller, args).await?;
+    let plan = plan_close_out(ctx, caller, args, None).await?;
+    let active = active_workspace(ctx).await?;
     let mut details = vec![
+        workspace_detail(&active),
         detail("Issue", &issue_label(ctx, &plan.issue_id).await),
         detail("Session", &plan.session_id),
     ];
@@ -162,17 +245,29 @@ pub(super) async fn precheck_close_out(
     if let Some(text) = &plan.raw_comment {
         details.push(multiline_detail("Comment", text));
     }
+    let pin = Pin {
+        issue_id: plan.issue_id.clone(),
+        workspace_id: active.map(|(id, _)| id),
+        state_id: plan.state.as_ref().map(|(id, _)| id.clone()),
+    };
     Ok(PrecheckOutcome {
         force_destructive: Some(CLOSE_OUT_REASON),
         details,
+        pin: Some(pin.to_value()),
         ..PrecheckOutcome::default()
     })
 }
 
-async fn close_out(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
-    let plan = plan_close_out(ctx, caller, args).await?;
+async fn close_out(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    args: &Value,
+    pin: Option<&Value>,
+) -> Out {
+    let pin = Pin::from_value(pin)?;
+    refuse_if_workspace_moved(ctx, &pin).await?;
+    let plan = plan_close_out(ctx, caller, args, Some(&pin)).await?;
     let sent = plan.comment.clone();
-    let posted_at = plan.comment.as_ref().map(|_| now_secs());
     let ports = &ctx.ctl.ports.linear;
     let done = closure::run_gated(
         GatedRequest {
@@ -187,7 +282,7 @@ async fn close_out(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Ou
         &**ports,
     )
     .await
-    .map_err(failed)?;
+    .map_err(api_failure)?;
     announce(ctx, Some(&plan.session_id));
     Ok(json!({
         "issue_id": plan.issue_id,
@@ -196,7 +291,7 @@ async fn close_out(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Ou
         "comment": done.comment,
         "closed_out": done.closed_out,
         "comment_sent": sent,
-        "posted_at": posted_at,
+        "posted_at": done.posted_at,
     }))
 }
 

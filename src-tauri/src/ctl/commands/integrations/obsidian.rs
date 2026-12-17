@@ -802,7 +802,10 @@ async fn unpin(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
 
 /// The same readiness rules as `session.send`: a paste into another session's input box would
 /// mix into the draft its user is typing.
-fn refuse_unless_ready_for_a_paste(ctx: &DaemonContext, session: &str) -> Result<(), CtlError> {
+pub(super) fn refuse_unless_ready_for_a_paste(
+    ctx: &DaemonContext,
+    session: &str,
+) -> Result<(), CtlError> {
     use crate::ctl::commands::session_ops::not_ready;
     use crate::mcp::delivery::NotReady;
     let delivery = &*ctx.delivery;

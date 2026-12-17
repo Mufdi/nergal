@@ -1,10 +1,16 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::obsidian::{Scope, no_vault, workspace_scope};
+use super::vault::Kind;
 use crate::ctl::CtlError;
 use crate::ctl::commands::common::{detail, multiline_detail};
+use crate::ctl::commands::git_files::util::effect;
 use crate::ctl::commands::git_files::util::{Out, arg_str, json_of, need, read_ctl};
+use crate::ctl::confine::{ConfinementDirs, Mode};
 use crate::ctl::precheck::PrecheckOutcome;
 use crate::linear::vault_notes::{self, VaultIssueView};
 use crate::mcp::DaemonContext;
@@ -107,11 +113,48 @@ fn issue_id_of(args: &Value) -> Result<String, CtlError> {
 
 /// The vault root every note is resolved against: confined like any other vault path, so a
 /// vault folder that overlaps a protected one is refused here too.
-async fn confined_root(ctx: &DaemonContext, scope: &Scope) -> Result<std::path::PathBuf, CtlError> {
+async fn confined_root(ctx: &DaemonContext, scope: &Scope) -> Result<PathBuf, CtlError> {
     let configured = scope.root()?;
     let dirs = ctx.ctl.confinement.clone();
     read_ctl(ctx, None, move || {
         super::vault::check_root(&dirs, &configured)
+    })
+    .await
+}
+
+fn note_path(project_dir: &str, id: &str) -> String {
+    format!("Projects/{project_dir}/Linear/{id}.md")
+}
+
+/// Every note goes through the vault rules (protected folders, dot entries, agent config, a link
+/// that leaves the vault) and then must still be shaped like `Projects/<dir>/Linear/FRI-n.md`
+/// once its links are resolved.
+fn vetted_note(
+    dirs: &ConfinementDirs,
+    root: &Path,
+    project_dir: &str,
+    id: &str,
+    mode: Mode,
+) -> Result<PathBuf, CtlError> {
+    let path = super::vault::resolve(dirs, root, &note_path(project_dir, id), mode, Kind::Note)?;
+    if !vault_notes::is_note_shaped(&path) {
+        return Err(denied("that is not a Linear note inside the vault"));
+    }
+    Ok(path)
+}
+
+async fn resolved_note(
+    ctx: &DaemonContext,
+    scope: &Scope,
+    project_dir: &str,
+    id: &str,
+    mode: Mode,
+) -> Result<PathBuf, CtlError> {
+    let root = confined_root(ctx, scope).await?;
+    let dirs = ctx.ctl.confinement.clone();
+    let (project_dir, id) = (project_dir.to_string(), id.to_string());
+    read_ctl(ctx, None, move || {
+        vetted_note(&dirs, &root, &project_dir, &id, mode)
     })
     .await
 }
@@ -126,14 +169,15 @@ async fn list(ctx: &DaemonContext, args: &Value) -> Out {
         }));
     }
     let root = confined_root(ctx, &scope).await?;
+    let dirs = ctx.ctl.confinement.clone();
     let found = read_ctl(ctx, None, move || {
-        Ok(vault_notes::list_notes(&root)
-            .into_iter()
-            .filter(|note| {
-                vault_notes::resolve_note_path(&root, &note.project_dir, &note.id).is_ok()
-            })
-            .map(NoteDto::from)
-            .collect::<Vec<_>>())
+        super::vault::resolve(&dirs, &root, "Projects", Mode::Read, Kind::Folder)?;
+        Ok(vault_notes::list_notes_where(&root, |project_dir, id| {
+            vetted_note(&dirs, &root, project_dir, id, Mode::Read).is_ok()
+        })
+        .into_iter()
+        .map(NoteDto::from)
+        .collect::<Vec<_>>())
     })
     .await?;
     Ok(json!({
@@ -146,12 +190,11 @@ async fn list(ctx: &DaemonContext, args: &Value) -> Out {
 async fn read_note(ctx: &DaemonContext, args: &Value) -> Out {
     let scope = workspace_scope(ctx, args).await?;
     let (project_dir, id) = (project_dir_of(args)?, issue_id_of(args)?);
-    let root = confined_root(ctx, &scope).await?;
+    let path = resolved_note(ctx, &scope, &project_dir, &id, Mode::Read).await?;
     let live =
         crate::linear::live_identifiers(&ctx.db).map_err(super::linear_common::api_failure)?;
     read_ctl(ctx, None, move || {
-        let path = vault_notes::resolve_note_path(&root, &project_dir, &id).map_err(note_error)?;
-        let mut note = vault_notes::read_note(&root, &project_dir, &id).map_err(note_error)?;
+        let mut note = vault_notes::read_note_at(&path, &project_dir, &id).map_err(note_error)?;
         let editable = note.editable && vault_notes::refuse_if_live(&id, &live).is_ok();
         note.editable = editable;
         let mut out = json_of(&NoteDto::from(note.issue))?;
@@ -169,10 +212,9 @@ pub(super) async fn precheck_write(
 ) -> Result<PrecheckOutcome, CtlError> {
     let (project_dir, id) = (project_dir_of(args)?, issue_id_of(args)?);
     let body = need(args, "body")?;
-    workspace_scope(ctx, args)
-        .await?
-        .root()
-        .map_err(|_| no_vault())?;
+    let scope = workspace_scope(ctx, args).await?;
+    scope.root().map_err(|_| no_vault())?;
+    resolved_note(ctx, &scope, &project_dir, &id, Mode::Write).await?;
     Ok(PrecheckOutcome {
         force_destructive: Some(REASON),
         details: vec![
@@ -192,14 +234,38 @@ async fn write_note(ctx: &DaemonContext, args: &Value) -> Out {
         .ok_or_else(|| CtlError::new("invalid_args", "`expected_hash` is required"))?
         .to_string();
     let root = confined_root(ctx, &scope).await?;
-    let live =
-        crate::linear::live_identifiers(&ctx.db).map_err(super::linear_common::api_failure)?;
+    let (dirs, db) = (ctx.ctl.confinement.clone(), ctx.db.clone());
     let wrote = id.clone();
-    read_ctl(ctx, None, move || {
-        vault_notes::refuse_if_live(&id, &live)
-            .map_err(|error| CtlError::new("failed", format!("{error:#}")))?;
-        vault_notes::write_body(&root, &project_dir, &id, &body, &expected).map_err(note_error)
+    effect(None, move || {
+        let write = || {
+            let path = vetted_note(&dirs, &root, &project_dir, &id, Mode::Write)?;
+            let live =
+                crate::linear::live_identifiers(&db).map_err(super::linear_common::api_failure)?;
+            write_checked(&path, &id, &body, &expected, &live)
+        };
+        Ok(write())
     })
-    .await?;
+    .await??;
     Ok(json!({"issue": wrote, "written": true}))
+}
+
+pub(super) fn write_checked(
+    path: &Path,
+    id: &str,
+    body: &str,
+    expected: &str,
+    live: &HashSet<String>,
+) -> Result<(), CtlError> {
+    vault_notes::refuse_if_live(id, live)
+        .map_err(|error| CtlError::new("failed", format!("{error:#}")))?;
+    vault_notes::write_body_with(path, id, body, expected, |path, next| {
+        crate::fs_guard::replace_without_symlinks(path, next.as_bytes()).map_err(|error| {
+            if crate::fs_guard::is_symlink_refusal(&error) {
+                anyhow::anyhow!("Invalid note reference.")
+            } else {
+                anyhow::anyhow!("Could not write the note: {error}")
+            }
+        })
+    })
+    .map_err(note_error)
 }

@@ -3,7 +3,9 @@ use serde_json::{Value, json};
 
 use super::linear_common::{WorkspaceDto, announce, api_failure};
 use crate::ctl::CtlError;
+use crate::ctl::commands::common::detail;
 use crate::ctl::commands::git_files::util::{Out, db_effect, db_read, effect, json_of, need, read};
+use crate::ctl::precheck::PrecheckOutcome;
 use crate::linear::{self, auth, mirror};
 use crate::mcp::DaemonContext;
 
@@ -109,6 +111,7 @@ async fn sync(ctx: &DaemonContext) -> Out {
     };
     linear_port.publish_sync_status(next);
     linear_port.restart_sync();
+    announce(ctx, None);
     Ok(json!({"started": true, "state": "syncing"}))
 }
 
@@ -124,6 +127,21 @@ async fn select_teams(ctx: &DaemonContext, args: &Value) -> Out {
                 .ok_or_else(|| CtlError::new("invalid_args", "`team_ids` holds team ids"))
         })
         .collect::<Result<_, _>>()?;
+    let known = db_read(ctx, |db| mirror::read_teams(db.conn())).await?;
+    if let Some(unknown) = teams
+        .iter()
+        .find(|id| !known.iter().any(|team| team.id == **id))
+    {
+        return Err(
+            CtlError::new("invalid_args", format!("no team `{unknown}` in the mirror"))
+                .with_hint("run `linear.teams` to see the ids"),
+        );
+    }
+    let mut seen = std::collections::HashSet::new();
+    let teams: Vec<String> = teams
+        .into_iter()
+        .filter(|id| seen.insert(id.clone()))
+        .collect();
     let stored = teams.clone();
     db_effect(ctx, move |db| {
         mirror::set_selected_teams(db.conn(), &stored)
@@ -135,6 +153,7 @@ async fn select_teams(ctx: &DaemonContext, args: &Value) -> Out {
         &teams,
     ));
     linear_port.restart_sync();
+    announce(ctx, None);
     Ok(json!({"selected_team_ids": teams}))
 }
 
@@ -160,6 +179,17 @@ async fn set_active_workspace(ctx: &DaemonContext, args: &Value) -> Out {
     linear_port.restart_sync();
     announce(ctx, None);
     Ok(json!({"org_id": org, "active": true}))
+}
+
+/// Linear names the organization only after the key is sent, so the dialog cannot show it.
+pub(super) fn precheck_add_workspace() -> PrecheckOutcome {
+    PrecheckOutcome {
+        details: vec![detail(
+            "Workspace",
+            "Not known yet: Linear names the organization only after you click Allow and the key is checked",
+        )],
+        ..PrecheckOutcome::default()
+    }
 }
 
 async fn add_workspace(ctx: &DaemonContext, args: &Value) -> Out {

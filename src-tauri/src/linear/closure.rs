@@ -210,6 +210,14 @@ pub struct GatedWriteResult {
     pub comment: CommentOutcome,
     /// Whether the local close-out (unbind + durable marker) was applied.
     pub closed_out: bool,
+    /// The timestamp stored with the posted comment, which `verify_comment_landed` matches
+    /// against; a later clock read would drift by however long the state write took.
+    #[serde(skip)]
+    pub posted_at: Option<i64>,
+}
+
+pub(crate) fn is_missing_key(message: &str) -> bool {
+    message.contains("no active Linear workspace") || message.contains("no Linear key")
 }
 
 pub(crate) const MAX_COMMENT_LEN: usize = 10_000;
@@ -395,6 +403,9 @@ async fn execute_token(
                         Err(e) => {
                             // Clear provisional record on failure.
                             registry.clear_entry(&tok.issue_id, &WriteField::State);
+                            if is_missing_key(&e) {
+                                return Err(e);
+                            }
                             StateOutcome::Failed { error: e }
                         }
                     }
@@ -404,6 +415,7 @@ async fn execute_token(
     };
 
     // ── 2. Comment half ──
+    let mut posted_at = None;
     let comment_outcome = match tok.comment {
         None => CommentOutcome::Skipped,
         Some(ref text) => {
@@ -421,6 +433,7 @@ async fn execute_token(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
+            posted_at = Some(now_secs);
             match client.comment_create(&tok.issue_id, text).await {
                 Ok(CreatedComment { id: comment_id, .. }) => {
                     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
@@ -440,6 +453,7 @@ async fn execute_token(
                     }
                     CommentOutcome::Posted { id: comment_id }
                 }
+                Err(e) if is_missing_key(&e) => return Err(e),
                 Err(e) => writeback::classify_comment_error(anyhow::anyhow!(e)),
             }
         }
@@ -481,6 +495,7 @@ async fn execute_token(
         state: state_outcome,
         comment: comment_outcome,
         closed_out,
+        posted_at,
     })
 }
 
@@ -664,6 +679,7 @@ mod tests {
             },
             comment: CommentOutcome::Posted { id: "cmt1".into() },
             closed_out: true,
+            posted_at: Some(1),
         };
         let json = serde_json::to_string(&r).unwrap();
         assert!(
@@ -684,6 +700,7 @@ mod tests {
             state: StateOutcome::Skipped,
             comment: CommentOutcome::Skipped,
             closed_out: true,
+            posted_at: None,
         };
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains("\"status\":\"skipped\""), "got: {json}");

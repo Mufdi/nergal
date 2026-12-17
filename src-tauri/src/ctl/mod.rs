@@ -334,7 +334,17 @@ impl Record {
                 caller_session_id: self.caller.session.clone(),
                 caller_label: redact::bounded_label(&self.caller.label),
                 command: self.command.clone(),
-                args_summary: redact::args_summary(&self.command, &self.args),
+                args_summary: {
+                    let summary = redact::args_summary(&self.command, &self.args);
+                    match result
+                        .as_ref()
+                        .ok()
+                        .and_then(|value| redact::result_note(&self.command, value))
+                    {
+                        Some(note) => format!("{summary} -> {note}"),
+                        None => summary,
+                    }
+                },
                 destructive: self.audit.destructive,
                 confirmation: confirmation.as_str().into(),
                 outcome: outcome.into(),

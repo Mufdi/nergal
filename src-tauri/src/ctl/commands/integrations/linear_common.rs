@@ -32,7 +32,7 @@ pub(super) async fn issue_id_of(
 }
 
 pub(super) fn no_key_failure(message: &str) -> bool {
-    message.contains("no active Linear workspace") || message.contains("no Linear key")
+    crate::linear::closure::is_missing_key(message)
 }
 
 pub(super) fn api_failure(message: String) -> CtlError {

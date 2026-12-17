@@ -19,6 +19,15 @@ pub struct CtlInvocation {
 pub struct UsageError(pub String);
 
 pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
+    parse_with_stdin(argv, &mut std::io::stdin().lock())
+}
+
+/// `--args -` reads the JSON object from `stdin`, so a key never appears in argv, where any
+/// local user reads it from the process list, or in the shell history.
+pub(crate) fn parse_with_stdin(
+    argv: &[String],
+    stdin: &mut dyn std::io::Read,
+) -> Result<CtlInvocation, UsageError> {
     let mut json = false;
     let mut timeout_secs = DEFAULT_TIMEOUT_SECS;
     let mut args_flag: Option<Value> = None;
@@ -53,7 +62,13 @@ pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
                         .map_err(|_| UsageError(format!("--timeout needs seconds, got '{raw}'")))?;
                 }
                 "--args" => {
-                    let raw = value("--args")?;
+                    let mut raw = value("--args")?;
+                    if raw == "-" {
+                        raw.clear();
+                        stdin
+                            .read_to_string(&mut raw)
+                            .map_err(|e| UsageError(format!("--args - could not read stdin: {e}")))?;
+                    }
                     let parsed: Value = serde_json::from_str(&raw)
                         .map_err(|e| UsageError(format!("--args is not valid JSON: {e}")))?;
                     if !parsed.is_object() {
@@ -61,7 +76,7 @@ pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
                     }
                     args_flag = Some(parsed);
                 }
-                "--help" => return Err(UsageError("usage: nergal ctl <command> [key=value ...] [--args JSON] [--json] [--timeout SECS]; run `nergal ctl help` for the commands".into())),
+                "--help" => return Err(UsageError("usage: nergal ctl <command> [key=value ...] [--args JSON|-] [--json] [--timeout SECS]; run `nergal ctl help` for the commands".into())),
                 other => return Err(UsageError(format!("unknown flag {other}"))),
             }
             continue;

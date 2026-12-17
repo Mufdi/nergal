@@ -98,6 +98,20 @@ pub fn args_summary(command: &str, args: &Value) -> String {
     format!("{kept}…")
 }
 
+/// What a call did that its arguments cannot say: the key of `linear.add-workspace` names no
+/// organization until Linear answers.
+pub fn result_note(command: &str, result: &Value) -> Option<String> {
+    if command != "linear.add-workspace" {
+        return None;
+    }
+    let field = |key: &str| result.get(key).and_then(Value::as_str).map(bounded_label);
+    Some(format!(
+        "added workspace {} ({})",
+        field("name")?,
+        field("org_id")?
+    ))
+}
+
 /// A command name that is not a registry entry is attacker-chosen text.
 pub fn bounded_command(name: &str) -> String {
     name.chars()

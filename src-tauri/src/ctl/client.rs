@@ -19,7 +19,31 @@ pub struct CtlInvocation {
 pub struct UsageError(pub String);
 
 pub fn parse_ctl_argv(argv: &[String]) -> Result<CtlInvocation, UsageError> {
-    parse_with_stdin(argv, &mut std::io::stdin().lock())
+    use std::io::IsTerminal;
+    let mut stdin = stdin_reader(std::io::stdin().is_terminal());
+    parse_with_stdin(argv, &mut stdin)
+}
+
+/// A terminal never reaches EOF on its own, so reading it would hang with no prompt.
+pub(crate) fn stdin_args_refusal(is_terminal: bool) -> Option<String> {
+    is_terminal.then(|| {
+        "`--args -` reads the JSON object from a pipe; pipe it in, for example `echo '{...}' | nergal ctl <command> --args -`".to_string()
+    })
+}
+
+pub(crate) fn stdin_reader(is_terminal: bool) -> Box<dyn std::io::Read> {
+    match stdin_args_refusal(is_terminal) {
+        Some(message) => Box::new(RefusedStdin(message)),
+        None => Box::new(std::io::stdin()),
+    }
+}
+
+struct RefusedStdin(String);
+
+impl std::io::Read for RefusedStdin {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other(self.0.clone()))
+    }
 }
 
 /// `--args -` reads the JSON object from `stdin`, so a key never appears in argv, where any

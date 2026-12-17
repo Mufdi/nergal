@@ -25,6 +25,7 @@ pub(crate) struct FakeLinear {
     pub delay: Mutex<Duration>,
     pub reject: AtomicBool,
     pub failure: Mutex<Option<String>>,
+    pub unready: Mutex<Option<String>>,
     pub comment_lost: AtomicBool,
     pub organization: Mutex<Option<RemoteOrganization>>,
     pub viewer: Mutex<Option<RemoteViewer>>,
@@ -84,6 +85,10 @@ impl FakeLinear {
 
     pub(crate) fn fail_with(&self, message: &str) {
         *self.failure.lock().unwrap() = Some(message.to_string());
+    }
+
+    pub(crate) fn fail_ready_with(&self, message: &str) {
+        *self.unready.lock().unwrap() = Some(message.to_string());
     }
 
     pub(crate) fn lose_comment_responses(&self) {
@@ -241,6 +246,13 @@ impl LinearApi for FakeLinear {
             .unwrap()
             .clone()
             .ok_or_else(|| "HTTP 401 invalid key".to_string())
+    }
+
+    async fn ready(&self) -> Result<(), String> {
+        match self.unready.lock().unwrap().clone() {
+            Some(message) => Err(message),
+            None => Ok(()),
+        }
     }
 
     fn sync_status(&self) -> SyncStatus {

@@ -247,6 +247,22 @@ pub(crate) struct GatedRequest<'a> {
     pub session_id: &'a str,
 }
 
+/// A write that cannot reach Linear or names a state the mirror no longer knows must stop before
+/// the local close-out, which would otherwise unbind a session for a change that never happened.
+fn validate_requested_state(
+    request: &GatedRequest<'_>,
+    db: &crate::db::SharedDb,
+) -> Result<(), String> {
+    let Some(state_id) = request.state_id else {
+        return Ok(());
+    };
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    let team_id = super::mirror::get_issue_team_id(guard.conn(), request.issue_id)
+        .map_err(|e| format!("{e:#}"))?;
+    super::mirror::validate_state_for_team(guard.conn(), &team_id, state_id)
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// The ctl path has already asked the user, so a token is issued and consumed inside the call
 /// and never leaves it.
 pub(crate) async fn run_gated(
@@ -255,6 +271,10 @@ pub(crate) async fn run_gated(
     registry: &WritebackRegistry,
     client: &dyn LinearApi,
 ) -> Result<GatedWriteResult, String> {
+    if request.state_id.is_some() || request.comment.is_some() {
+        client.ready().await?;
+    }
+    validate_requested_state(&request, db)?;
     let store = GatedTokenStore::default();
     let issued = store.issue(
         request.issue_id.to_string(),

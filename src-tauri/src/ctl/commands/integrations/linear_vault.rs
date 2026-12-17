@@ -172,7 +172,7 @@ async fn list(ctx: &DaemonContext, args: &Value) -> Out {
     let dirs = ctx.ctl.confinement.clone();
     let found = read_ctl(ctx, None, move || {
         super::vault::resolve(&dirs, &root, "Projects", Mode::Read, Kind::Folder)?;
-        Ok(vault_notes::list_notes_where(&root, |project_dir, id| {
+        Ok(vault_notes::list_notes_no_follow(&root, |project_dir, id| {
             vetted_note(&dirs, &root, project_dir, id, Mode::Read).is_ok()
         })
         .into_iter()
@@ -194,7 +194,7 @@ async fn read_note(ctx: &DaemonContext, args: &Value) -> Out {
     let live =
         crate::linear::live_identifiers(&ctx.db).map_err(super::linear_common::api_failure)?;
     read_ctl(ctx, None, move || {
-        let mut note = vault_notes::read_note_at(&path, &project_dir, &id).map_err(note_error)?;
+        let mut note = read_checked(&path, &project_dir, &id)?;
         let editable = note.editable && vault_notes::refuse_if_live(&id, &live).is_ok();
         note.editable = editable;
         let mut out = json_of(&NoteDto::from(note.issue))?;
@@ -247,6 +247,14 @@ async fn write_note(ctx: &DaemonContext, args: &Value) -> Out {
     })
     .await??;
     Ok(json!({"issue": wrote, "written": true}))
+}
+
+pub(super) fn read_checked(
+    path: &Path,
+    project_dir: &str,
+    id: &str,
+) -> Result<vault_notes::VaultNoteView, CtlError> {
+    vault_notes::read_note_at_no_follow(path, project_dir, id).map_err(note_error)
 }
 
 pub(super) fn write_checked(

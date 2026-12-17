@@ -208,3 +208,13 @@ Fixed in `src-tauri/src/ctl/commands/integrations/{linear_gated,linear_prompts,l
 - ADV4-9: `docs/architecture.md` follows the code (DTOs only for views with multi-word fields; teams, projects and cycles serialize directly; masking segments `key`, `token`, `secret`, `password`). The delta spec said a dispatcher converts keys; it now describes per-command types.
 
 Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4749 passed / 0 failed / 6 ignored; `rtk proxy cargo fmt --check` clean; `openspec validate agent-control-integrations` valid; tsc and vitest not run (no TS change). Process: a few python heredocs were used for edits early in the round, against the no-heredoc rule.
+
+## Verify nits r5 (FRI-702)
+
+Fixed in `src-tauri/src/linear/{closure,vault_notes}.rs`, `src-tauri/src/{fs_guard,ctl/client}.rs`, `src-tauri/src/ctl/commands/integrations/{ports,app_ports,ports_fakes,linear_vault}.rs` and the delta spec. Tests: `integrations/review_round5_tests.rs` (9). Red-first evidence is a mutation run: the three fixes were temporarily broken and the six behavior tests failed (log kept outside the repo); the two plain-read tests and the no-key no-op close-out are guards that the old code also passed. The client fix for VER5-2 was written before its test, so that test was never seen red in a first run.
+
+- VER5-1: `LinearApi::ready` (default `Ok`; the app port loads the active workspace key) is awaited at the top of `closure::run_gated` when the call carries a state or a comment, and `validate_requested_state` checks the state against the mirror there too, so a locked keyring or a state that is no longer valid returns `Err` before the comment, the unbind and the closed-out marker. A close-out with neither state nor comment still closes locally with no key, as before.
+- VER5-2: `parse_ctl_argv` gives the parser a `stdin_reader(is_terminal)`; a terminal returns a usage error that says to pipe the JSON object instead of blocking.
+- VER5-3: `fs_guard::read_to_string_without_symlinks` walks from the canonical root with `O_NOFOLLOW`; `vault_notes::read_note_at_no_follow` and `list_notes_no_follow` use it for `linear.vault-read` and `linear.vault-list`; a swapped folder gives `path_denied` (read) or is skipped (list). The GUI commands keep the plain reads.
+
+Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4758 passed / 0 failed / 6 ignored; `rtk proxy cargo fmt --check` clean; `openspec validate agent-control-integrations` valid; tsc and vitest not run (no TS change). Process: two python heredocs were used for edits, against the no-heredoc rule.

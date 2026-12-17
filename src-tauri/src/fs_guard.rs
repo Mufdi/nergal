@@ -330,6 +330,36 @@ pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::i
     file.write_all(content)
 }
 
+/// Reads through the same no-follow walk as the writes, so a folder swapped for a link after the
+/// path was vetted fails instead of reading a file outside the vault.
+#[cfg(unix)]
+pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let (dir, last) = walk::parent_of(path, false)?;
+    let mut file = walk::open_final(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+    )?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    std::fs::read_to_string(path)
+}
+
 /// The temporary sibling is opened through the no-follow walk, so a folder swapped for a link
 /// after the path was vetted fails instead of redirecting the write.
 #[cfg(unix)]

@@ -44,6 +44,11 @@ pub trait LinearApi: Send + Sync {
     ) -> Result<(), String>;
     async fn resolve_organization(&self, key: &str) -> Result<RemoteOrganization, String>;
     async fn viewer(&self) -> Result<RemoteViewer, String>;
+    /// Fails when no call can reach Linear (no workspace, no key, a keyring that cannot be read),
+    /// so a gated write learns it before it changes anything.
+    async fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
     /// The four methods below only mean something for the port backed by the running app; a bare
     /// API client has no poller to report on or restart.
     fn sync_status(&self) -> crate::linear::SyncStatus {

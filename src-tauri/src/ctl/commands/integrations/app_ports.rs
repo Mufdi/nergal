@@ -151,6 +151,10 @@ impl LinearApi for ActiveWorkspaceLinear {
         LinearApi::viewer(&self.client().await?).await
     }
 
+    async fn ready(&self) -> Result<(), String> {
+        self.client().await.map(|_| ())
+    }
+
     fn sync_status(&self) -> crate::linear::SyncStatus {
         self.app
             .try_state::<crate::linear::LinearSyncState>()

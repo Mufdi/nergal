@@ -69,6 +69,8 @@ interface CtlNotice {
   requester: string;
 }
 
+const AGENT_TOAST_ID = "agent-activity";
+
 export async function setupAgentActivityListeners(store: Store): Promise<UnlistenFn[]> {
   const viewAction = { label: "View", onClick: () => openAgentActivityView(store) };
   const unlisteners: UnlistenFn[] = [];
@@ -89,12 +91,14 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
         toastsAtom,
         entry.outcome === "refused"
           ? {
+              id: AGENT_TOAST_ID,
               message: `Agent refused: ${entry.command}`,
               description: `${entry.caller_label}${entry.error_reason ? ` (${entry.error_reason})` : ""}`,
               type: "info",
               action: viewAction,
             }
           : {
+              id: AGENT_TOAST_ID,
               message: `Agent: ${entry.command}`,
               description: entry.caller_label,
               type: entry.outcome === "error" ? "error" : "info",
@@ -107,6 +111,7 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
   unlisteners.push(
     await listen<SwitchChangedEvent>("ctl:switch-changed", (event) => {
       store.set(toastsAtom, {
+        id: AGENT_TOAST_ID,
         message: switchChangedMessage(event),
         description: `by ${event.caller_label}`,
         type: "info",
@@ -118,6 +123,7 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
   unlisteners.push(
     await listen<CtlNotice>("ctl:notice", (notice) => {
       store.set(toastsAtom, {
+        id: AGENT_TOAST_ID,
         message: "An agent denied a worktree request that is not its own",
         description: `${notice.caller_label} denied request ${notice.request_id} of session ${notice.requester}`,
         type: "info",

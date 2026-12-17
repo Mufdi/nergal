@@ -3,6 +3,9 @@ import { sileo } from "sileo";
 import { pushNotificationAction } from "./notifications";
 
 export interface Toast {
+  /// Sileo replaces a live toast with the same id in place, and every toast without one shares a
+  /// single default slot, so a burst of toasts would wipe one that carries an Undo button.
+  id?: string;
   message: string;
   description?: string;
   type: "success" | "error" | "info";
@@ -19,6 +22,7 @@ export const toastsAtom = atom(
   () => [],
   (_get, set, toast: Toast) => {
     const opts = {
+      id: toast.id,
       title: toast.message,
       description: toast.description,
       fill: "#171717",

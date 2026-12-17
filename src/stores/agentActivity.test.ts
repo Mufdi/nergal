@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { listeners, toasts } = vi.hoisted(() => ({
   listeners: new Map<string, (payload: unknown) => void>(),
-  toasts: [] as Array<{ message: string; description?: string; action?: { label: string; onClick: () => void } }>,
+  toasts: [] as Array<{ id?: string; message: string; description?: string; action?: { label: string; onClick: () => void } }>,
 }));
 
 vi.mock("@/lib/tauri", () => ({
@@ -56,6 +56,22 @@ describe("agent activity listeners", () => {
     toasts[0].action?.onClick();
     expect(appStore.get(activePanelViewAtom)).toBe("agentactivity");
     expect(appStore.get(agentActivityAtom)[0].id).toBe(2);
+  });
+
+  it("every agent toast uses its own slot so it never replaces an Undo toast", async () => {
+    listeners.get("ctl:activity")?.(entry(2, { command: "session.delete" }));
+    listeners.get("ctl:activity")?.(entry(3, { outcome: "refused", error_reason: "confirmation_timeout" }));
+    listeners.get("ctl:switch-changed")?.({
+      caller_label: "api-fix",
+      was_enabled: false,
+      was_free_mode: false,
+      enabled: true,
+      free_mode: false,
+    });
+    listeners.get("ctl:notice")?.({ kind: "worktree_denied", caller_label: "api-fix", request_id: "R1", requester: "S2" });
+
+    expect(toasts).toHaveLength(4);
+    expect(new Set(toasts.map((t) => t.id))).toEqual(new Set(["agent-activity"]));
   });
 
   it("a switch change toasts the switch that changed", () => {

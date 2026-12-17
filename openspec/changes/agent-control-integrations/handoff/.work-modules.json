@@ -82,6 +82,12 @@
       "at": "2026-12-16T20:05:00",
       "tool": "rtk hook + Bash retry",
       "notes": "red-702: a Bash call with several cat commands was rewritten to rtk read and came back asking for a retry. Used the Read tool instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T21:30:00",
+      "tool": "subagent prompt rules",
+      "notes": "red-702, fixer-701-r3, build-702 and fixer-702-r4 all used heredocs (and fixer-701-r3 cat >>) although every brief forbids them; no hook blocks a heredoc unless its text trips block-secret-reads. The rule is not enforced and is ignored about 4 times in 5."
     }
   ]
 }

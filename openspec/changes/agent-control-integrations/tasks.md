@@ -117,5 +117,5 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 ## 12. Walk addition: `app.restart` (design Revision 3)
 
 - [x] 12.1 Test (Red): "Restart asks and Deny keeps the app running", "Allow restarts after the result", "Free mode restarts without a dialog" in `ctl/commands/integrations/app_restart_tests.rs`; the `always` set test gains `app.restart`.
-- [ ] 12.2 Add `request_restart` to `AppPort` (real: a thread that waits 1 second, then `AppHandle::request_restart`; `NoopPorts`: refuses; fake: counts), the `app.restart` row with rule `always`, its executor and its precheck details.
+- [x] 12.2 Add `request_restart` to `AppPort` (real: a thread that waits 1 second, then `AppHandle::request_restart`; `NoopPorts`: refuses; fake: counts), the `app.restart` row with rule `always`, its executor and its precheck details.
 

@@ -86,7 +86,7 @@ fn the_always_set_is_pinned() {
 
     let expected: HashSet<&str> = ALWAYS.iter().copied().collect();
     assert_eq!(always, expected);
-    assert_eq!(expected.len(), 14);
+    assert_eq!(expected.len(), 15);
 }
 
 #[test]

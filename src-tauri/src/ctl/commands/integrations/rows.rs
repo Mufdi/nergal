@@ -714,6 +714,15 @@ pub static ROWS: &[CommandSpec] = &[
         ),
         NETWORK_SECS,
     ),
+    checked(
+        local_effect(
+            "app.restart",
+            "Restart Nergal; every live session terminal ends",
+            no_args,
+            ALWAYS,
+        ),
+        "app.restart",
+    ),
     local_read(
         "system.health",
         "List the binaries Nergal needs that are missing",

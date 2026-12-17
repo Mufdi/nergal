@@ -9,7 +9,7 @@ fc63917edeebaf951000976d874506c4d0db67c7  src/components/settings/keymapEditorAg
 0ab4fc126ea8a1a24962c5d0f3dd0fd7e9a6dd40  src-tauri/src/ctl/commands/integrations/domain_refresh_tests.rs
 e87301dd4779614f10deb97fecdbfb3e23b99e52  src-tauri/src/ctl/commands/integrations/dto_tests.rs
 53efb0351c4c9bc3f4db4e8ca4295e793d60dc85  src-tauri/src/ctl/commands/integrations/hooks_tests.rs
-a13e45ec87d36867ee024c60a9df6997a89420d8  src-tauri/src/ctl/commands/integrations/mod_tests.rs
+2298d6b3422f44ebc1e838650e6d86ecac6b5de3  src-tauri/src/ctl/commands/integrations/mod_tests.rs
 6e02b157ed2496d69d019be8795fe872a8db1496  src-tauri/src/ctl/commands/integrations/multiline_tests.rs
 6b150783d86605f62181acc128528cae17c0371a  src-tauri/src/ctl/commands/integrations/reads_tests.rs
 e6ff8110001a00f6e28d9fc9dd698b10bc7988d6  src-tauri/src/ctl/commands/integrations/session_info_tests.rs

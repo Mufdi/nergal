@@ -28,6 +28,7 @@ pub(super) async fn run(
         "system.health" => health(ctx).await,
         "system.diagnostics" => diagnostics(ctx).await,
         "provider.status" => provider_status(ctx, args).await,
+        "app.restart" => restart(ctx),
         _ => return None,
     })
 }
@@ -163,6 +164,27 @@ async fn downloaded(ctx: &DaemonContext, args: &Value) -> Out {
         "downloaded": complete,
         "path": complete.then(|| target.to_string_lossy().into_owned()),
     }))
+}
+
+fn restart(ctx: &DaemonContext) -> Out {
+    ctx.ctl.ports.app.request_restart().map_err(failed)?;
+    Ok(json!({"restarting": true}))
+}
+
+pub(super) fn precheck_restart(ctx: &DaemonContext) -> PrecheckOutcome {
+    PrecheckOutcome {
+        details: vec![
+            detail(
+                "Live sessions",
+                &ctx.agents.live_session_ids().len().to_string(),
+            ),
+            detail(
+                "Effect",
+                "every live session terminal ends and the agents in it stop",
+            ),
+        ],
+        ..PrecheckOutcome::default()
+    }
 }
 
 pub(super) fn precheck_download(

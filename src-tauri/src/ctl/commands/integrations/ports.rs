@@ -135,6 +135,7 @@ pub trait AppPort: Send + Sync {
         None
     }
     fn rebuild_pin_watcher(&self) {}
+    fn request_restart(&self) -> Result<(), String>;
 }
 
 #[derive(Clone)]
@@ -271,6 +272,10 @@ impl PtyPort for NoopPorts {
 impl AppPort for NoopPorts {
     fn app_port(&self) -> Option<u16> {
         None
+    }
+
+    fn request_restart(&self) -> Result<(), String> {
+        Err(HEADLESS.into())
     }
 
     async fn rescan_agents(&self) {}

@@ -404,6 +404,8 @@ impl PtyPort for AppPty {
     }
 }
 
+const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
 struct TauriApp {
     app: AppHandle,
     assets: Mutex<Vec<CheckedAsset>>,
@@ -413,6 +415,20 @@ struct TauriApp {
 impl AppPort for TauriApp {
     fn app_port(&self) -> Option<u16> {
         crate::browser_webview::commands::app_dev_port(&self.app)
+    }
+
+    /// The caller's result and its activity row are written after the executor returns, so the
+    /// restart waits for them; `request_restart` is the path the updater's relaunch takes.
+    fn request_restart(&self) -> Result<(), String> {
+        let app = self.app.clone();
+        std::thread::Builder::new()
+            .name("ctl-app-restart".into())
+            .spawn(move || {
+                std::thread::sleep(RESTART_DELAY);
+                app.request_restart();
+            })
+            .map(|_| ())
+            .map_err(|e| format!("restart thread: {e}"))
     }
 
     async fn rescan_agents(&self) {

@@ -97,6 +97,7 @@ pub async fn precheck(
 ) -> Result<PrecheckOutcome, CtlError> {
     match name {
         "updater.download" => updates::precheck_download(ctx, args),
+        "app.restart" => Ok(updates::precheck_restart(ctx)),
         "browser.kill-port" => browser::precheck_kill(ctx, caller, args).await,
         "settings.set" => precheck_setting(args),
         "scratchpad.write" => scratchpad::precheck_write(ctx, args).await,

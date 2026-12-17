@@ -539,6 +539,7 @@ pub(crate) struct FakeApp {
     pub own_writes: Arc<crate::scratchpad::OwnWriteHashes>,
     pub template_watches: Mutex<Vec<Option<PathBuf>>>,
     pub templates_bound: Mutex<Option<String>>,
+    pub restarts: AtomicUsize,
 }
 
 impl FakeApp {
@@ -575,7 +576,7 @@ impl FakeApp {
 
 impl FakeApp {
     pub(crate) fn restart_requests(&self) -> usize {
-        0
+        self.restarts.load(Ordering::SeqCst)
     }
 }
 
@@ -619,6 +620,11 @@ impl AppPort for FakeApp {
 
     fn templates_workspace(&self) -> Option<String> {
         self.templates_bound.lock().unwrap().clone()
+    }
+
+    fn request_restart(&self) -> Result<(), String> {
+        self.restarts.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 }
 

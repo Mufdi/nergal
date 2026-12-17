@@ -106,6 +106,18 @@
       "at": "2026-12-16T23:00:00",
       "tool": "bg.py stop",
       "notes": "bg.py stop deb printed stop sent but the pnpm tauri build / cargo build children kept running (the signal does not reach the process group); they had to be killed with pkill by pattern."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-17T01:10:00",
+      "tool": "Grep",
+      "notes": "The Grep tool is not available in this session (No such tool available), while RULES.md and the rtk/secret rules say recursive search goes through the Grep tool; fell back to grep -rn on code paths only."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-17T00:30:00",
+      "tool": "bg.py run",
+      "notes": "A command started with & inside a bg.py bash -c job ignores SIGINT (non-interactive bash sets SIG_IGN for async jobs), so a Ctrl+C simulation with kill -INT silently did nothing; needed a python Popen with preexec_fn restoring SIG_DFL. Worth a note in the bg.py help."
     }
   ]
 }

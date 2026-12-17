@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { calls } = vi.hoisted(() => ({ calls: [] as Array<{ kind: string; opts: { id?: string; title: string } }> }));
+const { calls } = vi.hoisted(() => ({
+  calls: [] as Array<{ kind: string; opts: { id?: string; title: string; styles?: { title?: string } } }>,
+}));
 
 vi.mock("sileo", () => {
-  const record = (kind: string) => (opts: { id?: string; title: string }) => {
+  const record = (kind: string) => (opts: { id?: string; title: string; styles?: { title?: string } }) => {
     calls.push({ kind, opts });
     return opts.id ?? "sileo-default";
   };
@@ -40,5 +42,13 @@ describe("toastsAtom", () => {
     appStore.set(toastsAtom, { message: "Saved", type: "success", skipHistory: true });
 
     expect(calls[0].opts.id).toBeUndefined();
+  });
+
+  it("keeps a literal title out of the title-case style sileo gives every title", () => {
+    appStore.set(toastsAtom, { message: "Agent: agent-control.set", type: "info", literalTitle: true, skipHistory: true });
+    appStore.set(toastsAtom, { message: "Saved", type: "success", skipHistory: true });
+
+    expect(calls[0].opts.styles?.title).toBe("normal-case!");
+    expect(calls[1].opts.styles).toBeUndefined();
   });
 });

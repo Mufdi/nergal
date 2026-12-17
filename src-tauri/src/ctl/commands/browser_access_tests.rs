@@ -218,7 +218,12 @@ async fn the_dialog_names_the_caller_the_target_and_the_grant() {
     let grant = line(&prompts[0].details, "Grant");
     assert_eq!(grant.value, GRANT);
     assert!(grant.block);
-    assert!(prompts[0].why.contains(GRANT), "{}", prompts[0].why);
+    assert!(!prompts[0].why.contains(GRANT), "{}", prompts[0].why);
+    assert!(
+        prompts[0].why.contains("the Grant line says what that covers"),
+        "{}",
+        prompts[0].why
+    );
     assert!(rig.fake.is_on("web-ui-id"));
     assert!(!rig.fake.is_on("api-fix-id"));
 }

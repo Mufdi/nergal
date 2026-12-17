@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { listeners, toasts } = vi.hoisted(() => ({
   listeners: new Map<string, (payload: unknown) => void>(),
-  toasts: [] as Array<{ id?: string; message: string; description?: string; action?: { label: string; onClick: () => void } }>,
+  toasts: [] as Array<{
+    id?: string;
+    message: string;
+    description?: string;
+    literalTitle?: boolean;
+    action?: { label: string; onClick: () => void };
+  }>,
 }));
 
 vi.mock("@/lib/tauri", () => ({
@@ -72,6 +78,13 @@ describe("agent activity listeners", () => {
 
     expect(toasts).toHaveLength(4);
     expect(new Set(toasts.map((t) => t.id))).toEqual(new Set(["agent-activity"]));
+  });
+
+  it("agent toasts keep the command name as written", () => {
+    listeners.get("ctl:activity")?.(entry(2, { command: "agent-control.set" }));
+    listeners.get("ctl:activity")?.(entry(3, { outcome: "refused", error_reason: "not_settable" }));
+
+    expect(toasts.map((t) => t.literalTitle)).toEqual([true, true]);
   });
 
   it("a switch change toasts the switch that changed", () => {

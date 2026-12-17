@@ -224,7 +224,10 @@ mod browser_access {
         .await
         .expect("precheck passes");
 
-        assert_eq!(out.force_destructive, Some(GRANT));
+        assert_eq!(
+            out.force_destructive,
+            Some("It gives this agent control of the browser pages of this session; the Grant line says what that covers.")
+        );
         assert!(out.always_ask, "free mode must not skip this dialog");
         assert_eq!(out.pin_session.as_deref(), Some("api-fix-id"));
         let session = out

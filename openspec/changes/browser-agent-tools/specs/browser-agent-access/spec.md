@@ -106,7 +106,7 @@ A call of `browser.access-set` SHALL be switch-enabling when `enabled` is true a
 - **AND** `nergal ctl settings.get key=theme_mode` SHALL still return `agent_control_disabled`
 
 ### Requirement: The permission dialog names the caller, the target and the grant
-The confirmation dialog of a switch-enabling `browser.access-set` call SHALL show the caller label, a `Session` line with the target session name and id, and a `Grant` block with the sentence "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace." Every call SHALL be logged by the ctl activity log, and the toast rule for mutating calls SHALL apply.
+The confirmation dialog of a switch-enabling `browser.access-set` call SHALL show the caller label, a `Session` line with the target session name and id, and a `Grant` block with the sentence "Allow this agent to control the browser pages of this session (read, click, type, run scripts, upload files) with no further prompts? Pages can use logins saved for this workspace." The dialog sentence SHALL give the short reason `It gives this agent control of the browser pages of this session; the Grant line says what that covers.` (after the cross-session sentence when another session asks), so the grant sentence appears once. Every call SHALL be logged by the ctl activity log, and the toast rule for mutating calls SHALL apply.
 
 #### Scenario: Dialog names the target
 - **GIVEN** session `api-fix` asks for the permission of session `web-ui`

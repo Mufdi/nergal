@@ -19,7 +19,7 @@ e02c4fc0487240f48754c3e9efd58478c85aff4f  src-tauri/src/ctl/commands/conflict_te
 457f6d88f7051e18883ec4a005ff86618f9eaf31  src-tauri/src/hooks/plan_review_tests.rs
 06b463dbc154af3510199675ff14b2fa3750e1ed  src-tauri/src/agents/claude_code/adapter_plan_fifo_tests.rs
 e431c6635c858c262b139053edffd79880db612b  src-tauri/src/commands/plans_core_tests.rs
-c27b3edf9e500066124a0f7abeb921a110892dbb  src-tauri/src/ctl/commands/plan_tests.rs
+7d110c1fe7e4bd890872fec17121c403b3dc76aa  src-tauri/src/ctl/commands/plan_tests.rs
 e9e17b20aae8c76e71d582f31bcc8095d3bd50f8  src-tauri/src/ctl/commands/annotation_tests.rs
 b8c819ca779b2512c2529c81f3db9cf27269ae4c  src-tauri/src/ctl/commands/task_tests.rs
 082b44e8d1ac8ef5067e8be593f71f3c32caf6fe  src-tauri/src/ctl/commands/openspec_tests.rs
@@ -28,7 +28,7 @@ b8c819ca779b2512c2529c81f3db9cf27269ae4c  src-tauri/src/ctl/commands/task_tests.
 1c0f86e00b959f0e2dbcc2b5d0dfa4aa4335d93b  src-tauri/src/ctl/commands/search_tests.rs
 c30ad49d2b98a394d6b4fd27fa45f4dd433e95c5  src-tauri/src/ctl/commands/git_files/domain_tests.rs
 5486bdbb87049b48076fe8c8a5f4d35e8615e892  src-tauri/src/ctl/registry_git_files_tests.rs
-3d50eb5a03776e25be726a586fee8582219239a3  src-tauri/src/ctl/precheck_tests.rs
+92504541ea4790205d9b9cc0948646497f5f1fde  src-tauri/src/ctl/precheck_tests.rs
 451b0c9d0afe306eb2054c6c6bb57540c4a94071  src-tauri/src/ctl/coverage_git_files_tests.rs
 c789fc4dd805e9b901edc8ba1e8803b814bf8755  src/lib/ctl/domainRefresh.test.ts
 1f5ae873836b4f80de18448c324d6892250b5bf0  src/lib/ctl/annotationRefresh.test.ts

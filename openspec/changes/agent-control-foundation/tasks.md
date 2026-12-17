@@ -100,13 +100,18 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 13.2 Implement `src-tauri/src/ctl/coverage.rs` with `parse_handler_names` and every Tauri command and shortcut action classified (covered by this change, pending with the sub-issue id, not agent-facing with a reason, or frozen for ClickUp).
 - [x] 13.3 Add the ctl bridge to `docs/architecture.md` Communication patterns (one numbered item: `nergal ctl` → MCP socket `nergal/ctl` → registry → backend executor or `ctl:request`/`ctl_respond`).
 
-## 14. Verification
+## 14. Walk nit: agent toast titles keep the command name as written
 
-- [x] 14.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 14.2 `npx tsc --noEmit`
-- [ ] 14.3 `pnpm test`
-- [x] 14.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 14.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [x] 14.1 Test (Red): `toast.test.ts` "keeps a literal title out of the title-case style sileo gives every title" and `agentActivity.test.ts` "agent toasts keep the command name as written".
+- [ ] 14.2 `Toast.literalTitle` passes `styles.title: "normal-case!"` to sileo (its title CSS is `text-transform: capitalize`, unlayered, so only an important utility wins); every agent activity toast sets it.
+
+## 15. Verification
+
+- [x] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 15.2 `npx tsc --noEmit`
+- [ ] 15.3 `pnpm test`
+- [x] 15.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 15.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter does not allow; "Allow" turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

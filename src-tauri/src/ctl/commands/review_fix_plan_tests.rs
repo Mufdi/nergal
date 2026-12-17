@@ -93,7 +93,7 @@ async fn reject_names_each_kind_of_caller() {
         ),
         (
             external_caller(),
-            "Feedback from external terminal external: zsh (pid 4242) via nergal ctl:",
+            "Feedback from external terminal zsh (pid 4242) via nergal ctl:",
         ),
         (
             unattributed(),

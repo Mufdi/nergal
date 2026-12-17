@@ -187,7 +187,7 @@ async fn external_feedback_is_labeled_as_an_external_terminal() {
     let message = written(reader)["message"].as_str().unwrap().to_string();
     assert!(
         message
-            .contains("Feedback from external terminal external: zsh (pid 4242) via nergal ctl:"),
+            .contains("Feedback from external terminal zsh (pid 4242) via nergal ctl:"),
         "{message}"
     );
 }

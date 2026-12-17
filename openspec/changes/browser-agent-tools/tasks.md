@@ -89,6 +89,9 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 - [x] 10.1 Test (Red): "First agent tab shows the Browser panel", "First agent tab of another session", "Later agent tabs leave the panel alone" in `src/lib/ctl/browserFirstOpen.test.ts`.
 - [x] 10.2 In the `browser.tab-open` handler (`src/lib/ctl/browserHandlers.ts`), show the Browser panel when the session had no tab before the open: `openPanel("browser", {focus: false})` for the active session, else set `activePanelViewMapAtom` to `browser` and `rightPanelCollapsedMapAtom` to `false` for that session.
 
+- [x] 10.3 Test (Red): `precheck_tests.rs` `turning_access_on_forces_the_destructive_dialog_and_always_asks` and `browser_access_tests.rs` `the_dialog_names_the_caller_the_target_and_the_grant` expect the short reason, and the grant sentence only in the `Grant` block.
+- [ ] 10.4 Give `browser.access-set` the short reason in `ctl/precheck.rs` (`BROWSER_GRANT_REASON`, also after the cross-session sentence).
+
 ## 11. Verification
 
 - [x] 11.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.

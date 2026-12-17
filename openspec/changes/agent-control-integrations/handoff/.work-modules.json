@@ -100,6 +100,12 @@
       "at": "2026-12-16T22:45:00",
       "tool": "auto-mode classifier + rtk hook",
       "notes": "fixer-sec6: again two Bash calls rewritten by the rtk hook were blocked by the auto-mode classifier; one passed on an identical retry (non-deterministic block). bg.py wait --grep paren crash hit again (already logged)."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T23:00:00",
+      "tool": "bg.py stop",
+      "notes": "bg.py stop deb printed stop sent but the pnpm tauri build / cargo build children kept running (the signal does not reach the process group); they had to be killed with pkill by pattern."
     }
   ]
 }

@@ -168,10 +168,18 @@ pub fn target_unprompted(ctx: &DaemonContext, session: &Session, live_mode: bool
     } else {
         None
     };
-    crate::mcp::worktree_sessions::session_escalates(
+    crate::mcp::worktree_sessions::session_escalates_at(
         &session.agent_id,
         session.launch_options.as_ref(),
         mode.as_deref(),
+        || {
+            let cwd = session.worktree_path.clone().or_else(|| {
+                ctx.with_db(|db| db.workspace_repo_path(&session.workspace_id))
+                    .ok()
+                    .flatten()
+            });
+            crate::mcp::worktree_sessions::settings_mode_at(cwd.as_deref())
+        },
     )
 }
 

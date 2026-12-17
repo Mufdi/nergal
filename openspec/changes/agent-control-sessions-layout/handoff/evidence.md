@@ -22,3 +22,5 @@
 Batch security fixes (SEC6): a session with browser control now escalates for `session.send`, `session.resume` and the MCP resume auto-approval; delta spec requirement "A session with browser control is a target that escalates"; details in the evidence of agent-control-integrations.
 
 Batch security verify fixes (VER7): one sentence added to the same requirement saying the worktree gate shows no browser line (VER7-3, accepted); details in the evidence of agent-control-integrations.
+
+Walk fix (design Revision 3, tasks group 14): a Claude Code session with the `default` preset is now judged by the settings `defaultMode` until its first hook reports a mode (user decision 2026-12-17, options a+b). Red 41b3474b (16 tests, 10 failing before the build). Green: cargo --lib 4801/0/6, clippy --all-targets and fmt clean. The reader ignores the user and managed layers under `cfg(test)`: before that, four existing auto-approval tests failed on the dev machine because its own `~/.claude/settings.json` sets `defaultMode` `auto`.

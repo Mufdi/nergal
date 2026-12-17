@@ -10,7 +10,7 @@ use super::host::DetailLine;
 use super::redact::bounded_label;
 use super::registry::Precheck;
 use super::spawn_guard::SpawnKind;
-use crate::mcp::worktree_sessions::{RequestKind, session_escalates};
+use crate::mcp::worktree_sessions::{RequestKind, session_escalates_at, settings_mode_at};
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::models::{LaunchOptions, Session};
 
@@ -246,7 +246,9 @@ pub(crate) async fn create_worktree_judging(
     }
     Ok(PrecheckOutcome {
         force_destructive: creation_reason(
-            session_escalates(&agent, options.as_ref(), None),
+            session_escalates_at(&agent, options.as_ref(), None, || {
+                settings_mode_at(session::target_repo(ctx, caller, args).as_deref())
+            }),
             prompt.filter(|_| judge_text),
         ),
         details,
@@ -278,7 +280,12 @@ async fn create_session(
     if let Some(prompt) = plan.prompt.as_deref() {
         details.push(full_text_detail("Prompt", prompt));
     }
-    let escalates = session_escalates(plan.agent.as_str(), plan.launch_options.as_ref(), None);
+    let escalates = session_escalates_at(
+        plan.agent.as_str(),
+        plan.launch_options.as_ref(),
+        None,
+        || settings_mode_at(Some(&plan.workspace.repo_path)),
+    );
     let force_destructive = creation_reason(escalates, plan.prompt.as_deref());
     for shell in plan.env_shells.iter().flatten() {
         if !shell.command.trim().is_empty() {

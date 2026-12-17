@@ -343,7 +343,9 @@ pub(crate) fn request_escalates(
         permission_preset: preset,
         ..Default::default()
     };
-    session_escalates(&agent, Some(&options), None)
+    session_escalates_at(&agent, Some(&options), None, || {
+        settings_mode_at(Some(&req.repo_path))
+    })
 }
 
 /// A prompt that starts with `!`, `/` or `#` runs as a command in the new agent, so it is
@@ -450,13 +452,27 @@ pub(crate) fn session_escalates(
     stored || matches!(live_mode, Some("bypassPermissions" | "auto"))
 }
 
+/// A Claude Code session with the default preset starts in the `defaultMode` of its settings,
+/// which Nergal only learns from the first hook; until then the settings decide.
 pub(crate) fn session_escalates_at(
     agent_id: &str,
     options: Option<&LaunchOptions>,
     live_mode: Option<&str>,
-    _configured: impl FnOnce() -> crate::agents::claude_code::default_mode::ConfiguredMode,
+    configured: impl FnOnce() -> crate::agents::claude_code::default_mode::ConfiguredMode,
 ) -> bool {
     session_escalates(agent_id, options, live_mode)
+        || (agent_id == "claude-code"
+            && live_mode.is_none()
+            && options
+                .is_none_or(|lo| lo.permission_preset == crate::models::PermissionPreset::Default)
+            && configured().skips_approval())
+}
+
+pub(crate) fn settings_mode_at(
+    cwd: Option<&std::path::Path>,
+) -> crate::agents::claude_code::default_mode::ConfiguredMode {
+    use crate::agents::claude_code::default_mode::{ConfiguredMode, configured_default_mode};
+    cwd.map_or(ConfiguredMode::Unreadable, configured_default_mode)
 }
 
 /// A revived session relaunches with the options it was stored with, so a resume escalates

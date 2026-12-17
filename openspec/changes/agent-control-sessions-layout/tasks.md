@@ -97,8 +97,8 @@
 ## 14. Walk fix: the settings `defaultMode` of a Claude Code session (design Revision 3)
 
 - [x] 14.1 Test (Red): "Settings default mode escalates before the first hook", "Unparsable settings layer asks", "Reported mode wins over the settings" as unit tests of the layer reader (`agents/claude_code/default_mode_tests.rs`) and of `session_escalates_at` (`mcp/worktree_sessions_settings_mode_tests.rs`).
-- [ ] 14.2 Implement `ConfiguredMode`, `settings_layers`, `first_default_mode` and the per-OS managed settings path in `agents/claude_code/default_mode.rs`.
-- [ ] 14.3 Implement `session_escalates_at` and route `target_unprompted` (`ctl/commands/common.rs`), the `session.create` and `session.create-worktree` prechecks (`ctl/precheck.rs`) and `request_escalates` (`mcp/worktree_sessions.rs`) through it, with the session's worktree, else the workspace repository, as the cwd.
+- [x] 14.2 Implement `ConfiguredMode`, `settings_layers`, `first_default_mode` and the per-OS managed settings path in `agents/claude_code/default_mode.rs`.
+- [x] 14.3 Implement `session_escalates_at` and route `target_unprompted` (`ctl/commands/common.rs`), the `session.create` and `session.create-worktree` prechecks (`ctl/precheck.rs`) and `request_escalates` (`mcp/worktree_sessions.rs`) through it, with the session's worktree, else the workspace repository, as the cwd.
 
 ## 15. Verification
 

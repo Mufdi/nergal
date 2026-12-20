@@ -147,3 +147,9 @@
 {"type": "finding", "id": "VER8-1", "reviewer": "verify", "round": 8, "model": "opus", "at": "2026-12-19T23:37:48", "severity": "important", "title": "app.restart skips the shutdown cleanup that a window close runs"}
 {"type": "finding", "id": "VER8-2", "reviewer": "verify", "round": 8, "model": "opus", "at": "2026-12-19T23:37:48", "severity": "nit", "title": "1 s restart delay assumes the activity row is written quickly (app_ports.rs:405). Acceptable; guarantee would be triggering after Record::write."}
 {"type": "run", "reviewer": "verify", "round": 8, "model": "opus", "at": "2026-12-19T23:37:48", "verdict": "PASS", "findings": 2}
+{"type": "finding", "id": "VER9-1", "reviewer": "verify", "round": 9, "model": "opus", "at": "2026-12-20T00:29:58", "severity": "nit", "title": "A second app.restart within 6 s replaces the first ready sender (restart.rs:28, RestartReady::arm). The first waiter gets Disconnected at once and restarts before the floor, skipping the second call's"}
+{"type": "finding", "id": "VER9-2", "reviewer": "verify", "round": 9, "model": "opus", "at": "2026-12-20T00:29:58", "severity": "nit", "title": "shutdown.rs:3 doc comment describes the double path wrongly. The double path is a user close (CloseRequested, then ExitRequested); a restart raises only ExitRequested. Fix: rewrite the comment."}
+{"type": "run", "reviewer": "verify", "round": 9, "model": "opus", "at": "2026-12-20T00:29:58", "verdict": "PASS", "findings": 2}
+{"type": "verdict", "id": "VER8-1", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER8-2", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER8-2", "verdict": "accepted", "note": "The 1 s floor stays: the result and activity row are written right after the executor returns, well inside 1 s; the frontend save now extends the wait up to 6 s.", "commit": "", "at": "2026-12-20T00:30:15"}

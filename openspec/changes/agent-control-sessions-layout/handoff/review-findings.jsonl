@@ -2,3 +2,9 @@
 {"type": "finding", "id": "VER1-2", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "severity": "important", "title": "The user settings layer ignores CLAUDE_CONFIG_DIR"}
 {"type": "finding", "id": "VER1-3", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "severity": "nit", "title": "Resume request judged at req.repo_path, not the target's worktree_path (worktree_sessions.rs:346). Fix: for RequestKind::Resume read at the target worktree_path."}
 {"type": "run", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "verdict": "PASS", "findings": 3}
+{"type": "finding", "id": "VER2-1", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-20T00:29:58", "severity": "nit", "title": "default_mode.rs:76 settings_layers `home` parameter is always None in production. Only default_mode_tests.rs:128 passes Some. Fix: drop the parameter, or stop appending the user layer by hand at line "}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-20T00:29:58", "verdict": "PASS", "findings": 1}
+{"type": "verdict", "id": "VER1-1", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER1-2", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER1-3", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER2-1", "verdict": "accepted", "note": "Kept: the locked test the_layers_go_from_managed_to_the_user_file passes a home, and CLAUDE_CONFIG_DIR cannot be expressed as a home, so production appends the config-dir file itself.", "commit": "", "at": "2026-12-20T00:30:05"}

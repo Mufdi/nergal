@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// A restart raises an exit request and then the window close, and both must stop the shells and
-/// compose projects exactly once.
+/// A user close raises the window close and then, once the last window is gone, the exit request;
+/// a restart raises only the exit request. The shells and compose projects stop exactly once.
 #[derive(Default)]
 pub(crate) struct ShutdownOnce {
     done: AtomicBool,

@@ -419,10 +419,13 @@ impl AppPort for TauriApp {
     /// late frontend report cannot start a second restart.
     fn request_restart(&self) -> Result<(), String> {
         let app = self.app.clone();
-        let ready = self
-            .app
-            .try_state::<super::restart::RestartReady>()
-            .and_then(|state| state.arm());
+        let ready = match self.app.try_state::<super::restart::RestartReady>() {
+            Some(state) => match state.arm() {
+                Some(rx) => Some(rx),
+                None => return Ok(()),
+            },
+            None => None,
+        };
         let _ = self.app.emit("app:before-restart", ());
         std::thread::Builder::new()
             .name("ctl-app-restart".into())

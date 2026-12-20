@@ -62,3 +62,14 @@ fn a_ready_signal_after_the_floor_restarts_at_once() {
 
     assert_eq!(*clock.requests.borrow(), vec![Duration::from_secs(3)]);
 }
+
+#[test]
+fn a_second_restart_while_one_is_pending_keeps_the_first_wait() {
+    let ready = RestartReady::default();
+    let first = ready.arm().expect("first restart arms");
+
+    assert!(ready.arm().is_none());
+
+    ready.signal();
+    assert!(first.recv_timeout(Duration::from_millis(50)).is_ok());
+}

@@ -1,3 +1,6 @@
 {"type": "finding", "id": "VER1-1", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:48", "severity": "important", "title": "Browser panel does not show when the other session has a document tab active"}
 {"type": "finding", "id": "VER1-2", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:48", "severity": "nit", "title": "Non-active branch of showBrowserPanel lacks a document-tab case in browserFirstOpen.test.ts. Add with fix 4."}
 {"type": "run", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:48", "verdict": "PASS", "findings": 2}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "opus", "at": "2026-12-20T00:29:58", "verdict": "PASS", "findings": 0}
+{"type": "verdict", "id": "VER1-1", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
+{"type": "verdict", "id": "VER1-2", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}

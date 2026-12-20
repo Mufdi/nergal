@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -21,12 +22,18 @@ pub(crate) fn restart_after_ready(
 #[derive(Default)]
 pub(crate) struct RestartReady {
     pending: Mutex<Option<Sender<()>>>,
+    started: AtomicBool,
 }
 
 impl RestartReady {
+    /// `None` once a restart is under way: a second sender would disconnect the first wait and
+    /// restart before the first call's result is written.
     pub(crate) fn arm(&self) -> Option<Receiver<()>> {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return None;
+        }
         let (tx, rx) = channel();
-        *self.pending.lock().ok()? = Some(tx);
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         Some(rx)
     }
 

@@ -128,6 +128,21 @@
       "ts": "2026-12-19T23:51:13",
       "type": "harness-issue",
       "note": "git-red-lock-check also locks test-support files (ctl/sessions_layout_support.rs); a new struct field forced re-locks of 4 locked files across two changes before the Red commit."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "work-gates.sh gate 2 FAILs a change's Red locks when a later change on the same branch legitimately edited the locked file (sessions-layout locks vs the browser-agent-tools build 824a932b); needed a manual re-lock with an evidence note."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "A sonnet test-writer produced a fake-clock Red test (restart_tests.rs) that no implementation could pass (wait_ready returned bool, relative clock); the Red check (fails by assertion) did not catch unsatisfiable tests, the Builder did."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "The Builder's final report was truncated in the idle notification; the rest needed a SendMessage round-trip."
     }
   ]
 }

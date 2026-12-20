@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change platform-bundle-ci. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: macOS bundle configuration declares a valid .app/.dmg target
 
 `src-tauri/tauri.conf.json` SHALL contain a `bundle.macOS` section specifying `minimumSystemVersion` (≥ "12.0"). It SHALL NOT contain a `category` key: the Tauri 2 `MacConfig` schema is `additionalProperties: false` and has no `category` member, so adding one fails config-schema validation and breaks `pnpm tauri build` on every platform (including the Linux release path). The macOS app category SHALL continue to derive from the existing top-level `bundle.category`. The `bundle.targets` value "all" SHALL remain, allowing Tauri to build macOS targets on a macOS runner without a separate targets override. The existing `bundle.linux` section SHALL be preserved unchanged.
@@ -97,7 +99,7 @@ The About UI (`src/components/settings/SettingsPanel.tsx`) branches on `InstallS
 
 ### Requirement: Apple notarization and Windows signing are documented human-gated follow-ups
 
-The spec, design, and CLAUDE.md SHALL document that **macOS bundles are unsigned at the OS level** (no `codesign`/`notarytool`) and **Windows bundles are unsigned with Authenticode** (no code-signing certificate). On macOS, users see a Gatekeeper warning (right-click → Open to bypass). On Windows, users see a SmartScreen "Windows protected your PC" warning on first install/update of the unsigned NSIS installer (More info → Run anyway to bypass); because `tauri-plugin-updater` runs the installer in place, auto-update still works through that one-time prompt.
+The spec, design, and the project instructions (`AGENTS.md`, which `CLAUDE.md` imports) SHALL document that **macOS bundles are unsigned at the OS level** (no `codesign`/`notarytool`) and **Windows bundles are unsigned with Authenticode** (no code-signing certificate). On macOS, users see a Gatekeeper warning (right-click → Open to bypass). On Windows, users see a SmartScreen "Windows protected your PC" warning on first install/update of the unsigned NSIS installer (More info → Run anyway to bypass); because `tauri-plugin-updater` runs the installer in place, auto-update still works through that one-time prompt.
 
 The **Tauri signer (minisign)** provides artifact integrity for the updater on all platforms; this is orthogonal to OS-level signing (Apple notarization / Windows Authenticode).
 
@@ -157,4 +159,3 @@ The CI workflow `.github/workflows/release.yml` SHALL add a fourth job `build-wi
 - **THEN** it SHALL return `InstallSource::Dev` (Windows path separators handled), unchanged-in-spirit from the Unix dev detection
 
 ---
-

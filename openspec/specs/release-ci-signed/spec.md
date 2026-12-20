@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change release-ci-signed. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: CI workflow triggered on v* tags builds and publishes Linux artifacts
 
 A GitHub Actions workflow at `.github/workflows/release.yml` SHALL trigger on `push` events for tags matching the pattern `v*`. On trigger, it SHALL build Linux desktop artifacts (`.deb`, `.rpm`, `.AppImage`) via `pnpm tauri build` on `ubuntu-22.04` **and** macOS desktop artifacts (`.dmg`, `.app.tar.gz`) via `pnpm tauri build` on `macos-latest`, then publish all artifacts as assets on a new GitHub release for the triggering tag.
@@ -191,7 +193,6 @@ The signing key MAY be rotated. The procedure SHALL be: (1) generate a new keypa
 - **AND** the user MAY manually download the new AppImage from the GH release page to recover
 
 #### Scenario: Rotation is documented in CLAUDE.md
-- **WHEN** a developer reads `CLAUDE.md` "Release commands" section
+- **WHEN** a developer reads the "Release commands" section of the project instructions (`AGENTS.md`, which `CLAUDE.md` imports)
 - **THEN** there SHALL be a "Key rotation" subsection describing the 4-step procedure above
 - **AND** the trade-off (old AppImages cannot auto-update) SHALL be explicitly noted
-

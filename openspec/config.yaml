@@ -2,7 +2,7 @@ schema: spec-lean
 
 context: |
   Desktop app wrapper para Claude Code CLI (Plan Pro) en Linux.
-  Stack y convenciones detalladas en CLAUDE.md (root del proyecto).
+  Stack y convenciones detalladas en AGENTS.md (root del proyecto; CLAUDE.md lo importa).
   Stack: Tauri v2 (Rust backend) + React 19 + TypeScript + Tailwind CSS 4 + Jotai + xterm.js
   Terminal: portable-pty, file watching: notify, DB: SQLite
   Specs vigentes en openspec/specs/ — siempre verificar antes de proponer.

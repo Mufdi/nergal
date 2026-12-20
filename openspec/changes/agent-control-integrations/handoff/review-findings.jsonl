@@ -153,3 +153,5 @@
 {"type": "verdict", "id": "VER8-1", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
 {"type": "verdict", "id": "VER8-2", "verdict": "fixed", "note": "", "commit": "5c6487ca", "at": "2026-12-20T00:30:05"}
 {"type": "verdict", "id": "VER8-2", "verdict": "accepted", "note": "The 1 s floor stays: the result and activity row are written right after the executor returns, well inside 1 s; the frontend save now extends the wait up to 6 s.", "commit": "", "at": "2026-12-20T00:30:15"}
+{"type": "verdict", "id": "VER9-1", "verdict": "fixed", "note": "", "commit": "36c7538b", "at": "2026-12-20T00:35:00"}
+{"type": "verdict", "id": "VER9-2", "verdict": "fixed", "note": "", "commit": "36c7538b", "at": "2026-12-20T00:35:00"}

@@ -5,7 +5,11 @@ import {
   browserSessionsAtom,
 } from "@/stores/browser";
 import { pushMirrorNow } from "@/stores/browserAgent";
-import { activePanelViewMapAtom, rightPanelCollapsedMapAtom } from "@/stores/rightPanel";
+import {
+  activePanelViewMapAtom,
+  rightPanelCollapsedMapAtom,
+  tabStateMapAtom,
+} from "@/stores/rightPanel";
 import { openPanel } from "@/stores/shortcuts";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { refuse } from "./refuse";
@@ -23,6 +27,10 @@ function showBrowserPanel(sid: string): void {
     openPanel("browser", { focus: false });
     return;
   }
+  appStore.set(tabStateMapAtom, (prev) => {
+    const state = prev[sid] ?? { tabs: [], activeTabId: null, previewTabId: null };
+    return { ...prev, [sid]: { ...state, activeTabId: null } };
+  });
   appStore.set(activePanelViewMapAtom, (prev) => ({ ...prev, [sid]: "browser" }));
   appStore.set(rightPanelCollapsedMapAtom, (prev) => ({ ...prev, [sid]: false }));
 }

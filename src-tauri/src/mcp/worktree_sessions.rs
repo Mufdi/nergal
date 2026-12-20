@@ -345,8 +345,11 @@ pub(crate) fn request_escalates(
         permission_preset: preset,
         ..Default::default()
     };
-    session_escalates_at(&agent, Some(&options), None, || {
-        settings_mode_at(Some(&req.repo_path))
+    session_escalates_at(&agent, Some(&options), None, || match &req.kind {
+        RequestKind::Create => settings_mode_new_worktree(&req.repo_path),
+        RequestKind::Resume { .. } => {
+            settings_mode_at(Some(req.settings_cwd.as_deref().unwrap_or(&req.repo_path)))
+        }
     })
 }
 
@@ -470,10 +473,24 @@ pub(crate) fn session_escalates_at(
             && configured().skips_approval())
 }
 
+/// A new worktree is checked out without the gitignored local layer, but until it exists the
+/// repository's own view is the only other reading; the stricter of the two decides.
 pub(crate) fn settings_mode_new_worktree(
-    _repo: &std::path::Path,
+    repo: &std::path::Path,
 ) -> crate::agents::claude_code::default_mode::ConfiguredMode {
-    crate::agents::claude_code::default_mode::ConfiguredMode::Unset
+    use crate::agents::claude_code::default_mode::{
+        configured_default_mode, configured_default_mode_without_local,
+    };
+    let with_local = configured_default_mode(repo);
+    if with_local.skips_approval() {
+        return with_local;
+    }
+    let without_local = configured_default_mode_without_local(repo);
+    if without_local.skips_approval() {
+        without_local
+    } else {
+        with_local
+    }
 }
 
 pub(crate) fn settings_mode_at(
@@ -489,11 +506,12 @@ pub(crate) fn settings_mode_at(
 pub(crate) fn refresh_resume_escalation(
     req: &mut PendingWorktreeRequest,
     stored: Option<&LaunchOptions>,
-    _worktree_path: Option<&std::path::Path>,
+    worktree_path: Option<&std::path::Path>,
 ) {
     if !matches!(req.kind, RequestKind::Resume { .. }) {
         return;
     }
+    req.settings_cwd = worktree_path.map(std::path::Path::to_path_buf);
     req.permission_preset = stored
         .map(|lo| lo.permission_preset)
         .filter(|preset| {
@@ -779,7 +797,11 @@ pub fn request_session_resume(
             .request_timeout_secs
             .clamp(MIN_REQUEST_TIMEOUT_SECS, MAX_REQUEST_TIMEOUT_SECS),
     };
-    refresh_resume_escalation(&mut req, session.launch_options.as_ref(), None);
+    refresh_resume_escalation(
+        &mut req,
+        session.launch_options.as_ref(),
+        session.worktree_path.as_deref(),
+    );
     submit(ctx, control, cfg, req)
 }
 

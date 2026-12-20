@@ -23,11 +23,11 @@ impl Clock {
             |budget| match ready_after.filter(|after| *after <= budget) {
                 Some(after) => {
                     self.advance(after);
-                    true
+                    Some(after)
                 }
                 None => {
                     self.advance(budget);
-                    false
+                    None
                 }
             },
             |pause| self.advance(pause),

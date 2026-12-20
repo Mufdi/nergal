@@ -455,32 +455,8 @@ pub fn run() {
             // App closing with sessions still open → snapshot them before exit.
             // Detached + non-blocking so the window closes immediately.
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // Stop shell-started processes before exit so they don't leak
-                // (BUG-06). `shutdown_all` signals every tree synchronously
-                // (just kill() syscalls) and defers only the child reaping to
-                // a detached thread, so window close still isn't blocked.
                 let app = window.app_handle();
-                if let Some(pty) = app.try_state::<crate::pty::PtyManager>() {
-                    // Stop docker compose stacks rooted in our workspaces /
-                    // live-session dirs first (non-destructive, detached), then
-                    // SIGTERM shell process groups. Compose containers are
-                    // daemon-managed and live outside the shell tree, so
-                    // shutdown_all alone never reaches them.
-                    let mut owned = pty.live_session_cwds();
-                    if let Some(db) = app.try_state::<crate::db::SharedDb>()
-                        && let Ok(guard) = db.lock()
-                        && let Ok(workspaces) = guard.get_workspaces()
-                    {
-                        owned.extend(
-                            workspaces
-                                .into_iter()
-                                .map(|w| w.repo_path.display().to_string()),
-                        );
-                    }
-                    crate::pty::stop_compose_projects(&owned);
-                    pty.shutdown_all();
-                }
-                queue_close_markers(app);
+                shutdown_cleanup(app);
 
                 // The JS close listener (BUG-28 delete flush) makes Tauri route
                 // the close through the webview, so a frozen renderer swallows
@@ -513,6 +489,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_deep_link::init())
         .manage(PtyManager::new())
+        .manage(crate::ctl::commands::integrations::restart::RestartReady::default())
         .manage(db.clone())
         .manage(plan_state.clone())
         .manage(agent_state.clone())
@@ -542,6 +519,7 @@ pub fn run() {
             // Agent control (agent-control-foundation)
             commands::ctl_respond,
             commands::ctl_frontend_ready,
+            commands::restart_ready,
             commands::agent_control_set,
             commands::agent_activity_list,
             commands::get_config_snapshot,
@@ -1322,8 +1300,41 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                shutdown_cleanup(app);
+            }
+        });
+}
+
+/// Stop shell-started processes and compose stacks before exit so they don't leak (BUG-06).
+/// `shutdown_all` signals every tree synchronously and defers only the child reaping to a
+/// detached thread, so neither the window close nor the exit request is blocked.
+fn shutdown_cleanup(app: &tauri::AppHandle) {
+    static ONCE: std::sync::LazyLock<shutdown::ShutdownOnce> =
+        std::sync::LazyLock::new(shutdown::ShutdownOnce::new);
+    ONCE.run(|| {
+        if let Some(pty) = app.try_state::<crate::pty::PtyManager>() {
+            // Compose containers are daemon-managed and live outside the shell tree, so
+            // shutdown_all alone never reaches them.
+            let mut owned = pty.live_session_cwds();
+            if let Some(db) = app.try_state::<crate::db::SharedDb>()
+                && let Ok(guard) = db.lock()
+                && let Ok(workspaces) = guard.get_workspaces()
+            {
+                owned.extend(
+                    workspaces
+                        .into_iter()
+                        .map(|w| w.repo_path.display().to_string()),
+                );
+            }
+            crate::pty::stop_compose_projects(&owned);
+            pty.shutdown_all();
+        }
+        queue_close_markers(app);
+    });
 }
 
 /// On app close, drop a marker for every still-open session whose workspace has

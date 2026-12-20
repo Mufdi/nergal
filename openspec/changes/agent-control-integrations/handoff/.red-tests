@@ -35,6 +35,6 @@ b1cf310512faf710aba32fda8fabeb1bdc97ced8  src-tauri/src/ctl/commands/integration
 5c170e1fc3f642978b5dee053c45f4125f8ac613  src-tauri/src/ctl/coverage_integrations_tests.rs
 e63ed34da38094f8794dbaa16d3fb13770f27b6b  src-tauri/src/ctl/commands/integrations/app_restart_tests.rs
 076f8a879915eea826f5c0dc9468a3715ea438cc  src-tauri/src/shutdown_tests.rs
-b656bd884089f4b8f546baf44df2968eb7740d23  src-tauri/src/ctl/commands/integrations/restart_tests.rs
+cce3e56ca3c146f763145a68968257bce117d5d9  src-tauri/src/ctl/commands/integrations/restart_tests.rs
 08240d3fd50a0a0a7c617bf48030895329c3c196  src/lib/restartFlush.test.ts
 8afb938b48c27d5e1e1647834e0dba68bd5247aa  src/lib/relaunchFlush.test.ts

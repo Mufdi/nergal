@@ -22,6 +22,16 @@ pub fn ctl_respond(
 }
 
 #[tauri::command]
+pub fn restart_ready(
+    webview: tauri::Webview,
+    ready: State<'_, crate::ctl::commands::integrations::restart::RestartReady>,
+) -> Result<(), String> {
+    check_respond_origin(webview.label())?;
+    ready.signal();
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn ctl_frontend_ready(
     webview: tauri::Webview,
     app: tauri::AppHandle,

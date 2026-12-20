@@ -23,28 +23,47 @@ impl ConfiguredMode {
 }
 
 pub(crate) fn configured_default_mode(cwd: &Path) -> ConfiguredMode {
-    let (home, managed) = machine_layers();
-    first_default_mode(&settings_layers(cwd, home.as_deref(), managed.as_deref()))
+    let (user_dir, managed) = machine_layers();
+    let mut layers = settings_layers(cwd, None, managed.as_deref());
+    layers.extend(user_dir.map(|dir| dir.join("settings.json")));
+    first_default_mode(&layers)
 }
 
 pub(crate) fn user_config_dir(
-    _claude_config_dir: Option<&OsStr>,
-    _home: Option<&Path>,
+    claude_config_dir: Option<&OsStr>,
+    home: Option<&Path>,
 ) -> Option<PathBuf> {
-    None
+    match claude_config_dir {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => home.map(|home| home.join(".claude")),
+    }
 }
 
+/// A new worktree starts without the repository's gitignored `settings.local.json`, so only
+/// the checked-in, user and managed layers apply to it.
 pub(crate) fn default_mode_without_local_at(
-    _cwd: &Path,
-    _user_config_dir: Option<&Path>,
-    _managed: Option<&Path>,
+    cwd: &Path,
+    user_config_dir: Option<&Path>,
+    managed: Option<&Path>,
 ) -> ConfiguredMode {
-    ConfiguredMode::Unset
+    let mut layers: Vec<PathBuf> = managed.map(Path::to_path_buf).into_iter().collect();
+    layers.push(cwd.join(".claude/settings.json"));
+    layers.extend(user_config_dir.map(|dir| dir.join("settings.json")));
+    first_default_mode(&layers)
+}
+
+pub(crate) fn configured_default_mode_without_local(cwd: &Path) -> ConfiguredMode {
+    let (user_dir, managed) = machine_layers();
+    default_mode_without_local_at(cwd, user_dir.as_deref(), managed.as_deref())
 }
 
 #[cfg(not(test))]
 fn machine_layers() -> (Option<PathBuf>, Option<PathBuf>) {
-    (dirs::home_dir(), managed_settings_path())
+    let user_dir = user_config_dir(
+        std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
+        dirs::home_dir().as_deref(),
+    );
+    (user_dir, managed_settings_path())
 }
 
 /// The developer's own Claude settings would otherwise decide the outcome of every test that

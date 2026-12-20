@@ -36,7 +36,7 @@ import remarkGfm from "remark-gfm";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { toastsAtom } from "@/stores/toast";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { relaunchAfterFlush } from "@/lib/relaunchApp";
 import { HexColorPicker } from "react-colorful";
 import { scratchpadPathAtom, reloadTabsFromBackend } from "@/stores/scratchpad";
 import {
@@ -2386,7 +2386,7 @@ function AboutSection({ appVersion }: { appVersion: string }) {
 
   async function handleRelaunch() {
     try {
-      await relaunch();
+      await relaunchAfterFlush();
     } catch (err) {
       console.error("[about] relaunch failed:", err);
     }

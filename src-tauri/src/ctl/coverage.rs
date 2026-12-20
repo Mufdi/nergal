@@ -18,6 +18,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         "ctl_frontend_ready",
         Coverage::NotAgentFacing("webview readiness handshake"),
     ),
+    (
+        "restart_ready",
+        Coverage::NotAgentFacing("frontend report that its pre-restart save finished"),
+    ),
     ("agent_control_set", Coverage::Covered("agent-control.set")),
     ("agent_activity_list", Coverage::Covered("activity.list")),
     (

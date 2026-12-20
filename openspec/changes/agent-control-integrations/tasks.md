@@ -94,8 +94,8 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 
 ## 10. Verification
 
-- [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check && cd .. && npx tsc --noEmit && pnpm test` pass.
-- [ ] 10.2 `openspec validate agent-control-integrations` passes (without `--strict`).
+- [x] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check && cd .. && npx tsc --noEmit && pnpm test` pass.
+- [x] 10.2 `openspec validate agent-control-integrations` passes (without `--strict`).
 - [ ] 10.3 Walk (installed deb, agent control on, free mode off), a few rows only:
   - `nergal ctl keymap.set action=open-files keys="leader g"` from a terminal prints `keymap_collision` naming `focus-worktree-gate`; Settings keymap shows no change.
   - `nergal ctl linear.comment issue=<real issue> text="walk check"` shows one dialog with the full text; Allow posts one comment, Deny posts none.
@@ -121,12 +121,12 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 
 ## 13. Verify fix: a restart runs the window-close cleanup (design Revision 4)
 
-- [ ] 13.1 Test (Red): "Restart runs the window-close cleanup once" (the once guard driven by a counting cleanup), "Silent frontend does not hold the restart" (the restart sequence with a ready signal that never arrives) in Rust unit tests next to the new code.
-- [ ] 13.2 Move the window-close cleanup into `shutdown_cleanup(app)` behind the once guard, call it from the window-close handler and from a `RunEvent::ExitRequested` callback (`src-tauri/src/lib.rs`).
-- [ ] 13.3 Make `TauriApp::request_restart` emit `app:before-restart` and request the restart through the sequence (ready signal from a new `restart_ready` command, at least 1 s, at most 6 s); register the command.
+- [x] 13.1 Test (Red): "Restart runs the window-close cleanup once" (the once guard driven by a counting cleanup), "Silent frontend does not hold the restart" (the restart sequence with a ready signal that never arrives) in Rust unit tests next to the new code.
+- [x] 13.2 Move the window-close cleanup into `shutdown_cleanup(app)` behind the once guard, call it from the window-close handler and from a `RunEvent::ExitRequested` callback (`src-tauri/src/lib.rs`).
+- [x] 13.3 Make `TauriApp::request_restart` emit `app:before-restart` and request the restart through the sequence (ready signal from a new `restart_ready` command, at least 1 s, at most 6 s); register the command.
 
 ## 14. Verify fix: the frontend saves before a restart (design Revision 4)
 
-- [ ] 14.1 Test (Red): "Restart waits for a pending session delete", "Relaunch button saves pending deletes first" in vitest.
-- [ ] 14.2 Extract `flushBeforeExit()` from the close handler of `src/App.tsx`, listen to `app:before-restart` (save, then invoke `restart_ready`), and await the save in `handleRelaunch` before `relaunch()`.
+- [x] 14.1 Test (Red): "Restart waits for a pending session delete", "Relaunch button saves pending deletes first" in vitest.
+- [x] 14.2 Extract `flushBeforeExit()` from the close handler of `src/App.tsx`, listen to `app:before-restart` (save, then invoke `restart_ready`), and await the save in `handleRelaunch` before `relaunch()`.
 

@@ -102,17 +102,17 @@
 
 ## 15. Verify fix: the settings a new worktree sees (design Revision 4)
 
-- [ ] 15.1 Test (Red): "New worktree session ignores the local layer that git does not copy", "Local layer of the repository still counts for a new worktree", "Claude config directory holds the user layer", "Resume request reads the target worktree" as unit tests of the layer reader (`agents/claude_code/default_mode_tests.rs`) and of the escalation helpers (`mcp/worktree_sessions_settings_mode_tests.rs`).
-- [ ] 15.2 Resolve the user layer from `CLAUDE_CONFIG_DIR` (non-empty), else `~/.claude`, in `agents/claude_code/default_mode.rs`, and add the reader without the local layer.
-- [ ] 15.3 Judge both views in the `session.create-worktree` precheck, the `session.create` precheck of a worktree session and `request_escalates` for a create request; read a resume request at the target worktree stored by `refresh_resume_escalation`.
+- [x] 15.1 Test (Red): "New worktree session ignores the local layer that git does not copy", "Local layer of the repository still counts for a new worktree", "Claude config directory holds the user layer", "Resume request reads the target worktree" as unit tests of the layer reader (`agents/claude_code/default_mode_tests.rs`) and of the escalation helpers (`mcp/worktree_sessions_settings_mode_tests.rs`).
+- [x] 15.2 Resolve the user layer from `CLAUDE_CONFIG_DIR` (non-empty), else `~/.claude`, in `agents/claude_code/default_mode.rs`, and add the reader without the local layer.
+- [x] 15.3 Judge both views in the `session.create-worktree` precheck, the `session.create` precheck of a worktree session and `request_escalates` for a create request; read a resume request at the target worktree stored by `refresh_resume_escalation`.
 
 ## 16. Verification
 
-- [ ] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [ ] 16.2 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 16.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [ ] 16.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [ ] 16.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [x] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [x] 16.2 `npx tsc --noEmit` and `pnpm test`.
+- [x] 16.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [x] 16.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [x] 16.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
 - [ ] 16.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.

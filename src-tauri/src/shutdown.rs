@@ -1,20 +1,21 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg_attr(not(test), allow(dead_code))]
+/// A restart raises an exit request and then the window close, and both must stop the shells and
+/// compose projects exactly once.
+#[derive(Default)]
 pub(crate) struct ShutdownOnce {
-    _done: AtomicBool,
+    done: AtomicBool,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl ShutdownOnce {
     pub(crate) fn new() -> Self {
-        Self {
-            _done: AtomicBool::new(false),
-        }
+        Self::default()
     }
 
     pub(crate) fn run(&self, cleanup: impl FnOnce()) {
-        cleanup();
+        if !self.done.swap(true, Ordering::SeqCst) {
+            cleanup();
+        }
     }
 }
 

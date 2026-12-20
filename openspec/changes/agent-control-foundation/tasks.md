@@ -108,8 +108,8 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 15. Verification
 
 - [x] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 15.2 `npx tsc --noEmit`
-- [ ] 15.3 `pnpm test`
+- [x] 15.2 `npx tsc --noEmit`
+- [x] 15.3 `pnpm test`
 - [x] 15.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
 - [ ] 15.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.

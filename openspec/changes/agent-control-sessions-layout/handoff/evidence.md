@@ -29,3 +29,24 @@ Walk fix (design Revision 3, tasks group 14): a Claude Code session with the `de
 
 Findings VER1-1, VER1-2, VER1-3 (review-findings.jsonl). Red by a sonnet test-writer: 7 new tests in `default_mode_tests.rs` and `worktree_sessions_settings_mode_tests.rs`, all failing by assertion (filtered cargo run 346 passed / 11 failed, the 11 new across this change and integrations). Stubs: `user_config_dir`, `default_mode_without_local_at`, `settings_mode_new_worktree`, `PendingWorktreeRequest.settings_cwd`, third parameter of `refresh_resume_escalation`.
 Ruling: the new struct field forced `settings_cwd: None` into 5 literals of four locked test files (`auto_approve_tests.rs`, `worktree_sessions_build_tests.rs` of agent-control-foundation; `worktree_sessions_cores_tests.rs` and the test support `ctl/sessions_layout_support.rs` of this change). The diff is only that line; the files were re-locked in their owning change.
+
+## Verify fix, Build (2026-12-19, design Revision 4, tasks 15.2 and 15.3)
+
+Builder (sonnet). `default_mode.rs` reads the user layer from `CLAUDE_CONFIG_DIR` (non-empty) else `~/.claude`, and has a reader without the local layer; `settings_mode_new_worktree` judges the stricter of the two views and is used by the `session.create-worktree` precheck, the `session.create` precheck when the plan creates a worktree, and `request_escalates` for a create request; `refresh_resume_escalation` stores `settings_cwd` (both callers pass the target `worktree_path`) and a resume request is read there, else at `repo_path`. Deviation: `settings_layers` keeps its `home` parameter (a locked test expects `home/.claude/settings.json`), so `configured_default_mode` appends the config-dir file itself.
+Re-lock: `mcp/ctl_tool_tests.rs`, `mcp/shim_concurrency_tests.rs` and `mcp/annotations_tests.rs` were edited by the browser-agent-tools build (824a932b, f0d80679, FRI-696) after this change's Red, for the browser tools it adds; re-locked at their current content. No edit in this round.
+
+Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4815 passed / 0 failed / 6 ignored; `cargo test --test '*'` and `cargo test --doc` pass; `rtk proxy cargo fmt --check` clean; `npx tsc --noEmit` clean; `pnpm vitest run` 300 files, 2644 passed; `openspec validate` valid for the four agent-control and browser changes. Comment audit: every added comment states a WHY; no machine paths in the diff.
+
+Gates (`work-gates.sh 42ecd6e0 agent-control-sessions-layout`):
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | WARN | 1 line(s) naming ~/.config or ~/.ssh: describe the location instead, or justify in evidence.md |
+| B5. Security reviewer | REQUIRED | paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 36 locked file(s) unchanged |
+
+Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it names the product's own config directory, not an operator credential path. Accepted. B5 security review: covered by the short verify of this round (security in scope).

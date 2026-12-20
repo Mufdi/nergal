@@ -404,8 +404,6 @@ impl PtyPort for AppPty {
     }
 }
 
-const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
-
 struct TauriApp {
     app: AppHandle,
     assets: Mutex<Vec<CheckedAsset>>,
@@ -417,15 +415,32 @@ impl AppPort for TauriApp {
         crate::browser_webview::commands::app_dev_port(&self.app)
     }
 
-    /// The caller's result and its activity row are written after the executor returns, so the
-    /// restart waits for them; `request_restart` is the path the updater's relaunch takes.
+    /// `request_restart` is the path the updater's relaunch takes; only this thread calls it, so a
+    /// late frontend report cannot start a second restart.
     fn request_restart(&self) -> Result<(), String> {
         let app = self.app.clone();
+        let ready = self
+            .app
+            .try_state::<super::restart::RestartReady>()
+            .and_then(|state| state.arm());
+        let _ = self.app.emit("app:before-restart", ());
         std::thread::Builder::new()
             .name("ctl-app-restart".into())
             .spawn(move || {
-                std::thread::sleep(RESTART_DELAY);
-                app.request_restart();
+                super::restart::restart_after_ready(
+                    |budget| match ready {
+                        Some(rx) => {
+                            let started = std::time::Instant::now();
+                            rx.recv_timeout(budget).ok().map(|()| started.elapsed())
+                        }
+                        None => {
+                            std::thread::sleep(super::restart::RESTART_FLOOR);
+                            None
+                        }
+                    },
+                    std::thread::sleep,
+                    || app.request_restart(),
+                );
             })
             .map(|_| ())
             .map_err(|e| format!("restart thread: {e}"))

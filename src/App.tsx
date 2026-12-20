@@ -27,8 +27,10 @@ import { migrateKeymapOverrides } from "./lib/keymapMigration";
 import { initKeyboardLayoutLabels } from "./lib/keymap";
 import { invoke, listen } from "./lib/tauri";
 import { dispatchDeepLink } from "./lib/deepLinkRouter";
-import { hasPendingDeletes, flushPendingDeletes } from "./stores/pendingDeletes";
-import { flushLayoutSave, hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
+import { hasPendingDeletes } from "./stores/pendingDeletes";
+import { hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
+import { flushBeforeExit } from "./lib/flushBeforeExit";
+import { listenBeforeRestart } from "./lib/restartListener";
 import { applyTheme, extractPaletteFromComputedStyle } from "./lib/themes";
 import type { ThemePalette } from "./lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -98,6 +100,21 @@ export function App() {
 
   useEffect(() => startLayoutPersistence(), []);
 
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listenBeforeRestart()
+      .then((u) => {
+        if (disposed) u();
+        else unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Flush in-flight grace-window deletions before the window closes, so a
   // close inside the 7s undo window still finalizes the delete + cleanup
   // (BUG-28). A close inside the 500ms layout debounce would lose the layout,
@@ -121,10 +138,7 @@ export function App() {
         if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
         flushStarted = true;
         event.preventDefault();
-        await Promise.race([
-          Promise.all([flushPendingDeletes(), flushLayoutSave()]),
-          new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-        ]);
+        await flushBeforeExit();
         raceSettled = true;
         // destroy() force-closes (needs allow-destroy); if it ever fails, the
         // fallback close() re-enters the handler and passes through via

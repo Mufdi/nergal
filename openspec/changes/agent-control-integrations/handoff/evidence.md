@@ -233,3 +233,24 @@ Build (app.restart): row with rule `always` and an Integration precheck (`Live s
 ## Verify fix, Red (2026-12-19, design Revision 4, tasks 13.1 and 14.1)
 
 Findings VER8-1, VER8-2. Red by a sonnet test-writer: `shutdown_tests.rs` (once guard), `ctl/commands/integrations/restart_tests.rs` (3 fake-clock tests of the restart sequence), `src/lib/restartFlush.test.ts`, `src/lib/relaunchFlush.test.ts`; all fail by assertion. Stubs: `shutdown.rs` (`ShutdownOnce`), `restart.rs` (`restart_after_ready`), `src/lib/flushBeforeExit.ts`, `src/lib/restartListener.ts`, `src/lib/relaunchApp.ts`. Not testable without a real `AppHandle`: the compose/shell/marker counts of the cleanup and the `RunEvent::ExitRequested` wiring (installed-app check).
+
+## Verify fix, Build (2026-12-19, design Revision 4, tasks 13.2, 13.3 and 14.2)
+
+Builder (sonnet). `shutdown_cleanup(app)` in `lib.rs` runs behind a static `ShutdownOnce`, from the window-close handler (keeps its watchdog) and from `RunEvent::ExitRequested` (builder is now `.build(ctx)` + `.run(callback)`). `TauriApp::request_restart` arms `RestartReady` (managed state), emits `app:before-restart` and runs `restart_after_ready` on its own thread; `restart_ready` command registered, with a `NotAgentFacing` row in `ctl/coverage.rs`. Frontend: `flushBeforeExit` (5 s race), used by the close handler, `listenBeforeRestart` (registered once in `App.tsx`) and `relaunchAfterFlush` in `handleRelaunch`.
+Ruling (orchestrator, 2026-12-19): `restart_tests.rs` was unsatisfiable. Its fake clock advances relative to each `wait_ready` call and `wait_ready` returned only `bool`, so no implementation could request at 1 s after a signal at 0.2 s (the Builder reported it and did not edit the test). `wait_ready` now returns `Option<Duration>` (time waited until the signal); the three expected times (1 s, 3 s, 6 s) are unchanged. Production measures the wait with `Instant` around `recv_timeout`. Re-locked.
+
+Checks: clippy `--all-targets -D warnings` clean (known `pulldown-cmark` warning only); `cargo test --lib` 4815 passed / 0 failed / 6 ignored; `cargo test --test '*'` and `cargo test --doc` pass; `rtk proxy cargo fmt --check` clean; `npx tsc --noEmit` clean; `pnpm vitest run` 300 files, 2644 passed; `openspec validate` valid for the four agent-control and browser changes. Comment audit: every added comment states a WHY; no machine paths in the diff.
+
+Gates (`work-gates.sh 42ecd6e0 agent-control-integrations`):
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | WARN | 1 line(s) naming ~/.config or ~/.ssh: describe the location instead, or justify in evidence.md |
+| B5. Security reviewer | REQUIRED | paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 40 locked file(s) unchanged |
+
+Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it names the product's own config directory, not an operator credential path. Accepted. B5 security review: covered by the short verify of this round (security in scope).

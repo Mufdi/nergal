@@ -374,3 +374,31 @@ The user can reverse any of these later.
 The walk showed `session.send` delivering with no dialog to a Claude Code session one second after `session.create`, and asking twelve seconds later. The session had the `default` preset, so Nergal passed no permission flag and the CLI started in the user's `permissions.defaultMode` (`auto`); `session_escalates` only saw the stored preset and the live mode, and the live mode is unknown until the first hook. Every caller of the helper had the same gap (`session.create` with a prompt, `session.create-worktree`, `session.open`, `session.resume` and the auto-approval all pass no live mode).
 
 Decision (user, 2026-12-17): read the effective `defaultMode` from the Claude settings layers when the live mode is unknown (option a), and count a layer that cannot be read as escalating until a hook reports the mode (option b, as the fallback). `session_escalates` stays pure and unchanged; `session_escalates_at` adds the settings read behind a closure so it runs only for a Claude Code session with the `default` preset (or no stored options) and no reported mode. The reader lives in `agents/claude_code/default_mode.rs`, next to the `plansDirectory` reader that already walks the same layers. Codex keeps its current rule: its approval policy comes from the launch flags Nergal sets.
+
+## Revision 4: The settings a new worktree really sees (verify finding, 2026-12-19)
+
+The verify of Revision 3 found two gaps and one nit (findings VER1-1, VER1-2, VER1-3).
+
+1. **New worktree.** The create paths read the settings at the repository root. A new worktree has the tracked `.claude/settings.json`, but git does not copy the untracked `.claude/settings.local.json`. With the user layer at `auto` and the local layer at `default`, the repository view says `default` while the CLI in the worktree starts in `auto`, so the call fails open.
+   - Decision: judge both views (with and without the local layer) and escalate when either one escalates.
+   - Alternative: judge only the view without the local layer. It matches git, but it relies on how the CLI finds project settings inside a worktree, which nobody observed. Judging both views is safe whichever way the CLI resolves it, at the cost of one extra read on a narrow branch.
+2. **User layer location.** Claude Code reads its user settings from `$CLAUDE_CONFIG_DIR` when that variable is set. The reader used `~/.claude` always.
+   - Decision: use the same resolution as the transcript lookup in `agents/claude_code/conversation.rs` (`CLAUDE_CONFIG_DIR` when not empty, else `~/.claude`). Tests stay hermetic: under `cfg(test)` the machine layers are still empty, and the resolution is a pure function tested with explicit inputs.
+   - Alternative: keep `~/.claude` and document the gap. Rejected: a user who moved the config dir gets the fail-open case of Revision 3 again.
+3. **Resume request.** A resume revives the session in its own worktree, so the request reads the settings there.
+   - Decision: copy the target's worktree path into the request where its stored options are copied (both callers already load the target session).
+   - Alternative: look the session up again inside `request_escalates`. Rejected: that function has no database handle, and the two callers already hold the row.
+
+```mermaid
+flowchart TD
+  A[precheck or gate request] --> B{claude-code, default preset, no reported mode?}
+  B -- no --> Z[launch options and live mode decide]
+  B -- yes --> C{kind}
+  C -- existing session --> D[read at worktree, else repository]
+  C -- resume request --> E[read at target worktree]
+  C -- new worktree --> F[read at repository with local layer]
+  C -- new worktree --> G[read at repository without local layer]
+  F --> H{either skips approval?}
+  G --> H
+  H -- yes --> I[escalate]
+```

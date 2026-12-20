@@ -288,6 +288,7 @@ fn build_request(
         .is_some_and(|lo| lo.allow_skip_in_cycle);
 
     Ok(PendingWorktreeRequest {
+        settings_cwd: None,
         id: uuid::Uuid::new_v4().to_string(),
         kind: RequestKind::Create,
         requesting_session: caller.key(),

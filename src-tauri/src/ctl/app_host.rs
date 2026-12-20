@@ -372,6 +372,7 @@ impl CtlHost for AppCtlHost {
                 return Err(reason);
             }
             let request = PendingWorktreeRequest {
+                settings_cwd: None,
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: RequestKind::Resume {
                     target_session_id: target.clone(),

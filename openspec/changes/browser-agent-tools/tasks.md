@@ -92,12 +92,17 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 - [x] 10.3 Test (Red): `precheck_tests.rs` `turning_access_on_forces_the_destructive_dialog_and_always_asks` and `browser_access_tests.rs` `the_dialog_names_the_caller_the_target_and_the_grant` expect the short reason, and the grant sentence only in the `Grant` block.
 - [x] 10.4 Give `browser.access-set` the short reason in `ctl/precheck.rs` (`BROWSER_GRANT_REASON`, also after the cross-session sentence).
 
-## 11. Verification
+## 11. Verify fix: the other session's document tab (design Revision 9)
 
-- [x] 11.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [x] 11.2 `pnpm exec tsc --noEmit` and `pnpm test`.
-- [x] 11.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing. Sweep user-facing Spanish copy, if any, for voseo.
-- [ ] 11.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
+- [ ] 11.1 Test (Red): "First agent tab of another session that shows a document tab" in `src/lib/ctl/browserFirstOpen.test.ts`.
+- [ ] 11.2 In `showBrowserPanel` (`src/lib/ctl/browserHandlers.ts`), set the active document tab of a session that is not active to none, keeping its tabs.
+
+## 12. Verification
+
+- [ ] 12.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [ ] 12.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [ ] 12.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing. Sweep user-facing Spanish copy, if any, for voseo.
+- [ ] 12.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
 
 | ID | What to check | Where |
 |---|---|---|

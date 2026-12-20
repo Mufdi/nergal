@@ -551,3 +551,11 @@ Re-triage. The first plan said tier L "at the upper edge". With the permission m
 ## Revision 8: The first agent tab shows the Browser panel (walk finding, 2026-12-17)
 
 Up to now an agent never opened the Browser panel: a `browser_navigate` into a session without tabs created the tab and the page was driven hidden, so the user did not see that the agent had started using the browser. Decision (user, 2026-12-17): the first tab an agent opens in a session that had none shows the Browser panel by itself; later agent tabs, navigations and switches never open or switch it, so an agent cannot keep pulling the panel away from what the user is looking at. The rule lives in the frontend `browser.tab-open` handler, the one path through which every agent-opened tab of an empty session passes (popups only happen once a tab exists). It uses `openPanel(..., {focus: false})` for the active session and writes the session's own panel view and collapse slots for another session, so the active session's layout never changes.
+
+## Revision 9: The other session's document tab hides the Browser view (verify finding, 2026-12-19)
+
+The verify of Revision 8 (finding VER1-1, nit VER1-2) found that the first agent tab of a session that is not active did not show the Browser view when that session's right panel showed a document tab. The right panel renders the active document tab before the panel view, so setting the panel view alone left the document on top.
+
+- Decision: the non-active branch also sets that session's active document tab to none, as `openPanel` does for the active session when no tab of the panel type exists. The document tab stays open in the tab list.
+- Alternative: leave the document tab active and only mark the Browser view. Rejected: the user would switch to the session and still not see that the agent opened the browser, which is the reason Revision 8 exists.
+

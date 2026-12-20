@@ -1,4 +1,5 @@
 use super::*;
+use std::ffi::OsStr;
 use std::path::Path;
 
 struct Layers {
@@ -133,4 +134,60 @@ fn the_layers_go_from_managed_to_the_user_file() {
         ]
     );
     assert_eq!(settings_layers(cwd, None, None).len(), 2);
+}
+
+fn settings_dir(parent: &Path, name: &str, body: &str) -> PathBuf {
+    let dir = parent.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    write(&dir.join("settings.json"), body);
+    dir
+}
+
+fn local_layer(cwd: &Path, body: &str) {
+    let claude = cwd.join(".claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    write(&claude.join("settings.local.json"), body);
+}
+
+#[test]
+fn claude_config_directory_holds_the_user_layer() {
+    let home = Path::new("/h");
+
+    assert_eq!(
+        user_config_dir(Some(OsStr::new("/cfg")), Some(home)),
+        Some(PathBuf::from("/cfg"))
+    );
+    for unset in [None, Some(OsStr::new(""))] {
+        assert_eq!(
+            user_config_dir(unset, Some(home)),
+            Some(home.join(".claude"))
+        );
+    }
+    assert_eq!(user_config_dir(None, None), None);
+}
+
+#[test]
+fn the_user_layer_comes_from_the_config_directory_not_the_home_one() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().join("repo");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let config = settings_dir(root.path(), "cfg", &with_mode("auto"));
+
+    assert_eq!(
+        default_mode_without_local_at(&cwd, Some(&config), None),
+        ConfiguredMode::Set("auto".into())
+    );
+}
+
+#[test]
+fn the_reader_for_a_new_worktree_skips_the_local_layer() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().join("repo");
+    local_layer(&cwd, &with_mode("plan"));
+    let config = settings_dir(root.path(), "cfg", &with_mode("acceptEdits"));
+
+    assert_eq!(
+        default_mode_without_local_at(&cwd, Some(&config), None),
+        ConfiguredMode::Set("acceptEdits".into())
+    );
 }

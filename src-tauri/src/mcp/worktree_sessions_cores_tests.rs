@@ -9,6 +9,7 @@ const THREAD: &str = "0199a1b2-0000-7000-8000-000000000001";
 
 fn request(id: &str, session: &str) -> PendingWorktreeRequest {
     PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.into(),
         kind: RequestKind::Create,
         requesting_session: session.into(),
@@ -28,6 +29,7 @@ fn request(id: &str, session: &str) -> PendingWorktreeRequest {
 
 fn resume_request(session: &str, target: &str, prompt: &str) -> PendingWorktreeRequest {
     PendingWorktreeRequest {
+        settings_cwd: None,
         kind: RequestKind::Resume {
             target_session_id: target.into(),
         },

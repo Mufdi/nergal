@@ -93,6 +93,8 @@ pub struct PendingWorktreeRequest {
     pub launch_options: Option<LaunchOptions>,
     pub created_at: u64,
     pub timeout_secs: u64,
+    #[serde(skip)]
+    pub settings_cwd: Option<PathBuf>,
 }
 
 /// Terminal outcome of a request, stored in the ledger and returned by a poll.
@@ -468,6 +470,12 @@ pub(crate) fn session_escalates_at(
             && configured().skips_approval())
 }
 
+pub(crate) fn settings_mode_new_worktree(
+    _repo: &std::path::Path,
+) -> crate::agents::claude_code::default_mode::ConfiguredMode {
+    crate::agents::claude_code::default_mode::ConfiguredMode::Unset
+}
+
 pub(crate) fn settings_mode_at(
     cwd: Option<&std::path::Path>,
 ) -> crate::agents::claude_code::default_mode::ConfiguredMode {
@@ -481,6 +489,7 @@ pub(crate) fn settings_mode_at(
 pub(crate) fn refresh_resume_escalation(
     req: &mut PendingWorktreeRequest,
     stored: Option<&LaunchOptions>,
+    _worktree_path: Option<&std::path::Path>,
 ) {
     if !matches!(req.kind, RequestKind::Resume { .. }) {
         return;
@@ -652,6 +661,7 @@ pub fn create_worktree_session(
 
     let id = uuid::Uuid::new_v4().to_string();
     let req = PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.clone(),
         kind: RequestKind::Create,
         requesting_session: requesting_session.to_string(),
@@ -749,6 +759,7 @@ pub fn request_session_resume(
 
     let id = uuid::Uuid::new_v4().to_string();
     let mut req = PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.clone(),
         kind: RequestKind::Resume {
             target_session_id: session_id.to_string(),
@@ -768,7 +779,7 @@ pub fn request_session_resume(
             .request_timeout_secs
             .clamp(MIN_REQUEST_TIMEOUT_SECS, MAX_REQUEST_TIMEOUT_SECS),
     };
-    refresh_resume_escalation(&mut req, session.launch_options.as_ref());
+    refresh_resume_escalation(&mut req, session.launch_options.as_ref(), None);
     submit(ctx, control, cfg, req)
 }
 
@@ -1570,6 +1581,7 @@ mod tests {
 
     fn req(id: &str, session: &str) -> PendingWorktreeRequest {
         PendingWorktreeRequest {
+            settings_cwd: None,
             id: id.into(),
             kind: RequestKind::Create,
             requesting_session: session.into(),

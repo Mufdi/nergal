@@ -89,7 +89,7 @@ pub async fn run_auto_approve_checked(
     if let RequestKind::Resume { target_session_id } = &request.kind {
         match read_target(target_session_id) {
             Ok(Some(target)) => {
-                refresh_resume_escalation(&mut request, target.launch_options.as_ref())
+                refresh_resume_escalation(&mut request, target.launch_options.as_ref(), None)
             }
             Ok(None) | Err(_) => {
                 if gate.demote_auto_to_pending(request_id) {

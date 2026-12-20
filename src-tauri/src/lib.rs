@@ -30,6 +30,7 @@ mod pty;
 pub mod scratchpad;
 mod search;
 pub mod setup;
+mod shutdown;
 mod tasks;
 mod terminal;
 mod tracker_shared;

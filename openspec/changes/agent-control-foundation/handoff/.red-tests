@@ -13,7 +13,7 @@ c53d01a531ee2a46932e43112bc7373940bd9a65  src-tauri/src/ctl/authorize_tests.rs
 e44d403bdd557ea69f2b4cd00a5cec525a89723a  src-tauri/src/ctl/bridge_tests.rs
 4f5119dd65f7382ff02bcb0a1524efcb3b6af7a4  src-tauri/src/ctl/activity_tests.rs
 2b7d3320895b3c6e0859f7ee31ed066eeca732ff  src-tauri/src/ctl/cancel_tests.rs
-a2944f896c205153f6d3282e716d19cf7c7569ca  src-tauri/src/ctl/auto_approve_tests.rs
+752867d2fd7f4570e7f9d9f3433d0df9cff62084  src-tauri/src/ctl/auto_approve_tests.rs
 367214e98ebd613d9c7ef8c8a393de66dc8b3de3  src-tauri/src/ctl/caller_tests.rs
 16a1db60f2001d9fca335ecd42c022b50dc67d14  src-tauri/src/ctl/execute_tests.rs
 6c2cdce201e7f142880e4b4e44fcbfdf0c61f324  src-tauri/src/ctl/client_tests.rs
@@ -22,7 +22,7 @@ a2944f896c205153f6d3282e716d19cf7c7569ca  src-tauri/src/ctl/auto_approve_tests.r
 99e5676733d7164bb5238c7005fc2a41b1a1a2fa  src-tauri/src/ctl/commands/agent_control_tests.rs
 3cab886fbb6f8e3a78ebb94eb927c24c23d0a9b8  src-tauri/src/ctl/commands/session_tests.rs
 d41d3f04c7e2f243771538d4125b9c2b66ef57fd  src-tauri/src/mcp/worktree_sessions_auto_tests.rs
-ba881893ef5328cb1d160e87662fd5758528bdf4  src-tauri/src/mcp/worktree_sessions_build_tests.rs
+8e5c6a4aa60a41517299e38a6af88c1c2f1158ab  src-tauri/src/mcp/worktree_sessions_build_tests.rs
 81740055ecaa663764cf90fdab93a8f1af3636c9  src-tauri/src/mcp/run_blocking_effect_tests.rs
 60a52b0b1b99fde3a99b1bc2ae489d37d71e5e6c  src-tauri/src/mcp/ctl_dispatch_tests.rs
 41392bf384de388cf313b97d1d83ae60840631e8  src/lib/configMerge.test.ts

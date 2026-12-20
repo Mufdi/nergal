@@ -156,3 +156,7 @@ Batch security verify fixes (VER7): the permission is also revoked on a top-leve
 Walk fix (design Revision 8, tasks group 10, user decision 2026-12-17): the first tab an agent opens in a session without tabs shows the Browser panel (active session: `openPanel("browser", {focus: false})`; another session: its own panel view and collapse slots). Red 261e13d7 (2 of 3 failing before the build). vitest `src/lib/ctl` 214/0, tsc clean. Walk: in a session without browser tabs, with the Git panel open, ask the agent to open a localhost page; the Browser panel appears once, and a second navigation leaves whatever panel the user picked in between.
 
 Ruling: walk nit, grant sentence twice (2026-12-17). The `browser.access-set` dialog showed the grant sentence as its reason and again as the `Grant` block. `precheck_tests.rs` (`force_destructive`) and `browser_access_tests.rs` (`why`) now expect the short reason `It gives this agent control of the browser pages of this session; the Grant line says what that covers.`; the `Grant` block assertions are unchanged. Delta spec updated. Re-locked both (precheck_tests.rs also in agent-control-git-files).
+
+## Verify fix, Red (2026-12-19, design Revision 9, task 11.1)
+
+Findings VER1-1, VER1-2. Red: "First agent tab of another session that shows a document tab" in `browserFirstOpen.test.ts` fails with `expected 'plan-md' to be null`.

@@ -1,0 +1,4 @@
+{"type": "finding", "id": "VER1-1", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "severity": "important", "title": "A new worktree session is judged by the main checkout's settings, but it runs in a fresh worktree"}
+{"type": "finding", "id": "VER1-2", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "severity": "important", "title": "The user settings layer ignores CLAUDE_CONFIG_DIR"}
+{"type": "finding", "id": "VER1-3", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "severity": "nit", "title": "Resume request judged at req.repo_path, not the target's worktree_path (worktree_sessions.rs:346). Fix: for RequestKind::Resume read at the target worktree_path."}
+{"type": "run", "reviewer": "verify", "round": 1, "model": "opus", "at": "2026-12-19T23:37:47", "verdict": "PASS", "findings": 3}

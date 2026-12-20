@@ -10,6 +10,7 @@ const ON: AgentControlConfig = AgentControlConfig {
 
 fn resume_request(id: &str) -> PendingWorktreeRequest {
     PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.into(),
         kind: RequestKind::Resume {
             target_session_id: "T".into(),

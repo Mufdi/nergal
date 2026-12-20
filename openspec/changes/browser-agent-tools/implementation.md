@@ -200,3 +200,12 @@ Registered next to the phase 1 browser commands in `generate_handler!` (`lib.rs:
 - Phase K [a parked child appears on screen] -> phase 1's negative offset plus a walk row that checks no stray widget shows while an agent acts on a hidden tab.
 - Phase K [phase 1's hook names differ from the plan] -> the first task of sub-issues 2 and 3 re-reads the built `browser_webview/` module and corrects this file before coding.
 - Overlap with `browser-child-webview`: only the edits listed above. Overlap with the FRI-687 to FRI-689 code: `ctl/registry.rs`, `ctl/precheck.rs`, `ctl/authorize.rs`, `ctl/mod.rs`, `ctl/activity.rs`, `ctl/coverage.rs`, `mcp/mod.rs`, `lib.rs`. Overlap with FRI-690: `ctl/registry.rs`, `ctl/coverage.rs`, `ctl/registry_tests.rs`. Append, never reorder; take the later change's rebase.
+
+## Revision 9: the other session's document tab (group 11)
+
+Verified codebase facts (do not re-assume):
+- `showBrowserPanel` at `src/lib/ctl/browserHandlers.ts:21` sets only `activePanelViewMapAtom` and `rightPanelCollapsedMapAtom` for a session that is not active.
+- `openPanel` at `src/stores/shortcuts.ts:186` sets `tabStateMapAtom[sessionId].activeTabId` to `null` when no tab of the panel type exists, defaulting the state to `{ tabs: [], activeTabId: null, previewTabId: null }`.
+
+Plan: the non-active branch of `showBrowserPanel` updates `tabStateMapAtom` for `sid` the same way (`activeTabId: null`, tabs kept). Test in `src/lib/ctl/browserFirstOpen.test.ts`.
+

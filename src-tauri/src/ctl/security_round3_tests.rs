@@ -97,6 +97,7 @@ fn the_gate_escalation_check_resolves_a_stale_default_like_the_executor() {
         ..Config::default()
     };
     let request = PendingWorktreeRequest {
+        settings_cwd: None,
         id: "R1".into(),
         kind: crate::mcp::worktree_sessions::RequestKind::Create,
         requesting_session: "S1".into(),

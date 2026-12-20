@@ -24,3 +24,8 @@ Batch security fixes (SEC6): a session with browser control now escalates for `s
 Batch security verify fixes (VER7): one sentence added to the same requirement saying the worktree gate shows no browser line (VER7-3, accepted); details in the evidence of agent-control-integrations.
 
 Walk fix (design Revision 3, tasks group 14): a Claude Code session with the `default` preset is now judged by the settings `defaultMode` until its first hook reports a mode (user decision 2026-12-17, options a+b). Red 41b3474b (16 tests, 10 failing before the build). Green: cargo --lib 4801/0/6, clippy --all-targets and fmt clean. The reader ignores the user and managed layers under `cfg(test)`: before that, four existing auto-approval tests failed on the dev machine because its own `~/.claude/settings.json` sets `defaultMode` `auto`.
+
+## Verify fix, Red (2026-12-19, design Revision 4, tasks 15.1)
+
+Findings VER1-1, VER1-2, VER1-3 (review-findings.jsonl). Red by a sonnet test-writer: 7 new tests in `default_mode_tests.rs` and `worktree_sessions_settings_mode_tests.rs`, all failing by assertion (filtered cargo run 346 passed / 11 failed, the 11 new across this change and integrations). Stubs: `user_config_dir`, `default_mode_without_local_at`, `settings_mode_new_worktree`, `PendingWorktreeRequest.settings_cwd`, third parameter of `refresh_resume_escalation`.
+Ruling: the new struct field forced `settings_cwd: None` into 5 literals of four locked test files (`auto_approve_tests.rs`, `worktree_sessions_build_tests.rs` of agent-control-foundation; `worktree_sessions_cores_tests.rs` and the test support `ctl/sessions_layout_support.rs` of this change). The diff is only that line; the files were re-locked in their owning change.

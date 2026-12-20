@@ -91,6 +91,7 @@ fn an_ordinary_request_is_still_auto_approved() {
 
 fn resume_request(agent: &str, stored: PermissionPreset) -> PendingWorktreeRequest {
     let mut req = PendingWorktreeRequest {
+        settings_cwd: None,
         id: "R1".into(),
         kind: RequestKind::Resume {
             target_session_id: "T".into(),
@@ -112,7 +113,7 @@ fn resume_request(agent: &str, stored: PermissionPreset) -> PendingWorktreeReque
         permission_preset: stored,
         ..Default::default()
     };
-    refresh_resume_escalation(&mut req, Some(&options));
+    refresh_resume_escalation(&mut req, Some(&options), None);
     req
 }
 

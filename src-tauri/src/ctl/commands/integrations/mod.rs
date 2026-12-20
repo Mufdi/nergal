@@ -21,6 +21,7 @@ mod linear_vault;
 mod linear_writes;
 mod obsidian;
 pub mod ports;
+mod restart;
 mod rows;
 mod scratchpad;
 mod session_info;

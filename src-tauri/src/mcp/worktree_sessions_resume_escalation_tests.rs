@@ -98,7 +98,7 @@ fn refreshing_a_resume_request_re_reads_the_stored_options() {
     let mut req = env.ctx.worktree_gate.get_auto_inflight(id).unwrap();
     assert!(!escalation_inputs(&req));
 
-    refresh_resume_escalation(&mut req, Some(&bypass()));
+    refresh_resume_escalation(&mut req, Some(&bypass()), None);
 
     assert!(escalation_inputs(&req));
 }
@@ -107,6 +107,7 @@ fn refreshing_a_resume_request_re_reads_the_stored_options() {
 fn a_create_request_is_not_touched_by_the_resume_refresh() {
     let env = env_with_target(None);
     let mut req = PendingWorktreeRequest {
+        settings_cwd: None,
         id: "c".into(),
         kind: RequestKind::Create,
         requesting_session: "R".into(),
@@ -123,7 +124,7 @@ fn a_create_request_is_not_touched_by_the_resume_refresh() {
         timeout_secs: 60,
     };
 
-    refresh_resume_escalation(&mut req, Some(&bypass()));
+    refresh_resume_escalation(&mut req, Some(&bypass()), None);
 
     assert!(!escalation_inputs(&req));
 }

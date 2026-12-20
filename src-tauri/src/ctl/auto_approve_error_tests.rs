@@ -9,6 +9,7 @@ const ON: AgentControlConfig = AgentControlConfig {
 
 fn request(id: &str) -> PendingWorktreeRequest {
     PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.into(),
         kind: RequestKind::Create,
         requesting_session: "R".into(),

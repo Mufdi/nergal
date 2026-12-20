@@ -100,14 +100,20 @@
 - [x] 14.2 Implement `ConfiguredMode`, `settings_layers`, `first_default_mode` and the per-OS managed settings path in `agents/claude_code/default_mode.rs`.
 - [x] 14.3 Implement `session_escalates_at` and route `target_unprompted` (`ctl/commands/common.rs`), the `session.create` and `session.create-worktree` prechecks (`ctl/precheck.rs`) and `request_escalates` (`mcp/worktree_sessions.rs`) through it, with the session's worktree, else the workspace repository, as the cwd.
 
-## 15. Verification
+## 15. Verify fix: the settings a new worktree sees (design Revision 4)
 
-- [ ] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [ ] 15.2 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 15.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [ ] 15.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [ ] 15.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
-- [ ] 15.6 Manual walk (real UI), reduced to what needs a human eye:
+- [ ] 15.1 Test (Red): "New worktree session ignores the local layer that git does not copy", "Local layer of the repository still counts for a new worktree", "Claude config directory holds the user layer", "Resume request reads the target worktree" as unit tests of the layer reader (`agents/claude_code/default_mode_tests.rs`) and of the escalation helpers (`mcp/worktree_sessions_settings_mode_tests.rs`).
+- [ ] 15.2 Resolve the user layer from `CLAUDE_CONFIG_DIR` (non-empty), else `~/.claude`, in `agents/claude_code/default_mode.rs`, and add the reader without the local layer.
+- [ ] 15.3 Judge both views in the `session.create-worktree` precheck, the `session.create` precheck of a worktree session and `request_escalates` for a create request; read a resume request at the target worktree stored by `refresh_resume_escalation`.
+
+## 16. Verification
+
+- [ ] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [ ] 16.2 `npx tsc --noEmit` and `pnpm test`.
+- [ ] 16.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [ ] 16.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [ ] 16.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [ ] 16.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.
@@ -120,3 +126,4 @@
   - Claude Code: ask it to change the theme. It finds the `nergal` skill, uses `ctl` (or `nergal ctl`) and the theme changes.
   - Codex in the auto preset: ask it to change the theme. It uses the MCP `ctl` tool with no approval error, and the theme changes.
   - With `permissions.defaultMode` `auto` in the user's Claude settings and free mode off, run `nergal ctl session.create` with a prompt, then `session.send` to the new session within a second. Both ask.
+  - With `permissions.defaultMode` `auto` in the user's Claude settings and `defaultMode` `default` in the repository's `.claude/settings.local.json`, run `nergal ctl session.create-worktree` with a prompt and free mode off. It asks.

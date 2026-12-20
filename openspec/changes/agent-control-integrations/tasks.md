@@ -119,3 +119,14 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 - [x] 12.1 Test (Red): "Restart asks and Deny keeps the app running", "Allow restarts after the result", "Free mode restarts without a dialog" in `ctl/commands/integrations/app_restart_tests.rs`; the `always` set test gains `app.restart`.
 - [x] 12.2 Add `request_restart` to `AppPort` (real: a thread that waits 1 second, then `AppHandle::request_restart`; `NoopPorts`: refuses; fake: counts), the `app.restart` row with rule `always`, its executor and its precheck details.
 
+## 13. Verify fix: a restart runs the window-close cleanup (design Revision 4)
+
+- [ ] 13.1 Test (Red): "Restart runs the window-close cleanup once" (the once guard driven by a counting cleanup), "Silent frontend does not hold the restart" (the restart sequence with a ready signal that never arrives) in Rust unit tests next to the new code.
+- [ ] 13.2 Move the window-close cleanup into `shutdown_cleanup(app)` behind the once guard, call it from the window-close handler and from a `RunEvent::ExitRequested` callback (`src-tauri/src/lib.rs`).
+- [ ] 13.3 Make `TauriApp::request_restart` emit `app:before-restart` and request the restart through the sequence (ready signal from a new `restart_ready` command, at least 1 s, at most 6 s); register the command.
+
+## 14. Verify fix: the frontend saves before a restart (design Revision 4)
+
+- [ ] 14.1 Test (Red): "Restart waits for a pending session delete", "Relaunch button saves pending deletes first" in vitest.
+- [ ] 14.2 Extract `flushBeforeExit()` from the close handler of `src/App.tsx`, listen to `app:before-restart` (save, then invoke `restart_ready`), and await the save in `handleRelaunch` before `relaunch()`.
+

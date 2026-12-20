@@ -529,6 +529,7 @@ impl SlEnv {
             .ctx
             .worktree_gate
             .insert_pending(PendingWorktreeRequest {
+                settings_cwd: None,
                 id: id.into(),
                 kind,
                 requesting_session: requester.into(),

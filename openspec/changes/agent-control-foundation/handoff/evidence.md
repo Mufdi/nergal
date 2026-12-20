@@ -12,3 +12,7 @@
 - 2026-12-14, FRI-688 security review round 2, nit SN1 (free mode is read again after the precheck): the test must change the switch while the precheck waits on the window, so `src-tauri/src/ctl/fake_host.rs` gained `on_frontend_call`, a hook run on each scripted frontend call. The change is additive and no existing assertion moved. The file was re-locked.
 - 2026-12-17, walk finding (Claude checklist on the installed deb): the Undo toast of a ctl `session.delete` / `workspace.delete` never showed, because sileo gives every toast without an id the slot `sileo-default` and the Agent activity toast replaced it in place. Fixed in c6692814: agent toasts use the id `agent-activity`. vitest 2636/0, tsc clean.
 - 2026-12-17, walk nit: agent toast titles showed as `Agent Refused: Agent-Control.set` because sileo's title CSS is `text-transform: capitalize`. `Toast.literalTitle` passes `styles.title: "normal-case!"` and every agent activity toast sets it. Tests in `toast.test.ts` and `agentActivity.test.ts`; vitest 2641/0.
+
+## Re-lock (2026-12-19)
+
+`auto_approve_tests.rs` and `worktree_sessions_build_tests.rs` re-locked: the agent-control-sessions-layout verify fix (Revision 4) adds `PendingWorktreeRequest.settings_cwd`, so their struct literals gained `settings_cwd: None` (only change).

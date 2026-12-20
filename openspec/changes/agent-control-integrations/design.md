@@ -243,3 +243,33 @@ The two reviews of the core slice changed these decisions; each is reversible.
 ## Revision 3: `app.restart` (walk finding, 2026-12-17)
 
 The Claude checklist on the installed deb showed that no ctl command closes or restarts Nergal, and the user expects an agent to be able to (decision 2026-12-17: add it to this batch). Restarting from a shell (`pkill` and a new process) would end every live PTY session without any dialog, so the command goes through the registry with rule `always`: the user sees how many live sessions end, and free mode skips the dialog like every other `always` command (`session.delete` is the precedent). It reuses the updater's restart path: `@tauri-apps/plugin-process` `relaunch()` calls `AppHandle::request_restart`, which raises `ExitRequested` and `Exit` before the new process starts, so the startup cleanup of the log lock (`lib.rs` `retry_log_redirect_in_background`) already handles the overlap. The executor returns first and a thread calls `request_restart` 1 second later, because `Record::write` stores the activity row right after the executor returns and the result still has to reach the socket. The port method lives on `AppPort` so the fake counts requests and the headless `NoopPorts` refuses.
+
+## Revision 4: A restart runs the window-close cleanup (verify finding, 2026-12-19)
+
+The verify of Revision 3 (finding VER8-1, nit VER8-2) found that `app.restart` skipped the cleanup a window close runs. `AppHandle::request_restart` emits `RunEvent::ExitRequested` and `RunEvent::Exit`, never `WindowEvent::CloseRequested`, and the builder had no run-event callback. So a restart left the docker compose stacks running, skipped `pty.shutdown_all()` (BUG-06) and the Obsidian close markers, and lost a session delete still inside its Undo window (BUG-28). The updater's "Relaunch" button has the same gap: `tauri-plugin-process` restarts through the same `request_restart`.
+
+Decisions:
+1. **Cleanup on the exit request.** The body of the window-close handler moves to one `shutdown_cleanup(app)`, guarded so it runs once per process. The window-close handler and a new `RunEvent::ExitRequested` callback both call it, so `app.restart`, the updater relaunch and a plain close share it.
+   - Alternative: call the cleanup inside `request_restart` of the ctl port. Rejected: the updater relaunch would still skip it.
+2. **Frontend save before the restart.** `app.restart` emits `app:before-restart`; the frontend runs the same save as its close handler (pending deletes and layout, capped at 5 seconds) and then calls `restart_ready`. The restart thread waits for that report, at least 1 second and at most 6 seconds. Only the backend thread requests the restart, so a late report cannot start a second one.
+   - Alternative: let the frontend call `relaunch()` itself after saving, with a backend watchdog. Rejected: the report and the watchdog could both request a restart.
+   - Alternative: keep the fixed 1 second delay. Rejected: a delete that needs more than 1 second would be lost.
+3. **Relaunch button.** `handleRelaunch` awaits the same save helper before `relaunch()`.
+
+This also settles VER8-2: the restart now waits at least 1 second and for the frontend report, so the activity row (written when the executor returns) is stored first.
+
+```mermaid
+sequenceDiagram
+  participant A as agent
+  participant B as backend
+  participant F as frontend
+  A->>B: app.restart (allowed)
+  B-->>A: ok {restarting: true}
+  B->>F: app:before-restart
+  F->>F: save pending deletes and layout (max 5 s)
+  F->>B: restart_ready
+  B->>B: wait until 1 s passed (max 6 s)
+  B->>B: request_restart
+  B->>B: ExitRequested: shutdown_cleanup (once)
+```
+

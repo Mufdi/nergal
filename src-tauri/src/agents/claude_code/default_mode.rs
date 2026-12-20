@@ -2,6 +2,7 @@
 //! permission flag, so a session launched with the default preset can still run without prompts
 //! before its first hook tells Nergal the mode.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +25,21 @@ impl ConfiguredMode {
 pub(crate) fn configured_default_mode(cwd: &Path) -> ConfiguredMode {
     let (home, managed) = machine_layers();
     first_default_mode(&settings_layers(cwd, home.as_deref(), managed.as_deref()))
+}
+
+pub(crate) fn user_config_dir(
+    _claude_config_dir: Option<&OsStr>,
+    _home: Option<&Path>,
+) -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn default_mode_without_local_at(
+    _cwd: &Path,
+    _user_config_dir: Option<&Path>,
+    _managed: Option<&Path>,
+) -> ConfiguredMode {
+    ConfiguredMode::Unset
 }
 
 #[cfg(not(test))]

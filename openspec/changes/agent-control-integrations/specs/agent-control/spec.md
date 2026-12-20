@@ -719,7 +719,7 @@ The registry SHALL hold `updater.check`, `updater.release-notes`, `updater.downl
 
 ### Requirement: An agent can restart Nergal
 
-The registry SHALL hold `app.restart`, which takes no arguments and restarts Nergal through the same restart path as the "Relaunch" button of the updater (Tauri `request_restart`). Its rule SHALL be `always`. Its dialog SHALL show the line `Live sessions: <n>`, the number of sessions with a live agent terminal, and the line `Effect: every live session terminal ends and the agents in it stop`. After "Allow" (or with free mode on, without a dialog) the command SHALL return `ok` with `{"restarting": true}`, SHALL write its activity row like any other call, and SHALL start the restart 1 second after it returns, so the activity row is stored and the result reaches the caller before the process exits; the caller's connection then closes. Without the app (headless) it SHALL return `failed` and SHALL NOT restart.
+The registry SHALL hold `app.restart`, which takes no arguments and restarts Nergal through the same restart path as the "Relaunch" button of the updater (Tauri `request_restart`). Its rule SHALL be `always`. Its dialog SHALL show the line `Live sessions: <n>`, the number of sessions with a live agent terminal, and the line `Effect: every live session terminal ends and the agents in it stop`. After "Allow" (or with free mode on, without a dialog) the command SHALL return `ok` with `{"restarting": true}`, SHALL write its activity row like any other call, and SHALL then ask the frontend to save its pending session deletes and its layout. It SHALL start the restart when the frontend reports that it saved them, but not earlier than 1 second after it returns (so the activity row is stored and the result reaches the caller before the process exits) and not later than 6 seconds after it returns; the caller's connection then closes. Before the process exits, a restart SHALL run the same shutdown cleanup as closing the window (stop the docker compose projects of the workspaces and live sessions, stop the shell process trees, queue the close markers), and that cleanup SHALL run once per process, also when a window close follows. The updater's "Relaunch" button SHALL save the pending session deletes and the layout before it restarts, and its restart SHALL run the same cleanup. Without the app (headless) it SHALL return `failed` and SHALL NOT restart.
 
 #### Scenario: Restart asks and Deny keeps the app running
 
@@ -738,6 +738,30 @@ The registry SHALL hold `app.restart`, which takes no arguments and restarts Ner
 - **GIVEN** agent control is on and free mode is on
 - **WHEN** an agent runs `nergal ctl app.restart`
 - **THEN** no dialog SHALL appear and one restart SHALL be requested
+
+#### Scenario: Restart runs the window-close cleanup once
+
+- **GIVEN** two sessions have a live agent terminal and a restart was requested
+- **WHEN** the exit request arrives and then a window close event arrives
+- **THEN** the docker compose stop SHALL run once with the directories of both sessions and of every workspace, the shell process trees SHALL be stopped once, and the close markers SHALL be queued once
+
+#### Scenario: Silent frontend does not hold the restart
+
+- **GIVEN** agent control is on, free mode is on, and the frontend never reports that it saved
+- **WHEN** an agent runs `nergal ctl app.restart`
+- **THEN** one restart SHALL be requested 6 seconds after the result, and none before
+
+#### Scenario: Restart waits for a pending session delete
+
+- **GIVEN** a session was deleted 2 seconds ago and its Undo toast is still open
+- **WHEN** the frontend receives the restart notice of `app.restart`
+- **THEN** the frontend SHALL finish that delete and then report that it saved, and the restart SHALL not be requested before that report unless 6 seconds passed
+
+#### Scenario: Relaunch button saves pending deletes first
+
+- **GIVEN** an update is installed, and a session was deleted 2 seconds ago with its Undo toast still open
+- **WHEN** the user clicks "Relaunch"
+- **THEN** the delete SHALL be finished before the relaunch is called
 
 ### Requirement: Remaining browser panel commands
 

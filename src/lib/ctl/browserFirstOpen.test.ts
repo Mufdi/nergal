@@ -26,6 +26,7 @@ import {
   activePanelViewMapAtom,
   expandRightPanelAtom,
   rightPanelCollapsedMapAtom,
+  tabStateMapAtom,
 } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { browserHandlers } from "./browserHandlers";
@@ -74,6 +75,20 @@ describe("browser.tab-open shows the Browser panel only for the first tab", () =
     expect(appStore.get(activePanelViewMapAtom)["first-open-s2"]).toBe("browser");
     expect(appStore.get(rightPanelCollapsedMapAtom)["first-open-s2"]).toBe(false);
     expect(appStore.get(activePanelViewAtom)).toBe("git");
+  });
+
+  it("First agent tab of another session that shows a document tab", async () => {
+    const planTab = { id: "plan-md", type: "file" as const, label: "plan.md", pinned: false, dirty: false, category: "document" as const };
+    appStore.set(browserSessionsAtom, { "first-open-s1": session([]), "first-open-s2": session([]) });
+    appStore.set(tabStateMapAtom, { "first-open-s2": { tabs: [planTab], activeTabId: "plan-md", previewTabId: null } });
+    appStore.set(activePanelViewMapAtom, { "first-open-s2": "file" });
+
+    await openTab("first-open-s2");
+
+    const state = appStore.get(tabStateMapAtom)["first-open-s2"];
+    expect(state.activeTabId).toBeNull();
+    expect(state.tabs.map((t) => t.id)).toEqual(["plan-md"]);
+    expect(appStore.get(activePanelViewMapAtom)["first-open-s2"]).toBe("browser");
   });
 
   it("Later agent tabs leave the panel alone", async () => {

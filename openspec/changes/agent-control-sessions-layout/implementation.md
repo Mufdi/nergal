@@ -193,3 +193,17 @@ Verified codebase facts (do not re-assume):
 - A session's cwd is `worktree_path`, else `db.workspace_repo_path(workspace_id)` (`commands/plans.rs:404`); the create prechecks have the workspace repo (`session::target_repo`, `plan.workspace.repo_path`); a gate request has `req.repo_path`.
 
 Plan: `default_mode.rs` returns `ConfiguredMode::{Set, Unset, Unreadable}` from the first layer (managed, local, project, user) that sets `permissions.defaultMode`; a missing file is skipped, any other read error, a parse error or a non-string mode is `Unreadable`. `session_escalates_at` calls `session_escalates` and, only for `claude-code` with no live mode and the `default` preset (or no stored options), the settings closure. Callers pass `|| configured_default_mode(&cwd)`; with no cwd the closure returns `Unreadable` (fail closed). Risk: an extra file read per precheck, only on the narrow branch; no cache, so a settings edit is seen at once.
+
+## Revision 4: the settings a new worktree sees (group 15)
+
+Verified codebase facts (do not re-assume):
+- `settings_layers(cwd, home, managed)` at `src-tauri/src/agents/claude_code/default_mode.rs:41` pushes the managed file, `<cwd>/.claude/settings.local.json`, `<cwd>/.claude/settings.json` and `<home>/.claude/settings.json`; `machine_layers()` at `src-tauri/src/agents/claude_code/default_mode.rs:30` returns `dirs::home_dir()` and is empty under `cfg(test)` (`src-tauri/src/agents/claude_code/default_mode.rs:37`).
+- `projects_dirs` at `src-tauri/src/agents/claude_code/conversation.rs:205` resolves `CLAUDE_CONFIG_DIR` (non-empty) else `home/.claude`.
+- `settings_mode_at(cwd)` at `src-tauri/src/mcp/worktree_sessions.rs:471` is the closure body of every caller; `create_worktree_judging` (`src-tauri/src/ctl/precheck.rs:257`), `create_session` (`src-tauri/src/ctl/precheck.rs:291`, a worktree when `plan.kind` creates one) and `request_escalates` (`src-tauri/src/mcp/worktree_sessions.rs:346`) read at the repository.
+- `refresh_resume_escalation(req, stored)` at `src-tauri/src/mcp/worktree_sessions.rs:481` has two callers that hold the target `Session`: `src-tauri/src/mcp/worktree_sessions.rs:771` and `src-tauri/src/ctl/auto_approve.rs:92`.
+
+Plan:
+- `default_mode.rs`: the user layer becomes `<config dir>/settings.json`, where the config dir comes from a pure `user_config_dir(claude_config_dir, home)`; `machine_layers` passes `std::env::var_os("CLAUDE_CONFIG_DIR")`. Add a reader that walks the same layers without the local one.
+- `worktree_sessions.rs`: add `settings_mode_new_worktree(repo)` that returns the stricter of the two views (a view that skips approval wins). The create paths call it; existing sessions keep `settings_mode_at`.
+- Resume: `PendingWorktreeRequest` gains `settings_cwd: Option<PathBuf>` with `#[serde(skip)]`; `refresh_resume_escalation` takes the target's worktree path and stores it; `request_escalates` reads at `settings_cwd` for a resume, else at the repository.
+- Risk: one more file read per create precheck, on the narrow branch only. No new lock or shared state.

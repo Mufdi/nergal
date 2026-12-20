@@ -22,6 +22,7 @@ const FREE: AgentControlConfig = AgentControlConfig {
 
 fn request(id: &str, startup_command: Option<&str>) -> PendingWorktreeRequest {
     PendingWorktreeRequest {
+        settings_cwd: None,
         id: id.into(),
         kind: RequestKind::Create,
         requesting_session: "R".into(),
@@ -60,6 +61,7 @@ async fn a_workspace_that_is_not_a_repository_fails_the_request_and_is_logged() 
         .with_db(|db| db.create_workspace("W1", "w1", &plain.to_string_lossy()))
         .unwrap();
     let req = PendingWorktreeRequest {
+        settings_cwd: None,
         repo_path: plain,
         ..request("a1", None)
     };

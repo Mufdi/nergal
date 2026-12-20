@@ -187,3 +187,18 @@ Where the build differs from the plan above, anchored to the code:
 - `linear.send-issue` and `linear.spawn-worktree` call `precheck::send_target_judging` and `precheck::create_worktree_judging` with `judge_text = false` (`ctl/precheck.rs:282`, `:194`): Nergal composes the block, so its first character cannot be the agent's attempt at a command prefix, and only the bypass and startup-command reasons can ask. A user-authored `session.send` keeps judging the text.
 - Result DTOs are explicit snake_case structs in `ctl/commands/integrations/linear_common.rs`; `linear.vault-list` and `linear.vault-read` build theirs in `linear_vault.rs` and never return an absolute path except the canonical `path` of one read note.
 
+## Revision 4: restart cleanup (groups 13 and 14)
+
+Verified codebase facts (do not re-assume):
+- The window-close cleanup is inline in `on_window_event` at `src-tauri/src/lib.rs:453`: `stop_compose_projects` over the live session cwds plus every workspace repo, `pty.shutdown_all()`, `queue_close_markers(app)`, then a `CLOSE_WATCHDOG` thread that destroys the window.
+- The builder ends with `.run(tauri::generate_context!())` at `src-tauri/src/lib.rs:1324`, with no run-event callback.
+- `AppHandle::request_restart` in tauri 2.11.1 (`app.rs:615`) sets `restart_on_exit` and calls `request_exit(RESTART_EXIT_CODE)`; `tauri-plugin-process` 2.3.1 `restart` (`commands.rs:13`) calls `request_restart`.
+- `TauriApp::request_restart` at `src-tauri/src/ctl/commands/integrations/app_ports.rs:422` spawns a thread that sleeps `RESTART_DELAY` (1 s) and calls `app.request_restart()`.
+- The frontend close save is inline in `src/App.tsx:106` (`flushPendingDeletes` and `flushLayoutSave` raced against 5 s); `handleRelaunch` at `src/components/settings/SettingsPanel.tsx:2387` calls `relaunch()` directly.
+
+Plan:
+- Rust: `shutdown_cleanup(app)` in `lib.rs` (or a small `shutdown.rs`), guarded by a `ShutdownOnce` (an `AtomicBool` swap) that tests can drive with a counting closure; window close keeps its watchdog thread after the call. Builder: `.build(ctx)?` then `.run(|app, event| if let RunEvent::ExitRequested { .. } = event { shutdown_cleanup(app) })`, keeping the current error handling of `run`.
+- Restart sequence: a pure `restart_after_ready(wait_ready: impl FnOnce(Duration) -> bool, sleep, request)` that waits for the ready signal up to 6 s and never requests before 1 s; the real port emits `app:before-restart`, waits on a ready channel kept in app state, and a new Tauri command `restart_ready` sends on it.
+- Frontend: extract the save into `flushBeforeExit()` (`src/lib/flushBeforeExit.ts`, race 5 s), used by the close handler, by a listener of `app:before-restart` that then invokes `restart_ready`, and by `handleRelaunch` before `relaunch()`.
+- Risk: the run-event callback runs on the main thread; `shutdown_cleanup` only sends signals and spawns detached work, as the close handler already does.
+

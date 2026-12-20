@@ -1,0 +1,72 @@
+name: spec-lean
+version: 1
+description: Lean spec-driven workflow - proposal → behaviour specs → one disposable plan → test list
+artifacts:
+- id: proposal
+  generates: proposal.md
+  description: Why the change exists, its scope, the user's decisions and its risk
+  template: proposal.md
+  instruction: |
+    Write the proposal: WHY this change exists and WHAT it covers. Nothing about how.
+
+    Sections:
+    - **Why**: 1-3 sentences on the problem. Link the tracker issue instead of copying it.
+    - **Scope**: what changes, as bullets; mark breaking changes with **BREAKING**.
+    - **Non-goals**: what this change does not do.
+    - **Decisions**: each decision the user made in discovery, one line each, with the reason. They are settled; later artifacts carry them out and never change them.
+    - **Capabilities**: new and modified capabilities (kebab-case spec names under openspec/specs/). Check existing specs first. Each one gets a delta spec.
+    - **Risk**: the risk tier and the reason. `critical` when the change touches auth, session, crypto, payments, a schema migration, a breaking change, secrets, untrusted input that triggers a system action (clipboard, opening URLs or files, exec, IPC or capabilities), new locks, or new writes to state shared across threads (reading shared config is not a risk), or data loss and irreversible operations. Size never decides risk.
+
+    Keep it under a page.
+  requires: []
+- id: specs
+  generates: specs/**/*.md
+  description: Behaviour only - requirements and scenarios with concrete values
+  template: spec.md
+  instruction: |
+    Write one delta spec per capability in the proposal. Specs describe BEHAVIOUR a user or caller can observe. They outlive the change: on archive they merge into openspec/specs/, so anything that rots goes elsewhere.
+
+    - No implementation detail: no file names, functions, types, libraries or line numbers. Those go in plan.md, which is disposable.
+    - Each requirement uses SHALL/MUST and has at least one scenario.
+    - Each scenario: `#### Scenario: <name>` (exactly four #), GIVEN/WHEN/THEN with the concrete values you computed (inputs, sizes, byte sequences, expected outputs), never adjectives. Its name is unique in the change, because the Red task and the test quote it.
+    - Delta operations: ## ADDED / MODIFIED / REMOVED / RENAMED Requirements. MODIFIED copies the whole existing requirement with all its scenarios, then edits it. REMOVED gives **Reason** and **Migration**.
+    - When you modify an existing requirement that carries implementation detail, remove that detail in the same edit.
+  requires:
+  - proposal
+- id: plan
+  generates: plan.md
+  description: Disposable build plan - real decisions, verified facts, order
+  template: plan.md
+  instruction: |
+    Write the plan a Builder follows. It is disposable: it stays with the archived change and never enters the living specs. Write each fact once; other artifacts link to it instead of repeating it.
+
+    Sections:
+    - **Decisions**: only decisions with a real alternative, each with the alternative and why it lost. Skip the section when there are none. Add a Mermaid diagram when a flow or state machine changes.
+    - **Verified codebase facts**: every fact about the code or a library that the plan relies on, each citing the path:line you read (repository-relative, or relative to a vendored tree's root). Verify behaviour, not only that a symbol exists.
+    - **Execution order**: file by file, with the risk of each step and its mitigation.
+    - **Builder coordination**: only when more than one Builder group exists: shared files and known traps.
+
+    Budget: keep it under about three times the length of the scenarios. A plan much longer than its spec is a transcript of the program, not a plan. No code.
+  requires:
+  - specs
+- id: tasks
+  generates: tasks.md
+  description: The test list - one Red task per small group of scenarios, then its implementation
+  template: tasks.md
+  instruction: |
+    Write tasks.md as the list of tests to make pass, in vertical slices.
+
+    - Each group covers 1-3 scenarios. Its first task is `N.1 Test (Red): "<scenario name>", "<scenario name>"`, quoting every scenario name it tests. Implementation tasks of that group follow.
+    - Every scenario of the delta specs is quoted in exactly one Red task.
+    - Bug fix: the first task reproduces the bug with a failing test.
+    - Exceptions without a test: copy, label or color changes.
+    - The last group is `## N. Verification` with the project's verify commands and the change's manual checks.
+    - Tasks are atomic and checkable; mark [x] only what is verified in the code.
+  requires:
+  - plan
+apply:
+  requires:
+  - tasks
+  tracks: tasks.md
+  instruction: |
+    Read the artifacts, work through pending tasks group by group (Red first), mark tasks complete only when verified. Pause on blockers.

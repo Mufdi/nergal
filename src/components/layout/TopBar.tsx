@@ -941,7 +941,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                   role="button"
                   onClick={() => openShellPane()}
                   className="flex size-7 items-center justify-center rounded transition-colors cursor-pointer text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-                  aria-label="Shell pane"
+                  aria-label="Shell Pane"
                 />
               }
             >

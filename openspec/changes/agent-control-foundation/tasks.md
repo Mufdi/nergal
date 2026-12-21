@@ -148,13 +148,20 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 20.3 `agentActivity.ts`: one args text helper, used by `activityRowText` and by both row layouts in `AgentActivityPanel.tsx`.
 - [x] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Tab and Shift+Tab keep focus inside the dialog and never reach the footer buttons or a browser page; a copied row with no args has no `{}`.
 
-## 21. Verification
+## 21. Frontend review fixes (reviews: frontend-review round 4)
 
-- [ ] 21.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 21.2 `npx tsc --noEmit`
-- [ ] 21.3 `pnpm test`
-- [ ] 21.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 21.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [ ] 21.1 Screenshot check: the confirmation dialog body ring after Tab keeps a gap around the text, and the body text stays aligned with the title.
+- [ ] 21.2 `confirmBodyClass.ts`: the body gets inner padding offset by an equal negative margin, so the inset ring clears the text without moving it.
+- [ ] 21.3 `kbd.tsx`: `pageup`/`pagedown` chips read `PgUp`/`PgDn` (as `formatKeyParts` in `keymap.ts` does) and are spoken as "Page Up"/"Page Down"; `panelHints.ts` names them the same in the hint aria label.
+- [ ] 21.4 `TopBar.tsx`: the Shell pane button's aria label matches its tooltip ("Shell Pane").
+
+## 22. Verification
+
+- [ ] 22.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 22.2 `npx tsc --noEmit`
+- [ ] 22.3 `pnpm test`
+- [ ] 22.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 22.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

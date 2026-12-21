@@ -3,6 +3,8 @@ import type { SidebarRowHint } from "@/lib/sidebarHints";
 const KEY_NAMES: Record<string, string> = {
   arrowup: "Up",
   arrowdown: "Down",
+  pageup: "Page Up",
+  pagedown: "Page Down",
   enter: "Enter",
 };
 

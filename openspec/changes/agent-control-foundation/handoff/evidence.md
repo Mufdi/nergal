@@ -35,3 +35,28 @@
 | B5. Security reviewer | REQUIRED | risk_tier critical;paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
 | 2. Red locks | PASS | 35 locked file(s) unchanged |
 
+
+## Walk fix 2 (2026-12-20): Enter does nothing on external-input confirmations (Revision 2)
+
+User ruling in the re-check: Enter must not deny; Esc denies, Ctrl+Enter allows. The agent-control scenario "Ctrl+Enter allows and Enter alone does not" already required the dialog to stay open after Enter, so the round-1 code (Enter cancels) did not match it.
+
+- Red e4c64af9 (test-writer): 4 tests of src/lib/confirm.test.ts fail by assertion (expected "none", received "cancel"); re-locked.
+- Build: confirmKeyAction returns "none" for plain Enter when enterConfirms is false; the "cancel" branch is gone, so the return type is "confirm" | "none" and ConfirmHost resolves only a confirm; Cancel drops its enter chip; docs/patterns.md updated.
+- Checks: npx tsc --noEmit clean; pnpm test 300 files, 2648 passed. Rust untouched (17.1 stands from the earlier round).
+- Comment audit: only rewritten doc comments that carry the reason; no machine paths in added lines.
+- Gates (work-gates.sh 42ecd6e0 agent-control-foundation):
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | WARN | 1 line(s) naming ~/.config or ~/.ssh: describe the location instead, or justify in evidence.md |
+| B5. Security reviewer | REQUIRED | risk_tier critical;paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 35 locked file(s) unchanged |
+
+```
+6d operator config paths:
+
+6d WARN and B5 REQUIRED come from earlier rounds of the branch diff (rulings above). No reviewer round: a one-branch change in a pure function covered by locked tests, plus a chip removal; the re-check on the installed app covers the rest.

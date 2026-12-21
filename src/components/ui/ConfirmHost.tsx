@@ -28,9 +28,9 @@ import {
 /// `Kbd` chips (esc / enter) are the affordance.
 ///
 /// `opts.enterConfirms === false` (external-input confirmations: agent action,
-/// deep link, free mode) flips this: Enter cancels and Ctrl+Enter proceeds, so
-/// the confirm button carries a `ctrl+enter` chip. Keyboard confirms wait for
-/// the same lock as the button.
+/// deep link, free mode) flips this: Enter does nothing, Esc cancels and
+/// Ctrl+Enter proceeds, so the confirm button carries a `ctrl+enter` chip.
+/// Keyboard confirms wait for the same lock as the button.
 export function ConfirmHost() {
   const active = useSyncExternalStore(
     subscribeConfirm,
@@ -84,8 +84,9 @@ export function ConfirmHost() {
             if (!enter) return;
             e.preventDefault();
             e.stopPropagation();
-            const action = confirmKeyAction(opts, e.ctrlKey, confirmLocked(opts, shownAt, Date.now()));
-            if (action !== "none") resolveConfirm(action === "confirm");
+            if (confirmKeyAction(opts, e.ctrlKey, confirmLocked(opts, shownAt, Date.now())) === "confirm") {
+              resolveConfirm(true);
+            }
           }}
         >
           <DialogHeader>
@@ -114,7 +115,6 @@ export function ConfirmHost() {
             >
               {opts.cancelLabel ?? "Cancel"}
               <Kbd keys="esc" className="ml-1.5" />
-              {opts.enterConfirms === false && <Kbd keys="enter" className="ml-1" />}
             </Button>
             <Button
               size="sm"

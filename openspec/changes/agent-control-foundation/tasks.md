@@ -113,16 +113,16 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 16. Walk fix: Enter does nothing on a confirmation raised by external input
 
-- [ ] 16.1 Test (Red): `confirm.test.ts` "Ctrl+Enter allows and Enter alone does not" and "a stray Enter does not confirm the external dialog": plain Enter on an `enterConfirms: false` confirmation returns `"none"`, locked or not.
-- [ ] 16.2 `confirmKeyAction` returns `"none"` for plain Enter when `enterConfirms === false`; `ConfirmHost.tsx` drops the `enter` chip from Cancel; doc comments updated.
-- [ ] 16.3 `docs/patterns.md` confirm modals paragraph: Enter does nothing, `esc` cancels, `ctrl+enter` confirms.
+- [x] 16.1 Test (Red): `confirm.test.ts` "Ctrl+Enter allows and Enter alone does not" and "a stray Enter does not confirm the external dialog": plain Enter on an `enterConfirms: false` confirmation returns `"none"`, locked or not.
+- [x] 16.2 `confirmKeyAction` returns `"none"` for plain Enter when `enterConfirms === false`; `ConfirmHost.tsx` drops the `enter` chip from Cancel; doc comments updated.
+- [x] 16.3 `docs/patterns.md` confirm modals paragraph: Enter does nothing, `esc` cancels, `ctrl+enter` confirms.
 
 ## 17. Verification
 
 - [x] 17.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 17.2 `npx tsc --noEmit`
-- [ ] 17.3 `pnpm test`
-- [ ] 17.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [x] 17.2 `npx tsc --noEmit`
+- [x] 17.3 `pnpm test`
+- [x] 17.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
 - [ ] 17.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.

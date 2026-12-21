@@ -16,10 +16,10 @@ export interface ConfirmOptions {
   kind?: "warning" | "error" | "question";
   destructive?: boolean;
   /// Safety property for confirmations triggered by external input (e.g. a
-  /// deep link). When `false`, Enter does NOT proceed — it cancels instead,
-  /// so a stray Enter while the user is typing elsewhere (attacker-
-  /// controlled timing) can't confirm; proceeding then requires a click on
-  /// the proceed button or Ctrl+Enter. Defaults to `true`.
+  /// deep link). When `false`, Enter does nothing, so a stray Enter while the
+  /// user is typing elsewhere (attacker-controlled timing) can't confirm;
+  /// proceeding then requires a click on the proceed button or Ctrl+Enter, and
+  /// Esc cancels. Defaults to `true`.
   enterConfirms?: boolean;
   /// Keeps the proceed button inert for this long after the dialog appears, so a click
   /// already on its way (a dialog that popped up under the cursor) cannot allow it.
@@ -32,16 +32,17 @@ export interface ActiveConfirm {
   resolve: (confirmed: boolean) => void;
 }
 
-/// Pure decision for an Enter keypress inside `ConfirmHost`. Plain Enter cancels a confirmation
-/// raised by external input (`enterConfirms: false`), so a stray Enter while the user types
-/// elsewhere cannot proceed (confirm-deep-link-session-spawn D5); Ctrl+Enter is the deliberate
-/// chord that proceeds there. Every keyboard confirm waits for the same lock as the proceed button.
+/// Pure decision for an Enter keypress inside `ConfirmHost`. Plain Enter does nothing on a
+/// confirmation raised by external input (`enterConfirms: false`): a stray Enter while the user
+/// types elsewhere must neither proceed nor deny (a deny starts the agent's cooldown); Ctrl+Enter
+/// is the deliberate chord that proceeds there. Every keyboard confirm waits for the same lock as
+/// the proceed button.
 export function confirmKeyAction(
   opts: ConfirmOptions,
   ctrl: boolean,
   locked: boolean,
-): "confirm" | "cancel" | "none" {
-  if (!ctrl && opts.enterConfirms === false) return "cancel";
+): "confirm" | "none" {
+  if (!ctrl && opts.enterConfirms === false) return "none";
   return locked ? "none" : "confirm";
 }
 

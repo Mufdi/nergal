@@ -205,7 +205,7 @@ export function McpSection() {
             <span className="text-xs text-muted-foreground">
               Lets agents and terminals of your user drive Nergal through{" "}
               <code className="text-[11px]">nergal ctl</code>: settings, themes, sessions and worktrees. Every
-              call is logged in Agent activity. Destructive calls wait for your click. Also approves agent
+              call is logged in Agent activity. Destructive calls wait for your confirmation. Also approves agent
               worktree requests without a gate popup when they carry no escalation input. Off by default.
             </span>
           </label>

@@ -180,3 +180,7 @@ Gates (`work-gates.sh 42ecd6e0 browser-agent-tools`):
 | 2. Red locks | PASS | 36 locked file(s) unchanged |
 
 Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it names the product's own config directory, not an operator credential path. Accepted. B5 security review: covered by the short verify of this round (security in scope).
+
+## Frontend review and walk fixes (2026-12-21)
+
+Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 browser-agent-tools`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).

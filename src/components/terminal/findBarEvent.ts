@@ -14,11 +14,12 @@ export type FindBarKeyAction = "next" | "previous" | "close" | "cycle" | null;
 
 export function findBarKeyAction(
   e: { code: string; shiftKey: boolean; isComposing?: boolean },
-  _onInput: boolean,
+  onInput: boolean,
 ): FindBarKeyAction {
   switch (e.code) {
     case "Enter":
     case "NumpadEnter":
+      if (!onInput || e.isComposing) return null;
       return e.shiftKey ? "previous" : "next";
     case "Escape":
       return "close";

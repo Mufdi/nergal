@@ -119,10 +119,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 17. Frontend review fixes
 
-- [ ] 17.1 Test (Red): "A row from an earlier day shows its date", against the row time label of the Agent activity view (pure helper taking the entry time and the current time).
-- [ ] 17.2 Agent activity rows: today's rows show the time, earlier rows the date and time; the row tooltip carries the full timestamp and the whole args summary; "Loading agent activity…"; `text-xs` instead of `text-[12px]`.
-- [ ] 17.3 ConfirmHost: the 100 ms lock ticker stops once Allow unlocks and never starts without `confirmDelayMs`; the scrollable body takes keyboard focus (`tabIndex={0}` with the project focus ring) so a long prompt can be read before Ctrl+Enter.
-- [ ] 17.4 Copy: the Settings MCP note says destructive calls "wait for your confirmation" (they accept Ctrl+Enter as well as a click).
+- [x] 17.1 Test (Red): "A row from an earlier day shows its date", against the row time label of the Agent activity view (pure helper taking the entry time and the current time).
+- [x] 17.2 Agent activity rows: today's rows show the time, earlier rows the date and time; the row tooltip carries the full timestamp and the whole args summary; "Loading agent activity…"; `text-xs` instead of `text-[12px]`.
+- [x] 17.3 ConfirmHost: the 100 ms lock ticker stops once Allow unlocks and never starts without `confirmDelayMs`; the scrollable body takes keyboard focus (`tabIndex={0}` with the project focus ring) so a long prompt can be read before Ctrl+Enter.
+- [x] 17.4 Copy: the Settings MCP note says destructive calls "wait for your confirmation" (they accept Ctrl+Enter as well as a click).
 
 ## 18. Verification
 

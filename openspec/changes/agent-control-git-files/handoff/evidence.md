@@ -66,3 +66,7 @@ Adversarial and security reviews of `cfdb83d0..f08af84d` both FAILed; the fixer 
 - Verification 15.1-15.4 at 334bb7ec: cargo 3775 passed / 6 ignored, clippy and fmt clean (334bb7ec); tsc clean and vitest 2372 at b3425c03, the last commit that touched TS; comment audit per round; the repo path scan over `cfdb83d0..334bb7ec` finds only tilde-form protected roots in specs and design, no real paths. Code done; 15.5 is the walk.
 
 Ruling: walk nit, external label (2026-12-17). The Claude checklist showed `Feedback from external terminal external: zsh ...`. `plan_tests.rs` and `review_fix_plan_tests.rs` now expect `Feedback from external terminal zsh (pid 4242) via nergal ctl:`; delta spec says `<label>` drops the leading `external: `. Re-locked `plan_tests.rs` (also in browser-agent-tools).
+
+## Frontend review and walk fixes (2026-12-21)
+
+Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 agent-control-git-files`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).

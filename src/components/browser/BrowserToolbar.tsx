@@ -143,6 +143,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
 
   return (
     <>
+    <div className="@container">
     <div className="flex items-center gap-1 border-b border-border/60 bg-card/40 px-2 py-1.5">
       <ToolbarButton
         title="Back"
@@ -235,7 +236,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
               }}
               spellCheck={false}
               placeholder="http://localhost:5173"
-              className={`mx-1 h-7 flex-1 rounded-md border bg-background px-2 text-xs font-mono outline-none ring-1 ring-transparent transition focus:ring-primary/40 ${
+              className={`mx-1 h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs font-mono outline-none ring-1 ring-transparent transition focus:ring-primary/40 ${
                 error ? "border-destructive/60" : "border-border/60"
               }`}
             />
@@ -251,9 +252,10 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         <button
           type="button"
           onClick={() => void stopAgent(sessionId).catch((e) => reportAgentFailure("stop", e))}
+          aria-label="Stop agent on this page"
           className="nergal-focus-ring flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 text-[10px] text-primary hover:bg-primary/25"
         >
-          {agentView.label}
+          <span className="hidden @[640px]:inline">{agentView.label}</span>
           <span className="font-medium uppercase tracking-wider">Stop</span>
         </button>
       )}
@@ -270,9 +272,9 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
             }
             aria-label="Agent access"
           />
-          Agent access
+          <span className="hidden @[640px]:inline">Agent access</span>
         </TooltipTrigger>
-        <TooltipContent side="bottom" className="max-w-64 text-[10px]">
+        <TooltipContent side="top" className="max-w-64 text-[10px]">
           {toggleCaption()}
         </TooltipContent>
       </Tooltip>
@@ -298,8 +300,9 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         {mode === "dock" ? <ExternalLink size={14} /> : <Minimize2 size={14} />}
       </ToolbarButton>
     </div>
+    </div>
     {agentState?.enabled && (
-      <div className="border-b border-border/60 bg-card/60 px-3 py-1 text-[10px] text-muted-foreground">
+      <div className="border-b border-border/60 bg-card/60 px-3 py-1 text-[10px] text-secondary-foreground">
         {toggleCaption()}
       </div>
     )}
@@ -317,14 +320,23 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
         className="flex items-center justify-between gap-2 border-b border-border/60 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground"
       >
         <span>{notice}</span>
-        <button
-          type="button"
-          onClick={() => setNotice(null)}
-          aria-label="Dismiss notice"
-          className="grid h-5 w-5 place-items-center rounded text-muted-foreground/70 hover:bg-secondary/60 hover:text-foreground"
-        >
-          <X size={10} />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss notice"
+                className="nergal-focus-ring grid h-5 w-5 place-items-center rounded text-muted-foreground/70 hover:bg-secondary/60 hover:text-foreground"
+              />
+            }
+          >
+            <X size={10} />
+          </TooltipTrigger>
+          <TooltipContent side="top" className="text-[10px]">
+            Dismiss
+          </TooltipContent>
+        </Tooltip>
       </div>
     )}
     </>

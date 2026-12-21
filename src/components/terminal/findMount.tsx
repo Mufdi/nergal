@@ -26,7 +26,7 @@ export interface FindMount {
 export function createFindMount(options: FindMountOptions): FindMount {
   const host = document.createElement("div");
   host.setAttribute("data-terminal-find", "");
-  host.style.cssText = "position:absolute;top:6px;right:12px;z-index:3;display:none;";
+  host.style.cssText = "position:absolute;top:6px;right:12px;z-index:3;display:none;max-width:calc(100% - 24px);";
   host.addEventListener("mousedown", (e) => {
     findHostMouseDown(e, {
       onHostMouseDown: options.onHostMouseDown,

@@ -16,6 +16,7 @@ export function BrowserAgentChip() {
       Agent using browser
       <button
         type="button"
+        aria-label="Stop agents using the browser"
         onClick={() => void stop().catch(() => {})}
         className="nergal-focus-ring rounded px-1 text-[9px] font-medium uppercase tracking-wider hover:bg-primary/20"
       >

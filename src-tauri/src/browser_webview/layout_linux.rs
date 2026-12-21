@@ -38,7 +38,7 @@ use super::registry::BrowserWebviewRegistry;
 use super::visibility::Visibility;
 
 const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
-const PARKED_X: i32 = -10_000;
+const PARKED_ORIGIN: (i32, i32) = (0, -10_000);
 
 #[derive(Clone)]
 struct ChildView {
@@ -585,8 +585,8 @@ impl GtkHost {
             Visibility::Parked => place(
                 &view,
                 Rect {
-                    x: PARKED_X,
-                    y: rect.y,
+                    x: PARKED_ORIGIN.0,
+                    y: PARKED_ORIGIN.1,
                     w: rect.w.max(1),
                     h: rect.h.max(1),
                 },

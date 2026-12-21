@@ -53,11 +53,13 @@ export function ConfirmHost() {
   // of the queue, already has Allow locked.
   const shownAt = useMemo(() => Date.now(), [active]);
   const [now, setNow] = useState(() => Date.now());
+  const locked = active ? confirmLocked(active.opts, shownAt, now) : false;
   useEffect(() => {
-    if (!active) return;
+    if (!active || !locked) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, locked]);
 
   const opts = active?.opts;
   const destructive = opts?.destructive ?? false;
@@ -94,7 +96,8 @@ export function ConfirmHost() {
           </DialogHeader>
           {opts.body && (
             <div
-              className="max-h-[50vh] overflow-y-auto text-[12px] leading-relaxed text-muted-foreground"
+              tabIndex={0}
+              className="nergal-focus-ring max-h-[50vh] overflow-y-auto rounded-sm text-[12px] leading-relaxed text-muted-foreground"
               // Body is HTML by contract; callers escape user-controlled input
               // via @/lib/escapeHtml (see ConfirmOptions.body in @/lib/confirm).
               dangerouslySetInnerHTML={{ __html: opts.body }}
@@ -120,7 +123,7 @@ export function ConfirmHost() {
               size="sm"
               variant={destructive ? "destructive" : "default"}
               className="focus-visible:ring-0 focus-visible:border-transparent"
-              disabled={confirmLocked(opts, shownAt, now)}
+              disabled={locked}
               onClick={() => resolveConfirm(true)}
             >
               {opts.confirmLabel ?? "Confirm"}

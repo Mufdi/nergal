@@ -1,4 +1,4 @@
-import { paletteEnterAction } from "./paletteKeys";
+import { paletteEnterAction, paletteInputTakesFocus, paletteKeyAction } from "./paletteKeys";
 import { useState, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { commandPaletteOpenAtom, paletteArmedAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
@@ -29,18 +29,24 @@ export function CommandPalette() {
     if (isOpen) {
       setQuery("");
       setSelectedIndex(0);
-      if (armed) requestAnimationFrame(() => inputRef.current?.focus());
     } else {
       setArmed(true);
     }
   }, [isOpen]);
 
   useEffect(() => {
+    if (paletteInputTakesFocus(isOpen, armed)) requestAnimationFrame(() => inputRef.current?.focus());
+  }, [isOpen, armed]);
+
+  useEffect(() => {
     if (!isOpen) return;
 
     function handleKeyDown(e: KeyboardEvent) {
+      const action = paletteKeyAction(e.key, armed);
+      if (action === "ignore") return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         // Dismissing the palette returns focus to the terminal prompt.
         setOpen(false);
         setFocusZone("terminal");
@@ -76,6 +82,12 @@ export function CommandPalette() {
       }
     }
 
+    // The terminal textarea forwards Escape to the PTY from its own listener, so an
+    // agent-opened palette has to take it in the capture phase before it gets there.
+    if (!armed) {
+      window.addEventListener("keydown", handleKeyDown, { capture: true });
+      return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
+    }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, selectedIndex, query, templates, armed]);

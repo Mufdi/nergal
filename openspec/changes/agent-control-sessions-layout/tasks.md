@@ -113,8 +113,8 @@
 
 ## 17. Frontend review fixes
 
-- [ ] 17.1 Test (Red): "Escape closes an unarmed palette without reaching the agent" and "Arming the palette moves the focus to its input", plus "Palette opened by an agent ignores Enter" for arrows typed in the terminal.
-- [ ] 17.2 Command palette: while unarmed, Escape is taken in the capture phase (closes the palette, never reaches the terminal) and arrows and Enter are left to the focused element; arming from the shortcut or a click focuses the palette input.
+- [x] 17.1 Test (Red): "Escape closes an unarmed palette without reaching the agent" and "Arming the palette moves the focus to its input", plus "Palette opened by an agent ignores Enter" for arrows typed in the terminal.
+- [x] 17.2 Command palette: while unarmed, Escape is taken in the capture phase (closes the palette, never reaches the terminal) and arrows and Enter are left to the focused element; arming from the shortcut or a click focuses the palette input.
 
 ## 18. Verification
 

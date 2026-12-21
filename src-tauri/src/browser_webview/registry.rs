@@ -101,6 +101,7 @@ pub struct Entry {
     pub overlay_hint: bool,
     pub generation: u64,
     pub recreated: bool,
+    pub last_visible_rect: Option<Rect>,
 }
 
 impl Entry {
@@ -129,6 +130,7 @@ impl Entry {
             overlay_hint: false,
             generation: 0,
             recreated: false,
+            last_visible_rect: None,
         }
     }
 
@@ -156,6 +158,27 @@ impl Entry {
             self.current_url.clone()
         }
     }
+}
+
+const MIN_LAYOUT_W: i32 = 200;
+const MIN_LAYOUT_H: i32 = 150;
+const DEFAULT_LAYOUT: (i32, i32) = (1280, 800);
+
+fn fits_layout(rect: Rect) -> bool {
+    rect.w >= MIN_LAYOUT_W && rect.h >= MIN_LAYOUT_H
+}
+
+/// A parked page keeps laying out at a real size, so a collapsed panel does not reflow it into a
+/// sliver and its scripts keep measuring a usable viewport.
+fn parked_rect(entry: &Entry) -> Rect {
+    let desired = entry.desired.rect;
+    if fits_layout(desired) {
+        return desired;
+    }
+    let (w, h) = entry
+        .last_visible_rect
+        .map_or(DEFAULT_LAYOUT, |rect| (rect.w, rect.h));
+    Rect { w, h, ..desired }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -797,11 +820,19 @@ impl BrowserWebviewRegistry {
             entry.applied = visibility;
             if visibility == Visibility::Visible {
                 entry.last_shown = now;
+                if fits_layout(entry.desired.rect) {
+                    entry.last_visible_rect = Some(entry.desired.rect);
+                }
             }
+            let rect = if visibility == Visibility::Parked {
+                parked_rect(entry)
+            } else {
+                entry.desired.rect
+            };
             Some(ApplyPlan {
                 label: entry.label.clone(),
                 visibility,
-                rect: entry.desired.rect,
+                rect,
                 focus_event,
             })
         })

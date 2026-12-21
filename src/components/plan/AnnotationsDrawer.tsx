@@ -211,17 +211,23 @@ export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
               >
                 <div className="mb-1 flex items-center justify-between">
                   <span className="flex items-center gap-1">
-                  <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${badge.bg} ${badge.text}`}>
-                    {isGlobal ? "GLOBAL" : badge.label}
-                  </span>
-                  {ctlOrigin(ann) && (
-                    <span
-                      className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground"
-                      title={`Added via nergal ctl by ${ctlOrigin(ann)}`}
-                    >
-                      CTL
+                    <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${badge.bg} ${badge.text}`}>
+                      {isGlobal ? "GLOBAL" : badge.label}
                     </span>
-                  )}
+                    {ctlOrigin(ann) && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground" />
+                          }
+                        >
+                          CTL
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="text-[10px]">
+                          {`Added via nergal ctl by ${ctlOrigin(ann)}`}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                   </span>
                   <span
                     role="button"

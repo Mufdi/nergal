@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use javascriptcore::ValueExt;
 use tauri::AppHandle;
@@ -12,7 +13,8 @@ use webkit2gtk::{
 };
 
 use super::calls::{
-    EVALUATION_ID, bound_reply, evaluate_script, main_world_script, settle_evaluation, take_script,
+    CallState, EVALUATION_ID, EvalStep, bound_reply, evaluate_script, evaluation_step,
+    main_world_script, take_script,
 };
 use super::dialogs::{DialogAnswer, DialogKind};
 use super::engine_args::{prepare, prepare_main_world};
@@ -41,19 +43,41 @@ impl Drop for CancelOnDrop {
 
 static EVALUATIONS: AtomicU64 = AtomicU64::new(1);
 
+const TAKE_EVERY: Duration = Duration::from_millis(100);
+
 /// The agent's code runs through the async call, whose completion value the page can replace
 /// through its own `Promise.prototype.then` (measured on 2.50.4), so that value is dropped
 /// unread. The outcome travels through the recorder and comes back from a synchronous call, whose
-/// primitive string the page cannot touch.
+/// primitive string the page cannot touch. That async call may never complete when the page
+/// breaks `Promise`, so the recorder is also read while the call is still pending; `take`
+/// consumes the outcome, so nothing reads it again once a step settles.
 pub async fn evaluate(app: &AppHandle, label: &str, code: &str) -> Result<EngineValue, HostError> {
     let id = EVALUATIONS.fetch_add(1, Ordering::Relaxed);
     let (body, variant) = prepare_main_world(
         &evaluate_script(code),
         &serde_json::json!({ (EVALUATION_ID): id }),
     )?;
-    launch(app, label, body, variant, None, ignore_value).await?;
-    let reply = run_script(app, label, take_script(id)).await?;
-    settle_evaluation(&reply)
+    let launched = launch(app, label, body, variant, None, ignore_value);
+    tokio::pin!(launched);
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + TAKE_EVERY, TAKE_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut state = CallState::Pending;
+    loop {
+        tokio::select! {
+            outcome = &mut launched => {
+                state = match outcome {
+                    Ok(_) => CallState::Done,
+                    Err(HostError::DocumentGone) => CallState::Gone,
+                    Err(err) => CallState::Failed(err),
+                };
+            }
+            _ = tick.tick() => {}
+        }
+        let reply = run_script(app, label, take_script(id)).await?;
+        if let EvalStep::Settled(result) = evaluation_step(state.clone(), &reply) {
+            return result;
+        }
+    }
 }
 
 pub async fn call(

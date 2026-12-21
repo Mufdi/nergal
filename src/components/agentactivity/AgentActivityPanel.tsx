@@ -5,6 +5,7 @@ import { Bot } from "lucide-react";
 import {
   agentActivityAtom,
   agentActivityLoadingAtom,
+  activityTimeLabel,
   loadAgentActivity,
   type AgentActivityEntry,
 } from "@/stores/agentActivity";
@@ -23,10 +24,6 @@ const CHIP_CLASS: Record<string, string> = {
   cancelled: "bg-muted text-muted-foreground",
 };
 
-function formatTime(tsMs: number): string {
-  return new Date(tsMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
 function resultLabel(entry: AgentActivityEntry): string {
   if (entry.outcome === "ok") return "ok";
   return entry.error_reason ? `${entry.outcome}: ${entry.error_reason}` : entry.outcome;
@@ -37,6 +34,7 @@ export function AgentActivityPanel() {
   const entries = useAtomValue(agentActivityAtom);
   const loading = useAtomValue(agentActivityLoadingAtom);
   const rootRef = useRef<HTMLDivElement>(null);
+  const now = Date.now();
 
   useEffect(() => {
     void loadAgentActivity(store);
@@ -84,7 +82,7 @@ export function AgentActivityPanel() {
           loading ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-muted-foreground">
               <ProgressBar className="max-w-32" />
-              <p className="text-[11px]">Loading agent activity</p>
+              <p className="text-[11px]">Loading agent activity…</p>
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
@@ -96,37 +94,35 @@ export function AgentActivityPanel() {
           <ul className="min-h-0 flex-1 overflow-y-auto py-1">
             {entries.map((entry) => (
               <li key={entry.id} className="mx-1.5 my-0.5">
-                <div data-nav-item className="rounded-lg px-2.5 py-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
-                      {formatTime(entry.ts_ms)}
-                    </span>
-                    <span className="min-w-0 truncate text-[12px] font-medium">{entry.command}</span>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${CHIP_CLASS[entry.outcome] ?? CHIP_CLASS.cancelled}`}
-                          >
-                            {resultLabel(entry)}
-                          </span>
-                        }
-                      />
-                      <TooltipContent side="bottom">
-                        {`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
-                    <span className="shrink-0 truncate">{entry.caller_label}</span>
-                    {entry.args_summary && <span className="min-w-0 truncate opacity-70">{entry.args_summary}</span>}
-                  </div>
-                  {peerDetail(entry.peer) && (
-                    <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
-                      {peerDetail(entry.peer)}
+                <Tooltip>
+                  <TooltipTrigger render={<div data-nav-item className="rounded-lg px-2.5 py-1.5" />}>
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+                        {activityTimeLabel(entry.ts_ms, now)}
+                      </span>
+                      <span className="min-w-0 truncate text-xs font-medium">{entry.command}</span>
+                      <span
+                        className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${CHIP_CLASS[entry.outcome] ?? CHIP_CLASS.cancelled}`}
+                      >
+                        {resultLabel(entry)}
+                      </span>
                     </div>
-                  )}
-                </div>
+                    <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                      <span className="shrink-0 truncate">{entry.caller_label}</span>
+                      {entry.args_summary && <span className="min-w-0 truncate opacity-70">{entry.args_summary}</span>}
+                    </div>
+                    {peerDetail(entry.peer) && (
+                      <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
+                        {peerDetail(entry.peer)}
+                      </div>
+                    )}
+                  </TooltipTrigger>
+                  <TooltipContent side="left" className="flex max-w-xs flex-col items-start gap-0.5 break-all">
+                    <span>{new Date(entry.ts_ms).toLocaleString()}</span>
+                    <span>{`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}</span>
+                    {entry.args_summary && <span>{entry.args_summary}</span>}
+                  </TooltipContent>
+                </Tooltip>
               </li>
             ))}
           </ul>

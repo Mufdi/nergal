@@ -99,20 +99,20 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 
 ## 12. Walk fix: a page that breaks `then` does not break evaluate (design Revision 10)
 
-- [ ] 12.1 Test (Red): "A page that breaks Promise.prototype.then does not break evaluate", against a pure settle step over (async-call state: pending, done, gone, failed) and the take reply: a kept `v`/`u`/`e` settles whatever the call state; with no kept outcome, pending keeps waiting, done is "the page kept no result for this call", gone is `DocumentGone`, failed returns its error.
-- [ ] 12.2 `engine_linux::evaluate` races the async call with a 100 ms synchronous take and settles through that step (design Revision 10); timeout and Stop unchanged.
-- [ ] 12.3 Test (Red): "An input without multiple names only the attached file": two paths into an input without `multiple` return `attached: 1` and `names` with the first basename only, on the chooser route and on the fallback.
-- [ ] 12.4 `runner.rs` upload: `names` is cut to `attached` on both routes.
+- [x] 12.1 Test (Red): "A page that breaks Promise.prototype.then does not break evaluate", against a pure settle step over (async-call state: pending, done, gone, failed) and the take reply: a kept `v`/`u`/`e` settles whatever the call state; with no kept outcome, pending keeps waiting, done is "the page kept no result for this call", gone is `DocumentGone`, failed returns its error.
+- [x] 12.2 `engine_linux::evaluate` races the async call with a 100 ms synchronous take and settles through that step (design Revision 10); timeout and Stop unchanged.
+- [x] 12.3 Test (Red): "An input without multiple names only the attached file": two paths into an input without `multiple` return `attached: 1` and `names` with the first basename only, on the chooser route and on the fallback.
+- [x] 12.4 `runner.rs` upload: `names` is cut to `attached` on both routes.
 
-- [ ] 12.5 Test (Red): "A page with the panel collapsed keeps its size", against the registry: a tab applied `Visible` at 712 by 1186, then desired 0 by 0 with a lease, plans `Parked` with 712 by 1186; a never-shown tab with a lease and a 0 by 0 desired rectangle plans 1280 by 800; a large desired rectangle is kept.
-- [ ] 12.6 `registry.rs` keeps the last `Visible` rectangle and `begin_apply` gives a `Parked` plan the parked rectangle (design Revision 11); `layout_linux.rs` parks at y = -10000 instead of `PARKED_X`.
+- [x] 12.5 Test (Red): "A page with the panel collapsed keeps its size", against the registry: a tab applied `Visible` at 712 by 1186, then desired 0 by 0 with a lease, plans `Parked` with 712 by 1186; a never-shown tab with a lease and a 0 by 0 desired rectangle plans 1280 by 800; a large desired rectangle is kept.
+- [x] 12.6 `registry.rs` keeps the last `Visible` rectangle and `begin_apply` gives a `Parked` plan the parked rectangle (design Revision 11); `layout_linux.rs` parks at y = -10000 instead of `PARKED_X`.
 
 ## 13. Frontend review fixes
 
 - [ ] 13.1 Screenshot check: the Agent access tooltip opens above the switch (`side="top"`, patterns.md §16) and stays visible over a loaded page.
 - [ ] 13.2 Screenshot check: with the agent pill shown, the toolbar fits a 600 px right panel: the URL input shrinks first (`min-w-0`), and below a container width the "Agent access" text hides (switch and tooltip stay) and the pill reads "Stop".
-- [ ] 13.3 Accessible names: the toolbar pill is "Stop agent on this page" and the chip's Stop is "Stop agents using the browser"; the dismiss-notice button gets a top `Tooltip` and the project focus ring; the capability caption uses a readable foreground instead of `text-muted-foreground`.
-- [ ] 13.4 `docs/design.md` §3.10 documents the terminal progress sliver (2 px, state colours, reduced motion) and the agent indicators (pill, 2 px strip, status chip).
+- [x] 13.3 Accessible names: the toolbar pill is "Stop agent on this page" and the chip's Stop is "Stop agents using the browser"; the dismiss-notice button gets a top `Tooltip` and the project focus ring; the capability caption uses a readable foreground instead of `text-muted-foreground`.
+- [x] 13.4 `docs/design.md` §3.10 documents the terminal progress sliver (2 px, state colours, reduced motion) and the agent indicators (pill, 2 px strip, status chip).
 
 ## 14. Verification
 

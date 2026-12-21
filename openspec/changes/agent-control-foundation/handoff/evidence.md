@@ -60,3 +60,7 @@ User ruling in the re-check: Enter must not deny; Esc denies, Ctrl+Enter allows.
 6d operator config paths:
 
 6d WARN and B5 REQUIRED come from earlier rounds of the branch diff (rulings above). No reviewer round: a one-branch change in a pure function covered by locked tests, plus a chip removal; the re-check on the installed app covers the rest.
+
+## Frontend review and walk fixes (2026-12-21)
+
+Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 agent-control-foundation`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).

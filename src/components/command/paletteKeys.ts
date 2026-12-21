@@ -4,7 +4,8 @@ export function paletteEnterAction<T>(armed: boolean, run: () => T): T | undefin
 
 export type PaletteKeyAction = "close" | "down" | "up" | "run" | "ignore";
 
-export function paletteKeyAction(key: string, _armed: boolean): PaletteKeyAction {
+export function paletteKeyAction(key: string, armed: boolean): PaletteKeyAction {
+  if (!armed) return key === "Escape" ? "close" : "ignore";
   switch (key) {
     case "Escape":
       return "close";
@@ -19,6 +20,6 @@ export function paletteKeyAction(key: string, _armed: boolean): PaletteKeyAction
   }
 }
 
-export function paletteInputTakesFocus(_open: boolean, _armed: boolean): boolean {
-  return false;
+export function paletteInputTakesFocus(open: boolean, armed: boolean): boolean {
+  return open && armed;
 }

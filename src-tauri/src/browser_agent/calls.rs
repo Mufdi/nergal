@@ -93,8 +93,19 @@ pub enum EvalStep {
     Wait,
 }
 
-pub fn evaluation_step(_state: CallState, _take_reply: &str) -> EvalStep {
-    EvalStep::Wait
+/// A kept outcome settles whatever state the launch is in, because the page may finish its work
+/// and break the launch's own completion (a `Promise.prototype.then` it replaced). Without one,
+/// a pending launch keeps waiting and a finished one explains why nothing was kept.
+pub fn evaluation_step(state: CallState, take_reply: &str) -> EvalStep {
+    if matches!(take_reply.chars().next(), Some('v' | 'u' | 'e')) {
+        return EvalStep::Settled(settle_evaluation(take_reply));
+    }
+    match state {
+        CallState::Pending => EvalStep::Wait,
+        CallState::Done => EvalStep::Settled(settle_evaluation(take_reply)),
+        CallState::Gone => EvalStep::Settled(Err(HostError::DocumentGone)),
+        CallState::Failed(error) => EvalStep::Settled(Err(error)),
+    }
 }
 
 /// The recorder builds every reply bounded, so a longer one means the page stands in for it.

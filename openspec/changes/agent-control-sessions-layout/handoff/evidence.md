@@ -69,3 +69,7 @@ Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it
 | B5. Security reviewer | REQUIRED | paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
 | 2. Red locks | PASS | 37 locked file(s) unchanged |
 
+
+## Frontend review and walk fixes (2026-12-21)
+
+Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 agent-control-sessions-layout`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).

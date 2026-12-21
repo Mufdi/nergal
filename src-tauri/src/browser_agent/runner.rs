@@ -1117,7 +1117,7 @@ impl<'a> Run<'a> {
                 .take_answered(&tab)
                 .unwrap_or(staged.copies.len());
             return Ok(ToolOutput::of(
-                json!({"ok": true, "attached": attached, "names": names}),
+                json!({"ok": true, "attached": attached, "names": &names[..attached.min(names.len())]}),
             ));
         }
         host.shared().arms.clear(&tab);
@@ -1150,8 +1150,9 @@ impl<'a> Run<'a> {
         let attached = runtime_value(value)?["attached"]
             .as_u64()
             .unwrap_or(plan.len() as u64);
+        let kept = usize::try_from(attached).map_or(names.len(), |n| n.min(names.len()));
         Ok(ToolOutput::of(
-            json!({"ok": true, "attached": attached, "names": names}),
+            json!({"ok": true, "attached": attached, "names": &names[..kept]}),
         ))
     }
 

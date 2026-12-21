@@ -514,6 +514,13 @@ The three animations above respect `prefers-reduced-motion`; the static `done` a
 `h-2 w-12 rounded-full bg-muted` track + `h-full rounded-full transition-all`
 fill. Color is **threshold-encoded**: ≥90% red, ≥70% yellow, else primary.
 
+**Terminal progress sliver** (`TerminalProgressBar`, fed by the terminal's progress report): a 2px (`h-0.5`) `role="progressbar"` strip on the pane, the quake terminal and the session row. Color encodes the reported state: `bg-primary` normal and indeterminate, `bg-destructive` error, `bg-yellow-500` paused. Indeterminate (no value) slides a third-width bar with `nergal-progress-indeterminate`, animating `transform` only and dropping the animation under `prefers-reduced-motion`; determinate widths are not transitioned.
+
+**Agent indicators** (browser agent access): three marks share the primary accent so "an agent is driving" reads the same everywhere.
+- **Pill** (`BrowserToolbar`): `rounded-full bg-primary/15 text-primary` with the agent label and a `Stop` action that stops the agent on this page. The label hides below a `@[640px]` container width, leaving just `Stop`.
+- **Strip** (`AgentStrip`, `BrowserPanel`): 2px `bg-primary` bar above the page, `bg-transparent` while idle so the page slot never shifts.
+- **Status chip** (`BrowserAgentChip`, status bar): `rounded bg-primary/15 text-primary` with a `Bot` icon, "Agent using browser" and a `Stop` that stops every indicated session.
+
 ### 3.11 Drawers (ActivityDrawer, AnnotationsDrawer)
 
 Drawer ≠ modal. Drawer = a horizontal island stacked with `gap-1` below the

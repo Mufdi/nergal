@@ -31,10 +31,15 @@ type ActivityEvent = AgentActivityEntry & { read_only: boolean };
 const PAGE_SIZE = 200;
 const MAX_ENTRIES = 1000;
 
-export function activityTimeLabel(tsMs: number, _nowMs: number): string {
+export function activityTimeLabel(tsMs: number, nowMs: number): string {
   const d = new Date(tsMs);
+  const now = new Date(nowMs);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return time;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
 }
 
 export const agentActivityAtom = atom<AgentActivityEntry[]>([]);

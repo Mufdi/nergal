@@ -48,7 +48,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
 
   function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
-    const action = findBarKeyAction(e, true);
+    const action = findBarKeyAction(e, e.target === inputRef.current);
     if (action === null) return;
     e.preventDefault();
     if (action === "close") onClose();
@@ -61,7 +61,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
       ref={rootRef}
       role="search"
       onKeyDown={onKeyDown}
-      className="flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-lg"
+      className="flex max-w-full items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-lg"
     >
       <Input
         ref={inputRef}
@@ -70,7 +70,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
         aria-label="Find in terminal"
         spellCheck={false}
         autoComplete="off"
-        className="h-6 w-44 text-xs md:text-xs"
+        className="h-6 w-44 min-w-0 flex-1 text-xs md:text-xs"
         onChange={(e) => {
           setQuery(e.target.value);
           controller.setQuery(e.target.value);
@@ -83,6 +83,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
         <Button
           variant={caseSensitive ? "secondary" : "ghost"}
           size="xs"
+          className="nergal-focus-ring"
           aria-label="Match case"
           aria-pressed={caseSensitive}
           onClick={() => {
@@ -94,17 +95,17 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
         </Button>
       </ActionTooltip>
       <ActionTooltip label="Previous match" keys="shift+enter">
-        <Button variant="ghost" size="icon-xs" aria-label="Previous match" onClick={() => controller.enter(true)}>
+        <Button variant="ghost" size="icon-xs" className="nergal-focus-ring" aria-label="Previous match" onClick={() => controller.enter(true)}>
           <ChevronUp />
         </Button>
       </ActionTooltip>
       <ActionTooltip label="Next match" keys="enter">
-        <Button variant="ghost" size="icon-xs" aria-label="Next match" onClick={() => controller.enter(false)}>
+        <Button variant="ghost" size="icon-xs" className="nergal-focus-ring" aria-label="Next match" onClick={() => controller.enter(false)}>
           <ChevronDown />
         </Button>
       </ActionTooltip>
       <ActionTooltip label="Close" keys="escape">
-        <Button variant="ghost" size="icon-xs" aria-label="Close find" onClick={onClose}>
+        <Button variant="ghost" size="icon-xs" className="nergal-focus-ring" aria-label="Close find" onClick={onClose}>
           <X />
         </Button>
       </ActionTooltip>

@@ -17,3 +17,13 @@
 {"type": "verdict", "id": "VER1-8", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
 {"type": "verdict", "id": "VER1-9", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
 {"type": "verdict", "id": "VER1-7", "verdict": "accepted", "note": "see foundation VER3-7", "commit": "", "at": "2026-12-21T13:16:57"}
+{"type": "run", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:03", "verdict": "PASS", "findings": 0}
+{"type": "finding", "id": "VER3-1", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:11", "severity": "important", "title": "VW3-1 Restore forces the page through focus_tab without checking the held memory; a click in Nergal during the dialog is overridden on close (dialogFocus.ts, commands.rs focus_tab)."}
+{"type": "finding", "id": "VER3-2", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:11", "severity": "important", "title": "VW3-2 Show/RestoreFocus can hand focus back to the page while the dialog is still open, and a dialog raised over an open overlay gets hold=true (focus.rs, create.rs)."}
+{"type": "finding", "id": "VER3-3", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:11", "severity": "nit", "title": "VW3-3 Close then open in the same tick can reorder hold and restore on blocking threads (ConfirmHost.tsx, dialogFocus.ts)."}
+{"type": "finding", "id": "VER3-4", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:11", "severity": "nit", "title": "VW3-4 Hold returns true for a tab an overlay already holds (registry.rs)."}
+{"type": "run", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-21T14:30:11", "verdict": "PASS", "findings": 4}
+{"type": "verdict", "id": "VER3-1", "verdict": "fixed", "note": "release steps DialogClosed (HostHoldingPage only, honors window_active) instead of focus_tab", "commit": "0f45fe79", "at": "2026-12-21T14:30:18"}
+{"type": "verdict", "id": "VER3-2", "verdict": "fixed", "note": "hold only from Page, so a dialog over an open overlay neither holds nor restores; a Show during a modal dialog needs the page re-shown under it, which the nested-overlay rule prevents", "commit": "0f45fe79", "at": "2026-12-21T14:30:18"}
+{"type": "verdict", "id": "VER3-3", "verdict": "fixed", "note": "", "commit": "0f45fe79", "at": "2026-12-21T14:30:18"}
+{"type": "verdict", "id": "VER3-4", "verdict": "fixed", "note": "", "commit": "0f45fe79", "at": "2026-12-21T14:30:18"}

@@ -153,6 +153,16 @@
       "ts": "2026-12-21T01:30:00",
       "type": "harness-issue",
       "note": "Test-writer and Builder idle reports were truncated in the idle notification again ([result truncated])."
+    },
+    {
+      "ts": "2026-12-21T18:50:00",
+      "type": "harness-issue",
+      "note": "A sleep >=30 s to wait out the agent-control Deny cooldown is blocked by the PreToolUse sleep hook (use bg.py); the cooldown also starts when a dialog times out unanswered."
+    },
+    {
+      "ts": "2026-12-21T18:50:00",
+      "type": "harness-issue",
+      "note": "xdotool type into Nergal lags several seconds and mistypes ~ under the Latam layout; use absolute paths and wait >=5 s before screenshots."
     }
   ]
 }

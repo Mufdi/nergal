@@ -339,7 +339,7 @@ Each grid update and snapshot SHALL carry `viewportTop`, the stable row index of
 - **THEN** the next update SHALL carry the stable index of the new first visible row
 
 ### Requirement: End returns a scrolled-back view to the live bottom
-While the primary screen is scrolled back (scroll offset above 0) and the terminal has focus, End with no modifier SHALL move the view to the live bottom and SHALL NOT send a byte to the PTY. At offset 0, End SHALL reach the PTY. The scroll indicator SHALL read `Scrolled — type or press End to return`, or `Scrolled — Esc closes search, then End returns` while the find bar is open, since End there moves the input caret.
+While the primary screen is scrolled back (scroll offset above 0) and the terminal has focus, End with no modifier SHALL move the view to the live bottom and SHALL NOT send a byte to the PTY. At offset 0, End SHALL reach the PTY. Any other key the terminal sends to the PTY, and a paste, SHALL also move the view to the live bottom, in agent panes, free shell panes and quake shells alike; the key or the paste still reaches the PTY. A key the terminal does not send (a lone modifier, an app shortcut) SHALL NOT move the view. The scroll indicator SHALL read `Scrolled — type or press End to return`, or `Scrolled — Esc closes search, then End returns` while the find bar is open, since End there moves the input caret.
 
 #### Scenario: End while scrolled back returns to the live bottom
 - **GIVEN** a terminal scrolled 30 rows into history, with keyboard focus in the terminal
@@ -351,6 +351,17 @@ While the primary screen is scrolled back (scroll offset above 0) and the termin
 - **GIVEN** a terminal at scroll offset 0 with keyboard focus in the terminal
 - **WHEN** the user presses End
 - **THEN** the key SHALL reach the PTY and the view SHALL stay at offset 0
+
+#### Scenario: Typing while scrolled back returns to the live bottom
+- **GIVEN** a free shell pane, an agent pane or a quake shell scrolled 30 rows into history, with keyboard focus in the terminal
+- **WHEN** the user types `e`
+- **THEN** the view SHALL move to scroll offset 0
+- **AND** `e` SHALL reach the PTY
+
+#### Scenario: A paste while scrolled back returns to the live bottom
+- **GIVEN** a terminal scrolled 30 rows into history
+- **WHEN** the user pastes `echo typed`
+- **THEN** the view SHALL move to scroll offset 0 and the pasted text SHALL reach the PTY
 
 #### Scenario: The scroll indicator names the keys that work
 - **GIVEN** a terminal scrolled back into history

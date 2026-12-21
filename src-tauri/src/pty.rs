@@ -4670,6 +4670,10 @@ mod user_paste_tests;
 mod deliver_prompt_tests;
 
 #[cfg(test)]
+#[path = "pty_scroll_on_input_tests.rs"]
+mod scroll_on_input_tests;
+
+#[cfg(test)]
 #[path = "pty_program_status_tests.rs"]
 mod pty_program_status_tests;
 

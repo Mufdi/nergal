@@ -165,6 +165,12 @@ A candidate becomes a link only when the backend reports that it resolves to an 
 - **THEN** the tab SHALL become active with its edits and its line unchanged
 - **AND** the tab's session SHALL be unchanged
 
+#### Scenario: An edit typed in the file view counts as unsaved
+- **GIVEN** the tab for `src/foo.ts`, opened from the file browser, is at line 10 and the user typed ` EDITX` on line 6 without saving
+- **WHEN** the user Ctrl+clicks `src/foo.ts:30`
+- **THEN** the tab SHALL be listed as having unsaved edits and SHALL become active with ` EDITX` kept and its line still 10
+- **AND** after the user saves the file the tab SHALL be listed without unsaved edits, and a Ctrl+click on `src/foo.ts:30` SHALL move it to line 30
+
 #### Scenario: Repeated Ctrl+click on the same line
 - **GIVEN** the tab for `src/foo.ts` is open at line 42
 - **WHEN** the user scrolls the editor away and Ctrl+clicks `src/foo.ts:42` again

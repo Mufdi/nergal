@@ -48,28 +48,35 @@
 - [x] 6.5 Route clicks through `clickRoute` (passing `shift` and `cached`) and `openTerminalUri`: OSC 8 on plain click; on Ctrl+click, URLs, file URIs and cached hits consumed, uncached path candidates deferred with a fresh resolver call (a miss forwards the click only when `shouldForwardDeferred` allows, with `entry.clickSeq` incremented on every `mousedown`); entry-still-registered check on the async answer. Send `ownerSessionId` to the resolver. Skip path detection for free shell panes and make `file:` there a warn and no-op.
 - [ ] 6.6 Correct the `OSC 8 hyperlinks` text and add the new requirements to `openspec/specs/terminal-wezterm/spec.md` at archive time (delta already written).
 
-## 7. Verification
+## 7. Walk fix: file tabs report their unsaved edits
 
-- [x] 7.1 Run `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [x] 7.2 Run `npx tsc --noEmit` and `pnpm test`.
-- [x] 7.3 Audit added comments: each explains a WHY, none restates the next line.
-- [x] 7.4 Manual walk, agent session: `printf '\e]8;;https://example.com/docs\e\\docs link\e]8;;\e\\ and https://example.com/a, ok\n'`. Hover `docs link`: the whole run underlines and the pointer shows; plain click opens the browser. Hover the plain URL without Ctrl: nothing; with Ctrl: underline without the comma; Ctrl+click opens it.
-- [x] 7.5 Manual walk: print an existing `src/<file>:12:3` path and a missing one. Ctrl+hover underlines only the existing one; Ctrl+click opens the file tab at line 12. Click it again with `:30`: same tab moves to line 30.
-- [x] 7.6 Manual walk: print `printf '\e]8;;tel:+1555\e\\call\e]8;;\e\\\n'` and click it: nothing opens and the console shows one warning.
-- [x] 7.7 Manual walk in a plain shell pane (not an agent): print a URL longer than the pane width; Ctrl+hover underlines both rows and Ctrl+click opens the full URL. In Claude Code the same URL opens only the hovered row's fragment (documented limitation).
-- [x] 7.8 Manual walk: in an app that is really on the alternate screen with mouse reporting (`vim` with `set mouse=a`, or Claude Code in fullscreen mode; `finishSelectionDrag` forwards a plain click only when `entry.isAltScreen` is true, so Claude Code on the normal screen never receives plain clicks regardless of this change), Ctrl+click a printed path that exists opens the file and does not click the app; a plain click still reaches the app; Ctrl+Shift+click a printed URL opens nothing and the app receives the click.
-- [x] 7.9 Manual walk: print `🚀 https://example.com` and `✅ src/<file>:5`; Ctrl+hover underlines exactly the link cells, not shifted. Hover a link on the prompt row and confirm the caret stays drawn and a selection stays highlighted. Scroll with the wheel over an underlined link and confirm the underline follows or clears. Ctrl+click an existing path twice with the same line after scrolling the editor: the tab activates, no re-scroll.
-- [x] 7.10 Manual walk: print `中文 https://example.com` with a colored background and confirm both CJK characters draw full width with no gaps or bands, and the link underline is exact.
-- [ ] 7.11 Manual walk: open `src/<file>` from the file browser, type an edit without saving, then Ctrl+click that file's path in the terminal: exactly one tab for the file remains, it activates with the unsaved edit and the line unchanged. Repeat with a clean tab opened from the file browser: Ctrl+click `src/<file>:42` moves that same tab to line 42 and opens no second tab. Press the mouse over the left margin of the pane while a link is underlined, then start a drag from a link: the underline clears at the press and during the drag. In Claude Code or vim with mouse reporting, Ctrl+click the word `and/or`: the app receives the click. Hold Ctrl, Alt+Tab away, release Ctrl, come back while output streams: no underline appears.
+- [ ] 7.1 Test (Red): "An edit typed in the file view counts as unsaved" and "Unsaved edits are never lost", in a new `src/components/editor/codeEditorDirty.test.ts` (happy-dom): the mounted file editor reports dirty after a typed edit, clean after a save and after undoing back to the saved text; a file tab rendered through `FileTabEditor` becomes `dirty` in the tab store after an edit, and a following `openFileTab` with line 30 keeps the tab at line 10.
+- [ ] 7.2 `CodeEditor` reports dirty transitions through `onDirtyChange` against a baseline (`Text`) of the content last read or written, kept across rebuilds by file identity; a successful save moves the baseline to the written document.
+- [ ] 7.3 Add `FileTabEditor` (`src/components/editor/FileTabEditor.tsx`), which forwards `onDirtyChange` to `setDirtyAction` like `SpecContentWrapper` does for spec tabs, and render file tabs through it in `RightPanel`.
+- [ ] 7.4 Re-check on the installed deb: open `src/<file>` from the file browser, type an edit without saving, Ctrl+click `src/<file>:30`: one tab, the edit kept, the cursor line unchanged, and `tab.list` reports `dirty: true`; save, Ctrl+click `src/<file>:30` again: the tab moves to line 30.
 
-## 8. Review fixes
+## 8. Verification
 
-- [x] 8.1 Test (Red) then fix: a detected `file://` candidate is confirmed by the resolver like a path (`src/components/terminal/linkTarget.ts`, `linkTarget.test.ts`) and free shells detect URLs only.
-- [x] 8.2 Test (Red) then fix: a dirty tab of the same file in any session is activated instead of opening a second editor (`src/lib/openFileTab.ts`, `openFileTab.test.ts`); design D8 updated with the fallback id and the cross-session rule.
-- [x] 8.3 Tests: `openFileTab` `taken` branch, `wordRangeIn` (`wordRange.ts`, `wordRange.test.ts`), repeated Ctrl+click on the same line (`openFileTabRepeat.test.ts`), free shell filter.
-- [x] 8.4 Nits: Ctrl state from the event type, no repaint when the hover spans did not change (`spansEqual`), removed unused `LinkHover.osc8Uri`.
+- [x] 8.1 Run `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [x] 8.2 Run `npx tsc --noEmit` and `pnpm test`.
+- [x] 8.3 Audit added comments: each explains a WHY, none restates the next line.
+- [x] 8.4 Manual walk, agent session: `printf '\e]8;;https://example.com/docs\e\\docs link\e]8;;\e\\ and https://example.com/a, ok\n'`. Hover `docs link`: the whole run underlines and the pointer shows; plain click opens the browser. Hover the plain URL without Ctrl: nothing; with Ctrl: underline without the comma; Ctrl+click opens it.
+- [x] 8.5 Manual walk: print an existing `src/<file>:12:3` path and a missing one. Ctrl+hover underlines only the existing one; Ctrl+click opens the file tab at line 12. Click it again with `:30`: same tab moves to line 30.
+- [x] 8.6 Manual walk: print `printf '\e]8;;tel:+1555\e\\call\e]8;;\e\\\n'` and click it: nothing opens and the console shows one warning.
+- [x] 8.7 Manual walk in a plain shell pane (not an agent): print a URL longer than the pane width; Ctrl+hover underlines both rows and Ctrl+click opens the full URL. In Claude Code the same URL opens only the hovered row's fragment (documented limitation).
+- [x] 8.8 Manual walk: in an app that is really on the alternate screen with mouse reporting (`vim` with `set mouse=a`, or Claude Code in fullscreen mode; `finishSelectionDrag` forwards a plain click only when `entry.isAltScreen` is true, so Claude Code on the normal screen never receives plain clicks regardless of this change), Ctrl+click a printed path that exists opens the file and does not click the app; a plain click still reaches the app; Ctrl+Shift+click a printed URL opens nothing and the app receives the click.
+- [x] 8.9 Manual walk: print `🚀 https://example.com` and `✅ src/<file>:5`; Ctrl+hover underlines exactly the link cells, not shifted. Hover a link on the prompt row and confirm the caret stays drawn and a selection stays highlighted. Scroll with the wheel over an underlined link and confirm the underline follows or clears. Ctrl+click an existing path twice with the same line after scrolling the editor: the tab activates, no re-scroll.
+- [x] 8.10 Manual walk: print `中文 https://example.com` with a colored background and confirm both CJK characters draw full width with no gaps or bands, and the link underline is exact.
+- [ ] 8.11 Manual walk: open `src/<file>` from the file browser, type an edit without saving, then Ctrl+click that file's path in the terminal: exactly one tab for the file remains, it activates with the unsaved edit and the line unchanged. Repeat with a clean tab opened from the file browser: Ctrl+click `src/<file>:42` moves that same tab to line 42 and opens no second tab. Press the mouse over the left margin of the pane while a link is underlined, then start a drag from a link: the underline clears at the press and during the drag. In Claude Code or vim with mouse reporting, Ctrl+click the word `and/or`: the app receives the click. Hold Ctrl, Alt+Tab away, release Ctrl, come back while output streams: no underline appears.
+
+## 9. Review fixes
+
+- [x] 9.1 Test (Red) then fix: a detected `file://` candidate is confirmed by the resolver like a path (`src/components/terminal/linkTarget.ts`, `linkTarget.test.ts`) and free shells detect URLs only.
+- [x] 9.2 Test (Red) then fix: a dirty tab of the same file in any session is activated instead of opening a second editor (`src/lib/openFileTab.ts`, `openFileTab.test.ts`); design D8 updated with the fallback id and the cross-session rule.
+- [x] 9.3 Tests: `openFileTab` `taken` branch, `wordRangeIn` (`wordRange.ts`, `wordRange.test.ts`), repeated Ctrl+click on the same line (`openFileTabRepeat.test.ts`), free shell filter.
+- [x] 9.4 Nits: Ctrl state from the event type, no repaint when the hover spans did not change (`spansEqual`), removed unused `LinkHover.osc8Uri`.
 
 
-## 9. Security review fixes
+## 10. Security review fixes
 
-- [x] 9.1 Test (Red) then fix: `resolve_terminal_path_in` rejects `//` and backslash-UNC prefixes and checks absolute paths and the cwd hint against the base by text before `canonicalize` (`src-tauri/src/commands/terminal_links.rs`, `terminal_links_security_tests.rs`); delta spec updated.
+- [x] 10.1 Test (Red) then fix: `resolve_terminal_path_in` rejects `//` and backslash-UNC prefixes and checks absolute paths and the cwd hint against the base by text before `canonicalize` (`src-tauri/src/commands/terminal_links.rs`, `terminal_links_security_tests.rs`); delta spec updated.

@@ -72,6 +72,7 @@ interface CodeEditorProps {
   readOnly?: boolean;
   /// 1-based line to reveal + select on open (deep-link `open-file?line=N`).
   gotoLine?: number | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = null }: CodeEditorProps) {

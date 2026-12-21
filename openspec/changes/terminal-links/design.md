@@ -159,3 +159,13 @@ flowchart TD
 ## Open Questions
 
 None blocking. Reversible defaults chosen: outside-workspace paths are not links, `file://` opens in the app, the miss cache lasts 5 seconds.
+
+## Revision 1: file tabs report their unsaved edits (2026-12-21)
+
+The close checks found a typed, unsaved edit in a file tab moved to the clicked line (task 8.11, was 7.11). D8 relies on the tab's `dirty` flag, but nothing set it for file tabs: `CodeEditor` (`src/components/editor/CodeEditor.tsx`) has no dirty output, and `RightPanel.tsx` wires `setDirtyAction` only for spec tabs (`SpecContentWrapper`). Every file tab stayed `dirty: false`, so `openFileTab` and `openTabAction` treated an edited tab as clean, merged the new `line`, and the `gotoLine` change rebuilt the editor at line 30 (the stash kept the text, so only the line was wrong). `tab.list` showed `dirty: false` for the same reason.
+
+Decision: `CodeEditor` gains `onDirtyChange(dirty)`. It keeps the content last read from disk or last written as a baseline, as a CodeMirror `Text`, in a ref keyed by `sessionId::filePath` like the stash, so a rebuild for a theme swap or a `gotoLine` change keeps it. An update listener compares the document with the baseline (`Text.eq`) on every document change and reports only transitions. A save sets the baseline to the document it wrote once the write succeeds, then reports the comparison with the current document, so typing during the write stays dirty. `RightPanel` renders file tabs through a small wrapper that forwards the report to `setDirtyAction`, the same path spec tabs use. The fix is at the source of the flag: `openFileTab`, `openTabAction`, `tab.list` and the tab bar marker all read it already.
+
+Alternatives: (a) have `openFileTab` ask the mounted editor whether it holds edits. Rejected: a second source of truth next to the store flag, and the tab bar, `tab.list` and the close confirmation would still be wrong. (b) Compare the whole document as a string on each keystroke. Rejected for `Text.eq`, which stops at the first differing chunk and avoids building a string per change. (c) Mark dirty on any change and clean only on save. Rejected: undoing back to the saved text would keep the tab dirty.
+
+Risk: a file tab with unsaved edits now follows the existing dirty-tab rules of spec tabs: the tab bar shows the unsaved dot instead of the close button, and the close action (Ctrl+W, `tab.close` without `discard`) refuses it until the user saves or undoes the edit. Before, closing it dropped the edit without a word. Recorded for the walk.

@@ -4,3 +4,8 @@
 {"type": "finding", "id": "VER1-4", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-20T21:49:35", "severity": "nit", "title": "src-tauri/src/pty_launch_rename_input_tests.rs — `usize::is_multiple_of` needs a recent stable toolchain. Verdict: CI uses latest stable, fine."}
 {"type": "finding", "id": "VER1-5", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-20T21:49:35", "severity": "nit", "title": "src-tauri/src/pty.rs:3495 — the `note_input` lock-order comment remains valid in `terminal_scroll_inner` only. The button path no longer needs it, and it was removed correctly."}
 {"type": "run", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-20T21:49:35", "verdict": "PASS", "findings": 5}
+{"type": "verdict", "id": "VER1-1", "verdict": "fixed", "note": "comment states the WHY", "commit": "14c7e85a", "at": "2026-12-20T21:50:20"}
+{"type": "verdict", "id": "VER1-2", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
+{"type": "verdict", "id": "VER1-3", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
+{"type": "verdict", "id": "VER1-4", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
+{"type": "verdict", "id": "VER1-5", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}

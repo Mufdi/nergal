@@ -1,38 +1,48 @@
 {
- "tier": "M",
- "ceremony": "standard",
- "risk_tier": "low",
- "spec_target": "terminal-wezterm",
- "tracker": {
-  "system": "linear",
-  "id": "FRI-684",
-  "pending": []
- },
- "validation": "validated",
- "planning_only": false,
- "iprev": {
-  "rounds": 3,
-  "verdict": "REVISE-capped"
- },
- "interview_answers": {
-  "text_blink_sgr5_6": "out of scope; listed as not supported in terminal-capabilities",
-  "cursor_blink_period_ms": 530,
-  "cursor_blink_focus": "only while the pane has input focus; unfocused is steady solid (today's paintCursor has no hollow variant)",
-  "reduced_motion": "prefers-reduced-motion: reduce disables blink",
-  "dim_rendering": "foreground at alpha 0.5",
-  "default_cursor": "Default and DECSCUSR 0 map to steady block (today's behavior)",
-  "payload": "new cell fields skipped when default; frontend treats missing as default",
-  "hidden_cells": "no glyph and no decorations, background still paints"
- },
- "events": [
-  {
-   "ts": "2026-12-09T23:07:59Z",
-   "type": "iprev-cap",
-   "note": "3 rounds, all findings of round 3 applied without re-review"
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "terminal-wezterm",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-684",
+    "pending": []
   },
-  {
-   "ts": "2026-12-09T23:07:59Z",
-   "type": "validated"
-  }
- ]
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE-capped"
+  },
+  "interview_answers": {
+    "text_blink_sgr5_6": "out of scope; listed as not supported in terminal-capabilities",
+    "cursor_blink_period_ms": 530,
+    "cursor_blink_focus": "only while the pane has input focus; unfocused is steady solid (today's paintCursor has no hollow variant)",
+    "reduced_motion": "prefers-reduced-motion: reduce disables blink",
+    "dim_rendering": "foreground at alpha 0.5",
+    "default_cursor": "Default and DECSCUSR 0 map to steady block (today's behavior)",
+    "payload": "new cell fields skipped when default; frontend treats missing as default",
+    "hidden_cells": "no glyph and no decorations, background still paints"
+  },
+  "events": [
+    {
+      "ts": "2026-12-09T23:07:59Z",
+      "type": "iprev-cap",
+      "note": "3 rounds, all findings of round 3 applied without re-review"
+    },
+    {
+      "ts": "2026-12-09T23:07:59Z",
+      "type": "validated"
+    },
+    {
+      "ts": "2026-12-21T18:20:00",
+      "type": "harness-issue",
+      "note": "Installed playwright-cli expects webkit-2412/chrome builds absent from the cache (cache: chromium-1247; webkit-2368 lacks libavif.so.13); worked around with playwright-core + explicit chromium executablePath."
+    },
+    {
+      "ts": "2026-12-21T18:20:00",
+      "type": "harness-issue",
+      "note": "R1 regression misclassified as pre-existing from a code-level A/B of fontAtlas.ts in a synthetic setup; the trigger depends on runtime atlas content, so classification needs observed behaviour on main."
+    }
+  ]
 }

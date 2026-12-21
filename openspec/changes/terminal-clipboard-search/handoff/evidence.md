@@ -92,3 +92,5 @@ Task numbers: the new group 8 sits before Verification, so the former 8.x to 12.
 - Red b38fd21e: `pty_scroll_on_input_tests.rs` 4 failed by assertion (offset stayed 30) for an agent pane key, a shell pane key, a direct Shift+Enter write and a paste; the offset-0 guard passed. Lock 6d4c885d. All 5 pass after the fix 11fb41b0.
 - Gates after the fix: tsc clean; pnpm test 318 files, 2755 passed; clippy --all-targets clean; cargo test 4842 passed, 6 ignored; fmt clean; 278 `.red-tests` entries match.
 - Left for the orchestrator: 8.3 re-check on the installed deb.
+
+Task 9.5 (triple click; numbered 8.5 before the walk fix round 6 renumbering): verified in the close checks of 2026-12-21 on the installed deb e7bf916a: a triple click on a 4-row wrapped 280-character URL in a free shell pane puts the whole line on the clipboard as one line (read through GTK); a double click still selects one word; in htop (mouse-reporting alternate screen; vim is not installed) the first clicks reach htop and the row is selected and copied.

@@ -37,10 +37,10 @@
 
 - [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
 - [x] 7.2 `npx tsc --noEmit` and `pnpm test` (no frontend file changes expected; confirm the diff touches none)
-- [ ] 7.3 Manual, Claude Code session: type text (Shift+Space, capitalised Spanish letters), Enter, Shift+Enter inserts a newline, Ctrl+Enter sends now, Alt+Enter, Shift+Tab cycles the mode, `@ # [ ] { } ~` type correctly (AltGr), Ctrl+G opens the external editor (nano: Ctrl+X and Ctrl+O work) and returns the draft, Ctrl+Z suspends, Ctrl+C works in the shell and `fg` returns, Escape interrupts, Ctrl+Backspace deletes a word, Ctrl+C, arrows and history. If Shift+Enter fails, apply the fallback of design D5 and record it.
-- [ ] 7.4 Manual, Codex session: Ctrl+Z then `fg`, type, Enter, Shift+Enter, Esc, Ctrl+C, Ctrl+T (alternate screen), arrows.
-- [ ] 7.5 Manual, plain bash: Ctrl+Backspace deletes a word, Ctrl+C, Alt+b and Alt+f move by word, Shift+Enter, Ctrl+Enter.
-- [ ] 7.6 Manual, kill switch: start the app with `NERGAL_DISABLE_KITTY_KEYBOARD=1`; a Claude Code session behaves as before this change.
-- [ ] 7.7 Manual, leftovers: after `/exit` of Claude Code, in the same shell, Ctrl+C, Ctrl+R and Ctrl+Backspace work (the invariant `shell_after_agent`; D8 guarantees it even if the agent does not reset modifyOtherKeys). Then `kill -9` a Claude Code process, observe Ctrl+C breaks, run `reset`, confirm it recovers.
+- [x] 7.3 Manual, Claude Code session: type text (Shift+Space, capitalised Spanish letters), Enter, Shift+Enter inserts a newline, Ctrl+Enter sends now, Alt+Enter, Shift+Tab cycles the mode, `@ # [ ] { } ~` type correctly (AltGr), Ctrl+G opens the external editor (nano: Ctrl+X and Ctrl+O work) and returns the draft, Ctrl+Z suspends, Ctrl+C works in the shell and `fg` returns, Escape interrupts, Ctrl+Backspace deletes a word, Ctrl+C, arrows and history. If Shift+Enter fails, apply the fallback of design D5 and record it.
+- [x] 7.4 Manual, Codex session: Ctrl+Z then `fg`, type, Enter, Shift+Enter, Esc, Ctrl+C, Ctrl+T (alternate screen), arrows.
+- [x] 7.5 Manual, plain bash: Ctrl+Backspace deletes a word, Ctrl+C, Alt+b and Alt+f move by word, Shift+Enter, Ctrl+Enter.
+- [x] 7.6 Manual, kill switch: start the app with `NERGAL_DISABLE_KITTY_KEYBOARD=1`; a Claude Code session behaves as before this change.
+- [x] 7.7 Manual, leftovers: after `/exit` of Claude Code, in the same shell, Ctrl+C, Ctrl+R and Ctrl+Backspace work (the invariant `shell_after_agent`; D8 guarantees it even if the agent does not reset modifyOtherKeys). Then `kill -9` a Claude Code process, observe Ctrl+C breaks, run `reset`, confirm it recovers.
 - [x] 7.8 Record the probe results of nvim or helix in `handoff/evidence.md` when one is installed; otherwise note that neither was available.
 - [x] 7.9 Audit added comments (WHY only) and scan the change dir and untracked files for real machine paths.

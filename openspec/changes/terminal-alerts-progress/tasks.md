@@ -37,8 +37,8 @@
 - [x] 6.1 Test (Red): in `src/components/terminal/terminalProgressBar.test.ts` assert `progressBarModel` for normal 40 (width 40, `ariaNow` 40, primary class), error 60 (destructive class), paused 30 (warning class), indeterminate (stripe class, no `ariaNow`); `paneTerminalKey` for an agent pane and a free shell pane, and `auxTermKey("S1", "x1") == "S1::x1"`.
 - [x] 6.2 Implement `src/components/terminal/TerminalProgressBar.tsx`, `paneTerminalKey` and the reduced-motion rule in `src/styles/globals.css`.
 - [x] 6.3 Render the bar on `SessionRow.tsx` (from `rowProgress`) and `TerminalPane.tsx` (own terminal key only, placement per design D7) and on the quake shell tab chip in `src/components/quake/QuakeTerminal.tsx` (key `auxTermKey`); render the bell glow on `SessionRow.tsx` through the existing `data-session-glow` span.
-- [ ] 6.4 Screenshot check: sidebar row and pane header with normal, error, paused and indeterminate bars, a glowing background row, a quake-shell bar that shows on its tab chip and the row but not on the agent pane header, against the specs "Terminal progress bar" and "Bell glow on an inactive session row".
-- [ ] 6.5 Screenshot check: a single pane and a fullscreen pane with a bar (no frame drawn) cover only 2 px of the last row.
+- [x] 6.4 Screenshot check: sidebar row and pane header with normal, error, paused and indeterminate bars, a glowing background row, a quake-shell bar that shows on its tab chip and the row but not on the agent pane header, against the specs "Terminal progress bar" and "Bell glow on an inactive session row".
+- [x] 6.5 Screenshot check: a single pane and a fullscreen pane with a bar (no frame drawn) cover only 2 px of the last row.
 
 ## 7. Docs
 
@@ -48,14 +48,14 @@
 
 - [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
 - [x] 8.2 `npx tsc --noEmit` and `pnpm test`
-- [ ] 8.3 Manual, in a quake shell: `printf '\033]9;Build finished\007'`, `printf '\033]777;notify;Deploy;Done\007'`, `printf '\033]99;;Hello\033\\'`. With the window unfocused and level `waiting`, one desktop notification each; none while the window is focused; none at level `none`.
-- [ ] 8.4 Manual: `for i in $(seq 20); do printf '\033]9;x\007'; done` shows two notifications at most; `printf '\033]9;Step 1\007'; sleep 1; printf '\033]9;Build finished\007'` shows both.
-- [ ] 8.5 Manual: `printf '\033]9;9;/tmp\007'` and `printf '\033]9;12\007'` show nothing.
-- [ ] 8.6 Manual: a notification whose text is `--urgency=critical` shows as plain text with normal urgency.
-- [ ] 8.7 Manual: `printf '\033]9;4;1;40\007'` in a quake shell draws 40 percent on the quake shell tab chip and the row, none on the agent pane header; `;2;` red, `;4;` yellow, `;3;` stripe, `;0;` removes; a steady `99` repeated every 2 s stays past 15 s; with no update it clears after 15 s; closing the shell clears it; ending an agent terminal (exit its agent) clears its bar too.
-- [ ] 8.8 Manual: with session B in the background, `sleep 3; printf '\a'` in a shell of B makes its row glow for 10 s; activating B clears it; a bell in the active session does nothing.
-- [ ] 8.9 Manual: run Claude Code in a session, record in `handoff/evidence.md` whether it emits OSC 9;4 or OSC toasts (design D9) and that no duplicate notification appears. Run Codex, trigger an approval request and confirm one notification. Let a Codex turn end with the window unfocused and record whether `idle` and the OSC 9 `program` notification both show (design Risks); record it in `handoff/evidence.md`.
-- [ ] 8.10 Manual: a notification body `a & <b>x</b>` shows as that literal text.
+- [x] 8.3 Manual, in a quake shell: `printf '\033]9;Build finished\007'`, `printf '\033]777;notify;Deploy;Done\007'`, `printf '\033]99;;Hello\033\\'`. With the window unfocused and level `waiting`, one desktop notification each; none while the window is focused; none at level `none`.
+- [x] 8.4 Manual: `for i in $(seq 20); do printf '\033]9;x\007'; done` shows two notifications at most; `printf '\033]9;Step 1\007'; sleep 1; printf '\033]9;Build finished\007'` shows both.
+- [x] 8.5 Manual: `printf '\033]9;9;/tmp\007'` and `printf '\033]9;12\007'` show nothing.
+- [x] 8.6 Manual: a notification whose text is `--urgency=critical` shows as plain text with normal urgency.
+- [x] 8.7 Manual: `printf '\033]9;4;1;40\007'` in a quake shell draws 40 percent on the quake shell tab chip and the row, none on the agent pane header; `;2;` red, `;4;` yellow, `;3;` stripe, `;0;` removes; a steady `99` repeated every 2 s stays past 15 s; with no update it clears after 15 s; closing the shell clears it; ending an agent terminal (exit its agent) clears its bar too.
+- [x] 8.8 Manual: with session B in the background, `sleep 3; printf '\a'` in a shell of B makes its row glow for 10 s; activating B clears it; a bell in the active session does nothing.
+- [x] 8.9 Manual: run Claude Code in a session, record in `handoff/evidence.md` whether it emits OSC 9;4 or OSC toasts (design D9) and that no duplicate notification appears. Run Codex, trigger an approval request and confirm one notification. Let a Codex turn end with the window unfocused and record whether `idle` and the OSC 9 `program` notification both show (design Risks); record it in `handoff/evidence.md`.
+- [x] 8.10 Manual: a notification body `a & <b>x</b>` shows as that literal text.
 - [x] 8.11 Audit added comments (WHY only) and scan the change dir and untracked files for real machine paths.
 
 ## 9. Review fixes

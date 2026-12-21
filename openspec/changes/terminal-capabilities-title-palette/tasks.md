@@ -24,7 +24,7 @@
 - [x] 3.2 Add `programTitle`, `paneLabelParts` and `src/stores/terminalTitles.ts`.
 - [x] 3.3 Feed the store from `applyUpdate` through `programTitleTarget` and clear it in `destroy` in `src/components/terminal/terminalService.ts`.
 - [x] 3.4 Render the secondary title in `src/components/terminal/TerminalPane.tsx` with its own tooltip and the strict-priority classes of design D3 (name `ml-1.5 min-w-0 truncate`, row gap removed, title wrapper `min-w-0 flex-[1_1_0px] overflow-hidden` with the separator margin inside).
-- [ ] 3.5 Screenshot check: pane label vs the `Pane session label` requirement: muted title after the name, "A fitting name is never truncated by the title" (`feature-login-refactor` plus `vim`), a 60-character name in a pane at the minimum width (ellipsis inside the label, no overflow past the dot), "Long title truncates before the name", and a name wider than the label hides the title and ends with an ellipsis inside the label without overflowing the tab.
+- [x] 3.5 Screenshot check: pane label vs the `Pane session label` requirement: muted title after the name, "A fitting name is never truncated by the title" (`feature-login-refactor` plus `vim`), a 60-character name in a pane at the minimum width (ellipsis inside the label, no overflow past the dot), "Long title truncates before the name", and a name wider than the label hides the title and ends with an ellipsis inside the label without overflowing the tab.
 
 ## 4. Capabilities spec
 
@@ -37,7 +37,7 @@
 - [x] 5.2 `npx tsc --noEmit`
 - [x] 5.3 `pnpm test`
 - [x] 5.4 `openspec validate terminal-capabilities-title-palette` passes after the 4.1 edits.
-- [ ] 5.5 Manual walk: switch between `v1-light`, Dracula and the default dark theme with `ls --color` and a git diff open in a session; the 16 colors change at once, including text already on screen. In a session run `printf '\e]2;Fix login\e\\'`; the label shows the session name then `Fix login` muted, and a long title truncates with a tooltip. Rename the session and confirm the title stays and the name changes. Run `printf '\e]4;1;rgb:11/22/33\e\\'` and then `printf '\e[31mx\e[0m'`: the `x` draws with the app color; switch themes and confirm that session keeps its palette (known limit).
+- [x] 5.5 Manual walk: switch between `v1-light`, Dracula and the default dark theme with `ls --color` and a git diff open in a session; the 16 colors change at once, including text already on screen. In a session run `printf '\e]2;Fix login\e\\'`; the label shows the session name then `Fix login` muted, and a long title truncates with a tooltip. Rename the session and confirm the title stays and the name changes. Run `printf '\e]4;1;rgb:11/22/33\e\\'` and then `printf '\e[31mx\e[0m'`: the `x` draws with the app color; switch themes and confirm that session keeps its palette (known limit).
 - [x] 5.6 Scan the change directory for machine-specific absolute paths (the global git-local-path-check hook does it on commit) and audit added code comments for WHY-only.
 
 ## 6. Review fixes

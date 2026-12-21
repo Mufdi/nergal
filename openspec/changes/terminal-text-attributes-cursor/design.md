@@ -132,3 +132,14 @@ No data migration. The frontend tolerates missing fields, including cursor `shap
 ## Open Questions
 
 None blocking. Reversible defaults chosen: 530 ms blink period, no blink when unfocused, no blink under reduced motion, dim alpha 0.5.
+
+## Revision 1: A cached glyph is clipped to its slot (FRI-710, walk 2026-12-21)
+
+**What changed.** In the walk of 2026-12-21 the user saw a small dot or hook under some letters in the terminal (`ẹ`, `ṇ`, `ṛ`), only on some instances of a letter, and ruled it a regression of this batch. The cause is in the glyph cache: a normal-width glyph drawn at its natural size is filled without a clip, so ink a font places outside the 8 x 16 px cell at DPR 1 (the accent of `É Á Ñ`, the strokes of `│ ⎿`, the block elements `▐ ▛ █`) lands in the slot above or below in the cache. Every later copy of the glyph cached there carries the mark. The unclipped draw predates the batch; the batch changes which variants enter the cache and in which order (theme ANSI palette, dim as a separate foreground, the span in the key), which is why the marks now land on common letters.
+
+**Decision.** Every rasterization runs inside one save, rect, clip and restore around the slot box (cell width times span, by cell height), for the normal, scaled and wide paths alike. The copy to the screen already reads only the slot box, so the cut ink was never visible on its own glyph; the clip only stops it from reaching the neighbor.
+
+**Alternatives considered.**
+- Leave a one-cell gutter between slots: doubles the cache size and still fails for glyphs whose ink exceeds a full cell.
+- Clear the neighbor after each draw: erases pixels of glyphs already cached there.
+- Draw the overflow onto the screen (some terminals let accents overlap the row above): out of scope; the copy is cell-sized and the row above would be painted over by its own update.

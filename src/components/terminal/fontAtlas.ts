@@ -189,6 +189,12 @@ export class FontAtlas {
 
     const widthPx = slotWidthPx(span, this.metrics.cellWidth);
     this.ctx.clearRect(slot.x, slot.y, widthPx, this.metrics.cellHeight);
+    // Fonts ink outside the cell (accents on capitals, box strokes); unclipped,
+    // that ink lands in the neighbor slot and marks every copy of its glyph.
+    this.ctx.save();
+    this.ctx.beginPath();
+    this.ctx.rect(slot.x, slot.y, widthPx, this.metrics.cellHeight);
+    this.ctx.clip();
     this.ctx.fillStyle = fg;
     if (span === 2 && isWideCell(ch)) {
       // Two cell-widths is enough room for a full pxSize emoji square,
@@ -206,22 +212,18 @@ export class FontAtlas {
       this.ctx.font = style;
       const scale = glyphFitScale(this.ctx.measureText(ch).width, widthPx);
       if (scale < 1 || span === 2) {
-        this.ctx.save();
-        this.ctx.beginPath();
-        this.ctx.rect(slot.x, slot.y, widthPx, this.metrics.cellHeight);
-        this.ctx.clip();
         this.ctx.translate(slot.x + widthPx / 2, slot.y + this.metrics.cellHeight / 2);
         this.ctx.scale(scale, scale);
         this.ctx.textBaseline = "middle";
         this.ctx.textAlign = "center";
         this.ctx.fillText(ch, 0, 0);
-        this.ctx.restore();
       } else {
         this.ctx.textBaseline = "alphabetic";
         this.ctx.textAlign = "start";
         this.ctx.fillText(ch, slot.x, slot.y + this.metrics.baseline);
       }
     }
+    this.ctx.restore();
 
     this.slots.set(key, slot);
     return slot;

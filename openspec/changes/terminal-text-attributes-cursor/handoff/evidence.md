@@ -27,3 +27,8 @@ Deviations from the plan:
 - Nit 5: `src-tauri/src/terminal/types.rs` doc comment no longer promises bitflags (D1 chose separate fields).
 - Nit 1: tasks 1.1, 1.4, 2.1, 2.3, 2.5, 2.7 marked `[x]` after confirming the tests exist (session.rs, differ.rs, session_placeholder_tests.rs, textDecorations/cursorBlink/repaintRows/entryLifecycle tests).
 - Verification: tsc clean; vitest src/components/terminal 194 files / 2021 tests passed.
+
+## Revision 1: glyph cache clip (FRI-710, 2026-12-21)
+- User ruling in the walk of 2026-12-21: the dot or hook under some letters is a regression of the batch; mechanism in design Revision 1.
+- 4.1 Red: `src/components/terminal/fontAtlasRasterize.test.ts` ("Normal glyph stays in its slot", "Scaled and wide glyphs stay in their slots"), recording 2D context; both fail by assertion before the fix (the normal and the wide `fillText` ran with no clip). New file because `fontAtlas.test.ts` is locked by terminal-links. Locked here.
+- 4.2 Green: `FontAtlas.rasterize` wraps every path in one save, rect, clip and restore around the slot box. Checks: tsc clean; vitest 314 files / 2749 tests passed (before the file move; 4 fontAtlas tests pass after it); `cargo clippy --all-targets -D warnings` clean (only the known `pulldown-cmark` unused-dependency notice); `cargo test` 4837 passed / 0 failed / 6 ignored; `rtk proxy cargo fmt --check` clean.

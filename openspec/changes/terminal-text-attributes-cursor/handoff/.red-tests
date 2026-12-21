@@ -3,3 +3,4 @@
 194622056b7beae6062586b7c976686b6fc1c53d  src/components/terminal/cursorBlink.test.ts
 e0fbac6516712afdc0337070c74fc226ae48774d  src/components/terminal/repaintRows.test.ts
 ac10711274b908aa82465d5c7adfead448f61a57  src/components/terminal/entryLifecycle.test.ts
+72060afac9200da310b55cf5d512ed2c1313dc18  src/components/terminal/fontAtlasRasterize.test.ts

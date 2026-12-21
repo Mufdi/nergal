@@ -206,3 +206,16 @@ The differ SHALL include `dim`, `strike`, `hidden`, `underline_style` and `under
 - **GIVEN** a differ that emitted a row of an underlined `A` with `underline_color` red
 - **WHEN** the next snapshot holds the same cell with `underline_color` blue
 - **THEN** the update contains that row
+
+### Requirement: A cached glyph never marks another glyph
+Every glyph the terminal caches SHALL paint only inside its own cell box in the glyph cache, whatever its width class (normal, scaled to fit, wide). Ink that a font draws outside the cell (an accent above a capital, a box-drawing stroke, a block element) SHALL be cut at the cell edge, so a glyph cached earlier next to it keeps its own pixels and the screen never shows a dot or hook under an unrelated letter.
+
+#### Scenario: Normal glyph stays in its slot
+- **GIVEN** a glyph cache of 8 x 16 px cells
+- **WHEN** `É` is cached as a normal-width glyph at its natural size
+- **THEN** its text is drawn only while the drawing area is limited to the 8 x 16 px box of its own slot
+
+#### Scenario: Scaled and wide glyphs stay in their slots
+- **GIVEN** a glyph cache of 8 x 16 px cells
+- **WHEN** a Nerd Font symbol wider than the cell is cached scaled to fit, and an emoji is cached as a wide glyph
+- **THEN** each is drawn only while the drawing area is limited to its own slot box, 8 x 16 px for the symbol and 16 x 16 px for the emoji

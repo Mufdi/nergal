@@ -56,7 +56,7 @@
 - [ ] 8.8 Manual: with session B in the background, `sleep 3; printf '\a'` in a shell of B makes its row glow for 10 s; activating B clears it; a bell in the active session does nothing.
 - [ ] 8.9 Manual: run Claude Code in a session, record in `handoff/evidence.md` whether it emits OSC 9;4 or OSC toasts (design D9) and that no duplicate notification appears. Run Codex, trigger an approval request and confirm one notification. Let a Codex turn end with the window unfocused and record whether `idle` and the OSC 9 `program` notification both show (design Risks); record it in `handoff/evidence.md`.
 - [ ] 8.10 Manual: a notification body `a & <b>x</b>` shows as that literal text.
-- [ ] 8.11 Audit added comments (WHY only) and scan the change dir and untracked files for real machine paths.
+- [x] 8.11 Audit added comments (WHY only) and scan the change dir and untracked files for real machine paths.
 
 ## 9. Review fixes
 

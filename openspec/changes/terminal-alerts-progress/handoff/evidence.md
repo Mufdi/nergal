@@ -40,3 +40,5 @@ Deviations and notes:
 
 ## Lock ruling (orchestrator, security review)
 - Two assertions in the locked `src/stores/terminalAlertsListener.test.ts` pinned "program title wins", which the security review replaced with "session name prefixes the program title" (anti-impersonation). The spec delta changed accordingly; the edit is accepted and the file re-locked.
+
+Close gates 2026-12-21 (HEAD 76ad82b6): batch-wide comment audit (44 WHAT comment lines removed in 25 files, comment-only; locked test files untouched, 273/273 locks match) and path scan of the diff, the change dirs and untracked files: no real machine path. Gates after it: clippy clean, cargo test 4840/0/6, fmt clean, tsc clean, pnpm test 2749 passed, openspec validate valid for all 12 changes.

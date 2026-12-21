@@ -78,3 +78,10 @@
 ## 10. Security review fixes
 
 - [x] 10.1 Test (Red) then fix: an OSC 52 write raises "<session name> wrote to the clipboard" and dedupes per writer, apart from the user copy toast (`src/stores/terminalClipboard.ts`, `src/stores/hooks.ts`, `terminalClipboardWriter.test.ts`); delta spec of `terminal-wezterm` updated.
+
+## 11. Frontend review fixes
+
+- [ ] 11.1 Test (Red): "Enter on a focused button activates it", plus Enter during IME composition does not navigate, against the find bar key mapping (the target and `isComposing` decide).
+- [ ] 11.2 Find bar: Enter and Shift+Enter map to next and previous only when the target is the input and no composition is running; on a button Enter keeps its native activation (still stopped from reaching the PTY).
+- [ ] 11.3 Screenshot check: the four find bar buttons show the project focus ring when Tab-cycled (`:focus` based, WebKitGTK), and the bar never grows past its pane (`max-w` from the pane, input `min-w-0 flex-1`).
+

@@ -117,13 +117,20 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 16.2 `confirmKeyAction` returns `"none"` for plain Enter when `enterConfirms === false`; `ConfirmHost.tsx` drops the `enter` chip from Cancel; doc comments updated.
 - [x] 16.3 `docs/patterns.md` confirm modals paragraph: Enter does nothing, `esc` cancels, `ctrl+enter` confirms.
 
-## 17. Verification
+## 17. Frontend review fixes
 
-- [x] 17.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [x] 17.2 `npx tsc --noEmit`
-- [x] 17.3 `pnpm test`
-- [x] 17.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 17.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [ ] 17.1 Test (Red): "A row from an earlier day shows its date", against the row time label of the Agent activity view (pure helper taking the entry time and the current time).
+- [ ] 17.2 Agent activity rows: today's rows show the time, earlier rows the date and time; the row tooltip carries the full timestamp and the whole args summary; "Loading agent activity…"; `text-xs` instead of `text-[12px]`.
+- [ ] 17.3 ConfirmHost: the 100 ms lock ticker stops once Allow unlocks and never starts without `confirmDelayMs`; the scrollable body takes keyboard focus (`tabIndex={0}` with the project focus ring) so a long prompt can be read before Ctrl+Enter.
+- [ ] 17.4 Copy: the Settings MCP note says destructive calls "wait for your confirmation" (they accept Ctrl+Enter as well as a click).
+
+## 18. Verification
+
+- [x] 18.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [x] 18.2 `npx tsc --noEmit`
+- [x] 18.3 `pnpm test`
+- [x] 18.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 18.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

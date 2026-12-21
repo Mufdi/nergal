@@ -34,3 +34,6 @@ aa3d9bfae1bad4e7cdb75d10fe1dd9141deee28c  src-tauri/src/browser_agent/engine_too
 ada5ea7c5590eafc5402a15495fcd6e0b95ee67c  src-tauri/src/browser_agent/screenshot_tests.rs
 7b348ea158d97f35ff6281560d110b5a12c36b8c  src-tauri/src/browser_agent/uploads_tests.rs
 2c9615c571a7407326302007e2d57f6e122f4bd1  src/lib/ctl/browserFirstOpen.test.ts
+91e5d7813d0813b5d01e9ae7afcfc4bfe9143f4e  src-tauri/src/browser_agent/evaluate_step_tests.rs
+056873290293a16e2e3de3fd043d1e3a64c319b6  src-tauri/src/browser_agent/upload_names_tests.rs
+401646cd907ab9ef3a9f97bf9c59eadbce8cf270  src-tauri/src/browser_webview/parked_rect_tests.rs

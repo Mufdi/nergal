@@ -111,14 +111,19 @@
 - [x] 16.1 Test (Red): "Scroll and mouse writes dirty the draft", "Wheel and click with mouse reporting on keep the draft empty", "A dirty draft stays dirty after a click", replacing `a_wheel_tick_dirties_the_draft_only_on_the_alt_screen` and `a_mouse_press_dirties_the_draft_only_while_mouse_reporting_is_on` in `src-tauri/src/pty_launch_rename_input_tests.rs`.
 - [x] 16.2 `terminal_scroll_inner` notes an edit only on the alt screen with mouse reporting off; `terminal_mouse_button_inner` notes no edit.
 
-## 17. Verification
+## 17. Frontend review fixes
 
-- [x] 17.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [x] 17.2 `npx tsc --noEmit` and `pnpm test`.
-- [x] 17.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [x] 17.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [x] 17.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
-- [ ] 17.6 Manual walk (real UI), reduced to what needs a human eye:
+- [ ] 17.1 Test (Red): "Escape closes an unarmed palette without reaching the agent" and "Arming the palette moves the focus to its input", plus "Palette opened by an agent ignores Enter" for arrows typed in the terminal.
+- [ ] 17.2 Command palette: while unarmed, Escape is taken in the capture phase (closes the palette, never reaches the terminal) and arrows and Enter are left to the focused element; arming from the shortcut or a click focuses the palette input.
+
+## 18. Verification
+
+- [x] 18.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [x] 18.2 `npx tsc --noEmit` and `pnpm test`.
+- [x] 18.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [x] 18.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [x] 18.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [ ] 18.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.

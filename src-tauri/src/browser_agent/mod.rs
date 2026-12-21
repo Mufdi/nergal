@@ -65,6 +65,8 @@ mod engine_tools_tests;
 #[cfg(test)]
 mod error_tests;
 #[cfg(test)]
+mod evaluate_step_tests;
+#[cfg(test)]
 mod hooks_tests;
 #[cfg(test)]
 mod inject_tests;
@@ -108,6 +110,8 @@ mod shape_tests;
 mod stop_chord_tests;
 #[cfg(test)]
 mod tabs_tests;
+#[cfg(test)]
+mod upload_names_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

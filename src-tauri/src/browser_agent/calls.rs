@@ -79,6 +79,24 @@ pub fn settle_evaluation(text: &str) -> Result<EngineValue, HostError> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallState {
+    Pending,
+    Done,
+    Gone,
+    Failed(HostError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvalStep {
+    Settled(Result<EngineValue, HostError>),
+    Wait,
+}
+
+pub fn evaluation_step(_state: CallState, _take_reply: &str) -> EvalStep {
+    EvalStep::Wait
+}
+
 /// The recorder builds every reply bounded, so a longer one means the page stands in for it.
 pub fn bound_reply(text: String) -> Result<String, HostError> {
     if text.len() > REPLY_LIMIT {

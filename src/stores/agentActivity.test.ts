@@ -24,7 +24,7 @@ vi.mock("./toast", async () => {
 });
 
 import { appStore } from "./jotaiStore";
-import { agentActivityAtom, setupAgentActivityListeners, type AgentActivityEntry } from "./agentActivity";
+import { activityTimeLabel, agentActivityAtom, setupAgentActivityListeners, type AgentActivityEntry } from "./agentActivity";
 import { activePanelViewAtom } from "./rightPanel";
 
 const entry = (id: number, over: Partial<AgentActivityEntry> = {}): AgentActivityEntry & { read_only: boolean } => ({
@@ -112,5 +112,25 @@ describe("agent activity listeners", () => {
     expect(toasts[toasts.length - 1]?.message).toContain("denied a worktree request");
     expect(toasts[toasts.length - 1]?.description).toContain("api-fix");
     expect(toasts[toasts.length - 1]?.description).toContain("R1");
+  });
+});
+
+describe("activityTimeLabel", () => {
+  it("A row from an earlier day shows its date", () => {
+    const ts = new Date(2026, 11, 19, 14, 5, 9).getTime();
+    const now = new Date(2026, 11, 20, 10, 0, 0).getTime();
+    expect(activityTimeLabel(ts, now)).toBe("2026-12-19 14:05:09");
+  });
+
+  it("a row from today shows the time only", () => {
+    const ts = new Date(2026, 11, 20, 9, 0, 0).getTime();
+    const now = new Date(2026, 11, 20, 10, 0, 0).getTime();
+    expect(activityTimeLabel(ts, now)).toBe("09:00:00");
+  });
+
+  it("a row from just before midnight is dated once the day rolled over", () => {
+    const ts = new Date(2026, 11, 19, 23, 59, 59).getTime();
+    const now = new Date(2026, 11, 20, 0, 0, 1).getTime();
+    expect(activityTimeLabel(ts, now)).toBe("2026-12-19 23:59:59");
   });
 });

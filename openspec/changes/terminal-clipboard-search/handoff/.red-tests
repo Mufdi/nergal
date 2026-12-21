@@ -10,3 +10,5 @@ da70e308e6b3946e3cee8c8fb646659fdf9f07b7  src/components/terminal/mouseUpAction.
 54ce03477c5405128a9ddf54cb33d33651df70f6  src/components/terminal/findPaint.test.ts
 e65c918541762accb05d3225b6734beedc9473a8  src/components/terminal/terminalFind.test.ts
 9740a4d6abe4a210d0bf0e6dba1178f76b0c0501  src/stores/terminalFindShortcut.test.ts
+78b25a9b8da3ace21a533809613bf698aff68e41  src/components/terminal/findBarEvent.test.ts
+3eaca7e870c42686e8602d46197fe4d88cb59cae  src/components/terminal/findBarEventReview.test.ts

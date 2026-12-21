@@ -31,6 +31,12 @@ type ActivityEvent = AgentActivityEntry & { read_only: boolean };
 const PAGE_SIZE = 200;
 const MAX_ENTRIES = 1000;
 
+export function activityTimeLabel(tsMs: number, _nowMs: number): string {
+  const d = new Date(tsMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export const agentActivityAtom = atom<AgentActivityEntry[]>([]);
 export const agentActivityLoadingAtom = atom(false);
 

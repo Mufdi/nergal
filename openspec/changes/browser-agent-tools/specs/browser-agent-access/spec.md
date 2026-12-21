@@ -567,6 +567,12 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **WHEN** the agent calls `browser_screenshot`
 - **THEN** the call SHALL return a non-blank image and the right panel SHALL keep showing the Git panel
 
+#### Scenario: A page with the panel collapsed keeps its size
+- **GIVEN** the agent's tab was last shown at 712 by 1186 CSS pixels and the user then collapsed the right panel
+- **WHEN** the agent calls `browser_evaluate` with `{"code":"return innerWidth + 'x' + innerHeight"}` and then `browser_screenshot`
+- **THEN** the result SHALL be `712x1186` and the screenshot SHALL be 712 by 1186
+- **AND** a tab never shown SHALL lay out at 1280 by 800
+
 #### Scenario: Engine snapshot fails
 - **GIVEN** the engine reports an error for the snapshot
 - **WHEN** the agent calls `browser_screenshot`
@@ -579,6 +585,10 @@ The runtime SHALL run each action in the page synchronously and SHALL return `{o
 - **GIVEN** an `input[type=file]` `e7` and the file `/work/report.pdf` of 20 KiB
 - **WHEN** the agent calls `browser_upload` with `{"ref":"e7","paths":["/work/report.pdf"]}`
 - **THEN** the chooser SHALL be answered with that path, the result SHALL be `{ok:true, attached:1, names:["report.pdf"]}` and the page `files[0].name` SHALL be `report.pdf`
+
+#### Scenario: An input without multiple names only the attached file
+- **WHEN** the agent calls `browser_upload` with `a.txt` and `b.txt` on an `input[type=file]` without `multiple`
+- **THEN** the result SHALL be `{ok:true, attached:1, names:["a.txt"]}`
 
 #### Scenario: A file swapped for a symlink after validation is not read
 - **GIVEN** `/work/report.pdf` passed validation and was then replaced by a symlink to a file under `<home>/.ssh`
@@ -811,6 +821,12 @@ The system SHALL record `console.log`, `console.info`, `console.warn`, `console.
 - **GIVEN** a page that replaces `JSON.parse`, `Error.prototype.toString` and the getter of `document.title`, where the getter throws an error whose message has 5e8 characters
 - **WHEN** the agent calls `browser_evaluate` with `{"code":"return document.title"}` and then `browser_console`
 - **THEN** the error SHALL leave the page as a string of at most 4 KiB starting with `script error: `, and the console read SHALL come from `window.__nergalConsole` and not from any object the page names
+
+#### Scenario: A page that breaks Promise.prototype.then does not break evaluate
+- **GIVEN** a page script replaced `Promise.prototype.then` with a function that returns `this` and never calls its callbacks
+- **WHEN** the agent calls `browser_evaluate` with `{"code":"return 1+1"}` and then `browser_console`
+- **THEN** `browser_evaluate` SHALL return `result: 2` and `browser_console` SHALL return the page's entries
+- **AND** neither call SHALL return `page_unresponsive`
 
 #### Scenario: A CSP page does not block evaluate
 - **GIVEN** a page served with `Content-Security-Policy: script-src 'self'`

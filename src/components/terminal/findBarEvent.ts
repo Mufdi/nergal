@@ -12,7 +12,10 @@ export function isFindBarEvent(target: EventTarget | null): boolean {
 
 export type FindBarKeyAction = "next" | "previous" | "close" | "cycle" | null;
 
-export function findBarKeyAction(e: { code: string; shiftKey: boolean }): FindBarKeyAction {
+export function findBarKeyAction(
+  e: { code: string; shiftKey: boolean; isComposing?: boolean },
+  _onInput: boolean,
+): FindBarKeyAction {
   switch (e.code) {
     case "Enter":
     case "NumpadEnter":

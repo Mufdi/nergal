@@ -48,7 +48,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
 
   function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
-    const action = findBarKeyAction(e);
+    const action = findBarKeyAction(e, true);
     if (action === null) return;
     e.preventDefault();
     if (action === "close") onClose();

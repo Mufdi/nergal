@@ -685,7 +685,7 @@ A destructive call SHALL show the user what it acts on in readable words, not on
 
 ### Requirement: An agent cannot hand the next keystroke of the user to an approval surface
 
-`focus-worktree-gate` SHALL be `excluded` (replaced by `worktree.list` and `worktree.approve`). `palette.set open=true` SHALL open the command palette unarmed: its input SHALL NOT take focus, `Enter` SHALL NOT run an action, and the palette shortcut or a click on the input SHALL arm it. A new worktree request SHALL show and highlight the gate without moving the keyboard focus; the user enters it with the `focus-worktree-gate` shortcut or a click. When the queue empties, focus SHALL return to the terminal only if the gate held it.
+`focus-worktree-gate` SHALL be `excluded` (replaced by `worktree.list` and `worktree.approve`). `palette.set open=true` SHALL open the command palette unarmed: its input SHALL NOT take focus, `Enter` SHALL NOT run an action, and the palette shortcut or a click on the input SHALL arm it and move the keyboard focus to its input. While unarmed, the arrow keys and `Enter` typed where the focus is SHALL NOT move or run anything in the palette, and `Escape` SHALL close the palette without reaching the terminal. A new worktree request SHALL show and highlight the gate without moving the keyboard focus; the user enters it with the `focus-worktree-gate` shortcut or a click. When the queue empties, focus SHALL return to the terminal only if the gate held it.
 
 #### Scenario: Focus shortcut of the gate is not agent-facing
 
@@ -696,6 +696,18 @@ A destructive call SHALL show the user what it acts on in readable words, not on
 
 - **WHEN** an agent runs `palette.set open=true` and the user presses `Enter`
 - **THEN** no action SHALL run and the palette SHALL stay open until the user arms or closes it
+
+#### Scenario: Escape closes an unarmed palette without reaching the agent
+
+- **GIVEN** an agent ran `palette.set open=true` while the keyboard focus is in a session terminal
+- **WHEN** the user presses `Escape`
+- **THEN** the palette SHALL close and the terminal SHALL receive no input
+
+#### Scenario: Arming the palette moves the focus to its input
+
+- **GIVEN** an agent ran `palette.set open=true` while the keyboard focus is in a session terminal
+- **WHEN** the user presses the palette shortcut and then types `the`
+- **THEN** the palette input SHALL read `the` and the terminal SHALL receive no input
 
 #### Scenario: A new request does not take the keyboard
 

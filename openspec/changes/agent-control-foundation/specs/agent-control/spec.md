@@ -396,7 +396,7 @@ The system SHALL record every `ctl` call in the SQLite table `agent_activity`, a
 
 ### Requirement: Activity toast and Agent activity view
 
-The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivity`, singleton) that lists the log newest first with time, caller label, command, args summary and result. It SHALL load through the Tauri command `agent_activity_list` and SHALL add each new entry from the event `ctl:activity` without a reload. Each executed call of a command that is not read-only SHALL raise a toast titled `Agent: <command>` with the caller label as description and a "View" button that opens the view. A read-only command SHALL raise no toast. A refused call SHALL raise at most one toast per caller label per 30 seconds. The command palette SHALL offer "Open Agent Activity" with no keybinding. The Settings Agent control section SHALL offer an "Open agent activity" button.
+The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivity`, singleton) that lists the log newest first with time, caller label, command, args summary and result. It SHALL load through the Tauri command `agent_activity_list` and SHALL add each new entry from the event `ctl:activity` without a reload. Each executed call of a command that is not read-only SHALL raise a toast titled `Agent: <command>` with the caller label as description and a "View" button that opens the view. A read-only command SHALL raise no toast. A refused call SHALL raise at most one toast per caller label per 30 seconds. The command palette SHALL offer "Open Agent Activity" with no keybinding. The Settings Agent control section SHALL offer an "Open agent activity" button. A row of the current local day SHALL show its time; a row of an earlier day SHALL show its date and time, so a call from yesterday never reads as today's.
 
 #### Scenario: Mutating call toasts
 
@@ -416,6 +416,13 @@ The right panel SHALL offer a tool view "Agent activity" (tab type `agentactivit
 - **GIVEN** agent control is off
 - **WHEN** the same external caller runs three refused commands within 10 seconds
 - **THEN** exactly one toast SHALL show and three entries SHALL be logged
+
+#### Scenario: A row from an earlier day shows its date
+
+- **GIVEN** the log holds an entry logged on 2026-12-19 at 14:05:09 and one logged today at 09:00:00
+- **WHEN** the user opens the Agent activity view on 2026-12-20
+- **THEN** the older row SHALL show the date 2026-12-19 with its time
+- **AND** today's row SHALL show only its time
 
 ### Requirement: Settings commands
 

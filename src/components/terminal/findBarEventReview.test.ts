@@ -10,11 +10,11 @@ import {
 
 describe("find bar key routing", () => {
   it("maps the bar keys by event.code and Shift", () => {
-    expect(findBarKeyAction({ code: "Enter", shiftKey: false })).toBe("next");
-    expect(findBarKeyAction({ code: "NumpadEnter", shiftKey: true })).toBe("previous");
-    expect(findBarKeyAction({ code: "Escape", shiftKey: false })).toBe("close");
-    expect(findBarKeyAction({ code: "Tab", shiftKey: true })).toBe("cycle");
-    expect(findBarKeyAction({ code: "KeyA", shiftKey: false })).toBeNull();
+    expect(findBarKeyAction({ code: "Enter", shiftKey: false }, true)).toBe("next");
+    expect(findBarKeyAction({ code: "NumpadEnter", shiftKey: true }, true)).toBe("previous");
+    expect(findBarKeyAction({ code: "Escape", shiftKey: false }, true)).toBe("close");
+    expect(findBarKeyAction({ code: "Tab", shiftKey: true }, true)).toBe("cycle");
+    expect(findBarKeyAction({ code: "KeyA", shiftKey: false }, true)).toBeNull();
   });
 });
 

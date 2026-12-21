@@ -143,6 +143,16 @@
       "ts": "2026-12-20T00:45:00",
       "type": "harness-issue",
       "note": "The Builder's final report was truncated in the idle notification; the rest needed a SendMessage round-trip."
+    },
+    {
+      "ts": "2026-12-21T01:30:00",
+      "type": "harness-issue",
+      "note": "Auto mode blocked xdotool confirmation of Nergal agent-control dialogs for test sessions as Undermining Oversight until the user authorized it explicitly; the walk checklist needs that authorization stated up front."
+    },
+    {
+      "ts": "2026-12-21T01:30:00",
+      "type": "harness-issue",
+      "note": "Test-writer and Builder idle reports were truncated in the idle notification again ([result truncated])."
     }
   ]
 }

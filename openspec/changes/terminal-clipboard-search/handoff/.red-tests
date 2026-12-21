@@ -14,3 +14,4 @@ e65c918541762accb05d3225b6734beedc9473a8  src/components/terminal/terminalFind.t
 3eaca7e870c42686e8602d46197fe4d88cb59cae  src/components/terminal/findBarEventReview.test.ts
 18949219f9b14d8ec0056f1ee7a0ed14f7671803  src/components/terminal/findBarImeWiring.test.ts
 0220cc372f2681e46add7f87dc2cb947023c93cc  src/components/terminal/scrollKeys.test.ts
+27565d936819e52d78412379292312ef60fddef5  src-tauri/src/pty_scroll_on_input_tests.rs

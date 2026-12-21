@@ -109,6 +109,18 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
+// The terminal writes through a separate queue thread, so the bytes land after the call returns.
+fn wait_for_bytes(captured: &CapturedWriter, ready: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let bytes = captured.bytes();
+        if ready(&bytes) || std::time::Instant::now() >= deadline {
+            return bytes;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 #[test]
 fn scroll_and_mouse_writes_dirty_the_draft() {
     let mgr = PtyManager::new();
@@ -118,10 +130,15 @@ fn scroll_and_mouse_writes_dirty_the_draft() {
     terminal_scroll_inner(&mgr, "di-5-alt", 1, 0, 0).unwrap();
     terminal_scroll_inner(&mgr, "di-5-main", 1, 0, 0).unwrap();
 
-    let written = alt.bytes();
+    let written = wait_for_bytes(&alt, |b| contains(b, b"\x1b[A"));
+    std::thread::sleep(Duration::from_millis(50));
+    let written = [written, alt.bytes()]
+        .into_iter()
+        .max_by_key(Vec::len)
+        .unwrap();
     assert!(!written.is_empty(), "the wheel tick reaches the agent");
     assert!(
-        written.len() % 3 == 0 && written.chunks(3).all(|c| c == b"\x1b[A"),
+        written.len().is_multiple_of(3) && written.chunks(3).all(|c| c == b"\x1b[A"),
         "wheel up without reporting is repeats of the cursor-up key, got {written:?}"
     );
     assert!(!mgr.draft_clean("di-5-alt"));
@@ -144,10 +161,10 @@ fn wheel_and_click_with_mouse_reporting_on_keep_the_draft_empty() {
     let mods = MouseModsWire::default();
 
     terminal_scroll_inner(&mgr, "di-6-on", 1, 10, 5).unwrap();
+    let got = wait_for_bytes(&captured, |b| contains(b, b"\x1b[<64;11;6M"));
     assert!(
-        contains(&captured.bytes(), b"\x1b[<64;11;6M"),
-        "the wheel is reported as a mouse event, got {:?}",
-        captured.bytes()
+        contains(&got, b"\x1b[<64;11;6M"),
+        "the wheel is reported as a mouse event, got {got:?}"
     );
     assert!(
         mgr.draft_clean("di-6-on"),
@@ -155,10 +172,10 @@ fn wheel_and_click_with_mouse_reporting_on_keep_the_draft_empty() {
     );
 
     terminal_mouse_button_inner(&mgr, "di-6-on", "left", "press", 10, 5, &mods).unwrap();
+    let got = wait_for_bytes(&captured, |b| contains(b, b"\x1b[<0;11;6M"));
     assert!(
-        contains(&captured.bytes(), b"\x1b[<0;11;6M"),
-        "the click is reported as a mouse event, got {:?}",
-        captured.bytes()
+        contains(&got, b"\x1b[<0;11;6M"),
+        "the click is reported as a mouse event, got {got:?}"
     );
     assert!(
         mgr.draft_clean("di-6-on"),

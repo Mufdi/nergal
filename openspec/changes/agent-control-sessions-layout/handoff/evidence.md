@@ -50,3 +50,22 @@ Gates (`work-gates.sh 42ecd6e0 agent-control-sessions-layout`):
 | 2. Red locks | PASS | 36 locked file(s) unchanged |
 
 Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it names the product's own config directory, not an operator credential path. Accepted. B5 security review: covered by the short verify of this round (security in scope).
+
+## Walk fix: mouse reports do not dirty the draft (2026-12-20, design Revision 5, tasks group 16)
+
+- Red f3af5b80 (test-writer, sonnet). Build on the main thread. Full check: `cargo clippy --all-targets -- -D warnings` clean (only the pre-existing manifest warning `unused_dependencies` for `pulldown-cmark`); `cargo test --lib` 4817 passed, 0 failed, 6 ignored; `cargo test --test '*'` ok (1 + 1); `cargo test --doc` ok; `rtk proxy cargo fmt --check` clean; `npx tsc --noEmit` clean; `npx vitest run` 2648 passed.
+- Gate 6d WARN and the B5 row name lines and paths from earlier rounds of the branch diff since 42ecd6e0 (already reviewed); this round touches no config path and no security path.
+- Locked-test rulings: (1) clippy `manual_is_multiple_of` on `written.len() % 3 == 0` in `pty_launch_rename_input_tests.rs`; replaced by `is_multiple_of(3)` (same meaning). (2) The byte assertions read the captured writer before the `PtyWriteQueue` thread (`src-tauri/src/terminal/write_queue.rs`) wrote, so they failed intermittently; the test-writer added `wait_for_bytes` (2 s deadline); no assertion or expected value changed. Re-locked after each.
+
+`work-gates.sh 42ecd6e0 agent-control-sessions-layout`:
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | WARN | 1 line(s) naming ~/.config or ~/.ssh: describe the location instead, or justify in evidence.md |
+| B5. Security reviewer | REQUIRED | paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 37 locked file(s) unchanged |
+

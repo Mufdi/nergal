@@ -16,3 +16,22 @@
 ## Re-lock (2026-12-19)
 
 `auto_approve_tests.rs` and `worktree_sessions_build_tests.rs` re-locked: the agent-control-sessions-layout verify fix (Revision 4) adds `PendingWorktreeRequest.settings_cwd`, so their struct literals gained `settings_cwd: None` (only change).
+
+## Walk fix: Ctrl+Enter on confirmations (2026-12-20, design Revision 1, tasks group 15)
+
+- Red f3af5b80 (test-writer, sonnet). Build on the main thread. Full check: `cargo clippy --all-targets -- -D warnings` clean (only the pre-existing manifest warning `unused_dependencies` for `pulldown-cmark`); `cargo test --lib` 4817 passed, 0 failed, 6 ignored; `cargo test --test '*'` ok (1 + 1); `cargo test --doc` ok; `rtk proxy cargo fmt --check` clean; `npx tsc --noEmit` clean; `npx vitest run` 2648 passed.
+- Gate 6d WARN and the B5 row name lines and paths from earlier rounds of the branch diff since 42ecd6e0 (already reviewed); this round touches no config path and no security path.
+- Re-lock (ruling): `src-tauri/src/ctl/schema_tests.rs`, `src-tauri/src/ctl/registry_tests.rs`, `src-tauri/src/ctl/authorize_tests.rs`, `src-tauri/src/mcp/ctl_dispatch_tests.rs` and `src/lib/ctl/activityToast.test.ts` were edited by later builds on this branch (FRI-689, FRI-696, the toast literal-title nit), each ruled in its own change's evidence; their FRI-687 hashes were stale. Re-locked here; this round does not touch them.
+
+`work-gates.sh 42ecd6e0 agent-control-foundation`:
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | WARN | 1 line(s) naming ~/.config or ~/.ssh: describe the location instead, or justify in evidence.md |
+| B5. Security reviewer | REQUIRED | risk_tier critical;paths: src-tauri/src/ctl/commands/session.rs src-tauri/src/ctl/security_round3_tests.rs src-tauri/src/ctl/sessions_layout_support.rs src-tauri/src/mcp/worktree_sessions.rs src-tauri/src/mcp/worktree_sessions_build_tests.rs  — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 35 locked file(s) unchanged |
+

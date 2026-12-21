@@ -107,16 +107,16 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 15. Walk fix: Ctrl+Enter allows a confirmation raised by external input
 
-- [ ] 15.1 Test (Red): `confirm.test.ts` "Ctrl+Enter allows and Enter alone does not", "Ctrl+Enter does nothing while Allow is locked" and "Ctrl+Enter confirms the external dialog", against `confirmKeyAction`.
-- [ ] 15.2 `confirmKeyAction` in `src/lib/confirm.ts` replaces `enterKeyConfirms`; `ConfirmHost.tsx` resolves Enter and Ctrl+Enter through it with the lock state and shows the `ctrl+enter` chip on the proceed button of `enterConfirms: false` confirmations.
-- [ ] 15.3 `docs/patterns.md` §5.3 states the Ctrl+Enter rule for `enterConfirms: false` confirmations.
+- [x] 15.1 Test (Red): `confirm.test.ts` "Ctrl+Enter allows and Enter alone does not", "Ctrl+Enter does nothing while Allow is locked" and "Ctrl+Enter confirms the external dialog", against `confirmKeyAction`.
+- [x] 15.2 `confirmKeyAction` in `src/lib/confirm.ts` replaces `enterKeyConfirms`; `ConfirmHost.tsx` resolves Enter and Ctrl+Enter through it with the lock state and shows the `ctrl+enter` chip on the proceed button of `enterConfirms: false` confirmations.
+- [x] 15.3 `docs/patterns.md` §5.3 states the Ctrl+Enter rule for `enterConfirms: false` confirmations.
 
 ## 16. Verification
 
-- [ ] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 16.2 `npx tsc --noEmit`
-- [ ] 16.3 `pnpm test`
-- [ ] 16.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [x] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [x] 16.2 `npx tsc --noEmit`
+- [x] 16.3 `pnpm test`
+- [x] 16.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
 - [ ] 16.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.

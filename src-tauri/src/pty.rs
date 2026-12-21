@@ -3382,11 +3382,13 @@ pub fn terminal_scroll_inner(
 
     let mut session = handle.session.lock().map_err(|e| e.to_string())?;
     if session.is_alt_screen_active() {
+        // With mouse reporting on the tick goes out as a mouse report; without it wezterm
+        // sends arrow keys, which can recall history into the agent's input box.
+        edited = !session.is_mouse_grabbed();
         session
             .mouse_wheel(delta, col, row)
             .map_err(|e| e.to_string())?;
         drop(session);
-        edited = true;
     } else {
         session.scroll_by(delta);
         drop(session);
@@ -3483,15 +3485,8 @@ pub fn terminal_mouse_button_inner(
             },
         )
         .map_err(|e| e.to_string())?;
-    let reports = session.is_mouse_grabbed();
     drop(session);
     handle.wake();
-    // note_input takes session_ptys: calling it under `instances` would invert
-    // the documented session_ptys -> instances lock order.
-    drop(instances);
-    if reports && matches!(kind, PrimaryKind::Press) {
-        state.note_input(session_id, InputKind::Edit);
-    }
     Ok(())
 }
 

@@ -18,9 +18,8 @@ export interface ConfirmOptions {
   /// Safety property for confirmations triggered by external input (e.g. a
   /// deep link). When `false`, Enter does NOT proceed — it cancels instead,
   /// so a stray Enter while the user is typing elsewhere (attacker-
-  /// controlled timing) can't confirm; proceeding then requires an explicit
-  /// pointer/keyed action on the proceed button. Defaults to `true` (today's
-  /// behavior) — every existing caller is unaffected.
+  /// controlled timing) can't confirm; proceeding then requires a click on
+  /// the proceed button or Ctrl+Enter. Defaults to `true`.
   enterConfirms?: boolean;
   /// Keeps the proceed button inert for this long after the dialog appears, so a click
   /// already on its way (a dialog that popped up under the cursor) cannot allow it.
@@ -33,21 +32,17 @@ export interface ActiveConfirm {
   resolve: (confirmed: boolean) => void;
 }
 
-/// Pure decision for what an Enter keypress does inside `ConfirmHost`'s
-/// capture-phase keydown handler. Extracted so the anti-stray-Enter property
-/// (confirm-deep-link-session-spawn D5) is unit-testable without rendering
-/// the dialog: Enter proceeds unless the caller opted into `enterConfirms:
-/// false` (external-input-triggered confirms).
-export function enterKeyConfirms(opts: ConfirmOptions): boolean {
-  return opts.enterConfirms !== false;
-}
-
+/// Pure decision for an Enter keypress inside `ConfirmHost`. Plain Enter cancels a confirmation
+/// raised by external input (`enterConfirms: false`), so a stray Enter while the user types
+/// elsewhere cannot proceed (confirm-deep-link-session-spawn D5); Ctrl+Enter is the deliberate
+/// chord that proceeds there. Every keyboard confirm waits for the same lock as the proceed button.
 export function confirmKeyAction(
-  _opts: ConfirmOptions,
-  _ctrl: boolean,
-  _locked: boolean,
+  opts: ConfirmOptions,
+  ctrl: boolean,
+  locked: boolean,
 ): "confirm" | "cancel" | "none" {
-  return "none";
+  if (!ctrl && opts.enterConfirms === false) return "cancel";
+  return locked ? "none" : "confirm";
 }
 
 export function confirmDelayRemaining(opts: ConfirmOptions, shownAt: number, now: number): number {

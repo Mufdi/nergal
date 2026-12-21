@@ -34,4 +34,4 @@ b1206fb55de2f11bf89955cb0f9064fb0ee75314  src/stores/openPanel.test.ts
 22f882972348a63debe32bea8e47c1f221f61303  src-tauri/src/mcp/annotations_tests.rs
 9cecd2db16e16ff3ada04f8c23dfa8a8acd7daa8  src-tauri/src/agents/claude_code/default_mode_tests.rs
 ef494bee81b90edbc17b444982bc14060da7ba10  src-tauri/src/mcp/worktree_sessions_settings_mode_tests.rs
-436dd1cae179ac5b77f22de6819557f978e889a3  src-tauri/src/pty_launch_rename_input_tests.rs
+890ec0026d52e5999887441c84083b28fa4d676f  src-tauri/src/pty_launch_rename_input_tests.rs

@@ -9,8 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
+  confirmKeyAction,
   confirmLocked,
-  enterKeyConfirms,
   getActiveConfirm,
   resolveConfirm,
   subscribeConfirm,
@@ -27,10 +27,10 @@ import {
 /// confirms, so Enter is unambiguously the proposed (destructive) action. The
 /// `Kbd` chips (esc / enter) are the affordance.
 ///
-/// `opts.enterConfirms === false` (deep-link gate) flips this: Enter cancels
-/// instead of proceeding, and the confirm button's `Kbd` chip is hidden so
-/// the affordance never implies a keyboard path that doesn't exist —
-/// proceeding requires an explicit pointer/keyed action on the button.
+/// `opts.enterConfirms === false` (external-input confirmations: agent action,
+/// deep link, free mode) flips this: Enter cancels and Ctrl+Enter proceeds, so
+/// the confirm button carries a `ctrl+enter` chip. Keyboard confirms wait for
+/// the same lock as the button.
 export function ConfirmHost() {
   const active = useSyncExternalStore(
     subscribeConfirm,
@@ -80,11 +80,14 @@ export function ConfirmHost() {
             // we stop the event before it reaches the button, so the button's
             // native Enter-activation (which would cancel) never fires. Without
             // this, keyboard Enter cancels while only a mouse click could confirm.
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              resolveConfirm(enterKeyConfirms(opts));
-            }
+            const enter = e.code
+              ? e.code === "Enter" || e.code === "NumpadEnter"
+              : e.key === "Enter";
+            if (!enter) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const action = confirmKeyAction(opts, e.ctrlKey, confirmLocked(opts, shownAt, Date.now()));
+            if (action !== "none") resolveConfirm(action === "confirm");
           }}
         >
           <DialogHeader>
@@ -123,13 +126,11 @@ export function ConfirmHost() {
               onClick={() => resolveConfirm(true)}
             >
               {opts.confirmLabel ?? "Confirm"}
-              {opts.enterConfirms !== false && (
-                <Kbd
-                  keys="enter"
-                  tone={destructive ? "subtle" : "onPrimary"}
-                  className="ml-1.5"
-                />
-              )}
+              <Kbd
+                keys={opts.enterConfirms === false ? "ctrl+enter" : "enter"}
+                tone={destructive ? "subtle" : "onPrimary"}
+                className="ml-1.5"
+              />
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -327,7 +327,10 @@ and (where ≤9 options) `1–9`.
 mini-modal (`TextInputDialog`): iconless, `Kbd` chips in the footer buttons.
 Don't hand-roll a confirm `Dialog`, and don't reach for a bare `Dialog` when a
 `confirm()` suffices. `body` renders as HTML — escape user-controlled substrings
-upstream. SweetAlert2 was removed (2026-06-25); `@/lib/swal` no longer exists.
+upstream. A confirm raised by external input (agent action, deep link) passes
+`enterConfirms: false`: Enter cancels, `ctrl+enter` confirms (its chip sits on
+the confirm button), and keyboard confirms wait for `confirmDelayMs` like the
+button. SweetAlert2 was removed (2026-06-25); `@/lib/swal` no longer exists.
 
 **Footer buttons carry their shortcut chip.** Cancel (`variant="secondary"`)
 shows `<Kbd keys="esc" />`; the primary shows `<Kbd keys="enter" tone="onPrimary" />`

@@ -8,3 +8,12 @@
 {"type": "finding", "id": "VER1-8", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-21T13:13:51", "severity": "nit", "title": "`src/components/layout/topBarPanels.ts:11`: the hard-coded type list duplicates `PANEL_BUTTONS` in `TopBar.tsx:250-262`. A new panel button missing from this list is hidden silently. Derive the list f"}
 {"type": "finding", "id": "VER1-9", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-21T13:13:51", "severity": "nit", "title": "`src/components/layout/TopBar.tsx:938-954`: the Shell pane button is a `div role=\"button\"` with no `tabIndex` or key handler, so it is unreachable by keyboard. Its label is `Shell Pane` where the spec"}
 {"type": "run", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-21T13:13:51", "verdict": "PASS", "findings": 9}
+{"type": "verdict", "id": "VER1-1", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-2", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-3", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-4", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-5", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-6", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-8", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-9", "verdict": "fixed", "note": "", "commit": "4970b7e5", "at": "2026-12-21T13:16:57"}
+{"type": "verdict", "id": "VER1-7", "verdict": "accepted", "note": "see foundation VER3-7", "commit": "", "at": "2026-12-21T13:16:57"}

@@ -49,11 +49,15 @@ export function activityResultLabel(entry: AgentActivityEntry): string {
 
 const PAGE_STEP = 10;
 
+export function activityArgsText(entry: AgentActivityEntry): string {
+  return entry.args_summary === "{}" || entry.args_summary === "[]" ? "" : entry.args_summary;
+}
+
 export function activityRowText(entry: AgentActivityEntry): string {
   const d = new Date(entry.ts_ms);
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return [stamp, entry.caller_label, entry.command, entry.args_summary, activityResultLabel(entry)]
+  return [stamp, entry.caller_label, entry.command, activityArgsText(entry), activityResultLabel(entry)]
     .filter((part) => part !== "")
     .join(" · ");
 }

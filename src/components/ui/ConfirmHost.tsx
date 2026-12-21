@@ -95,6 +95,7 @@ export function ConfirmHost() {
           showCloseButton={false}
           tabIndex={-1}
           data-nergal-overlay=""
+          data-native-tab=""
           className="max-w-sm"
           onKeyDownCapture={(e) => {
             // Capture phase: a footer button that Base UI focused would otherwise
@@ -133,6 +134,7 @@ export function ConfirmHost() {
               // `border-transparent` is load-bearing: killing only the ring
               // left the base `focus-visible:border-ring` visible (BUG-25).
               className="focus-visible:ring-0 focus-visible:border-transparent"
+              tabIndex={-1}
               onClick={() => resolveConfirm(false)}
             >
               {opts.cancelLabel ?? "Cancel"}
@@ -142,6 +144,7 @@ export function ConfirmHost() {
               size="sm"
               variant={destructive ? "destructive" : "default"}
               className="focus-visible:ring-0 focus-visible:border-transparent"
+              tabIndex={-1}
               disabled={locked}
               onClick={() => resolveConfirm(true)}
             >

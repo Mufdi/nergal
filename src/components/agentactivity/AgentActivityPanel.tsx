@@ -5,6 +5,7 @@ import { Bot, Copy } from "lucide-react";
 import {
   agentActivityAtom,
   agentActivityLoadingAtom,
+  activityArgsText,
   activityResultLabel,
   activityRowText,
   activityCopyKey,
@@ -135,7 +136,7 @@ export function AgentActivityPanel() {
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
                       <span className="shrink-0 truncate">{entry.caller_label}</span>
-                      {entry.args_summary && <span className="min-w-0 truncate opacity-70">{entry.args_summary}</span>}
+                      {activityArgsText(entry) && <span className="min-w-0 truncate opacity-70">{activityArgsText(entry)}</span>}
                     </div>
                     {peerDetail(entry.peer) && (
                       <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
@@ -146,7 +147,7 @@ export function AgentActivityPanel() {
                   <TooltipContent side="left" className="flex max-w-xs flex-col items-start gap-0.5 break-all">
                     <span>{new Date(entry.ts_ms).toLocaleString()}</span>
                     <span>{`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}</span>
-                    {entry.args_summary && <span>{entry.args_summary}</span>}
+                    {activityArgsText(entry) && <span>{activityArgsText(entry)}</span>}
                   </TooltipContent>
                 </Tooltip>
                 <Tooltip>

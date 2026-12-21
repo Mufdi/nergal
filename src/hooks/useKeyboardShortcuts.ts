@@ -49,7 +49,7 @@ import { activeSessionIdAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
-import { isFindBarEvent } from "@/components/terminal/findBarEvent";
+import { tabRoute } from "./tabRoute";
 
 export function useKeyboardShortcuts() {
   const registry = useAtomValue(resolvedShortcutsAtom);
@@ -138,47 +138,19 @@ export function useKeyboardShortcuts() {
       }
 
       // Tab / Shift+Tab routing (single source of truth in capture phase).
-      // - Target inside the terminal zone → forward to Claude via the active
-      //   PTY directly. We do NOT defer to the textarea's bubble handler
-      //   because the bubble route was failing intermittently (focus would
-      //   leak / keymap wouldn't fire). Re-focus the textarea on the way
-      //   out so the terminal cursor stays visible.
-      // - Target in another text input / CodeMirror → native Tab behavior.
-      // - Anywhere else → consume silently (no browser focus traversal).
+      // The terminal and quake routes write to the PTY directly: the textarea's
+      // bubble handler was failing intermittently (focus would leak / keymap
+      // wouldn't fire). Re-focus on the way out so the cursor stays visible.
       if (e.code === "Tab" && !e.ctrlKey && !e.altKey) {
-        const target = elementOf(e.target);
-        if (isFindBarEvent(target)) return;
-        const terminalZone = target?.closest("[data-focus-zone='terminal']");
-        if (terminalZone) {
-          e.preventDefault();
-          e.stopPropagation();
-          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey });
-          terminalService.focusActive();
-          return;
-        }
-        // Quake shells need the same capture-phase route — the bubble path
-        // this fix replaced was failing intermittently for center, and the
-        // quake textarea has the identical wiring.
-        if (target?.closest("[data-focus-zone='quake']")) {
-          e.preventDefault();
-          e.stopPropagation();
-          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey }, "quake");
-          terminalService.focusActive("quake");
-          return;
-        }
-        const inTextInput = target?.tagName === "INPUT"
-          || target?.tagName === "TEXTAREA"
-          || !!target?.closest(".cm-editor")
-          || target?.getAttribute("contenteditable") === "true";
-        // The worktree gate is a self-contained form (prompt → branch → agent →
-        // preset → buttons) — let native Tab traverse its controls instead of
-        // consuming the key, so the user can move off the picker triggers.
-        const inGate = !!target?.closest("[data-focus-zone='worktree-gate']");
-        if (inTextInput || inGate) {
-          return;
-        }
+        const route = tabRoute(elementOf(e.target));
+        if (route === "native") return;
         e.preventDefault();
         e.stopPropagation();
+        if (route === "terminal" || route === "quake") {
+          const zone = route === "quake" ? "quake" : undefined;
+          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey }, zone);
+          terminalService.focusActive(zone);
+        }
         return;
       }
       // Quake-focused overrides: Ctrl+W closes the active shell tab (the

@@ -143,10 +143,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 20. Walk fix: Tab reaches the confirmation body, and empty args copy as none (design Revision 5)
 
-- [ ] 20.1 Test (Red): "The dialog opens with no ring on its body", against a pure Tab routing helper (a target inside an element marked for native Tab gets native Tab; a target in the terminal zone still goes to the terminal; a target outside any exemption is consumed); "Enter copies the selected activity row", a row whose args summary is `{}` copies with the args left out.
-- [ ] 20.2 `useKeyboardShortcuts.ts` routes Tab through the helper; `ConfirmHost.tsx` marks its dialog content for native Tab and takes the footer buttons out of the Tab order.
-- [ ] 20.3 `agentActivity.ts`: one args text helper, used by `activityRowText` and by both row layouts in `AgentActivityPanel.tsx`.
-- [ ] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Shift+Tab moves focus back out of the body, Tab never reaches the footer buttons or a browser page; a copied row with no args has no `{}`.
+- [x] 20.1 Test (Red): "The dialog opens with no ring on its body", against a pure Tab routing helper (a target inside an element marked for native Tab gets native Tab; a target in the terminal zone still goes to the terminal; a target outside any exemption is consumed); "Enter copies the selected activity row", a row whose args summary is `{}` copies with the args left out.
+- [x] 20.2 `useKeyboardShortcuts.ts` routes Tab through the helper; `ConfirmHost.tsx` marks its dialog content for native Tab and takes the footer buttons out of the Tab order.
+- [x] 20.3 `agentActivity.ts`: one args text helper, used by `activityRowText` and by both row layouts in `AgentActivityPanel.tsx`.
+- [ ] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Tab and Shift+Tab keep focus inside the dialog and never reach the footer buttons or a browser page; a copied row with no args has no `{}`.
 
 ## 21. Verification
 

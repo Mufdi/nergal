@@ -133,13 +133,19 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 18.5 `ConfirmHost.tsx`: the dialog takes initial focus through `initialFocus` on the dialog content (the `HooksSetupDialog.tsx` precedent) instead of the post-open `requestAnimationFrame`; the body keeps `tabIndex={0}` and its ring uses the theme ring token, shown on keyboard focus only.
 - [ ] 18.6 Screenshot check on the installed app: "The dialog opens with no ring on its body" under a theme with a non-white ring; the Agent activity rows with copy buttons and the hints bar; the top bar button.
 
-## 19. Verification
+## 19. Walk fix: the confirmation takes the keyboard from a browser page, and the body ring after Tab (design Revision 4)
 
-- [ ] 19.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 19.2 `npx tsc --noEmit`
-- [ ] 19.3 `pnpm test`
-- [ ] 19.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 19.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [ ] 19.1 Test (Red): "The dialog takes the keyboard from a focused browser page", against a pure open/close controller that ConfirmHost drives (open asks the browser to hold the active webview tab's page focus once per queue; close hands the focus back to that tab only when the hold reported the page had it; a close before the hold answers still hands it back); "The dialog opens with no ring on its body", against the body class constant (the `focus:` variant with an inset ring in the theme ring token, no `focus-visible:` variant).
+- [ ] 19.2 `ConfirmHost.tsx`: drive the controller from the `active` effect (hold on the first dialog, hand back when the queue empties) with `browser_webview_hold_page_focus` and `requestPageFocus`; the body uses the class constant.
+- [ ] 19.3 Re-check on the installed app: with a page focused, an agent dialog takes Tab, Escape denies, and typing after it reaches the page; Tab shows the body ring in the theme ring color.
+
+## 20. Verification
+
+- [ ] 20.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 20.2 `npx tsc --noEmit`
+- [ ] 20.3 `pnpm test`
+- [ ] 20.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 20.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

@@ -12,7 +12,6 @@ b59f8a0e2b61dd5d0bc25955c1bff477e9306aeb  src-tauri/src/browser_webview/key_filt
 cac3108b6c77134089f0503c0ffd7d0136586c9f  src-tauri/src/browser_webview/focus_tests.rs
 8dea70b20dedeaa4f85ae4882507d2d2872f37a3  src-tauri/src/browser_webview/commands_tests.rs
 5ab86f8806e43f8fa5a7f045730af2e055592a6e  src-tauri/src/browser_webview/page_event_tests.rs
-21e83de175db5819044ebb96023cbf374b3f99ea  src-tauri/src/browser_webview/coverage_tests.rs
 0c1bb9c348b4783a13ffdab25270d371474c801e  src-tauri/src/browser_webview/create_tests.rs
 d361ecc8b23d3d33d5404163bd2c5d9f32ea8396  src-tauri/src/browser_webview/hooks_tests.rs
 c796e9b4cd27eb7987b182f075d8afbbac13555a  src-tauri/src/browser_webview/no_tauri_ipc_tests.rs
@@ -31,3 +30,5 @@ a20d00d61255a50d61b2f718c6958c1e20c3a9fb  src/lib/browser/tabCycle.test.ts
 ff3993542df954e6f0ae55f2d97fffd2d3c2c179  src/components/browser/browserChildCtrlTab.test.ts
 9f2a5d30df47b1d381e63ecc3dc046d835b319d7  src/lib/browser/floatingBrowserOverlay.test.ts
 6fd3c6835ecfd894fc9a57ecff0ee329d88d75a2  src/lib/browser/urlInputHosts.test.ts
+f4bc60c0aa4440a95c39cdd2ca1f7a780d6353e4  src-tauri/src/browser_webview/coverage_tests.rs
+96621f5b25d0185de6f7985c36bf5b45484fce80  src-tauri/src/browser_webview/dialog_focus_tests.rs

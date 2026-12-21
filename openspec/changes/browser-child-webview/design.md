@@ -392,3 +392,31 @@ Pages stay raw `WebView`s with no `add_child`, so the IPC guard and `no_tauri_ip
 - Try `https://` and fall back to `http://` on failure: it needs a probe request before each navigation and hides a downgrade from the user.
 
 **Floating page blank (D7).** The walk found the page blank in floating mode. `BrowserFloating.tsx` stores its geometry under the panel id `"browser-v4"`, while `FloatingPanel.tsx` and `overlayBlock.ts` exempt the literal `"browser"`. The browser's own floating card therefore carried `data-nergal-overlay`, covered its own slot and hid the page on every frame. The unit test used the literal too, so it never saw the real id. One exported constant now feeds the three places, and the tests read it.
+
+## Revision 5: A confirmation dialog takes the keyboard from the page
+
+**What changed.** The walk re-check of 2026-12-21 found that an agent's confirmation dialog that opens while a page holds GTK focus leaves the keyboard in the page: Tab moved focus inside GitHub, and Escape and Ctrl+Enter reached the page until the user clicked the dialog. The dialog opens without a key press, so no intercepted chord moves focus to the main webview, and a page hidden under the dialog is parked off screen, not unmapped, so it keeps GTK focus.
+
+**Decisions.**
+- A new command `browser_webview_hold_page_focus { tab_id } -> bool` applies the existing `Intercept(Overlay)` event of the focus machine: from `Page` (or `HostHoldingPage`) it moves GTK focus to the main webview, keeps the page memory and returns `true`; from `Host` it moves nothing and returns `false`. It reuses the transition the leader and `Ctrl+K` already take from inside the page, so the machine gains no state.
+- `ConfirmHost` calls it when the first dialog of the queue opens, for the active browser tab when that tab renders as a webview, and when the queue empties it hands the focus back through `requestPageFocus` if the command returned `true`. The hand-back covers a dialog that does not intersect the slot (the page never hides, so no `Show` restores it); when the dialog did hide the page, `Show` restores it as before and the second focus call is harmless.
+- The command is panel plumbing, `NotAgentFacing` in the ctl coverage ledger like `browser_webview_focus_host`.
+
+```mermaid
+sequenceDiagram
+  participant Agent
+  participant ConfirmHost
+  participant Backend as Focus machine
+  participant Page
+  Agent->>ConfirmHost: confirm() (page has GTK focus)
+  ConfirmHost->>Backend: hold_page_focus(tab)
+  Backend->>Backend: Page -> HostHoldingPage
+  Backend-->>ConfirmHost: true (GTK focus to main webview)
+  Note over ConfirmHost: Tab, Esc, Ctrl+Enter reach the dialog
+  ConfirmHost->>ConfirmHost: last dialog closes
+  ConfirmHost->>Page: requestPageFocus(tab)
+```
+
+**Alternatives considered.**
+- Move focus to the host on every overlay hide (`BeginHide { overlay: true }` from `Page`): it fixes only dialogs that intersect the slot, and a centered dialog next to a docked page does not.
+- Call `browser_webview_focus_host` from `ConfirmHost` and guess page focus from `document.hasFocus()`: the guess is also false while the window is inactive, and the URL bar would then lose its focus to the page after the dialog.

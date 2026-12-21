@@ -359,6 +359,17 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - Always show the top bar button: it adds a button for every user who never turns agent control on.
 - Remove `tabIndex` from the body: a long prompt could then be scrolled only with the mouse, the gap the frontend review closed.
 
+## Revision 4: The confirmation takes the keyboard from a browser page, and the body ring shows after Tab
+
+**What changed.** The walk re-check of 2026-12-21 found two gaps. A dialog that opens while a browser page has keyboard focus leaves the keys in the page (Escape and Ctrl+Enter reach the page). And after Tab the body showed no ring: Base UI's focus trap moves focus with `.focus()`, and WebKitGTK does not match `:focus-visible` for programmatic focus, the reason keyboard-navigation rings in this project use `:focus` (the chips in `BranchesChip.tsx`).
+
+**Decisions.**
+- `ConfirmHost` asks the browser panel to hold the page focus when the first dialog of the queue opens and gives it back when the queue empties. The mechanism lives in the browser change (`browser-child-webview` design Revision 5); this change owns the dialog behaviour.
+- The body ring uses `:focus` with an inset ring in the theme ring token. Initial focus is on the dialog content, so the ring shows only once the body takes focus (Tab, or a click inside the body).
+
+**Alternatives considered.**
+- Keep `:focus-visible` and add a keyboard-modality flag: more state for one element, and the project already settled on `:focus` + `ring-inset` for keyboard navigation in WebKitGTK.
+
 ## Open Questions
 
 - Confirm with the user that turning a switch on through `ctl` always asks for one click (D5). The settled decision allows an agent to turn agent control on "when the user explicitly asks"; this design keeps a confirmation on top. Reversible. (Settled by the user on 2026-12-12: always one click; kept as is.)

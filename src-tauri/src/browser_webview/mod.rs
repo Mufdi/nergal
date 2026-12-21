@@ -40,6 +40,8 @@ mod crash_budget_tests;
 #[cfg(test)]
 mod create_tests;
 #[cfg(test)]
+mod dialog_focus_tests;
+#[cfg(test)]
 mod focus_tests;
 #[cfg(test)]
 mod hooks_tests;

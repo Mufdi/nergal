@@ -143,3 +143,7 @@ Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across t
 Ruling (orchestrator): the locked `src/lib/browser/overlayBlock.test.ts` exempted the literal `"browser"`, the id the browser floating panel never used (it stores geometry as `"browser-v4"`), which is the D7 defect itself. The Builder kept both ids exempt to satisfy it; the orchestrator corrected the locked test to use `BROWSER_FLOATING_PANEL_ID`, removed the legacy `"browser"` exemption from `overlayBlock.ts` and re-locked the file (hash 0056e776). D7 root cause confirmed on the installed deb of 756b88ec: floating page blank wherever the window sits, dock paints.
 
 Verify round 1 (same review as foundation round 3): VER1-2/VER1-4 fixed test-first (Red d0345beb `urlInputHosts.test.ts`), VER1-3 `docs/shortcuts.md` "Browser panel: Ctrl+Tab". Other ids belong to foundation and sessions-layout code (see foundation evidence). Gates (base ee38aec3) PASS.
+
+## Walk fix round 3 (2026-12-21): Red
+- Orchestrator ruling: locked `src-tauri/src/browser_webview/coverage_tests.rs` gains `browser_webview_hold_page_focus` in `COMMANDS` (13 -> 14) and nothing else; re-locked with the new Red file `dialog_focus_tests.rs`.
+- Red: `a_confirmation_dialog_takes_the_keyboard_from_the_page_and_gives_it_back` FAIL (Ok(false) vs Ok(true)); both coverage tests FAIL (no ledger row); the URL bar and unknown-tab cases pass against the stub by construction (they assert nothing moves).

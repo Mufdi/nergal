@@ -64,12 +64,17 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 7.4 Test (Red): "The browser's own floating panel does not hide the page", against `blockingOverlays` with the id the browser floating panel really uses and against the overlay marker decision of `FloatingPanel` (pure helper), so a renamed id cannot drift again.
 - [x] 7.5 One shared constant for the browser floating panel id (today `"browser-v4"` in `BrowserFloating.tsx` against the literal `"browser"` in `FloatingPanel.tsx:216` and `overlayBlock.ts:26`), used by all three; the floating page paints.
 
-## 8. Verification
+## 8. Walk fix: a confirmation dialog takes the keyboard from the page (design Revision 5)
 
-- [ ] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
-- [ ] 8.2 `pnpm exec tsc --noEmit` and `pnpm test`.
-- [ ] 8.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
-- [ ] 8.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
+- [ ] 8.1 Test (Red): "A confirmation dialog takes the keyboard from the page and gives it back" and "A dialog opened from the URL bar leaves the page unfocused", against a registry-level hold (from `Page` it returns true, keeps the page memory and asks the host to take GTK focus; from `Host` it returns false and moves nothing; an unknown tab returns false) driven through the fake host, plus the ctl coverage ledger row for the new command.
+- [ ] 8.2 `commands.rs`: `browser_webview_hold_page_focus { tab_id } -> bool` applying `Intercept(Overlay)` under one registry lock read of the prior state, `focus_host` only when the page had focus; registered in `lib.rs`, listed in `coverage_tests.rs` and `ctl/coverage.rs` as `NotAgentFacing(PANEL_WEBVIEW_PLUMBING)`.
+
+## 9. Verification
+
+- [ ] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
+- [ ] 9.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [ ] 9.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
+- [ ] 9.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
 
 | ID | What to check | Where |
 |---|---|---|

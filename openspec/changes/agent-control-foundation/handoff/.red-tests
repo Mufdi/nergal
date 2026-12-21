@@ -36,3 +36,5 @@ bfc67ce08989111fde30971337525bc1bc0ad819  src/lib/ctl/themeHandlers.test.ts
 0ed08ddc4c36059ae2211c80e13e7a9a498f5884  src/stores/agentActivity.test.ts
 9b7f6d03db32522f2879c650ffbf4e34b5fd88e5  src/stores/agentActivityKeys.test.ts
 745f6367a14fcd26393fa99ee5db9e83576a7783  src/stores/agentActivityCopyKey.test.ts
+e1bf9c83d726016ed6d9c44f809201e1bd103683  src/lib/browser/dialogFocus.test.ts
+5d736592f5a4b156e71ddb519c6cfc0ac19aa0e5  src/components/ui/confirmBodyClass.test.ts

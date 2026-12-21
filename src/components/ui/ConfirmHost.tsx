@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { CONFIRM_BODY_CLASS } from "@/components/ui/confirmBodyClass";
 import {
   confirmKeyAction,
   confirmLocked,
@@ -97,7 +98,7 @@ export function ConfirmHost() {
           {opts.body && (
             <div
               tabIndex={0}
-              className="max-h-[50vh] overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring text-[12px] leading-relaxed text-muted-foreground"
+              className={CONFIRM_BODY_CLASS}
               // Body is HTML by contract; callers escape user-controlled input
               // via @/lib/escapeHtml (see ConfirmOptions.body in @/lib/confirm).
               dangerouslySetInnerHTML={{ __html: opts.body }}

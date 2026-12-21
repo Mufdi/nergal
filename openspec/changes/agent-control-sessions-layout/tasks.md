@@ -1,6 +1,6 @@
 ## 0. Re-verify FRI-687 facts
 
-- [ ] 0.1 Read `implementation.md` and re-check every fact marked "(FRI-687, re-verify after merge)" against the merged `ctl/` code; update line numbers in `implementation.md` and note any renamed symbol (`execute`, `Precheck`, `ConfirmPrompt`, `CtlHost`, `classify_caller`, `TAURI_COMMANDS`, `SHORTCUT_ACTIONS`). Do not re-plan what FRI-687 already ships (auto cap, resume escalation from stored options, dialog ordering, Allow delay, Deny cooldown, `peer` column).
+- [x] 0.1 Read `implementation.md` and re-check every fact marked "(FRI-687, re-verify after merge)" against the merged `ctl/` code; update line numbers in `implementation.md` and note any renamed symbol (`execute`, `Precheck`, `ConfirmPrompt`, `CtlHost`, `classify_caller`, `TAURI_COMMANDS`, `SHORTCUT_ACTIONS`). Do not re-plan what FRI-687 already ships (auto cap, resume escalation from stored options, dialog ordering, Allow delay, Deny cooldown, `peer` column).
 - [x] 0.2 Verify the Claude Code default MCP tool timeout (documentation or the shipped binary, never the user's config files). If it is at or above the 120 s budget, Nergal sets no `MCP_TOOL_TIMEOUT`; if below, the launch environment raises it to the budget only when the user's own value is lower or unset, and never lowers anything. Record the result in `implementation.md`.
 
 ## 1. Core extractions

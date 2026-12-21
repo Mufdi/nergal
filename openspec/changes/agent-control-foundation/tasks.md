@@ -138,7 +138,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 19.1 Test (Red): "The dialog takes the keyboard from a focused browser page", against a pure open/close controller that ConfirmHost drives (open asks the browser to hold the active webview tab's page focus once per queue; close hands the focus back to that tab only when the hold reported the page had it; a close before the hold answers still hands it back); "The dialog opens with no ring on its body", against the body class constant (the `focus:` variant with an inset ring in the theme ring token, no `focus-visible:` variant).
 - [x] 19.2 `ConfirmHost.tsx`: drive the controller from the `active` effect (hold on the first dialog, hand back when the queue empties) with `browser_webview_hold_page_focus` and `requestPageFocus`; the body uses the class constant.
 - [x] 19.3 Test (Red): "The dialog takes the keyboard from a focused browser page", the queue passes through no dialog between two confirmations: a close followed at once by an open sends the second hold only after the hand-back of the first has settled.
-- [ ] 19.4 `dialogFocus.ts` chains each hold after the previous hand-back; `ConfirmHost.tsx` hands back through `browser_webview_release_page_focus` instead of `requestPageFocus`.
+- [x] 19.4 `dialogFocus.ts` chains each hold after the previous hand-back; `ConfirmHost.tsx` hands back through `browser_webview_release_page_focus` instead of `requestPageFocus`.
 - [ ] 19.5 Re-check on the installed app: with a page focused, an agent dialog takes Tab, Escape denies, and typing after it reaches the page; Tab shows the body ring in the theme ring color.
 
 ## 20. Verification

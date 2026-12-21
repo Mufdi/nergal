@@ -8,7 +8,7 @@ use url::Url;
 
 use super::bounds::Rect;
 use super::crash_budget::CrashAction;
-use super::create::{CreateOutcome, Creation, apply_current, create_child};
+use super::create::{CreateOutcome, Creation, apply_current, create_child, run_focus};
 use super::focus::FocusEvent;
 use super::hooks::ChildHooks;
 use super::host::{ChildHost, CreateSpec, EventEmitter, HistoryAction};
@@ -463,8 +463,13 @@ pub fn hold_page_focus(env: &BrowserEnv, tab_id: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-pub fn release_page_focus(_env: &BrowserEnv, _tab_id: &str) -> Result<(), String> {
-    Ok(())
+/// Steps the focus machine instead of focusing the page directly, so a click in the main
+/// webview or the URL bar during the dialog, which already cleared the memory, keeps its focus.
+pub fn release_page_focus(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
+    let Some(label) = env.registry.label_of(tab_id) else {
+        return Ok(());
+    };
+    run_focus(env, tab_id, &label, FocusEvent::DialogClosed).map_err(stringify)
 }
 
 #[tauri::command]

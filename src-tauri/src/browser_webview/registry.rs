@@ -662,7 +662,7 @@ impl BrowserWebviewRegistry {
     /// dialog cannot slip between the check and the transition.
     pub fn hold_page_focus(&self, tab: &str) -> bool {
         self.with_slot(tab, |entry| {
-            if entry.focus == Focus::Host {
+            if entry.focus != Focus::Page {
                 return false;
             }
             entry.focus = focus::step(entry.focus, FocusEvent::Intercept(ChordKind::Overlay)).0;

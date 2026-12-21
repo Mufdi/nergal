@@ -231,7 +231,12 @@ pub fn apply_current(env: &BrowserEnv, tab_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn run_focus(env: &BrowserEnv, tab_id: &str, label: &str, event: FocusEvent) -> Result<()> {
+pub(super) fn run_focus(
+    env: &BrowserEnv,
+    tab_id: &str,
+    label: &str,
+    event: FocusEvent,
+) -> Result<()> {
     match env.registry.apply_focus(tab_id, event) {
         FocusEffect::None => Ok(()),
         FocusEffect::MoveToHost => env.host.focus_host(),

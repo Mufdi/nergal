@@ -22,6 +22,7 @@ pub enum FocusEvent {
     UrlBarFocus,
     ReleaseFocus,
     PageActivated,
+    DialogClosed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +57,10 @@ pub fn step(state: Focus, event: FocusEvent) -> (Focus, FocusEffect) {
         FocusEvent::ChildFocusOut => match state {
             HostHoldingPage => (HostHoldingPage, FocusEffect::None),
             _ => (Host, FocusEffect::None),
+        },
+        FocusEvent::DialogClosed => match state {
+            HostHoldingPage => (Page, RestoreFocus),
+            other => (other, FocusEffect::None),
         },
         FocusEvent::HostClick | FocusEvent::UrlBarFocus | FocusEvent::ReleaseFocus => {
             (Host, FocusEffect::None)

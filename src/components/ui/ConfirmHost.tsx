@@ -17,7 +17,6 @@ import {
   subscribeConfirm,
 } from "@/lib/confirm";
 import { createDialogFocus } from "@/lib/browser/dialogFocus";
-import { requestPageFocus } from "@/components/browser/useBrowserChildViews";
 import { invoke } from "@/lib/tauri";
 import { browserActiveTabAtom } from "@/stores/browser";
 import { appStore } from "@/stores/jotaiStore";
@@ -28,7 +27,7 @@ const dialogFocus = createDialogFocus({
     return tab?.render === "webview" ? tab.id : null;
   },
   hold: (tabId) => invoke<boolean>("browser_webview_hold_page_focus", { tabId }),
-  restore: requestPageFocus,
+  restore: (tabId) => invoke("browser_webview_release_page_focus", { tabId }),
 });
 
 /// Single mounted host that renders `confirm()` requests as a Base UI dialog

@@ -513,13 +513,18 @@ For `overlay` chords (the leader, `Ctrl+K`, the surfaces) the backend SHALL move
 - **THEN** the page SHALL reload and the typed characters SHALL go to the page, not to the agent prompt
 
 ### Requirement: Page focus is restored only when it was held
-When a page that had focus is hidden because an overlay opened and shown again, the backend SHALL restore focus to it only if the remembered page focus survived. A click in the main webview, focus given to the URL bar, a hide for another reason (panel closed, another tab or session) and a completed leader action each clear it. Exactly one module writes this state. A child SHALL be created unfocused, and creating one SHALL leave keyboard focus in the main webview. A confirmation dialog that opens while a page has keyboard focus, with no key pressed (an agent's request), SHALL move keyboard focus to the main webview and remember the page focus, whether or not the dialog hides the page; when the last queued dialog closes, the page SHALL get keyboard focus back. A dialog that opens while the page does not have focus SHALL NOT give focus to the page when it closes.
+When a page that had focus is hidden because an overlay opened and shown again, the backend SHALL restore focus to it only if the remembered page focus survived. A click in the main webview, focus given to the URL bar, a hide for another reason (panel closed, another tab or session) and a completed leader action each clear it. Exactly one module writes this state. A child SHALL be created unfocused, and creating one SHALL leave keyboard focus in the main webview. A confirmation dialog that opens while a page has keyboard focus, with no key pressed (an agent's request), SHALL move keyboard focus to the main webview and remember the page focus, whether or not the dialog hides the page; when the last queued dialog closes, the page SHALL get keyboard focus back unless the remembered page focus was cleared meanwhile (a click in the main webview, focus given to the URL bar). A dialog that opens while the page does not have focus, or while an overlay already holds the page focus, SHALL NOT give focus to the page when it closes.
 
 #### Scenario: A confirmation dialog takes the keyboard from the page and gives it back
 - **GIVEN** a page holds keyboard focus and the dialog does not intersect the page slot
 - **WHEN** an agent's confirmation dialog opens, and later closes
 - **THEN** while the dialog is open the page SHALL NOT receive key presses
 - **AND** after the dialog closes the page SHALL have keyboard focus again
+
+#### Scenario: A click in Nergal during the dialog keeps focus there
+- **GIVEN** a page held keyboard focus when an agent's confirmation dialog opened
+- **WHEN** the user clicks in the main webview outside the dialog, which closes it
+- **THEN** the page SHALL NOT take keyboard focus back
 
 #### Scenario: A dialog opened from the URL bar leaves the page unfocused
 - **GIVEN** the URL bar has keyboard focus

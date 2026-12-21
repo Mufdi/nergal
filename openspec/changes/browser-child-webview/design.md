@@ -398,8 +398,9 @@ Pages stay raw `WebView`s with no `add_child`, so the IPC guard and `no_tauri_ip
 **What changed.** The walk re-check of 2026-12-21 found that an agent's confirmation dialog that opens while a page holds GTK focus leaves the keyboard in the page: Tab moved focus inside GitHub, and Escape and Ctrl+Enter reached the page until the user clicked the dialog. The dialog opens without a key press, so no intercepted chord moves focus to the main webview, and a page hidden under the dialog is parked off screen, not unmapped, so it keeps GTK focus.
 
 **Decisions.**
-- A new command `browser_webview_hold_page_focus { tab_id } -> bool` applies the existing `Intercept(Overlay)` event of the focus machine: from `Page` (or `HostHoldingPage`) it moves GTK focus to the main webview, keeps the page memory and returns `true`; from `Host` it moves nothing and returns `false`. It reuses the transition the leader and `Ctrl+K` already take from inside the page, so the machine gains no state.
-- `ConfirmHost` calls it when the first dialog of the queue opens, for the active browser tab when that tab renders as a webview, and when the queue empties it hands the focus back through `requestPageFocus` if the command returned `true`. The hand-back covers a dialog that does not intersect the slot (the page never hides, so no `Show` restores it); when the dialog did hide the page, `Show` restores it as before and the second focus call is harmless.
+- A new command `browser_webview_hold_page_focus { tab_id } -> bool` applies the existing `Intercept(Overlay)` event of the focus machine: from `Page` it moves GTK focus to the main webview, keeps the page memory and returns `true`; from `Host` or `HostHoldingPage` (an overlay already holds the page) it moves nothing and returns `false`, so the dialog never hands back a hold it does not own. It reuses the transition the leader and `Ctrl+K` already take from inside the page, so the machine gains no state.
+- `ConfirmHost` calls it when the first dialog of the queue opens, for the active browser tab when that tab renders as a webview, and when the queue empties it calls `browser_webview_release_page_focus { tab_id }` if the hold returned `true`. That command steps a new `DialogClosed` event: from `HostHoldingPage` it restores page focus (only while the window is active, like `Show`), from any other state it does nothing. So a click in the main webview or the URL bar during the dialog, which already cleared the memory, keeps its focus (verify finding VW3-1: the first build forced the page through `focus_tab`). The hand-back covers a dialog that does not intersect the slot (the page never hides, so no `Show` restores it); when the dialog did hide the page, whichever of `Show` and `DialogClosed` comes first restores it and the other finds `Page` and does nothing.
+- The frontend chains each hold after the previous release, because the two commands run on blocking threads that do not keep call order.
 - The command is panel plumbing, `NotAgentFacing` in the ctl coverage ledger like `browser_webview_focus_host`.
 
 ```mermaid
@@ -414,7 +415,8 @@ sequenceDiagram
   Backend-->>ConfirmHost: true (GTK focus to main webview)
   Note over ConfirmHost: Tab, Esc, Ctrl+Enter reach the dialog
   ConfirmHost->>ConfirmHost: last dialog closes
-  ConfirmHost->>Page: requestPageFocus(tab)
+  ConfirmHost->>Backend: release_page_focus(tab)
+  Backend->>Page: HostHoldingPage -> Page (focus)
 ```
 
 **Alternatives considered.**

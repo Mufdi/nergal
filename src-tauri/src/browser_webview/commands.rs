@@ -463,6 +463,19 @@ pub fn hold_page_focus(env: &BrowserEnv, tab_id: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+pub fn release_page_focus(_env: &BrowserEnv, _tab_id: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn browser_webview_release_page_focus(
+    app: AppHandle,
+    tab_id: String,
+) -> Result<(), String> {
+    let env = env_from(&app)?;
+    blocking(move || release_page_focus(&env, &tab_id)).await
+}
+
 #[tauri::command]
 pub async fn browser_webview_hold_page_focus(
     app: AppHandle,

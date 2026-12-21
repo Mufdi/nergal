@@ -825,6 +825,7 @@ pub fn run() {
             browser_webview::commands::browser_webview_focus,
             browser_webview::commands::browser_webview_focus_host,
             browser_webview::commands::browser_webview_hold_page_focus,
+            browser_webview::commands::browser_webview_release_page_focus,
             browser_webview::commands::browser_webview_set_key_intercepts,
             browser_webview::commands::browser_webview_release_focus,
             browser_webview::commands::browser_webview_close,

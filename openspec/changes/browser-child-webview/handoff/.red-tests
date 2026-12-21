@@ -30,5 +30,6 @@ a20d00d61255a50d61b2f718c6958c1e20c3a9fb  src/lib/browser/tabCycle.test.ts
 ff3993542df954e6f0ae55f2d97fffd2d3c2c179  src/components/browser/browserChildCtrlTab.test.ts
 9f2a5d30df47b1d381e63ecc3dc046d835b319d7  src/lib/browser/floatingBrowserOverlay.test.ts
 6fd3c6835ecfd894fc9a57ecff0ee329d88d75a2  src/lib/browser/urlInputHosts.test.ts
-f4bc60c0aa4440a95c39cdd2ca1f7a780d6353e4  src-tauri/src/browser_webview/coverage_tests.rs
 96621f5b25d0185de6f7985c36bf5b45484fce80  src-tauri/src/browser_webview/dialog_focus_tests.rs
+3eccb23cf0e3d50d0947b0d495cb97e094fbfa94  src-tauri/src/browser_webview/dialog_release_tests.rs
+aeafd7ad2c4726179befa7fa8633590bc2de9f54  src-tauri/src/browser_webview/coverage_tests.rs

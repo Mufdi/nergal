@@ -1,6 +1,6 @@
 use crate::ctl::coverage::{Coverage, TAURI_COMMANDS, parse_handler_names};
 
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "browser_webview_supported",
     "browser_webview_open",
     "browser_webview_set_state",
@@ -9,6 +9,7 @@ const COMMANDS: [&str; 14] = [
     "browser_webview_focus",
     "browser_webview_focus_host",
     "browser_webview_hold_page_focus",
+    "browser_webview_release_page_focus",
     "browser_webview_set_key_intercepts",
     "browser_webview_release_focus",
     "browser_webview_close",

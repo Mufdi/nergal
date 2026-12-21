@@ -82,6 +82,10 @@ Revision 1 (Ctrl+Enter on confirmations)
 - The global dispatcher returns before any action while a `[data-slot="dialog-content"]` is mounted (`src/hooks/useKeyboardShortcuts.ts:271-272`), so the `fullscreen-terminal` binding (`src/stores/shortcuts.ts:850`, `ctrl+enter`) never fires under a confirmation.
 - `Kbd keys="ctrl+enter"` is an existing chip (`src/components/linear/LinearClosureDialog.tsx:389`).
 
+Revision 2 (Enter does nothing)
+- `src/lib/confirm.ts:44` returns `"cancel"` for plain Enter when `enterConfirms === false`.
+- `src/components/ui/ConfirmHost.tsx:87-88` resolves only `"confirm"` and `"cancel"`, so `"none"` already swallows the key; `:117` shows the `enter` chip on Cancel when `enterConfirms === false`; `:68` `onOpenChange` resolves `false` on Escape.
+
 ## Execution order
 
 1. Migration + DB accessors (`037_agent_activity.sql`, `db/agent_activity.rs`).
@@ -203,6 +207,12 @@ Revision 1 (Ctrl+Enter on confirmations)
 - `src/lib/confirm.ts`: replace `enterKeyConfirms` with `confirmKeyAction(opts, ctrl, locked): "confirm" | "cancel" | "none"`. Enter with `enterConfirms: false` and no Ctrl → `"cancel"`. Ctrl+Enter on any confirmation, or plain Enter when `enterConfirms !== false` → `"confirm"` when not locked, `"none"` when locked. Update `src/lib/confirm.test.ts` callers of `enterKeyConfirms`.
 - `ConfirmHost.tsx`: the capture handler matches `e.code === "Enter" || e.code === "NumpadEnter"` (fall back to `e.key === "Enter"` when `code` is empty, WebKitGTK), always `preventDefault` + `stopPropagation`, and resolves only for `"confirm"`/`"cancel"`; `locked` comes from `confirmLocked(opts, shownAt, Date.now())`. The proceed button shows `<Kbd keys="ctrl+enter" .../>` when `enterConfirms === false`; the header comment states the new rule.
 - `docs/patterns.md` §5.3 (confirm modals): one sentence that `enterConfirms: false` confirmations confirm with `ctrl+enter`, gated by the lock.
+
+### 15. Revision 2: Enter does nothing
+
+- `src/lib/confirm.ts`: `confirmKeyAction` returns `"none"` for plain Enter when `enterConfirms === false`; its doc comment and the `enterConfirms` doc say Escape cancels. Tests in `src/lib/confirm.test.ts` change with it (test-writer).
+- `ConfirmHost.tsx`: drop the `enter` chip from Cancel (`:117`); the header comment states Enter does nothing there.
+- `docs/patterns.md` (confirm modals paragraph): Enter does nothing, `esc` cancels, `ctrl+enter` confirms.
 
 ## Per-phase risk
 

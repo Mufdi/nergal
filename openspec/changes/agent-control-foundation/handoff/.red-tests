@@ -26,7 +26,7 @@ d41d3f04c7e2f243771538d4125b9c2b66ef57fd  src-tauri/src/mcp/worktree_sessions_au
 81740055ecaa663764cf90fdab93a8f1af3636c9  src-tauri/src/mcp/run_blocking_effect_tests.rs
 e27249c42aaf81dac64d365ef65246ebb99a1b64  src-tauri/src/mcp/ctl_dispatch_tests.rs
 41392bf384de388cf313b97d1d83ae60840631e8  src/lib/configMerge.test.ts
-a1a7cd503ef4fa8444d536dcf4db8283f25a86a9  src/lib/confirm.test.ts
+c23099ba8daa82fb739c7b5d55d9e3e1d02a7050  src/lib/confirm.test.ts
 4c0a4d85b14b2edea01b9c072ab1d390e2519c37  src/lib/ctl/runRequest.test.ts
 2f2cc846e5953c7e1fe629994369bc680997c71c  src/lib/ctl/handlers.test.ts
 2ea1d53a86b60c4a07250684bc00f5c784ab9281  src/lib/ctl/ready.test.ts

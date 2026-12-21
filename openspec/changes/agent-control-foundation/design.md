@@ -291,7 +291,7 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 
 **Sandboxed agents.** An agent sandbox that blocks writes outside the workspace (Codex workspace-write) may still reach the socket. Without the destructive rule, such an agent could escape its sandbox by setting `claude_binary`. The destructive rule keeps that behind a click unless free mode is on. Free mode copy in Settings states this.
 
-**Dialog spoofing.** The dialog runs in the webview, answered only through the Tauri command `ctl_respond`. Agents cannot invoke Tauri commands. As defense in depth against the child webviews of `browser-child-webview` (pages of arbitrary content in the same process): the protection is the capability (only the `main` window has the command permissions; child webviews get none) plus the label check in `ctl_respond`, which rejects any webview whose label is not `main`; request ids are random 128-bit values, so a reply cannot be forged by counting. `emit_to("main")` is not part of the protection: a JS `listen()` registers with target `Any` and still receives it. Enter alone does not allow; Ctrl+Enter allows once "Allow" is enabled (Revision 1). A dialog the user never sees (webview not ready, reload) fails closed.
+**Dialog spoofing.** The dialog runs in the webview, answered only through the Tauri command `ctl_respond`. Agents cannot invoke Tauri commands. As defense in depth against the child webviews of `browser-child-webview` (pages of arbitrary content in the same process): the protection is the capability (only the `main` window has the command permissions; child webviews get none) plus the label check in `ctl_respond`, which rejects any webview whose label is not `main`; request ids are random 128-bit values, so a reply cannot be forged by counting. `emit_to("main")` is not part of the protection: a JS `listen()` registers with target `Any` and still receives it. Enter alone does nothing, Escape denies, and Ctrl+Enter allows once "Allow" is enabled (Revisions 1 and 2). A dialog the user never sees (webview not ready, reload) fails closed.
 
 **Lost updates on the kill switch.** All config writers share one lock, so an agent write that loaded `enabled: true` cannot save over a user's later "off".
 
@@ -332,6 +332,16 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - A different chord (Alt+A): no precedent in the app; Ctrl+Enter is the documented confirm chord of the content-heavy modals.
 
 **Why the lock gates Ctrl+Enter.** A chord pressed while the dialog is appearing was meant for the terminal (Ctrl+Enter toggles the fullscreen terminal). The same 700 ms that stop a click on its way stop that chord; a locked Ctrl+Enter is swallowed, not forwarded, so it neither allows nor toggles fullscreen behind the dialog.
+
+## Revision 2: Enter does nothing on a confirmation raised by external input
+
+**What changed.** In the re-check of 2026-12-20 the user ruled that Enter must not deny: Escape is the deny key, and denying on Enter is counterintuitive. Revision 1 kept "Enter cancels" from the deep-link gate (confirm-deep-link-session-spawn D5). The agent-control scenario "Ctrl+Enter allows and Enter alone does not" already required the dialog to stay open after Enter, so the code that cancelled on Enter did not match it.
+
+**Decision.** For `enterConfirms: false`, plain Enter does nothing: the key event is still swallowed, so a focused footer button cannot activate natively and the key does not reach the terminal behind the dialog. Escape denies (the dialog's existing close path), Ctrl+Enter allows after the lock. The Cancel button drops its `enter` chip and keeps `esc`. Confirmations with `enterConfirms` left on keep Enter confirms.
+
+**Alternatives considered.**
+- Keep Enter cancels (Revision 1): a stray Enter then denies a call the user wanted, and a deny starts the 30 s cooldown; the user rejected it.
+- Let Enter pass through to the focused button: Base UI focuses a footer button, so Enter would click it, whichever it is; that is the native activation the capture handler exists to stop.
 
 ## Open Questions
 

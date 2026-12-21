@@ -4,7 +4,7 @@
 
 A session spawned as a result of an external `nergal://` deep link SHALL require explicit in-app confirmation before any workspace is created, any session is spawned, or any prompt is queued. This applies to every route that creates a workspace/session for an unknown path — `session/new` (with a prompt) AND `open-file` (which creates a workspace + session and spawns the agent for an unknown path) AND `open-workspace`'s workspace-creation branch. The confirmation SHALL display the resolved absolute `cwd`/path, a warning when the target is not a git repository (determined by a pre-creation probe, before any workspace exists), and, when present, the literal prompt text (HTML-escaped). If the user declines, no workspace is created, no session is spawned, and no prompt is queued.
 
-The confirmation's default keyboard action SHALL NOT be "proceed": because the dialog is triggered by external input and steals focus, a stray Enter SHALL NOT confirm it: Enter alone SHALL cancel. The proceed action requires a click on the proceed control or Ctrl+Enter, a chord a stray keypress does not produce.
+The confirmation's default keyboard action SHALL NOT be "proceed": because the dialog is triggered by external input and steals focus, a stray Enter SHALL NOT confirm it: Enter alone SHALL do nothing. Escape SHALL cancel. The proceed action requires a click on the proceed control or Ctrl+Enter, a chord a stray keypress does not produce.
 
 The only deep-link route exempt is focusing an ALREADY-KNOWN session/workspace (no creation, no prompt).
 
@@ -42,7 +42,7 @@ The only deep-link route exempt is focusing an ALREADY-KNOWN session/workspace (
 
 - **GIVEN** the deep-link confirmation is open and the user is typing in the terminal
 - **WHEN** an Enter keypress reaches the dialog
-- **THEN** it does not trigger the proceed action: the dialog closes as a decline and no workspace or session is created
+- **THEN** it does not trigger the proceed action: the dialog stays open and no workspace or session is created
 
 #### Scenario: Ctrl+Enter confirms the external dialog
 

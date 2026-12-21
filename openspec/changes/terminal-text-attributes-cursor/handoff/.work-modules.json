@@ -43,6 +43,16 @@
       "ts": "2026-12-21T18:20:00",
       "type": "harness-issue",
       "note": "R1 regression misclassified as pre-existing from a code-level A/B of fontAtlas.ts in a synthetic setup; the trigger depends on runtime atlas content, so classification needs observed behaviour on main."
+    },
+    {
+      "ts": "2026-12-21T18:45:00",
+      "type": "harness-issue",
+      "note": "A glob rg (-uu -g '.red-tests*' with -l) for lock entries matching fontAtlas printed nothing useful, so a locked test file (fontAtlas.test.ts, locked by terminal-links) was edited; the hash-object lock loop caught it before commit. Check locks with the hash loop."
+    },
+    {
+      "ts": "2026-12-21T18:45:00",
+      "type": "harness-issue",
+      "note": "Flaky Rust test from a process-wide in-flight set keyed by literal session ids shared across parallel tests (S4); fixed with per-test ids, recorded in pitfalls.md."
     }
   ]
 }

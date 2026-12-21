@@ -141,13 +141,20 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 19.4 `dialogFocus.ts` chains each hold after the previous hand-back; `ConfirmHost.tsx` hands back through `browser_webview_release_page_focus` instead of `requestPageFocus`.
 - [ ] 19.5 Re-check on the installed app: with a page focused, an agent dialog takes Tab, Escape denies, and typing after it reaches the page; Tab shows the body ring in the theme ring color.
 
-## 20. Verification
+## 20. Walk fix: Tab reaches the confirmation body, and empty args copy as none (design Revision 5)
 
-- [ ] 20.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 20.2 `npx tsc --noEmit`
-- [ ] 20.3 `pnpm test`
-- [ ] 20.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 20.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [ ] 20.1 Test (Red): "The dialog opens with no ring on its body", against a pure Tab routing helper (a target inside an element marked for native Tab gets native Tab; a target in the terminal zone still goes to the terminal; a target outside any exemption is consumed); "Enter copies the selected activity row", a row whose args summary is `{}` copies with the args left out.
+- [ ] 20.2 `useKeyboardShortcuts.ts` routes Tab through the helper; `ConfirmHost.tsx` marks its dialog content for native Tab and takes the footer buttons out of the Tab order.
+- [ ] 20.3 `agentActivity.ts`: one args text helper, used by `activityRowText` and by both row layouts in `AgentActivityPanel.tsx`.
+- [ ] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Shift+Tab moves focus back out of the body, Tab never reaches the footer buttons or a browser page; a copied row with no args has no `{}`.
+
+## 21. Verification
+
+- [ ] 21.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 21.2 `npx tsc --noEmit`
+- [ ] 21.3 `pnpm test`
+- [ ] 21.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 21.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

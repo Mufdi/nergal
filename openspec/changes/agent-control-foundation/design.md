@@ -370,6 +370,19 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 **Alternatives considered.**
 - Keep `:focus-visible` and add a keyboard-modality flag: more state for one element, and the project already settled on `:focus` + `ring-inset` for keyboard navigation in WebKitGTK.
 
+## Revision 5: Tab reaches the confirmation body
+
+**What changed.** The re-check of Revision 4 on the installed app still showed no ring after Tab. The `:focus-visible` diagnosis of Revision 4 was not the cause: the global capture-phase Tab router in `useKeyboardShortcuts.ts` consumes Tab everywhere except the terminal, quake, text inputs and the worktree gate, so Tab never moved focus inside the dialog. The same re-check found that a copied Agent activity row with no args shows `{}`: the ctl log stores the scrubbed args object as JSON, and an empty object is `{}`, not an empty string.
+
+**Decisions.**
+- The Tab routing decision moves into a pure helper, and a target inside an element marked for native Tab gets the browser's own Tab. `ConfirmHost` marks its dialog content. The worktree gate keeps its own exemption.
+- The footer buttons leave the Tab order (`tabIndex={-1}`), so Tab and Shift+Tab move between the dialog content and the body only. The dialog's keys stay Escape and Ctrl+Enter (or Enter where it confirms), as the footer comment already states; a Tab-reachable Allow button would let Space allow a call outside the key path that `confirmKeyAction` guards.
+- An args summary of `{}` or `[]` counts as no args in the row and in the copied line. The frontend reads it, so rows already in the log show right too.
+
+**Alternatives considered.**
+- Exempt any `role="dialog"` from the router: every other dialog would change its Tab behaviour in the same change, without a walk of each.
+- Store an empty string in Rust for empty args: rows already in the log would keep `{}`, and the frontend would still need the check.
+
 ## Open Questions
 
 - Confirm with the user that turning a switch on through `ctl` always asks for one click (D5). The settled decision allows an agent to turn agent control on "when the user explicitly asks"; this design keeps a confirmation on top. Reversible. (Settled by the user on 2026-12-12: always one click; kept as is.)

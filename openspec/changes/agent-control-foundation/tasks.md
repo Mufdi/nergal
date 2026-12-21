@@ -157,10 +157,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 22. Verification
 
-- [ ] 22.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [ ] 22.2 `npx tsc --noEmit`
-- [ ] 22.3 `pnpm test`
-- [ ] 22.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [x] 22.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [x] 22.2 `npx tsc --noEmit`
+- [x] 22.3 `pnpm test`
+- [x] 22.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
 - [ ] 22.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.

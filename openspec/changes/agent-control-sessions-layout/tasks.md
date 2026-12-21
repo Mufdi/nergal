@@ -123,11 +123,11 @@
 
 ## 19. Verification
 
-- [ ] 19.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [ ] 19.2 `npx tsc --noEmit` and `pnpm test`.
-- [ ] 19.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [ ] 19.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [ ] 19.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [x] 19.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [x] 19.2 `npx tsc --noEmit` and `pnpm test`.
+- [x] 19.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [x] 19.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [x] 19.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
 - [ ] 19.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.

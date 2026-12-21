@@ -73,9 +73,9 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 9. Verification
 
-- [ ] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
-- [ ] 9.2 `pnpm exec tsc --noEmit` and `pnpm test`.
-- [ ] 9.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
+- [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
+- [x] 9.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [x] 9.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
 - [ ] 9.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
 
 | ID | What to check | Where |

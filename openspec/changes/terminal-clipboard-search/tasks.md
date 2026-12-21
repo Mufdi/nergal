@@ -58,7 +58,7 @@
 
 - [x] 8.1 Test (Red): "Typing while scrolled back returns to the live bottom" and "A paste while scrolled back returns to the live bottom", in a new `src-tauri/src/pty_scroll_on_input_tests.rs`: a session scrolled back 30 rows gets a key through `terminal_input_for_agent` (plain session and an aux shell id with `::`) and a paste through `terminal_paste_inner`; afterwards the scroll offset is 0 and the bytes reached the PTY. A key at offset 0 leaves the offset at 0.
 - [x] 8.2 `terminal_input_for_agent` and `terminal_paste_inner` (`src-tauri/src/pty.rs`) reset the scroll offset to the live bottom and invalidate the differ before writing, when the offset is above 0; drop the stale "deliberately do NOT auto-snap" comment.
-- [ ] 8.3 Re-check on the installed deb: free shell pane `seq 1 3000`, scroll up, type `echo typed`: the view returns to the bottom with the text at the prompt; same in a quake shell and an agent pane; a paste while scrolled back returns too; holding Ctrl or Shift alone keeps the view scrolled.
+- [x] 8.3 Re-check on the installed deb: free shell pane `seq 1 3000`, scroll up, type `echo typed`: the view returns to the bottom with the text at the prompt; same in a quake shell and an agent pane; a paste while scrolled back returns too; holding Ctrl or Shift alone keeps the view scrolled.
 
 ## 9. Verification
 

@@ -26,16 +26,16 @@ fn world(control: crate::config::AgentControlConfig) -> SlEnv {
 #[tokio::test]
 async fn sending_a_prompt_to_a_session_with_browser_control_asks_the_user() {
     let mut sl = world(ON);
-    sl.session("S4", "W1", "target");
-    sl.make_live("S4", crate::agents::AgentId::claude_code());
-    grant_browser(&mut sl, "S4");
+    sl.session("sec6-ask", "W1", "target");
+    sl.make_live("sec6-ask", crate::agents::AgentId::claude_code());
+    grant_browser(&mut sl, "sec6-ask");
     deny(&sl);
 
     let out = sl
         .run(
             &session_caller("S1"),
             "session.send",
-            json!({"session_id": "S4", "text": "open the settings page"}),
+            json!({"session_id": "sec6-ask", "text": "open the settings page"}),
         )
         .await;
 
@@ -52,15 +52,15 @@ async fn sending_a_prompt_to_a_session_with_browser_control_asks_the_user() {
 #[tokio::test]
 async fn sending_a_prompt_to_a_session_without_browser_control_does_not_ask() {
     let mut sl = world(ON);
-    sl.session("S4", "W1", "target");
-    sl.make_live("S4", crate::agents::AgentId::claude_code());
+    sl.session("sec6-no-browser", "W1", "target");
+    sl.make_live("sec6-no-browser", crate::agents::AgentId::claude_code());
     grant_browser(&mut sl, "someone-else");
 
     let out = sl
         .run(
             &session_caller("S1"),
             "session.send",
-            json!({"session_id": "S4", "text": "hi"}),
+            json!({"session_id": "sec6-no-browser", "text": "hi"}),
         )
         .await;
 
@@ -71,15 +71,15 @@ async fn sending_a_prompt_to_a_session_without_browser_control_does_not_ask() {
 #[tokio::test]
 async fn free_mode_sends_to_a_session_with_browser_control_without_a_dialog() {
     let mut sl = world(FREE);
-    sl.session("S4", "W1", "target");
-    sl.make_live("S4", crate::agents::AgentId::claude_code());
-    grant_browser(&mut sl, "S4");
+    sl.session("sec6-free", "W1", "target");
+    sl.make_live("sec6-free", crate::agents::AgentId::claude_code());
+    grant_browser(&mut sl, "sec6-free");
 
     let out = sl
         .run(
             &session_caller("S1"),
             "session.send",
-            json!({"session_id": "S4", "text": "hi"}),
+            json!({"session_id": "sec6-free", "text": "hi"}),
         )
         .await;
 

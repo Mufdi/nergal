@@ -258,3 +258,7 @@ Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it
 ## Verify nits r9 (2026-12-20)
 
 VER9-1: `RestartReady::arm` returns `None` once a restart is under way, and `TauriApp::request_restart` then returns `Ok` without a second thread, so a second `app.restart` cannot disconnect the first wait and restart before the floor. Test `a_second_restart_while_one_is_pending_keeps_the_first_wait` in `restart_tests.rs`, seen red by assertion before the fix. VER9-2: the `ShutdownOnce` doc comment now names the user close as the double path. Sessions-layout VER2-1 accepted (locked test shape). Checks: clippy `--all-targets -D warnings` clean; `cargo test --lib` 4816 passed / 0 failed / 6 ignored; `rtk proxy cargo fmt --check` clean; tsc and vitest not rerun (no TS change).
+
+## Walk fix L1 and lock upkeep (2026-12-21)
+- 15.1: `linear.issue` help row says the comments are the ones posted from Nergal (the Linear poller never upserts comments; only `writeback.rs` and `closure.rs` do).
+- Lock upkeep: `restart_tests.rs` gained `a_second_restart_while_one_is_pending_keeps_the_first_wait` in the VER9-1 fix (recorded above) without a re-lock; re-locked to its current hash, no assertion changed since.

@@ -90,3 +90,6 @@ Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across t
 
 ## Walk fix round 3 re-checks (2026-12-21)
 - 18.2 PASS: top bar "Shell Pane (Alt+])" button added a shell pane, focused, zone terminal (`layout.get`: panes session, session, shell index 2 focused; the scenario assumes one starting pane).
+
+## Flaky send test (2026-12-21)
+- `free_mode_sends_to_a_session_with_browser_control_without_a_dialog` failed once in a full `cargo test` and passed 3/3 alone and 4/4 in `ctl::` runs. Cause: `delivery::try_mark_in_flight` is a process-wide set keyed by session id, and three parallel tests delivered to the literal `S4` (two in `review_fixes_sec6_tests.rs`, one in the locked `execute_sessions_tests.rs`), so one could get `in_flight`. The three sec6 tests now use their own ids (`sec6-ask`, `sec6-no-browser`, `sec6-free`), the convention other in-flight tests follow; production ids are UUIDs, no code change. Full `cargo test` after: 4837 passed / 0 failed.

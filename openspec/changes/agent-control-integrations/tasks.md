@@ -130,3 +130,7 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 - [x] 14.1 Test (Red): "Restart waits for a pending session delete", "Relaunch button saves pending deletes first" in vitest.
 - [x] 14.2 Extract `flushBeforeExit()` from the close handler of `src/App.tsx`, listen to `app:before-restart` (save, then invoke `restart_ready`), and await the save in `handleRelaunch` before `relaunch()`.
 
+
+## 15. Walk fix: `linear.issue` help text (L1, 2026-12-21)
+
+- [x] 15.1 Say in the `linear.issue` help row (`src-tauri/src/ctl/commands/integrations/rows.rs`) that the comments are the ones posted from Nergal: the poller does not sync comments, so "its latest comments" misled the L1 walk agent (copy only, no test).

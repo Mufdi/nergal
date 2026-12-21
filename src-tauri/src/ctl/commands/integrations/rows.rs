@@ -1086,7 +1086,7 @@ pub static ROWS: &[CommandSpec] = &[
     ),
     local_read(
         "linear.issue",
-        "Read one mirrored Linear issue with its latest comments",
+        "Read one mirrored Linear issue with the comments posted from Nergal (the mirror does not sync other comments)",
         issue_only,
     ),
     local_read(

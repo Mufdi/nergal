@@ -17,7 +17,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
 import type { CellSnapshot, CursorSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
-import { closeFindAndRefocus, isFindBarEvent, scrollIndicatorTop } from "./findBarEvent";
+import { closeFindAndRefocus, isFindBarEvent, scrollIndicatorText, scrollIndicatorTop, scrollSnapKey } from "./findBarEvent";
 import { createFindMount, type FindMount } from "./findMount";
 import { shouldFocusTextarea } from "./findState";
 import { paintFindMatches } from "./findPaint";
@@ -720,7 +720,7 @@ async function showTerminal(opts: {
         container.appendChild(textarea);
 
         const scrollIndicator = document.createElement("div");
-        scrollIndicator.textContent = "Scrolled — type or press End to return";
+        scrollIndicator.textContent = scrollIndicatorText(false);
         scrollIndicator.style.cssText = [
           "position:absolute",
           "top:8px",
@@ -1083,7 +1083,9 @@ function onFindChange(entry: Entry): void {
   const find = entry.find;
   if (!find) return;
   find.render();
-  entry.scrollIndicator.style.top = scrollIndicatorTop(find.controller.isOpen());
+  const findOpen = find.controller.isOpen();
+  entry.scrollIndicator.style.top = scrollIndicatorTop(findOpen);
+  entry.scrollIndicator.textContent = scrollIndicatorText(findOpen);
   repaintFindRows(entry);
 }
 
@@ -1174,13 +1176,9 @@ function wireInput(entry: Entry): void {
       return;
     }
 
-    // Shift+End and Escape (while scrolled) snap the viewport back to the
-    // live bottom without sending any byte to the PTY. Plain End is left
-    // alone so shells still treat it as "move cursor to end of line".
-    if (
-      (e.code === "End" && e.shiftKey)
-      || (e.code === "Escape" && entry.scrollOffset > 0)
-    ) {
+    // Plain End snaps only while scrolled back; at the live bottom it still
+    // reaches the shell as "move cursor to end of line".
+    if (scrollSnapKey(e, entry.scrollOffset)) {
       e.preventDefault();
       invoke("terminal_scroll_to_bottom", { sessionId: entry.sessionId }).catch(
         (err: unknown) => console.error("terminal_scroll_to_bottom failed", err),

@@ -8,12 +8,8 @@ import {
   browserModeForSessionAtom,
   browserSetModeAction,
 } from "@/stores/browser";
+import { BROWSER_FLOATING_PANEL_ID } from "@/lib/browser/floatingPanelId";
 import { FLOATING_SLOT_ATTR } from "./BrowserHost";
-
-/// `browser-v4` invalidates older saved geometries (default sizes from
-/// v1/v2/v3 may have been small enough to feel cramped). v4 ships with
-/// 92% × 90% viewport without caps.
-const BROWSER_PANEL_ID = "browser-v4";
 
 /// Compute the default geometry on demand (not at module load) so
 /// `window.innerWidth/Height` reflect the actual nergal window size at
@@ -43,7 +39,7 @@ async function loadGeometryOnce(set: (g: FloatingGeometry) => void) {
   try {
     const row = await invoke<{ geometry_json: string; opacity: number } | null>(
       "scratchpad_get_geometry",
-      { panelId: BROWSER_PANEL_ID },
+      { panelId: BROWSER_FLOATING_PANEL_ID },
     );
     if (row) {
       const parsed = JSON.parse(row.geometry_json) as FloatingGeometry;
@@ -68,7 +64,7 @@ function clampToViewport(g: FloatingGeometry): FloatingGeometry {
 async function persistGeometry(g: FloatingGeometry) {
   try {
     await invoke("scratchpad_set_geometry", {
-      panelId: BROWSER_PANEL_ID,
+      panelId: BROWSER_FLOATING_PANEL_ID,
       geometryJson: JSON.stringify(g),
       opacity: 1.0,
     });
@@ -110,7 +106,7 @@ export function BrowserFloating() {
 
   return (
     <FloatingPanel
-      panelId={BROWSER_PANEL_ID}
+      panelId={BROWSER_FLOATING_PANEL_ID}
       open={open}
       onClose={() => sessionId && setMode({ sessionId, mode: "dock" })}
       geometry={geometry}

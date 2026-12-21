@@ -89,4 +89,4 @@
 ## 12. Walk fix: End returns to the live bottom
 
 - [x] 12.1 Test (Red): "End while scrolled back returns to the live bottom", "End at the live bottom reaches the shell" and "The scroll indicator names the keys that work", against a pure key mapping (key code, modifiers, scroll offset → snap to bottom or pass to the PTY) and a pure indicator text helper (find bar open or closed).
-- [ ] 12.2 `terminalService.ts` keydown: plain End with scroll offset above 0 snaps to the live bottom through `terminal_scroll_to_bottom` with no PTY write; Shift+End and Escape keep their rule; the scroll indicator text follows the find bar state (set on create and in `onFindChange`).
+- [x] 12.2 `terminalService.ts` keydown: plain End with scroll offset above 0 snaps to the live bottom through `terminal_scroll_to_bottom` with no PTY write; Shift+End and Escape keep their rule; the scroll indicator text follows the find bar state (set on create and in `onFindChange`).

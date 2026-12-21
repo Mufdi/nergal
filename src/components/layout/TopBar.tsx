@@ -16,7 +16,8 @@ import {
   currentSpecArtifactAtom,
   type TabType,
 } from "@/stores/rightPanel";
-import { toggleRightPanelAtom, focusZoneAtom, toggleQuake } from "@/stores/shortcuts";
+import { toggleRightPanelAtom, focusZoneAtom, toggleQuake, openShellPane } from "@/stores/shortcuts";
+import { visiblePanelButtonTypes } from "./topBarPanels";
 import { quakeOpenMapAtom } from "@/stores/quake";
 import { softCloseSessionAction } from "@/stores/sessionTabs";
 import { moveSessionToTabAction, openSessionAction } from "@/stores/sessionPlacement";
@@ -80,6 +81,8 @@ import {
   AlertTriangle,
   Pin,
   SquareTerminal,
+  SquareSplitHorizontal,
+  Bot,
 } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
@@ -256,6 +259,7 @@ const PANEL_BUTTONS: {
   { type: "clickup", label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
   { type: "linear", label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
   { type: "crosssession", label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
+  { type: "agentactivity", label: "Agent activity", shortcut: "Ctrl+Space Shift+A", icon: Bot },
 ];
 
 
@@ -292,14 +296,15 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   const linearIssues = useAtomValue(linearIssuesAtom);
   const clickupPinsMap = useAtomValue(clickupPinsMapAtom);
   const clickupTasks = useAtomValue(clickupTasksAtom);
-  const visiblePanelButtons = PANEL_BUTTONS.filter((b) => {
-    if (b.type === "plan" && !planAvailable) return false;
-    if (b.type === "obsidiannote" && !obsidianEnabled) return false;
-    if (b.type === "clickup" && !clickupConfigured) return false;
-    if (b.type === "linear" && !linearConfigured) return false;
-    if (b.type === "crosssession" && !config.cross_session?.enabled) return false;
-    return true;
+  const visibleTypes = visiblePanelButtonTypes({
+    planAvailable,
+    obsidianEnabled,
+    clickupConfigured,
+    linearConfigured,
+    crossSessionEnabled: config.cross_session?.enabled === true,
+    agentControlEnabled: config.agent_control?.enabled === true,
   });
+  const visiblePanelButtons = PANEL_BUTTONS.filter((b) => visibleTypes.includes(b.type));
 
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const [sessionTabIds, setSessionTabIds] = useAtom(sessionTabIdsAtom);
@@ -927,6 +932,24 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               <SquareTerminal size={14} />
             </TooltipTrigger>
             <TooltipContent side="bottom">Quake Terminal (Ctrl+&#125;)</TooltipContent>
+          </Tooltip>
+        )}
+
+        {sessionId && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <div
+                  role="button"
+                  onClick={() => openShellPane()}
+                  className="flex size-7 items-center justify-center rounded transition-colors cursor-pointer text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                  aria-label="Shell Pane"
+                />
+              }
+            >
+              <SquareSplitHorizontal size={14} />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Shell Pane (Alt+&#125;)</TooltipContent>
           </Tooltip>
         )}
 

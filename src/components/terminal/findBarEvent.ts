@@ -69,11 +69,15 @@ export function scrollSnapKey(
   e: { code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean },
   scrollOffset: number,
 ): boolean {
-  return (e.code === "End" && e.shiftKey) || (e.code === "Escape" && scrollOffset > 0);
+  if (e.ctrlKey || e.altKey || e.metaKey) return false;
+  if (e.code === "End") return e.shiftKey || scrollOffset > 0;
+  return e.code === "Escape" && scrollOffset > 0;
 }
 
-export function scrollIndicatorText(_findOpen: boolean): string {
-  return "Scrolled — type or press End to return";
+export function scrollIndicatorText(findOpen: boolean): string {
+  return findOpen
+    ? "Scrolled — Esc closes search, then End returns"
+    : "Scrolled — type or press End to return";
 }
 
 export function barHasFocus(onScreen: boolean, hostContainsActive: boolean): boolean {

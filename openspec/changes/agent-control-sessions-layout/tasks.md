@@ -118,7 +118,7 @@
 
 ## 18. Walk fix: a top bar button for the shell pane
 
-- [ ] 18.1 `TopBar.tsx`: "Shell pane" button next to the quake button (same `Tooltip` and button markup, `aria-label="Shell Pane"`, tooltip `Shell Pane (Alt+})`, icon distinct from the quake one), calling `openShellPane` from `src/stores/shortcuts.ts`; shown while a session is active.
+- [x] 18.1 `TopBar.tsx`: "Shell pane" button next to the quake button (same `Tooltip` and button markup, `aria-label="Shell Pane"`, tooltip `Shell Pane (Alt+})`, icon distinct from the quake one), calling `openShellPane` from `src/stores/shortcuts.ts`; shown while a session is active.
 - [ ] 18.2 Check on the installed app: "The top bar shell button opens a shell pane", read back with `nergal ctl layout.get` (two panes, shell focused at index 1), plus a screenshot of the top bar.
 
 ## 19. Verification

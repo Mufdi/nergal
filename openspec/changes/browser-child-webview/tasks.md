@@ -59,10 +59,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 7. Walk fix: Ctrl+Tab in the browser chrome and https for a bare host (design Revision 4)
 
 - [x] 7.1 Test (Red): "A bare host opens over https", against a pure URL bar input normalizer moved out of `BrowserToolbar.tsx` into `src/lib/browser/`; "Ctrl+Tab in the browser chrome cycles the browser tabs", against a pure helper that picks the Ctrl+Tab target from the focus zone, whether focus is inside the browser panel chrome and the browser tab count (quake, browser, panel or session); plus a `handleChildKey` test that `Ctrl+Tab` and `Ctrl+Shift+Tab` arriving as `browser:child-key` cycle the browser tabs and leave the right-panel active tab unchanged.
-- [ ] 7.2 `BrowserToolbar.tsx` uses the normalizer: `https://` for a bare host, `http://` for a bare port and for loopback, `.localhost` and private-network hosts.
-- [ ] 7.3 `shortcuts.ts` `nextTab` and `prevTab` run `browserCycleTabAction` when the helper says browser (focus zone `panel`, `document.activeElement` inside the browser panel chrome, two or more browser tabs); otherwise the current zone rule.
+- [x] 7.2 `BrowserToolbar.tsx` uses the normalizer: `https://` for a bare host, `http://` for a bare port and for loopback, `.localhost` and private-network hosts.
+- [x] 7.3 `shortcuts.ts` `nextTab` and `prevTab` run `browserCycleTabAction` when the helper says browser (focus zone `panel`, `document.activeElement` inside the browser panel chrome, two or more browser tabs); otherwise the current zone rule.
 - [x] 7.4 Test (Red): "The browser's own floating panel does not hide the page", against `blockingOverlays` with the id the browser floating panel really uses and against the overlay marker decision of `FloatingPanel` (pure helper), so a renamed id cannot drift again.
-- [ ] 7.5 One shared constant for the browser floating panel id (today `"browser-v4"` in `BrowserFloating.tsx` against the literal `"browser"` in `FloatingPanel.tsx:216` and `overlayBlock.ts:26`), used by all three; the floating page paints.
+- [x] 7.5 One shared constant for the browser floating panel id (today `"browser-v4"` in `BrowserFloating.tsx` against the literal `"browser"` in `FloatingPanel.tsx:216` and `overlayBlock.ts:26`), used by all three; the floating page paints.
 
 ## 8. Verification
 

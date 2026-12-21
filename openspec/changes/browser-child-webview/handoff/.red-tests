@@ -18,7 +18,7 @@ d361ecc8b23d3d33d5404163bd2c5d9f32ea8396  src-tauri/src/browser_webview/hooks_te
 c796e9b4cd27eb7987b182f075d8afbbac13555a  src-tauri/src/browser_webview/no_tauri_ipc_tests.rs
 f093dbb3c39525cc731bdacc851c0d57df8e13f4  src/lib/dom.test.ts
 2f2c6bf30184c83687b1866e332d6a34beb4844e  src/lib/browser/childState.test.ts
-cbbfcf892d5f41fb12263db22a457da0673d56b0  src/lib/browser/overlayBlock.test.ts
+0056e7762d3ce868c3adefc109ebdf4c9362aa74  src/lib/browser/overlayBlock.test.ts
 e057c44d0841f690345712f70d7537b97d69e980  src/lib/browser/renderBackend.test.ts
 c20676f7adf48f277fbdac590ad00b7157ab73b9  src/lib/browser/childSeq.test.ts
 814bcf801e992f3d76268e7293e9ee8c9d7e9941  src/lib/browser/toasterPosition.test.ts

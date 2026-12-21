@@ -34,7 +34,14 @@ import { focusWorktreeGateAtom, worktreeRequestsAtom } from "./worktreeGate";
 import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseAtom, REOPEN_TAB_DEFAULT_KEYS } from "./sessionTabs";
 import { invoke as invokeCmd } from "@/lib/tauri";
 import { scratchpadOpenAtom } from "./scratchpad";
-import { browserToggleModeAction, localhostPortsAtom, portsPopoverOpenAtom } from "./browser";
+import {
+  browserCycleTabAction,
+  browserSessionsAtom,
+  browserToggleModeAction,
+  localhostPortsAtom,
+  portsPopoverOpenAtom,
+} from "./browser";
+import { tabCycleTarget } from "@/lib/browser/tabCycle";
 import { stopIndicatedAgentsAction } from "./browserAgent";
 import { notificationHistoryOpenAtom } from "./notifications";
 import { obsidianEnabledAtom } from "./obsidian";
@@ -382,25 +389,51 @@ function navigateItems(direction: "up" | "down") {
   items[nextIdx].scrollIntoView({ block: "nearest" });
 }
 
+function cycleTarget(zone: string) {
+  const s = store();
+  const sessionId = s.get(activeSessionIdAtom);
+  const tabCount = sessionId ? (s.get(browserSessionsAtom)[sessionId]?.tabs.length ?? 0) : 0;
+  const inChrome = typeof document !== "undefined" && document.activeElement?.closest("[data-browser-host]") != null;
+  return tabCycleTarget(zone, inChrome, tabCount);
+}
+
+function cycleBrowserTab(direction: 1 | -1) {
+  const s = store();
+  const sessionId = s.get(activeSessionIdAtom);
+  if (sessionId) s.set(browserCycleTabAction, { sessionId, direction });
+}
+
 function nextTab() {
   const zone = store().get(focusZoneAtom);
-  if (zone === "quake") {
-    cycleQuakeShell(1);
-  } else if (zone === "panel") {
-    nextPanelTab();
-  } else {
-    nextSessionTab();
+  switch (cycleTarget(zone)) {
+    case "quake":
+      cycleQuakeShell(1);
+      break;
+    case "browser":
+      cycleBrowserTab(1);
+      break;
+    case "panel":
+      nextPanelTab();
+      break;
+    default:
+      nextSessionTab();
   }
 }
 
 function prevTab() {
   const zone = store().get(focusZoneAtom);
-  if (zone === "quake") {
-    cycleQuakeShell(-1);
-  } else if (zone === "panel") {
-    prevPanelTab();
-  } else {
-    prevSessionTab();
+  switch (cycleTarget(zone)) {
+    case "quake":
+      cycleQuakeShell(-1);
+      break;
+    case "browser":
+      cycleBrowserTab(-1);
+      break;
+    case "panel":
+      prevPanelTab();
+      break;
+    default:
+      prevSessionTab();
   }
 }
 
@@ -718,7 +751,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
     togglePanel("crosssession", "Cross-session");
   }},
-  { id: "open-agent-activity", label: "Open Agent Activity", keys: "", category: "panel", keywords: ["agent", "activity", "ctl", "log", "control"], handler: () => togglePanel("agentactivity", "Agent activity") },
+  { id: "open-agent-activity", label: "Open Agent Activity", keys: "leader shift+a", category: "panel", group: "surfaces", keywords: ["agent", "activity", "ctl", "log", "control"], handler: () => togglePanel("agentactivity", "Agent activity") },
   { id: "toggle-scratchpad", label: "Toggle Scratchpad", keys: "leader s", category: "panel", group: "surfaces", keywords: ["scratchpad", "notes", "scratch", "buffer"], handler: () => store().set(scratchpadOpenAtom, (prev: boolean) => !prev) },
   { id: "obsidian-quick-capture", label: "Quick Capture to Obsidian", keys: "leader q", category: "action", group: "vault", keywords: ["obsidian", "vault", "capture", "inbox", "note"], handler: () => {
     const s = store();

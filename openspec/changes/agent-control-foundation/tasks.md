@@ -127,10 +127,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 18. Walk fix: Agent activity keys, top bar button and the confirmation body ring (design Revision 3)
 
 - [x] 18.1 Test (Red): "Enter copies the selected activity row" and "Page keys move the selection ten rows", against pure helpers (row text from an entry; selection step from key, index and row count); "Leader Shift+A opens Agent activity", against the shortcut registry entry `open-agent-activity` and the top bar panel button filter (agent control on or off).
-- [ ] 18.2 `AgentActivityPanel.tsx`: copy button per row (project `Tooltip`, `aria-label="Copy row"`), Enter and Space copy the selected row through `terminal_clipboard_write` with the "Copied to clipboard" toast (the `StatusBar.tsx` notification copy precedent), PageUp and PageDown move the selection 10 rows; hints bar lists move, page and copy; `RightPanel.tsx` panel scroll handler leaves the page keys to this view as it does for ClickUp.
-- [ ] 18.3 `shortcuts.ts`: `open-agent-activity` bound to `leader shift+a`; `docs/shortcuts.md` and `docs/patterns.md` §1 updated in the same change.
-- [ ] 18.4 `TopBar.tsx`: "Agent activity" panel button (tooltip `Agent activity (Ctrl+Space Shift+A)`), shown only while agent control is on.
-- [ ] 18.5 `ConfirmHost.tsx`: the dialog takes initial focus through `initialFocus` on the dialog content (the `HooksSetupDialog.tsx` precedent) instead of the post-open `requestAnimationFrame`; the body keeps `tabIndex={0}` and its ring uses the theme ring token, shown on keyboard focus only.
+- [x] 18.2 `AgentActivityPanel.tsx`: copy button per row (project `Tooltip`, `aria-label="Copy row"`), Enter and Space copy the selected row through `terminal_clipboard_write` with the "Copied to clipboard" toast (the `StatusBar.tsx` notification copy precedent), PageUp and PageDown move the selection 10 rows; hints bar lists move, page and copy; `RightPanel.tsx` panel scroll handler leaves the page keys to this view as it does for ClickUp.
+- [x] 18.3 `shortcuts.ts`: `open-agent-activity` bound to `leader shift+a`; `docs/shortcuts.md` and `docs/patterns.md` §1 updated in the same change.
+- [x] 18.4 `TopBar.tsx`: "Agent activity" panel button (tooltip `Agent activity (Ctrl+Space Shift+A)`), shown only while agent control is on.
+- [x] 18.5 `ConfirmHost.tsx`: the dialog takes initial focus through `initialFocus` on the dialog content (the `HooksSetupDialog.tsx` precedent) instead of the post-open `requestAnimationFrame`; the body keeps `tabIndex={0}` and its ring uses the theme ring token, shown on keyboard focus only.
 - [ ] 18.6 Screenshot check on the installed app: "The dialog opens with no ring on its body" under a theme with a non-white ring; the Agent activity rows with copy buttons and the hints bar; the top bar button.
 
 ## 19. Verification

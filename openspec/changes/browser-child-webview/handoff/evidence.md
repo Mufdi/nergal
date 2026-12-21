@@ -125,3 +125,19 @@ Security nit (frontend side, added to the Build section): `useBrowserChildViews`
 - Nits 1-5 fixed except `browser_chord_action`, kept because the locked `key_filter_tests.rs` calls it; `set_current_url` kept for the locked registry tests, production uses `adopt_page_url`.
 - New tests in `src-tauri/src/browser_webview/review_fixes_r2_tests.rs`. clippy --all-targets -D warnings clean; cargo test 3913 passed, 0 failed, 6 ignored; fmt --check clean.
 - Security round 2 nits: page events coalesced per tab (100 ms, last state wins) with titles cut to 512 chars; main frame refuses `data:`/`blob:` except the crash page (WebKit response policy); `browser-profiles/` and profile dirs created and tightened to 0700. Spec scenarios added, design updated, `openspec validate` valid. cargo test 3925 passed, 0 failed, 6 ignored; clippy and fmt clean.
+
+## Walk fix round 2 (2026-12-21)
+
+Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across the four changes), build on top. Checks: tsc clean; pnpm test 307 files, 2705 passed; no Rust touched. Gates (base 67d163f7):
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
+| 2. Red locks | PASS | 32 locked file(s) unchanged |
+
+Ruling (orchestrator): the locked `src/lib/browser/overlayBlock.test.ts` exempted the literal `"browser"`, the id the browser floating panel never used (it stores geometry as `"browser-v4"`), which is the D7 defect itself. The Builder kept both ids exempt to satisfy it; the orchestrator corrected the locked test to use `BROWSER_FLOATING_PANEL_ID`, removed the legacy `"browser"` exemption from `overlayBlock.ts` and re-locked the file (hash 0056e776). D7 root cause confirmed on the installed deb of 756b88ec: floating page blank wherever the window sits, dock paints.

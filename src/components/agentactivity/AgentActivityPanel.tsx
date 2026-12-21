@@ -1,21 +1,32 @@
 import { peerDetail } from "@/lib/agentActivityPeer";
 import { useEffect, useRef } from "react";
-import { useAtomValue, useStore } from "jotai";
-import { Bot } from "lucide-react";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { Bot, Copy } from "lucide-react";
 import {
   agentActivityAtom,
   agentActivityLoadingAtom,
   activityResultLabel,
+  activityRowText,
+  activitySelectionStep,
   activityTimeLabel,
   loadAgentActivity,
+  type AgentActivityEntry,
 } from "@/stores/agentActivity";
+import { invoke } from "@/lib/tauri";
+import { toastsAtom } from "@/stores/toast";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
 import type { SidebarRowHint } from "@/lib/sidebarHints";
 
-const HINTS: SidebarRowHint[] = [{ keys: ["arrowup", "arrowdown"], label: "move" }];
+const HINTS: SidebarRowHint[] = [
+  { keys: ["arrowup", "arrowdown"], label: "move" },
+  { keys: ["pageup", "pagedown"], label: "page" },
+  { keys: ["enter"], label: "copy" },
+];
+
+const NAV_KEYS = ["ArrowDown", "ArrowUp", "PageDown", "PageUp"];
 
 const CHIP_CLASS: Record<string, string> = {
   ok: "bg-green-500/15 text-green-400",
@@ -28,8 +39,19 @@ export function AgentActivityPanel() {
   const store = useStore();
   const entries = useAtomValue(agentActivityAtom);
   const loading = useAtomValue(agentActivityLoadingAtom);
+  const setToasts = useSetAtom(toastsAtom);
   const rootRef = useRef<HTMLDivElement>(null);
+  const entriesRef = useRef<AgentActivityEntry[]>(entries);
+  entriesRef.current = entries;
   const now = Date.now();
+
+  function copyRow(entry: AgentActivityEntry) {
+    const text = activityRowText(entry);
+    // skipHistory: the confirmation would otherwise log "Copied" into the notification history.
+    void invoke("terminal_clipboard_write", { text })
+      .then(() => setToasts({ message: "Copied to clipboard", description: text, type: "success", skipHistory: true }))
+      .catch(() => setToasts({ message: "Copy failed", type: "error", skipHistory: true }));
+  }
 
   useEffect(() => {
     void loadAgentActivity(store);
@@ -49,19 +71,26 @@ export function AgentActivityPanel() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const isCopy = e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space";
+      if (!NAV_KEYS.includes(e.key) && !isCopy) return;
       const target = e.target as HTMLElement | null;
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (target?.closest("[data-focus-zone='sidebar']") || target?.closest("[role='dialog']")) return;
       if (!target?.closest("[data-focus-zone='panel']")) return;
+      if (isCopy && target.closest("button, [role='button']")) return;
       const root = rootRef.current;
       if (!root) return;
       const items = Array.from(root.querySelectorAll<HTMLElement>("[data-nav-item]"));
       if (items.length === 0) return;
       const selected = root.querySelector<HTMLElement>("[data-nav-selected='true']");
       const idx = selected ? items.indexOf(selected) : -1;
-      const next = e.key === "ArrowDown" ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
       e.preventDefault();
+      if (isCopy) {
+        const entry = entriesRef.current[idx];
+        if (entry) copyRow(entry);
+        return;
+      }
+      const next = idx === -1 ? 0 : activitySelectionStep(e.key, idx, items.length);
       for (const item of items) item.removeAttribute("data-nav-selected");
       items[next].setAttribute("data-nav-selected", "true");
       items[next].scrollIntoView({ block: "nearest" });
@@ -88,7 +117,7 @@ export function AgentActivityPanel() {
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto py-1">
             {entries.map((entry) => (
-              <li key={entry.id} className="mx-1.5 my-0.5">
+              <li key={entry.id} className="group/row relative mx-1.5 my-0.5">
                 <Tooltip>
                   <TooltipTrigger render={<div data-nav-item className="rounded-lg px-2.5 py-1.5" />}>
                     <div className="flex items-center gap-2">
@@ -117,6 +146,22 @@ export function AgentActivityPanel() {
                     <span>{`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}</span>
                     {entry.args_summary && <span>{entry.args_summary}</span>}
                   </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label="Copy row"
+                        onClick={() => copyRow(entry)}
+                        className="absolute bottom-1.5 right-2 flex size-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-secondary/60 hover:text-foreground group-hover/row:opacity-100 group-has-[[data-nav-selected='true']]/row:opacity-100"
+                      />
+                    }
+                  >
+                    <Copy size={12} />
+                  </TooltipTrigger>
+                  <TooltipContent side="left">Copy row</TooltipContent>
                 </Tooltip>
               </li>
             ))}

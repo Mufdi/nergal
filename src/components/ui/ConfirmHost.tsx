@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Dialog,
   DialogContent,
@@ -38,16 +38,7 @@ export function ConfirmHost() {
     getActiveConfirm,
   );
 
-  useEffect(() => {
-    if (!active) return;
-    const raf = requestAnimationFrame(() => {
-      // Focus the popup itself, not a footer button — the last mounted
-      // dialog-content is this confirm (portaled last while active is truthy).
-      const nodes = document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"]');
-      nodes[nodes.length - 1]?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [active]);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   // Derived during render so the first painted frame of every dialog, including the next one
   // of the queue, already has Allow locked.
@@ -73,6 +64,8 @@ export function ConfirmHost() {
     >
       {opts && (
         <DialogContent
+          ref={contentRef}
+          initialFocus={contentRef}
           showCloseButton={false}
           tabIndex={-1}
           data-nergal-overlay=""
@@ -97,7 +90,7 @@ export function ConfirmHost() {
           {opts.body && (
             <div
               tabIndex={0}
-              className="nergal-focus-ring max-h-[50vh] overflow-y-auto rounded-sm text-[12px] leading-relaxed text-muted-foreground"
+              className="max-h-[50vh] overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring text-[12px] leading-relaxed text-muted-foreground"
               // Body is HTML by contract; callers escape user-controlled input
               // via @/lib/escapeHtml (see ConfirmOptions.body in @/lib/confirm).
               dangerouslySetInnerHTML={{ __html: opts.body }}

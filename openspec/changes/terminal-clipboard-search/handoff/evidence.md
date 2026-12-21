@@ -57,3 +57,17 @@ Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm 
 VER1-1 (verify, 2026-12-21): the find bar passed the React synthetic event, which has no `isComposing`; `findBarKeyInput` reads `nativeEvent.isComposing` or keyCode 229. Red 94f90bc5 (findBarImeWiring.test.ts, 2 failed by assertion first). tsc clean; pnpm test 301 files, 2662 passed.
 
 Screenshot check 11.3 on the installed deb of 756b88ec (2026-12-21): Tab-cycled Match case and Close show the focus ring; Enter on Close closes the bar; the bar fits a ~400 px pane.
+
+## Walk fix round 2 (2026-12-21)
+
+Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across the four changes), build on top. Checks: tsc clean; pnpm test 307 files, 2705 passed; no Rust touched. Gates (base 67d163f7):
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
+| 2. Red locks | PASS | 16 locked file(s) unchanged |

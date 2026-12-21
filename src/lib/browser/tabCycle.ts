@@ -2,10 +2,10 @@ export type TabCycleTarget = "quake" | "browser" | "panel" | "session";
 
 export function tabCycleTarget(
   zone: string,
-  _focusInBrowserChrome: boolean,
-  _browserTabCount: number,
+  focusInBrowserChrome: boolean,
+  browserTabCount: number,
 ): TabCycleTarget {
   if (zone === "quake") return "quake";
-  if (zone === "panel") return "panel";
+  if (zone === "panel") return focusInBrowserChrome && browserTabCount > 1 ? "browser" : "panel";
   return "session";
 }

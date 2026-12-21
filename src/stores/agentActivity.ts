@@ -47,13 +47,23 @@ export function activityResultLabel(entry: AgentActivityEntry): string {
   return entry.error_reason ? `${entry.outcome}: ${entry.error_reason}` : entry.outcome;
 }
 
-export function activityRowText(_entry: AgentActivityEntry): string {
-  return "";
+const PAGE_STEP = 10;
+
+export function activityRowText(entry: AgentActivityEntry): string {
+  const d = new Date(entry.ts_ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return [stamp, entry.caller_label, entry.command, entry.args_summary, activityResultLabel(entry)]
+    .filter((part) => part !== "")
+    .join(" · ");
 }
 
 export function activitySelectionStep(key: string, index: number, count: number): number {
-  if (key === "ArrowDown") return Math.min(index + 1, count - 1);
+  const last = count - 1;
+  if (key === "ArrowDown") return Math.min(index + 1, last);
   if (key === "ArrowUp") return Math.max(index - 1, 0);
+  if (key === "PageDown") return Math.min(index + PAGE_STEP, last);
+  if (key === "PageUp") return Math.max(index - PAGE_STEP, 0);
   return index;
 }
 

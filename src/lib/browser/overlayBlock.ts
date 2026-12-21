@@ -1,4 +1,5 @@
 import type { Rect } from "./childState";
+import { BROWSER_FLOATING_PANEL_ID } from "./floatingPanelId";
 
 export interface OverlayCandidate {
   selector: string;
@@ -23,6 +24,6 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
 
 export function blockingOverlays(candidates: OverlayCandidate[], slot: Rect): OverlayCandidate[] {
   return candidates.filter(
-    (c) => !c.insideSlot && c.floatingPanelId !== "browser" && rectsIntersect(c.rect, slot),
+    (c) => !c.insideSlot && c.floatingPanelId !== BROWSER_FLOATING_PANEL_ID && rectsIntersect(c.rect, slot),
   );
 }

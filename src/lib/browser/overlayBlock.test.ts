@@ -6,6 +6,7 @@ import {
   rectsIntersect,
   type OverlayCandidate,
 } from "./overlayBlock";
+import { BROWSER_FLOATING_PANEL_ID } from "./floatingPanelId";
 
 const SLOT: Rect = { x: 600, y: 80, w: 500, h: 700 };
 const OVER_SLOT: Rect = { x: 650, y: 100, w: 200, h: 150 };
@@ -51,7 +52,7 @@ describe("blockingOverlays", () => {
   });
 
   it("The browser's own floating panel does not hide the page", () => {
-    const own = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: "browser" });
+    const own = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: BROWSER_FLOATING_PANEL_ID });
     const other = candidate({ selector: "[data-nergal-overlay]", floatingPanelId: "scratchpad" });
     expect(blockingOverlays([own], SLOT)).toHaveLength(0);
     expect(blockingOverlays([own, other], SLOT)).toEqual([other]);

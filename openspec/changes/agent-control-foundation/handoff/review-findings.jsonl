@@ -9,3 +9,17 @@
 {"type": "verdict", "id": "VER1-3", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
 {"type": "verdict", "id": "VER1-4", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
 {"type": "verdict", "id": "VER1-5", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
+{"type": "finding", "id": "FE1-1", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "important", "title": "FE6 Agent activity rows show time without date"}
+{"type": "finding", "id": "FE1-2", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE7 ConfirmHost 100 ms ticker runs for the whole confirm"}
+{"type": "finding", "id": "FE1-3", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE8 ConfirmHost scrollable body not keyboard reachable"}
+{"type": "finding", "id": "FE1-4", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE11 Agent activity loading ellipsis, tooltip, text-xs, load older"}
+{"type": "finding", "id": "FE1-5", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE15 McpSection copy says click but Ctrl+Enter also confirms"}
+{"type": "run", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 5}
+{"type": "finding", "id": "VER2-1", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "VER-F2 Activity rows use a now frozen at render"}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 1}
+{"type": "verdict", "id": "FE1-1", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-2", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-3", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-5", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-4", "verdict": "fixed", "note": "ellipsis, tooltip and text-xs fixed; load older not built (new feature, the view keeps the first 200 rows by design)", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "VER2-1", "verdict": "accepted", "note": "the label is recomputed on every new row and on reopen; a row crossing midnight while the view stays open untouched is cosmetic", "commit": "", "at": "2026-12-21T00:42:57"}

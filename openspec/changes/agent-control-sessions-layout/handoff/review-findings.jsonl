@@ -19,3 +19,9 @@
 {"type": "verdict", "id": "VER3-3", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
 {"type": "verdict", "id": "VER3-4", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
 {"type": "verdict", "id": "VER3-5", "verdict": "accepted", "note": "contrived or no action per the reviewer verdict; the 700 ms lock covers the agent dialog", "commit": "", "at": "2026-12-20T21:50:20"}
+{"type": "finding", "id": "FE1-1", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "important", "title": "FE1 Agent-opened unarmed palette leaks Escape and arrows to the PTY; arming does not focus the input"}
+{"type": "run", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 1}
+{"type": "finding", "id": "VER4-1", "reviewer": "verify", "round": 4, "model": "sonnet", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "VER-F4 Unarmed palette Escape stops propagation to other Escape handlers"}
+{"type": "run", "reviewer": "verify", "round": 4, "model": "sonnet", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 1}
+{"type": "verdict", "id": "FE1-1", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "VER4-1", "verdict": "accepted", "note": "while an agent-opened palette is unarmed it is the topmost surface; closing it is the only thing Escape should do", "commit": "", "at": "2026-12-21T00:42:57"}

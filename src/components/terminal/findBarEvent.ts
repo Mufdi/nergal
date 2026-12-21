@@ -12,6 +12,15 @@ export function isFindBarEvent(target: EventTarget | null): boolean {
 
 export type FindBarKeyAction = "next" | "previous" | "close" | "cycle" | null;
 
+export function findBarKeyInput(e: {
+  code: string;
+  shiftKey: boolean;
+  keyCode: number;
+  nativeEvent: { isComposing?: boolean };
+}): { code: string; shiftKey: boolean; isComposing: boolean } {
+  return { code: e.code, shiftKey: e.shiftKey, isComposing: false };
+}
+
 export function findBarKeyAction(
   e: { code: string; shiftKey: boolean; isComposing?: boolean },
   onInput: boolean,

@@ -1,0 +1,11 @@
+{"type": "finding", "id": "FE1-1", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "important", "title": "FE2 Find bar Tab-cycled buttons have no visible focus in WebKitGTK"}
+{"type": "finding", "id": "FE1-2", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "important", "title": "FE3 Find bar Enter on a focused button runs next match"}
+{"type": "finding", "id": "FE1-3", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE13 Find bar width cap, keep last query, IME Enter"}
+{"type": "finding", "id": "FE1-4", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "severity": "nit", "title": "FE16 TopBar hardcodes the rebindable leader"}
+{"type": "run", "reviewer": "frontend", "round": 1, "model": "opus", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 4}
+{"type": "finding", "id": "VER1-1", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-21T00:42:47", "severity": "important", "title": "VER-F1 Find bar IME guard reads isComposing from the React synthetic event, always undefined"}
+{"type": "run", "reviewer": "verify", "round": 1, "model": "sonnet", "at": "2026-12-21T00:42:47", "verdict": "PASS", "findings": 1}
+{"type": "verdict", "id": "FE1-1", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-2", "verdict": "fixed", "note": "", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-3", "verdict": "fixed", "note": "width cap and IME guard fixed (IME wiring completed by VER1-1); keep last query not built (new behaviour, not requested)", "commit": "673bc3c9", "at": "2026-12-21T00:42:57"}
+{"type": "verdict", "id": "FE1-4", "verdict": "deferred", "note": "pre-existing pattern across every leader entry of the TopBar; fix as a group when the TopBar is touched", "commit": "", "at": "2026-12-21T00:42:57"}

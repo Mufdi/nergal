@@ -70,3 +70,5 @@ Ruling: walk nit, external label (2026-12-17). The Claude checklist showed `Feed
 ## Frontend review and walk fixes (2026-12-21)
 
 Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 agent-control-git-files`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).
+
+Task 16.1 (2026-12-21): checked in the code (project Tooltip, render-prop, side top, no native title); not rendered, because it needs a plan with an agent annotation; the walk sees it if one shows up.

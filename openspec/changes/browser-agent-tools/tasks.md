@@ -109,8 +109,8 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 
 ## 13. Frontend review fixes
 
-- [ ] 13.1 Screenshot check: the Agent access tooltip opens above the switch (`side="top"`, patterns.md §16) and stays visible over a loaded page.
-- [ ] 13.2 Screenshot check: with the agent pill shown, the toolbar fits a 600 px right panel: the URL input shrinks first (`min-w-0`), and below a container width the "Agent access" text hides (switch and tooltip stay) and the pill reads "Stop".
+- [x] 13.1 Screenshot check: the Agent access tooltip opens above the switch (`side="top"`, patterns.md §16) and stays visible over a loaded page.
+- [x] 13.2 Screenshot check: with the agent pill shown, the toolbar fits a 600 px right panel: the URL input shrinks first (`min-w-0`), and below a container width the "Agent access" text hides (switch and tooltip stay) and the pill reads "Stop".
 - [x] 13.3 Accessible names: the toolbar pill is "Stop agent on this page" and the chip's Stop is "Stop agents using the browser"; the dismiss-notice button gets a top `Tooltip` and the project focus ring; the capability caption uses a readable foreground instead of `text-muted-foreground`.
 - [x] 13.4 `docs/design.md` §3.10 documents the terminal progress sliver (2 px, state colours, reduced motion) and the agent indicators (pill, 2 px strip, status chip).
 

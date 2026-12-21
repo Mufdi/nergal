@@ -184,3 +184,5 @@ Gate 6d WARN is the `AGENTS.md` line brought by the merge of main (5bf8dc72): it
 ## Frontend review and walk fixes (2026-12-21)
 
 Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 browser-agent-tools`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).
+
+Screenshot checks on the installed deb of 756b88ec (2026-12-21): 13.1 the Agent access tooltip opens above the switch, over the panel header, not over the page; 13.2 at a ~556 px panel the "Agent access" text hides, the pill reads STOP and the row fits. Walk re-run in walk-678-c: upload names (attached 1, names [up1.txt]); evaluate on a then-patched page returns 2 and a 5e6 string in 0.49 s with truncated:true; with the panel collapsed the page stays 712x1186 visible and the screenshot is 712x1186.

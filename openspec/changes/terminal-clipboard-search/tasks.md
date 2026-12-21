@@ -83,5 +83,5 @@
 
 - [x] 11.1 Test (Red): "Enter on a focused button activates it", plus Enter during IME composition does not navigate, against the find bar key mapping (the target and `isComposing` decide).
 - [x] 11.2 Find bar: Enter and Shift+Enter map to next and previous only when the target is the input and no composition is running; on a button Enter keeps its native activation (still stopped from reaching the PTY).
-- [ ] 11.3 Screenshot check: the four find bar buttons show the project focus ring when Tab-cycled (`:focus` based, WebKitGTK), and the bar never grows past its pane (`max-w` from the pane, input `min-w-0 flex-1`).
+- [x] 11.3 Screenshot check: the four find bar buttons show the project focus ring when Tab-cycled (`:focus` based, WebKitGTK), and the bar never grows past its pane (`max-w` from the pane, input `min-w-0 flex-1`).
 

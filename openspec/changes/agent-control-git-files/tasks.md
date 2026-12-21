@@ -112,7 +112,7 @@ Every Red task below runs against a core that takes plain dependencies (`&Shared
 
 ## 16. Frontend review fixes
 
-- [ ] 16.1 Screenshot check: the CTL badge of an agent annotation in the annotations drawer shows the project `Tooltip` (no native `title`), and the wrapper markup is indented with its block.
+- [x] 16.1 Screenshot check: the CTL badge of an agent annotation in the annotations drawer shows the project `Tooltip` (no native `title`), and the wrapper markup is indented with its block.
 
 ## 17. Verification
 

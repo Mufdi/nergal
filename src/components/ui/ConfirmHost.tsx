@@ -76,10 +76,8 @@ export function ConfirmHost() {
           data-nergal-overlay=""
           className="max-w-sm"
           onKeyDownCapture={(e) => {
-            // Capture phase so Enter confirms even though focus rests on Cancel:
-            // we stop the event before it reaches the button, so the button's
-            // native Enter-activation (which would cancel) never fires. Without
-            // this, keyboard Enter cancels while only a mouse click could confirm.
+            // Capture phase: a footer button that Base UI focused would otherwise
+            // activate natively on Enter, bypassing confirmKeyAction and the lock.
             const enter = e.code
               ? e.code === "Enter" || e.code === "NumpadEnter"
               : e.key === "Enter";

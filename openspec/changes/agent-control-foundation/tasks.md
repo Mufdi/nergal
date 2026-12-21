@@ -131,7 +131,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 18.3 `shortcuts.ts`: `open-agent-activity` bound to `leader shift+a`; `docs/shortcuts.md` and `docs/patterns.md` §1 updated in the same change.
 - [x] 18.4 `TopBar.tsx`: "Agent activity" panel button (tooltip `Agent activity (Ctrl+Space Shift+A)`), shown only while agent control is on.
 - [x] 18.5 `ConfirmHost.tsx`: the dialog takes initial focus through `initialFocus` on the dialog content (the `HooksSetupDialog.tsx` precedent) instead of the post-open `requestAnimationFrame`; the body keeps `tabIndex={0}` and its ring uses the theme ring token, shown on keyboard focus only.
-- [ ] 18.6 Screenshot check on the installed app: "The dialog opens with no ring on its body" under a theme with a non-white ring; the Agent activity rows with copy buttons and the hints bar; the top bar button.
+- [x] 18.6 Screenshot check on the installed app: "The dialog opens with no ring on its body" under a theme with a non-white ring; the Agent activity rows with copy buttons and the hints bar; the top bar button.
 
 ## 19. Walk fix: the confirmation takes the keyboard from a browser page, and the body ring after Tab (design Revision 4)
 

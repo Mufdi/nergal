@@ -86,3 +86,9 @@ Verify round 3 (reviews/verify-walkfix2-1221.md in the work folder, FAIL, 3 Impo
 - Build: `createDialogFocus` (hold once per queue, hand back via requestPageFocus when the hold reported page focus, also after an early close), wired in ConfirmHost; body class `focus:ring-2 focus:ring-inset focus:ring-ring`. Full check green (cargo 4836, vitest 2737, tsc, clippy, fmt). Locks intact.
 - Verify VW3-3 Red: `dialogFocusOrder.test.ts` FAIL (hold called 2 times before the first hand-back settled).
 - VW3-3 fix: holds chain after the previous hand-back; ConfirmHost hands back through `browser_webview_release_page_focus`. Full check green (vitest 2738).
+
+## Walk fix round 3 re-checks (2026-12-21, deb of 3d2a4b8a, xdotool authorized by the user)
+- 18.6 PASS: dialog opens with no body ring under theme v4 Brutalist Verde Neon (ring #39ff14); Agent activity rows show the copy button on the selected row and the hints bar (move, page, copy); top bar button "Agent activity (Ctrl+Space Shift+A)" shown with agent control on.
+- F1 PASS three ways: docked page with a non-intersecting dialog (Tab count stayed 0, Esc denied, typing after close reached the page); floating page hidden by the dialog (a key pressed during the dialog did not reach the page, typing after close did); click outside the dialog denied it and later typing did not reach the page.
+- D5 FAIL (after Tab): no ring on the body; Tab+Space and Tab Tab+Space did not activate Deny. Root cause: the global capture-phase Tab router in `src/hooks/useKeyboardShortcuts.ts:148-182` consumes Tab outside the terminal, quake, text inputs and the worktree gate, so Tab never moves focus inside the confirmation dialog. The round-2 `:focus-visible` diagnosis was wrong; the `focus:` change stays (harmless, correct for WebKitGTK).
+- D2 nit: the copied row of a call with empty args reads `... · help · {} · ok`; the spec leaves args out when empty.

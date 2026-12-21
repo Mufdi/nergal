@@ -71,3 +71,6 @@ Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across t
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
 | 2. Red locks | PASS | 16 locked file(s) unchanged |
+
+## Walk fix round 3 re-checks (2026-12-21)
+- D1 PASS: quake shell scrolled back shows "Scrolled — type or press End to return"; End returns to the live bottom; with find open the pill reads "Scrolled — Esc closes search, then End returns"; Esc then End returns.

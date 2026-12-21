@@ -87,3 +87,6 @@ Red c5dd7585 (failed by assertion first; test-writer report: 16 failing across t
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
 | 2. Red locks | PASS | 38 locked file(s) unchanged |
+
+## Walk fix round 3 re-checks (2026-12-21)
+- 18.2 PASS: top bar "Shell Pane (Alt+])" button added a shell pane, focused, zone terminal (`layout.get`: panes session, session, shell index 2 focused; the scenario assumes one starting pane).

@@ -163,6 +163,31 @@
       "ts": "2026-12-21T18:50:00",
       "type": "harness-issue",
       "note": "xdotool type into Nergal lags several seconds and mistypes ~ under the Latam layout; use absolute paths and wait >=5 s before screenshots."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "xdotool windowactivate on the Nergal window steals focus from the user's console; the user's typing landed in Nergal. GUI agents must return focus to the previous window after each step."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A hook rewrote a Bash call (rtk read) after the auto-mode review, which returned no verdict; the call had to be re-sent verbatim."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "Subagent idle reports were truncated again ([result truncated]); the rest had to be requested via SendMessage."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A GUI agent typed with xdotool while Nergal was closed; the keys went to the lead's console and arrived as a fake user message. GUI agents must check getactivewindow equals the Nergal window before every type or key."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A GUI agent sat in a sleep loop waiting for the Nergal window and could not read the lead's messages until the lead launched Nergal itself."
     }
   ]
 }

@@ -24,7 +24,6 @@ pub fn access_grant(host: &dyn BrowserAgentHost, session: &str, confirmed: bool)
     granted
 }
 
-/// `browser_agent_access_get`: `{enabled, state}`.
 pub fn access_get(host: &dyn BrowserAgentHost, session: &str) -> Value {
     let access = host.access();
     let active = access.indicator(session, access.now()) == Indicator::Active;
@@ -38,18 +37,15 @@ pub fn access_get(host: &dyn BrowserAgentHost, session: &str) -> Value {
     state
 }
 
-/// `browser_agent_stop`: the pill, the chip and `leader k`.
 pub fn stop(host: &dyn BrowserAgentHost, session: &str) {
     release_holds(host, session);
     host.revoke(session);
 }
 
-/// `browser_agent_view_set`: the frontend's mirror of one session's tabs.
 pub fn view_set(host: &dyn BrowserAgentHost, session: &str, mirror: Mirror) {
     host.shared().set_mirror(session, mirror);
 }
 
-/// `browser_agent_tab_opened`: the frontend reports the tab it opened for an agent popup.
 pub fn tab_opened(
     host: &dyn BrowserAgentHost,
     session: &str,
@@ -60,7 +56,6 @@ pub fn tab_opened(
     host.shared().tab_opened(session, from_tab, tab_id, url);
 }
 
-/// `browser_agent_session_closed`: the prune hook of a permanently closed session.
 pub fn session_closed(host: &dyn BrowserAgentHost, session: &str) {
     release_holds(host, session);
     host.revoke(session);

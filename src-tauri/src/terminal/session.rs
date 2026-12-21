@@ -1541,8 +1541,6 @@ impl LogicalLines {
         self.lines.iter().map(|line| line.text.clone()).collect()
     }
 
-    /// One entry per logical line that contains the query, however many times: the stable row
-    /// the line starts on and its whole text.
     pub fn lines_containing(&self, query: &str, case_sensitive: bool) -> Vec<(i64, &str)> {
         let needle: String = if case_sensitive {
             query.to_owned()

@@ -516,7 +516,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            // Agent control (agent-control-foundation)
             commands::ctl_respond,
             commands::ctl_frontend_ready,
             commands::restart_ready,

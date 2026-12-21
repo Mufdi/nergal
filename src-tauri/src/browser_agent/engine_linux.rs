@@ -172,7 +172,6 @@ fn primitive_reply(
     bound_reply(value.to_str().to_string())
 }
 
-/// The runtime entries return their JSON text, taken as the text itself.
 fn convert(result: Result<javascriptcore::Value, glib::Error>) -> Result<EngineValue, HostError> {
     let value = result.map_err(|err| classify_failure(err.message()))?;
     if value.is_undefined() {

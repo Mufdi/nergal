@@ -581,8 +581,6 @@ fn try_auto_approve(
         .ok()
 }
 
-/// Files the request: straight to a background approval when it qualifies,
-/// else into the human gate.
 fn submit(
     ctx: &DaemonContext,
     control: &AgentControlConfig,

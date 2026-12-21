@@ -172,7 +172,6 @@ pub fn page_url(url: &str) -> String {
     cut_chars(url, URL_LIMIT).0
 }
 
-/// Drops trailing snapshot nodes until the whole result, envelope fields included, is under the limit.
 pub fn fit_result(result: &mut Value) {
     while result.to_string().len() >= RESULT_LIMIT {
         let Some(nodes) = result.get_mut("nodes").and_then(Value::as_array_mut) else {

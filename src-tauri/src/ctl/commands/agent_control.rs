@@ -4,7 +4,6 @@ use crate::config::AgentControlConfig;
 use crate::ctl::CtlError;
 use crate::mcp::{CallerInfo, DaemonContext};
 
-/// The switches the user confirmed in a dialog; empty when no dialog was needed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AuthorizedOn {
     pub enabled: bool,

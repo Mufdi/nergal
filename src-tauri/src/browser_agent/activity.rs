@@ -9,7 +9,6 @@ use crate::ctl::auto_approve::now_ms;
 use crate::db::ActivityEntry;
 use crate::mcp::{CallerInfo, CallerKind, DaemonContext};
 
-/// `ok`, `error`, `refused` (permission off) or `cancelled` (stopped), as the ctl log spells them.
 pub fn outcome_for(reason: &str) -> &'static str {
     match reason {
         "browser_access_disabled" => "refused",

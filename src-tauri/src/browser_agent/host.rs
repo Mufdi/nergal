@@ -15,9 +15,7 @@ use crate::browser_webview::registry::LoadState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostError {
-    /// The page has no runtime yet (a load is in progress).
     NoRuntime,
-    /// The document went away while the script ran.
     DocumentGone,
     Engine(String),
     Unavailable(String),
@@ -85,7 +83,6 @@ pub trait BrowserAgentHost: Send + Sync {
         }
     }
 
-    /// Forgets the file choosers `session` armed. Same call sites as `release_held_dialogs`.
     fn clear_armed_choosers(&self, session: &str) {
         for tab in self.view(session).tabs {
             self.shared().arms.clear(&tab.tab_id);

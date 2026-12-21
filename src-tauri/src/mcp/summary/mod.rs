@@ -241,8 +241,6 @@ pub fn summary_set_settings(
     )
 }
 
-/// Per-project opt-out: add/remove a project from `disabled_projects`. Returns the
-/// canonical key the list holds.
 pub fn summary_set_project_disabled_core(
     handle: &ConfigHandle,
     project_path: &str,

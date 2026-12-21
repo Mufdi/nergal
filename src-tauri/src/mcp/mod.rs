@@ -103,7 +103,6 @@ pub struct DaemonContext {
     pub ctl: crate::ctl::CtlRuntime,
 }
 
-/// Who a `nergal/ctl` call is attributed to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallerInfo {
     pub session: Option<String>,
@@ -276,8 +275,6 @@ fn ctl_tool_result(id: Option<Value>, envelope: Value) -> JsonRpcResponse {
 
 const CTL_CALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// How a request reaches the ctl executor: the raw `nergal/ctl` method of the CLI, or the
-/// `ctl` and `ctl_help` tools of an agent.
 pub(crate) struct CtlRoute {
     pub transport: crate::ctl::Transport,
     pub params: Value,

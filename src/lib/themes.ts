@@ -501,8 +501,6 @@ export function resolveThemeSnapshot(
   return { id, base: id, primary: null, fonts: { ...getTheme(id).fonts } };
 }
 
-/// Apply the active theme to the DOM and the cache. Custom-theme inheritance
-/// is resolved by `resolveThemeSnapshot`.
 export function applyTheme(themeId: string, customs?: CustomTheme[]): void {
   const root = document.documentElement;
   const snapshot = resolveThemeSnapshot(themeId, customs);

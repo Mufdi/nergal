@@ -88,8 +88,6 @@ struct State {
     native_dialogs: HashMap<String, Instant>,
 }
 
-/// Everything the tools and the hooks share that needs no webview: the permission, the tab mirrors,
-/// the agent's own tabs, popups and the per-session action lock.
 pub struct BrowserAgentShared {
     pub access: BrowserAgentAccess,
     pub dialogs: DialogSlot,
@@ -171,7 +169,6 @@ impl BrowserAgentShared {
         self.with(|state| state.agent_tabs.get(session).cloned().unwrap_or_default())
     }
 
-    /// The pin follows the target: the new target is pinned and the one it replaces is not.
     pub fn set_target(&self, session: &str, tab: &str, opened_by_agent: bool) {
         let previous = self.with(|state| {
             let tabs = state.agent_tabs.entry(session.to_string()).or_default();

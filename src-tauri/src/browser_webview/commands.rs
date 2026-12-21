@@ -80,7 +80,6 @@ fn stringify<E: std::fmt::Display>(err: E) -> String {
     err.to_string()
 }
 
-/// `platform_data_dir` is the value of `dirs::data_dir()`.
 pub fn open_tab(
     env: &BrowserEnv,
     db: &SharedDb,

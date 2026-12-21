@@ -125,7 +125,6 @@ impl AppBridge {
         Self { app }
     }
 
-    /// `None` when the session has no terminal to probe.
     fn readiness_inputs(&self, session_id: &str) -> Option<ReadinessInputs> {
         let agents = self
             .app

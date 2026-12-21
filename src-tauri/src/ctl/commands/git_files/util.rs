@@ -55,7 +55,6 @@ pub(crate) fn db(ctx: &DaemonContext) -> crate::db::SharedDb {
     ctx.db.clone()
 }
 
-/// Resolves the target and refuses when it differs from what the dialog showed.
 pub(crate) async fn session(
     ctx: &DaemonContext,
     caller: &CallerInfo,

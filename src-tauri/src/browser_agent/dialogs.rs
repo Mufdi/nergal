@@ -259,7 +259,6 @@ pub fn dialog_decision(access_on: bool, acting_on_this_tab: bool) -> DialogDecis
     }
 }
 
-/// Answers the dialog `id` with a dismissal, unless a newer dialog replaced it on the tab.
 pub fn dismiss_if_held<H: BrowserAgentHost + ?Sized>(host: &H, tab: &str, id: u64) -> bool {
     if !host.shared().dialogs.release_if(tab, id) {
         return false;

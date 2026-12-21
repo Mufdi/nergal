@@ -428,7 +428,6 @@ pub(crate) struct FileChunk {
     pub next_offset: Option<u64>,
 }
 
-/// Reads at most `limit` bytes starting at `offset` without loading the rest of the file.
 pub(crate) fn read_file_core(
     root: &std::path::Path,
     path: &str,

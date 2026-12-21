@@ -51,7 +51,6 @@ impl StagedHost {
         *self.loaded_title.lock().unwrap() = title.to_string();
     }
 
-    /// The frontend opens the tab and only then does the Stop land, before the reply returns.
     pub(crate) fn stop_during_tab_open(&self) {
         self.stop_in_tab_open.store(true, Ordering::SeqCst);
     }

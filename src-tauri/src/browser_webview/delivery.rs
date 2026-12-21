@@ -31,7 +31,6 @@ impl Delivery {
         *self.lock() == State::Abandoned
     }
 
-    /// Returns true when the caller had not given up, so the outcome was handed over.
     pub fn deliver(&self, hand_over: impl FnOnce()) -> bool {
         let mut state = self.lock();
         if *state != State::Open {
@@ -42,7 +41,6 @@ impl Delivery {
         true
     }
 
-    /// Returns true when the caller gave up before any delivery.
     pub fn abandon(&self) -> bool {
         let mut state = self.lock();
         if *state != State::Open {

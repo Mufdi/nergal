@@ -638,7 +638,6 @@ pub(crate) struct FakePorts {
     pub app: Arc<FakeApp>,
 }
 
-/// The window of the fixtures shows the first seeded workspace.
 fn window_on_w1() -> FakeApp {
     let app = FakeApp::default();
     app.bind_templates_to("W1");

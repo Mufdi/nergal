@@ -170,7 +170,6 @@ impl CtlBridge {
         outcome
     }
 
-    /// Returns false for an id that is unknown, answered, expired or reset.
     pub fn respond(&self, id: &str, reply: Value) -> bool {
         let Some(slot) = self.lock().pending.remove(id) else {
             return false;

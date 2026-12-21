@@ -337,3 +337,23 @@ Each grid update and snapshot SHALL carry `viewportTop`, the stable row index of
 - **GIVEN** a terminal pinned to the live bottom with a full scrollback ring that discards its oldest rows
 - **WHEN** one new line scrolls in
 - **THEN** the next update SHALL carry the stable index of the new first visible row
+
+### Requirement: End returns a scrolled-back view to the live bottom
+While the primary screen is scrolled back (scroll offset above 0) and the terminal has focus, End with no modifier SHALL move the view to the live bottom and SHALL NOT send a byte to the PTY. At offset 0, End SHALL reach the PTY. The scroll indicator SHALL read `Scrolled — type or press End to return`, or `Scrolled — Esc closes search, then End returns` while the find bar is open, since End there moves the input caret.
+
+#### Scenario: End while scrolled back returns to the live bottom
+- **GIVEN** a terminal scrolled 30 rows into history, with keyboard focus in the terminal
+- **WHEN** the user presses End
+- **THEN** the view SHALL move to scroll offset 0
+- **AND** no byte SHALL reach the PTY
+
+#### Scenario: End at the live bottom reaches the shell
+- **GIVEN** a terminal at scroll offset 0 with keyboard focus in the terminal
+- **WHEN** the user presses End
+- **THEN** the key SHALL reach the PTY and the view SHALL stay at offset 0
+
+#### Scenario: The scroll indicator names the keys that work
+- **GIVEN** a terminal scrolled back into history
+- **WHEN** the find bar is closed
+- **THEN** the scroll indicator SHALL read `Scrolled — type or press End to return`
+- **AND** with the find bar open it SHALL read `Scrolled — Esc closes search, then End returns`

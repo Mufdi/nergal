@@ -124,13 +124,22 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 17.3 ConfirmHost: the 100 ms lock ticker stops once Allow unlocks and never starts without `confirmDelayMs`; the scrollable body takes keyboard focus (`tabIndex={0}` with the project focus ring) so a long prompt can be read before Ctrl+Enter.
 - [x] 17.4 Copy: the Settings MCP note says destructive calls "wait for your confirmation" (they accept Ctrl+Enter as well as a click).
 
-## 18. Verification
+## 18. Walk fix: Agent activity keys, top bar button and the confirmation body ring (design Revision 3)
 
-- [x] 18.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [x] 18.2 `npx tsc --noEmit`
-- [x] 18.3 `pnpm test`
-- [x] 18.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 18.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [x] 18.1 Test (Red): "Enter copies the selected activity row" and "Page keys move the selection ten rows", against pure helpers (row text from an entry; selection step from key, index and row count); "Leader Shift+A opens Agent activity", against the shortcut registry entry `open-agent-activity` and the top bar panel button filter (agent control on or off).
+- [ ] 18.2 `AgentActivityPanel.tsx`: copy button per row (project `Tooltip`, `aria-label="Copy row"`), Enter and Space copy the selected row through `terminal_clipboard_write` with the "Copied to clipboard" toast (the `StatusBar.tsx` notification copy precedent), PageUp and PageDown move the selection 10 rows; hints bar lists move, page and copy; `RightPanel.tsx` panel scroll handler leaves the page keys to this view as it does for ClickUp.
+- [ ] 18.3 `shortcuts.ts`: `open-agent-activity` bound to `leader shift+a`; `docs/shortcuts.md` and `docs/patterns.md` §1 updated in the same change.
+- [ ] 18.4 `TopBar.tsx`: "Agent activity" panel button (tooltip `Agent activity (Ctrl+Space Shift+A)`), shown only while agent control is on.
+- [ ] 18.5 `ConfirmHost.tsx`: the dialog takes initial focus through `initialFocus` on the dialog content (the `HooksSetupDialog.tsx` precedent) instead of the post-open `requestAnimationFrame`; the body keeps `tabIndex={0}` and its ring uses the theme ring token, shown on keyboard focus only.
+- [ ] 18.6 Screenshot check on the installed app: "The dialog opens with no ring on its body" under a theme with a non-white ring; the Agent activity rows with copy buttons and the hints bar; the top bar button.
+
+## 19. Verification
+
+- [ ] 19.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 19.2 `npx tsc --noEmit`
+- [ ] 19.3 `pnpm test`
+- [ ] 19.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 19.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

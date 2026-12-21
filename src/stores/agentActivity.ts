@@ -42,6 +42,21 @@ export function activityTimeLabel(tsMs: number, nowMs: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
 }
 
+export function activityResultLabel(entry: AgentActivityEntry): string {
+  if (entry.outcome === "ok") return "ok";
+  return entry.error_reason ? `${entry.outcome}: ${entry.error_reason}` : entry.outcome;
+}
+
+export function activityRowText(_entry: AgentActivityEntry): string {
+  return "";
+}
+
+export function activitySelectionStep(key: string, index: number, count: number): number {
+  if (key === "ArrowDown") return Math.min(index + 1, count - 1);
+  if (key === "ArrowUp") return Math.max(index - 1, 0);
+  return index;
+}
+
 export const agentActivityAtom = atom<AgentActivityEntry[]>([]);
 export const agentActivityLoadingAtom = atom(false);
 

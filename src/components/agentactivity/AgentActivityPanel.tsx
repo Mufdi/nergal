@@ -5,9 +5,9 @@ import { Bot } from "lucide-react";
 import {
   agentActivityAtom,
   agentActivityLoadingAtom,
+  activityResultLabel,
   activityTimeLabel,
   loadAgentActivity,
-  type AgentActivityEntry,
 } from "@/stores/agentActivity";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -23,11 +23,6 @@ const CHIP_CLASS: Record<string, string> = {
   refused: "bg-amber-500/15 text-amber-400",
   cancelled: "bg-muted text-muted-foreground",
 };
-
-function resultLabel(entry: AgentActivityEntry): string {
-  if (entry.outcome === "ok") return "ok";
-  return entry.error_reason ? `${entry.outcome}: ${entry.error_reason}` : entry.outcome;
-}
 
 export function AgentActivityPanel() {
   const store = useStore();
@@ -104,7 +99,7 @@ export function AgentActivityPanel() {
                       <span
                         className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${CHIP_CLASS[entry.outcome] ?? CHIP_CLASS.cancelled}`}
                       >
-                        {resultLabel(entry)}
+                        {activityResultLabel(entry)}
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">

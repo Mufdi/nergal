@@ -343,6 +343,22 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - Keep Enter cancels (Revision 1): a stray Enter then denies a call the user wanted, and a deny starts the 30 s cooldown; the user rejected it.
 - Let Enter pass through to the focused button: Base UI focuses a footer button, so Enter would click it, whichever it is; that is the native activation the capture handler exists to stop.
 
+## Revision 3: Agent activity keys, top bar button and the confirmation body ring
+
+**What changed.** The walk of 2026-12-21 asked for four things in the Agent activity view and one in the confirmation dialog. The view had no shortcut (palette only), no way to copy a row, no page keys and no top bar button. The confirmation body, made focusable in the frontend review round, took the initial focus and showed the project ring, which is the theme foreground (white on dark themes), not the theme accent.
+
+**Decisions.**
+- `leader Shift+A` opens the view. Leader is the home of new bindings (`docs/shortcuts.md`), `leader a` is the Activity drawer, and the Shift variant pairs them the way `leader Shift+F` sits next to `leader f`. No current binding uses it.
+- The top bar button shows only while agent control is on, like the Cross-session button follows its switch. With control off the log only gains refused rows, and Settings keeps its "Open agent activity" button.
+- A row copies as one line with the full date, so a pasted row is unambiguous on any day: `YYYY-MM-DD HH:MM:SS · caller · command · args · result`, args left out when empty. The copy goes through `terminal_clipboard_write`, the Wayland-safe writer the notification history uses.
+- PageUp and PageDown move 10 rows, a fixed step that does not depend on the panel height, so the test states exact indexes.
+- The dialog takes its initial focus on the dialog content through Base UI `initialFocus`. Base UI focuses the first tabbable element on open, which is now the body; the post-open `requestAnimationFrame` focus lost that race. The body ring uses the theme ring token and shows on keyboard focus only.
+
+**Alternatives considered.**
+- `leader y` or another free letter: no mnemonic, and the pair with `leader a` is easier to remember.
+- Always show the top bar button: it adds a button for every user who never turns agent control on.
+- Remove `tabIndex` from the body: a long prompt could then be scrolled only with the mouse, the gap the frontend review closed.
+
 ## Open Questions
 
 - Confirm with the user that turning a switch on through `ctl` always asks for one click (D5). The settled decision allows an agent to turn agent control on "when the user explicitly asks"; this design keeps a confirmation on top. Reversible. (Settled by the user on 2026-12-12: always one click; kept as is.)

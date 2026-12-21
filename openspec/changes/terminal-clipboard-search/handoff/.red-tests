@@ -13,3 +13,4 @@ e65c918541762accb05d3225b6734beedc9473a8  src/components/terminal/terminalFind.t
 78b25a9b8da3ace21a533809613bf698aff68e41  src/components/terminal/findBarEvent.test.ts
 3eaca7e870c42686e8602d46197fe4d88cb59cae  src/components/terminal/findBarEventReview.test.ts
 18949219f9b14d8ec0056f1ee7a0ed14f7671803  src/components/terminal/findBarImeWiring.test.ts
+0220cc372f2681e46add7f87dc2cb947023c93cc  src/components/terminal/scrollKeys.test.ts

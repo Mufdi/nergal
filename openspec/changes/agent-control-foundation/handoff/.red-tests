@@ -34,3 +34,4 @@ bfc67ce08989111fde30971337525bc1bc0ad819  src/lib/ctl/themeHandlers.test.ts
 33213787101be5600ed9d42a8dd66920f7af4017  src/lib/ctl/activityToast.test.ts
 88d65b8d51ad44d1c8e62d4e4ebe8f266b11a243  src/stores/worktreeGateActivate.test.ts
 0ed08ddc4c36059ae2211c80e13e7a9a498f5884  src/stores/agentActivity.test.ts
+9b7f6d03db32522f2879c650ffbf4e34b5fd88e5  src/stores/agentActivityKeys.test.ts

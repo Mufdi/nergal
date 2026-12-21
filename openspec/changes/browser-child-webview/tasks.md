@@ -56,12 +56,20 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 6.4 Add `data-nergal-overlay` to overlays with no dialog, menu or popover role: the command palette wrapper and scrim (`CommandPalette.tsx:170,177`), which-key, search modal, confirm host, the toolbar ports menu (`BrowserToolbar.tsx:146`), every `FloatingPanel` except `panelId="browser"` (`src/components/floating/FloatingPanel.tsx`), the fullscreen terminal container (`Workspace.tsx:423`, only while fullscreen), the quake root (`src/components/quake/QuakeTerminal.tsx:180`), the `TabBar` overflow list (`TabBar.tsx:205`) and the editors dropdown (`TopBar.tsx:777`); change the tooltips of `BrowserTabStrip.tsx` (`:63,84,103`) and `BrowserToolbar.tsx` (`:206,289`) from `side="bottom"` to `side="top"`; found by reading each component.
 - [x] 6.5 Update `docs/architecture.md` and `docs/patterns.md` (overlay marker, key interception, no toasts over the page). In `docs/shortcuts.md`: declare `Ctrl+Shift+R` (`revise-or-resolve`) as a deliberate shadow while a browser page has focus, with its mitigation; rewrite the "Browser-iframe Tauri reserved set" bullet (`:111`) so the OS-level set applies to the iframe fallback only and a native page uses the GTK key filter and the pushed set; record that `Alt+ArrowLeft` and `Alt+ArrowRight` keep moving zone focus from a page and that chords outside the set reach the page.
 
-## 7. Verification
+## 7. Walk fix: Ctrl+Tab in the browser chrome and https for a bare host (design Revision 4)
 
-- [ ] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
-- [ ] 7.2 `pnpm exec tsc --noEmit` and `pnpm test`.
-- [ ] 7.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
-- [ ] 7.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
+- [x] 7.1 Test (Red): "A bare host opens over https", against a pure URL bar input normalizer moved out of `BrowserToolbar.tsx` into `src/lib/browser/`; "Ctrl+Tab in the browser chrome cycles the browser tabs", against a pure helper that picks the Ctrl+Tab target from the focus zone, whether focus is inside the browser panel chrome and the browser tab count (quake, browser, panel or session); plus a `handleChildKey` test that `Ctrl+Tab` and `Ctrl+Shift+Tab` arriving as `browser:child-key` cycle the browser tabs and leave the right-panel active tab unchanged.
+- [ ] 7.2 `BrowserToolbar.tsx` uses the normalizer: `https://` for a bare host, `http://` for a bare port and for loopback, `.localhost` and private-network hosts.
+- [ ] 7.3 `shortcuts.ts` `nextTab` and `prevTab` run `browserCycleTabAction` when the helper says browser (focus zone `panel`, `document.activeElement` inside the browser panel chrome, two or more browser tabs); otherwise the current zone rule.
+- [x] 7.4 Test (Red): "The browser's own floating panel does not hide the page", against `blockingOverlays` with the id the browser floating panel really uses and against the overlay marker decision of `FloatingPanel` (pure helper), so a renamed id cannot drift again.
+- [ ] 7.5 One shared constant for the browser floating panel id (today `"browser-v4"` in `BrowserFloating.tsx` against the literal `"browser"` in `FloatingPanel.tsx:216` and `overlayBlock.ts:26`), used by all three; the floating page paints.
+
+## 8. Verification
+
+- [ ] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
+- [ ] 8.2 `pnpm exec tsc --noEmit` and `pnpm test`.
+- [ ] 8.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
+- [ ] 8.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
 
 | ID | What to check | Where |
 |---|---|---|

@@ -40,6 +40,7 @@ import {
 } from "@/stores/browserAgent";
 import { appStore } from "@/stores/jotaiStore";
 import { Switch } from "@/components/ui/switch";
+import { normalizeUrlInput } from "@/lib/browser/urlInput";
 import { visiblePorts } from "@/lib/browser/portsList";
 import { colorToggleVisible, effectiveRender } from "@/lib/browser/renderBackend";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
@@ -116,7 +117,7 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
   async function commit() {
     const raw = draft.trim();
     if (!raw) return;
-    const next = normalizeUrl(raw);
+    const next = normalizeUrlInput(raw);
     try {
       if (!tabId) {
         await newTab({ sessionId, url: next });
@@ -345,22 +346,6 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
 
 function reportAgentFailure(action: AgentAccessAction, error: unknown): void {
   sileo.error({ ...agentAccessFailureNotice(action, error), fill: "#171717" });
-}
-
-/// Lenient parser for URL bar input. Users typically type
-/// "localhost:5173" or "5173" without the scheme; the backend's strict
-/// scheme validator would reject those. Normalize to a valid URL before
-/// dispatching, so the URL bar feels like a real browser's.
-function normalizeUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return trimmed;
-  if (trimmed === "about:blank") return trimmed;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Bare port like "5173" or ":5173" → http://localhost:<port>
-  const portOnly = trimmed.replace(/^:/, "");
-  if (/^\d{2,5}$/.test(portOnly)) return `http://localhost:${portOnly}`;
-  // host:port or host alone → prepend http://
-  return `http://${trimmed}`;
 }
 
 /// Returns the port number iff the URL is a localhost (or 127.0.0.1) URL,

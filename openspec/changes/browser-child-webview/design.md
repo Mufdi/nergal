@@ -378,3 +378,17 @@ Pages stay raw `WebView`s with no `add_child`, so the IPC guard and `no_tauri_ip
 
 **Alternative rejected.** Keep tauri's handler and avoid the overlay. Rejected: the overlay is what lets a page sit over the host.
 
+
+## Revision 4: Ctrl+Tab in the browser chrome and https for a bare host
+
+**What changed.** The walk of 2026-12-21 found two gaps. `Ctrl+Tab` with focus in the browser panel switched the right-panel tabs: the global `next-tab` handler sends the `panel` focus zone to the right-panel cycle, and only a chord that arrives from the page (`browser:child-key`) reaches the browser cycle. Typing `github.com` in the URL bar opened `http://github.com`: the URL bar input normalizer prefixed `http://` to every bare host.
+
+**Decisions.**
+- With keyboard focus inside the browser panel chrome and two or more browser tabs, `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle the browser tabs. With one browser tab they keep cycling the right-panel tabs, so the user can still leave the browser from the keyboard. A pure helper picks the target from the focus zone, the chrome focus and the tab count. The comment in `BrowserHost.tsx` about OS capture swallowing the panel's own `Ctrl+Tab` stays true: that case had focus outside the browser.
+- A bare host gets `https://`. A bare port, a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`), a `.localhost` name and a private-network address (10/8, 172.16/12, 192.168/16) get `http://`, since local dev servers rarely serve TLS. The normalizer moves to `src/lib/browser/` so it is testable.
+
+**Alternatives considered.**
+- `Ctrl+Tab` always cycles browser tabs while the browser is the panel view: a single-tab browser would then trap the keyboard cycle.
+- Try `https://` and fall back to `http://` on failure: it needs a probe request before each navigation and hides a downgrade from the user.
+
+**Floating page blank (D7).** The walk found the page blank in floating mode. `BrowserFloating.tsx` stores its geometry under the panel id `"browser-v4"`, while `FloatingPanel.tsx` and `overlayBlock.ts` exempt the literal `"browser"`. The browser's own floating card therefore carried `data-nergal-overlay`, covered its own slot and hid the page on every frame. The unit test used the literal too, so it never saw the real id. One exported constant now feeds the three places, and the tests read it.

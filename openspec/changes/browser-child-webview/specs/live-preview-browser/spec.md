@@ -88,13 +88,19 @@ The browser SHALL support two coexisting modes: persistent panel in the right do
 - **AND** SHALL show a "Return to dock" button that switches mode back
 
 ### Requirement: URL bar with navigation controls
-The browser toolbar SHALL provide URL bar, back, forward, reload, and mode-switch controls. URL navigation SHALL be validated against an allowed-scheme list via the backend before the page is navigated. The same list SHALL apply to every navigation the page starts itself (link clicks, redirects, `location` changes), enforced in the backend before the navigation begins.
+The browser toolbar SHALL provide URL bar, back, forward, reload, and mode-switch controls. Input with no scheme SHALL get `https://`, except a bare port and a loopback, `.localhost` or private-network (10/8, 172.16/12, 192.168/16) host, which SHALL get `http://`. URL navigation SHALL be validated against an allowed-scheme list via the backend before the page is navigated. The same list SHALL apply to every navigation the page starts itself (link clicks, redirects, `location` changes), enforced in the backend before the navigation begins.
 
 #### Scenario: Navigate via URL bar
 - **WHEN** user types a URL with `http://` or `https://` scheme in the URL bar and presses Enter
 - **THEN** the frontend SHALL invoke `browser_validate_url` to verify the scheme
 - **AND** on success, SHALL navigate the tab's page to the canonical URL through the backend command and nothing else
 - **AND** `BrowserTab.url` SHALL change only when the backend reports the new URL in `browser:page-event`, so the page event and the navigation cannot loop
+
+#### Scenario: A bare host opens over https
+- **WHEN** the user types a URL with no scheme in the URL bar and presses Enter
+- **THEN** `github.com` SHALL navigate to `https://github.com` and `example.com/docs?q=1` to `https://example.com/docs?q=1`
+- **AND** `5173` and `:5173` SHALL navigate to `http://localhost:5173`, `localhost:5173` to `http://localhost:5173`, `127.0.0.1:8765` to `http://127.0.0.1:8765`, `[::1]:8080` to `http://[::1]:8080`, `app.localhost:3000` to `http://app.localhost:3000` and `192.168.1.20:3000` to `http://192.168.1.20:3000`
+- **AND** `http://example.com` SHALL stay `http://example.com`
 
 #### Scenario: Reject disallowed schemes
 - **WHEN** user types a URL with scheme `file://`, `javascript:`, `data:`, `chrome://`, or `about:` (other than `about:blank`)
@@ -365,7 +371,7 @@ The panel SHALL push, inside the complete desired state, the rectangle of the ac
 - **THEN** every child webview of every session SHALL be hidden
 
 ### Requirement: React overlays hide the page
-Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the floating panel with `panelId="browser"` are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible. An overlay that does not intersect the slot SHALL NOT hide the page.
+Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the browser's own floating panel, whatever id it stores its geometry under, are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible. An overlay that does not intersect the slot SHALL NOT hide the page.
 
 #### Scenario: Command palette hides the page
 - **GIVEN** the browser panel is visible with an active child webview
@@ -379,8 +385,10 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **THEN** the child webview SHALL be hidden until the menu closes
 
 #### Scenario: The browser's own floating panel does not hide the page
-- **GIVEN** the browser is in floating mode
-- **THEN** the child SHALL be visible while no other overlay intersects the slot
+- **GIVEN** the browser is in floating mode with its floating window at `{x:100, y:40, w:1200, h:800}` and a loaded page in the slot inside it
+- **WHEN** no other overlay is open
+- **THEN** the child SHALL be visible and its floating window SHALL NOT count as an overlay
+- **AND** a scratchpad floating panel opened over the same slot SHALL hide the child
 
 #### Scenario: Toasts stay visible beside the dock
 - **GIVEN** a child webview is visible in the right dock
@@ -464,7 +472,7 @@ Every chord outside the pushed set, including `Ctrl+B`, `Ctrl+S`, `Ctrl+Enter` a
 - **THEN** the page SHALL receive it
 
 ### Requirement: Browser chords map to browser actions
-The browser chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Shift+0`) SHALL map, when they arrive as `browser:child-key`, to browser actions (new tab, close tab, next and previous tab, reload, hard reload, toggle mode), never to session or panel tab actions. While a browser page has focus, `Ctrl+Shift+R` SHALL be the hard reload and SHALL NOT run `revise-or-resolve`. `docs/shortcuts.md` SHALL declare this shadow.
+The browser chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+Shift+0`) SHALL map, when they arrive as `browser:child-key`, to browser actions (new tab, close tab, next and previous tab, reload, hard reload, toggle mode), never to session or panel tab actions. While keyboard focus is in the browser panel chrome (URL bar, tab strip, toolbar) and the browser session has two or more tabs, `Ctrl+Tab` and `Ctrl+Shift+Tab` SHALL cycle the browser tabs, not the right-panel tabs; with one browser tab they SHALL cycle the right-panel tabs as before. While a browser page has focus, `Ctrl+Shift+R` SHALL be the hard reload and SHALL NOT run `revise-or-resolve`. `docs/shortcuts.md` SHALL declare this shadow.
 
 #### Scenario: Browser chords map to browser actions
 - **GIVEN** the page has focus and the session's terminal zone is the focus zone
@@ -476,6 +484,12 @@ The browser chords (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Shift+Tab`, `F5`, `Ctr
 - **WHEN** the user presses `Ctrl+Shift+R`
 - **THEN** the page SHALL hard reload bypassing its cache and `revise-or-resolve` SHALL NOT run
 - **AND** the intercept set SHALL carry `ctrl+shift+r` once, with the browser kind, not as a surface chord
+
+#### Scenario: Ctrl+Tab in the browser chrome cycles the browser tabs
+- **GIVEN** the docked browser panel has tabs `bt-1` (active) and `bt-2`, the right panel also holds a file tab, and keyboard focus is in the URL bar
+- **WHEN** the user presses `Ctrl+Tab`
+- **THEN** `bt-2` SHALL be the active browser tab and the right panel SHALL still show the browser
+- **AND** `Ctrl+Shift+Tab` SHALL make `bt-1` active again, and with only one browser tab `Ctrl+Tab` SHALL move the right panel to its next tab
 
 #### Scenario: Keyboard tab activation focuses the new page
 - **WHEN** the user presses `Ctrl+Tab` or `Ctrl+W` and another browser tab becomes active

@@ -26,3 +26,7 @@ c1265dc2e5064cb68b8bdfedebd8e061898337df  src/lib/browser/keyIntercepts.test.ts
 36adbc7965f3c8e0656f055b82012c526b5c83cb  src/lib/browser/portsList.test.ts
 f58228fcf7f9e486338795a3d3ce1145402add04  src/stores/browserPageEvent.test.ts
 6a870635dd1ff180228f49398ec66fc5c3e5d046  src/hooks/useKeyboardShortcuts.test.ts
+f7ffaeb4337b80a6e6b94ade6b6eb4eaf6c5cc9a  src/lib/browser/urlInput.test.ts
+a20d00d61255a50d61b2f718c6958c1e20c3a9fb  src/lib/browser/tabCycle.test.ts
+ff3993542df954e6f0ae55f2d97fffd2d3c2c179  src/components/browser/browserChildCtrlTab.test.ts
+9f2a5d30df47b1d381e63ecc3dc046d835b319d7  src/lib/browser/floatingBrowserOverlay.test.ts

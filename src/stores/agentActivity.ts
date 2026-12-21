@@ -69,8 +69,9 @@ export function activitySelectionStep(key: string, index: number, count: number)
 
 export function activityCopyKey(
   e: { code: string; repeat: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean },
-  _targetEditable: boolean,
+  targetEditable: boolean,
 ): boolean {
+  if (e.repeat || targetEditable || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
   return e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space";
 }
 

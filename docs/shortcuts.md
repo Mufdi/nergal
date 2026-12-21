@@ -102,6 +102,16 @@ replayed nowhere. Mitigation: click out of the page, open the palette or press
 `Ctrl+L` first; `revise-or-resolve` runs everywhere else, and the palette entry
 stays available.
 
+### Browser panel: `Ctrl+Tab`
+
+While keyboard focus is in the browser panel (its page, URL bar, tab strip or
+toolbar) and the session has two or more browser tabs, `Ctrl+Tab` and
+`Ctrl+Shift+Tab` cycle the browser tabs instead of the right-panel tabs. A page
+reports the chord through the GTK key filter; the chrome goes through
+`tabCycleTarget` in the global `next-tab` and `prev-tab` handlers. Mitigation:
+with one browser tab the chords cycle the right-panel tabs as before, and a
+click on another panel tab leaves the browser from any tab count.
+
 ## Mode-independent exceptions
 
 Four chord groups stay fixed regardless of `keyboard_ownership` — they aren't

@@ -40,6 +40,13 @@ export function ConfirmHost() {
 
   const contentRef = useRef<HTMLDivElement>(null);
 
+  // The content stays mounted while the queue advances, so `initialFocus` runs only for the first
+  // dialog; without this a footer button clicked on dialog 1 keeps focus and a stray Space would
+  // click it on dialog 2.
+  useEffect(() => {
+    if (active) contentRef.current?.focus();
+  }, [active]);
+
   // Derived during render so the first painted frame of every dialog, including the next one
   // of the queue, already has Allow locked.
   const shownAt = useMemo(() => Date.now(), [active]);

@@ -17,7 +17,7 @@ import {
   type TabType,
 } from "@/stores/rightPanel";
 import { toggleRightPanelAtom, focusZoneAtom, toggleQuake, openShellPane } from "@/stores/shortcuts";
-import { visiblePanelButtonTypes } from "./topBarPanels";
+import { visiblePanelButtonTypes, type PanelButtonType } from "./topBarPanels";
 import { quakeOpenMapAtom } from "@/stores/quake";
 import { softCloseSessionAction } from "@/stores/sessionTabs";
 import { moveSessionToTabAction, openSessionAction } from "@/stores/sessionPlacement";
@@ -243,24 +243,22 @@ function clickupPinsChipTooltip(
   return `${count} ${noun}${unsupported}`;
 }
 
-const PANEL_BUTTONS: {
-  type: TabType;
-  label: string;
-  shortcut: string;
-  icon: ComponentType<{ size?: number | string; className?: string }>;
-}[] = [
-  { type: "plan", label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
-  { type: "file", label: "Files", shortcut: "Ctrl+Space Shift+F", icon: Files },
-  { type: "diff", label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
-  { type: "spec", label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
-  { type: "git", label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
-  { type: "browser", label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
-  { type: "obsidiannote", label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
-  { type: "clickup", label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
-  { type: "linear", label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
-  { type: "crosssession", label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
-  { type: "agentactivity", label: "Agent activity", shortcut: "Ctrl+Space Shift+A", icon: Bot },
-];
+const PANEL_BUTTONS: Record<
+  PanelButtonType,
+  { label: string; shortcut: string; icon: ComponentType<{ size?: number | string; className?: string }> }
+> = {
+  plan: { label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
+  file: { label: "Files", shortcut: "Ctrl+Space Shift+F", icon: Files },
+  diff: { label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
+  spec: { label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
+  git: { label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
+  browser: { label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
+  obsidiannote: { label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
+  clickup: { label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
+  linear: { label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
+  crosssession: { label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
+  agentactivity: { label: "Agent activity", shortcut: "Ctrl+Space Shift+A", icon: Bot },
+};
 
 
 const PANE_MARKER_CLASS: Record<PaneTabMarker | "none", string> = {
@@ -304,7 +302,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
     crossSessionEnabled: config.cross_session?.enabled === true,
     agentControlEnabled: config.agent_control?.enabled === true,
   });
-  const visiblePanelButtons = PANEL_BUTTONS.filter((b) => visibleTypes.includes(b.type));
+  const visiblePanelButtons = visibleTypes.map((type) => ({ type, ...PANEL_BUTTONS[type] }));
 
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const [sessionTabIds, setSessionTabIds] = useAtom(sessionTabIdsAtom);
@@ -943,7 +941,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                   role="button"
                   onClick={() => openShellPane()}
                   className="flex size-7 items-center justify-center rounded transition-colors cursor-pointer text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-                  aria-label="Shell Pane"
+                  aria-label="Shell pane"
                 />
               }
             >

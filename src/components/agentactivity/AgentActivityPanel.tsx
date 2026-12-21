@@ -7,6 +7,7 @@ import {
   agentActivityLoadingAtom,
   activityResultLabel,
   activityRowText,
+  activityCopyKey,
   activitySelectionStep,
   activityTimeLabel,
   loadAgentActivity,
@@ -71,9 +72,10 @@ export function AgentActivityPanel() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const isCopy = e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space";
-      if (!NAV_KEYS.includes(e.key) && !isCopy) return;
       const target = e.target as HTMLElement | null;
+      const editable = target?.closest("input, textarea, [contenteditable='true']") != null;
+      const isCopy = activityCopyKey(e, editable);
+      if (!NAV_KEYS.includes(e.key) && !isCopy) return;
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (target?.closest("[data-focus-zone='sidebar']") || target?.closest("[role='dialog']")) return;
       if (!target?.closest("[data-focus-zone='panel']")) return;

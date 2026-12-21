@@ -119,55 +119,58 @@ export function AgentActivityPanel() {
           )
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto py-1">
-            {entries.map((entry) => (
-              <li key={entry.id} className="group/row relative mx-1.5 my-0.5">
-                <Tooltip>
-                  <TooltipTrigger render={<div data-nav-item className="rounded-lg px-2.5 py-1.5" />}>
-                    <div className="flex items-center gap-2">
-                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
-                        {activityTimeLabel(entry.ts_ms, now)}
-                      </span>
-                      <span className="min-w-0 truncate text-xs font-medium">{entry.command}</span>
-                      <span
-                        className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${CHIP_CLASS[entry.outcome] ?? CHIP_CLASS.cancelled}`}
-                      >
-                        {activityResultLabel(entry)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
-                      <span className="shrink-0 truncate">{entry.caller_label}</span>
-                      {activityArgsText(entry) && <span className="min-w-0 truncate opacity-70">{activityArgsText(entry)}</span>}
-                    </div>
-                    {peerDetail(entry.peer) && (
-                      <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
-                        {peerDetail(entry.peer)}
+            {entries.map((entry) => {
+              const args = activityArgsText(entry);
+              return (
+                <li key={entry.id} className="group/row relative mx-1.5 my-0.5">
+                  <Tooltip>
+                    <TooltipTrigger render={<div data-nav-item className="rounded-lg px-2.5 py-1.5" />}>
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+                          {activityTimeLabel(entry.ts_ms, now)}
+                        </span>
+                        <span className="min-w-0 truncate text-xs font-medium">{entry.command}</span>
+                        <span
+                          className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] ${CHIP_CLASS[entry.outcome] ?? CHIP_CLASS.cancelled}`}
+                        >
+                          {activityResultLabel(entry)}
+                        </span>
                       </div>
-                    )}
-                  </TooltipTrigger>
-                  <TooltipContent side="left" className="flex max-w-xs flex-col items-start gap-0.5 break-all">
-                    <span>{new Date(entry.ts_ms).toLocaleString()}</span>
-                    <span>{`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}</span>
-                    {activityArgsText(entry) && <span>{activityArgsText(entry)}</span>}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label="Copy row"
-                        onClick={() => copyRow(entry)}
-                        className="absolute bottom-1.5 right-2 flex size-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-secondary/60 hover:text-foreground group-hover/row:opacity-100 group-has-[[data-nav-selected='true']]/row:opacity-100"
-                      />
-                    }
-                  >
-                    <Copy size={12} />
-                  </TooltipTrigger>
-                  <TooltipContent side="left">Copy row</TooltipContent>
-                </Tooltip>
-              </li>
-            ))}
+                      <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 truncate">{entry.caller_label}</span>
+                        {args && <span className="min-w-0 truncate opacity-70">{args}</span>}
+                      </div>
+                      {peerDetail(entry.peer) && (
+                        <div className="mt-0.5 break-all text-[10px] text-muted-foreground/80">
+                          {peerDetail(entry.peer)}
+                        </div>
+                      )}
+                    </TooltipTrigger>
+                    <TooltipContent side="left" className="flex max-w-xs flex-col items-start gap-0.5 break-all">
+                      <span>{new Date(entry.ts_ms).toLocaleString()}</span>
+                      <span>{`${entry.outcome}, confirmation ${entry.confirmation}, ${entry.duration_ms} ms`}</span>
+                      {args && <span>{args}</span>}
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label="Copy row"
+                          onClick={() => copyRow(entry)}
+                          className="absolute bottom-1.5 right-2 flex size-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-secondary/60 hover:text-foreground group-hover/row:opacity-100 group-has-[[data-nav-selected='true']]/row:opacity-100"
+                        />
+                      }
+                    >
+                      <Copy size={12} />
+                    </TooltipTrigger>
+                    <TooltipContent side="left">Copy row</TooltipContent>
+                  </Tooltip>
+                </li>
+              );
+            })}
           </ul>
         )}
         <PanelHintFooter hints={HINTS} />

@@ -30,3 +30,4 @@ f7ffaeb4337b80a6e6b94ade6b6eb4eaf6c5cc9a  src/lib/browser/urlInput.test.ts
 a20d00d61255a50d61b2f718c6958c1e20c3a9fb  src/lib/browser/tabCycle.test.ts
 ff3993542df954e6f0ae55f2d97fffd2d3c2c179  src/components/browser/browserChildCtrlTab.test.ts
 9f2a5d30df47b1d381e63ecc3dc046d835b319d7  src/lib/browser/floatingBrowserOverlay.test.ts
+6fd3c6835ecfd894fc9a57ecff0ee329d88d75a2  src/lib/browser/urlInputHosts.test.ts

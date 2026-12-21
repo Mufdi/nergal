@@ -67,6 +67,13 @@ export function activitySelectionStep(key: string, index: number, count: number)
   return index;
 }
 
+export function activityCopyKey(
+  e: { code: string; repeat: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean },
+  _targetEditable: boolean,
+): boolean {
+  return e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space";
+}
+
 export const agentActivityAtom = atom<AgentActivityEntry[]>([]);
 export const agentActivityLoadingAtom = atom(false);
 

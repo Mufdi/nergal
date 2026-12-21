@@ -1,17 +1,48 @@
 import { describe, it, expect } from "vitest";
-import { confirm, resolveConfirm, getActiveConfirm, enterKeyConfirms } from "@/lib/confirm";
+import { confirm, resolveConfirm, getActiveConfirm, confirmKeyAction } from "@/lib/confirm";
 
-describe("enterKeyConfirms (D5 anti-stray-Enter)", () => {
-  it("defaults to true when enterConfirms is unset — every existing caller is unaffected", () => {
-    expect(enterKeyConfirms({ title: "t" })).toBe(true);
+describe("confirmKeyAction (Enter inside the dialog)", () => {
+  it("default opts: Enter confirms when unlocked and does nothing while locked", () => {
+    expect(confirmKeyAction({ title: "t" }, false, false)).toBe("confirm");
+    expect(confirmKeyAction({ title: "t" }, false, true)).toBe("none");
   });
 
-  it("is true when enterConfirms is explicitly true", () => {
-    expect(enterKeyConfirms({ title: "t", enterConfirms: true })).toBe(true);
+  it("enterConfirms true behaves like the default", () => {
+    const opts = { title: "t", enterConfirms: true };
+    expect(confirmKeyAction(opts, false, false)).toBe("confirm");
+    expect(confirmKeyAction(opts, false, true)).toBe("none");
   });
 
-  it("is false when enterConfirms is explicitly false (the deep-link variant)", () => {
-    expect(enterKeyConfirms({ title: "t", enterConfirms: false })).toBe(false);
+  it("enterConfirms false: Enter cancels, locked or not (the deep-link variant)", () => {
+    const opts = { title: "t", enterConfirms: false };
+    expect(confirmKeyAction(opts, false, false)).toBe("cancel");
+    expect(confirmKeyAction(opts, false, true)).toBe("cancel");
+  });
+
+  it("Ctrl+Enter confirms with any options when unlocked and does nothing when locked", () => {
+    for (const enterConfirms of [undefined, true, false]) {
+      const opts = { title: "t", enterConfirms };
+      expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+      expect(confirmKeyAction(opts, true, true)).toBe("none");
+    }
+  });
+
+  it("Ctrl+Enter allows and Enter alone does not", () => {
+    const opts = { title: "t", enterConfirms: false, confirmDelayMs: 700 };
+    expect(confirmKeyAction(opts, false, false)).toBe("cancel");
+    expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+  });
+
+  it("Ctrl+Enter does nothing while Allow is locked", () => {
+    const opts = { title: "t", enterConfirms: false, confirmDelayMs: 700 };
+    expect(confirmKeyAction(opts, true, true)).toBe("none");
+    expect(confirmKeyAction(opts, false, true)).toBe("cancel");
+  });
+
+  it("Ctrl+Enter confirms the external dialog", () => {
+    const opts = { title: "t", enterConfirms: false };
+    expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+    expect(confirmKeyAction(opts, false, false)).toBe("cancel");
   });
 });
 

@@ -42,6 +42,14 @@ export function enterKeyConfirms(opts: ConfirmOptions): boolean {
   return opts.enterConfirms !== false;
 }
 
+export function confirmKeyAction(
+  _opts: ConfirmOptions,
+  _ctrl: boolean,
+  _locked: boolean,
+): "confirm" | "cancel" | "none" {
+  return "none";
+}
+
 export function confirmDelayRemaining(opts: ConfirmOptions, shownAt: number, now: number): number {
   return Math.max(0, (opts.confirmDelayMs ?? 0) - (now - shownAt));
 }

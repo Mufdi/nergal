@@ -106,14 +106,19 @@
 - [x] 15.2 Resolve the user layer from `CLAUDE_CONFIG_DIR` (non-empty), else `~/.claude`, in `agents/claude_code/default_mode.rs`, and add the reader without the local layer.
 - [x] 15.3 Judge both views in the `session.create-worktree` precheck, the `session.create` precheck of a worktree session and `request_escalates` for a create request; read a resume request at the target worktree stored by `refresh_resume_escalation`.
 
-## 16. Verification
+## 16. Walk fix: mouse reports do not dirty the draft (design Revision 5)
 
-- [x] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
-- [x] 16.2 `npx tsc --noEmit` and `pnpm test`.
-- [x] 16.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
-- [x] 16.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
-- [x] 16.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
-- [ ] 16.6 Manual walk (real UI), reduced to what needs a human eye:
+- [ ] 16.1 Test (Red): "Scroll and mouse writes dirty the draft", "Wheel and click with mouse reporting on keep the draft empty", "A dirty draft stays dirty after a click", replacing `a_wheel_tick_dirties_the_draft_only_on_the_alt_screen` and `a_mouse_press_dirties_the_draft_only_while_mouse_reporting_is_on` in `src-tauri/src/pty_launch_rename_input_tests.rs`.
+- [ ] 16.2 `terminal_scroll_inner` notes an edit only on the alt screen with mouse reporting off; `terminal_mouse_button_inner` notes no edit.
+
+## 17. Verification
+
+- [ ] 17.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
+- [ ] 17.2 `npx tsc --noEmit` and `pnpm test`.
+- [ ] 17.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
+- [ ] 17.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
+- [ ] 17.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
+- [ ] 17.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.
@@ -127,3 +132,4 @@
   - Codex in the auto preset: ask it to change the theme. It uses the MCP `ctl` tool with no approval error, and the theme changes.
   - With `permissions.defaultMode` `auto` in the user's Claude settings and free mode off, run `nergal ctl session.create` with a prompt, then `session.send` to the new session within a second. Both ask.
   - With `permissions.defaultMode` `auto` in the user's Claude settings and `defaultMode` `default` in the repository's `.claude/settings.local.json`, run `nergal ctl session.create-worktree` with a prompt and free mode off. It asks.
+  - In an idle Claude Code session with an empty input box, click inside the pane and scroll it, then run `nergal ctl session.send` to it. The text is pasted and submitted; no `draft_dirty`.

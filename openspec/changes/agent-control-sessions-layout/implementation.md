@@ -207,3 +207,17 @@ Plan:
 - `worktree_sessions.rs`: add `settings_mode_new_worktree(repo)` that returns the stricter of the two views (a view that skips approval wins). The create paths call it; existing sessions keep `settings_mode_at`.
 - Resume: `PendingWorktreeRequest` gains `settings_cwd: Option<PathBuf>` with `#[serde(skip)]`; `refresh_resume_escalation` takes the target's worktree path and stores it; `request_escalates` reads at `settings_cwd` for a resume, else at the repository.
 - Risk: one more file read per create precheck, on the narrow branch only. No new lock or shared state.
+
+## Revision 5: mouse reports do not dirty the draft (group 16)
+
+Verified codebase facts (do not re-assume):
+- `terminal_scroll_inner` at `src-tauri/src/pty.rs:3363` sets `edited = true` for every alt-screen tick (`:3384-3389`) and calls `note_input(.., InputKind::Edit)` at `:3403-3405`.
+- `terminal_mouse_button_inner` notes `InputKind::Edit` when `session.is_mouse_grabbed()` and the kind is a press (`src-tauri/src/pty.rs:3487-3494`).
+- `TerminalSession::is_mouse_grabbed` at `src-tauri/src/terminal/session.rs:998`; `mouse_wheel` at `:1069` sends the wheel to wezterm, which writes a mouse report when reporting is on and arrow keys on the alt screen otherwise.
+- Existing tests to rewrite: `a_wheel_tick_dirties_the_draft_only_on_the_alt_screen` (`src-tauri/src/pty_launch_rename_input_tests.rs:95`) and `a_mouse_press_dirties_the_draft_only_while_mouse_reporting_is_on` (`:110`).
+
+Plan:
+- `terminal_scroll_inner`: read `is_mouse_grabbed()` under the same session lock, before `mouse_wheel`; `edited` is true only on the alt screen with reporting off.
+- `terminal_mouse_button_inner`: drop the `note_input` call and the `reports` read that only fed it.
+- Risk: none on locks (same lock order; one fewer `note_input`).
+

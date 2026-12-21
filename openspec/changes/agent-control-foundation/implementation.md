@@ -75,6 +75,13 @@ Tests and tooling
 - `src-tauri/src/lib.rs:518` opens `tauri::generate_handler![`; 277 entries today (counted from the block). `src/stores/shortcuts.ts` holds 78 `id: "..."` actions. `lib.rs:398` creates `worktree_gate`, `:506` manages it, `:441` is `on_window_event`; there is no `on_page_load` yet.
 - `src-tauri/Cargo.toml:65` has `async-trait = "0.1"`; `tokio` has `sync`, `time`, `io-util`, `macros` (`Cargo.toml:16`), enough for `watch`/`oneshot`/`select!`; no `tokio-util`.
 
+Revision 1 (Ctrl+Enter on confirmations)
+- `src/components/ui/ConfirmHost.tsx:78-88` — capture-phase `onKeyDownCapture` handles `e.key === "Enter"` and calls `resolveConfirm(enterKeyConfirms(opts))` without reading the lock; `:122` disables the proceed button with `confirmLocked(opts, shownAt, now)`; `:116` shows an `enter` chip on Cancel and `:126-132` the `enter` chip on proceed only when `enterConfirms !== false`.
+- `src/lib/confirm.ts:41-43` `enterKeyConfirms(opts)`; `:49-51` `confirmLocked(opts, shownAt, now)`.
+- Callers with `enterConfirms: false`: `src/lib/ctl/bridge.ts:68` (also `confirmDelayMs` at `:69`, the only caller that sets it), `src/lib/deepLinkRouter.ts:74`, `src/components/settings/McpSection.tsx:120`.
+- The global dispatcher returns before any action while a `[data-slot="dialog-content"]` is mounted (`src/hooks/useKeyboardShortcuts.ts:271-272`), so the `fullscreen-terminal` binding (`src/stores/shortcuts.ts:850`, `ctrl+enter`) never fires under a confirmation.
+- `Kbd keys="ctrl+enter"` is an existing chip (`src/components/linear/LinearClosureDialog.tsx:389`).
+
 ## Execution order
 
 1. Migration + DB accessors (`037_agent_activity.sql`, `db/agent_activity.rs`).
@@ -191,6 +198,12 @@ Tests and tooling
 - `coverage.rs` also holds `pub(crate) fn parse_handler_names(src: &str) -> Vec<String>`: cut the text after `generate_handler![` up to its closing `]`, drop `//` comment lines, split on `,` and whitespace, trim, skip empty tokens, keep the last `::` segment. The earlier idea (regex `([a-z_0-9]+),`) misses the final entry when it has no trailing comma.
 - `coverage_tests.rs`: `include_str!("../lib.rs")` through `parse_handler_names`; `include_str!("../../../src/stores/shortcuts.ts")` with regex `id: "([a-z0-9-]+)"`. Assert set equality and uniqueness, at least 250 names, that a fixture without a trailing comma returns its last name, and that each `Covered(name)` is in `registry()`.
 
+### 14. Revision 1: Ctrl+Enter on confirmations
+
+- `src/lib/confirm.ts`: replace `enterKeyConfirms` with `confirmKeyAction(opts, ctrl, locked): "confirm" | "cancel" | "none"`. Enter with `enterConfirms: false` and no Ctrl → `"cancel"`. Ctrl+Enter on any confirmation, or plain Enter when `enterConfirms !== false` → `"confirm"` when not locked, `"none"` when locked. Update `src/lib/confirm.test.ts` callers of `enterKeyConfirms`.
+- `ConfirmHost.tsx`: the capture handler matches `e.code === "Enter" || e.code === "NumpadEnter"` (fall back to `e.key === "Enter"` when `code` is empty, WebKitGTK), always `preventDefault` + `stopPropagation`, and resolves only for `"confirm"`/`"cancel"`; `locked` comes from `confirmLocked(opts, shownAt, Date.now())`. The proceed button shows `<Kbd keys="ctrl+enter" .../>` when `enterConfirms === false`; the header comment states the new rule.
+- `docs/patterns.md` §5.3 (confirm modals): one sentence that `enterConfirms: false` confirmations confirm with `ctrl+enter`, gated by the lock.
+
 ## Per-phase risk
 
 - Phase 2 (locked writes): [a writer is missed and still saves unlocked] → the scan test fails on any `.save()` or raw `config.json` write outside `config.rs`; [a closure holds the lock while it calls a slow side effect (agent MCP registration)] → registration runs after `update` returns, only the load-change-save is inside the lock.
@@ -216,6 +229,7 @@ Tests and tooling
 - Phase 11 (changed-keys save): [a Settings field edits a nested object partially] → `changedConfigKeys` compares top-level keys and sends the whole top-level value, matching `merge_config_over`'s top-level overlay.
 - Phase 11 (config ordering): [an old `config:changed` overwrites newer state] → events and the snapshot are applied only when their `rev` is newer than the last applied.
 - Phase 12 (parsing `lib.rs`): [formatting change breaks parsing] → the test asserts at least 250 names and a no-trailing-comma fixture, so a silent empty or short parse fails.
+- Phase 14 (Ctrl+Enter): [a locked Ctrl+Enter falls through to the terminal or the fullscreen binding] → the capture handler stops every Enter while the dialog is open, locked or not.
 
 ## Verification
 

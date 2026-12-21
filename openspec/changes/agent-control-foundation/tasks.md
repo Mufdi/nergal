@@ -105,15 +105,21 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 14.1 Test (Red): `toast.test.ts` "keeps a literal title out of the title-case style sileo gives every title" and `agentActivity.test.ts` "agent toasts keep the command name as written".
 - [x] 14.2 `Toast.literalTitle` passes `styles.title: "normal-case!"` to sileo (its title CSS is `text-transform: capitalize`, unlayered, so only an important utility wins); every agent activity toast sets it.
 
-## 15. Verification
+## 15. Walk fix: Ctrl+Enter allows a confirmation raised by external input
 
-- [x] 15.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
-- [x] 15.2 `npx tsc --noEmit`
-- [x] 15.3 `pnpm test`
-- [x] 15.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 15.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [ ] 15.1 Test (Red): `confirm.test.ts` "Ctrl+Enter allows and Enter alone does not", "Ctrl+Enter does nothing while Allow is locked" and "Ctrl+Enter confirms the external dialog", against `confirmKeyAction`.
+- [ ] 15.2 `confirmKeyAction` in `src/lib/confirm.ts` replaces `enterKeyConfirms`; `ConfirmHost.tsx` resolves Enter and Ctrl+Enter through it with the lock state and shows the `ctrl+enter` chip on the proceed button of `enterConfirms: false` confirmations.
+- [ ] 15.3 `docs/patterns.md` §5.3 states the Ctrl+Enter rule for `enterConfirms: false` confirmations.
+
+## 16. Verification
+
+- [ ] 16.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [ ] 16.2 `npx tsc --noEmit`
+- [ ] 16.3 `pnpm test`
+- [ ] 16.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
+- [ ] 16.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
-  - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter does not allow; "Allow" turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
+  - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.
   - D: `nergal ctl settings.set key=claude_binary value=/usr/bin/claude` asks; "Deny" exits 4; with free mode on it runs without a dialog; `nergal ctl settings.set key=agent_control value='{"enabled":true,"free_mode":true}'` exits with `not_settable`.
   - E: from session X, `nergal ctl session.create-worktree prompt="list the TODO-free files" branch_name=ctl-walk --json` opens a new worktree session that starts working on the prompt; the result carries its id; two calls in a row with different branch names both succeed.

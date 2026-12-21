@@ -402,3 +402,15 @@ flowchart TD
   G --> H
   H -- yes --> I[escalate]
 ```
+
+## Revision 5: The draft is not dirtied by mouse reports (walk finding, 2026-12-20)
+
+The walk found that `session.send` refused with `draft_dirty` on a Claude Code session whose input box was empty. The user had clicked the pane and scrolled it. The draft rule of the `codex-adapter` spec (from session-name-at-launch, 2026-12-02) counts a wheel tick on the alt screen and a mouse press with reporting on as edits, and an edit stays until the next Enter. Claude Code in fullscreen runs on the alt screen with mouse reporting on, so one click to focus the pane blocked every wake and send until the user pressed Enter.
+
+What the terminal really writes (wezterm `term/src/terminalstate/mouse.rs`, `mouse_wheel` and `mouse_button_press`): with reporting on, a wheel tick or a press is a mouse report (`ESC [ < 64 ; x ; y M`, `ESC [ < 0 ; x ; y M` in SGR); with reporting off on the alt screen, a wheel tick becomes Up or Down keys (alternate scroll), which can recall a history entry into the input box; a press with reporting off writes nothing.
+
+- Decision (user, 2026-12-20): only bytes that can type text count as edits. A wheel tick counts only when reporting is off (arrow keys); a mouse press never counts. A click that makes the agent insert text by itself (picking a suggestion) is not seen; accepted.
+- Alternative: mark the draft unknown after a click and read the agent's prompt line from the screen before a send. Rejected by the user: it depends on how each agent draws its input box (placeholder, borders) and breaks with their updates.
+- Alternative: keep the rule. Rejected: a focus click blocks `session.send` and every cross-session wake until the next Enter, with no visible reason.
+- The spec scenario "Scroll and mouse writes dirty the draft" keeps its name (the CLI refuses a MODIFIED block that drops a scenario); its body now covers the arrow-key case only.
+

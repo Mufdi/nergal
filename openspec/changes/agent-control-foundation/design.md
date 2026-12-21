@@ -291,7 +291,7 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 
 **Sandboxed agents.** An agent sandbox that blocks writes outside the workspace (Codex workspace-write) may still reach the socket. Without the destructive rule, such an agent could escape its sandbox by setting `claude_binary`. The destructive rule keeps that behind a click unless free mode is on. Free mode copy in Settings states this.
 
-**Dialog spoofing.** The dialog runs in the webview, answered only through the Tauri command `ctl_respond`. Agents cannot invoke Tauri commands. As defense in depth against the child webviews of `browser-child-webview` (pages of arbitrary content in the same process): the protection is the capability (only the `main` window has the command permissions; child webviews get none) plus the label check in `ctl_respond`, which rejects any webview whose label is not `main`; request ids are random 128-bit values, so a reply cannot be forged by counting. `emit_to("main")` is not part of the protection: a JS `listen()` registers with target `Any` and still receives it. Enter does not allow. A dialog the user never sees (webview not ready, reload) fails closed.
+**Dialog spoofing.** The dialog runs in the webview, answered only through the Tauri command `ctl_respond`. Agents cannot invoke Tauri commands. As defense in depth against the child webviews of `browser-child-webview` (pages of arbitrary content in the same process): the protection is the capability (only the `main` window has the command permissions; child webviews get none) plus the label check in `ctl_respond`, which rejects any webview whose label is not `main`; request ids are random 128-bit values, so a reply cannot be forged by counting. `emit_to("main")` is not part of the protection: a JS `listen()` registers with target `Any` and still receives it. Enter alone does not allow; Ctrl+Enter allows once "Allow" is enabled (Revision 1). A dialog the user never sees (webview not ready, reload) fails closed.
 
 **Lost updates on the kill switch.** All config writers share one lock, so an agent write that loaded `enabled: true` cannot save over a user's later "off".
 
@@ -311,6 +311,7 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - [Migration number clash with another in-flight change] → `037` is the next free number on this branch; renumber at implementation time if another change lands first.
 - [`approve_worktree_core` refactor regresses manual approval] → the existing gate tests run unchanged against the wrapper; new tests cover the auto path.
 - [Moving every writer onto `Config::update` changes error handling at call sites] → `update` returns the closure's own `Result`, so each Tauri command keeps its error type; the scan test proves none was missed.
+- [A Ctrl+Enter meant for the terminal (fullscreen toggle, Claude Code send-now through `leader .`) lands on a dialog that just stole focus] → Ctrl+Enter acts only once the 700 ms "Allow" lock has passed, the same window that stops a click already on its way; past that window the dialog has been visible long enough to be read.
 
 ## Migration Plan
 
@@ -318,6 +319,19 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - Migration `037_agent_activity.sql` creates the table; no backfill.
 - Rollback of the feature: turn agent control off. The new table and the activity event have no other consumer. A downgrade leaves an unused `agent_control` key and an unused table.
 - Changes that apply even with agent control off, and so are not undone by the switch: the eight config writers on the shared lock; `save_config` with changed keys only and the snapshot-based config load in `App.tsx`; the new session id, slug and branch format `nergal/{slug}-{ts}-{n}` for every agent-created worktree; the two MCP tool arms on `run_blocking_effect`; `Cli`/`Commands` in the lib. Mitigation: the existing gate, config and CLI tests run unchanged against them, and a full revert of the change's commit restores the old behavior (no data migration depends on them; the only schema change is the additive table).
+
+## Revision 1: Ctrl+Enter allows a confirmation raised by external input
+
+**What changed.** The walk of 2026-12-20 found that the "Allow agent action?" dialog had no keyboard path to Allow: Enter denies, so the user had to reach for the mouse on every destructive call. The user decided: Ctrl+Enter allows, Enter alone keeps denying, and the 700 ms lock still applies. The rule covers every confirmation that opts out of Enter (`enterConfirms: false`): the agent-action dialog, the deep-link gate and the free-mode switch in Settings, so the three behave the same.
+
+**Decision.** `ConfirmHost` resolves Enter through one pure function that takes the options, the Ctrl state and the lock state and returns confirm, cancel or nothing. For `enterConfirms: false`: Enter cancels, Ctrl+Enter confirms when the lock has passed and does nothing while locked. Other confirmations keep Enter confirms, and Ctrl+Enter there confirms too (the same action, no new path). Every keyboard confirm, on any confirmation, waits for the lock: today Enter on an ordinary confirmation ignores `confirmDelayMs`, which only the agent-action dialog sets, so no current caller changes. The proceed button shows the `ctrl+enter` chip, the pattern of the text-field modals (`docs/patterns.md` §5.3); the Cancel button keeps its `esc` and `enter` chips.
+
+**Alternatives considered.**
+- Keep mouse-only Allow: safest against a stray key, but the user rejected it in the walk; the lock already guards the race the rule was written for.
+- Enter allows after the lock: Enter is the key a user typing in the terminal presses most, so a dialog that steals focus would turn a stray Enter into an Allow; the deep-link spec forbids it.
+- A different chord (Alt+A): no precedent in the app; Ctrl+Enter is the documented confirm chord of the content-heavy modals.
+
+**Why the lock gates Ctrl+Enter.** A chord pressed while the dialog is appearing was meant for the terminal (Ctrl+Enter toggles the fullscreen terminal). The same 700 ms that stop a click on its way stop that chord; a locked Ctrl+Enter is swallowed, not forwarded, so it neither allows nor toggles fullscreen behind the dialog.
 
 ## Open Questions
 

@@ -16,6 +16,20 @@ import {
   resolveConfirm,
   subscribeConfirm,
 } from "@/lib/confirm";
+import { createDialogFocus } from "@/lib/browser/dialogFocus";
+import { requestPageFocus } from "@/components/browser/useBrowserChildViews";
+import { invoke } from "@/lib/tauri";
+import { browserActiveTabAtom } from "@/stores/browser";
+import { appStore } from "@/stores/jotaiStore";
+
+const dialogFocus = createDialogFocus({
+  activeWebviewTab: () => {
+    const tab = appStore.get(browserActiveTabAtom);
+    return tab?.render === "webview" ? tab.id : null;
+  },
+  hold: (tabId) => invoke<boolean>("browser_webview_hold_page_focus", { tabId }),
+  restore: requestPageFocus,
+});
 
 /// Single mounted host that renders `confirm()` requests as a Base UI dialog
 /// matching the branch-rename mini-modal (iconless, `Kbd` chips in the footer
@@ -45,7 +59,12 @@ export function ConfirmHost() {
   // dialog; without this a footer button clicked on dialog 1 keeps focus and a stray Space would
   // click it on dialog 2.
   useEffect(() => {
-    if (active) contentRef.current?.focus();
+    if (!active) {
+      dialogFocus.close();
+      return;
+    }
+    dialogFocus.open();
+    contentRef.current?.focus();
   }, [active]);
 
   // Derived during render so the first painted frame of every dialog, including the next one

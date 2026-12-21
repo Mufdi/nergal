@@ -455,8 +455,12 @@ pub fn focus_tab(env: &BrowserEnv, tab_id: &str) -> Result<(), String> {
     env.host.focus(&label).map_err(stringify)
 }
 
-pub fn hold_page_focus(_env: &BrowserEnv, _tab_id: &str) -> Result<bool, String> {
-    Ok(false)
+pub fn hold_page_focus(env: &BrowserEnv, tab_id: &str) -> Result<bool, String> {
+    if !env.registry.hold_page_focus(tab_id) {
+        return Ok(false);
+    }
+    env.host.focus_host().map_err(stringify)?;
+    Ok(true)
 }
 
 #[tauri::command]

@@ -5,7 +5,7 @@ use std::time::Instant;
 use super::bounds::Rect;
 use super::crash_budget::{CrashAction, CrashBudget, crash_page_url};
 use super::focus::{self, Focus, FocusEffect, FocusEvent};
-use super::key_filter::{Chord, ChordSet, Decision, KeyedChord, decide, decide_keyed};
+use super::key_filter::{Chord, ChordKind, ChordSet, Decision, KeyedChord, decide, decide_keyed};
 use super::visibility::{Visibility, effective_visibility, focus_event_for_transition};
 
 const LIVE_CAP: usize = 12;
@@ -656,6 +656,19 @@ impl BrowserWebviewRegistry {
             effect
         })
         .unwrap_or(FocusEffect::None)
+    }
+
+    /// Reads and steps the focus state under one lock, so a page focus event racing the
+    /// dialog cannot slip between the check and the transition.
+    pub fn hold_page_focus(&self, tab: &str) -> bool {
+        self.with_slot(tab, |entry| {
+            if entry.focus == Focus::Host {
+                return false;
+            }
+            entry.focus = focus::step(entry.focus, FocusEvent::Intercept(ChordKind::Overlay)).0;
+            true
+        })
+        .unwrap_or(false)
     }
 
     // Only the tests read the focus state back.

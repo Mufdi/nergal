@@ -752,6 +752,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
     ),
     (
+        "browser_webview_hold_page_focus",
+        Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
+    ),
+    (
         "browser_webview_set_key_intercepts",
         Coverage::NotAgentFacing(PANEL_WEBVIEW_PLUMBING),
     ),

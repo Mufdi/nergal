@@ -66,8 +66,8 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 8. Walk fix: a confirmation dialog takes the keyboard from the page (design Revision 5)
 
-- [ ] 8.1 Test (Red): "A confirmation dialog takes the keyboard from the page and gives it back" and "A dialog opened from the URL bar leaves the page unfocused", against a registry-level hold (from `Page` it returns true, keeps the page memory and asks the host to take GTK focus; from `Host` it returns false and moves nothing; an unknown tab returns false) driven through the fake host, plus the ctl coverage ledger row for the new command.
-- [ ] 8.2 `commands.rs`: `browser_webview_hold_page_focus { tab_id } -> bool` applying `Intercept(Overlay)` under one registry lock read of the prior state, `focus_host` only when the page had focus; registered in `lib.rs`, listed in `coverage_tests.rs` and `ctl/coverage.rs` as `NotAgentFacing(PANEL_WEBVIEW_PLUMBING)`.
+- [x] 8.1 Test (Red): "A confirmation dialog takes the keyboard from the page and gives it back" and "A dialog opened from the URL bar leaves the page unfocused", against a registry-level hold (from `Page` it returns true, keeps the page memory and asks the host to take GTK focus; from `Host` it returns false and moves nothing; an unknown tab returns false) driven through the fake host, plus the ctl coverage ledger row for the new command.
+- [x] 8.2 `commands.rs`: `browser_webview_hold_page_focus { tab_id } -> bool` applying `Intercept(Overlay)` under one registry lock read of the prior state, `focus_host` only when the page had focus; registered in `lib.rs`, listed in `coverage_tests.rs` and `ctl/coverage.rs` as `NotAgentFacing(PANEL_WEBVIEW_PLUMBING)`.
 
 ## 9. Verification
 

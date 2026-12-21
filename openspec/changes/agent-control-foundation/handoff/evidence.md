@@ -83,3 +83,4 @@ Verify round 3 (reviews/verify-walkfix2-1221.md in the work folder, FAIL, 3 Impo
 
 ## Walk fix round 3 (2026-12-21): Red
 - Red: `src/lib/browser/dialogFocus.test.ts` 5 FAIL (hold once, no re-hold on queue advance, restore after true hold, restore after an early close, hold again after close), 4 pass by construction (nothing happens); `src/components/ui/confirmBodyClass.test.ts` 2 FAIL (focus: ring tokens, no focus-visible), 1 pass (layout tokens).
+- Build: `createDialogFocus` (hold once per queue, hand back via requestPageFocus when the hold reported page focus, also after an early close), wired in ConfirmHost; body class `focus:ring-2 focus:ring-inset focus:ring-ring`. Full check green (cargo 4836, vitest 2737, tsc, clippy, fmt). Locks intact.

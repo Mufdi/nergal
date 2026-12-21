@@ -10,3 +10,4 @@ e714a993b21e2ac0aade813f1870a6755dbb13f4  src/components/terminal/linkClick.test
 ea3e829563cb692224d3b4ea92c6ef5534dfa016  src/lib/openFileTab.test.ts
 e0808db285d16566a2d9dffb9190986ade779a02  src/components/terminal/fontAtlas.test.ts
 346feb60ab0af62f5f1821a24c96d67cc35b0032  src/components/editor/codeEditorDirty.test.ts
+600f90d69625e1dc3f068bb27904dd34bb40417b  src/components/editor/codeEditorDirtyRemount.test.ts

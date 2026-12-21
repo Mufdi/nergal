@@ -53,3 +53,5 @@ Each logic fix started with a test that failed first.
 ## Frontend review and walk fixes (2026-12-21)
 
 Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 terminal-clipboard-search`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).
+
+VER1-1 (verify, 2026-12-21): the find bar passed the React synthetic event, which has no `isComposing`; `findBarKeyInput` reads `nativeEvent.isComposing` or keyCode 229. Red 94f90bc5 (findBarImeWiring.test.ts, 2 failed by assertion first). tsc clean; pnpm test 301 files, 2662 passed.

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { findBarKeyAction } from "./findBarEvent";
+import { findBarKeyAction, findBarKeyInput } from "./findBarEvent";
 import type { FindController } from "./terminalFind";
 
 interface TerminalFindBarProps {
@@ -48,7 +48,7 @@ export function TerminalFindBar({ controller, counter, onClose, registerInput }:
 
   function onKeyDown(e: KeyboardEvent) {
     e.stopPropagation();
-    const action = findBarKeyAction(e, e.target === inputRef.current);
+    const action = findBarKeyAction(findBarKeyInput(e), e.target === inputRef.current);
     if (action === null) return;
     e.preventDefault();
     if (action === "close") onClose();

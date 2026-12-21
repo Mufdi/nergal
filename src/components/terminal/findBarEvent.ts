@@ -18,7 +18,12 @@ export function findBarKeyInput(e: {
   keyCode: number;
   nativeEvent: { isComposing?: boolean };
 }): { code: string; shiftKey: boolean; isComposing: boolean } {
-  return { code: e.code, shiftKey: e.shiftKey, isComposing: false };
+  // WebKitGTK sends the Enter that commits a composition after compositionend, with keyCode 229.
+  return {
+    code: e.code,
+    shiftKey: e.shiftKey,
+    isComposing: e.nativeEvent.isComposing === true || e.keyCode === 229,
+  };
 }
 
 export function findBarKeyAction(

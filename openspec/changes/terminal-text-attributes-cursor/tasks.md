@@ -29,7 +29,7 @@
 
 - [x] 4.1 Test (Red): `src/components/terminal/fontAtlasRasterize.test.ts` (new file: `fontAtlas.test.ts` is locked by terminal-links) with a recording 2D context for "Normal glyph stays in its slot" and "Scaled and wide glyphs stay in their slots": every `fillText` of a rasterization runs between a `clip()` whose last `rect` is the slot box and the matching `restore()`.
 - [x] 4.2 Clip every rasterization to its slot in `FontAtlas.rasterize` (`src/components/terminal/fontAtlas.ts`): one save, rect, clip and restore around the normal, scaled and wide paths.
-- [ ] 4.3 Screenshot check on the installed deb: Claude Code dim text ("Called nergal N times") and accented capitals show no dot or hook under unrelated letters.
+- [x] 4.3 Screenshot check on the installed deb: Claude Code dim text ("Called nergal N times") and accented capitals show no dot or hook under unrelated letters.
 
 ## 5. Verification
 

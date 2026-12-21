@@ -2986,7 +2986,7 @@ pub fn terminal_paste_inner(
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let is_aux = session_id.contains("::");
 
-    let s = instance
+    let mut s = instance
         .terminal
         .session
         .lock()
@@ -2996,7 +2996,9 @@ pub fn terminal_paste_inner(
         s.cursor_col(),
         user_paste_payload(&s, text),
     );
+    let snapped = !payload.is_empty() && snap_to_live_bottom(&mut s);
     drop(s);
+    repaint_after_snap(&instance.terminal, snapped);
 
     if is_aux {
         // A paste can be the line's first input — anchor the start column
@@ -3316,26 +3318,47 @@ pub fn terminal_input_for_agent(
         cc_override
     };
     if let Some(bytes) = direct {
+        let snapped = snap_to_live_bottom(&mut session);
         drop(session);
         let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
         w.write_all(bytes).map_err(|e| e.to_string())?;
         w.flush().map_err(|e| e.to_string())?;
         drop(w);
+        repaint_after_snap(handle, snapped);
         handle.wake();
         return Ok(());
     }
 
-    session.key_down(event).map_err(|e| e.to_string())?;
+    let sent = session.key_down(event).map_err(|e| e.to_string())?;
+    let snapped = sent && snap_to_live_bottom(&mut session);
 
     // Nudge the emitter: key events often trigger local echo / cursor moves
     // before any PTY output comes back, and the diff should include them.
-    // Note: we deliberately do NOT auto-snap to the live bottom on input —
-    // the user often wants to read history while typing (e.g. annotating
-    // an old command, replying to a question while reviewing scrollback).
-    // Snap-to-bottom is opt-in via Shift+End / Escape.
     drop(session);
+    repaint_after_snap(handle, snapped);
     handle.wake();
     Ok(())
+}
+
+/// Input that reaches the PTY returns a scrolled-back view to the live bottom, as the scroll
+/// indicator promises.
+fn snap_to_live_bottom(session: &mut TerminalSession) -> bool {
+    if session.scroll_offset() == 0 {
+        return false;
+    }
+    session.scroll_to_bottom();
+    true
+}
+
+// Taken after the session lock is released, in the order `terminal_scroll_to_bottom` uses.
+fn repaint_after_snap(handle: &TerminalHandle, snapped: bool) {
+    if !snapped {
+        return;
+    }
+    if let Ok(mut differ) = handle.differ.lock() {
+        differ.invalidate();
+    }
+    handle.wake();
 }
 
 /// Handle a wheel tick. In alt screen (claude TUI, vim, less, …) we

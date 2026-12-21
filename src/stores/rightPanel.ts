@@ -266,8 +266,8 @@ export const reorderTabsAction = atom(null, (get, set, params: { sourceId: strin
   });
 });
 
-export const setDirtyAction = atom(null, (get, set, params: { tabId: string; dirty: boolean }) => {
-  const sessionId = get(activeSessionIdAtom);
+export const setDirtyAction = atom(null, (get, set, params: { tabId: string; dirty: boolean; sessionId?: string | null }) => {
+  const sessionId = params.sessionId ?? get(activeSessionIdAtom);
   if (!sessionId) return;
 
   set(tabStateMapAtom, (prev) => {

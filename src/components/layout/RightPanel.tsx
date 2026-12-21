@@ -40,7 +40,7 @@ import { CrossSessionPanel } from "@/components/crosssession/CrossSessionPanel";
 import { AgentActivityPanel } from "@/components/agentactivity/AgentActivityPanel";
 import { VaultNoteFinder } from "@/components/obsidian/VaultNoteFinder";
 import * as terminalService from "@/components/terminal/terminalService";
-import { CodeEditor } from "@/components/editor/CodeEditor";
+import { FileTabEditor } from "@/components/editor/FileTabEditor";
 import { DOCK_SLOT_ATTR } from "@/components/browser/BrowserHost";
 import { browserModeForSessionAtom, browserSetModeAction } from "@/stores/browser";
 import { openZenModeAtom } from "@/stores/zenMode";
@@ -481,7 +481,7 @@ function DocumentContent({ tab }: { tab: Tab }) {
       const fileSession = tab.data?.sessionId as string | undefined;
       const gotoLine = tab.data?.line as number | undefined;
       return filePath && fileSession
-        ? <CodeEditor key={tab.id} filePath={filePath} sessionId={fileSession} gotoLine={gotoLine ?? null} />
+        ? <FileTabEditor key={tab.id} tabId={tab.id} filePath={filePath} sessionId={fileSession} gotoLine={gotoLine ?? null} />
         : <PlaceholderView label={`File: ${filePath ?? "unknown"}`} />;
     }
     case "browser":

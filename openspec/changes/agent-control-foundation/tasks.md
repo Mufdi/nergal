@@ -139,14 +139,14 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 19.2 `ConfirmHost.tsx`: drive the controller from the `active` effect (hold on the first dialog, hand back when the queue empties) with `browser_webview_hold_page_focus` and `requestPageFocus`; the body uses the class constant.
 - [x] 19.3 Test (Red): "The dialog takes the keyboard from a focused browser page", the queue passes through no dialog between two confirmations: a close followed at once by an open sends the second hold only after the hand-back of the first has settled.
 - [x] 19.4 `dialogFocus.ts` chains each hold after the previous hand-back; `ConfirmHost.tsx` hands back through `browser_webview_release_page_focus` instead of `requestPageFocus`.
-- [ ] 19.5 Re-check on the installed app: with a page focused, an agent dialog takes Tab, Escape denies, and typing after it reaches the page; Tab shows the body ring in the theme ring color.
+- [x] 19.5 Re-check on the installed app: with a page focused, an agent dialog takes Tab, Escape denies, and typing after it reaches the page; Tab shows the body ring in the theme ring color.
 
 ## 20. Walk fix: Tab reaches the confirmation body, and empty args copy as none (design Revision 5)
 
 - [x] 20.1 Test (Red): "The dialog opens with no ring on its body", against a pure Tab routing helper (a target inside an element marked for native Tab gets native Tab; a target in the terminal zone still goes to the terminal; a target outside any exemption is consumed); "Enter copies the selected activity row", a row whose args summary is `{}` copies with the args left out.
 - [x] 20.2 `useKeyboardShortcuts.ts` routes Tab through the helper; `ConfirmHost.tsx` marks its dialog content for native Tab and takes the footer buttons out of the Tab order.
 - [x] 20.3 `agentActivity.ts`: one args text helper, used by `activityRowText` and by both row layouts in `AgentActivityPanel.tsx`.
-- [ ] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Tab and Shift+Tab keep focus inside the dialog and never reach the footer buttons or a browser page; a copied row with no args has no `{}`.
+- [x] 20.4 Re-check on the installed app: Tab shows the body ring in the theme ring color, Tab and Shift+Tab keep focus inside the dialog and never reach the footer buttons or a browser page; a copied row with no args has no `{}`.
 
 ## 21. Verification
 

@@ -150,10 +150,10 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 21. Frontend review fixes (reviews: frontend-review round 4)
 
-- [ ] 21.1 Screenshot check: the confirmation dialog body ring after Tab keeps a gap around the text, and the body text stays aligned with the title.
-- [ ] 21.2 `confirmBodyClass.ts`: the body gets inner padding offset by an equal negative margin, so the inset ring clears the text without moving it.
-- [ ] 21.3 `kbd.tsx`: `pageup`/`pagedown` chips read `PgUp`/`PgDn` (as `formatKeyParts` in `keymap.ts` does) and are spoken as "Page Up"/"Page Down"; `panelHints.ts` names them the same in the hint aria label.
-- [ ] 21.4 `TopBar.tsx`: the Shell pane button's aria label matches its tooltip ("Shell Pane").
+- [x] 21.1 Screenshot check: the confirmation dialog body ring after Tab keeps a gap around the text, and the body text stays aligned with the title.
+- [x] 21.2 `confirmBodyClass.ts`: the body gets inner padding offset by an equal negative margin, so the inset ring clears the text without moving it.
+- [x] 21.3 `kbd.tsx`: `pageup`/`pagedown` chips read `PgUp`/`PgDn` (as `formatKeyParts` in `keymap.ts` does) and are spoken as "Page Up"/"Page Down"; `panelHints.ts` names them the same in the hint aria label.
+- [x] 21.4 `TopBar.tsx`: the Shell pane button's aria label matches its tooltip ("Shell Pane").
 
 ## 22. Verification
 

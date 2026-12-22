@@ -46,7 +46,7 @@
 - [x] 6.4b Refresh the hover in `applyUpdate` through `hoverNeedsRefresh`, never while `isDragging`; clear `lastPointer` on the margin, `mouseleave` and `blur`, and set its `ctrl` false on `blur`.
 - [x] 6.4c Test (Red) first: `src/components/terminal/fontAtlas.test.ts` (pure exports): `atlasKey("中", fg, false, false, 2)` differs from the same call with span 1; `slotWidthPx(2, 8)` is 16 and `slotWidthPx(1, 8)` is 8. Then use `cellSpan` for the width in `paintRow` (both loops and the skips) and `paintCursor`, change `FontAtlas.drawGlyph` and `rasterize` to take the span (copy width, slot allocation, `glyphFitScale(measured, span * cellWidth)`, cache key), update both `drawGlyph` callers, and use `ownerCol` in hit-testing (`mouseToCell` consumers for hover and click).
 - [x] 6.5 Route clicks through `clickRoute` (passing `shift` and `cached`) and `openTerminalUri`: OSC 8 on plain click; on Ctrl+click, URLs, file URIs and cached hits consumed, uncached path candidates deferred with a fresh resolver call (a miss forwards the click only when `shouldForwardDeferred` allows, with `entry.clickSeq` incremented on every `mousedown`); entry-still-registered check on the async answer. Send `ownerSessionId` to the resolver. Skip path detection for free shell panes and make `file:` there a warn and no-op.
-- [ ] 6.6 Correct the `OSC 8 hyperlinks` text and add the new requirements to `openspec/specs/terminal-wezterm/spec.md` at archive time (delta already written).
+- [x] 6.6 Correct the `OSC 8 hyperlinks` text and add the new requirements to `openspec/specs/terminal-wezterm/spec.md` at archive time (delta already written).
 
 ## 7. Walk fix: file tabs report their unsaved edits
 

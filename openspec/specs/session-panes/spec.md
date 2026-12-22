@@ -413,7 +413,7 @@ Opening or closing a pane SHALL NOT raise an error, and the panes SHALL end at e
 - **THEN** every pane gets `100 / 3` percent
 
 ### Requirement: Pane session label
-Each pane that draws its frame border SHALL show a label on its top border, centered horizontally. The label SHALL hold the session status dot (`SessionIndicator` size `xs`) and the session name. A pane with no session, or with no border (single pane in fullscreen), SHALL show no label. The label SHALL be a filled tab hanging from the top border: on the accent border its background SHALL be the primary color and its text the primary foreground color; otherwise its background SHALL be the opaque secondary color and its text the foreground color. The status dot SHALL sit on a terminal-surface backdrop so it stays visible on the primary tab in every state. A long name SHALL truncate with an ellipsis and show in full in a tooltip.
+Each pane that draws its frame border SHALL show a label on its top border, centered horizontally. The label SHALL hold the session status dot (`SessionIndicator` size `xs`) and the session name. A pane with no session, or with no border (single pane in fullscreen), SHALL show no label. The label SHALL be a filled tab hanging from the top border: on the accent border its background SHALL be the primary color and its text the primary foreground color; otherwise its background SHALL be the opaque secondary color and its text the foreground color. The status dot SHALL sit on a terminal-surface backdrop so it stays visible on the primary tab in every state. A long name SHALL truncate with an ellipsis and show in full in a tooltip. When the program in a session pane has set a title (`OSC 0` or `OSC 2`; an `OSC 1` icon title takes precedence while set, as wezterm reports it), the label SHALL show that title after the name as secondary text: smaller, muted, separated from the name by a gap. The title SHALL never replace the session name and SHALL NOT show when it is empty or equal to the session name. Control characters and the bidirectional controls U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 SHALL be removed from the title, and its length SHALL be capped at 200 Unicode code points without splitting a surrogate pair. The title SHALL give up width before the name: a name that fits the label SHALL NOT be truncated because of the title, and the title SHALL truncate with an ellipsis first and show in full in its own tooltip. A shell pane SHALL show no program title.
 
 #### Scenario: Label shows on every pane of a split
 - **GIVEN** the layout holds `[s1, s2, s3]` with names `api`, `web`, `docs`
@@ -464,6 +464,41 @@ Each pane that draws its frame border SHALL show a label on its top border, cent
 - **GIVEN** a pane with a label
 - **WHEN** the frame renders
 - **THEN** the frame top padding is 16px and the first terminal row starts below the label box
+
+#### Scenario: Program title shows after the name
+- **GIVEN** the layout holds `[s1]`, `s1` is named `api`, and the program set the title `✳ Fix login`
+- **WHEN** the center area renders
+- **THEN** the label shows `api` followed by the muted text `✳ Fix login`
+
+#### Scenario: Title never replaces the name
+- **GIVEN** the layout holds `[s1]`, `s1` is named `api`, and the program set the title `vim`
+- **WHEN** the user renames `s1` to `api-v2`
+- **THEN** the label shows `api-v2` followed by `vim`
+
+#### Scenario: Empty or equal title is hidden
+- **GIVEN** `s1` is named `api`
+- **WHEN** the program sets the title `api` or an empty title
+- **THEN** the label shows only `api`
+
+#### Scenario: Title is sanitized and capped
+- **GIVEN** the program sets a title of `a` + ESC + `[31mb`, then a right-to-left override U+202E, then 300 `x` characters
+- **WHEN** the label parts are computed
+- **THEN** the control characters and U+202E are removed and the title holds at most 200 code points
+
+#### Scenario: A title of emoji is not split
+- **GIVEN** the program sets a title of 150 `😀` characters (each two UTF-16 units)
+- **WHEN** the label parts are computed
+- **THEN** the title holds 150 whole code points and no lone surrogate
+
+#### Scenario: Icon title wins until cleared
+- **GIVEN** the program sets `OSC 1` to `foo` and then `OSC 2` to `bar`
+- **WHEN** the label parts are computed from the title the snapshot reports
+- **THEN** the title is `foo`; after `OSC 0` sets `bar` it is `bar`
+
+#### Scenario: Shell pane shows no title
+- **GIVEN** the layout holds `[s1, shell:x1]` and the shell sets the title `user@host: ~`
+- **WHEN** the center area renders the shell pane
+- **THEN** its label reads `Shell` and shows no program title
 
 ### Requirement: Plain shell pane
 The shortcut `Alt+}` SHALL open a shell pane directly to the right of the focused pane. The shell pane SHALL become the focused pane, and after the open every pane SHALL have the same size, `100 / N` percent for `N` panes. The shell SHALL start in the user's home directory and SHALL use the shell configured as the default shell. The shell pane SHALL NOT be a session: it SHALL have no database row and no TopBar tab. The app SHALL NOT save it in the saved layout and SHALL NOT restore it. Several shell panes MAY exist at once. When the pane capacity has no room for one more pane, the action SHALL add no pane and SHALL show the same info toast as "Open a session in a new pane".
@@ -647,3 +682,12 @@ A shell pane SHALL show the label `Shell` and no status dot, once the pane legen
 - **GIVEN** the pane legend of FRI-643 exists and the layout holds `[s1, shell:x1]`
 - **WHEN** the center area renders the shell pane
 - **THEN** its label reads `Shell` and no status dot shows
+
+### Requirement: The top bar opens a shell pane
+While a session is active, the top bar SHALL show a "Shell pane" button next to the quake terminal button. A click SHALL run the same action as `Alt+}`: it SHALL open a shell pane to the right of the focused pane, or show the capacity toast when no pane fits. Its tooltip SHALL read `Shell Pane (Alt+})`.
+
+#### Scenario: The top bar shell button opens a shell pane
+- **GIVEN** one session pane, focused, with room for a second pane
+- **WHEN** the user clicks the "Shell pane" button of the top bar
+- **THEN** the layout SHALL hold two panes, the session pane at index 0 and a shell pane at index 1
+- **AND** the shell pane SHALL be the focused pane

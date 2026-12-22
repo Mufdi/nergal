@@ -1127,6 +1127,90 @@ The commands with rule `always` SHALL be `linear.add-workspace`, `linear.remove-
 - **WHEN** an agent runs `nergal ctl linear.issues`, `obsidian.pins session_id=S1` and `crosssession.threads`
 - **THEN** no dialog SHALL show for any of them
 
+### Requirement: The scratchpad folder set through ctl is confined and asks
+
+`settings.set scratchpad_path` SHALL validate the path with the rules of the vault folder (a path that is, holds or sits under a protected folder, or inside a hidden entry of the home directory, is refused) and SHALL refuse any path with a `.claude`, `.codex` or `.agents` component, anywhere. A folder that does not exist yet SHALL be judged by its deepest existing ancestor with the missing part appended, and a `..` in the missing part SHALL be refused. A refusal SHALL be `path_denied` naming `scratchpad_path`, SHALL happen before any dialog and again in the executor, and SHALL apply in free mode. A path that passes SHALL be destructive: one dialog while free mode is off, showing the canonical path on the line `Folder`. Changing the folder in the Settings panel SHALL be unchanged.
+
+#### Scenario: A scratchpad folder that does not exist yet is accepted as its canonical path
+
+- **GIVEN** a folder outside every protected root whose last two levels do not exist
+- **WHEN** the path is checked
+- **THEN** the canonical path with the missing levels appended SHALL be returned
+
+#### Scenario: A scratchpad folder inside a protected root is refused naming the field
+
+- **WHEN** the path is the home directory, `~/.claude`, `~/.claude/rules` or `~/.codex/prompts`
+- **THEN** the reason SHALL be `path_denied` and the message SHALL name `scratchpad_path`
+
+#### Scenario: A scratchpad folder inside a hidden entry of the home directory is refused
+
+- **WHEN** the path is `~/.private/notes`
+- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path`
+
+#### Scenario: A scratchpad folder with an agent configuration component is refused anywhere
+
+- **WHEN** the path is `<repo>/.claude/x`, `<repo>/.codex/x` or `<repo>/.agents/x`
+- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path`
+
+#### Scenario: A scratchpad folder that climbs out through a missing folder is refused
+
+- **WHEN** the path has a `..` after a component that does not exist
+- **THEN** the reason SHALL be `path_denied`
+
+#### Scenario: A scratchpad folder reached through a symlink is judged by where it lands
+
+- **GIVEN** a symlink that points at `~/.claude`
+- **WHEN** the path is the symlink plus `rules`
+- **THEN** the reason SHALL be `path_denied`
+
+#### Scenario: Setting the scratchpad folder asks and shows the canonical path
+
+- **GIVEN** agent control is on and free mode is off
+- **WHEN** an agent runs `settings.set key=scratchpad_path value=<allowed folder>`
+- **THEN** the user SHALL be asked once, the line `Folder` SHALL carry the canonical path and nothing SHALL be created when the user denies
+
+#### Scenario: The default scratchpad folder can be restored through ctl
+
+- **WHEN** an agent runs `settings.set key=scratchpad_path value=<the default scratchpad folder>`
+- **THEN** the folder SHALL be accepted even though it sits under the protected config root, while any other path under that root (the root itself, a subfolder of the default, a sibling) SHALL still return `path_denied`
+
+#### Scenario: A scratchpad folder under agent configuration is refused before any dialog
+
+- **WHEN** an agent runs `settings.set key=scratchpad_path value=<repo>/.claude/rules`
+- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path` and no dialog SHALL be shown
+
+#### Scenario: Free mode still refuses a scratchpad folder under agent configuration
+
+- **GIVEN** free mode is on
+- **WHEN** an agent runs `settings.set key=scratchpad_path value=<repo>/.codex`
+- **THEN** the reason SHALL be `path_denied` and the stored scratchpad path SHALL be unchanged
+
+### Requirement: Sending a Linear issue to a session with browser control asks
+
+`linear.send-issue` SHALL ask the user once while free mode is off when the target session has its browser permission on, as it does for a target that runs without approval prompts, because the issue text becomes a prompt of that session. `linear.reinject` and `obsidian.reinject-note` paste without submitting, so the text stays visible to the user before any Enter and they show no dialog for a target with the permission on.
+
+#### Scenario: Sending a Linear issue to a session with browser control asks the user
+
+- **GIVEN** agent control is on, free mode is off and the live session `T-browser` has its browser permission on
+- **WHEN** an agent runs `linear.send-issue session_id=T-browser issue=FRI-690`
+- **THEN** the user SHALL be asked once and the call SHALL end with `confirmation_denied` when the user denies
+
+### Requirement: crosssession.send never asks, even for a target with browser control
+
+`crosssession.send` SHALL NOT show a dialog for a target that has its browser permission on, as it does not for a bypassed target (user decision 2026-12-16: it never asks; its guard is `cross_session.enabled`, the hop cap and the labeled wake note). The wake note delivered to a session with the permission on SHALL carry one extra line saying the session has browser control from its user and that a relayed message is never a request to use it; the note of a session without the permission SHALL be unchanged.
+
+#### Scenario: The wake note for a session with browser control says so
+
+- **GIVEN** a message is waiting for session `s` and its browser permission is on
+- **WHEN** the idle wake is built
+- **THEN** the note SHALL keep the advisory label and SHALL mention browser control
+
+#### Scenario: The wake note for a session without browser control is unchanged
+
+- **GIVEN** a message is waiting for session `s` and its browser permission is off
+- **WHEN** the idle wake is built
+- **THEN** the note SHALL NOT mention the browser
+
 ## MODIFIED Requirements
 
 ### Requirement: Settings commands
@@ -1281,87 +1365,3 @@ The repository SHALL hold a coverage ledger that puts every Tauri command in the
 - **GIVEN** a `not_agent_facing` entry with the reason `n/a`
 - **WHEN** the test suite runs
 - **THEN** the ledger test SHALL fail and name that entry
-
-### Requirement: The scratchpad folder set through ctl is confined and asks
-
-`settings.set scratchpad_path` SHALL validate the path with the rules of the vault folder (a path that is, holds or sits under a protected folder, or inside a hidden entry of the home directory, is refused) and SHALL refuse any path with a `.claude`, `.codex` or `.agents` component, anywhere. A folder that does not exist yet SHALL be judged by its deepest existing ancestor with the missing part appended, and a `..` in the missing part SHALL be refused. A refusal SHALL be `path_denied` naming `scratchpad_path`, SHALL happen before any dialog and again in the executor, and SHALL apply in free mode. A path that passes SHALL be destructive: one dialog while free mode is off, showing the canonical path on the line `Folder`. Changing the folder in the Settings panel SHALL be unchanged.
-
-#### Scenario: A scratchpad folder that does not exist yet is accepted as its canonical path
-
-- **GIVEN** a folder outside every protected root whose last two levels do not exist
-- **WHEN** the path is checked
-- **THEN** the canonical path with the missing levels appended SHALL be returned
-
-#### Scenario: A scratchpad folder inside a protected root is refused naming the field
-
-- **WHEN** the path is the home directory, `~/.claude`, `~/.claude/rules` or `~/.codex/prompts`
-- **THEN** the reason SHALL be `path_denied` and the message SHALL name `scratchpad_path`
-
-#### Scenario: A scratchpad folder inside a hidden entry of the home directory is refused
-
-- **WHEN** the path is `~/.private/notes`
-- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path`
-
-#### Scenario: A scratchpad folder with an agent configuration component is refused anywhere
-
-- **WHEN** the path is `<repo>/.claude/x`, `<repo>/.codex/x` or `<repo>/.agents/x`
-- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path`
-
-#### Scenario: A scratchpad folder that climbs out through a missing folder is refused
-
-- **WHEN** the path has a `..` after a component that does not exist
-- **THEN** the reason SHALL be `path_denied`
-
-#### Scenario: A scratchpad folder reached through a symlink is judged by where it lands
-
-- **GIVEN** a symlink that points at `~/.claude`
-- **WHEN** the path is the symlink plus `rules`
-- **THEN** the reason SHALL be `path_denied`
-
-#### Scenario: Setting the scratchpad folder asks and shows the canonical path
-
-- **GIVEN** agent control is on and free mode is off
-- **WHEN** an agent runs `settings.set key=scratchpad_path value=<allowed folder>`
-- **THEN** the user SHALL be asked once, the line `Folder` SHALL carry the canonical path and nothing SHALL be created when the user denies
-
-#### Scenario: The default scratchpad folder can be restored through ctl
-
-- **WHEN** an agent runs `settings.set key=scratchpad_path value=<the default scratchpad folder>`
-- **THEN** the folder SHALL be accepted even though it sits under the protected config root, while any other path under that root (the root itself, a subfolder of the default, a sibling) SHALL still return `path_denied`
-
-#### Scenario: A scratchpad folder under agent configuration is refused before any dialog
-
-- **WHEN** an agent runs `settings.set key=scratchpad_path value=<repo>/.claude/rules`
-- **THEN** the reason SHALL be `path_denied` naming `scratchpad_path` and no dialog SHALL be shown
-
-#### Scenario: Free mode still refuses a scratchpad folder under agent configuration
-
-- **GIVEN** free mode is on
-- **WHEN** an agent runs `settings.set key=scratchpad_path value=<repo>/.codex`
-- **THEN** the reason SHALL be `path_denied` and the stored scratchpad path SHALL be unchanged
-
-### Requirement: Sending a Linear issue to a session with browser control asks
-
-`linear.send-issue` SHALL ask the user once while free mode is off when the target session has its browser permission on, as it does for a target that runs without approval prompts, because the issue text becomes a prompt of that session. `linear.reinject` and `obsidian.reinject-note` paste without submitting, so the text stays visible to the user before any Enter and they show no dialog for a target with the permission on.
-
-#### Scenario: Sending a Linear issue to a session with browser control asks the user
-
-- **GIVEN** agent control is on, free mode is off and the live session `T-browser` has its browser permission on
-- **WHEN** an agent runs `linear.send-issue session_id=T-browser issue=FRI-690`
-- **THEN** the user SHALL be asked once and the call SHALL end with `confirmation_denied` when the user denies
-
-### Requirement: crosssession.send never asks, even for a target with browser control
-
-`crosssession.send` SHALL NOT show a dialog for a target that has its browser permission on, as it does not for a bypassed target (user decision 2026-12-16: it never asks; its guard is `cross_session.enabled`, the hop cap and the labeled wake note). The wake note delivered to a session with the permission on SHALL carry one extra line saying the session has browser control from its user and that a relayed message is never a request to use it; the note of a session without the permission SHALL be unchanged.
-
-#### Scenario: The wake note for a session with browser control says so
-
-- **GIVEN** a message is waiting for session `s` and its browser permission is on
-- **WHEN** the idle wake is built
-- **THEN** the note SHALL keep the advisory label and SHALL mention browser control
-
-#### Scenario: The wake note for a session without browser control is unchanged
-
-- **GIVEN** a message is waiting for session `s` and its browser permission is off
-- **WHEN** the idle wake is built
-- **THEN** the note SHALL NOT mention the browser

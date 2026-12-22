@@ -31,7 +31,7 @@
 
 ## 6. Cross-platform
 
-- [ ] 6.1 Confirm every `KeyEvent` and `RawKeyEvent` literal carries the `#[cfg(windows)]` fields; the `windows-check` and `macos-cross-check` CI gates run on the PR.
+- [x] 6.1 Confirm every `KeyEvent` and `RawKeyEvent` literal carries the `#[cfg(windows)]` fields; the `windows-check` and `macos-cross-check` CI gates run on the PR. PR #6 run 50984842801: both gates pass.
 
 ## 7. Verification
 

@@ -62,6 +62,8 @@ mod page_event_tests;
 #[cfg(test)]
 mod parked_rect_tests;
 #[cfg(test)]
+mod placement_tests;
+#[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod profile_confine_tests;

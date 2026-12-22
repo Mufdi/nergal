@@ -35,3 +35,16 @@ pub fn normalize(rect: Rect, window_w: i32, window_h: i32) -> Bounds {
         _ => Bounds::Hide,
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub view_origin: (i32, i32),
+    pub container: Option<Rect>,
+}
+
+pub fn placement(rect: Rect) -> Placement {
+    Placement {
+        view_origin: (rect.x, rect.y),
+        container: None,
+    }
+}

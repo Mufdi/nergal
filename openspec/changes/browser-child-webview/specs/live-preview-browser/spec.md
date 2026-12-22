@@ -665,3 +665,21 @@ The entry SHALL carry `loading`, `load_seq`, `commit_seq` and `url_seq` and keep
 - **GIVEN** a fake host whose main window is minimized
 - **WHEN** `window_active()` runs
 - **THEN** it SHALL return false
+
+### Requirement: The page's own dialogs answer the mouse
+When a browser page that the user sees shows one of the engine's own dialogs (a script `alert`, `confirm` or `prompt`, a leave-page confirmation, or an HTTP sign-in dialog), its buttons and fields SHALL respond to the mouse wherever the page sits in the window, docked or floating, exactly as they respond to the keyboard. Clicks outside the page SHALL keep reaching the Nergal UI below.
+
+#### Scenario: An alert closes with a click
+- **GIVEN** a page docked in the right panel, away from the window's top-left corner, shows `alert("x")`
+- **WHEN** the user clicks the dialog's "Close" button with the mouse
+- **THEN** the dialog SHALL close and the page script SHALL continue after `alert`
+
+#### Scenario: Confirm and prompt answer the mouse
+- **GIVEN** the same page shows `confirm("x")`, and then `prompt("x")`
+- **WHEN** the user clicks "Cancel" on the confirm, then clicks into the prompt's field, types "hi" and clicks "OK"
+- **THEN** `confirm` SHALL return `false` and `prompt` SHALL return "hi"
+
+#### Scenario: The UI beside the page still takes clicks
+- **GIVEN** a page is shown in the dock
+- **WHEN** the user clicks a session in the sidebar
+- **THEN** the session SHALL open as it does with no page shown

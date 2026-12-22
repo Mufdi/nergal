@@ -132,7 +132,7 @@ pub(crate) fn pr_diff_core(
 
 /// CI checks for an arbitrary PR (workspace-scoped, not session-scoped). Used
 /// by the PR Viewer header where the active session may not be the one that
-/// owns the PR. A `gh` failure is returned as an error.
+/// owns the PR.
 #[tauri::command]
 pub fn get_pr_checks(
     db: State<'_, SharedDb>,

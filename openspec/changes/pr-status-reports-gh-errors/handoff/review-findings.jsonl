@@ -6,3 +6,14 @@
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T17:15:07", "verdict": "FAIL", "findings": 5, "note": "slim"}
 {"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T17:17:36", "severity": "nit", "title": "`src-tauri/src/worktree.rs:1559` — N1, pre-existing. After `gh pr create`, the PR is read again with `gh pr view <branch>`, and that answer wins over the URL `gh` just printed. `gh` reads a branch nam"}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T17:17:36", "verdict": "PASS", "findings": 1}
+{"type": "finding", "id": "VER2-1", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T17:35:34", "severity": "nit", "title": "`src-tauri/src/worktree.rs:1477` — Pre-existing, outside SEC1-1: `pr_status` still passes a branch named `123` to `gh pr view`, which reads it as PR 123. `create_pr` now discards that answer, but the "}
+{"type": "finding", "id": "VER2-2", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T17:35:34", "severity": "nit", "title": "`src-tauri/src/commands/ship_pr.rs:135` — The rewritten comment \"A `gh` failure is returned as an error.\" repeats what the `Result` signature says. → Delete the sentence."}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T17:35:34", "verdict": "PASS", "findings": 2}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "ee4897d0", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "ee4897d0", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "ADV1-4", "verdict": "fixed", "note": "", "commit": "ee4897d0", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "ee4897d0", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "accepted", "note": "An agent gets an error either way; the reworded comment changes no behaviour", "commit": "", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "ADV1-5", "verdict": "accepted", "note": "An agent gets an error either way; the reworded comment changes no behaviour", "commit": "", "at": "2026-12-22T17:35:34"}
+{"type": "verdict", "id": "VER2-1", "verdict": "accepted", "note": "Existing behaviour of numeric branch names; display only, auto-merge is safe", "commit": "", "at": "2026-12-22T17:35:44"}
+{"type": "verdict", "id": "VER2-2", "verdict": "fixed", "note": "", "commit": "", "at": "2026-12-22T17:35:44"}

@@ -151,19 +151,6 @@ The browser toolbar SHALL provide URL bar, back, forward, reload, and mode-switc
 - **THEN** the backend SHALL deny the native window
 - **AND** the panel SHALL open `https://example.com/new` in a new Nergal tab
 
-### Requirement: Panel expansion via existing ctrl+shift+0
-The browser panel SHALL integrate with nergal's existing `ctrl+shift+0` shortcut for expanding right panels. The panel SHALL push the new slot rectangle to the backend after every layout change, because a child webview does not follow CSS layout.
-
-#### Scenario: ctrl+shift+0 expands the browser panel like other right panels
-- **WHEN** the browser tab is the active tab in the right panel and user presses ctrl+shift+0
-- **THEN** the right panel SHALL expand following the same behavior as for diff, git, or plan panels
-- **AND** within one animation frame after the slot rectangle settles, the backend SHALL receive the new rectangle and the child webview SHALL cover exactly the slot
-
-#### Scenario: Window resize moves the child
-- **GIVEN** a visible child webview at slot rectangle `{x:600, y:80, w:500, h:700}`
-- **WHEN** the window shrinks so the slot becomes `{x:400, y:80, w:380, h:700}`
-- **THEN** the backend SHALL receive that rectangle and the child webview viewport SHALL be 380 by 700
-
 ### Requirement: No new Tauri capabilities
 The change SHALL NOT add any permission to `src-tauri/capabilities/default.json`. The child webview SHALL have its own label, SHALL match no capability, and SHALL NOT be listed in any `remote` URL scope. The existing capability SHALL be scoped to the main webview by label, so a webview created later inside the main window does not inherit it for plugin commands. Because a request from a local origin skips the ACL for app commands when the app has no ACL manifest, a child webview SHALL also be unable to load the app origin (the `tauri` protocol always, the `devUrl` origin in dev builds); other local pages such as `http://localhost:5173` still load.
 
@@ -188,7 +175,33 @@ The change SHALL NOT add any permission to `src-tauri/capabilities/default.json`
 - **WHEN** it invokes the app command `browser_validate_url`
 - **THEN** the runtime allows it today (no app ACL manifest), which is why the navigation filter above refuses the app origin for every page
 
+## REMOVED Requirements
+
+### Requirement: Panel expansion via existing ctrl+shift+0
+**Reason**: The global right-panel expand chord moved to `leader 0` in the shortcut restructure; `Ctrl+Shift+0` survives only as the browser dock/floating toggle, scoped to the page.
+**Migration**: Expand any right panel with `leader 0`. On a browser page, `Ctrl+Shift+0` toggles dock and floating (requirement "Ctrl+Shift+0 on the page toggles dock and floating").
+
 ## ADDED Requirements
+
+### Requirement: Ctrl+Shift+0 on the page toggles dock and floating
+`Ctrl+Shift+0` pressed while a browser page has keyboard focus SHALL toggle the browser between the dock and floating modes. Pressed while focus is in the browser panel chrome (URL bar, tab strip, toolbar), the chord SHALL do nothing, because no global panel-expand shortcut exists. The panel SHALL push the new slot rectangle to the backend after every layout change, because a child webview does not follow CSS layout.
+
+#### Scenario: Window resize moves the child
+- **GIVEN** a visible child webview at slot rectangle `{x:600, y:80, w:500, h:700}`
+- **WHEN** the window shrinks so the slot becomes `{x:400, y:80, w:380, h:700}`
+- **THEN** the backend SHALL receive that rectangle and the child webview viewport SHALL be 380 by 700
+
+#### Scenario: Ctrl+Shift+0 on the page moves it to the floating slot
+- **GIVEN** a browser tab in the dock whose page has keyboard focus
+- **WHEN** the user presses `Ctrl+Shift+0`
+- **THEN** the browser SHALL switch to floating mode
+- **AND** within one animation frame after the floating slot rectangle settles, the backend SHALL receive that rectangle and the child webview SHALL cover exactly the slot
+- **AND** pressing `Ctrl+Shift+0` again on the page SHALL return the page to the dock slot
+
+#### Scenario: Ctrl+Shift+0 in the toolbar does nothing
+- **GIVEN** a browser tab in the dock with keyboard focus on the URL bar
+- **WHEN** the user presses `Ctrl+Shift+0`
+- **THEN** the browser mode SHALL stay dock and the slot rectangle SHALL not change
 
 ### Requirement: Child webview lifecycle
 The backend SHALL create a child webview for a tab on `browser_webview_open`, and SHALL close it when the tab closes, when the session closes, or when the app exits.
@@ -371,7 +384,7 @@ The panel SHALL push, inside the complete desired state, the rectangle of the ac
 - **THEN** every child webview of every session SHALL be hidden
 
 ### Requirement: React overlays hide the page
-Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the browser's own floating panel, whatever id it stores its geometry under, are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible. An overlay that does not intersect the slot SHALL NOT hide the page.
+Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the browser's own floating panel, whatever id it stores its geometry under, are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible; the card that shows agents' worktree and session-resume requests SHALL follow the same rule. An overlay that does not intersect the slot SHALL NOT hide the page.
 
 #### Scenario: Command palette hides the page
 - **GIVEN** the browser panel is visible with an active child webview
@@ -394,6 +407,12 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **GIVEN** a child webview is visible in the right dock
 - **WHEN** a toast such as "Session closed" with an Undo button is shown
 - **THEN** it SHALL render at the bottom-left of the window, not under the page
+
+#### Scenario: Worktree and resume requests stay visible beside the dock
+- **GIVEN** a child webview is visible in the right dock
+- **WHEN** an agent asks for a new worktree session or to resume a session
+- **THEN** the request card SHALL render at the bottom-left of the window, not under the page
+- **AND** with no visible child webview the card SHALL render at the bottom-right
 
 #### Scenario: Tab strip tooltip does not hide the page
 - **WHEN** the mouse rests on a tab and its tooltip shows

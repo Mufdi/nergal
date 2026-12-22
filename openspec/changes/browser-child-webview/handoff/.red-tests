@@ -33,3 +33,4 @@ ff3993542df954e6f0ae55f2d97fffd2d3c2c179  src/components/browser/browserChildCtr
 96621f5b25d0185de6f7985c36bf5b45484fce80  src-tauri/src/browser_webview/dialog_focus_tests.rs
 3eccb23cf0e3d50d0947b0d495cb97e094fbfa94  src-tauri/src/browser_webview/dialog_release_tests.rs
 aeafd7ad2c4726179befa7fa8633590bc2de9f54  src-tauri/src/browser_webview/coverage_tests.rs
+ae064acbf41f9d9b503e96ce0796c98954556b3b  src/lib/browser/besideDock.test.ts

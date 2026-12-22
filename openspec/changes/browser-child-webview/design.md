@@ -422,3 +422,23 @@ sequenceDiagram
 **Alternatives considered.**
 - Move focus to the host on every overlay hide (`BeginHide { overlay: true }` from `Page`): it fixes only dialogs that intersect the slot, and a centered dialog next to a docked page does not.
 - Call `browser_webview_focus_host` from `ConfirmHost` and guess page focus from `document.hasFocus()`: the guess is also false while the window is inactive, and the URL bar would then lose its focus to the page after the dialog.
+
+## Revision 6: Ctrl+Shift+0 toggles dock and floating, and the palette returns focus to the terminal
+
+**What changed.** The close checks of 2026-12-21 (walk rows W7 and W10) showed two expectations in the original spec and walk table that the app no longer has, independent of this change:
+- The requirement "Panel expansion via existing ctrl+shift+0" assumed a global right-panel expand chord. That chord moved to `leader 0` in the shortcut restructure; `Ctrl+Shift+0` survives only as the browser `ToggleMode` chord, intercepted from inside the page (the native key filter) or as an OS global for the iframe fallback (`docs/shortcuts.md`, browser-iframe reserved set). From the panel chrome no handler exists, so the chord does nothing there.
+- Row W7 expected focus to return to the git panel after the command palette closes. Dismissing the palette sends focus to the terminal prompt on purpose (`CommandPalette.tsx`, from the 2026-07 focus sweep), with or without a browser: a control run on deb13 with the browser closed gave the same `focus_zone` `terminal`. What this change owns is that the page does not take the focus back, which holds.
+
+**Decisions.**
+- The requirement is removed and replaced by "Ctrl+Shift+0 on the page toggles dock and floating", which states the real behavior: from the page it toggles the mode and the page follows the new slot within one frame; from the chrome it does nothing. Alternative considered: add a chrome handler so the chord also works from the URL bar. Rejected: the chrome is ordinary DOM, the registry has no `Ctrl+Shift+0` binding, and adding one would revive a global chord the shortcut restructure retired.
+- Row W7's palette clause now expects the terminal, not the page. Alternative considered: make the palette restore the previous focus zone. Rejected for this change: it alters a palette behavior shared by every zone and belongs to its own change if wanted.
+
+## Revision 7: Worktree and resume requests move beside the dock like the toasts
+
+**What changed.** The user found on 2026-12-21 that the card holding agents' worktree-session and session-resume requests stays at the bottom-right while a page is open, so the native page covers it: a child webview paints above every DOM element, whatever its `z-index`.
+
+**Decisions.**
+- The card takes its side from the same rule as the toaster: bottom-left while any child webview is visible, bottom-right otherwise. One pure helper holds the rule and both the toaster position and the card class derive from it, so they cannot drift apart.
+- Alternative considered: list the card as an overlay so it hides the page while open. Rejected: a request can stay pending for minutes, and hiding the page that long blocks the user's browsing; the toasts already set the beside-the-dock pattern.
+- Alternative considered: move the card only when it intersects the slot. Rejected: in the dock the bottom-right corner always meets the slot, and a floating page can sit anywhere, so the toaster's simpler count-based rule is kept for consistency.
+

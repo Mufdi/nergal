@@ -186,11 +186,10 @@ pub struct TerminalSession {
     /// scrolled. `0` means pinned to the bottom; positive values reveal
     /// scrollback history.
     scroll_offset: usize,
-    /// `screen.scrollback_rows()` observed during the previous
-    /// `grid_snapshot` call. Used to keep the user's view anchored on the
-    /// same content when new PTY output pushes lines into scrollback while
-    /// the user is scrolled up.
-    last_scrollback_rows: usize,
+    /// Stable index of the newest row and the `reflow_epoch` it belongs to, as of the last
+    /// time the view was placed. Keeps a scrolled-up view on the same content: unlike the row
+    /// count, the stable index still advances once a full scrollback ring evicts rows.
+    newest_row_anchor: Option<(i64, u64)>,
     /// Bumped when the column count changes: a column change rewraps the scrollback, so a
     /// stable row index then names different content.
     reflow_epoch: u64,
@@ -390,7 +389,7 @@ impl TerminalSession {
             pixel_width,
             pixel_height,
             scroll_offset: 0,
-            last_scrollback_rows: 0,
+            newest_row_anchor: None,
             reflow_epoch: 0,
             clipboard_inbox,
             sync_since: Arc::new(Mutex::new(None)),
@@ -1101,20 +1100,19 @@ impl TerminalSession {
             )
         };
 
-        // Anchor: when the user is scrolled up and new content pushed
-        // additional lines into scrollback, advance the offset by the same
-        // amount so the visible content stays put under their eyes.
-        if self.scroll_offset > 0 && total_rows > self.last_scrollback_rows {
-            let growth = total_rows - self.last_scrollback_rows;
-            let max = total_rows.saturating_sub(physical_rows);
-            self.scroll_offset = (self.scroll_offset + growth).min(max);
-        } else {
-            let max = total_rows.saturating_sub(physical_rows);
-            if self.scroll_offset > max {
-                self.scroll_offset = max;
+        let newest = self
+            .terminal
+            .screen()
+            .phys_to_stable_row_index(total_rows.saturating_sub(1)) as i64;
+        let growth = match self.newest_row_anchor {
+            Some((last, epoch)) if self.scroll_offset > 0 && epoch == self.reflow_epoch => {
+                usize::try_from(newest - last).unwrap_or(0)
             }
-        }
-        self.last_scrollback_rows = total_rows;
+            _ => 0,
+        };
+        let max = total_rows.saturating_sub(physical_rows);
+        self.scroll_offset = (self.scroll_offset + growth).min(max);
+        self.newest_row_anchor = Some((newest, self.reflow_epoch));
 
         let end = total_rows.saturating_sub(self.scroll_offset);
         let start = end.saturating_sub(physical_rows);
@@ -1382,7 +1380,7 @@ impl TerminalSession {
             .max(physical_rows)
             .min(total);
         self.scroll_offset = total - end;
-        self.last_scrollback_rows = total;
+        self.newest_row_anchor = Some((newest, self.reflow_epoch));
         ScrollOutcome::Scrolled
     }
 }
@@ -2460,3 +2458,7 @@ mod search_alt_chunk_tests;
 #[cfg(test)]
 #[path = "session_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "session_scroll_anchor_tests.rs"]
+mod scroll_anchor_tests;

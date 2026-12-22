@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/dropdown-menu";
-import { focusTerminalZone } from "@/lib/focusTerminalZone";
+import { focusTerminalIfUnfocused, focusTerminalZone } from "@/lib/focusTerminalZone";
 import { cn } from "@/lib/utils";
 
 import zedLogo from "@/assets/editors/zed.svg";
@@ -55,17 +55,20 @@ export function OpenInEditorMenu({
   onSelect: (editorId: string) => void;
 }) {
   const clickedOutsideRef = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <MenuRoot
       onOpenChange={(open, details) => {
         clickedOutsideRef.current = !open && details.reason === "outside-press";
       }}
       onOpenChangeComplete={(open) => {
-        // An outside click already chose where the focus goes.
-        if (!open && !clickedOutsideRef.current) focusTerminalZone();
+        if (open) return;
+        if (clickedOutsideRef.current) focusTerminalIfUnfocused(triggerRef.current);
+        else focusTerminalZone();
       }}
     >
       <MenuTrigger
+        ref={triggerRef}
         className="flex h-6 items-center rounded-r border border-l-0 border-border/40 bg-transparent px-1 text-muted-foreground/40 hover:text-foreground hover:bg-secondary/60 transition-colors"
         aria-label="Choose editor"
       >

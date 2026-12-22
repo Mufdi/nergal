@@ -244,6 +244,29 @@ fn a_link_that_was_there_when_the_tab_read_it_is_saved() {
 }
 
 #[test]
+fn a_link_replaced_by_a_plain_file_at_the_same_path_is_saved() {
+    let (_dir, root) = base();
+    put(&root, "AGENTS.md", Some("x"));
+    symlink("AGENTS.md", root.join("CLAUDE.md")).unwrap();
+    let loaded = loaded_target(&root, "CLAUDE.md");
+    assert_eq!(loaded, root.join("AGENTS.md"));
+    std::fs::remove_file(root.join("CLAUDE.md")).unwrap();
+    put(&root, "CLAUDE.md", Some("x"));
+
+    let outcome = save_if_unchanged(&root, "CLAUDE.md", "new", Some("x"), Some(&loaded));
+
+    assert_eq!(outcome, Ok(SaveOutcome::Written));
+    assert_eq!(
+        std::fs::read(root.join("CLAUDE.md")).ok(),
+        Some(b"new".to_vec())
+    );
+    assert_eq!(
+        std::fs::read(root.join("AGENTS.md")).ok(),
+        Some(b"x".to_vec())
+    );
+}
+
+#[test]
 fn a_protected_file_opened_as_itself_is_saved() {
     for target in PROTECTED {
         for absolute in [false, true] {

@@ -32,7 +32,7 @@ import { LinearIcon } from "@/components/icons/LinearIcon";
 import { activeSessionPinnedNotesAtom } from "@/stores/pinnedNotes";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/dropdown-menu";
-import { focusTerminalZone } from "@/lib/focusTerminalZone";
+import { focusTerminalIfUnfocused, focusTerminalZone } from "@/lib/focusTerminalZone";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
@@ -77,7 +77,10 @@ export function TabBar() {
   }
 
   function settleOverflowFocus() {
-    if (closedOutsideRef.current) return;
+    if (closedOutsideRef.current) {
+      focusTerminalIfUnfocused(overflowTriggerRef.current);
+      return;
+    }
     if (!pickedTabRef.current) {
       focusTerminalZone();
       return;

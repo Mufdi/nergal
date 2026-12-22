@@ -173,3 +173,12 @@ TSC_EXIT=0 TEST_EXIT=0 FMT_EXIT=0 CARGO_EXIT=0 BUILD_EXIT=0
 test result: ok. 5043 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 135.14s
 ✓ built in 8.86s
 ```
+
+## Walk fixes
+
+- D2 (focus lost after an outside press on a menu): `focusTerminalIfUnfocused` in `src/lib/focusTerminalZone.ts`, used by the "Open in" menu and the tab overflow menu. An element that took the focus keeps it.
+- D1 (`Show copy` opened nothing): `platform_spawn::open_folder` launches the default app of `inode/directory` on Linux and falls back to the opener plugin. Used by the recovery folder, the scratchpad reveal and the folder fallback of the log. `scratchpad_reveal_in_file_manager` and `open_log_file` are async, so `xdg-mime` stays off the main thread.
+- A12 (conflict notice unreadable in the light theme): the text and buttons of the conflict notice use the theme text color. The red notices too: their red text was 3.5:1 in the light theme and below 4.5:1 in other themes (computed from the values in `globals.css`).
+- VER3-1: a path that leads to itself without any link is not refused.
+- Checks: `tsc`, `pnpm test` (2975 passed), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (5045 passed, 6 ignored) all exit 0.
+- Not verified: none of the fixes was checked in the running app.

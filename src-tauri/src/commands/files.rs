@@ -758,7 +758,7 @@ fn refuse_change_to_protected(
         };
         base.join(spelled)
     };
-    if loaded.map_or_else(|| unlinked() != target, |loaded| loaded != target) {
+    if loaded != Some(target) && unlinked() != target {
         return Err("the file is now a link to a protected file".into());
     }
     Ok(())

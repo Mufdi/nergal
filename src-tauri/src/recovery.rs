@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::State;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::db::SharedDb;
 
@@ -60,9 +59,7 @@ pub(crate) async fn open_recovery_folder(app: tauri::AppHandle) -> Result<(), St
     tokio::task::spawn_blocking(move || {
         let dir = folder()?;
         ensure_folder(&dir)?;
-        app.opener()
-            .open_path(dir.to_string_lossy().as_ref(), None::<&str>)
-            .map_err(|e| e.to_string())
+        crate::platform_spawn::open_folder(&app, &dir)
     })
     .await
     .map_err(|e| e.to_string())?

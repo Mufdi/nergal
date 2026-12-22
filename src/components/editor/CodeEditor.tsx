@@ -212,7 +212,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
       {record?.conflict && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-yellow-400"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-foreground"
         >
           <span>
             {record.conflict.kind === "changed"
@@ -232,12 +232,12 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
         </div>
       )}
       {record?.loadDiskError && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-destructive">
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground">
           Could not load the disk version: {record.loadDiskError}
         </div>
       )}
       {record?.error && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-destructive">
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground">
           Not saved: {record.error}
         </div>
       )}

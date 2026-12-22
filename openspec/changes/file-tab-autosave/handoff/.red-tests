@@ -13,5 +13,7 @@ b512fca46e005db6d1f6387c7932e0d7786e8dc3  src/components/editor/codeEditorDirtyR
 a4ae67a300133d7a0b7eaea32bef55d091f3b41d  src-tauri/src/recovery_tests.rs
 b87c1ee5aa92e48d144a02d8422b48f95c43ab9e  src/components/editor/autosaveReviewFixes.test.ts
 dad7132c2e858277b77b97767501663c1888f6d4  src-tauri/src/commands/files_autosave_tests.rs
-00c6dd002b0031267b8c2a426fa4240ba9c27ee7  src-tauri/src/commands/files_autosave_links_tests.rs
 967f26c10bda7023e66f7c4a6a3794a3ec9c7201  src/components/editor/autosaveSaveTarget.test.ts
+0f6c665e1ec8b93ff72486ccad8c84146fec5a71  src-tauri/src/commands/files_autosave_links_tests.rs
+81dff7e4dbb440574ba7eff4e6f02f6d60f8ba07  src/components/layout/openInEditorMenuFocus.test.ts
+9c2e7e6f56aaadbf82c591bfe6b768db22c2fce4  src/components/ui/tabBarOverflowMenuFocus.test.ts

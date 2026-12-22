@@ -80,6 +80,21 @@ async function press(key: string): Promise<void> {
   });
 }
 
+// The open menu is modal: a real press lands on its backdrop, never on what is underneath.
+async function pressOutside(focuses?: HTMLElement): Promise<void> {
+  const backdrop = document.querySelector<HTMLElement>('[role="presentation"][data-base-ui-inert]');
+  expect(backdrop).not.toBeNull();
+  const init = { bubbles: true, cancelable: true, button: 0 };
+  await act(async () => {
+    backdrop?.dispatchEvent(new PointerEvent("pointerdown", { ...init, pointerType: "mouse" }));
+    backdrop?.dispatchEvent(new MouseEvent("mousedown", init));
+    backdrop?.dispatchEvent(new PointerEvent("pointerup", { ...init, pointerType: "mouse" }));
+    backdrop?.dispatchEvent(new MouseEvent("mouseup", init));
+    backdrop?.dispatchEvent(new MouseEvent("click", init));
+    focuses?.focus();
+  });
+}
+
 function expectTerminalFocused(): void {
   expect(popup()).toBeNull();
   expect(document.activeElement).not.toBe(trigger());
@@ -106,5 +121,29 @@ describe("open-in editor menu focus", () => {
 
     expect(onSelect.mock.calls).toEqual([["code"]]);
     expectTerminalFocused();
+  });
+
+  it("A press outside that focuses nothing hands the keyboard to the terminal", async () => {
+    await openMenu();
+
+    await pressOutside();
+    await settle();
+
+    expect(popup()).toBeNull();
+    expect(focusActive).toHaveBeenCalled();
+    expect(appStore.get(focusZoneAtom)).toBe("terminal");
+  });
+
+  it("A press outside on an input leaves the focus in the input", async () => {
+    const input = document.body.appendChild(document.createElement("input"));
+    await openMenu();
+
+    await pressOutside(input);
+    await settle();
+
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(focusActive).not.toHaveBeenCalled();
+    expect(appStore.get(focusZoneAtom)).toBe("panel");
   });
 });

@@ -28,3 +28,8 @@
 {"type": "finding", "id": "VER2-2", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "severity": "nit", "title": "[Nit] `src/stores/rightPanel.ts:247-257` — `Discard` can leave the discarded text in the file, and neither the dialog nor the delta spec says so. Scenario: a save on a slow network mount takes 3 s; th"}
 {"type": "finding", "id": "VER2-3", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "severity": "nit", "title": "[Nit] `src-tauri/src/commands/files.rs:721-722` — The exemption is per kind, not per file, so a link swapped in from one agent configuration file to another is still followed. Scenario: the user edits"}
 {"type": "run", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "verdict": "FAIL", "findings": 3}
+{"type": "verdict", "id": "VER2-1", "verdict": "fixed", "note": "", "commit": "5f129b92", "at": "2026-12-22T19:24:28"}
+{"type": "verdict", "id": "VER2-3", "verdict": "fixed", "note": "", "commit": "5f129b92", "at": "2026-12-22T19:24:28"}
+{"type": "verdict", "id": "VER2-2", "verdict": "accepted", "note": "spec says a running save may finish", "commit": "", "at": "2026-12-22T19:24:28"}
+{"type": "finding", "id": "VER3-1", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-22T19:25:28", "severity": "nit", "title": "[Nit] `src-tauri/src/commands/files.rs` (`refuse_change_to_protected`, the last condition) — A link that is replaced by an ordinary file is refused as `the file is now a link to a protected file`, alt", "plan_covered": false}
+{"type": "run", "reviewer": "verify", "round": 3, "model": "sonnet", "at": "2026-12-22T19:25:28", "verdict": "PASS", "findings": 1}

@@ -478,9 +478,21 @@ pub fn port_owner(port: u16) -> Option<PortOwner> {
 
 // ── Ancestor env recovery ────────────────────────────────────────────────────
 
+/// `chain` holds one environment per process, nearest first. Key order beats distance: a nearer
+/// process carrying a lower-priority key belongs to someone else's session.
+fn first_env_by_priority(chain: &[Vec<String>], keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        chain.iter().flatten().find_map(|entry| {
+            let value = entry.strip_prefix(key)?.strip_prefix('=')?;
+            (!value.is_empty()).then(|| value.to_string())
+        })
+    })
+}
+
 /// Walk the ancestor chain of the current process (up to `max_depth` hops)
 /// and return the value of the first key from `keys` found in any ancestor's
-/// environment. Returns `None` when none of the keys appear. Mirrors the
+/// environment, trying each key over the whole chain before the next one.
+/// Returns `None` when none of the keys appear. Mirrors the
 /// `session_hint_from_ancestors` behaviour in `mcp/shim.rs`.
 ///
 /// On macOS, `sysinfo` may not be able to read another process's environ
@@ -495,27 +507,27 @@ pub fn ancestor_env(keys: &[&str], max_depth: usize) -> Option<String> {
     );
 
     let mut pid = Pid::from_u32(std::process::id());
+    let mut chain = Vec::new();
     for _ in 0..max_depth {
-        let proc = sys.process(pid)?;
-        let ppid = proc.parent()?;
+        let Some(ppid) = sys.process(pid).and_then(|proc| proc.parent()) else {
+            break;
+        };
         if ppid.as_u32() <= 1 {
             break;
         }
         pid = ppid;
-        let ancestor = sys.process(pid)?;
-        for env_var in ancestor.environ() {
-            let env_str = env_var.to_string_lossy();
-            for &key in keys {
-                let prefix = format!("{key}=");
-                if let Some(val) = env_str.strip_prefix(prefix.as_str())
-                    && !val.is_empty()
-                {
-                    return Some(val.to_string());
-                }
-            }
-        }
+        let Some(ancestor) = sys.process(pid) else {
+            break;
+        };
+        chain.push(
+            ancestor
+                .environ()
+                .iter()
+                .map(|var| var.to_string_lossy().into_owned())
+                .collect(),
+        );
     }
-    None
+    first_env_by_priority(&chain, keys)
 }
 
 pub fn is_claude_process(name: &str, exe: Option<&Path>, cmd: &[String]) -> bool {
@@ -913,3 +925,9 @@ mod chain_tests;
 #[cfg(test)]
 #[path = "platform_proc_held_tests.rs"]
 mod held_tests;
+
+#[cfg(test)]
+// The locked test file's inline case table trips this lint.
+#[allow(clippy::type_complexity)]
+#[path = "platform_proc_env_priority_tests.rs"]
+mod env_priority_tests;

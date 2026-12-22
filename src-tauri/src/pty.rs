@@ -1297,12 +1297,28 @@ fn apply_claude_images_env(cmd: &mut CommandBuilder, switches: KittySwitches) {
     }
 }
 
+const LAUNCHER_IDENTITY_ENV: [&str; 8] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_BRIDGE_SESSION_ID",
+    "CLAUDE_PID",
+];
+
 fn apply_pty_env(cmd: &mut CommandBuilder, switches: KittySwitches, session_id: Option<&str>) {
+    // Nergal started from a Claude Code shell hands that shell's identity to its sessions.
+    for key in LAUNCHER_IDENTITY_ENV {
+        cmd.env_remove(key);
+    }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     apply_claude_images_env(cmd, switches);
-    if let Some(id) = session_id {
-        cmd.env("NERGAL_SESSION_ID", id);
+    match session_id {
+        Some(id) => cmd.env("NERGAL_SESSION_ID", id),
+        None => cmd.env_remove("NERGAL_SESSION_ID"),
     }
 }
 

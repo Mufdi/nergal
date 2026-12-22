@@ -5,7 +5,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { Annotation, EditorState, Transaction } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import { syntaxHighlighting } from "@codemirror/language";
-import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
+import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 
 const nergalTheme = EditorView.theme({
   "&": {
@@ -155,6 +155,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
       extensions: [
         saveKeymap,
         basicSetup,
+        popupTheme,
         nergalTheme,
         syntaxHighlighting(currentHighlightStyle()),
         getLanguageExtension(filePath),

@@ -1,7 +1,22 @@
 import { useEffect, useState } from "react";
 import { HighlightStyle } from "@codemirror/language";
+import { EditorView } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+
+/// Without it CodeMirror gives its popups a light background under the text color of the app theme.
+export const popupTheme = EditorView.theme({
+  ".cm-tooltip": {
+    backgroundColor: "var(--popover)",
+    color: "var(--popover-foreground)",
+    border: "1px solid var(--border)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    backgroundColor: "var(--secondary)",
+    color: "var(--foreground)",
+  },
+  ".cm-completionMatchedText": { color: "var(--primary)", textDecoration: "none" },
+});
 
 // Light variant tuned for nergal's white card surface (`v1-light`).
 // Token families kept to ~6-8 hue groups so syntax stays legible without

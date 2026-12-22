@@ -40,6 +40,8 @@ fn fixture(base: &str, worktree_branch: Option<&str>) -> Fixture {
     std::fs::create_dir_all(&remote).unwrap();
     git(&remote, &["init", "-q", "--bare", "-b", base]);
     git(&repo, &["init", "-q", "-b", base]);
+    git(&repo, &["config", "user.name", "nergal-test"]);
+    git(&repo, &["config", "user.email", "test@example.invalid"]);
     std::fs::write(repo.join("a.txt"), "one\n").unwrap();
     git(&repo, &["add", "a.txt"]);
     git(&repo, &["commit", "-q", "-m", "init"]);

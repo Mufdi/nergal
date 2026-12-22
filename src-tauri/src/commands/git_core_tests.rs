@@ -27,6 +27,8 @@ fn repo_with_session(worktree_branch: Option<&str>) -> Repo {
     let path = dir.path().canonicalize().unwrap().join("repo");
     std::fs::create_dir_all(&path).unwrap();
     git(&path, &["init", "-q", "-b", "main"]);
+    git(&path, &["config", "user.name", "nergal-test"]);
+    git(&path, &["config", "user.email", "test@example.invalid"]);
     std::fs::write(path.join("a.txt"), "one\n").unwrap();
     git(&path, &["add", "a.txt"]);
     git(&path, &["commit", "-q", "-m", "init"]);

@@ -47,6 +47,8 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
 pub(crate) fn init_repo(path: &Path) {
     std::fs::create_dir_all(path).unwrap();
     git(path, &["init", "-q", "-b", "main"]);
+    git(path, &["config", "user.name", "nergal-test"]);
+    git(path, &["config", "user.email", "test@example.invalid"]);
     std::fs::write(path.join("README.md"), "base\n").unwrap();
     git(path, &["add", "README.md"]);
     git(path, &["commit", "-q", "-m", "init"]);

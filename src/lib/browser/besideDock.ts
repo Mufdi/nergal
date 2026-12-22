@@ -1,9 +1,9 @@
 export type DockSide = "left" | "right";
 
-export function besideDockSide(_visibleChildren: number): DockSide {
-  return "right";
+export function besideDockSide(visibleChildren: number): DockSide {
+  return visibleChildren > 0 ? "left" : "right";
 }
 
-export function requestCardSideClass(_visibleChildren: number): "left-3" | "right-3" {
-  return "right-3";
+export function requestCardSideClass(visibleChildren: number): "left-3" | "right-3" {
+  return besideDockSide(visibleChildren) === "left" ? "left-3" : "right-3";
 }

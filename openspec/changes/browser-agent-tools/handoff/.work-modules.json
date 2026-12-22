@@ -48,6 +48,31 @@
       "date": "2026-12-15",
       "findings": "B0 repair 4783b13f: phase-1 seams now built in browser-child-webview (old group 9 and task 2.10 removed), anchors refreshed after FRI-688/689 (17 MCP tools -> 35; PUBLIC_NAMES 56 -> 57), host trait on CtlRuntime, upload deny = ctl protected_roots, browser activity rows rank 0. Re-triaged XL; user chose 3-way split FRI-696 access+control (needs FRI-693), FRI-697 page runtime+tools, FRI-698 engine hooks/screenshot/upload/dialogs (needs FRI-694, FRI-695); user accepted the planner's 4 unsettled decisions (session_id arg, protected_roots upload deny, dropped connection keeps permission ON, browser rows prune first)",
       "iprev": "REVISE at cap (3 rounds), last findings applied"
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "A Monitor poll loop watching a subagent's output files was blocked by the hook; a watchdog script started with bg.py run and waited with bg.py wait worked and returned at once when the report appeared."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "Idle notifications of subagents were truncated again (rca-dialog); the full report had to be read from its file."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "Dialog Allow buttons move with the dialog length; a fixed-coordinate click hit Deny and set the 30 s cooldown. Screenshot the dialog bottom before clicking."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "xdotool windowsize has no effect on the Nergal window, so window-resize rows need the user's mouse."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "A stray xdotool click landed in an input and Codex then refused session.send with draft_dirty; the test had to move to the Claude session."
     }
   ]
 }

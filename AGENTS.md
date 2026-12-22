@@ -46,14 +46,14 @@ Nergal corre **alrededor** del agente CLI, no en su lugar. Esto define el filtro
 | Dev | `pnpm tauri dev` |
 | Build | `pnpm tauri build` |
 | Rust check | `cd src-tauri && cargo check` |
-| Rust test | `cd src-tauri && cargo test` |
+| Rust test | `cd src-tauri && GIT_CONFIG_GLOBAL=/dev/null cargo test` |
 | Rust lint | `cd src-tauri && cargo clippy -- -D warnings` |
 | Rust format | `cd src-tauri && cargo fmt --check` |
 | TS check | `npx tsc --noEmit` |
-| Full check | `cd src-tauri && cargo clippy -- -D warnings && cargo test && cargo fmt --check && cd .. && npx tsc --noEmit` |
+| Full check | `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check && cd .. && npx tsc --noEmit` |
 | Reinstall installed app | `pnpm tauri build && sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb` — covers Rust + frontend + bundled hook CLI in one shot. Do NOT use `cargo install --path src-tauri --force`: it puts a binary in `~/.cargo/bin/` that shadows `/usr/bin/nergal` for the GNOME launcher (user PATH is inherited) and skips the Tauri frontend bundling step, producing ghost windows. |
 
-Run the full check after significant changes.
+Run the full check after significant changes. `GIT_CONFIG_GLOBAL=/dev/null` keeps the machine's global git hooks out of the test repositories: with hooks installed, the suite takes more than twice as long.
 
 ## Release commands
 

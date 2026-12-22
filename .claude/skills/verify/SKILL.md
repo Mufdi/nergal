@@ -10,7 +10,7 @@ description: How to verify a change in Nergal (cluihud) before committing or han
 Full check, after every significant change:
 
 ```bash
-cd src-tauri && cargo clippy -- -D warnings && cargo test && cargo fmt --check && cd .. && npx tsc --noEmit
+cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check && cd .. && npx tsc --noEmit
 ```
 
 The single commands (check, test, clippy, fmt, tsc) are in CLAUDE.md § Verification commands. A new OS-specific seam must be `#[cfg]`-gated with a stub for the other targets: the `macos-cross-check` and `windows-check` CI jobs catch what the Linux host cannot compile.

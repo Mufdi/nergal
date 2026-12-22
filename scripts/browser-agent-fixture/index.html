@@ -71,6 +71,15 @@
   <output id="drag-output"></output>
 </section>
 
+<section id="hover-section">
+  <h2>Hover menu</h2>
+  <button id="menu-button" type="button">Menu</button>
+  <div id="menu" hidden>
+    <button id="menu-item" type="button">Menu item</button>
+  </div>
+  <output id="hover-output"></output>
+</section>
+
 <section id="upload-section">
   <h2>Upload</h2>
   <label for="file">File</label>
@@ -138,6 +147,18 @@
       if (dragLog[dragLog.length - 1] !== type) dragLog.push(type);
       document.getElementById("drag-output").textContent = dragLog.join(">");
     });
+  });
+
+  var hoverLog = [];
+  ["mouseenter", "mouseover"].forEach(function (type) {
+    document.getElementById("menu-button").addEventListener(type, function () {
+      hoverLog.push(type);
+      document.getElementById("menu").hidden = false;
+      document.getElementById("hover-output").textContent = hoverLog.join(">");
+    });
+  });
+  document.getElementById("menu-item").addEventListener("click", function () {
+    document.getElementById("hover-output").textContent = hoverLog.join(">") + " clicked=menu-item";
   });
 
   var file = document.getElementById("file");

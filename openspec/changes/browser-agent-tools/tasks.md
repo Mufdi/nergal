@@ -136,7 +136,7 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 ## 15. Walk fix: draggable refs and crash grace (design Revision 12)
 
 - [x] 15.1 Test (Red): "Draggable items get refs", against the runtime in happy-dom: three `li draggable="true"` items get role `listitem`, their names and distinct refs, a `div draggable="true"` gets `generic`, a plain paragraph and a link (draggable by default, no attribute) keep today's listing.
-- [ ] 15.2 `runtime.js` `roleOf` lists elements whose `draggable` attribute is `true` (design Revision 12); the fixture page gains a hover menu button with `mouseenter`/`mouseover` listeners.
+- [x] 15.2 `runtime.js` `roleOf` lists elements whose `draggable` attribute is `true` (design Revision 12); the fixture page gains a hover menu button with `mouseenter`/`mouseover` listeners.
 - [x] 15.3 Test (Red): "A crash counts whatever error the engine reports", against the runner with the fake host: an evaluate that fails with an engine error and a crash counter raised 100 ms later returns `page_unresponsive` "the page crashed"; with no crash it returns `script_error` with the engine message.
-- [ ] 15.4 `runner.rs` `engine()` runs the crash grace for every engine failure, not only `DocumentGone`.
+- [x] 15.4 `runner.rs` `engine()` runs the crash grace for every engine failure, not only `DocumentGone`.
 - [ ] 15.5 Re-check on the installed app: row W1 drag and hover through a real agent on the fixture, and row W8 kill of the tab's web process during an action answers "the page crashed".

@@ -175,7 +175,10 @@
         return "textbox";
       }
       default:
-        return isEditableHost(el) ? "textbox" : null;
+        if (isEditableHost(el)) return "textbox";
+        // The attribute, not the IDL property: links and images are draggable by default.
+        if (el.getAttribute("draggable") === "true") return el.localName === "li" ? "listitem" : "generic";
+        return null;
     }
   }
 

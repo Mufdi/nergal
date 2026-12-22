@@ -473,11 +473,14 @@ impl<'a> Run<'a> {
                     rerun = true;
                     self.wait_next_commit(tab).await?;
                 }
-                Err(HostError::DocumentGone) => {
+                // WebKit fails a pending call in more than one way when the web process dies
+                // ("Unsupported result type" among them), so every engine failure waits for the
+                // crash signal, not only the vanished-document text.
+                Err(error @ (HostError::DocumentGone | HostError::Engine(_))) => {
                     return Err(if self.crashed_within_grace(tab, crash_before).await? {
                         ToolError::page_unresponsive("the page crashed")
                     } else {
-                        host_error(HostError::DocumentGone)
+                        host_error(error)
                     });
                 }
                 Err(error) => return Err(host_error(error)),

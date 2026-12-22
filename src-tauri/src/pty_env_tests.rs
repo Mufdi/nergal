@@ -156,37 +156,6 @@ fn apply_pty_env_does_not_invent_a_term_program() {
 }
 
 #[test]
-fn apply_pty_env_drops_the_launching_claude_session_and_keeps_user_settings() {
-    let identity = [
-        "CLAUDECODE",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_CHILD_SESSION",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_MESSAGING_SOCKET",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
-        "CLAUDE_CODE_BRIDGE_SESSION_ID",
-        "CLAUDE_PID",
-    ];
-    let mut cmd = clean_builder();
-    for key in identity {
-        cmd.env(key, "outer");
-    }
-    cmd.env("CLAUDE_CODE_USE_BEDROCK", "1");
-
-    apply_pty_env(&mut cmd, on(), Some("s1"));
-
-    let leaked: Vec<&str> = identity
-        .into_iter()
-        .filter(|key| cmd.get_env(key).is_some())
-        .collect();
-    assert_eq!(leaked, Vec::<&str>::new());
-    assert_eq!(
-        cmd.get_env("CLAUDE_CODE_USE_BEDROCK"),
-        Some(OsStr::new("1"))
-    );
-}
-
-#[test]
 fn apply_pty_env_without_a_session_drops_an_inherited_session_id() {
     let mut cmd = clean_builder();
     cmd.env(SESSION, "outer");

@@ -13,6 +13,7 @@ mod db;
 mod feeds;
 mod fs_guard;
 pub mod hooks;
+mod launcher_env;
 pub mod linear;
 pub mod mcp;
 mod migrate_legacy;
@@ -368,6 +369,7 @@ fn augment_path_from_user_shell() {
 const CLOSE_WATCHDOG: std::time::Duration = std::time::Duration::from_secs(8);
 
 pub fn run() {
+    launcher_env::clear();
     let log_guard: LogGuard = Arc::new(Mutex::new(None));
     let log_lock_denied = redirect_journald_stdio_to_logfile(&log_guard);
     let sentinel = SentinelGuard::new();

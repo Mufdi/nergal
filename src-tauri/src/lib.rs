@@ -838,6 +838,7 @@ pub fn run() {
             updater::check_system_health,
             updater::get_current_release_notes,
             updater::check_app_update,
+            agents::codex::update_check::check_codex_update,
             updater::download_app_update,
             updater::find_downloaded_update,
             updater::reveal_in_downloads,

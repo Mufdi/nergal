@@ -795,6 +795,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::Covered("updater.release-notes"),
     ),
     ("check_app_update", Coverage::Covered("updater.check")),
+    (
+        "check_codex_update",
+        Coverage::NotAgentFacing("launch notice about the Codex CLI for the human"),
+    ),
     ("download_app_update", Coverage::Covered("updater.download")),
     (
         "find_downloaded_update",

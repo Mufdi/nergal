@@ -21,6 +21,7 @@ import { applyConfigUpdate, shouldApplyRev, type ConfigUpdate } from "./lib/conf
 import { setupCtlBridge } from "./lib/ctl/bridge";
 import { setupAgentActivityListeners } from "./stores/agentActivity";
 import { toastsAtom } from "./stores/toast";
+import { announceCodexUpdate } from "./lib/codexUpdateNotice";
 import { droppedKeymapOverridesAtom } from "./stores/keymapMigration";
 import { shortcutRegistryAtom } from "./stores/shortcuts";
 import { migrateKeymapOverrides } from "./lib/keymapMigration";
@@ -235,6 +236,7 @@ export function App() {
   useEffect(() => {
     if (updateCheckDone) return;
     updateCheckDone = true;
+    void announceCodexUpdate(setToasts);
     invoke<{ hasUpdate: boolean; latestVersion: string }>("check_app_update")
       .then((r) => {
         if (!r.hasUpdate) return;

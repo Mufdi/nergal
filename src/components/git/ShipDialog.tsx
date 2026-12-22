@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { listen, invoke } from "@/lib/tauri";
+import { open as openShell } from "@tauri-apps/plugin-shell";
 import {
   Dialog,
   DialogContent,
@@ -631,7 +632,15 @@ export function ShipDialog() {
 
         {!loading && existingPr && (
           <Banner color="blue" title={`PR #${existingPr.number} already exists`}>
-            <a href={existingPr.url} target="_blank" rel="noopener noreferrer" className="underline">{existingPr.title}</a>
+            <button
+              type="button"
+              onClick={() => {
+                openShell(existingPr.url).catch((err) => console.error("[pr] open github failed:", err));
+              }}
+              className="text-left underline"
+            >
+              {existingPr.title}
+            </button>
             {" — "}Use Commit + Push to update the existing PR. The PR action is disabled.
           </Banner>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import { invoke, subscribe } from "@/lib/tauri";
+import { open as openShell } from "@tauri-apps/plugin-shell";
 import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import {
@@ -426,9 +427,16 @@ export function GitPanel({ sessionId }: GitPanelProps) {
               PR #{prInfo.number}
             </span>
             {ciChecks && ciChecks.total > 0 && <CiBadge checks={ciChecks} />}
-            <a href={prInfo.url} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={() => {
+                openShell(prInfo.url).catch((err) => console.error("[pr] open github failed:", err));
+              }}
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="Open on GitHub"
+            >
               <ExternalLink size={10} />
-            </a>
+            </button>
           </>
         )}
         <Tooltip>

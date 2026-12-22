@@ -416,6 +416,26 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ("search_files", Coverage::Covered("file.search")),
     ("read_file_content", Coverage::Covered("file.read")),
     ("write_file_content", Coverage::Covered("file.write")),
+    (
+        "save_file_if_unchanged",
+        Coverage::NotAgentFacing("autosave of the window editor; agents use file.write"),
+    ),
+    (
+        "file_save_target",
+        Coverage::NotAgentFacing("the window notes which file its editor tab was read from"),
+    ),
+    (
+        "write_recovery_copy",
+        Coverage::NotAgentFacing("the window keeps the unsaved text of its editor tabs"),
+    ),
+    (
+        "take_recovery_notices",
+        Coverage::NotAgentFacing("launch notice about recovered text for the human"),
+    ),
+    (
+        "open_recovery_folder",
+        Coverage::NotAgentFacing("button of the recovery toast, pressed by the human"),
+    ),
     ("list_available_agents", Coverage::Covered("agent.list")),
     ("refresh_agents", Coverage::Covered("agent.rescan")),
     ("resolve_default_agent", Coverage::Covered("agent.resolve")),
@@ -795,6 +815,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::Covered("updater.release-notes"),
     ),
     ("check_app_update", Coverage::Covered("updater.check")),
+    (
+        "check_codex_update",
+        Coverage::NotAgentFacing("launch notice about the Codex CLI for the human"),
+    ),
     ("download_app_update", Coverage::Covered("updater.download")),
     (
         "find_downloaded_update",

@@ -1301,8 +1301,9 @@ fn apply_pty_env(cmd: &mut CommandBuilder, switches: KittySwitches, session_id: 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     apply_claude_images_env(cmd, switches);
-    if let Some(id) = session_id {
-        cmd.env("NERGAL_SESSION_ID", id);
+    match session_id {
+        Some(id) => cmd.env("NERGAL_SESSION_ID", id),
+        None => cmd.env_remove("NERGAL_SESSION_ID"),
     }
 }
 

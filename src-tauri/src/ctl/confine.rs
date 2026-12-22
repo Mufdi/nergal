@@ -72,7 +72,11 @@ fn first_component(path: &Path) -> Option<&std::ffi::OsStr> {
     path.components().next().map(|c| c.as_os_str())
 }
 
-fn deny_agent_config(rel: &Path) -> Result<(), CtlError> {
+pub(crate) fn is_git_internal(rel: &Path) -> bool {
+    rel.components().any(|c| c.as_os_str() == ".git")
+}
+
+pub(crate) fn is_agent_config(rel: &Path) -> bool {
     let parts: Vec<String> = rel
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -81,10 +85,10 @@ fn deny_agent_config(rel: &Path) -> Result<(), CtlError> {
         let in_plans = part == ".claude" && parts.get(index + 1).is_some_and(|p| p == "plans");
         let config_dir = AGENT_CONFIG_DIRS.contains(&part.as_str()) && !in_plans;
         if config_dir || AGENT_CONFIG_FILES.contains(&part.as_str()) {
-            return Err(denied("agent configuration files are read-only for agents"));
+            return true;
         }
     }
-    Ok(())
+    false
 }
 
 pub fn resolve_confined_with(
@@ -113,10 +117,12 @@ pub fn resolve_confined_with(
 
     if mode == Mode::Write {
         let relative = target.strip_prefix(&canonical_root).unwrap_or(&target);
-        if relative.components().any(|c| c.as_os_str() == ".git") {
+        if is_git_internal(relative) {
             return Err(denied("writing inside .git is not allowed"));
         }
-        deny_agent_config(relative)?;
+        if is_agent_config(relative) {
+            return Err(denied("agent configuration files are read-only for agents"));
+        }
         let home = canonical_or_lexical(&dirs.home);
         if home.starts_with(&canonical_root)
             && let Ok(below_home) = target.strip_prefix(&home)

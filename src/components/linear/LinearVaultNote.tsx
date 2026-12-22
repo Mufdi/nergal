@@ -6,7 +6,7 @@ import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { PanelRight, Pencil } from "lucide-react";
-import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
+import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 import { invoke } from "@/lib/tauri";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { MarkdownView } from "@/components/plan/MarkdownView";
@@ -280,6 +280,7 @@ export function useVaultNote({ target, variant, inScope, getRoot, onOpenTab }: U
         doc: noteRef.current.body,
         extensions: [
           basicSetup,
+          popupTheme,
           editorTheme,
           markdown(),
           themeCompartmentRef.current.of(syntaxHighlighting(currentHighlightStyle())),

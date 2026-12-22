@@ -5,7 +5,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
+import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 import { searchKeymap } from "@codemirror/search";
 import { indentWithTab } from "@codemirror/commands";
 import {
@@ -115,6 +115,7 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
         doc: initial,
         extensions: [
           basicSetup,
+          popupTheme,
           editorTheme,
           markdown(),
           syntaxHighlighting(currentHighlightStyle()),

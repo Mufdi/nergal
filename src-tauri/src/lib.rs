@@ -13,6 +13,7 @@ mod db;
 mod feeds;
 mod fs_guard;
 pub mod hooks;
+mod launcher_env;
 pub mod linear;
 pub mod mcp;
 mod migrate_legacy;
@@ -27,6 +28,7 @@ pub mod platform;
 mod platform_proc;
 mod platform_spawn;
 mod pty;
+mod recovery;
 pub mod scratchpad;
 mod search;
 pub mod setup;
@@ -368,6 +370,7 @@ fn augment_path_from_user_shell() {
 const CLOSE_WATCHDOG: std::time::Duration = std::time::Duration::from_secs(8);
 
 pub fn run() {
+    launcher_env::clear();
     let log_guard: LogGuard = Arc::new(Mutex::new(None));
     let log_lock_denied = redirect_journald_stdio_to_logfile(&log_guard);
     let sentinel = SentinelGuard::new();
@@ -687,6 +690,11 @@ pub fn run() {
             commands::search_files,
             commands::read_file_content,
             commands::write_file_content,
+            commands::save_file_if_unchanged,
+            commands::file_save_target,
+            recovery::write_recovery_copy,
+            recovery::take_recovery_notices,
+            recovery::open_recovery_folder,
             commands::list_available_agents,
             commands::refresh_agents,
             commands::resolve_default_agent,
@@ -836,6 +844,7 @@ pub fn run() {
             updater::check_system_health,
             updater::get_current_release_notes,
             updater::check_app_update,
+            agents::codex::update_check::check_codex_update,
             updater::download_app_update,
             updater::find_downloaded_update,
             updater::reveal_in_downloads,

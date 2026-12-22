@@ -139,6 +139,9 @@ mod branch_tests;
 #[cfg(test)]
 mod ship_tests;
 
+#[cfg(all(test, unix))]
+mod pr_gh_error_tests;
+
 #[cfg(test)]
 mod cleanup_tests;
 

@@ -717,9 +717,8 @@ CSS rule in `globals.css`.
 `rounded-md border border-border bg-card py-1 shadow-lg` at `z-[60]`; item:
 `text-[11px] px-2 py-1`, highlight `bg-secondary text-foreground`, a
 `destructive` variant in `text-red-400`. The session menu
-(`src/components/session/SessionMenu.tsx`) is its first user. Two ad-hoc
-dropdowns still use their own markup (TopBar editor picker, TabBar overflow
-menu); move them to the primitive when next touched.
+(`src/components/session/SessionMenu.tsx`) is its first user. The TopBar
+editor picker and the TabBar overflow menu use it too.
 
 ---
 

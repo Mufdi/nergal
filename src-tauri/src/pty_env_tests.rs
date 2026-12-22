@@ -154,3 +154,13 @@ fn apply_pty_env_does_not_invent_a_term_program() {
     apply_pty_env(&mut cmd, on(), None);
     assert_eq!(cmd.get_env("TERM_PROGRAM"), None);
 }
+
+#[test]
+fn apply_pty_env_without_a_session_drops_an_inherited_session_id() {
+    let mut cmd = clean_builder();
+    cmd.env(SESSION, "outer");
+
+    apply_pty_env(&mut cmd, on(), None);
+
+    assert_eq!(cmd.get_env(SESSION), None);
+}

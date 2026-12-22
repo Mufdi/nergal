@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import { invoke, subscribe } from "@/lib/tauri";
+import { open as openShell } from "@tauri-apps/plugin-shell";
 import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import {
@@ -19,6 +20,7 @@ import {
   STASH_CACHE_TTL_MS,
   SESSION_GIT_TTL_MS,
   transitionAfterCleanupAction,
+  cleanupMergedSession,
   gitChipModeAtom,
   type ChipMode,
   type PrChecks,
@@ -28,7 +30,8 @@ import { shouldRefreshPr } from "@/stores/prSignal";
 import { triggerMergeAtom, expandGitZen } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
 import { selectedConflictFileMapAtom } from "@/stores/conflict";
-import { useSetAtom, useAtomValue } from "jotai";
+import { useSetAtom, useAtomValue, useAtom } from "jotai";
+import { isSessionClosed } from "@/stores/sessionScope";
 import {
   GitBranch,
   ExternalLink,
@@ -63,16 +66,19 @@ interface GitPanelProps {
   sessionId: string;
 }
 
+// Outside the component: a read can answer after the panel unmounted and mounted again.
+let lastChecksRead = 0;
+const answeredChecksRead = new Map<string, number>();
+
 export function GitPanel({ sessionId }: GitPanelProps) {
   const refreshGit = useSetAtom(refreshGitInfoAtom);
   const refreshConflicts = useSetAtom(refreshConflictedFilesAtom);
   const conflictedFiles = useAtomValue(activeConflictedFilesAtom);
   const transitionAfterCleanup = useSetAtom(transitionAfterCleanupAction);
-  const setPrChecksMap = useSetAtom(prChecksMapAtom);
+  const [prChecksMap, setPrChecksMap] = useAtom(prChecksMapAtom);
   const triggerMergeSignal = useAtomValue(triggerMergeAtom);
   const addToast = useSetAtom(toastsAtom);
   const setSelectedConflictMap = useSetAtom(selectedConflictFileMapAtom);
-  const [ciChecks, setCiChecks] = useState<PrChecks | null>(null);
   const [completing, setCompleting] = useState(false);
   const sessionToWorkspace = useAtomValue(sessionToWorkspaceMapAtom);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -124,6 +130,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
   const prInfo: PrInfo | null = prInfoMap[sessionId]?.data ?? null;
   const prInfoNumber = prInfo?.number;
   const prInfoState = prInfo?.state;
+  const ciChecks = prInfo?.state === "OPEN" ? prChecksMap[sessionId]?.[prInfo.number] : undefined;
   const pendingMerge = pendingMergeMap[sessionId]?.pending ?? false;
   const prCount = workspaceId
     ? (prsCacheMap[workspaceId]?.data.filter((p) => p.state === "OPEN").length ?? 0)
@@ -251,12 +258,18 @@ export function GitPanel({ sessionId }: GitPanelProps) {
 
   useEffect(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    if (prInfoNumber === undefined || prInfoState !== "OPEN") { setCiChecks(null); return; }
+    if (prInfoNumber === undefined || prInfoState !== "OPEN") return;
     const tick = () => {
+      const read = ++lastChecksRead;
       invoke<PrChecks | null>("poll_pr_checks", { sessionId })
         .then((result) => {
-          setCiChecks(result);
-          setPrChecksMap((prev) => ({ ...prev, [sessionId]: result }));
+          if (isSessionClosed(sessionId) || read < (answeredChecksRead.get(sessionId) ?? 0)) return;
+          answeredChecksRead.set(sessionId, read);
+          setPrChecksMap((prev) => {
+            if (result) return { ...prev, [sessionId]: { ...prev[sessionId], [result.pr_number]: result } };
+            const { [sessionId]: _removed, ...rest } = prev;
+            return rest;
+          });
         })
         .catch(() => {});
     };
@@ -279,10 +292,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
       return;
     }
     try {
-      const res = await invoke<{ deleted: boolean; warnings: string[]; archived_plans_path: string | null }>(
-        "cleanup_merged_session",
-        { sessionId },
-      );
+      const res = await cleanupMergedSession(sessionId);
       await transitionAfterCleanup({
         deletedSessionId: sessionId,
         workspaceId,
@@ -426,9 +436,16 @@ export function GitPanel({ sessionId }: GitPanelProps) {
               PR #{prInfo.number}
             </span>
             {ciChecks && ciChecks.total > 0 && <CiBadge checks={ciChecks} />}
-            <a href={prInfo.url} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={() => {
+                openShell(prInfo.url).catch((err) => console.error("[pr] open github failed:", err));
+              }}
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="Open on GitHub"
+            >
               <ExternalLink size={10} />
-            </a>
+            </button>
           </>
         )}
         <Tooltip>

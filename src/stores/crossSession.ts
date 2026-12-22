@@ -141,7 +141,7 @@ export async function loadCrossSessionThreads(store: Store): Promise<void> {
 export async function loadCrossSessionUnread(store: Store): Promise<void> {
   try {
     const counts = await invoke<Record<string, number>>("cross_session_unread_counts");
-    store.set(crossSessionUnreadMapAtom, counts);
+    store.set(crossSessionUnreadMapAtom, counts ?? {});
   } catch (err) {
     console.warn("[crosssession] unread counts failed:", err);
   }

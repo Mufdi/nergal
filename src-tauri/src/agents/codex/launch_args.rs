@@ -2,6 +2,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 const ENABLE_FLAG: [&str; 2] = ["-c", "tools.update_plan.enabled=true"];
+/// Codex's update dialog holds the session until answered, so a launch prompt never arrives.
+const SKIP_UPDATE_CHECK_FLAG: [&str; 2] = ["-c", "check_for_update_on_startup=false"];
 
 /// Codex defaults `tools.update_plan.enabled` to false, so without the flag no plan reaches the
 /// hooks. Only an explicit boolean `false` in the user's config opts out.
@@ -23,6 +25,15 @@ pub(crate) fn update_plan_args(config_text: Option<&str>) -> Vec<String> {
     }
 }
 
+/// The user's own boolean, which a command-line `-c` would silently beat.
+pub(crate) fn update_check_choice(config_text: Option<&str>) -> Option<bool> {
+    config_text?
+        .parse::<toml::Table>()
+        .ok()?
+        .get("check_for_update_on_startup")?
+        .as_bool()
+}
+
 pub(crate) fn resolve_codex_config_path(
     codex_home: Option<OsString>,
     home: Option<PathBuf>,
@@ -42,10 +53,13 @@ pub(crate) fn codex_launch_args(
     config_text: Option<&str>,
 ) -> Vec<String> {
     let mut args = update_plan_args(config_text);
+    if update_check_choice(config_text).is_none() {
+        args.extend(SKIP_UPDATE_CHECK_FLAG.map(String::from));
+    }
     args.extend(super::adapter::codex_args(resume_from, preset, version));
     args
 }
 
 #[cfg(test)]
-#[path = "update_plan_flag_tests.rs"]
+#[path = "launch_args_tests.rs"]
 mod tests;

@@ -8,6 +8,7 @@ import {
   prAnnotationsMapAtom,
   prAnnotationsKey,
   transitionAfterCleanupAction,
+  cleanupMergedSession,
   gitChipModeAtom,
   prFilesCacheAtom,
   selectedPrFileAtom,
@@ -547,10 +548,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           type: "success",
         });
         if (owningSessionId) {
-          invoke<{ deleted: boolean; warnings: string[]; archived_plans_path: string | null }>(
-            "cleanup_merged_session",
-            { sessionId: owningSessionId },
-          )
+          cleanupMergedSession(owningSessionId)
             .then((res) => transitionAfterCleanup({
               deletedSessionId: owningSessionId,
               workspaceId,

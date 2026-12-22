@@ -116,7 +116,7 @@ The git panel header SHALL render a prominent "Ship it" badge whenever the activ
 - **THEN** the panel refresh picks up `ahead > 0` and the badge becomes visible without user interaction
 
 ### Requirement: CI status indicator next to PR pill
-When the active session has an OPEN PR, the git panel header SHALL display a CI status indicator (icon + counts) next to the PR pill, reflecting the latest polled state from `gh pr checks`.
+When the active session has an OPEN PR, the git panel header SHALL display a CI status indicator (icon + counts) next to the PR pill, reflecting the latest polled state from `gh pr checks`. Each checks read SHALL report the PR number it read. The indicator SHALL show only checks whose reported PR number and session are the ones on screen. Until such a read succeeds the indicator SHALL NOT be rendered. A failed read SHALL keep the last checks of the same session and PR. A response for another session or PR SHALL NOT change the indicator on screen. A successful read that finds no open PR SHALL remove the checks of that session. A response SHALL be dropped when a later read of the same session already answered.
 
 #### Scenario: Passing state
 - **WHEN** latest poll returns all checks passing
@@ -133,6 +133,46 @@ When the active session has an OPEN PR, the git panel header SHALL display a CI 
 #### Scenario: Indicator hidden when no PR
 - **WHEN** `prInfo === null`
 - **THEN** the indicator is not rendered
+
+#### Scenario: Checks of another session are not shown
+- **GIVEN** the panel shows session S1 with PR 12 and `2 checks passing`
+- **WHEN** the user switches to session S2 with the open PR 30 and the checks read of S2 fails
+- **THEN** the indicator SHALL NOT be rendered for S2
+
+#### Scenario: A late checks response does not cross sessions
+- **GIVEN** a checks read for S1 (PR 12) is in flight and the user switches to S2 (PR 30), whose read returns 1 failing of 3
+- **WHEN** the response for S1 arrives with 2 passing
+- **THEN** the indicator SHALL still read `1 failing / 3 total`
+
+#### Scenario: Checks of another PR of the same session are ignored
+- **GIVEN** the panel shows PR 12 of S1 with `2 checks passing`, and the branch of S1 now has the open PR 30
+- **WHEN** the next checks read for S1 reports PR 30 with 1 failing of 3
+- **THEN** the indicator SHALL still read `2 checks passing` while the panel shows PR 12
+
+#### Scenario: The badge leaves with its PR
+- **GIVEN** the panel shows PR 12 of S1 with `2 checks passing`
+- **WHEN** the PR on screen changes to the open PR 30 of S1 and the checks read for PR 30 fails
+- **THEN** the indicator SHALL NOT be rendered
+
+#### Scenario: A merged PR has no badge
+- **GIVEN** the panel shows the open PR 12 of S1 with 1 pending check
+- **WHEN** PR 12 becomes MERGED and no further checks read succeeds
+- **THEN** the indicator SHALL NOT be rendered beside PR 12
+
+#### Scenario: A failed checks read keeps the badge of the same PR
+- **GIVEN** the panel shows PR 12 of S1 with `2 checks passing`
+- **WHEN** the next checks read for S1 fails
+- **THEN** the indicator SHALL still read `2 checks passing`
+
+#### Scenario: A read without an open PR removes the badge
+- **GIVEN** the panel shows the open PR 12 of S1 with 1 pending check
+- **WHEN** the next checks read for S1 succeeds and finds no open PR
+- **THEN** the indicator SHALL NOT be rendered, although the panel still shows PR 12
+
+#### Scenario: An older checks response does not replace a newer one
+- **GIVEN** the panel shows PR 12 of S1, a first checks read is in flight, and a second read answered 1 failing of 3
+- **WHEN** the first read answers with 2 passing
+- **THEN** the indicator SHALL still read `1 failing / 3 total`
 
 ### Requirement: Conflict list section
 When the active session has one or more conflicted files, the git panel SHALL render a "Conflicts (N)" section at the top of the panel above the History section. Each row SHALL display the file path, a C status letter, and a Resolve button that opens or focuses the conflict tab for that file.
@@ -363,7 +403,7 @@ A session's PR signature SHALL be the open GitHub PR number from the latest `age
 
 #### Scenario: A failed fetch keeps the pill and retries
 - **GIVEN** the cached PR status of S shows PR 12
-- **WHEN** a refresh for S fails, or returns no PR while S's signature is PR 12 (`gh` failures reach the frontend as an empty result)
+- **WHEN** a refresh for S fails (`gh` failures reach the panel as an error), or returns no PR while S's signature is PR 12
 - **THEN** the cache SHALL still show PR 12
 - **AND** no new fetch SHALL start for S until the cached status is 60 seconds old or the signature changes
 
@@ -380,6 +420,16 @@ A session's PR signature SHALL be the open GitHub PR number from the latest `age
 #### Scenario: GitLab merge requests do not drive refreshes
 - **WHEN** updates for S carry `github_pr` with `kind = "mr"` and changing numbers
 - **THEN** the signature SHALL stay `none` and SHALL NOT trigger a refresh
+
+#### Scenario: A gh failure without a signature keeps the pill
+- **GIVEN** the cached PR status of S shows PR 12 and S's signature is `none`
+- **WHEN** a refresh for S runs and `gh pr view` exits 1 with `HTTP 401: Bad credentials`
+- **THEN** the cache SHALL still show PR 12
+
+#### Scenario: A branch without a PR clears the pill
+- **GIVEN** the cached PR status of S shows PR 12 and S's signature is `none`
+- **WHEN** a refresh for S runs and `gh pr view` exits 1 with `no pull requests found for branch "feat-x"`
+- **THEN** the cache SHALL show no PR
 
 ### Requirement: PR viewer merges with M after a confirmation
 In the PR viewer, `M` (with or without Shift, and without Ctrl, Alt or Meta) SHALL open a confirmation dialog for merging the displayed PR, and SHALL merge only when the user confirms. The PR viewer SHALL NOT handle `Ctrl+Enter`; `Ctrl+Enter` keeps its global meaning (toggle the fullscreen terminal). The Merge button SHALL show `M` as its shortcut chip, and a click on it SHALL open the same confirmation.

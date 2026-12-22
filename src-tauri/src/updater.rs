@@ -368,27 +368,12 @@ pub async fn download_app_update(
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Resolve the default application id for a MIME type via `xdg-mime`, or
-/// `None` when no handler is registered (empty output) / the query fails.
-#[cfg(target_os = "linux")]
-fn default_app_for_mime(mime: &str) -> Option<String> {
-    let out = std::process::Command::new("xdg-mime")
-        .args(["query", "default", mime])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let app = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!app.is_empty()).then_some(app)
-}
-
 /// Open the app log for diagnostics. The log only exists when launched under
 /// journald redirect (the GNOME launcher path — see
 /// `redirect_journald_stdio_to_logfile`); a terminal/dev run logs to stderr,
 /// so report a clear error instead of opening a non-existent file.
 #[tauri::command]
-pub fn open_log_file(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn open_log_file(app: tauri::AppHandle) -> Result<(), String> {
     let log_path = log_path();
     if !log_path.is_file() {
         return Err(format!(
@@ -396,7 +381,9 @@ pub fn open_log_file(app: tauri::AppHandle) -> Result<(), String> {
             log_path.display()
         ));
     }
-    open_log_path(&app, &log_path)
+    tokio::task::spawn_blocking(move || open_log_path(&app, &log_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// On Linux `xdg-open`/the opener plugin resolve the handler by EXTENSION:
@@ -405,12 +392,11 @@ pub fn open_log_file(app: tauri::AppHandle) -> Result<(), String> {
 /// 0 feedback" bug — and the platform-desktop regression when this was replaced
 /// by a bare `opener().open_path`). Launch the `text/plain` default app
 /// directly — the content IS plain text — to bypass the extension mapping,
-/// falling back to revealing the containing folder (directories always have a
-/// file-manager handler) so the log stays reachable on desktops without
-/// `gtk-launch` or a `text/plain` default.
+/// falling back to opening the containing folder so the log stays reachable on
+/// desktops without `gtk-launch` or a `text/plain` default.
 #[cfg(target_os = "linux")]
-fn open_log_path(_app: &tauri::AppHandle, log_path: &Path) -> Result<(), String> {
-    use crate::platform_spawn::SpawnReaped;
+fn open_log_path(app: &tauri::AppHandle, log_path: &Path) -> Result<(), String> {
+    use crate::platform_spawn::{SpawnReaped, default_app_for_mime};
     if let Some(app_id) = default_app_for_mime("text/plain")
         && std::process::Command::new("gtk-launch")
             .arg(&app_id)
@@ -423,11 +409,7 @@ fn open_log_path(_app: &tauri::AppHandle, log_path: &Path) -> Result<(), String>
     let dir = log_path
         .parent()
         .ok_or_else(|| "log path has no parent".to_string())?;
-    std::process::Command::new("xdg-open")
-        .arg(dir)
-        .spawn_reaped()
-        .map_err(|e| format!("xdg-open: {e}"))?;
-    Ok(())
+    crate::platform_spawn::open_folder(app, dir)
 }
 
 /// macOS LaunchServices resolves `.log` to a real handler (Console/TextEdit),

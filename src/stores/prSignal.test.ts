@@ -24,7 +24,7 @@ describe("prSignature", () => {
     );
   });
 
-  it("is none for a GitLab merge request", () => {
+  it("GitLab merge requests do not drive refreshes: is none for a GitLab merge request", () => {
     expect(prSignature({ number: 12, url: null, review_state: null, kind: "mr" })).toBe("none");
   });
 });
@@ -35,15 +35,15 @@ describe("shouldRefreshPr", () => {
     expect(shouldRefreshPr(undefined, undefined, NOW)).toBe(true);
   });
 
-  it("skips a recent entry with the same signal", () => {
+  it("Repeated updates without a change: skips a recent entry with the same signal", () => {
     expect(shouldRefreshPr(entry(10_000, "pr:12"), "pr:12", NOW)).toBe(false);
   });
 
-  it("refreshes when the signal differs", () => {
+  it("A new pull request appears: refreshes when the signal differs", () => {
     expect(shouldRefreshPr(entry(10_000, "none"), "pr:12", NOW)).toBe(true);
   });
 
-  it("refreshes once the entry is older than 60 s", () => {
+  it("Fallback poll: refreshes once the entry is older than 60 s", () => {
     expect(shouldRefreshPr(entry(61_000, "pr:12"), "pr:12", NOW)).toBe(true);
   });
 
@@ -61,7 +61,7 @@ describe("shouldRefreshPr", () => {
     expect(shouldRefreshPr(entry(1_000), "none", NOW)).toBe(true);
   });
 
-  it("refreshes on mount after a change while another session was shown", () => {
+  it("A change while the panel showed another session: refreshes on mount after a change while another session was shown", () => {
     expect(shouldRefreshPr(entry(10_000, "none"), "pr:12", NOW)).toBe(true);
   });
 

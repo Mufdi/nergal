@@ -31,6 +31,10 @@ import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
 import { activeSessionPinnedNotesAtom } from "@/stores/pinnedNotes";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/dropdown-menu";
+import { focusTerminalIfUnfocused, focusTerminalZone } from "@/lib/focusTerminalZone";
+import { focusZoneAtom } from "@/stores/shortcuts";
+import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
 
 const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; className?: string }>> = {
@@ -62,8 +66,31 @@ export function TabBar() {
   // cycle target, so they get no virtual tab. Active when activeTabId === null.
   const viewPanel = useAtomValue(activePanelViewAtom);
   const setActivePanelView = useSetAtom(activePanelViewAtom);
+  const setFocusZone = useSetAtom(focusZoneAtom);
   const showVirtual = viewPanel !== null && PANEL_CATEGORY_MAP[viewPanel] === "tool";
   const ViewIcon = viewPanel ? TAB_ICONS[viewPanel] : null;
+
+  function pickFromOverflow(id: string) {
+    pickedTabRef.current = true;
+    setFocusZone("panel");
+    setActiveTabId(id);
+  }
+
+  function settleOverflowFocus() {
+    if (closedOutsideRef.current) {
+      focusTerminalIfUnfocused(overflowTriggerRef.current);
+      return;
+    }
+    if (!pickedTabRef.current) {
+      focusTerminalZone();
+      return;
+    }
+    const panel = overflowTriggerRef.current?.closest<HTMLElement>('[data-focus-zone="panel"]');
+    // A tab that focused its own content on mount keeps that focus.
+    if (panel && (!panel.contains(document.activeElement) || document.activeElement === overflowTriggerRef.current)) {
+      panel.focus();
+    }
+  }
 
   function closeViewPanel() {
     // Fall back to the last document tab if the view was the active content;
@@ -79,7 +106,9 @@ export function TabBar() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const overflowTriggerRef = useRef<HTMLButtonElement>(null);
+  const pickedTabRef = useRef(false);
+  const closedOutsideRef = useRef(false);
   const dragIdRef = useRef<string | null>(null);
   const dropSideRef = useRef<"left" | "right">("left");
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -188,45 +217,43 @@ export function TabBar() {
       </div>
 
       {overflowing && (
-        <div className="relative shrink-0">
-          <button
-            onClick={() => setDropdownOpen((v) => !v)}
-            className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+        <MenuRoot
+          onOpenChange={(open, details) => {
+            if (open) pickedTabRef.current = false;
+            closedOutsideRef.current = !open && details.reason === "outside-press";
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) settleOverflowFocus();
+          }}
+        >
+          <MenuTrigger
+            ref={overflowTriggerRef}
+            className="flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
             aria-label="Show all tabs"
           >
             <MoreHorizontal size={14} />
-          </button>
-          {dropdownOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setDropdownOpen(false)}
-              />
-              <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-border bg-card py-1 shadow-lg">
-                {tabs.map((tab) => {
-                  const Icon = TAB_ICONS[tab.type];
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => {
-                        setActiveTabId(tab.id);
-                        setDropdownOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                        activeTab?.id === tab.id
-                          ? "bg-secondary text-foreground"
-                          : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon size={12} />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
+          </MenuTrigger>
+          <MenuContent align="end" className="w-48" finalFocus={false}>
+            {tabs.map((tab) => {
+              const Icon = TAB_ICONS[tab.type];
+              return (
+                <MenuItem
+                  key={tab.id}
+                  onClick={() => pickFromOverflow(tab.id)}
+                  className={cn(
+                    "px-3 py-1.5 text-xs",
+                    activeTab?.id === tab.id
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground data-highlighted:bg-secondary/50",
+                  )}
+                >
+                  <Icon size={12} />
+                  <span className="truncate">{tab.label}</span>
+                </MenuItem>
+              );
+            })}
+          </MenuContent>
+        </MenuRoot>
       )}
     </div>
     </TooltipProvider>
@@ -288,20 +315,20 @@ function TabItem({
           <Pin size={10} className="shrink-0 text-primary" aria-label="Pinned as context" />
         )}
         <div className="ml-auto shrink-0">
-          {tab.dirty ? (
-            <span className="block size-1 rounded-full bg-foreground" />
-          ) : (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose();
-              }}
-              className="flex size-4 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-secondary"
-              aria-label={`Close ${tab.label}`}
-            >
-              <X size={10} />
-            </button>
-          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            className={cn(
+              "group/close flex size-4 items-center justify-center rounded hover:bg-secondary focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring",
+              !tab.dirty && "opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100",
+            )}
+            aria-label={`Close ${tab.label}`}
+          >
+            {tab.dirty && <span className="block size-1 rounded-full bg-foreground group-hover/close:hidden group-focus/close:hidden" />}
+            <X size={10} className={cn(tab.dirty && "hidden group-hover/close:block group-focus/close:block")} />
+          </button>
         </div>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="text-[10px]">{tooltipText}</TooltipContent>

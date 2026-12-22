@@ -18,6 +18,7 @@ import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { toastsAtom } from "./toast";
+import { copyFilesBeforePrune } from "@/lib/fileWork";
 import { confirm as swalConfirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
 
@@ -37,6 +38,14 @@ interface PendingDelete {
   finalize: () => Promise<void>;
 }
 const pending = new Map<string, PendingDelete>();
+/// Deletes whose grace timer fired: no longer undoable, but the exit still has to wait for them.
+const finalizing = new Set<Promise<void>>();
+
+function runFinalize(finalize: () => Promise<void>): void {
+  const run = finalize();
+  finalizing.add(run);
+  void run.finally(() => finalizing.delete(run));
+}
 
 export const DELETE_FINALIZES_IN_MS = DELETE_GRACE_MS + FINALIZE_SLACK_MS;
 
@@ -88,14 +97,15 @@ export function hasPendingDeletes(): boolean {
 export async function flushPendingDeletes(): Promise<void> {
   const entries = Array.from(pending.values());
   pending.clear();
-  await Promise.all(
-    entries.map((e) => {
+  await Promise.all([
+    ...entries.map((e) => {
       clearTimeout(e.timer);
       // Never reject: a rejected finalize would bubble to the close hook and
       // stop it from destroying the window.
       return e.finalize().catch(() => {});
     }),
-  );
+    ...[...finalizing].map((run) => run.catch(() => {})),
+  ]);
 }
 
 function reportCleanupErrors(errors: string[] | undefined): void {
@@ -218,6 +228,8 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   const finalize = async () => {
     pending.delete(session.id);
     sileo.dismiss(toastId);
+    const copying = copyFilesBeforePrune([session.id]);
+    if (copying) await copying;
     terminalService.destroy(session.id);
     appStore.set(pruneSessionStateAction, session.id);
     appStore.set(pruneConflictSessionAction, session.id);
@@ -255,7 +267,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
     kind: "session",
     memberSessionIds: [],
     finalize,
-    timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
+    timer: setTimeout(() => runFinalize(finalize), DELETE_FINALIZES_IN_MS),
   });
 });
 
@@ -324,6 +336,8 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
   const finalize = async () => {
     pending.delete(workspace.id);
     sileo.dismiss(toastId);
+    const copying = copyFilesBeforePrune([...sessionIds]);
+    if (copying) await copying;
     for (const id of sessionIds) {
       terminalService.destroy(id);
       appStore.set(pruneSessionStateAction, id);
@@ -371,6 +385,6 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
     kind: "workspace",
     memberSessionIds: [...sessionIds],
     finalize,
-    timer: setTimeout(() => void finalize(), DELETE_FINALIZES_IN_MS),
+    timer: setTimeout(() => runFinalize(finalize), DELETE_FINALIZES_IN_MS),
   });
 });

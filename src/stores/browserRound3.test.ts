@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createStore } from "jotai";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@/lib/tauri", () => ({
@@ -126,6 +126,9 @@ describe("browser mode", () => {
 });
 
 describe("dock slot", () => {
+  // The first import of the panel can outlast a test's 5 s limit on a loaded machine.
+  beforeAll(() => import("@/components/layout/RightPanel"), 60_000);
+
   it("Dock placeholder when in floating mode", async () => {
     const { createElement } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");

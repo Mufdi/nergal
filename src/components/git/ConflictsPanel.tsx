@@ -7,7 +7,7 @@ import {
   syntaxHighlighting,
   codeFolding,
 } from "@codemirror/language";
-import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
+import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
@@ -1340,6 +1340,7 @@ function CodePane({ title, accent, value, onChange, readOnly, hint, filePath, wr
 
     const extensions = [
       basicSetup,
+      popupTheme,
       cmTheme,
       syntaxHighlighting(currentHighlightStyle()),
       getLanguageExtension(filePath),

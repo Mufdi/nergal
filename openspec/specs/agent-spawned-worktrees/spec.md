@@ -211,13 +211,13 @@ The approval of a resume request SHALL fail when the target session still holds 
 
 - **GIVEN** inactive Codex session S that stores thread id `0199a1b2-0000-7000-8000-000000000001`
 - **WHEN** the user approves a `request_session_resume` request for S
-- **THEN** S SHALL launch with args `["--no-daemon", "resume", "0199a1b2-0000-7000-8000-000000000001"]`
+- **THEN** S SHALL launch, after the `-c` config pairs, with args `["--no-daemon", "resume", "0199a1b2-0000-7000-8000-000000000001"]`
 
 #### Scenario: Manual reopen without a thread id is unchanged
 
 - **GIVEN** Codex session S without a stored thread id
 - **WHEN** the user reopens S from the sidebar
-- **THEN** S SHALL launch with args `["--no-daemon", "resume", "--last"]`
+- **THEN** S SHALL launch, after the `-c` config pairs, with args `["--no-daemon", "resume", "--last"]`
 
 ### Requirement: A Codex revive with a message needs cross-session messaging
 

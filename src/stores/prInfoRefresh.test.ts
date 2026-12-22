@@ -82,7 +82,7 @@ describe("refreshPrInfoAction", () => {
     expect(entry.fetchedAt).toBeGreaterThanOrEqual(before);
   });
 
-  it("keeps previous data and stamps signal and fetchedAt on a rejected invoke", async () => {
+  it("A failed fetch keeps the pill and retries: keeps previous data and stamps signal and fetchedAt on a rejected invoke", async () => {
     const store = storeWithSession("pr:12");
     store.set(prInfoMapAtom, { s1: { data: PR_OPEN, fetchedAt: 111, signal: "none" } });
     invoke.mockRejectedValue(new Error("gh failed"));
@@ -104,7 +104,7 @@ describe("refreshPrInfoAction", () => {
     expect(entry.fetchedAt).toBe(5_000_000);
   });
 
-  it("caches a resolved PR with a different number under pr:12", async () => {
+  it("The worktree branch differs from Claude Code's branch: caches a resolved PR with a different number under pr:12", async () => {
     const store = storeWithSession("pr:12");
     store.set(prInfoMapAtom, { s1: { data: PR_OPEN, fetchedAt: 111, signal: "pr:12" } });
     const other = { ...PR_OPEN, number: 30, url: "u30" };
@@ -116,7 +116,7 @@ describe("refreshPrInfoAction", () => {
     expect(entry.fetchedAt).toBe(5_000_000);
   });
 
-  it("does not call invoke again while a refresh is pending", async () => {
+  it("No overlapping fetches: does not call invoke again while a refresh is pending", async () => {
     const store = storeWithSession("pr:12");
     const first = deferred<typeof PR_OPEN | null>();
     invoke.mockReturnValueOnce(first.promise);
@@ -127,7 +127,7 @@ describe("refreshPrInfoAction", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  it("records a MERGED PR when the signal is none", async () => {
+  it("The pull request merges or closes: records a MERGED PR when the signal is none", async () => {
     const store = storeWithSession("none");
     invoke.mockResolvedValue(PR_MERGED);
     await store.set(refreshPrInfoAction, "s1");
@@ -144,7 +144,7 @@ describe("refreshPrInfoAction", () => {
     expect(store.get(prInfoMapAtom)).toEqual({});
   });
 
-  it("setPrInfoFromShip writes the entry without invoking", () => {
+  it("Ship caches its PR without waiting for the status line: setPrInfoFromShip writes the entry without invoking", () => {
     const store = storeWithSession("pr:12");
     store.set(setPrInfoFromShip, { sessionId: "s1", prInfo: PR_OPEN });
     expect(invoke).not.toHaveBeenCalled();
@@ -155,7 +155,7 @@ describe("refreshPrInfoAction", () => {
     });
   });
 
-  it("an older in-flight refresh does not overwrite setPrInfoFromShip", async () => {
+  it("Out-of-order responses: an older in-flight refresh does not overwrite setPrInfoFromShip", async () => {
     const store = storeWithSession("pr:12");
     const pending = deferred<typeof PR_OPEN | null>();
     invoke.mockReturnValueOnce(pending.promise);

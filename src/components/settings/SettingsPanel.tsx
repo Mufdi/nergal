@@ -34,6 +34,7 @@ import { LinearIcon } from "@/components/icons/LinearIcon";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openShell } from "@tauri-apps/plugin-shell";
+import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 import { toastsAtom } from "@/stores/toast";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import { relaunchAfterFlush } from "@/lib/relaunchApp";
@@ -2570,14 +2571,7 @@ function ReleaseNotesMarkdown({ content }: { content: string }) {
       <Markdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: (props) => (
-            <a
-              {...props}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="text-primary hover:underline"
-            />
-          ),
+          a: ExternalMarkdownLink,
           h1: (props) => <h2 className="mb-1 mt-2 text-xs font-semibold" {...props} />,
           h2: (props) => <h3 className="mb-1 mt-2 text-xs font-semibold" {...props} />,
           h3: (props) => <h4 className="mb-1 mt-2 text-[11px] font-semibold" {...props} />,
@@ -2840,14 +2834,7 @@ function renderUpdateSupplementary({
                 <Markdown
                   remarkPlugins={[remarkGfm]}
                   components={{
-                    a: (props) => (
-                      <a
-                        {...props}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="text-primary hover:underline"
-                      />
-                    ),
+                    a: ExternalMarkdownLink,
                     h1: (props) => <h2 className="mb-1 mt-2 text-xs font-semibold" {...props} />,
                     h2: (props) => <h3 className="mb-1 mt-2 text-xs font-semibold" {...props} />,
                     h3: (props) => <h4 className="mb-1 mt-2 text-[11px] font-semibold" {...props} />,

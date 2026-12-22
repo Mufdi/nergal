@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { invoke } from "@/lib/tauri";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
+import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 
 interface TranscriptEntry {
   role: "human" | "assistant";
@@ -80,9 +81,9 @@ export function TranscriptViewer({ sessionId }: TranscriptViewerProps) {
                       );
                     }
                     return (
-                      <a href={href} className="text-accent underline" {...props}>
+                      <ExternalMarkdownLink {...props} href={href} className="text-accent underline">
                         {children}
-                      </a>
+                      </ExternalMarkdownLink>
                     );
                   },
                   code: ({ children }) => (

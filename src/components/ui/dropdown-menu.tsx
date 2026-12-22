@@ -11,12 +11,14 @@ export const MenuTrigger = MenuPrimitive.Trigger;
 export const ContextMenuRoot = ContextMenuPrimitive.Root;
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
-type MenuContentProps = ComponentProps<typeof MenuPrimitive.Popup>;
+type MenuContentProps = ComponentProps<typeof MenuPrimitive.Popup> & {
+  align?: ComponentProps<typeof MenuPrimitive.Positioner>["align"];
+};
 
-export function MenuContent({ className, onContextMenu, ...props }: MenuContentProps) {
+export function MenuContent({ className, align, onContextMenu, ...props }: MenuContentProps) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner sideOffset={4} className="z-[60] outline-none">
+      <MenuPrimitive.Positioner sideOffset={4} align={align} className="z-[60] outline-none">
         <MenuPrimitive.Popup
           data-slot="menu-content"
           className={cn(

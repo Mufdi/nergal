@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { EditorView, keymap } from "@codemirror/view";
-import { EditorState, type Text } from "@codemirror/state";
+import { Annotation, EditorState, Transaction } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import { syntaxHighlighting } from "@codemirror/language";
-import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
+import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 
 const nergalTheme = EditorView.theme({
   "&": {
@@ -36,7 +36,7 @@ import { html } from "@codemirror/lang-html";
 import { rust } from "@codemirror/lang-rust";
 import { searchKeymap } from "@codemirror/search";
 import { indentWithTab } from "@codemirror/commands";
-import { invoke } from "@/lib/tauri";
+import { attachFile, type FileHandle, type FileViewState } from "@/stores/fileAutosave";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 
 function getLanguageExtension(filePath: string) {
@@ -66,185 +66,147 @@ function getLanguageExtension(filePath: string) {
   }
 }
 
+const fromStore = Annotation.define<boolean>();
+
+function applyStoreText(view: EditorView, text: string) {
+  const current = view.state.doc.toString();
+  if (current === text) return;
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const column = head - line.from;
+  const scrollTop = view.scrollDOM.scrollTop;
+  const shortest = Math.min(current.length, text.length);
+  let start = 0;
+  while (start < shortest && current[start] === text[start]) start += 1;
+  let end = 0;
+  while (end < shortest - start && current[current.length - 1 - end] === text[text.length - 1 - end]) end += 1;
+  view.dispatch({
+    changes: { from: start, to: current.length - end, insert: text.slice(start, text.length - end) },
+    annotations: [fromStore.of(true), Transaction.addToHistory.of(false)],
+  });
+  const target = view.state.doc.line(Math.min(line.number, view.state.doc.lines));
+  view.dispatch({ selection: { anchor: Math.min(target.from + column, target.to) } });
+  view.scrollDOM.scrollTop = scrollTop;
+}
+
+const noticeButton =
+  "rounded border border-current/40 px-1.5 py-0.5 hover:bg-current/10 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-current";
+
 interface CodeEditorProps {
+  owner: string;
+  tabId: string;
   filePath: string;
   sessionId: string;
   readOnly?: boolean;
   /// 1-based line to reveal + select on open (deep-link `open-file?line=N`).
   gotoLine?: number | null;
-  onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = null, onDirtyChange }: CodeEditorProps) {
+export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false, gotoLine = null }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const propsRef = useRef({ filePath, sessionId, onDirtyChange });
-  propsRef.current = { filePath, sessionId, onDirtyChange };
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const handleRef = useRef<FileHandle | null>(null);
+  const [{ record, loadError }, setFile] = useState<FileViewState>({ record: null, loadError: null });
   const [saved, setSaved] = useState(false);
   const theme = useThemeName();
-  // Survives the destroy/recreate cycle triggered by a theme swap so the
-  // user doesn't lose unsaved edits when toggling v1-light <-> v1-dark.
-  // Keyed by file identity — when filePath/sessionId change we drop the
-  // stash and re-read from disk.
-  const docStashRef = useRef<{ key: string; doc: string } | null>(null);
-  // The disk content the edits are measured against. It outlives the view
-  // like the stash, so a rebuild for a theme or `gotoLine` change does not
-  // turn an edited buffer clean.
-  const baselineRef = useRef<{ key: string; doc: Text } | null>(null);
-  // Null until the first build reports, so a stale flag left in the tab store
-  // by an editor that unmounted with edits is corrected on mount.
-  const dirtyRef = useRef<boolean | null>(null);
+  const ready = record !== null;
 
-  function reportDirty(doc: Text) {
-    const baseline = baselineRef.current;
-    const dirty = baseline !== null && !doc.eq(baseline.doc);
-    if (dirty === dirtyRef.current) return;
-    dirtyRef.current = dirty;
-    propsRef.current.onDirtyChange?.(dirty);
-  }
-
-  function saveFromView(v: EditorView) {
+  function saveNow() {
     if (readOnly) return;
-    const { sessionId: sid, filePath: fp } = propsRef.current;
-    const written = v.state.doc;
-    const key = `${sid}::${fp}`;
-    invoke<string>("write_file_content", { sessionId: sid, path: fp, content: written.toString() })
-      .then(() => {
-        if (baselineRef.current?.key === key) {
-          baselineRef.current = { key, doc: written };
-          const current = viewRef.current;
-          if (current) reportDirty(current.state.doc);
-        }
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1500);
-      })
-      .catch((err) => {
-        console.error("[CodeEditor] save failed:", err);
-        setError(String(err));
-      });
+    void handleRef.current?.save().then((done) => {
+      if (!done) return;
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    });
   }
 
-  // The buffer and its edits die with the component, so the marker must too.
-  useEffect(() => () => {
-    if (dirtyRef.current) propsRef.current.onDirtyChange?.(false);
-  }, []);
+  // The text lives in the store, so a view rebuilt for a theme or `gotoLine` change loses nothing.
+  useEffect(() => {
+    const handle = attachFile({ owner, tabId, sessionId, path: filePath }, (state) => {
+      if (state.record && viewRef.current) applyStoreText(viewRef.current, state.record.text);
+      setFile(state);
+    });
+    handleRef.current = handle;
+    return () => handle.detach();
+  }, [owner, tabId, sessionId, filePath]);
 
   // Listen for global save event (from Ctrl+S when focus is NOT in editor)
   useEffect(() => {
-    function handler() {
-      const view = viewRef.current;
-      if (view) saveFromView(view);
-    }
-    document.addEventListener("nergal:save-file", handler);
-    return () => document.removeEventListener("nergal:save-file", handler);
+    document.addEventListener("nergal:save-file", saveNow);
+    return () => document.removeEventListener("nergal:save-file", saveNow);
   });
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
-
-    let cancelled = false;
-    const stashKey = `${sessionId}::${filePath}`;
-
-    // Destroy any leftover EditorView in the container
-    if (viewRef.current) {
-      viewRef.current.destroy();
-      viewRef.current = null;
-    }
+    if (!container || !ready) return;
     container.replaceChildren();
 
-    function buildView(content: string) {
-      if (cancelled || !container) return;
-      const saveKeymap = keymap.of([
-        {
-          key: "Mod-s",
-          run: (v) => {
-            saveFromView(v);
-            return true;
-          },
+    const saveKeymap = keymap.of([
+      {
+        key: "Mod-s",
+        run: () => {
+          saveNow();
+          return true;
         },
-      ]);
+      },
+    ]);
+    const state = EditorState.create({
+      doc: handleRef.current?.text() ?? "",
+      extensions: [
+        saveKeymap,
+        basicSetup,
+        popupTheme,
+        nergalTheme,
+        syntaxHighlighting(currentHighlightStyle()),
+        getLanguageExtension(filePath),
+        keymap.of([indentWithTab, ...searchKeymap]),
+        EditorView.editable.of(!readOnly),
+        EditorView.theme({
+          "&": { height: "100%", fontSize: "12px" },
+          ".cm-scroller": { overflow: "auto" },
+        }),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged || update.transactions.some((tr) => tr.annotation(fromStore))) return;
+          handleRef.current?.edit(update.state.doc.toString());
+        }),
+      ],
+    });
 
-      const state = EditorState.create({
-        doc: content,
-        extensions: [
-          saveKeymap,
-          basicSetup,
-          nergalTheme,
-          syntaxHighlighting(currentHighlightStyle()),
-          getLanguageExtension(filePath),
-          keymap.of([indentWithTab, ...searchKeymap]),
-          EditorView.editable.of(!readOnly),
-          EditorView.theme({
-            "&": { height: "100%", fontSize: "12px" },
-            ".cm-scroller": { overflow: "auto" },
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) reportDirty(update.state.doc);
-          }),
-        ],
+    const view = new EditorView({ state, parent: container });
+    viewRef.current = view;
+    if (appStore.get(focusZoneAtom) === "panel") view.focus();
+    if (gotoLine && gotoLine >= 1 && gotoLine <= view.state.doc.lines) {
+      const pos = view.state.doc.line(gotoLine).from;
+      view.dispatch({
+        selection: { anchor: pos },
+        effects: EditorView.scrollIntoView(pos, { y: "center" }),
       });
-
-      if (baselineRef.current?.key !== stashKey) {
-        baselineRef.current = { key: stashKey, doc: state.doc };
-      }
-      const view = new EditorView({ state, parent: container });
-      reportDirty(state.doc);
-      viewRef.current = view;
-      if (appStore.get(focusZoneAtom) === "panel") view.focus();
-      if (gotoLine && gotoLine >= 1 && gotoLine <= view.state.doc.lines) {
-        const pos = view.state.doc.line(gotoLine).from;
-        view.dispatch({
-          selection: { anchor: pos },
-          effects: EditorView.scrollIntoView(pos, { y: "center" }),
-        });
-      }
-      setLoading(false);
-    }
-
-    const stashed = docStashRef.current;
-    if (stashed && stashed.key === stashKey) {
-      docStashRef.current = null;
-      buildView(stashed.doc);
-    } else {
-      docStashRef.current = null;
-      invoke<string>("read_file_content", { sessionId, path: filePath })
-        .then((content) => buildView(content))
-        .catch((err) => {
-          if (!cancelled) {
-            setError(String(err));
-            setLoading(false);
-          }
-        });
     }
 
     return () => {
-      cancelled = true;
-      if (viewRef.current) {
-        docStashRef.current = {
-          key: stashKey,
-          doc: viewRef.current.state.doc.toString(),
-        };
-        viewRef.current.destroy();
-        viewRef.current = null;
-      }
+      view.destroy();
+      viewRef.current = null;
       container.replaceChildren();
     };
-  }, [filePath, sessionId, readOnly, theme, gotoLine]);
+  }, [ready, filePath, readOnly, theme, gotoLine]);
 
-  if (error) {
+  // The notice unmounts with the conflict, which would leave the focus on nothing.
+  function resolveConflict(how: "keepMine" | "loadDisk") {
+    void handleRef.current?.[how]();
+    viewRef.current?.focus();
+  }
+
+  if (loadError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-xs text-destructive">{error}</p>
+        <p className="text-xs text-destructive">{loadError}</p>
       </div>
     );
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      {loading && (
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
+      {!ready && (
         <div className="absolute inset-0 flex items-center justify-center bg-card px-6">
           <ProgressBar className="max-w-32" />
         </div>
@@ -254,7 +216,39 @@ export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = n
           Saved
         </div>
       )}
-      <div ref={containerRef} className="h-full w-full" />
+      {record?.conflict && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
+        >
+          <span>
+            {record.conflict.kind === "changed"
+              ? "This file changed on disk. Autosave is paused."
+              : "This file was deleted. Autosave is paused."}
+          </span>
+          <span className="flex gap-1">
+            <button type="button" className={noticeButton} onClick={() => resolveConflict("keepMine")}>
+              Keep mine
+            </button>
+            {record.conflict.kind === "changed" && (
+              <button type="button" className={noticeButton} onClick={() => resolveConflict("loadDisk")}>
+                Load disk version
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+      {record?.loadDiskError && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
+          Could not load the disk version: {record.loadDiskError}
+        </div>
+      )}
+      {record?.error && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
+          Not saved: {record.error}
+        </div>
+      )}
+      <div ref={containerRef} className="min-h-0 w-full flex-1" />
     </div>
   );
 }

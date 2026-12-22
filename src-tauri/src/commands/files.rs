@@ -522,6 +522,335 @@ pub(crate) fn save_file_as_is(
     Ok(file_path.to_string_lossy().to_string())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub(crate) enum SaveOutcome {
+    Written,
+    Changed { disk: String },
+    Missing,
+}
+
+#[tauri::command]
+pub(crate) async fn save_file_if_unchanged(
+    session_id: String,
+    path: String,
+    content: String,
+    expected: Option<String>,
+    target: Option<String>,
+    db: State<'_, SharedDb>,
+) -> Result<SaveOutcome, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let root = resolve_session_root(&db, &session_id)?;
+        let loaded = target.as_deref().map(std::path::Path::new);
+        save_if_unchanged(&root, &path, &content, expected.as_deref(), loaded)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn file_save_target(
+    session_id: String,
+    path: String,
+    db: State<'_, SharedDb>,
+) -> Result<String, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let root = resolve_session_root(&db, &session_id)?;
+        save_target(&root, &path)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "the path is not valid UTF-8".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes `content` only over `expected` (`None`: only where no file is), by renaming a complete
+/// temporary file over the target, so a failed write keeps the old content.
+pub(crate) fn save_if_unchanged(
+    root: &std::path::Path,
+    path: &str,
+    content: &str,
+    expected: Option<&str>,
+    loaded_target: Option<&std::path::Path>,
+) -> Result<SaveOutcome, String> {
+    let Some((base, target)) = resolve_save_target(root, path)? else {
+        return match expected {
+            Some(_) => Ok(SaveOutcome::Missing),
+            None => Err("the folder of the file no longer exists".into()),
+        };
+    };
+    refuse_change_to_protected(&base, std::path::Path::new(path), &target, loaded_target)?;
+    // Before the temporary file, so a conflict is reported in a folder that takes no new file.
+    let like = match check_disk(&target, expected)? {
+        DiskCheck::Stop(outcome) => return Ok(outcome),
+        DiskCheck::Proceed(meta) => meta,
+    };
+    let folder = target.parent().ok_or("the path has no parent folder")?;
+    #[cfg(target_os = "linux")]
+    let unnamed = save_unnamed(folder, &target, content, expected, like.as_ref())?;
+    #[cfg(not(target_os = "linux"))]
+    let unnamed: Option<SaveOutcome> = None;
+    let outcome = match unnamed {
+        Some(outcome) => outcome,
+        None => save_named(folder, &target, content, expected, like.as_ref())?,
+    };
+    if outcome == SaveOutcome::Written {
+        // The text is already in place; a failed folder sync is not a failed save.
+        let _ = crate::atomic_write::sync_dir(folder);
+    }
+    Ok(outcome)
+}
+
+/// Writes the text to a file without a name and names it only to publish it, so that `git add -A`
+/// never sees it and a killed app leaves nothing. `None` where the system cannot do that.
+#[cfg(target_os = "linux")]
+fn save_unnamed(
+    folder: &std::path::Path,
+    target: &std::path::Path,
+    content: &str,
+    expected: Option<&str>,
+    like: Option<&std::fs::Metadata>,
+) -> Result<Option<SaveOutcome>, String> {
+    let Some(file) =
+        crate::atomic_write::create_unnamed_synced(folder, content.as_bytes(), 0o666, like)
+            .map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    if let Some(outcome) = check_before_publish(target, expected)? {
+        return Ok(Some(outcome));
+    }
+    // Without /proc the descriptor cannot be named: ENOENT.
+    let unsupported = |e: &std::io::Error| {
+        crate::atomic_write::is_link_unsupported(e) || e.kind() == std::io::ErrorKind::NotFound
+    };
+    if expected.is_none() {
+        return match crate::atomic_write::link_unnamed(&file, target) {
+            Ok(()) => Ok(Some(SaveOutcome::Written)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => taken(target, &e).map(Some),
+            Err(e) if unsupported(&e) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        };
+    }
+    let temp = TempFile::name_in(folder);
+    match crate::atomic_write::link_unnamed(&file, &temp.0) {
+        Ok(()) => {}
+        Err(e) if unsupported(&e) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    }
+    std::fs::rename(&temp.0, target).map_err(|e| e.to_string())?;
+    Ok(Some(SaveOutcome::Written))
+}
+
+fn save_named(
+    folder: &std::path::Path,
+    target: &std::path::Path,
+    content: &str,
+    expected: Option<&str>,
+    like: Option<&std::fs::Metadata>,
+) -> Result<SaveOutcome, String> {
+    let temp = TempFile::name_in(folder);
+    crate::atomic_write::create_synced(&temp.0, content.as_bytes(), 0o666, like)
+        .map_err(|e| e.to_string())?;
+    if let Some(outcome) = check_before_publish(target, expected)? {
+        return Ok(outcome);
+    }
+    if expected.is_some() {
+        std::fs::rename(&temp.0, target).map_err(|e| e.to_string())?;
+        return Ok(SaveOutcome::Written);
+    }
+    publish_new(&temp.0, target, content)
+}
+
+/// Compares again, now that only the publish is left: writing and syncing take long enough for
+/// another writer to get in.
+fn check_before_publish(
+    target: &std::path::Path,
+    expected: Option<&str>,
+) -> Result<Option<SaveOutcome>, String> {
+    if let DiskCheck::Stop(outcome) = check_disk(target, expected)? {
+        return Ok(Some(outcome));
+    }
+    if expected.is_some() {
+        // A rename ignores a read-only target; opening it for writing does not.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(target)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(None)
+}
+
+pub(crate) fn save_target(
+    root: &std::path::Path,
+    path: &str,
+) -> Result<std::path::PathBuf, String> {
+    resolve_save_target(root, path)?
+        .map(|(_, target)| target)
+        .ok_or_else(|| "the folder of the file no longer exists".into())
+}
+
+/// The resolved root and the file a save writes: links are followed, also dangling ones, and the end
+/// of the chain has to be inside the root. `None` when its folder does not exist.
+fn resolve_save_target(
+    root: &std::path::Path,
+    path: &str,
+) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, String> {
+    const LINK_LIMIT: usize = 40;
+
+    let mut cursor = crate::fs_guard::resolve_within_base(root, path)?;
+    let base = dunce::canonicalize(root)
+        .map_err(|e| format!("failed to resolve session directory: {e}"))?;
+
+    for _ in 0..LINK_LIMIT {
+        let (Some(parent), Some(name)) = (cursor.parent(), cursor.file_name()) else {
+            return Err("path escapes the session directory".into());
+        };
+        // The folder is resolved by the OS, because a link target may climb with `..`.
+        let folder = match dunce::canonicalize(parent) {
+            Ok(folder) => folder,
+            Err(e) if is_gone(&e) => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let candidate = folder.join(name);
+        match std::fs::read_link(&candidate) {
+            Ok(link) => cursor = folder.join(link),
+            Err(_) => {
+                if !candidate.starts_with(&base) {
+                    return Err("path escapes the session directory".into());
+                }
+                return Ok(Some((base, candidate)));
+            }
+        }
+    }
+    Err("too many symbolic links".into())
+}
+
+/// A link put in place after the tab read the file must not carry its text into git or into the
+/// configuration of an agent. `loaded` is the file that read came from; without it, the requested
+/// path taken as free of links.
+fn refuse_change_to_protected(
+    base: &std::path::Path,
+    requested: &std::path::Path,
+    target: &std::path::Path,
+    loaded: Option<&std::path::Path>,
+) -> Result<(), String> {
+    use crate::ctl::confine::{is_agent_config, is_git_internal};
+
+    // Only below the root: a worktree root may itself sit under `.claude`.
+    let below = target.strip_prefix(base).unwrap_or(target);
+    if !is_git_internal(below) && !is_agent_config(below) {
+        return Ok(());
+    }
+    let unlinked = || {
+        // As the caller spelled it below the root: resolving it would follow the links in question.
+        let spelled = if requested.is_absolute() {
+            requested
+                .ancestors()
+                .find(|a| dunce::canonicalize(a).is_ok_and(|folder| folder == base))
+                .and_then(|root| requested.strip_prefix(root).ok())
+                .unwrap_or(std::path::Path::new(""))
+        } else {
+            requested
+        };
+        base.join(spelled)
+    };
+    if loaded != Some(target) && unlinked() != target {
+        return Err("the file is now a link to a protected file".into());
+    }
+    Ok(())
+}
+
+fn is_gone(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
+enum DiskCheck {
+    Proceed(Option<std::fs::Metadata>),
+    Stop(SaveOutcome),
+}
+
+fn check_disk(target: &std::path::Path, expected: Option<&str>) -> Result<DiskCheck, String> {
+    let disk = read_disk(target)?;
+    Ok(match (disk, expected) {
+        (None, None) => DiskCheck::Proceed(None),
+        (None, Some(_)) => DiskCheck::Stop(SaveOutcome::Missing),
+        (Some((text, meta)), Some(expected)) if text == expected => DiskCheck::Proceed(Some(meta)),
+        (Some((disk, _)), _) => DiskCheck::Stop(SaveOutcome::Changed { disk }),
+    })
+}
+
+fn read_disk(target: &std::path::Path) -> Result<Option<(String, std::fs::Metadata)>, String> {
+    let meta = match std::fs::metadata(target) {
+        Ok(meta) => meta,
+        Err(e) if is_gone(&e) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    // Reading a FIFO would block for ever.
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    let bytes = match std::fs::read(target) {
+        Ok(bytes) => bytes,
+        Err(e) if is_gone(&e) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let text = String::from_utf8(bytes).map_err(|_| "the file on disk is not valid UTF-8 text")?;
+    Ok(Some((text, meta)))
+}
+
+/// Puts the temporary file under a name that must still be free.
+fn publish_new(
+    temp: &std::path::Path,
+    target: &std::path::Path,
+    content: &str,
+) -> Result<SaveOutcome, String> {
+    // A hard link never replaces, unlike a rename. Where the filesystem has no hard links, an
+    // exclusive create keeps that guarantee.
+    let published = std::fs::hard_link(temp, target).or_else(|e| {
+        if !crate::atomic_write::is_link_unsupported(&e) {
+            return Err(e);
+        }
+        crate::atomic_write::create_synced(target, content.as_bytes(), 0o666, None)
+    });
+    match published {
+        Ok(()) => Ok(SaveOutcome::Written),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => taken(target, &e),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn taken(target: &std::path::Path, error: &std::io::Error) -> Result<SaveOutcome, String> {
+    match read_disk(target)? {
+        Some((disk, _)) => Ok(SaveOutcome::Changed { disk }),
+        None => Err(error.to_string()),
+    }
+}
+
+/// Removed on drop; after a rename the name is already gone.
+struct TempFile(std::path::PathBuf);
+
+impl TempFile {
+    fn name_in(folder: &std::path::Path) -> Self {
+        Self(folder.join(format!(
+            ".nergal-save-{}.tmp",
+            uuid::Uuid::new_v4().simple()
+        )))
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// A subdirectory of the vault must stay relative and inside it: `Path::join` with an absolute
 /// argument would replace the vault root.
 pub(crate) fn validate_vault_subdir(subdir: &str) -> Result<(), String> {
@@ -657,3 +986,11 @@ mod files_review_tests;
 #[cfg(test)]
 #[path = "files_webview_tests.rs"]
 mod files_webview_tests;
+
+#[cfg(test)]
+#[path = "files_autosave_tests.rs"]
+mod files_autosave_tests;
+
+#[cfg(all(test, unix))]
+#[path = "files_autosave_links_tests.rs"]
+mod files_autosave_links_tests;

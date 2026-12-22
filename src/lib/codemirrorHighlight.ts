@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 
-/// Without it CodeMirror gives its popups a light background under the text color of the app theme.
+/// Without it CodeMirror gives its popups and panels a light background under the text color of the app theme.
 export const popupTheme = EditorView.theme({
   ".cm-tooltip": {
     backgroundColor: "var(--popover)",
@@ -15,7 +15,18 @@ export const popupTheme = EditorView.theme({
     backgroundColor: "var(--secondary)",
     color: "var(--foreground)",
   },
-  ".cm-completionMatchedText": { color: "var(--primary)", textDecoration: "none" },
+  ".cm-completionMatchedText": { fontWeight: "bold", textDecoration: "none" },
+  ".cm-panels": {
+    backgroundColor: "var(--popover)",
+    color: "var(--popover-foreground)",
+    borderColor: "var(--border)",
+  },
+  ".cm-panels .cm-textfield, .cm-panels .cm-button": {
+    backgroundColor: "var(--secondary)",
+    backgroundImage: "none",
+    color: "var(--foreground)",
+    border: "1px solid var(--border)",
+  },
 });
 
 // Light variant tuned for nergal's white card surface (`v1-light`).

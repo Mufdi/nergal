@@ -100,5 +100,5 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 - [x] 10.1 Test (Red): "Worktree and resume requests stay visible beside the dock", against a pure helper in `src/lib/browser/` that gives the side beside the dock from the visible child count (left with one or more, right with none) and the request card class it yields (`left-3` / `right-3`); "Toasts stay visible beside the dock" stays green with `toasterPosition` derived from the same helper.
 - [x] 10.2 `toasterPosition.ts` derives from the helper; `WorktreeGate.tsx` reads `browserChildVisibleAtom` and places its card with the helper's class instead of the fixed `right-3`.
-- [ ] 10.3 Re-check on the installed app: with a page open in the dock, a worktree request and a resume request from an agent show at the bottom-left, uncovered; with the browser closed they show at the bottom-right.
+- [x] 10.3 Re-check on the installed app: with a page open in the dock, a worktree request and a resume request from an agent show at the bottom-left, uncovered; with the browser closed they show at the bottom-right.
 

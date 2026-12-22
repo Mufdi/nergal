@@ -152,3 +152,13 @@ Verify round 1 (same review as foundation round 3): VER1-2/VER1-4 fixed test-fir
 - VW3 fixes: `FocusEvent::DialogClosed` (HostHoldingPage -> Page + RestoreFocus via run_focus, honors window_active), `release_page_focus` command + ledger row, hold true only from Page. Full check: cargo test 4840/0/6, clippy clean (pre-existing manifest warning), fmt clean, tsc clean, vitest 2738. Locks intact.
 
 Close gates 2026-12-21 (HEAD 76ad82b6, after the batch-wide comment audit): `cargo clippy --all-targets -- -D warnings` clean (only the pre-existing unused `pulldown-cmark` notice), `cargo test` 4840 passed / 0 failed / 6 ignored, `cargo fmt --check` clean; `npx tsc --noEmit` clean; `pnpm test` 315 files, 2749 tests passed; `openspec validate` valid for all 12 batch changes. Comment audit over the whole batch diff: 44 WHAT comment lines removed in 25 files (76ad82b6, comment-only); 6 WHAT-leaning lines in locked test files kept (locks untouched). Path scan of the diff and change dirs: no real machine path (only placeholder paths such as `/home/u/proj` in deep-link scenarios and protected-root names in policy prose). Voseo sweep: 0 hits. Locks: 273/273 hashes match.
+
+## Revision 7 re-check (task 10.3), deb14 at 8c85b6c8, 2026-12-21
+
+- A real Codex session called `request_session_resume`; with the Browser panel showing its landing view (no page) the "Worktree request" card sat at the bottom-right.
+- After opening a local page in the dock with the request still pending, the same card moved to the bottom-left at once and stayed fully visible; the page filled the dock slot. Worktree and resume requests render in the same card element, so one request kind covers both. Request denied afterwards with `nergal ctl worktree.deny`.
+
+## Close-check decisions for task 9.4 rows (Revision 6)
+
+- W7 palette clause: a control run on deb13 with no browser at all gave the same `focus_zone` `terminal` after `Ctrl+K` then `Esc`; dismissing the palette sends focus to the terminal on purpose (`CommandPalette.tsx`). The row now expects the terminal; the page did not take focus: PASS.
+- W10: from the page, `Ctrl+Shift+0` toggled dock and floating with the page in the new slot; from the URL bar and the reload button it did nothing, as the replaced requirement states: PASS.

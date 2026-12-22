@@ -50,6 +50,7 @@ pub fn protected_roots_from(dirs: &ConfinementDirs) -> Vec<PathBuf> {
         home.join(".nergal-active"),
     ]
     .iter()
+    .filter(|root| !root.as_os_str().is_empty())
     .map(|root| canonical_or_lexical(root))
     .collect()
 }

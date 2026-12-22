@@ -368,6 +368,15 @@ pub fn gui_pid_dir() -> io::Result<PathBuf> {
     }
 }
 
+/// Non-POSIX targets talk over named pipes and have no IPC directory.
+#[cfg(not(unix))]
+pub fn ipc_dir() -> io::Result<PathBuf> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no IPC directory on this platform",
+    ))
+}
+
 // ── IPC lockfile (concurrent same-uid instance guard) ────────────────────────
 
 /// Exclusive `flock` on `<ipc_dir>/nergal.lock`. Held by the live GUI

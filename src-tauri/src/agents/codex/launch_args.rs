@@ -61,5 +61,5 @@ pub(crate) fn codex_launch_args(
 }
 
 #[cfg(test)]
-#[path = "update_plan_flag_tests.rs"]
+#[path = "launch_args_tests.rs"]
 mod tests;

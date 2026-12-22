@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use super::update_plan_flag::{codex_config_text, update_check_choice};
+use super::launch_args::{codex_config_text, update_check_choice};
 use crate::platform_spawn::NoWindow;
 
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/openai/codex/releases/latest";
@@ -86,7 +86,8 @@ async fn fetch_latest_tag() -> Result<String, String> {
     }
     serde_json::from_slice::<Release>(&body)
         .map(|release| release.tag_name)
-        .map_err(|e| e.to_string())
+        // The serde error quotes the remote value, up to the whole body.
+        .map_err(|_| "unreadable release answer".to_string())
 }
 
 #[tauri::command]

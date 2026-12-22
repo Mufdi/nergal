@@ -1,3 +1,3 @@
-f70318203a7221ef9165274317e75a1903a3c3f5  src-tauri/src/agents/codex/update_plan_flag_tests.rs
+f70318203a7221ef9165274317e75a1903a3c3f5  src-tauri/src/agents/codex/launch_args_tests.rs
 4514fd515888d46002711b996201ae8b56dbcb1f  src-tauri/src/agents/codex/update_check_tests.rs
 af32e02a72940bd6e00733746a3d93aac99472a3  src/lib/codexUpdateNotice.test.ts

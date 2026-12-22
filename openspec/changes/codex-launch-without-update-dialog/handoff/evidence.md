@@ -84,3 +84,7 @@ Not verified: no test mounts `App`, so the call of 4.3 is checked only by readin
 | `pnpm build` | exit 0, `built in 8.77s` |
 
 One run for both changes and the FRI-714 follow-up, on the same tree.
+
+## Review fixes
+
+`update_plan_flag.rs` and its test file are now `launch_args.rs` and `launch_args_tests.rs`; the sections above use the old names. The test content did not change. See `REVIEW.md` for the findings.

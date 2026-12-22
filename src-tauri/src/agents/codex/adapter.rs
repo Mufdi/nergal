@@ -261,7 +261,7 @@ fn supports_no_daemon(version: Option<&str>) -> bool {
 }
 
 /// Mode and permission args of `codex`, without the launch prompt (it travels out of band) and
-/// without the leading config pair that `codex_launch_args` prepends. The
+/// without the leading config pairs that `codex_launch_args` prepends. The
 /// preset only applies to a fresh launch: `resume` reuses the stored session's.
 pub(super) fn codex_args(
     resume_from: Option<&str>,
@@ -395,11 +395,11 @@ impl AgentAdapter for CodexAdapter {
             .map(|opts| opts.permission_preset)
             .unwrap_or_default();
         let version = self.version.lock().clone();
-        let args = super::update_plan_flag::codex_launch_args(
+        let args = super::launch_args::codex_launch_args(
             ctx.resume_from,
             preset,
             version.as_deref(),
-            super::update_plan_flag::codex_config_text().as_deref(),
+            super::launch_args::codex_config_text().as_deref(),
         );
         // Codex takes the prompt as a positional `[PROMPT]` arg, which the
         // `resume` subcommand reinterprets as a session id — so the preamble

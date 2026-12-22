@@ -19,6 +19,7 @@
 
 pub mod adapter;
 pub mod hook_trust;
+pub mod launch_args;
 pub mod launch_rename;
 pub mod plan_tasks;
 pub mod rollout_resolver;
@@ -27,7 +28,6 @@ pub mod setup;
 pub mod thread_watch;
 pub mod transcript;
 pub mod update_check;
-pub mod update_plan_flag;
 
 pub use adapter::CodexAdapter;
 

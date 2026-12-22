@@ -85,9 +85,9 @@ src-tauri/src/                    # Rust backend
 
 ## Tauri upgrades: browser pages
 
-The browser panel depends on tauri internals that can change in any minor release. Every bump of `tauri`, `tauri-runtime-wry` or `wry` re-checks these items before it merges:
+The browser panel depends on tauri internals that can change in any minor release. Every bump of `tauri`, `tauri-runtime-wry` or `wry` re-checks these items before it merges (tauri 2.13 and wry 0.58 move to GTK bindings 0.19 and `webkit2gtk` 3, so taking them is a port of this seam, not a bump):
 
-- `unstable` stays in `[dependencies] tauri`. Without it the main webview is built as window content, and tauri's undecorated resize handler (`tauri-runtime-wry/src/undecorated_resizing.rs`) unwraps `parent().parent()` as a `gtk::Window`. The host sits inside our `gtk::Overlay`, so that unwrap aborts the app on the first left click. A guard test fails if `unstable` leaves the dependency.
+- `unstable` stays in `[dependencies] tauri`. With it the main webview is built as a window child, and tauri's undecorated resize handler (`tauri-runtime-wry/src/undecorated_resizing.rs`) is attached only to window-content webviews. Up to tauri 2.11 that handler unwrapped `parent().parent()` as a `gtk::Window`, which aborted the app on the first left click because the host sits inside our `gtk::Overlay`; 2.12 resolves the toplevel instead. Running without the feature is untested. A guard test fails if `unstable` leaves the dependency.
 - `webkit2gtk` in `src-tauri/Cargo.toml` matches the version wry uses (see `Cargo.lock`), so the app links one WebKit build.
 - Pages stay raw WebKit views. Tauri injects its IPC into every webview it creates, and `plugin:__TAURI_CHANNEL__|fetch` skips the ACL (`tauri/src/webview/mod.rs`, marked for removal in tauri v3). If a release removes that exemption or adds per-webview IPC opt-out, re-evaluate `add_child`. If a release fixes child bounds on Linux, re-evaluate the overlay shim.
 - Walk after the bump: open a page, click and type in it, drag a window edge, and check that `window.__TAURI_INTERNALS__` is undefined in the page's console.

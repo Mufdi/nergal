@@ -8,6 +8,7 @@ import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "sileo";
+import { TERMINAL_FULLSCREEN_CLASS } from "./terminalFullscreenClass";
 import { TerminalManager } from "@/components/terminal/TerminalManager";
 import { QuakeTerminal } from "@/components/quake/QuakeTerminal";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -423,7 +424,7 @@ export function Workspace() {
               <div
                 className={
                   terminalFullscreen
-                    ? "fixed inset-0 z-[60] overflow-hidden bg-terminal-surface p-2"
+                    ? TERMINAL_FULLSCREEN_CLASS
                     : "flex-1 min-h-0 overflow-visible"
                 }
                 data-focus-zone="terminal"

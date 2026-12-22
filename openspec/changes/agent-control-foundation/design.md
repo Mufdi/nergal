@@ -383,6 +383,18 @@ Migration `037_agent_activity.sql` adds the table and index from the spec. `ctl/
 - Exempt any `role="dialog"` from the router: every other dialog would change its Tab behaviour in the same change, without a walk of each.
 - Store an empty string in Rust for empty args: rows already in the log would keep `{}`, and the frontend would still need the check.
 
+## Revision 6: The confirmation shows over the fullscreen terminal
+
+**What changed.** The close checks of 2026-12-21 found that a confirmation raised while the terminal fills the window stays invisible: the fullscreen terminal layer sits at `z-[60]` and every dialog of `ui/dialog.tsx` (the confirmation, Settings, the palette) at `z-50`, so the call waits unseen until it times out. Leaving fullscreen showed the dialog at once.
+
+**Decisions.**
+- The fullscreen terminal layer moves to `z-[48]`: above the quake overlay (`z-[45]`, `QuakeTerminal.tsx`), Zen and the browser host (`z-40`), and below the dialog layer (`z-50`). Every modal of the app then shows over the fullscreen terminal, the Settings panel and the palette included, which had the same gap before this batch. The worktree gate and the which-key popover (`z-[60]`) keep showing over it.
+- The class lives in a small module next to `Workspace.tsx`, so a test can compare its layer with the dialog layer read from `ui/dialog.tsx`.
+
+**Alternatives considered.**
+- Raise the dialog layer above `z-[60]`: the select and menu positioners (`z-[60]`, `ui/select.tsx`, `ui/dropdown-menu.tsx`) open inside dialogs and would fall behind them.
+- Leave fullscreen when a confirmation opens: the user loses the layout for a dialog they may deny, and the other modals keep the gap.
+
 ## Open Questions
 
 - Confirm with the user that turning a switch on through `ctl` always asks for one click (D5). The settled decision allows an agent to turn agent control on "when the user explicitly asks"; this design keeps a confirmation on top. Reversible. (Settled by the user on 2026-12-12: always one click; kept as is.)

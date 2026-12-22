@@ -41,3 +41,4 @@ e1bf9c83d726016ed6d9c44f809201e1bd103683  src/lib/browser/dialogFocus.test.ts
 b5caf5891472be2b1a0f0b04309632c26257ac51  src/lib/browser/dialogFocusOrder.test.ts
 531dbd954e695549e4a8e6afcef7a0bd862297d5  src/hooks/tabRoute.test.ts
 af51d3ee88513c0fb5f47c73765b0398bc35bbf0  src/stores/agentActivityArgs.test.ts
+7d16278716a4f92ee8290b9941aca6c7e43bb2ea  src/components/layout/terminalFullscreenClass.test.ts

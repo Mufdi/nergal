@@ -21,6 +21,30 @@
       "ts": "2026-12-22",
       "type": "validated",
       "note": "The user confirmed the build after the review cap (5 rounds, last verdict REVISE, both findings fixed and not re-reviewed)"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T20:01:29",
+      "iprev_rounds": 5,
+      "iprev_round1": {
+        "critical": 1,
+        "high": 0,
+        "medium": 3,
+        "low": 1
+      },
+      "iprev_final_verdict": "CONVERGE",
+      "important_findings": {
+        "adversarial": 1,
+        "security": 0,
+        "verify": 0
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "adversarial slim, effort medium (1st of the trial); no mutation run."
     }
   ],
   "risk_tier": "critical",

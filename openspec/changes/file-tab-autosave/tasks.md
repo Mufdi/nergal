@@ -57,4 +57,4 @@
 
 - [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
 - [x] 8.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 8.3 Walk on the rendered app: type and pause, change tab and session at once, change the file from a shell under an edit and use both buttons, make the file read-only, close and quit right after typing, quit during a conflict and find the copy
+- [x] 8.3 Walk on the rendered app: type and pause, change tab and session at once, change the file from a shell under an edit and use both buttons, make the file read-only, close and quit right after typing, quit during a conflict and find the copy

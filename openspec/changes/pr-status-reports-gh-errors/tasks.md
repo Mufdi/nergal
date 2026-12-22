@@ -41,4 +41,4 @@
 
 - [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
 - [x] 7.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 7.3 Walk on the rendered app: a session with an open PR shows its CI badge, and switching to another session never shows it there
+- [x] 7.3 Walk on the rendered app: a session with an open PR shows its CI badge, and switching to another session never shows it there

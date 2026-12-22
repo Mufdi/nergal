@@ -13,6 +13,29 @@
       "ts": "2026-12-22",
       "type": "validated",
       "note": "iprev APPROVED round 2; the open low fixed and plan-gate PASS"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T20:01:29",
+      "iprev_rounds": 2,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 0,
+        "medium": 2,
+        "low": 6
+      },
+      "iprev_final_verdict": "APPROVED",
+      "important_findings": {
+        "adversarial": 0,
+        "security": 0
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "adversarial full input (2nd of the trial), it also covered the FRI-714 follow-up; no mutation run."
     }
   ],
   "risk_tier": "medium",

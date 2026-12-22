@@ -88,3 +88,7 @@ One run for both changes and the FRI-714 follow-up, on the same tree.
 ## Review fixes
 
 `update_plan_flag.rs` and its test file are now `launch_args.rs` and `launch_args_tests.rs`; the sections above use the old names. The test content did not change. See `REVIEW.md` for the findings.
+
+## Walk of task 6.3 (2026-12-22, build of 571840aa)
+
+PASS with Codex 0.178.0 while 0.179.0 was the latest: a new session started without the update dialog and answered its first prompt, and one toast named the new release. A second session raised no second toast. With Codex 0.179.0 installed there was no toast.

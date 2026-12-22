@@ -25,3 +25,11 @@ Verdict: PASS after two fix rounds. The findings with their ids and verdicts are
 ## Orchestrator
 
 - [Fixed] A copy that failed at exit and succeeded on the retry was marked as announced, so nobody would have heard of it.
+
+## Frontend (sonnet, on the rendered app): FAIL, then fixed
+
+- [Important, fixed] `Keep mine` and `Load disk version` left the keyboard nowhere; the editor takes the focus.
+- [Important, fixed] The discard dialog did not name the file, and a stray Enter confirmed it. It names the file and needs a click or Ctrl+Enter.
+- [Important, fixed in part] The recovery toasts showed the file and the button only on hover. The file is now in the title; the button still needs a hover, because the toast library never keeps a toast open.
+- [Nit, fixed] The dot shows the close icon with the keyboard focus; long paths wrap; `Copy text` confirms with `Copied`.
+- [Nit, accepted] `Show copy` keeps its label for several files, as the spec says.

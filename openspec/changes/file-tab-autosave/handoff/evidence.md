@@ -182,3 +182,19 @@ test result: ok. 5043 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; f
 - VER3-1: a path that leads to itself without any link is not refused.
 - Checks: `tsc`, `pnpm test` (2975 passed), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (5045 passed, 6 ignored) all exit 0.
 - Not verified: none of the fixes was checked in the running app.
+
+## Walk (2026-12-22, release build, two rounds)
+
+Round 1 (build of 39840892): 15 checks PASS, 3 defects, all fixed in 571840aa. `Show copy` opened nothing on a host with a broken `file:` handler; a click outside a menu left the keyboard nowhere (FRI-713); the yellow notice read at 1.45:1 in the light theme.
+
+Round 2 (build of 571840aa): all PASS. Pause, tab change, session change, close and quit right after typing save the file; both conflict buttons, the deleted file, the read-only file and CRLF behave as specified; quitting in conflict leaves a copy and one toast, and `Show copy` opens the folder; notices read at 13.8:1 or better in both themes; a file opened through a link that existed before saves. A path swapped for a link to `.git/info/exclude` was refused by the root rule, because the session was a worktree; the git rule itself is covered by tests only.
+
+## Frontend review fixes
+
+- `Keep mine` and `Load disk version` give the editor the focus.
+- The discard dialog shows the escaped file name and does not confirm with plain Enter.
+- Recovery toast titles carry the file name or the count; the description keeps the paths; `Copy text` confirms with a `Copied` toast.
+- The close button of a tab shows the close icon and a ring under keyboard focus.
+- Editor notices wrap long paths.
+- `tsc --noEmit`: exit 0. `pnpm test`: 341 files, 2987 tests passed. `openspec validate`: valid.
+- Not checked in the running app: focus, toast layout and the focus ring.

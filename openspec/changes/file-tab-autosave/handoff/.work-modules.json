@@ -17,10 +17,34 @@
       "ts": "2026-12-22",
       "type": "validated",
       "note": "iprev APPROVED round 5 (autosave design); both lows fixed, plan-gate PASS"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T20:01:29",
+      "iprev_rounds": 5,
+      "iprev_round1": {
+        "critical": 1,
+        "high": 1,
+        "medium": 3,
+        "low": 1
+      },
+      "iprev_final_verdict": "APPROVED",
+      "important_findings": {
+        "adversarial": 2,
+        "security": 2,
+        "verify": 1
+      },
+      "plan_covered_no": 5,
+      "walk_rounds": 2,
+      "walk_defects": 3,
+      "red_conflicts": 0,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "adversarial slim, effort medium (3rd of the trial); the verify finding was a regression of the first security fix; walk_defects = dead Show copy button, focus lost after a click outside a menu (FRI-713), notice contrast; no mutation run."
     }
   ],
   "risk_tier": "critical",
-  "spec_target": "tab-system",
+  "spec_target": "tab-system, session-fs-access",
   "tracker": {
     "system": "linear",
     "id": "FRI-712",

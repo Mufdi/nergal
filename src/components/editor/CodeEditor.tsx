@@ -189,6 +189,12 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
     };
   }, [ready, filePath, readOnly, theme, gotoLine]);
 
+  // The notice unmounts with the conflict, which would leave the focus on nothing.
+  function resolveConflict(how: "keepMine" | "loadDisk") {
+    void handleRef.current?.[how]();
+    viewRef.current?.focus();
+  }
+
   if (loadError) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -212,7 +218,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
       {record?.conflict && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-foreground"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
         >
           <span>
             {record.conflict.kind === "changed"
@@ -220,11 +226,11 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
               : "This file was deleted. Autosave is paused."}
           </span>
           <span className="flex gap-1">
-            <button type="button" className={noticeButton} onClick={() => handleRef.current?.keepMine()}>
+            <button type="button" className={noticeButton} onClick={() => resolveConflict("keepMine")}>
               Keep mine
             </button>
             {record.conflict.kind === "changed" && (
-              <button type="button" className={noticeButton} onClick={() => handleRef.current?.loadDisk()}>
+              <button type="button" className={noticeButton} onClick={() => resolveConflict("loadDisk")}>
                 Load disk version
               </button>
             )}
@@ -232,12 +238,12 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
         </div>
       )}
       {record?.loadDiskError && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground">
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
           Could not load the disk version: {record.loadDiskError}
         </div>
       )}
       {record?.error && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground">
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
           Not saved: {record.error}
         </div>
       )}

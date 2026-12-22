@@ -24,8 +24,8 @@ export function announceRecovered(paths: string[]): void {
   recovered = [...recovered, ...paths];
   appStore.set(toastsAtom, {
     id: "recovery-saved",
-    message: "Unsaved text recovered",
-    description: summarize(recovered),
+    message: `Unsaved text recovered: ${summarize(recovered)}`,
+    description: recovered.join(", "),
     type: "info",
     duration: null,
     literalTitle: true,
@@ -74,10 +74,11 @@ export function addFailedCopies(items: [string, RecoveryItem][]): void {
 
 function showFailed(): void {
   if (failed.size === 0) return;
+  const paths = [...failed.values()].map((item) => item.path);
   appStore.set(toastsAtom, {
     id: "recovery-failed",
-    message: "Could not save a recovery copy",
-    description: summarize([...failed.values()].map((item) => item.path)),
+    message: `Could not save a recovery copy: ${summarize(paths)}`,
+    description: paths.join(", "),
     type: "error",
     duration: null,
     literalTitle: true,
@@ -97,6 +98,7 @@ async function copyFailedText(): Promise<void> {
     for (const [key, item] of items) {
       if (failed.get(key) === item) failed.delete(key);
     }
+    appStore.set(toastsAtom, { message: "Copied", type: "success", skipHistory: true });
   } catch (err) {
     console.error("[recovery] copy to clipboard failed:", err);
     showFailed();

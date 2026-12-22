@@ -27,4 +27,4 @@
 
 - [x] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
 - [x] 6.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 6.3 Manual, with an installed Codex older than the latest release: a new Codex session starts with its prompt and shows no update dialog, and the toast appears
+- [x] 6.3 Manual, with an installed Codex older than the latest release: a new Codex session starts with its prompt and shows no update dialog, and the toast appears

@@ -9,6 +9,7 @@ import { pinnedNotesMapAtom } from "./pinnedNotes";
 import { toastsAtom } from "./toast";
 import { discardFile, hasUnsavedFile, saveFile } from "./fileAutosave";
 import { confirm } from "@/lib/confirm";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession" | "agentactivity";
 
@@ -246,8 +247,12 @@ async function closeFileTab(get: Getter, set: Setter, sessionId: string, tabId: 
   }
   if (askingDiscard || !get(tabStateMapAtom)[sessionId]?.tabs.some((t) => t.id === tabId)) return;
   askingDiscard = true;
+  const label = get(tabStateMapAtom)[sessionId]?.tabs.find((t) => t.id === tabId)?.label ?? "";
   const discard = await confirm({
     title: "Discard unsaved changes?",
+    body: escapeHtml(label),
+    // The question can arrive seconds after the request, while the user is still typing.
+    enterConfirms: false,
     confirmLabel: "Discard",
     cancelLabel: "Cancel",
     kind: "warning",

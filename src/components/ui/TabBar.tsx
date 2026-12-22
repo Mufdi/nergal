@@ -321,13 +321,13 @@ function TabItem({
               onClose();
             }}
             className={cn(
-              "group/close flex size-4 items-center justify-center rounded hover:bg-secondary",
-              !tab.dirty && "opacity-0 transition-opacity group-hover:opacity-100",
+              "group/close flex size-4 items-center justify-center rounded hover:bg-secondary focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring",
+              !tab.dirty && "opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100",
             )}
             aria-label={`Close ${tab.label}`}
           >
-            {tab.dirty && <span className="block size-1 rounded-full bg-foreground group-hover/close:hidden" />}
-            <X size={10} className={cn(tab.dirty && "hidden group-hover/close:block")} />
+            {tab.dirty && <span className="block size-1 rounded-full bg-foreground group-hover/close:hidden group-focus/close:hidden" />}
+            <X size={10} className={cn(tab.dirty && "hidden group-hover/close:block group-focus/close:block")} />
           </button>
         </div>
       </TooltipTrigger>

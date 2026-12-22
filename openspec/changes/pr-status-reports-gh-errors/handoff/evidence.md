@@ -133,3 +133,7 @@ Deviations: none. Scenario trace 40/40.
 | `pnpm build` | exit 0, `built in 8.77s` |
 
 One run for both changes and the FRI-714 follow-up, on the same tree.
+
+## Walk of task 7.3 (2026-12-22, build of 571840aa)
+
+PASS with the open pull request 7 of this repository: the git panel showed `PR #7` and 6 passing checks (`gh` reported 5 passed and 1 skipped, which counts as passing). In a session without a pull request there was no number and no badge, also after 30 seconds, and both came back on return. A session without a pull request shows no error.

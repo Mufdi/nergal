@@ -17,3 +17,4 @@ dad7132c2e858277b77b97767501663c1888f6d4  src-tauri/src/commands/files_autosave_
 0f6c665e1ec8b93ff72486ccad8c84146fec5a71  src-tauri/src/commands/files_autosave_links_tests.rs
 81dff7e4dbb440574ba7eff4e6f02f6d60f8ba07  src/components/layout/openInEditorMenuFocus.test.ts
 9c2e7e6f56aaadbf82c591bfe6b768db22c2fce4  src/components/ui/tabBarOverflowMenuFocus.test.ts
+7dc3499793cb3157d61bbf32257caa03fb23b39b  src/components/editor/autosaveFrontendFixes.test.ts

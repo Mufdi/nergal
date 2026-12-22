@@ -43,3 +43,11 @@
 {"type": "finding", "id": "FE1-7", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T20:02:57", "severity": "nit", "title": "`src/stores/fileRecovery.ts:88` — `Copy text` dismisses the toast and says nothing on success, so the user cannot tell the clipboard holds the text. → short `Copied` toast with `skipHistory`."}
 {"type": "finding", "id": "FE1-8", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T20:02:57", "severity": "nit", "title": "`src/stores/rightPanel.ts:250` — plain Enter confirms Discard, and the dialog appears asynchronously while the user may still be typing; the closed-tab reopen does not bring the text back. → `enterCon"}
 {"type": "run", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T20:02:57", "verdict": "FAIL", "findings": 8}
+{"type": "verdict", "id": "FE1-1", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-2", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-3", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-4", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-5", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-7", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-8", "verdict": "fixed", "note": "", "commit": "e86283a1", "at": "2026-12-22T20:07:32"}
+{"type": "verdict", "id": "FE1-6", "verdict": "accepted", "note": "label fixed by the spec", "commit": "", "at": "2026-12-22T20:07:32"}

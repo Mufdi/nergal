@@ -20,7 +20,7 @@
     },
     {
       "type": "yield",
-      "at": "2026-12-22T20:01:29",
+      "at": "2026-12-22T20:07:32",
       "iprev_rounds": 5,
       "iprev_round1": {
         "critical": 1,
@@ -32,9 +32,10 @@
       "important_findings": {
         "adversarial": 2,
         "security": 2,
-        "verify": 1
+        "verify": 1,
+        "frontend": 3
       },
-      "plan_covered_no": 5,
+      "plan_covered_no": 8,
       "walk_rounds": 2,
       "walk_defects": 3,
       "red_conflicts": 0,

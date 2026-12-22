@@ -51,6 +51,28 @@
       "ts": "2026-12-21T21:58:00",
       "type": "harness-issue",
       "note": "A scripted spec edit located a header with index() after inserting the same text in a RENAMED line and truncated the spec; restored from git. Edit spec sections by reading them first."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 1,
+        "high": 4,
+        "medium": 9,
+        "low": 3
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "verify": 5
+      },
+      "plan_covered_no": 3,
+      "walk_rounds": 3,
+      "walk_defects": 5,
+      "red_conflicts": 4,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = Ctrl+Tab in the browser panel, bare host scheme, floating page blank, native script dialog ignoring clicks, worktree request card position over the page; red_conflicts counted from ruling entries in evidence.md; no mutation run."
     }
   ]
 }

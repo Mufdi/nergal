@@ -52,6 +52,29 @@
       "type": "harness-issue",
       "date": "2026-12-21",
       "reason": "PreToolUse sleep>=30s guard blocks waiting out a 30 s in-app confirmation cooldown; worked around with sleep 29"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 5,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 6,
+        "medium": 7,
+        "low": 5
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "verify": 3,
+        "frontend": 1
+      },
+      "plan_covered_no": 3,
+      "walk_rounds": 3,
+      "walk_defects": 6,
+      "red_conflicts": 6,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_rounds = user walk plus each re-check or close-check section of evidence.md; walk_defects = Ctrl+Enter, Enter, activity panel keys, dialog ring, dialog focus under a browser page, dialog hidden under fullscreen; red_conflicts = locked-test rulings listed in evidence.md; adversarial and security reviews of 2026-12-13 predate the recording rule and are not in important_findings; no mutation run."
     }
   ]
 }

@@ -35,6 +35,29 @@
   {
    "type": "validated",
    "detail": "openspec validate terminal-kitty-keyboard passes"
+  },
+  {
+   "type": "yield",
+   "at": "2026-12-22T02:22:03",
+   "iprev_rounds": 3,
+   "iprev_round1": {
+    "critical": 0,
+    "high": 1,
+    "medium": 7,
+    "low": 5
+   },
+   "iprev_final_verdict": "REVISE",
+   "important_findings": {
+    "adversarial": 2,
+    "security": 0
+   },
+   "plan_covered_no": 0,
+   "walk_rounds": 2,
+   "walk_defects": 0,
+   "red_conflicts": 0,
+   "gate_failures": 0,
+   "mutation_survivors": 0,
+   "notes": "change still active when this event was written; walk_rounds = user walk plus close checks 3; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no mutation run."
   }
  ]
 }

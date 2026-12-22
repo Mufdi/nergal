@@ -36,6 +36,29 @@
   {
    "ts": "2026-12-12T00:00:01Z",
    "type": "validated"
+  },
+  {
+   "type": "yield",
+   "at": "2026-12-22T02:22:03",
+   "iprev_rounds": 3,
+   "iprev_round1": {
+    "critical": 0,
+    "high": 1,
+    "medium": 8,
+    "low": 6
+   },
+   "iprev_final_verdict": "REVISE",
+   "important_findings": {
+    "adversarial": 8,
+    "security": 0
+   },
+   "plan_covered_no": 0,
+   "walk_rounds": 2,
+   "walk_defects": 0,
+   "red_conflicts": 0,
+   "gate_failures": 0,
+   "mutation_survivors": 0,
+   "notes": "walk_rounds = user walk plus close checks 3; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no Red conflicts recorded; no mutation run."
   }
  ]
 }

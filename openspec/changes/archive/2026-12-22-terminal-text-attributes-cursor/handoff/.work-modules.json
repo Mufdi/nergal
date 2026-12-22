@@ -53,6 +53,39 @@
       "ts": "2026-12-21T18:45:00",
       "type": "harness-issue",
       "note": "Flaky Rust test from a process-wide in-flight set keyed by literal session ids shared across parallel tests (S4); fixed with per-test ids, recorded in pitfalls.md."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 1,
+        "medium": 7,
+        "low": 6
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "security": 0,
+        "adversarial": 1
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 3,
+      "walk_defects": 1,
+      "red_conflicts": 0,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = glyph cache bleed (FRI-710 regression found by the user); walk_rounds = user walk, first close checks, close checks 2; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no mutation run."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-22T05:27:27+00:00",
+      "notes": "review-findings.py add parses only '## Important' headings; a review that marks the section with bold '**Important**' records nothing (B7 backfill 2026-12-22 had to feed a normalized copy)."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-22T05:27:27+00:00",
+      "notes": "scenario-trace.py archive gate was added mid-batch (2026-12-14); 691 scenarios of plans written before it had no test named after them and needed a dedicated rename round before archive."
     }
   ]
 }

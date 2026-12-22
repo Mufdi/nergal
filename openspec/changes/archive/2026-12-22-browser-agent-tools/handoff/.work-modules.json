@@ -73,6 +73,29 @@
       "ts": "2026-12-22T01:20:00",
       "type": "harness-issue",
       "note": "A stray xdotool click landed in an input and Codex then refused session.send with draft_dirty; the test had to move to the Claude session."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 4,
+        "medium": 12,
+        "low": 6
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "verify": 1,
+        "frontend": 2
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 2,
+      "walk_defects": 6,
+      "red_conflicts": 4,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "iprev_rounds from the three round files (the modules file says 2); walk_defects = upload names, evaluate on a patched then, parked page size, hover and drag without refs, tab crash result type, plus the evaluate race counted once (S7, S8, S9, W9, W1 hover and drag, W8 crash); no mutation run."
     }
   ]
 }

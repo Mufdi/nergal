@@ -33,6 +33,29 @@
     {
       "event": "validated",
       "detail": "openspec validate terminal-links"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 3,
+        "medium": 7,
+        "low": 6
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "adversarial": 5,
+        "security": 0
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 4,
+      "walk_defects": 1,
+      "red_conflicts": 1,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = unsaved file tab moved by a plain Ctrl+click; walk_rounds = user walk, first close checks, close checks 2 and 3; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no mutation run."
     }
   ]
 }

@@ -37,6 +37,29 @@
     {
       "event": "validated",
       "detail": "openspec validate terminal-clipboard-search"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 5,
+        "medium": 10,
+        "low": 7
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "frontend": 2,
+        "verify": 1
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 5,
+      "walk_defects": 2,
+      "red_conflicts": 1,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = End hint that did nothing and typing not returning to the live bottom; walk_rounds = user walk, first close checks, walk fix 3 re-checks, close checks 2 and 3; no mutation run."
     }
   ]
 }

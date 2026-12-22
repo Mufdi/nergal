@@ -1,0 +1,13 @@
+{"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T02:19:16", "severity": "nit", "title": "El aviso de OSC 52 es idéntico al de una copia del usuario"}
+{"type": "finding", "id": "SEC1-2", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T02:19:16", "severity": "nit", "title": "Las notificaciones de programas pueden suplantar a Nergal o a un agente"}
+{"type": "finding", "id": "SEC1-3", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T02:19:16", "severity": "nit", "title": "Se canonicaliza antes de verificar el confinamiento"}
+{"type": "finding", "id": "SEC1-4", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T02:19:16", "severity": "nit", "title": "OSC 99 con `d=0` acumula chunks sin tope"}
+{"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T02:19:16", "verdict": "PASS", "findings": 4}
+{"type": "finding", "id": "ADV1-1", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "important", "title": "El grosor de los cursores underline y bar está fijo, no sigue la fórmula del spec."}
+{"type": "finding", "id": "ADV1-2", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "nit", "title": "`tasks.md` marca sin hacer tareas que ya están hechas."}
+{"type": "finding", "id": "ADV1-3", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "nit", "title": "`paintSelection` quedó como código muerto, con un comentario que lo sigue citando."}
+{"type": "finding", "id": "ADV1-4", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "nit", "title": "El `it.each` de \"no blink\" prueba lo mismo tres veces."}
+{"type": "finding", "id": "ADV1-5", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "nit", "title": "La onda curly puede salirse unos píxeles por debajo de la celda cuando su altura se ajusta."}
+{"type": "finding", "id": "ADV1-6", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "severity": "nit", "title": "Un doc comment quedó desactualizado."}
+{"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-22T02:19:23", "verdict": "FAIL", "findings": 6}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "cursorPlanSizes.test.ts red on 18x40 and 4x6, green after the formula", "commit": "4aa58138", "at": "2026-12-22T02:19:37"}

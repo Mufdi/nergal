@@ -19,7 +19,17 @@ const LAUNCHER_IDENTITY_ENV: [&str; 16] = [
 
 /// Nergal started from a Claude Code shell would hand that session's identity to every child.
 pub(crate) fn clear() {
-    for key in LAUNCHER_IDENTITY_ENV {
+    let set = |key: &str| std::env::var_os(key).is_some_and(|value| !value.is_empty());
+    let mut keys = LAUNCHER_IDENTITY_ENV.to_vec();
+    // Nergal sets this one on its own sessions; without a session id, the user exported it.
+    if set("NERGAL_SESSION_ID") {
+        keys.push("CLAUDE_CODE_DISABLE_AGENT_VIEW");
+    }
+    // Claude Code's placeholder editor makes `git commit` without -m abort.
+    if set("CLAUDECODE") && std::env::var_os("GIT_EDITOR").is_some_and(|editor| editor == "true") {
+        keys.push("GIT_EDITOR");
+    }
+    for key in keys {
         // SAFETY: called by the first statement of `run()`, before any thread exists that could
         // be reading the environment.
         unsafe {

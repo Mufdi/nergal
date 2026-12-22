@@ -299,6 +299,44 @@ describe("CI status indicator next to PR pill", () => {
 
     expect(badge()?.tooltip).toBe("2 checks passing");
   });
+
+  it("A read without an open PR removes the badge", async () => {
+    writePr("s1", pr(12));
+    await show("s1");
+    await answer(latestRead("s1"), checks(12, { pending: 1 }));
+    expect(badge()?.tooltip).toBe("1 pending");
+
+    await nextPoll();
+    await answer(latestRead("s1"), null);
+
+    expect(prPill(12)).toBe(true);
+    expect(badge()).toBeNull();
+  });
+
+  it("An older checks response does not replace a newer one", async () => {
+    writePr("s1", pr(12));
+    await show("s1");
+    const older = latestRead("s1");
+    await nextPoll();
+    await answer(latestRead("s1"), checks(12, { passing: 2, failing: 1 }));
+    expect(badge()?.tooltip).toBe("1 failing / 3 total");
+
+    await answer(older, checks(12, { passing: 2 }));
+
+    expect(badge()?.tooltip).toBe("1 failing / 3 total");
+  });
+
+  it("an older checks response does not bring back a removed badge", async () => {
+    writePr("s1", pr(12));
+    await show("s1");
+    const older = latestRead("s1");
+    await nextPoll();
+    await answer(latestRead("s1"), null);
+
+    await answer(older, checks(12, { passing: 2 }));
+
+    expect(badge()).toBeNull();
+  });
 });
 
 function mulberry32(seed: number): () => number {
@@ -318,12 +356,16 @@ const PASSING: Record<string, number> = { "s1:12": 112, "s1:30": 130, "s2:12": 2
 describe("CI badge invariant", () => {
   it("shows only the checks the backend confirmed for the session and PR on screen (seeded sequences)", async () => {
     let shown = 0;
+    let removals = 0;
+    let stale = 0;
     for (let seed = 1; seed <= 40; seed += 1) {
       teardown();
       setup();
       const random = mulberry32(seed);
       const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)];
       const confirmed = new Set<string>();
+      // Position in `reads` of the newest read of each session that answered.
+      const answeredUpTo: Record<Sid, number> = { s1: -1, s2: -1 };
       writePr("s1", pr(12));
       writePr("s2", pr(30));
       await show("s1");
@@ -333,6 +375,8 @@ describe("CI badge invariant", () => {
         const pending = reads.filter((r) => !r.settled);
         const roll = random();
         let answered: { read: Read; reported: number } | null = null;
+        let noOpenPr: { read: Read; latest: boolean } | null = null;
+        let outdated = false;
         if (roll < 0.15) {
           await show(screen === "s1" ? "s2" : "s1");
         } else if (roll < 0.3) {
@@ -341,15 +385,29 @@ describe("CI badge invariant", () => {
           await nextPoll();
         } else {
           const read = pick(pending);
-          if (random() < 0.3) {
+          const outcome = random();
+          if (outcome < 0.2) {
             await fail(read);
           } else {
-            const onScreen = prs[read.sessionId]?.number ?? 12;
-            const reported = random() < 0.6 ? onScreen : pick([12, 30]);
+            const index = reads.indexOf(read);
             const latest = reads.filter((r) => r.sessionId === read.sessionId).slice(-1)[0] === read;
-            confirmed.add(`${read.sessionId}:${reported}`);
-            await answer(read, checks(reported, { passing: PASSING[`${read.sessionId}:${reported}`] }));
-            if (latest) answered = { read, reported };
+            outdated = index < answeredUpTo[read.sessionId];
+            answeredUpTo[read.sessionId] = Math.max(index, answeredUpTo[read.sessionId]);
+            if (outcome < 0.35) {
+              if (!outdated) noOpenPr = { read, latest };
+              if (latest) {
+                for (const key of [...confirmed]) {
+                  if (key.startsWith(`${read.sessionId}:`)) confirmed.delete(key);
+                }
+              }
+              await answer(read, null);
+            } else {
+              const onScreen = prs[read.sessionId]?.number ?? 12;
+              const reported = random() < 0.6 ? onScreen : pick([12, 30]);
+              if (!outdated) confirmed.add(`${read.sessionId}:${reported}`);
+              await answer(read, checks(reported, { passing: PASSING[`${read.sessionId}:${reported}`] }));
+              if (latest) answered = { read, reported };
+            }
           }
         }
 
@@ -363,7 +421,16 @@ describe("CI badge invariant", () => {
           expect(now.tooltip, `${where}: checks of ${key}`).toBe(`${PASSING[key ?? ""]} checks passing`);
           expect(confirmed.has(key ?? ""), `${where}: never confirmed`).toBe(true);
         }
-        if (before.badge && before.epoch === epoch) {
+        if (outdated) {
+          stale += 1;
+          expect(now, `${where}: an outdated response changed the badge`).toEqual(before.badge);
+        }
+        const removedHere = noOpenPr?.read.sessionId === screen;
+        if (removedHere && before.badge) removals += 1;
+        if (removedHere && noOpenPr?.latest) {
+          expect(now, `${where}: badge kept after a read without an open PR`).toBeNull();
+        }
+        if (before.badge && before.epoch === epoch && !removedHere) {
           expect(now, `${where}: badge lost without a change on screen`).toEqual(before.badge);
         }
         if (
@@ -377,6 +444,8 @@ describe("CI badge invariant", () => {
       }
     }
     expect(shown).toBeGreaterThan(50);
+    expect(removals).toBeGreaterThan(5);
+    expect(stale).toBeGreaterThan(20);
     // 1200 panel steps take about 1 s alone and passed the 5 s default beside a cargo build.
   }, 30_000);
 });

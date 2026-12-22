@@ -1555,19 +1555,18 @@ pub fn create_pr(
         .trim()
         .to_string();
 
+    let number: Option<u32> = url.rsplit('/').next().and_then(|n| n.parse().ok());
+
     // The PR exists by now, so a failed read must not report the creation as failed.
-    if let Ok(Some(info)) = pr_status(gh, cwd, branch) {
+    // `gh pr view` reads a branch named `123` as PR 123, hence the number check.
+    if let Ok(Some(info)) = pr_status(gh, cwd, branch)
+        && number.is_none_or(|n| n == info.number)
+    {
         return Ok(info);
     }
 
-    let number = url
-        .rsplit('/')
-        .next()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
-
     Ok(PrInfo {
-        number,
+        number: number.unwrap_or(0),
         title: title.to_string(),
         state: "OPEN".into(),
         url,

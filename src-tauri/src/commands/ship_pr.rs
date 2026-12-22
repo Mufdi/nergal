@@ -132,13 +132,13 @@ pub(crate) fn pr_diff_core(
 
 /// CI checks for an arbitrary PR (workspace-scoped, not session-scoped). Used
 /// by the PR Viewer header where the active session may not be the one that
-/// owns the PR. A `gh` failure is an error, so it never reads as "no checks".
+/// owns the PR. A `gh` failure is returned as an error.
 #[tauri::command]
 pub fn get_pr_checks(
     db: State<'_, SharedDb>,
     workspace_id: String,
     pr_number: u32,
-) -> Result<Option<crate::worktree::PrChecks>, String> {
+) -> Result<crate::worktree::PrChecks, String> {
     pr_checks_core(db.inner(), &workspace_id, pr_number, &GhBin::default())
 }
 
@@ -147,11 +147,9 @@ pub(crate) fn pr_checks_core(
     workspace_id: &str,
     pr_number: u32,
     gh: &GhBin,
-) -> Result<Option<crate::worktree::PrChecks>, String> {
+) -> Result<crate::worktree::PrChecks, String> {
     let repo_path = workspace_repo(db, workspace_id)?;
-    crate::worktree::pr_checks(gh, &repo_path, pr_number)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    crate::worktree::pr_checks(gh, &repo_path, pr_number).map_err(|e| e.to_string())
 }
 
 /// Merge a PR via `gh pr merge <number>`. `strategy` is one of `squash`

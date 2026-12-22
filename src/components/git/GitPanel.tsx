@@ -65,6 +65,10 @@ interface GitPanelProps {
   sessionId: string;
 }
 
+// Outside the component: a read can answer after the panel unmounted and mounted again.
+let lastChecksRead = 0;
+const answeredChecksRead = new Map<string, number>();
+
 export function GitPanel({ sessionId }: GitPanelProps) {
   const refreshGit = useSetAtom(refreshGitInfoAtom);
   const refreshConflicts = useSetAtom(refreshConflictedFilesAtom);
@@ -255,13 +259,16 @@ export function GitPanel({ sessionId }: GitPanelProps) {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     if (prInfoNumber === undefined || prInfoState !== "OPEN") return;
     const tick = () => {
+      const read = ++lastChecksRead;
       invoke<PrChecks | null>("poll_pr_checks", { sessionId })
         .then((result) => {
-          if (!result || isSessionClosed(sessionId)) return;
-          setPrChecksMap((prev) => ({
-            ...prev,
-            [sessionId]: { ...prev[sessionId], [result.pr_number]: result },
-          }));
+          if (isSessionClosed(sessionId) || read < (answeredChecksRead.get(sessionId) ?? 0)) return;
+          answeredChecksRead.set(sessionId, read);
+          setPrChecksMap((prev) => {
+            if (result) return { ...prev, [sessionId]: { ...prev[sessionId], [result.pr_number]: result } };
+            const { [sessionId]: _removed, ...rest } = prev;
+            return rest;
+          });
         })
         .catch(() => {});
     };

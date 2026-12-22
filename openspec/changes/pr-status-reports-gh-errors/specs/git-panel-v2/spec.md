@@ -70,7 +70,7 @@ A session's PR signature SHALL be the open GitHub PR number from the latest `age
 - **THEN** the cache SHALL show no PR
 
 ### Requirement: CI status indicator next to PR pill
-When the active session has an OPEN PR, the git panel header SHALL display a CI status indicator (icon + counts) next to the PR pill, reflecting the latest polled state from `gh pr checks`. Each checks read SHALL report the PR number it read. The indicator SHALL show only checks whose reported PR number and session are the ones on screen. Until such a read succeeds the indicator SHALL NOT be rendered. A failed read SHALL keep the last checks of the same session and PR. A response for another session or PR SHALL NOT change the indicator on screen.
+When the active session has an OPEN PR, the git panel header SHALL display a CI status indicator (icon + counts) next to the PR pill, reflecting the latest polled state from `gh pr checks`. Each checks read SHALL report the PR number it read. The indicator SHALL show only checks whose reported PR number and session are the ones on screen. Until such a read succeeds the indicator SHALL NOT be rendered. A failed read SHALL keep the last checks of the same session and PR. A response for another session or PR SHALL NOT change the indicator on screen. A successful read that finds no open PR SHALL remove the checks of that session. A response SHALL be dropped when a later read of the same session already answered.
 
 #### Scenario: Passing state
 - **WHEN** latest poll returns all checks passing
@@ -117,3 +117,13 @@ When the active session has an OPEN PR, the git panel header SHALL display a CI 
 - **GIVEN** the panel shows PR 12 of S1 with `2 checks passing`
 - **WHEN** the next checks read for S1 fails
 - **THEN** the indicator SHALL still read `2 checks passing`
+
+#### Scenario: A read without an open PR removes the badge
+- **GIVEN** the panel shows the open PR 12 of S1 with 1 pending check
+- **WHEN** the next checks read for S1 succeeds and finds no open PR
+- **THEN** the indicator SHALL NOT be rendered, although the panel still shows PR 12
+
+#### Scenario: An older checks response does not replace a newer one
+- **GIVEN** the panel shows PR 12 of S1, a first checks read is in flight, and a second read answered 1 failing of 3
+- **WHEN** the first read answers with 2 passing
+- **THEN** the indicator SHALL still read `1 failing / 3 total`

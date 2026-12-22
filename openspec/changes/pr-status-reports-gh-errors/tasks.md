@@ -30,8 +30,15 @@
 - [x] 5.4 Test (Red): "Passing state", "Failing state", "Pending state", "Indicator hidden when no PR"
 - [x] 5.5 Bind the CI badge to the session and PR its checks were read for
 
-## 6. Verification
+## 6. Review fixes
 
-- [x] 6.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
-- [x] 6.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 6.3 Walk on the rendered app: a session with an open PR shows its CI badge, and switching to another session never shows it there
+- [x] 6.1 Test (Red): "A read without an open PR removes the badge", "An older checks response does not replace a newer one", "A numeric branch name does not select another pull request"
+- [x] 6.2 Remove a session's stored checks when a read finds no open PR, and drop a response older than the last answered one
+- [x] 6.3 Keep the number of the printed URL when the PR read returns another one
+- [x] 6.4 Return the checks from the shared core without an option that is never empty, and limit its comment to what it returns
+
+## 7. Verification
+
+- [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
+- [x] 7.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
+- [ ] 7.3 Walk on the rendered app: a session with an open PR shows its CI badge, and switching to another session never shows it there

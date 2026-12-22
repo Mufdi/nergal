@@ -84,3 +84,52 @@ Open: 6.3, the walk on the rendered app.
 ### Ruling: seeded invariant test
 
 The locked test passed the 5 s vitest default once (5049 ms) while cargo compiled beside it; alone it takes about 1 s. The orchestrator gave it a 30 s timeout and locked it again. No assertion changed.
+
+## Review fixes: Red
+
+Test files: `P` = `src/components/git/gitPanelCiBadge.test.ts`, `R` = `src-tauri/src/ctl/commands/pr_gh_error_tests.rs`. No production change.
+
+| Scenario | Test | Result today |
+|---|---|---|
+| A read without an open PR removes the badge | P (verbatim) | FAIL: `1 pending` stays |
+| An older checks response does not replace a newer one | P (verbatim) | FAIL: `2 checks passing`, expected `1 failing / 3 total` |
+| (same requirement: older response after a newer `null`) | P `an older checks response does not bring back a removed badge` | FAIL: the badge comes back |
+| Invariant, now with `null` and out-of-order answers | P, the seeded test | FAIL: seed 1 step 11, never confirmed |
+| A numeric branch name does not select another pull request | R `a_numeric_branch_name_does_not_select_another_pull_request` | FAIL: (123, `/pull/123`), expected (12, `/pull/12`) |
+
+The seeded test keeps its assertions. It adds: an outdated answer changes nothing, and the newest read answering `null` leaves no badge. The one exemption added to "badge lost" is a `null` answer for the session on screen that is not outdated. A failed read may or may not count as an answer; the test accepts both.
+
+R gained `session_on(branch, cases)`; `session` calls it with `nergal/x`.
+
+Run: P 10 passed, 4 failed; `cargo test pr_gh_error` 14 passed, 1 failed; `tsc`, `clippy --all-targets -D warnings` and `cargo fmt --check` clean; `scenario-trace.py` 40/40. A throwaway fix in `GitPanel.tsx` passed all 14 tests of P, with failed reads counted as answers and without; the file was restored.
+
+## Review fixes: Build
+
+Changed:
+
+- `src/components/git/GitPanel.tsx` (6.2): each checks read takes a module-level sequence number. A successful answer older than the last answered one of its session is dropped; a `null` answer removes the stored checks of the session. A rejected read records nothing.
+- `src-tauri/src/worktree.rs` (6.3): `create_pr` accepts the PR read only when its number matches the number of the printed URL, or the URL has none.
+- `src-tauri/src/commands/ship_pr.rs` (6.4): `get_pr_checks` and `pr_checks_core` return `PrChecks` without the `Option`; the JSON is unchanged. The doc comment states only that a `gh` failure is returned as an error.
+
+Deviations: none. Scenario trace 40/40.
+
+| Gate (`work-gates.sh c7ecb37a`) | Result | Detail |
+|---|---|---|
+| 2. Red locks | PASS | 5 locked files, 0 edited |
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical; not run by the builder |
+
+| Command | Tail |
+|---|---|
+| `cargo clippy --all-targets -- -D warnings` | exit 0, `Finished `dev` profile ... in 30.81s` |
+| `cargo test` | exit 0, `5003 passed; 0 failed; 6 ignored` (plus three 1-test targets) |
+| `rtk proxy cargo fmt --check` | exit 0, no output |
+| `npx tsc --noEmit` | exit 0, no output |
+| `pnpm test` | exit 0, `Test Files 332 passed (332)`, `Tests 2898 passed (2898)` |
+| `pnpm build` | exit 0, `built in 8.77s` |
+
+One run for both changes and the FRI-714 follow-up, on the same tree.

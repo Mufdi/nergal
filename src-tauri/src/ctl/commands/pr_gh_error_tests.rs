@@ -181,9 +181,13 @@ struct Session {
 
 /// Session S1 of workspace W1 on branch `nergal/x`, with a local bare `origin`.
 fn session(cases: &str) -> Session {
+    session_on("nergal/x", cases)
+}
+
+fn session_on(branch: &str, cases: &str) -> Session {
     let mut gf = Gf::new(FREE);
     let repo = gf.workspace("W1");
-    let worktree = gf.worktree_session("S1", "W1", &repo, "nergal/x");
+    let worktree = gf.worktree_session("S1", "W1", &repo, branch);
     let remote = gf.root().join("remote.git");
     std::fs::create_dir_all(&remote).unwrap();
     git(&remote, &["init", "-q", "--bare", "-b", "main"]);
@@ -260,6 +264,52 @@ fn auto_merge_runs_after_a_failed_read() {
     assert_eq!(shipped.map(|r| r.pr_info.number), Ok(12));
     assert_eq!(*auto_merge.lock().unwrap(), [true]);
     assert!(s.calls().contains("pr merge 12 --auto"), "{}", s.calls());
+}
+
+#[test]
+fn a_numeric_branch_name_does_not_select_another_pull_request() {
+    let other = OPEN_PR_12
+        .replace("\"number\":12", "\"number\":123")
+        .replace("/pull/12", "/pull/123");
+    let s = session_on(
+        "123",
+        &format!(
+            "\"pr create\") {} ;;\n\"pr view\") {} ;;\n\"pr merge\") exit 0 ;;",
+            prints(PR_URL),
+            prints(&other)
+        ),
+    );
+    std::fs::write(s.worktree.join("n.txt"), "n\n").unwrap();
+    git(&s.worktree, &["add", "n.txt"]);
+    let db = s.gf.env.ctx.db.clone();
+
+    let shipped = git_ship_core(
+        &db,
+        "S1",
+        &ShipArgs {
+            message: Some("ship it"),
+            pr_title: "title",
+            pr_body: "body",
+            auto_merge: true,
+            target_branch: None,
+        },
+        &GhBin::new(&s.gh),
+        &|_, _| {},
+        &|_| {},
+    );
+
+    assert_eq!(
+        shipped.map(|r| (r.pr_info.number, r.pr_info.url)),
+        Ok((12, PR_URL.to_string()))
+    );
+    let merges: Vec<String> = s
+        .calls()
+        .lines()
+        .filter(|call| call.starts_with("pr merge"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(merges.len(), 1, "{merges:?}");
+    assert!(merges[0].starts_with("pr merge 12 --auto"), "{merges:?}");
 }
 
 #[tokio::test]

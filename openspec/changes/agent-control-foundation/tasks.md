@@ -157,8 +157,8 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 ## 23. Close-check fix: the confirmation shows over the fullscreen terminal (design Revision 6)
 
-- [ ] 23.1 Test (Red): "The dialog shows over the fullscreen terminal", against the fullscreen terminal class constant: its layer is below the dialog layer read from `ui/dialog.tsx` and above the quake overlay layer.
-- [ ] 23.2 `Workspace.tsx` takes the fullscreen class from the new constant module, with the layer at `z-[48]`.
+- [x] 23.1 Test (Red): "The dialog shows over the fullscreen terminal", against the fullscreen terminal class constant: its layer is below the dialog layer read from `ui/dialog.tsx` and above the quake overlay layer.
+- [x] 23.2 `Workspace.tsx` takes the fullscreen class from the new constant module, with the layer at `z-[48]`.
 - [ ] 23.3 Re-check on the installed app: with fullscreen on, an agent dialog shows over the terminal, Escape denies it, and fullscreen stays on.
 
 ## 22. Verification

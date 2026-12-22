@@ -330,3 +330,19 @@ fn protected_roots_wrapper_covers_the_real_directories() {
         assert!(roots.contains(root), "{}", root.display());
     }
 }
+
+#[test]
+fn an_unresolved_directory_does_not_deny_every_path() {
+    let fx = fixture();
+    let ws = fx.workspace();
+    touch(&ws.join("src/a.rs"));
+    let dirs = ConfinementDirs {
+        ipc_dir: PathBuf::new(),
+        ..fx.dirs.clone()
+    };
+    let roots = protected_roots_from(&dirs);
+
+    let resolved = resolve_confined_with(&roots, &dirs, &ws, "src/a.rs", Mode::Read, None).unwrap();
+
+    assert_eq!(resolved, ws.join("src/a.rs"));
+}

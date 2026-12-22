@@ -76,7 +76,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`; `cargo test coverage` and `cargo test confine` stay green.
 - [x] 9.2 `pnpm exec tsc --noEmit` and `pnpm test`.
 - [x] 9.3 Audit added comments (WHY only) and scan the diff for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing.
-- [ ] 9.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
+- [x] 9.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, then walk the rows below with the user.
 
 | ID | What to check | Where |
 |---|---|---|
@@ -107,4 +107,4 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 - [x] 11.1 Test (Red): "An alert closes with a click", against a pure placement rule in `browser_webview/` (no display): for a slot rectangle at (300, 150) the web view sits at (0, 0) of its container and the container's allocation is the slot rectangle; the same for the parked rectangle at y = -10000 and for a move to a new slot.
 - [x] 11.2 `layout_linux.rs`: `create_on_main` puts the web view at (0, 0) and stores the rectangle; `wrap_host` answers `get-child-position` for each child container from the stored rectangle; `place` updates it and queues a resize instead of moving the web view; pass-through stays on (design Revision 8).
-- [ ] 11.3 Re-check on the installed app: "An alert closes with a click", "Confirm and prompt answer the mouse" and "The UI beside the page still takes clicks", docked and floating; a parked tab comes back at its size.
+- [x] 11.3 Re-check on the installed app: "An alert closes with a click", "Confirm and prompt answer the mouse" and "The UI beside the page still takes clicks", docked and floating; a parked tab comes back at its size.

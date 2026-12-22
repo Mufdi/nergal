@@ -119,7 +119,7 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 - [x] 14.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`.
 - [x] 14.2 `pnpm exec tsc --noEmit` and `pnpm test`.
 - [x] 14.3 Audit added comments (WHY only) and scan the diff and untracked files for real machine paths (home directory, scratchpad, user config or ssh folders) with the scan from the global rules; it finds nothing. Sweep user-facing Spanish copy, if any, for voseo.
-- [ ] 14.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
+- [x] 14.4 Reinstall with `pnpm tauri build` and `sudo dpkg -i src-tauri/target/release/bundle/deb/Nergal_*.deb`, enable the MCP server, then walk the rows below with the user using a real Claude Code and a real Codex session.
 
 | ID | What to check | Where |
 |---|---|---|
@@ -139,4 +139,4 @@ A scenario marked "(engine)" has its seam tested here and its real-engine half w
 - [x] 15.2 `runtime.js` `roleOf` lists elements whose `draggable` attribute is `true` (design Revision 12); the fixture page gains a hover menu button with `mouseenter`/`mouseover` listeners.
 - [x] 15.3 Test (Red): "A crash counts whatever error the engine reports", against the runner with the fake host: an evaluate that fails with an engine error and a crash counter raised 100 ms later returns `page_unresponsive` "the page crashed"; with no crash it returns `script_error` with the engine message.
 - [x] 15.4 `runner.rs` `engine()` runs the crash grace for every engine failure, not only `DocumentGone`.
-- [ ] 15.5 Re-check on the installed app: row W1 drag and hover through a real agent on the fixture, and row W8 kill of the tab's web process during an action answers "the page crashed".
+- [x] 15.5 Re-check on the installed app: row W1 drag and hover through a real agent on the fixture, and row W8 kill of the tab's web process during an action answers "the page crashed".

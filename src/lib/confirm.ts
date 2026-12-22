@@ -16,12 +16,15 @@ export interface ConfirmOptions {
   kind?: "warning" | "error" | "question";
   destructive?: boolean;
   /// Safety property for confirmations triggered by external input (e.g. a
-  /// deep link). When `false`, Enter does NOT proceed — it cancels instead,
-  /// so a stray Enter while the user is typing elsewhere (attacker-
-  /// controlled timing) can't confirm; proceeding then requires an explicit
-  /// pointer/keyed action on the proceed button. Defaults to `true` (today's
-  /// behavior) — every existing caller is unaffected.
+  /// deep link). When `false`, Enter does nothing, so a stray Enter while the
+  /// user is typing elsewhere (attacker-controlled timing) can't confirm;
+  /// proceeding then requires a click on the proceed button or Ctrl+Enter, and
+  /// Esc cancels. Defaults to `true`.
   enterConfirms?: boolean;
+  /// Keeps the proceed button inert for this long after the dialog appears, so a click
+  /// already on its way (a dialog that popped up under the cursor) cannot allow it.
+  confirmDelayMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface ActiveConfirm {
@@ -29,13 +32,26 @@ export interface ActiveConfirm {
   resolve: (confirmed: boolean) => void;
 }
 
-/// Pure decision for what an Enter keypress does inside `ConfirmHost`'s
-/// capture-phase keydown handler. Extracted so the anti-stray-Enter property
-/// (confirm-deep-link-session-spawn D5) is unit-testable without rendering
-/// the dialog: Enter proceeds unless the caller opted into `enterConfirms:
-/// false` (external-input-triggered confirms).
-export function enterKeyConfirms(opts: ConfirmOptions): boolean {
-  return opts.enterConfirms !== false;
+/// Pure decision for an Enter keypress inside `ConfirmHost`. Plain Enter does nothing on a
+/// confirmation raised by external input (`enterConfirms: false`): a stray Enter while the user
+/// types elsewhere must neither proceed nor deny (a deny starts the agent's cooldown); Ctrl+Enter
+/// is the deliberate chord that proceeds there. Every keyboard confirm waits for the same lock as
+/// the proceed button.
+export function confirmKeyAction(
+  opts: ConfirmOptions,
+  ctrl: boolean,
+  locked: boolean,
+): "confirm" | "none" {
+  if (!ctrl && opts.enterConfirms === false) return "none";
+  return locked ? "none" : "confirm";
+}
+
+export function confirmDelayRemaining(opts: ConfirmOptions, shownAt: number, now: number): number {
+  return Math.max(0, (opts.confirmDelayMs ?? 0) - (now - shownAt));
+}
+
+export function confirmLocked(opts: ConfirmOptions, shownAt: number, now: number): boolean {
+  return confirmDelayRemaining(opts, shownAt, Math.max(now, shownAt)) > 0;
 }
 
 let active: ActiveConfirm | null = null;
@@ -59,7 +75,13 @@ export function getActiveConfirm(): ActiveConfirm | null {
 
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
+    const { signal } = opts;
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
     const entry: ActiveConfirm = { opts, resolve };
+    signal?.addEventListener("abort", () => abortConfirm(entry), { once: true });
     if (active) {
       queue.push(entry);
     } else {
@@ -67,6 +89,17 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
       emit();
     }
   });
+}
+
+function abortConfirm(entry: ActiveConfirm): void {
+  if (active === entry) {
+    resolveConfirm(false);
+    return;
+  }
+  const index = queue.indexOf(entry);
+  if (index === -1) return;
+  queue.splice(index, 1);
+  entry.resolve(false);
 }
 
 /// Resolve the active confirm and advance the queue. Called by `<ConfirmHost/>`.

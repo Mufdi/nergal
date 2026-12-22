@@ -43,6 +43,7 @@ fn ctx_with_marker(id: &str, agent_id: &str, marker_path: Option<&str>) -> Daemo
         }
     }
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db,
         agents,
         delivery: Arc::new(crate::mcp::delivery::NoopDelivery),

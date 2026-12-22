@@ -13,7 +13,7 @@ impl Database {
         };
         let now = now_secs();
         self.conn.execute(
-            "INSERT INTO tasks (id, session_id, subject, description, status, active_form, blocked_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(id) DO UPDATE SET subject=?3, description=?4, status=?5, active_form=?6, blocked_by=?7, updated_at=?8",
+            "INSERT INTO tasks (id, session_id, subject, description, status, active_form, blocked_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(id) DO UPDATE SET subject=?3, description=?4, status=?5, active_form=?6, blocked_by=?7, updated_at=?8 WHERE tasks.status != 'deleted' OR ?5 = 'deleted'",
             params![task.id, session_id, task.subject, task.description, status, task.active_form, blocked_by_json, now],
         )?;
         Ok(())

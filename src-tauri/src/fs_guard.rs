@@ -29,6 +29,17 @@ use std::path::{Component, Path, PathBuf};
 /// filesystem operation rather than re-joining `rel` — using anything else
 /// reopens the TOCTOU gap this guard closes.
 pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    resolve(base, rel, false)
+}
+
+/// The agent-control (ctl) form of the guard: a dangling symlink anywhere in the path is
+/// refused, because a write would follow it and create its target outside what was vetted. The
+/// webview commands keep using `resolve_within_base`, which accepts it as it always did.
+pub(crate) fn resolve_within_base_strict(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    resolve(base, rel, true)
+}
+
+fn resolve(base: &Path, rel: &str, refuse_dangling: bool) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     if rel_path
         .components()
@@ -46,7 +57,7 @@ pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, Str
     let canonical_base = dunce::canonicalize(base)
         .map_err(|e| format!("failed to resolve session directory: {e}"))?;
 
-    let canonical_target = canonicalize_with_missing_tail(&target)
+    let canonical_target = canonicalize_with_missing_tail(&target, refuse_dangling)
         .map_err(|_| "path escapes the session directory".to_string())?;
 
     if !canonical_target.starts_with(&canonical_base) {
@@ -61,7 +72,10 @@ pub(crate) fn resolve_within_base(base: &Path, rel: &str) -> Result<PathBuf, Str
 /// lexically re-appends the missing tail onto the canonicalized ancestor.
 /// The tail is guaranteed `..`-free by the caller's up-front check, so the
 /// lexical append cannot escape the ancestor a second time.
-fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
+fn canonicalize_with_missing_tail(
+    target: &Path,
+    refuse_dangling: bool,
+) -> std::io::Result<PathBuf> {
     let mut missing_tail = Vec::new();
     let mut cursor = target;
 
@@ -75,6 +89,14 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
                 return Ok(result);
             }
             Err(e) => {
+                if refuse_dangling
+                    && std::fs::symlink_metadata(cursor).is_ok_and(|m| m.file_type().is_symlink())
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "dangling symlink in the path",
+                    ));
+                }
                 let (Some(parent), Some(file_name)) = (cursor.parent(), cursor.file_name()) else {
                     return Err(e);
                 };
@@ -83,6 +105,344 @@ fn canonicalize_with_missing_tail(target: &Path) -> std::io::Result<PathBuf> {
             }
         }
     }
+}
+
+pub(crate) fn write_file(path: &Path, content: &[u8], no_follow: bool) -> std::io::Result<()> {
+    if no_follow {
+        write_no_follow(path, content)
+    } else {
+        std::fs::write(path, content)
+    }
+}
+
+/// Writes without following a symlink at the final component: the vetted path was
+/// canonicalized earlier, so a symlink here means the tree changed since the check.
+#[cfg(unix)]
+pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    file.write_all(content)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn write_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing to write through a symlink",
+        ));
+    }
+    std::fs::write(path, content)
+}
+
+#[cfg(not(unix))]
+fn create_new_no_follow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(content)
+}
+
+#[derive(Debug)]
+pub(crate) struct SymlinkRefused;
+
+impl std::fmt::Display for SymlinkRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a symbolic link was found in a path that was checked to have none")
+    }
+}
+
+impl std::error::Error for SymlinkRefused {}
+
+pub(crate) fn is_symlink_refusal(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<SymlinkRefused>())
+}
+
+#[cfg(unix)]
+mod walk {
+    use std::ffi::CString;
+    use std::io::{Error, ErrorKind};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    use super::SymlinkRefused;
+
+    /// `O_PATH` needs no read permission, so an ancestor that is only searchable (a 0711 home)
+    /// still opens; other unix targets lack it and keep `O_RDONLY`.
+    #[cfg(target_os = "linux")]
+    const FOLDER_ACCESS: libc::c_int = libc::O_PATH;
+    #[cfg(not(target_os = "linux"))]
+    const FOLDER_ACCESS: libc::c_int = libc::O_RDONLY;
+
+    fn open_at(dir: libc::c_int, name: &[u8], flags: libc::c_int) -> std::io::Result<OwnedFd> {
+        let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is `AT_FDCWD` or a descriptor the caller owns.
+        let fd = unsafe { libc::openat(dir, c_name.as_ptr(), flags, 0o644 as libc::c_uint) };
+        if fd < 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: `openat` returned a fresh descriptor that nothing else owns.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    fn make_dir_at(dir: libc::c_int, name: &[u8]) -> std::io::Result<()> {
+        let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is a descriptor the caller owns.
+        let made = unsafe { libc::mkdirat(dir, c_name.as_ptr(), 0o755) };
+        if made != 0 && Error::last_os_error().raw_os_error() != Some(libc::EEXIST) {
+            return Err(Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn swapped(error: Error) -> Error {
+        match error.raw_os_error() {
+            Some(libc::ELOOP | libc::ENOTDIR) => {
+                Error::new(ErrorKind::InvalidInput, SymlinkRefused)
+            }
+            _ => error,
+        }
+    }
+
+    pub(super) fn parent_of(
+        path: &Path,
+        create_missing: bool,
+    ) -> std::io::Result<(OwnedFd, &std::ffi::OsStr)> {
+        if !path.is_absolute() {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let mut names = Vec::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::RootDir => {}
+                std::path::Component::Normal(name) => names.push(name),
+                _ => return Err(Error::from(ErrorKind::InvalidInput)),
+            }
+        }
+        let (last, parents) = names
+            .split_last()
+            .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
+        let directory = FOLDER_ACCESS | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
+        for name in parents {
+            let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory) {
+                Ok(next) => next,
+                Err(error) if create_missing && error.raw_os_error() == Some(libc::ENOENT) => {
+                    make_dir_at(dir.as_raw_fd(), name.as_bytes())?;
+                    open_at(dir.as_raw_fd(), name.as_bytes(), directory).map_err(swapped)?
+                }
+                Err(error) => return Err(swapped(error)),
+            };
+            dir = next;
+        }
+        Ok((dir, last))
+    }
+
+    pub(super) fn rename_in(
+        dir: &OwnedFd,
+        from: &std::ffi::OsStr,
+        to: &std::ffi::OsStr,
+    ) -> std::io::Result<()> {
+        let c_from =
+            CString::new(from.as_bytes()).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        let c_to = CString::new(to.as_bytes()).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: both names are NUL-terminated and `dir` is a descriptor the caller owns.
+        let moved = unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                c_from.as_ptr(),
+                dir.as_raw_fd(),
+                c_to.as_ptr(),
+            )
+        };
+        if moved != 0 {
+            return Err(Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(super) fn unlink_in(dir: &OwnedFd, name: &std::ffi::OsStr) {
+        if let Ok(c_name) = CString::new(name.as_bytes()) {
+            // SAFETY: `c_name` is NUL-terminated and `dir` is a descriptor the caller owns.
+            unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
+        }
+    }
+
+    pub(super) fn open_final(
+        dir: &OwnedFd,
+        name: &std::ffi::OsStr,
+        flags: libc::c_int,
+    ) -> std::io::Result<std::fs::File> {
+        open_at(dir.as_raw_fd(), name.as_bytes(), flags)
+            .map(std::fs::File::from)
+            .map_err(swapped)
+    }
+}
+
+/// Each folder is opened from `/` with `O_NOFOLLOW`, so a component swapped for a link after the
+/// path was vetted fails instead of redirecting the write.
+#[cfg(unix)]
+pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    let (dir, last) = walk::parent_of(path, true)?;
+    let file = walk::open_final(
+        &dir,
+        last,
+        libc::O_WRONLY
+            | libc::O_APPEND
+            | libc::O_CREAT
+            | libc::O_NOFOLLOW
+            | libc::O_NONBLOCK
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC,
+    )?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    Ok(file)
+}
+
+/// `AlreadyExists` when the name is taken, so nothing is truncated or redirected.
+#[cfg(unix)]
+pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let (dir, last) = walk::parent_of(path, true)?;
+    let mut file = walk::open_final(
+        &dir,
+        last,
+        libc::O_WRONLY
+            | libc::O_CREAT
+            | libc::O_EXCL
+            | libc::O_NOFOLLOW
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC,
+    )?;
+    file.write_all(content)
+}
+
+/// Reads through the same no-follow walk as the writes, so a folder swapped for a link after the
+/// path was vetted fails instead of reading a file outside the vault.
+#[cfg(unix)]
+pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let (dir, last) = walk::parent_of(path, false)?;
+    let mut file = walk::open_final(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+    )?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    std::fs::read_to_string(path)
+}
+
+/// The temporary sibling is opened through the no-follow walk, so a folder swapped for a link
+/// after the path was vetted fails instead of redirecting the write.
+#[cfg(unix)]
+pub(crate) fn replace_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let (dir, last) = walk::parent_of(path, false)?;
+    let existing = walk::open_final(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+    )?;
+    let meta = existing.metadata()?;
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let temp = std::ffi::OsString::from(format!(
+        ".{}.{}.{}.tmp",
+        last.to_string_lossy(),
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = walk::open_final(
+        &dir,
+        &temp,
+        libc::O_WRONLY
+            | libc::O_CREAT
+            | libc::O_EXCL
+            | libc::O_NOFOLLOW
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC,
+    )?;
+    let swapped = file
+        .write_all(content)
+        .and_then(|()| {
+            file.set_permissions(std::fs::Permissions::from_mode(
+                meta.permissions().mode() & 0o7777,
+            ))
+        })
+        .and_then(|()| walk::rename_in(&dir, &temp, last));
+    if swapped.is_err() {
+        walk::unlink_in(&dir, &temp);
+    }
+    swapped
+}
+
+#[cfg(not(unix))]
+pub(crate) fn replace_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    crate::atomic_write::write_atomic(path, content).map_err(std::io::Error::other)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    create_new_no_follow(path, content)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
 }
 
 #[cfg(test)]
@@ -181,5 +541,164 @@ mod tests {
         mkdir(base.path(), "changes/real-change");
         let result = resolve_within_base(base.path(), "../../..");
         assert!(result.is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dangling_symlink_leaf_is_refused() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(".claude/settings.local.json", base.path().join("notes.md"))
+            .unwrap();
+        assert!(resolve_within_base_strict(base.path(), "notes.md").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dangling_symlink_in_the_middle_of_the_tail_is_refused() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("nowhere", base.path().join("hole")).unwrap();
+        assert!(resolve_within_base_strict(base.path(), "hole/deeper/a.txt").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_no_follow_refuses_a_symlink_leaf() {
+        let base = tempfile::tempdir().unwrap();
+        let target = base.path().join("real.txt");
+        std::fs::write(&target, "keep").unwrap();
+        let link = base.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(write_no_follow(&link, b"x").is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_webview_guard_still_accepts_a_dangling_symlink_as_before() {
+        let base = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("later.md", base.path().join("notes.md")).unwrap();
+        assert!(resolve_within_base(base.path(), "notes.md").is_ok());
+        assert!(resolve_within_base(base.path(), "notes.md/../..").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_file_without_the_flag_follows_a_symlink_like_std() {
+        let base = tempfile::tempdir().unwrap();
+        let link = base.path().join("link.txt");
+        std::os::unix::fs::symlink("target.txt", &link).unwrap();
+        write_file(&link, b"x", false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(base.path().join("target.txt")).unwrap(),
+            "x"
+        );
+        assert!(write_file(&link, b"y", true).is_err());
+    }
+
+    #[test]
+    fn write_no_follow_writes_a_regular_file() {
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("a.txt");
+        write_no_follow(&file, b"old content").unwrap();
+        write_no_follow(&file, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_walk_passes_an_ancestor_the_owner_cannot_read() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let base = tempfile::tempdir().unwrap();
+        let ancestor = dunce::canonicalize(base.path()).unwrap().join("closed");
+        std::fs::create_dir_all(ancestor.join("vault")).unwrap();
+        let note = ancestor.join("vault").join("Inbox.md");
+        // 0o311: x for traversal and w for the create, but no r, which is what a 0711 ancestor
+        // owned by another user looks like to us.
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o311)).unwrap();
+
+        let opened = open_append_without_symlinks(&note);
+        let created = create_new_without_symlinks(&ancestor.join("vault").join("n.md"), b"x");
+
+        std::fs::set_permissions(&ancestor, std::fs::Permissions::from_mode(0o755)).unwrap();
+        opened.unwrap();
+        created.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_new_walk_refuses_a_swapped_parent_and_an_existing_file() {
+        let base = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(base.path()).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("swapped")).unwrap();
+
+        let error = create_new_without_symlinks(&root.join("swapped/a/n.md"), b"x").unwrap_err();
+        assert!(is_symlink_refusal(&error), "{error}");
+        assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+
+        create_new_without_symlinks(&root.join("fresh/a/n.md"), b"x").unwrap();
+        let again = create_new_without_symlinks(&root.join("fresh/a/n.md"), b"y").unwrap_err();
+        assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            std::fs::read_to_string(root.join("fresh/a/n.md")).unwrap(),
+            "x"
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn replace_walk_swaps_the_content_keeps_the_mode_and_leaves_no_temp() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(base.path()).unwrap();
+        let note = root.join("a").join("n.md");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, "old").unwrap();
+        std::fs::set_permissions(&note, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+        replace_without_symlinks(&note, b"new").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "new");
+        let mode = std::fs::metadata(&note).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+        let names: Vec<_> = std::fs::read_dir(note.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_walk_refuses_a_swapped_parent_a_link_leaf_and_a_missing_file() {
+        let base = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(base.path()).unwrap();
+        std::fs::write(outside.path().join("n.md"), "keep").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("swapped")).unwrap();
+        let leaf_target = root.join("real.md");
+        std::fs::write(&leaf_target, "keep").unwrap();
+        std::os::unix::fs::symlink(&leaf_target, root.join("link.md")).unwrap();
+
+        let swapped =
+            replace_without_symlinks(&root.join("swapped").join("n.md"), b"x").unwrap_err();
+        let leaf = replace_without_symlinks(&root.join("link.md"), b"x").unwrap_err();
+        let missing = replace_without_symlinks(&root.join("nope").join("n.md"), b"x").unwrap_err();
+
+        assert!(is_symlink_refusal(&swapped), "{swapped}");
+        assert!(is_symlink_refusal(&leaf), "{leaf}");
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        assert!(
+            !root.join("nope").exists(),
+            "a replace never creates folders"
+        );
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("n.md")).unwrap(),
+            "keep"
+        );
+        assert_eq!(std::fs::read_to_string(&leaf_target).unwrap(), "keep");
     }
 }

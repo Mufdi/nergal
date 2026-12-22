@@ -169,6 +169,7 @@ fn root(agents: &AgentRuntimeState, sid: &str, state: RootState) {
 
 fn ctx_for(agents: AgentRuntimeState, mock: &Arc<MockDelivery>) -> DaemonContext {
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(crate::db::Database::open_in_memory().unwrap())),
         agents,
         delivery: mock.clone(),

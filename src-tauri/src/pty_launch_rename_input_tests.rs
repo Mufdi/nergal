@@ -1,4 +1,4 @@
-use super::deliver_prompt_tests::{instance_with_captured_writer, reap, register};
+use super::deliver_prompt_tests::{CapturedWriter, instance_with_captured_writer, reap, register};
 use super::*;
 use crate::agents::codex::launch_rename::InputKind;
 use crate::agents::state::AgentRuntimeState;
@@ -55,7 +55,7 @@ async fn deliver_prompt_leaves_the_draft_clean_after_its_paste_and_submit() {
 }
 
 #[test]
-fn a_paste_without_submit_dirties_the_draft_and_a_submit_cleans_it() {
+fn nergal_s_own_pastes_follow_the_same_rule() {
     let mgr = PtyManager::new();
     session(&mgr, "di-2", "pty-2", b"");
 
@@ -91,15 +91,56 @@ fn a_user_paste_dirties_the_draft() {
     reap(&mgr, "pty-4");
 }
 
+fn session_capturing_terminal_writes(
+    mgr: &PtyManager,
+    sid: &str,
+    pty: &str,
+    init: &[u8],
+) -> CapturedWriter {
+    let (mut instance, captured) = instance_with_captured_writer();
+    let mut terminal_session = TerminalSession::new(80, 24, Box::new(captured.clone()));
+    terminal_session.advance_bytes(init);
+    instance.terminal = TerminalHandle::new(terminal_session);
+    register(mgr, sid, pty, instance);
+    captured
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+// The terminal writes through a separate queue thread, so the bytes land after the call returns.
+fn wait_for_bytes(captured: &CapturedWriter, ready: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let bytes = captured.bytes();
+        if ready(&bytes) || std::time::Instant::now() >= deadline {
+            return bytes;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 #[test]
-fn a_wheel_tick_dirties_the_draft_only_on_the_alt_screen() {
+fn scroll_and_mouse_writes_dirty_the_draft() {
     let mgr = PtyManager::new();
-    session(&mgr, "di-5-alt", "pty-5a", b"\x1b[?1049h");
+    let alt = session_capturing_terminal_writes(&mgr, "di-5-alt", "pty-5a", b"\x1b[?1049h");
     session(&mgr, "di-5-main", "pty-5m", b"");
 
     terminal_scroll_inner(&mgr, "di-5-alt", 1, 0, 0).unwrap();
     terminal_scroll_inner(&mgr, "di-5-main", 1, 0, 0).unwrap();
 
+    let written = wait_for_bytes(&alt, |b| contains(b, b"\x1b[A"));
+    std::thread::sleep(Duration::from_millis(50));
+    let written = [written, alt.bytes()]
+        .into_iter()
+        .max_by_key(Vec::len)
+        .unwrap();
+    assert!(!written.is_empty(), "the wheel tick reaches the agent");
+    assert!(
+        written.len().is_multiple_of(3) && written.chunks(3).all(|c| c == b"\x1b[A"),
+        "wheel up without reporting is repeats of the cursor-up key, got {written:?}"
+    );
     assert!(!mgr.draft_clean("di-5-alt"));
     assert!(mgr.draft_clean("di-5-main"));
     reap(&mgr, "pty-5a");
@@ -107,23 +148,68 @@ fn a_wheel_tick_dirties_the_draft_only_on_the_alt_screen() {
 }
 
 #[test]
-fn a_mouse_press_dirties_the_draft_only_while_mouse_reporting_is_on() {
+fn wheel_and_click_with_mouse_reporting_on_keep_the_draft_empty() {
     let mgr = PtyManager::new();
-    session(&mgr, "di-6-on", "pty-6a", b"\x1b[?1000h");
+    let captured = session_capturing_terminal_writes(
+        &mgr,
+        "di-6-on",
+        "pty-6a",
+        b"\x1b[?1049h\x1b[?1000h\x1b[?1006h",
+    );
     session(&mgr, "di-6-off", "pty-6b", b"");
     session(&mgr, "di-6-move", "pty-6c", b"\x1b[?1000h");
     let mods = MouseModsWire::default();
 
-    terminal_mouse_button_inner(&mgr, "di-6-on", "left", "press", 1, 1, &mods).unwrap();
+    terminal_scroll_inner(&mgr, "di-6-on", 1, 10, 5).unwrap();
+    let got = wait_for_bytes(&captured, |b| contains(b, b"\x1b[<64;11;6M"));
+    assert!(
+        contains(&got, b"\x1b[<64;11;6M"),
+        "the wheel is reported as a mouse event, got {got:?}"
+    );
+    assert!(
+        mgr.draft_clean("di-6-on"),
+        "a reported wheel tick is not an edit"
+    );
+
+    terminal_mouse_button_inner(&mgr, "di-6-on", "left", "press", 10, 5, &mods).unwrap();
+    let got = wait_for_bytes(&captured, |b| contains(b, b"\x1b[<0;11;6M"));
+    assert!(
+        contains(&got, b"\x1b[<0;11;6M"),
+        "the click is reported as a mouse event, got {got:?}"
+    );
+    assert!(
+        mgr.draft_clean("di-6-on"),
+        "a reported click is not an edit"
+    );
+
     terminal_mouse_button_inner(&mgr, "di-6-off", "left", "press", 1, 1, &mods).unwrap();
     terminal_mouse_button_inner(&mgr, "di-6-move", "none", "move", 1, 1, &mods).unwrap();
-
-    assert!(!mgr.draft_clean("di-6-on"));
     assert!(mgr.draft_clean("di-6-off"));
     assert!(mgr.draft_clean("di-6-move"));
     reap(&mgr, "pty-6a");
     reap(&mgr, "pty-6b");
     reap(&mgr, "pty-6c");
+}
+
+#[test]
+fn a_dirty_draft_stays_dirty_after_a_click() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-8", "pty-8", b"\x1b[?1000h");
+    dirty(&mgr, "di-8");
+
+    terminal_mouse_button_inner(
+        &mgr,
+        "di-8",
+        "left",
+        "press",
+        1,
+        1,
+        &MouseModsWire::default(),
+    )
+    .unwrap();
+
+    assert!(!mgr.draft_clean("di-8"));
+    reap(&mgr, "pty-8");
 }
 
 #[test]
@@ -183,4 +269,66 @@ fn closing_the_pty_disarms_the_entry_and_forgets_the_draft_flag() {
 
     assert!(!agents.launch_renames.contains_key("di-10"));
     assert!(mgr.draft_clean("di-10"));
+}
+
+#[test]
+fn draft_state_follows_the_last_input() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-11", "pty-11", b"");
+
+    terminal_input_inner(&mgr, "di-11", &key("KeyA", false)).unwrap();
+    terminal_input_inner(&mgr, "di-11", &key("KeyB", false)).unwrap();
+    terminal_input_inner(&mgr, "di-11", &key("Enter", false)).unwrap();
+    assert!(mgr.draft_clean("di-11"));
+
+    terminal_input_inner(&mgr, "di-11", &key("Enter", true)).unwrap();
+    assert!(!mgr.draft_clean("di-11"));
+    reap(&mgr, "pty-11");
+}
+
+#[test]
+fn lone_modifier_keys_do_not_dirty_the_draft() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-12", "pty-12", b"");
+    assert!(mgr.draft_clean("di-12"));
+
+    terminal_input_inner(&mgr, "di-12", &key("ShiftLeft", true)).unwrap();
+
+    assert!(mgr.draft_clean("di-12"));
+    reap(&mgr, "pty-12");
+}
+
+#[test]
+fn mouse_without_reporting_does_not_dirty_the_draft() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-13", "pty-13", b"");
+    let mods = MouseModsWire::default();
+
+    terminal_mouse_button_inner(&mgr, "di-13", "left", "press", 1, 1, &mods).unwrap();
+    terminal_mouse_button_inner(&mgr, "di-13", "none", "move", 2, 2, &mods).unwrap();
+
+    assert!(mgr.draft_clean("di-13"));
+    reap(&mgr, "pty-13");
+}
+
+#[test]
+fn a_teardown_removes_the_pending_rename() {
+    let (mgr, agents) = (PtyManager::new(), AgentRuntimeState::bootstrap().unwrap());
+    session(&mgr, "di-14", "pty-14", b"");
+    agents.mark_live("di-14", "p1");
+    agents.arm_launch_rename("di-14", "p1");
+    agents.note_launch_stop("di-14");
+    assert!(agents.launch_rename_eligible("di-14"));
+
+    kill_session_pty_inner(&mgr, &agents, "di-14").unwrap();
+    assert!(!agents.launch_renames.contains_key("di-14"));
+
+    agents.mark_live("di-14", "p2");
+    agents.arm_launch_rename("di-14", "p2");
+
+    assert!(agents.launch_renames.contains_key("di-14"));
+    assert!(
+        !agents.launch_rename_eligible("di-14"),
+        "needs its own first Stop"
+    );
 }

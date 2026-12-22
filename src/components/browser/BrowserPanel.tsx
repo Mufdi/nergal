@@ -5,16 +5,24 @@ import { activeSessionIdAtom } from "@/stores/workspace";
 import {
   browserColorSchemeForSessionAtom,
   browserNavigateAction,
+  browserAppPortAtom,
   browserNewTabAction,
   browserSessionForActiveAtom,
+  browserWebviewSupportedAtom,
   localhostPortsAtom,
+  isBlankUrl,
 } from "@/stores/browser";
+import { effectiveRender } from "@/lib/browser/renderBackend";
+import { visiblePorts } from "@/lib/browser/portsList";
+import { browserAgentStateAtom } from "@/stores/browserAgent";
+import { indicatorView } from "@/lib/browser/agentIndicator";
 import { BrowserToolbar } from "./BrowserToolbar";
 import { BrowserTabStrip } from "./BrowserTabStrip";
+import { BrowserIframeView } from "./BrowserIframeView";
+import { WebviewSlot } from "./WebviewSlot";
 
-const BLANK_URLS = new Set(["", "about:blank"]);
-
-/// Live-preview browser. Renders an `<iframe>` per tab; only the active
+/// Live-preview browser. A native page view shows through the transparent
+/// `WebviewSlot`; the fallback renders an `<iframe>` per tab, and only the active
 /// tab's iframe is visible (others are `display:none`) so SPA state
 /// survives tab switches and mode switches. `color-scheme` is only set on
 /// the iframe element so the panel chrome (toolbar, tabs) keeps nergal's
@@ -23,6 +31,8 @@ export function BrowserPanel() {
   const sessionId = useAtomValue(activeSessionIdAtom);
   const session = useAtomValue(browserSessionForActiveAtom);
   const colorScheme = useAtomValue(browserColorSchemeForSessionAtom);
+  const supported = useAtomValue(browserWebviewSupportedAtom);
+  const agentStates = useAtomValue(browserAgentStateAtom);
 
   if (!sessionId) {
     return <Placeholder text="Select a session first" />;
@@ -32,13 +42,14 @@ export function BrowserPanel() {
     <div className="flex h-full flex-col bg-background">
       <BrowserTabStrip sessionId={sessionId} />
       <BrowserToolbar sessionId={sessionId} />
+      <AgentStrip active={agentStates[sessionId] ? indicatorView(agentStates[sessionId], Date.now()).strip : false} />
       <div className="relative min-h-0 flex-1">
         {session.tabs.length === 0 ? (
           <BlankHomepage sessionId={sessionId} />
         ) : (
           session.tabs.map((tab) => {
             const isActive = tab.id === session.activeTabId;
-            const isBlank = BLANK_URLS.has(tab.url);
+            const isBlank = isBlankUrl(tab.url);
             return (
               <div
                 key={tab.id}
@@ -47,44 +58,10 @@ export function BrowserPanel() {
               >
                 {isBlank ? (
                   <BlankHomepage sessionId={sessionId} />
+                ) : effectiveRender(tab.render, supported) === "webview" ? (
+                  isActive ? <WebviewSlot tabId={tab.id} /> : null
                 ) : (
-                  <iframe
-                    key={tab.reloadKey}
-                    src={
-                      tab.cacheBust > 0
-                        ? `${tab.url}${tab.url.includes("?") ? "&" : "?"}_cb=${tab.cacheBust}`
-                        : tab.url
-                    }
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full border-0 bg-white"
-                    style={{ colorScheme }}
-                    title={`Live preview: ${tab.label}`}
-                    /// Cross-origin iframes capture keyboard focus on click, so
-                    /// parent-window shortcuts (Ctrl+L focus URL bar, leader 0
-                    /// toggle floating, Ctrl+K palette) stop firing while the user
-                    /// is interacting inside the page. Blurring on mouseleave
-                    /// returns focus to the parent the moment the user moves
-                    /// toward the toolbar — the natural motion for invoking a
-                    /// shortcut. Click-to-interact still works (re-focuses on
-                    /// click).
-                    onMouseLeave={(e) => {
-                      if (document.activeElement === e.currentTarget) {
-                        e.currentTarget.blur();
-                        // Re-focus the BrowserHost wrapper so focus lands on a
-                        // parent-document element instead of orphaning to <body>
-                        // when the iframe blurs. Moving focus off the iframe
-                        // also unregisters the focus-gated OS-globals (see
-                        // BrowserHost.tsx) — intended: from the toolbar, Ctrl+Tab
-                        // / Ctrl+W should drive the right-panel tabs, not the
-                        // browser's internal ones.
-                        const host = e.currentTarget.closest(
-                          "[data-browser-host]",
-                        ) as HTMLElement | null;
-                        host?.focus({ preventScroll: true });
-                      }
-                    }}
-                  />
+                  <BrowserIframeView tab={tab} colorScheme={colorScheme} />
                 )}
               </div>
             );
@@ -95,10 +72,17 @@ export function BrowserPanel() {
   );
 }
 
+// Reserves its 2 pixels while idle so the page slot below never shifts when the agent starts.
+function AgentStrip({ active }: { active: boolean }) {
+  return <div aria-hidden className={`h-0.5 shrink-0 ${active ? "bg-primary" : "bg-transparent"}`} />;
+}
+
 /// Shown when no URL is loaded. Surfaces detected dev-server ports as one-tap
 /// buttons and supports arrow-key + Enter navigation.
 function BlankHomepage({ sessionId }: { sessionId: string }) {
-  const ports = useAtomValue(localhostPortsAtom);
+  const allPorts = useAtomValue(localhostPortsAtom);
+  const appPort = useAtomValue(browserAppPortAtom);
+  const ports = visiblePorts(allPorts, appPort);
   const session = useAtomValue(browserSessionForActiveAtom);
   const navigate = useSetAtom(browserNavigateAction);
   const newTab = useSetAtom(browserNewTabAction);

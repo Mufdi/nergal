@@ -11,6 +11,7 @@ pub mod adapter;
 pub mod background;
 pub mod conversation;
 pub mod cost;
+pub(crate) mod default_mode;
 pub mod plan;
 pub mod plans_path;
 pub mod subagent_transcript;

@@ -1,0 +1,14 @@
+e96d400aeda87f8cf89b221133b2baa922460242  src-tauri/src/terminal/session_links_tests.rs
+38fe2ebdc107a42b5f145b6080871aab9221da22  src-tauri/src/commands/terminal_links_tests.rs
+5c2b329836f48200f29c87b4a1d51d7a0f2bc45f  src/components/terminal/linkUri.test.ts
+859102cb96fcfc196c53ffc5b76ac0ae51d3e3d8  src/components/terminal/linkDetect.test.ts
+e7903113c132faa249eb2cc9af529e6f2dbacb46  src/components/terminal/linkHover.test.ts
+62a014d3ef1848e680dfdab591b3656788fa54af  src/components/terminal/cellSpan.test.ts
+2330610b3e3371e375ec65fcf40c19b4f4e0b690  src/components/terminal/linkClick.test.ts
+0280597a2f3fc751a4cc942a084613386e3ff2f6  src/components/terminal/linkResolveCache.test.ts
+613eac53d84a901aa2ea9f37862e626b1f1ee09b  src/stores/rightPanelFileLine.test.ts
+3275855dabc134b0454229a0704961e073e9aa24  src/lib/openFileTab.test.ts
+e0808db285d16566a2d9dffb9190986ade779a02  src/components/terminal/fontAtlas.test.ts
+346feb60ab0af62f5f1821a24c96d67cc35b0032  src/components/editor/codeEditorDirty.test.ts
+600f90d69625e1dc3f068bb27904dd34bb40417b  src/components/editor/codeEditorDirtyRemount.test.ts
+c7200c79732877851aa94157bdfc0c2e34b7c6fc  src/components/editor/codeEditorDirtySessionSwap.test.ts

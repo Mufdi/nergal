@@ -46,6 +46,12 @@ pub(crate) fn derive_worktree_slug(name: &str, ts: u64) -> String {
     format!("{slug}-{ts}")
 }
 
+/// Like [`derive_worktree_slug`] with a per-build counter, so builds in the
+/// same second never share a directory.
+pub(crate) fn derive_worktree_slug_unique(name: &str, ts: u64, n: u32) -> String {
+    format!("{}-{n}", derive_worktree_slug(name, ts))
+}
+
 /// Subscribe the dynamic plan watcher to a freshly created CC session's
 /// plans dir (shared by `create_session` and the ClickUp spawn-worktree
 /// verb). Logged, never fatal.
@@ -122,38 +128,208 @@ pub fn setup_codex_hooks(
 
 #[tauri::command]
 pub fn create_workspace(db: State<'_, SharedDb>, repo_path: String) -> Result<Workspace, String> {
-    let path = PathBuf::from(&repo_path);
+    let db = db.lock().map_err(|e| e.to_string())?;
+    create_workspace_core(&db, Path::new(&repo_path)).map(|made| made.workspace)
+}
+
+pub struct CreatedWorkspace {
+    pub workspace: Workspace,
+    pub created: bool,
+}
+
+/// The id is a hash of the canonical path, and rows stored before this was canonical are
+/// matched by their canonical form, so a symlink or a trailing separator never makes a
+/// second workspace of the same directory.
+pub fn create_workspace_core(
+    db: &crate::db::Database,
+    path: &Path,
+) -> Result<CreatedWorkspace, String> {
     if !path.is_dir() {
         return Err("Not a directory".into());
     }
+    let canonical = dunce::canonicalize(path).map_err(|e| e.to_string())?;
 
-    let db = db.lock().map_err(|e| e.to_string())?;
+    let existing = db
+        .get_workspaces()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|ws| {
+            dunce::canonicalize(&ws.repo_path).unwrap_or_else(|_| ws.repo_path.clone()) == canonical
+        });
+    if let Some(workspace) = existing {
+        return Ok(CreatedWorkspace {
+            workspace,
+            created: false,
+        });
+    }
 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     use std::hash::{Hash, Hasher};
-    path.to_string_lossy().hash(&mut hasher);
+    canonical.to_string_lossy().hash(&mut hasher);
     let hash = hasher.finish();
     let id = format!("{hash:016x}")[..12].to_string();
 
-    let name = path
+    let name = canonical
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| id.clone());
 
-    db.create_workspace(&id, &name, &repo_path)
+    db.create_workspace(&id, &name, &canonical.to_string_lossy())
         .map_err(|e| e.to_string())?;
 
-    Ok(Workspace {
-        id,
-        name,
-        is_git: crate::worktree::is_git_repo(&path),
-        repo_path: path,
-        sessions: Vec::new(),
-        created_at: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
+    Ok(CreatedWorkspace {
+        workspace: Workspace {
+            id,
+            name,
+            is_git: crate::worktree::is_git_repo(&canonical),
+            repo_path: canonical,
+            sessions: Vec::new(),
+            created_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        },
+        created: true,
     })
+}
+
+pub struct CreateSessionInput {
+    pub workspace_id: String,
+    pub name: String,
+    pub agent: AgentId,
+    pub launch_options: Option<crate::models::LaunchOptions>,
+    pub env_shells: Option<Vec<crate::models::EnvShellDef>>,
+    pub stamp: crate::mcp::worktree_sessions::BuildStamp,
+}
+
+/// A stale agent id in the config falls through; an explicit one that is not registered is an error.
+pub fn resolve_session_agent(
+    config: &crate::config::Config,
+    repo: &Path,
+    explicit: Option<&str>,
+    agents: &AgentRuntimeState,
+) -> Result<AgentId, String> {
+    if let Some(explicit) = explicit {
+        let id = AgentId::new(explicit).map_err(|e| format!("unknown agent `{explicit}`: {e}"))?;
+        if agents.registry.get(&id).is_none() {
+            return Err(format!("unknown agent `{explicit}`"));
+        }
+        return Ok(id);
+    }
+    Ok(Some(config.resolve_agent_id_for_project(repo))
+        .filter(|id| agents.registry.get(id).is_some())
+        .unwrap_or_else(AgentId::claude_code))
+}
+
+/// Creates the row, and the worktree when the workspace is a git repository that already has
+/// a session. Does not start the PTY. The id and slug carry the stamp's counter so two
+/// creates in one second never share either, and a failed insert removes the worktree.
+pub fn create_session_core(
+    db: &SharedDb,
+    agents: &AgentRuntimeState,
+    plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+    input: CreateSessionInput,
+) -> Result<Session, String> {
+    let CreateSessionInput {
+        workspace_id,
+        name,
+        agent,
+        launch_options,
+        env_shells,
+        stamp,
+    } = input;
+    let crate::mcp::worktree_sessions::BuildStamp { ts, n } = stamp;
+    let guard = db.lock().map_err(|e| e.to_string())?;
+
+    let repo_path = guard
+        .workspace_repo_path(&workspace_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("workspace not found")?;
+    let is_first = guard
+        .session_count_for_workspace(&workspace_id)
+        .map_err(|e| e.to_string())?
+        == 0;
+    let default_pinned_notes = guard
+        .get_obsidian_config(&workspace_id)
+        .ok()
+        .flatten()
+        .map(|c| c.default_pinned_note_paths)
+        .unwrap_or_default();
+
+    let session_id = format!(
+        "{}-{ts}-{n}",
+        workspace_id.chars().take(6).collect::<String>()
+    );
+    let agent_capabilities = capabilities_for_agent_id(agents, agent.as_str());
+
+    // Non-git workspaces can't have worktrees — every session shares the
+    // workspace cwd (parallel sessions step on each other; the sidebar
+    // badge communicates the trade-off).
+    let session = if is_first || !crate::worktree::is_git_repo(&repo_path) {
+        let session = build_new_session(
+            session_id,
+            name,
+            workspace_id,
+            None,
+            None,
+            ts,
+            &agent,
+            agent_capabilities,
+            launch_options,
+            env_shells,
+            default_pinned_notes,
+        );
+        guard.create_session(&session).map_err(|e| e.to_string())?;
+        session
+    } else {
+        drop(guard);
+        let slug = derive_worktree_slug_unique(&name, ts, n);
+        if repo_path
+            .join(".worktrees")
+            .join("nergal")
+            .join(&slug)
+            .exists()
+        {
+            return Err(format!("a worktree already exists for slug '{slug}'"));
+        }
+        let wt_path =
+            crate::worktree::create_worktree(&repo_path, &slug).map_err(|e| e.to_string())?;
+        let session = build_new_session(
+            session_id,
+            name,
+            workspace_id,
+            Some(wt_path.clone()),
+            Some(format!("nergal/{slug}")),
+            ts,
+            &agent,
+            agent_capabilities,
+            launch_options,
+            env_shells,
+            default_pinned_notes,
+        );
+        let inserted = db
+            .lock()
+            .map_err(|e| e.to_string())
+            .and_then(|guard| guard.create_session(&session).map_err(|e| e.to_string()));
+        if let Err(reason) = inserted {
+            return Err(
+                match crate::worktree::remove_worktree(&repo_path, &wt_path) {
+                    Ok(()) => format!("session create failed ({reason}); worktree rolled back"),
+                    Err(rb) => format!(
+                        "session create failed ({reason}); ROLLBACK ALSO FAILED, orphan worktree at {}: {rb:#}",
+                        wt_path.display()
+                    ),
+                },
+            );
+        }
+        session
+    };
+
+    // Populate the agent_id cache BEFORE the PTY spawn so the SessionStart
+    // hook never races the cache.
+    agents.register_session(&session.id, agent);
+    extend_plan_watcher_for_session(agents, plan_watcher, &session, &repo_path);
+    Ok(session)
 }
 
 /// Side-effect-free pre-creation check for the deep-link confirmation gate:
@@ -186,19 +362,22 @@ pub fn get_workspaces(
         let db = db.lock().map_err(|e| e.to_string())?;
         db.get_workspaces().map_err(|e| e.to_string())?
     };
-    // DB rows don't persist capabilities — they're a runtime property of the
-    // adapter. Fill them in here so the frontend has the bitset to gate UI
-    // (ResumeModal options, picker affordances) without an extra round-trip.
     for ws in &mut workspaces {
-        for session in &mut ws.sessions {
-            session.agent_capabilities = capabilities_for_agent_id(&agents, &session.agent_id);
-            session.worktree_pending_delete = session
-                .worktree_path
-                .as_deref()
-                .is_some_and(crate::worktree::worktree_pending_delete);
-        }
+        fill_runtime_fields(&agents, ws);
     }
     Ok(workspaces)
+}
+
+/// DB rows don't persist capabilities: they are a runtime property of the adapter. Every
+/// path that hands a workspace to the window fills them here so the pickers keep their options.
+pub(crate) fn fill_runtime_fields(agents: &AgentRuntimeState, workspace: &mut Workspace) {
+    for session in &mut workspace.sessions {
+        session.agent_capabilities = capabilities_for_agent_id(agents, &session.agent_id);
+        session.worktree_pending_delete = session
+            .worktree_path
+            .as_deref()
+            .is_some_and(crate::worktree::worktree_pending_delete);
+    }
 }
 
 /// Lookup the wire-form capability list for an agent id, falling back to
@@ -466,99 +645,31 @@ pub fn create_session(
     launch_options: Option<crate::models::LaunchOptions>,
     env_shells: Option<Vec<crate::models::EnvShellDef>>,
 ) -> Result<Session, String> {
-    let guard = db.lock().map_err(|e| e.to_string())?;
-
-    let repo_path = guard
+    let repo_path = db
+        .lock()
+        .map_err(|e| e.to_string())?
         .workspace_repo_path(&workspace_id)
         .map_err(|e| e.to_string())?
         .ok_or("workspace not found")?;
-
-    let is_first = guard
-        .session_count_for_workspace(&workspace_id)
-        .map_err(|e| e.to_string())?
-        == 0;
-
-    // Workspace default pinned notes (Obsidian settings) seed every new session.
-    // Read while the guard is held — the worktree branch drops it below.
-    let default_pinned_notes = guard
-        .get_obsidian_config(&workspace_id)
-        .ok()
-        .flatten()
-        .map(|c| c.default_pinned_note_paths)
-        .unwrap_or_default();
-
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let session_id = format!("{}-{ts}", &workspace_id[..6.min(workspace_id.len())]);
-
-    // Picker priority: explicit caller arg > config-resolved > CC fallback.
-    // Today the frontend passes no agent_id, so this resolves to CC unless the
-    // user has set config.default_agent. Picker UI lands once another adapter
-    // is registered (opencode-adapter, pi-adapter, codex-adapter).
-    let agent_id = agent_id
-        .as_deref()
-        .and_then(|s| AgentId::new(s).ok())
-        .unwrap_or_else(AgentId::claude_code);
-    let agent_capabilities = capabilities_for_agent_id(&agents, agent_id.as_str());
-
-    // Non-git workspaces can't have worktrees — every session shares the
-    // workspace cwd (parallel sessions step on each other; the sidebar
-    // badge communicates the trade-off).
-    let session = if is_first || !crate::worktree::is_git_repo(&repo_path) {
-        // No slow work on this path — keep the read (is_first) and the write
-        // under one continuous guard; there's no worktree race to guard
-        // against here, so dropping would only add overhead.
-        let session = build_new_session(
-            session_id,
-            name,
+    let agent = resolve_session_agent(
+        &crate::config::Config::load(),
+        &repo_path,
+        agent_id.as_deref(),
+        &agents,
+    )?;
+    create_session_core(
+        &db,
+        &agents,
+        &plan_watcher,
+        CreateSessionInput {
             workspace_id,
-            None,
-            None,
-            ts,
-            &agent_id,
-            agent_capabilities,
+            name,
+            agent,
             launch_options,
             env_shells,
-            default_pinned_notes.clone(),
-        );
-        guard.create_session(&session).map_err(|e| e.to_string())?;
-        session
-    } else {
-        // is_first is already false here, and re-deriving it after the drop
-        // cannot flip it back — dropping the guard for create_worktree (the
-        // only slow step) needs no re-validation dance.
-        drop(guard);
-        let slug = derive_worktree_slug(&name, ts);
-        let wt_path =
-            crate::worktree::create_worktree(&repo_path, &slug).map_err(|e| e.to_string())?;
-        let branch = format!("nergal/{slug}");
-        let session = build_new_session(
-            session_id,
-            name,
-            workspace_id,
-            Some(wt_path),
-            Some(branch),
-            ts,
-            &agent_id,
-            agent_capabilities,
-            launch_options,
-            env_shells,
-            default_pinned_notes,
-        );
-        let guard = db.lock().map_err(|e| e.to_string())?;
-        guard.create_session(&session).map_err(|e| e.to_string())?;
-        session
-    };
-
-    // Populate the agent_id cache BEFORE the PTY spawn so the SessionStart
-    // hook never races the cache. Until the session-creation flow exposes a
-    // picker (commit 11), every new session is a CC session by default.
-    agents.register_session(&session.id, agent_id.clone());
-
-    extend_plan_watcher_for_session(&agents, &plan_watcher, &session, &repo_path);
-    Ok(session)
+            stamp: crate::mcp::worktree_sessions::BuildStamp::next(),
+        },
+    )
 }
 
 const LAST_ROOT_SESSION_ERROR: &str = "The last repo-root session of a workspace cannot be deleted";
@@ -881,10 +992,18 @@ pub fn merge_session(
     session_id: String,
     target_branch: String,
 ) -> Result<MergeResult, String> {
+    merge_session_core(db.inner(), &session_id, &target_branch)
+}
+
+pub(crate) fn merge_session_core(
+    db: &SharedDb,
+    session_id: &str,
+    target_branch: &str,
+) -> Result<MergeResult, String> {
     let (branch, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
 
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
             return Err("session not found".into());
         };
 
@@ -902,7 +1021,7 @@ pub fn merge_session(
     // Squash merge (stays on target after success)
     let commit_message = format!("squash merge {} into {}", branch, target_branch);
     if let Err(e) =
-        crate::worktree::squash_merge(&repo_path, &branch, &target_branch, &commit_message)
+        crate::worktree::squash_merge(&repo_path, &branch, target_branch, &commit_message)
     {
         let msg = e.to_string();
         let is_conflict = msg.starts_with("conflict:");
@@ -959,12 +1078,39 @@ pub async fn cleanup_merged_session(
     agents: State<'_, AgentRuntimeState>,
     session_id: String,
 ) -> Result<CleanupResult, String> {
+    let db = db.inner().clone();
+    let agents = agents.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        cleanup_merged_session_core(&db, &agents, &AppCleanupEffects(app), &session_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(crate) struct AppCleanupEffects(pub tauri::AppHandle);
+
+impl CleanupEffects for AppCleanupEffects {
+    fn session_forgotten(&self) {
+        crate::pty::emit_liveness(&self.0);
+    }
+
+    fn threads_deleted(&self, ids: &[String]) {
+        emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(self.0.clone()), ids);
+    }
+}
+
+pub(crate) fn cleanup_merged_session_core(
+    db: &SharedDb,
+    agents: &AgentRuntimeState,
+    effects: &dyn CleanupEffects,
+    session_id: &str,
+) -> Result<CleanupResult, String> {
     // Scoped guard: extract session + repo_path, then drop before the
     // archive/remove_worktree/delete_branch I/O below.
     let (session, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        refuse_last_root_session(&db, &session_id)?;
-        let Some(session) = db.find_session(&session_id).map_err(|e| e.to_string())? else {
+        refuse_last_root_session(&db, session_id)?;
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
             return Err("session not found".into());
         };
         let repo_path = db
@@ -982,7 +1128,7 @@ pub async fn cleanup_merged_session(
     // the worktree IS the cwd for this session).
     if let Some(ref wt_path) = session.worktree_path {
         let plans_src = wt_path.join(".claude").join("plans");
-        match archive_plans(&plans_src, &repo_path, &session_id) {
+        match archive_plans(&plans_src, &repo_path, session_id) {
             Ok(Some(dest)) => archived_plans_path = Some(dest.display().to_string()),
             Ok(None) => {} // no plans to archive — silent
             Err(e) => {
@@ -993,55 +1139,41 @@ pub async fn cleanup_merged_session(
         }
     }
 
-    let removal_warnings = {
-        let repo_path = repo_path.clone();
-        let worktree_path = session.worktree_path.clone();
-        let branch = session.worktree_branch.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut warnings: Vec<String> = Vec::new();
-            if let Some(wt_path) = &worktree_path {
-                let reclaimer = crate::worktree::DockerReclaimer::new();
-                if let Err(e) =
-                    crate::worktree::remove_worktree_reclaiming(&repo_path, wt_path, &reclaimer)
-                {
-                    if crate::worktree::is_reclaim_failure(&e) {
-                        tracing::warn!(error = %e, "worktree reclaim failed; session kept");
-                        return Err(e.to_string());
-                    }
-                    let msg = format!("worktree remove: {e}");
-                    tracing::warn!("{msg}");
-                    warnings.push(msg);
-                }
+    if let Some(wt_path) = &session.worktree_path {
+        let reclaimer = crate::worktree::DockerReclaimer::new();
+        if let Err(e) = crate::worktree::remove_worktree_reclaiming(&repo_path, wt_path, &reclaimer)
+        {
+            if crate::worktree::is_reclaim_failure(&e) {
+                tracing::warn!(error = %e, "worktree reclaim failed; session kept");
+                return Err(e.to_string());
             }
-            if let Some(branch) = &branch
-                && let Err(e) = crate::worktree::delete_branch(&repo_path, branch)
-            {
-                let msg = format!("branch delete: {e}");
-                tracing::warn!("{msg}");
-                warnings.push(msg);
-            }
-            Ok::<_, String>(warnings)
-        })
-        .await
-        .map_err(|e| e.to_string())??
-    };
-    warnings.extend(removal_warnings);
+            let msg = format!("worktree remove: {e}");
+            tracing::warn!("{msg}");
+            warnings.push(msg);
+        }
+    }
+    if let Some(branch) = &session.worktree_branch
+        && let Err(e) = crate::worktree::delete_branch(&repo_path, branch)
+    {
+        let msg = format!("branch delete: {e}");
+        tracing::warn!("{msg}");
+        warnings.push(msg);
+    }
 
     // Step 4: delete the DB row. Re-acquire and re-validate — the row may
     // have been removed by a concurrent delete while this one was unlocked.
     let db = db.lock().map_err(|e| e.to_string())?;
-    refuse_last_root_session(&db, &session_id)?;
+    refuse_last_root_session(&db, session_id)?;
     if db
-        .find_session(&session_id)
+        .find_session(session_id)
         .map_err(|e| e.to_string())?
         .is_some()
     {
-        match db.delete_session(&session_id) {
+        match db.delete_session(session_id) {
             Ok(thread_ids) => {
-                if agents.forget_session(&session_id) {
-                    crate::pty::emit_liveness(&app);
-                }
-                emit_threads_deleted(&crate::mcp::delivery::AppBridge::new(app), &thread_ids);
+                agents.forget_session(session_id);
+                effects.session_forgotten();
+                effects.threads_deleted(&thread_ids);
             }
             Err(e) => {
                 let msg = format!("db delete: {e}");
@@ -1055,6 +1187,32 @@ pub async fn cleanup_merged_session(
         deleted: true,
         warnings,
         archived_plans_path,
+    })
+}
+
+pub(crate) fn cleanup_preview_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<CleanupPreview, String> {
+    let (cwd, branch, target) = {
+        let db = db.lock().map_err(|e| e.to_string())?;
+        refuse_last_root_session(&db, session_id)?;
+        let Some(session) = db.find_session(session_id).map_err(|e| e.to_string())? else {
+            return Err("session not found".into());
+        };
+        (
+            super::shared::resolve_session_cwd(&db, session_id)?,
+            session.worktree_branch,
+            super::shared::resolve_session_base(&db, session_id)?,
+        )
+    };
+    let commits_not_in_target = crate::worktree::commits_ahead_count(&cwd, &target).unwrap_or(0);
+    let dirty = crate::worktree::is_worktree_dirty(&cwd).unwrap_or(false);
+    Ok(CleanupPreview {
+        branch,
+        target,
+        commits_not_in_target,
+        dirty,
     })
 }
 
@@ -1205,6 +1363,10 @@ pub struct AvailableAgent {
 pub async fn list_available_agents(
     agents: State<'_, AgentRuntimeState>,
 ) -> Result<Vec<AvailableAgent>, String> {
+    Ok(list_available_agents_core(agents.inner()).await)
+}
+
+pub(crate) async fn list_available_agents_core(agents: &AgentRuntimeState) -> Vec<AvailableAgent> {
     let detections = agents.registry.scan().await;
     let mut out = Vec::with_capacity(detections.len());
     for (id, det) in detections {
@@ -1239,7 +1401,7 @@ pub async fn list_available_agents(
                 .map(|s| s.as_str()),
         });
     }
-    Ok(out)
+    out
 }
 
 /// Same work as the CLI `rescan_agents` control message, for the UI's Rescan button.
@@ -1277,6 +1439,23 @@ pub fn resolve_default_agent(project_path: String) -> Result<String, String> {
         .unwrap_or_else(|| AgentId::claude_code().as_str().to_string()))
 }
 
+pub(crate) trait CleanupEffects {
+    fn session_forgotten(&self);
+    fn threads_deleted(&self, ids: &[String]);
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct CleanupPreview {
+    pub branch: Option<String>,
+    pub target: String,
+    pub commits_not_in_target: u32,
+    pub dirty: bool,
+}
+
+#[cfg(test)]
+#[path = "workspaces_sessions_core_tests.rs"]
+mod core_tests;
+
 #[cfg(test)]
 #[path = "workspaces_sessions_guard_tests.rs"]
 mod guard_tests;
@@ -1300,3 +1479,7 @@ mod rename_pending_tests;
 #[cfg(test)]
 #[path = "threads_deleted_emit_tests.rs"]
 mod threads_deleted_emit_tests;
+
+#[cfg(test)]
+#[path = "cleanup_core_tests.rs"]
+mod cleanup_core_tests;

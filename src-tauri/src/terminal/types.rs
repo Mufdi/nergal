@@ -1,8 +1,8 @@
 use serde::Serialize;
 
-/// Renderable snapshot of a single cell. Intentionally minimal for Phase 1 —
-/// the richer IPC payload (hyperlinks, attribute bitflags, truecolor) lands in
-/// Phase 2 alongside the grid-update event.
+/// Renderable snapshot of a single cell. Text attributes are separate fields
+/// rather than packed bitflags so the frontend reads each one directly and the
+/// serialized payload omits the ones at their default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CellSnapshot {
     pub ch: String,
@@ -13,6 +13,37 @@ pub struct CellSnapshot {
     pub underline: bool,
     pub reverse: bool,
     pub hyperlink: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub dim: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub strike: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline_style: Option<UnderlineStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline_color: Option<[u8; 4]>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnderlineStyle {
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorStyle {
+    Block,
+    Underline,
+    Bar,
 }
 
 impl Default for CellSnapshot {
@@ -26,6 +57,11 @@ impl Default for CellSnapshot {
             underline: false,
             reverse: false,
             hyperlink: None,
+            dim: false,
+            strike: false,
+            hidden: false,
+            underline_style: None,
+            underline_color: None,
         }
     }
 }
@@ -35,6 +71,8 @@ pub struct CursorSnapshot {
     pub x: usize,
     pub y: usize,
     pub visible: bool,
+    pub shape: CursorStyle,
+    pub blink: bool,
 }
 
 /// Full grid snapshot used by Phase 1 tests and by the `terminal_attach`
@@ -52,6 +90,9 @@ pub struct GridSnapshot {
     pub is_alt_screen: bool,
     pub mouse_tracking: bool,
     pub images: Vec<Vec<ImageRun>>,
+    pub wrapped: Vec<bool>,
+    pub viewport_top: i64,
+    pub reflow_epoch: u64,
 }
 
 /// Delta-ish payload sent over each terminal's attached grid-update channel.
@@ -72,6 +113,8 @@ pub struct GridUpdate {
     pub scroll_offset: usize,
     pub is_alt_screen: bool,
     pub mouse_tracking: bool,
+    pub viewport_top: i64,
+    pub reflow_epoch: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -81,10 +124,13 @@ pub struct GridRow {
     pub cells: Vec<CellSnapshot>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageRun>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrapped: bool,
 }
 
-/// `col` is the terminal column (wezterm's `cell_index()`), not an index into
-/// the row's `cells`, which skips wide-character continuation cells.
+/// `col` is the terminal column (wezterm's `cell_index()`), which is also the
+/// index into the row's `cells`: each wide character is followed by an empty
+/// continuation cell.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageRun {
@@ -120,4 +166,35 @@ pub struct TerminalKeyEvent {
     pub alt: bool,
     #[serde(default)]
     pub meta: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSegment {
+    pub stable_row: i64,
+    pub start_col: usize,
+    pub end_col: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatch {
+    pub segments: Vec<SearchSegment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub matches: Vec<SearchMatch>,
+    pub truncated: bool,
+    pub alt_screen: bool,
+    pub epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollOutcome {
+    Scrolled,
+    Stale,
+    Unavailable,
 }

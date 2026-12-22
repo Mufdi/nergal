@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createCursorBlink } from "./cursorBlink";
 import { disposeResources, hideResources } from "./entryLifecycle";
 import { createGifPlayer } from "./gifPlayer";
 import { createImageCache } from "./imageCache";
@@ -37,6 +38,20 @@ async function playingEntry() {
     shouldRun: () => true,
     onFrame: () => {},
   });
+  const blinkTimers = new Map<number, () => void>();
+  const blinkRepaint = vi.fn<() => void>();
+  const cursorBlink = createCursorBlink({
+    shouldRun: () => true,
+    repaint: blinkRepaint,
+    setInterval: (fn) => {
+      const id = nextId++;
+      blinkTimers.set(id, fn);
+      return id;
+    },
+    clearInterval: (id) => {
+      blinkTimers.delete(id);
+    },
+  });
   const images = createImageCache({
     key: "sess::shell",
     fetch: () => Promise.resolve(animBuf()),
@@ -51,7 +66,7 @@ async function playingEntry() {
   now = first.at;
   timers.delete(id);
   first.fn();
-  return { images, animations, timers, bitmap };
+  return { images, animations, cursorBlink, blinkTimers, blinkRepaint, timers, bitmap };
 }
 
 describe("entryLifecycle", () => {
@@ -68,5 +83,18 @@ describe("entryLifecycle", () => {
     expect(entry.timers.size).toBe(0);
     expect(entry.images.bytes()).toBe(0);
     expect(entry.animations.frameOf(HASH)).toBe(0);
+  });
+
+  it("disposeResources clears the blink timer without a repaint, even in the hidden phase", async () => {
+    const entry = await playingEntry();
+    entry.cursorBlink.reconcile(true);
+    [...entry.blinkTimers.values()][0]();
+    expect(entry.cursorBlink.visible()).toBe(false);
+    entry.blinkRepaint.mockClear();
+
+    disposeResources(entry);
+
+    expect(entry.blinkTimers.size).toBe(0);
+    expect(entry.blinkRepaint).not.toHaveBeenCalled();
   });
 });

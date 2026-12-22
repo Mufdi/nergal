@@ -107,6 +107,22 @@ describe("shouldNotify per-session limit", () => {
     }
   });
 
+  it("Default level keeps a program notification", () => {
+    expect(decide("program", { level: undefined }).send).toBe(true);
+    expect(decide("program", { level: "waiting" }).send).toBe(true);
+  });
+
+  it("Program notification does not block an idle notification", () => {
+    const program = decide("program", { level: "waiting" });
+    const idle = decide("idle", {
+      level: "waiting",
+      now: T0 + 5_000,
+      lastSent: program.lastSent,
+    });
+    expect(program.send).toBe(true);
+    expect(idle.send).toBe(true);
+  });
+
   it("an info notification does not block the idle one", () => {
     const info = decide("info", { level: "all" });
     expect(info.send).toBe(true);

@@ -236,6 +236,15 @@ fn probe_then_da1_reply() -> Vec<u8> {
 }
 
 #[test]
+fn kitty_query_when_enabled() {
+    let (mut s, writer) = session_with_replies();
+
+    s.advance_bytes(&apc(PROBE_KEYS, "AAAA"));
+
+    assert_eq!(writer.wait_for(OK_31.len()), OK_31);
+}
+
+#[test]
 fn claude_codes_probe_and_da1_in_one_read_are_answered_in_that_order() {
     let (mut s, writer) = session_with_replies();
 
@@ -314,6 +323,29 @@ fn a_2x2_placeholder_draws_two_runs_and_sends_blank_cell_text() {
     assert_eq!(shapes(&images[1]), row1);
     assert_blank_cells(&mut s, 0, 2);
     assert_blank_cells(&mut s, 1, 2);
+}
+
+#[test]
+fn placeholder_cells_carry_no_decorations_and_still_resolve_to_their_tile() {
+    let mut s = session();
+    store_claude_image(&mut s, &pattern(3200));
+
+    s.advance_bytes(
+        format!(
+            "\x1b[H\x1b[38;5;42;58;5;7;9;4:3m{}{}\x1b[0m",
+            cell(0, 0),
+            cell(0, 1)
+        )
+        .as_bytes(),
+    );
+
+    let snapshot = s.grid_snapshot();
+    let decorations: Vec<_> = snapshot.rows[0][..2]
+        .iter()
+        .map(|c| (c.underline_color, c.strike, c.underline_style, c.underline))
+        .collect();
+    assert_eq!(decorations, [(None, false, None, false); 2]);
+    assert_eq!(snapshot.images[0].len(), 1);
 }
 
 #[test]

@@ -10,6 +10,7 @@ use crate::agents::state::TurnStream;
 use crate::agents::{LaunchPrompt, PromptAttach};
 use crate::platform_spawn::NoWindow;
 use crate::terminal::kitty_gate::KittySwitches;
+use crate::terminal::kitty_keyboard::kitty_keys_active;
 use crate::terminal::write_queue::PtyWriteQueue;
 use crate::terminal::{NergalTerminalConfig, TerminalHandle, TerminalKeyEvent, TerminalSession};
 
@@ -163,9 +164,8 @@ pub struct PtyManager {
     draft_clean: dashmap::DashMap<String, bool>,
 }
 
-/// Single construction point for app sessions. Kitty keyboard stays
-/// unadvertised until the encoder implements it (FRI-503); advertising it
-/// without an encoder makes Claude Code skip modifyOtherKeys.
+/// Single construction point for app sessions and the only reader of the kitty keyboard kill
+/// switch.
 ///
 /// wezterm and the OSC 7501 reply share one write queue: Claude Code ignores the
 /// protocol when the DA1 answer reaches it before the 7501 reply.
@@ -176,6 +176,21 @@ fn build_terminal_session(
     pixel_height: Option<u16>,
     writer: SharedWriter,
 ) -> TerminalSession {
+    let disabled = std::env::var("NERGAL_DISABLE_KITTY_KEYBOARD").ok();
+    let config = NergalTerminalConfig::new().with_kitty_keyboard(
+        crate::terminal::config::kitty_keyboard_enabled(disabled.as_deref()),
+    );
+    build_terminal_session_with_config(cols, rows, pixel_width, pixel_height, writer, config)
+}
+
+fn build_terminal_session_with_config(
+    cols: u16,
+    rows: u16,
+    pixel_width: Option<u16>,
+    pixel_height: Option<u16>,
+    writer: SharedWriter,
+    config: NergalTerminalConfig,
+) -> TerminalSession {
     let queue = PtyWriteQueue::spawn(Box::new(SharedWriterAdapter(writer)));
     let mut session = TerminalSession::with_config_and_pixels(
         cols,
@@ -183,7 +198,7 @@ fn build_terminal_session(
         pixel_width,
         pixel_height,
         Box::new(queue.writer()),
-        NergalTerminalConfig::new(),
+        config,
     );
     session.set_status_reply(Box::new(queue.writer()));
     session
@@ -1366,8 +1381,15 @@ fn spawn_pty(
     let writer: SharedWriter = Arc::new(Mutex::new(raw_writer));
     let foreground_handle = ForegroundHandle::from_master(pair.master.as_ref());
 
-    let session =
+    let mut session =
         build_terminal_session(cols, rows, pixel_width, pixel_height, Arc::clone(&writer));
+    session.set_alert_identity(crate::terminal::alerts::AlertIdentity {
+        term_key: session_id.to_owned(),
+        owner: crate::terminal::alerts::owner_of(session_id).map(str::to_owned),
+        pty_id: pty_id.clone(),
+    });
+    let alert_relay = session.alerts();
+    spawn_alert_pump(app.clone(), alert_relay.clone());
     let mut terminal = TerminalHandle::new(session);
     terminal.spawn_emitter(session_id.to_owned());
 
@@ -1391,21 +1413,24 @@ fn spawn_pty(
                         let _ = tx.send(());
                     }
 
-                    let (reports, query_seen, kitty_capped) = match reader_session.lock() {
+                    let (reports, query_seen, kitty_capped, clipboard) = match reader_session.lock()
+                    {
                         Ok(mut guard) => {
                             let reports = guard.advance_bytes(&buf[..n]);
                             (
                                 reports,
                                 guard.take_query_seen(),
                                 guard.take_kitty_capped_notice(),
+                                guard.take_clipboard_writes(),
                             )
                         }
                         Err(err) => {
                             tracing::error!(error = %err, "session mutex poisoned; dropping chunk");
-                            (Vec::new(), false, false)
+                            (Vec::new(), false, false, Default::default())
                         }
                     };
                     reader_notify.notify_one();
+                    send_clipboard_jobs(&eof_app, &eof_session, clipboard);
                     if kitty_capped {
                         use tauri::Emitter;
                         let _ = eof_app.emit(
@@ -1431,6 +1456,7 @@ fn spawn_pty(
                 Err(_) => break,
             }
         }
+        on_reader_eof(&alert_relay, agent_session);
         if agent_session {
             // PTY closed (shell exited / killed / crashed): a definitive session end
             // that an abnormal exit may have hidden from the SessionEnd hook. Snapshot
@@ -1447,6 +1473,11 @@ fn spawn_pty(
                 {
                     emit_liveness(&eof_app);
                     requeue_released(&eof_app, &eof_session, released);
+                    if let Some(browser) = eof_app.try_state::<std::sync::Arc<
+                        crate::browser_agent::app_host::AppBrowserAgentHost,
+                    >>() {
+                        crate::browser_agent::commands::agent_exited(&**browser, &eof_session);
+                    }
                 }
                 if let Some(change) = agents.clear_program_status_if(&eof_session, &eof_pty_id) {
                     use tauri::Emitter;
@@ -2595,12 +2626,16 @@ pub fn reinject_pinned_note(
         _ => return Err("note is outside the configured vault".to_string()),
     }
     let body = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let name = std::path::Path::new(&path)
+    let block = reinject_note_block(std::path::Path::new(&path), &body);
+    write_session_data(&state, &session_id, &block)
+}
+
+pub(crate) fn reinject_note_block(path: &std::path::Path, body: &str) -> String {
+    let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.clone());
-    let block = format!("\n{}\n", build_reinject_block(&name, &body));
-    write_session_data(&state, &session_id, &block)
+        .unwrap_or_else(|| path.display().to_string());
+    format!("\n{}\n", build_reinject_block(&name, body))
 }
 
 /// Stash a prompt to submit when the session's PTY spawns. The deep-link
@@ -2610,6 +2645,14 @@ pub fn reinject_pinned_note(
 #[tauri::command]
 pub fn queue_session_prompt(
     state: State<'_, PtyManager>,
+    session_id: String,
+    prompt: String,
+) -> Result<(), String> {
+    queue_session_prompt_inner(&state, session_id, prompt)
+}
+
+pub fn queue_session_prompt_inner(
+    state: &PtyManager,
     session_id: String,
     prompt: String,
 ) -> Result<(), String> {
@@ -2703,6 +2746,197 @@ pub fn resize_session_terminal(
     resize_pty(&state, &pty_id, cols, rows, pixel_width, pixel_height)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ClipboardOutcome {
+    Copied,
+    Blocked,
+}
+
+pub(crate) enum ClipboardJob {
+    Osc52 {
+        text: String,
+    },
+    Blocked,
+    User {
+        text: String,
+        done: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    FromSession {
+        session_id: String,
+        job: Box<ClipboardJob>,
+    },
+}
+
+impl ClipboardJob {
+    fn inner(&self) -> &ClipboardJob {
+        match self {
+            ClipboardJob::FromSession { job, .. } => job.inner(),
+            other => other,
+        }
+    }
+
+    fn session(&self) -> Option<&str> {
+        match self {
+            ClipboardJob::FromSession { session_id, .. } => Some(session_id),
+            _ => None,
+        }
+    }
+}
+
+fn send_clipboard_jobs(
+    app: &AppHandle,
+    session_id: &str,
+    write: crate::terminal::session::ClipboardWrite,
+) {
+    let outcomes = clipboard_events(&write);
+    if outcomes.is_empty() {
+        return;
+    }
+    let worker = clipboard_worker(app);
+    let mut text = write.text;
+    for outcome in outcomes {
+        let job = match (outcome, text.take()) {
+            (ClipboardOutcome::Copied, Some(text)) => ClipboardJob::Osc52 { text },
+            _ => ClipboardJob::Blocked,
+        };
+        let _ = worker.send(ClipboardJob::FromSession {
+            session_id: session_id.to_owned(),
+            job: Box::new(job),
+        });
+    }
+}
+
+pub(crate) fn clipboard_events(
+    write: &crate::terminal::session::ClipboardWrite,
+) -> Vec<ClipboardOutcome> {
+    let mut outcomes = Vec::new();
+    if write.text.is_some() {
+        outcomes.push(ClipboardOutcome::Copied);
+    }
+    if write.dropped {
+        outcomes.push(ClipboardOutcome::Blocked);
+    }
+    outcomes
+}
+
+pub(crate) fn clipboard_payload(
+    session_id: Option<&str>,
+    outcome: ClipboardOutcome,
+) -> serde_json::Value {
+    serde_json::json!({ "session_id": session_id, "outcome": outcome })
+}
+
+/// Jobs that queued up behind a slow write collapse before they run: a later user copy or OSC 52
+/// write overwrites every earlier OSC 52 write, so running those would only delay the user's copy
+/// and hold up to 1 MiB each. Blocked notices dedupe per session because the toast dedupes anyway.
+fn coalesce_clipboard_jobs(
+    pending: std::collections::VecDeque<ClipboardJob>,
+) -> std::collections::VecDeque<ClipboardJob> {
+    let mut seen_user = false;
+    let mut seen_osc = false;
+    let mut blocked_sessions: std::collections::HashSet<Option<String>> = Default::default();
+    let mut kept = std::collections::VecDeque::new();
+    for job in pending.into_iter().rev() {
+        let keep = match job.inner() {
+            ClipboardJob::User { .. } => {
+                seen_user = true;
+                true
+            }
+            ClipboardJob::Osc52 { .. } => {
+                let keep = !seen_user && !seen_osc;
+                seen_osc = true;
+                keep
+            }
+            ClipboardJob::Blocked => blocked_sessions.insert(job.session().map(str::to_owned)),
+            ClipboardJob::FromSession { .. } => true,
+        };
+        if keep {
+            kept.push_front(job);
+        }
+    }
+    kept
+}
+
+/// One thread serves every clipboard write so an OSC 52 write and a user copy land in the
+/// order they were queued, whatever the clipboard backend's latency.
+#[cfg(test)]
+pub(crate) fn start_clipboard_worker<W, E>(
+    write: W,
+    emit: E,
+) -> std::sync::mpsc::Sender<ClipboardJob>
+where
+    W: Fn(&str) -> Result<(), String> + Send + 'static,
+    E: Fn(ClipboardOutcome) + Send + 'static,
+{
+    start_session_clipboard_worker(write, move |_, outcome| emit(outcome))
+}
+
+pub(crate) fn start_session_clipboard_worker<W, E>(
+    write: W,
+    emit: E,
+) -> std::sync::mpsc::Sender<ClipboardJob>
+where
+    W: Fn(&str) -> Result<(), String> + Send + 'static,
+    E: Fn(Option<&str>, ClipboardOutcome) + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel::<ClipboardJob>();
+    std::thread::spawn(move || {
+        let mut pending = std::collections::VecDeque::new();
+        loop {
+            let job = match pending.pop_front() {
+                Some(job) => job,
+                None => match rx.recv() {
+                    Ok(job) => job,
+                    Err(_) => break,
+                },
+            };
+            run_clipboard_job(job, None, &write, &emit);
+            pending.extend(rx.try_iter());
+            pending = coalesce_clipboard_jobs(pending);
+        }
+    });
+    tx
+}
+
+fn run_clipboard_job<W, E>(job: ClipboardJob, session: Option<&str>, write: &W, emit: &E)
+where
+    W: Fn(&str) -> Result<(), String>,
+    E: Fn(Option<&str>, ClipboardOutcome),
+{
+    match job {
+        ClipboardJob::FromSession { session_id, job } => {
+            run_clipboard_job(*job, Some(&session_id), write, emit);
+        }
+        ClipboardJob::Osc52 { text } => match write(&text) {
+            Ok(()) => emit(session, ClipboardOutcome::Copied),
+            Err(err) => tracing::warn!(error = %err, "OSC 52 clipboard write failed"),
+        },
+        ClipboardJob::Blocked => emit(session, ClipboardOutcome::Blocked),
+        ClipboardJob::User { text, done } => {
+            let _ = done.send(write(&text));
+        }
+    }
+}
+
+fn write_system_clipboard(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn clipboard_worker(app: &AppHandle) -> &'static std::sync::mpsc::Sender<ClipboardJob> {
+    static WORKER: std::sync::OnceLock<std::sync::mpsc::Sender<ClipboardJob>> =
+        std::sync::OnceLock::new();
+    WORKER.get_or_init(|| {
+        let app = app.clone();
+        start_session_clipboard_worker(write_system_clipboard, move |session, outcome| {
+            use tauri::Emitter;
+            let _ = app.emit("terminal:clipboard", clipboard_payload(session, outcome));
+        })
+    })
+}
+
 /// Write `text` to the OS clipboard from a blocking worker thread. The
 /// clipboard plugin's own `write_text` is an `async fn` that invokes
 /// `arboard::Clipboard::set_text` synchronously, and on Wayland that call
@@ -2712,14 +2946,14 @@ pub fn resize_session_terminal(
 /// IPC. `spawn_blocking` gives us a dedicated thread so nothing else is
 /// affected.
 #[tauri::command]
-pub async fn terminal_clipboard_write(text: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-        clipboard.set_text(text).map_err(|e| e.to_string())?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn terminal_clipboard_write(app: AppHandle, text: String) -> Result<(), String> {
+    let (done, answered) = std::sync::mpsc::channel();
+    clipboard_worker(&app)
+        .send(ClipboardJob::User { text, done })
+        .map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || answered.recv().map_err(|e| e.to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Paste user-clipboard `text` into the session's PTY, shaped by what the
@@ -2752,7 +2986,7 @@ pub fn terminal_paste_inner(
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let is_aux = session_id.contains("::");
 
-    let s = instance
+    let mut s = instance
         .terminal
         .session
         .lock()
@@ -2762,7 +2996,9 @@ pub fn terminal_paste_inner(
         s.cursor_col(),
         user_paste_payload(&s, text),
     );
+    let snapped = !payload.is_empty() && snap_to_live_bottom(&mut s);
     drop(s);
+    repaint_after_snap(&instance.terminal, snapped);
 
     if is_aux {
         // A paste can be the line's first input — anchor the start column
@@ -2958,9 +3194,9 @@ pub(crate) fn paste_and_submit_settled(
     Ok(())
 }
 
-/// Encode a frontend key event via wezterm-term and write the resulting
-/// bytes to the PTY. The encoder owns Kitty keyboard protocol, CSI-u,
-/// cursor-mode translations, and everything else — the frontend only
+/// Encode a frontend key event and write the resulting bytes to the PTY. While the app's kitty
+/// flags hold bit 1 or bit 8 the session encodes through `terminal/kitty_keyboard.rs`; otherwise
+/// wezterm-term does, and it also encodes the named keys in both cases. The frontend only
 /// forwards the raw `KeyboardEvent` properties it captured.
 #[tauri::command]
 pub fn terminal_input(
@@ -3012,9 +3248,11 @@ pub fn terminal_input(
     terminal_input_for_agent(&state, &session_id, &event, claude_code)
 }
 
-/// Claude Code turns on modifyOtherKeys only in terminals it recognizes, and Nergal is not one of
-/// them, so the encoder would hand it Ctrl+Enter as `\r` and send-now would never fire. Its key
-/// parser reads the modifyOtherKeys form even when it never asked for the mode.
+/// While the app has no kitty flags pushed, Claude Code does not turn on modifyOtherKeys (it only
+/// does so in terminals it recognizes), so the encoder would hand it Ctrl+Enter as `\r` and
+/// send-now would never fire. Its key parser reads the modifyOtherKeys form even when it never
+/// asked for the mode. Once it pushes kitty flags the session encodes Ctrl+Enter itself and this
+/// override is skipped.
 pub fn claude_code_key_override(event: &TerminalKeyEvent) -> Option<&'static [u8]> {
     let is_enter = matches!(event.code.as_str(), "Enter" | "NumpadEnter");
     (is_enter && event.ctrl && !event.shift && !event.alt && !event.meta)
@@ -3062,40 +3300,65 @@ pub fn terminal_input_for_agent(
     let instance = instances.get(&pty_id).ok_or("PTY instance not found")?;
     let handle = &instance.terminal;
 
-    // Shift+Enter → LF. Without this, both Enter and Shift+Enter encode to
-    // `\r` (wezterm only diverges when the app opts into Kitty via
-    // `CSI > 1 u`, which the CLIs we wrap don't reliably do on Linux).
+    let mut session = handle.session.lock().map_err(|e| e.to_string())?;
+
+    // Without kitty flags wezterm encodes Enter and Shift+Enter both as `\r`, so Shift+Enter
+    // becomes LF. Once the app pushed kitty flags it asked for `ESC[13;2u`, which the session
+    // encodes, and the hack must not turn it into a different key.
     let shift_enter = (event.code == "Enter" || event.code == "NumpadEnter")
         && event.shift
         && !event.ctrl
         && !event.alt
         && !event.meta;
-    let direct: Option<&[u8]> = if shift_enter {
+    let direct: Option<&[u8]> = if kitty_keys_active(session.kitty_flags()) {
+        None
+    } else if shift_enter {
         Some(b"\n")
     } else {
         cc_override
     };
     if let Some(bytes) = direct {
+        let snapped = snap_to_live_bottom(&mut session);
+        drop(session);
         let mut w = instance.writer.lock().map_err(|e| e.to_string())?;
         w.write_all(bytes).map_err(|e| e.to_string())?;
         w.flush().map_err(|e| e.to_string())?;
         drop(w);
+        repaint_after_snap(handle, snapped);
         handle.wake();
         return Ok(());
     }
 
-    let mut session = handle.session.lock().map_err(|e| e.to_string())?;
-    session.key_down(event).map_err(|e| e.to_string())?;
+    let sent = session.key_down(event).map_err(|e| e.to_string())?;
+    let snapped = sent && snap_to_live_bottom(&mut session);
 
     // Nudge the emitter: key events often trigger local echo / cursor moves
     // before any PTY output comes back, and the diff should include them.
-    // Note: we deliberately do NOT auto-snap to the live bottom on input —
-    // the user often wants to read history while typing (e.g. annotating
-    // an old command, replying to a question while reviewing scrollback).
-    // Snap-to-bottom is opt-in via Shift+End / Escape.
     drop(session);
+    repaint_after_snap(handle, snapped);
     handle.wake();
     Ok(())
+}
+
+/// Input that reaches the PTY returns a scrolled-back view to the live bottom, as the scroll
+/// indicator promises.
+fn snap_to_live_bottom(session: &mut TerminalSession) -> bool {
+    if session.scroll_offset() == 0 {
+        return false;
+    }
+    session.scroll_to_bottom();
+    true
+}
+
+// Taken after the session lock is released, in the order `terminal_scroll_to_bottom` uses.
+fn repaint_after_snap(handle: &TerminalHandle, snapped: bool) {
+    if !snapped {
+        return;
+    }
+    if let Ok(mut differ) = handle.differ.lock() {
+        differ.invalidate();
+    }
+    handle.wake();
 }
 
 /// Handle a wheel tick. In alt screen (claude TUI, vim, less, …) we
@@ -3142,11 +3405,13 @@ pub fn terminal_scroll_inner(
 
     let mut session = handle.session.lock().map_err(|e| e.to_string())?;
     if session.is_alt_screen_active() {
+        // With mouse reporting on the tick goes out as a mouse report; without it wezterm
+        // sends arrow keys, which can recall history into the agent's input box.
+        edited = !session.is_mouse_grabbed();
         session
             .mouse_wheel(delta, col, row)
             .map_err(|e| e.to_string())?;
         drop(session);
-        edited = true;
     } else {
         session.scroll_by(delta);
         drop(session);
@@ -3243,15 +3508,8 @@ pub fn terminal_mouse_button_inner(
             },
         )
         .map_err(|e| e.to_string())?;
-    let reports = session.is_mouse_grabbed();
     drop(session);
     handle.wake();
-    // note_input takes session_ptys: calling it under `instances` would invert
-    // the documented session_ptys -> instances lock order.
-    drop(instances);
-    if reports && matches!(kind, PrimaryKind::Press) {
-        state.note_input(session_id, InputKind::Edit);
-    }
     Ok(())
 }
 
@@ -3312,9 +3570,207 @@ pub fn terminal_scroll_to_bottom(
     Ok(())
 }
 
+struct TerminalParts {
+    session: Arc<Mutex<TerminalSession>>,
+    differ: Arc<Mutex<crate::terminal::GridDiffer>>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+fn terminal_handle_parts(state: &PtyManager, session_id: &str) -> Result<TerminalParts, String> {
+    let pty_id = {
+        let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
+        session_ptys
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| "no PTY for session".to_string())?
+    };
+    let instances = state.instances.lock().map_err(|e| e.to_string())?;
+    let handle = &instances
+        .get(&pty_id)
+        .ok_or("PTY instance not found")?
+        .terminal;
+    Ok(TerminalParts {
+        session: Arc::clone(&handle.session),
+        differ: Arc::clone(&handle.differ),
+        notify: Arc::clone(&handle.notify),
+    })
+}
+
+/// Searches the screen and scrollback of one terminal. Copies the text under the session lock
+/// and matches after releasing it, so a large scrollback never stalls the PTY reader.
 #[tauri::command]
-pub fn set_terminal_default_colors(fg: [u8; 3], bg: [u8; 3]) {
+pub async fn terminal_search(
+    state: State<'_, PtyManager>,
+    session_id: String,
+    query: String,
+    case_sensitive: bool,
+) -> Result<crate::terminal::SearchResult, String> {
+    let session = terminal_handle_parts(&state, &session_id)?.session;
+    tokio::task::spawn_blocking(move || {
+        let lines = crate::terminal::session::collect_logical_lines_in_chunks(&session)?;
+        Ok(crate::terminal::session::find_matches(
+            &lines,
+            &query,
+            case_sensitive,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchLine {
+    pub row: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchOutput {
+    pub matches: Vec<SearchLine>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchError {
+    BlankQuery,
+    QueryTooLong,
+    NotLive,
+    Failed(String),
+}
+
+const SEARCH_LINE_CHARS: usize = 200;
+
+/// Unlike the panel search, which silently answers nothing for an unusable query, an agent
+/// needs to be told why it got no hits.
+pub fn search_output_from_lines(
+    lines: &crate::terminal::session::LogicalLines,
+    query: &str,
+    case_sensitive: bool,
+    limit: usize,
+) -> Result<SearchOutput, SearchError> {
+    if query.trim().is_empty() {
+        return Err(SearchError::BlankQuery);
+    }
+    if query.chars().count() > crate::terminal::session::SEARCH_MAX_QUERY_CHARS {
+        return Err(SearchError::QueryTooLong);
+    }
+    let hits = lines.lines_containing(query, case_sensitive);
+    let truncated = hits.len() > limit;
+    let matches = hits
+        .into_iter()
+        .take(limit)
+        .map(|(row, text)| SearchLine {
+            row,
+            text: text.chars().take(SEARCH_LINE_CHARS).collect(),
+        })
+        .collect();
+    Ok(SearchOutput { matches, truncated })
+}
+
+pub async fn terminal_search_core(
+    pty: &PtyManager,
+    session_id: &str,
+    query: &str,
+    case_sensitive: bool,
+    limit: usize,
+) -> Result<SearchOutput, SearchError> {
+    if query.trim().is_empty() {
+        return Err(SearchError::BlankQuery);
+    }
+    if query.chars().count() > crate::terminal::session::SEARCH_MAX_QUERY_CHARS {
+        return Err(SearchError::QueryTooLong);
+    }
+    let session = terminal_handle_parts(pty, session_id)
+        .map_err(|_| SearchError::NotLive)?
+        .session;
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || {
+        let lines = crate::terminal::session::collect_logical_lines_in_chunks(&session)
+            .map_err(SearchError::Failed)?;
+        search_output_from_lines(&lines, &query, case_sensitive, limit)
+    })
+    .await
+    .map_err(|e| SearchError::Failed(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn terminal_scroll_to_row(
+    state: State<'_, PtyManager>,
+    session_id: String,
+    stable_row: i64,
+    epoch: u64,
+) -> Result<crate::terminal::ScrollOutcome, String> {
+    let TerminalParts {
+        session,
+        differ,
+        notify,
+    } = terminal_handle_parts(&state, &session_id)?;
+    tokio::task::spawn_blocking(move || {
+        let outcome = session
+            .lock()
+            .map_err(|e| e.to_string())?
+            .scroll_to_stable_row(stable_row, epoch);
+        if outcome == crate::terminal::ScrollOutcome::Scrolled {
+            differ.lock().map_err(|e| e.to_string())?.invalidate();
+            notify.notify_one();
+        }
+        Ok(outcome)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn set_terminal_default_colors(
+    app: AppHandle,
+    fg: [u8; 3],
+    bg: [u8; 3],
+    ansi: Option<crate::terminal::config::AnsiPalette>,
+) {
     crate::terminal::config::set_colors(&crate::terminal::config::shared_colors(), fg, bg);
+    if !store_theme_palette(&crate::terminal::config::shared_ansi(), ansi) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(pty) = app.try_state::<PtyManager>() else {
+            return;
+        };
+        let handles: Vec<_> = match pty.instances.lock() {
+            Ok(instances) => instances
+                .values()
+                .map(|instance| {
+                    (
+                        Arc::clone(&instance.terminal.differ),
+                        Arc::clone(&instance.terminal.notify),
+                    )
+                })
+                .collect(),
+            Err(_) => return,
+        };
+        let differs: Vec<_> = handles
+            .iter()
+            .map(|(differ, _)| Arc::clone(differ))
+            .collect();
+        invalidate_all(&differs);
+        for (_, notify) in &handles {
+            notify.notify_one();
+        }
+    });
+}
+
+pub(crate) fn store_theme_palette(
+    cell: &crate::terminal::config::AnsiCell,
+    ansi: Option<crate::terminal::config::AnsiPalette>,
+) -> bool {
+    crate::terminal::config::set_ansi(cell, ansi)
+}
+
+pub(crate) fn invalidate_all(differs: &[Arc<Mutex<crate::terminal::GridDiffer>>]) {
+    for differ in differs {
+        if let Ok(mut differ) = differ.lock() {
+            differ.invalidate();
+        }
+    }
 }
 
 /// Attach the frontend renderer's channel to a session's terminal and return
@@ -3459,6 +3915,10 @@ mod launch_rename_input_tests;
 #[cfg(test)]
 #[path = "pty_cc_send_now_tests.rs"]
 mod cc_send_now_tests;
+
+#[cfg(test)]
+#[path = "pty_kitty_keyboard_tests.rs"]
+mod kitty_keyboard_tests;
 
 #[cfg(test)]
 #[path = "pty_launch_quote_tests.rs"]
@@ -3716,9 +4176,20 @@ mod tests {
 
         let sink = Sink(Arc::new(Mutex::new(Vec::new())));
         let shared: SharedWriter = Arc::new(Mutex::new(Box::new(sink.clone())));
-        let mut session = build_terminal_session(80, 24, None, None, shared);
+        let mut session = build_terminal_session_with_config(
+            80,
+            24,
+            None,
+            None,
+            shared,
+            NergalTerminalConfig::new(),
+        );
         session.advance_bytes(b"\x1b[?u");
-        assert!(sink.0.lock().unwrap().is_empty());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while sink.0.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*sink.0.lock().unwrap(), b"\x1b[?0u");
     }
 
     // ── session_ptys reserve/release (fix-pty-double-spawn) ──
@@ -4222,6 +4693,10 @@ mod user_paste_tests;
 mod deliver_prompt_tests;
 
 #[cfg(test)]
+#[path = "pty_scroll_on_input_tests.rs"]
+mod scroll_on_input_tests;
+
+#[cfg(test)]
 #[path = "pty_program_status_tests.rs"]
 mod pty_program_status_tests;
 
@@ -4277,3 +4752,143 @@ mod pty_requeue_reader_tests;
 #[cfg(test)]
 #[path = "pty_requeue_poll_tests.rs"]
 mod pty_requeue_poll_tests;
+
+#[cfg(test)]
+#[path = "pty_clipboard_tests.rs"]
+mod pty_clipboard_tests;
+
+#[cfg(test)]
+#[path = "pty_clipboard_queue_tests.rs"]
+mod pty_clipboard_queue_tests;
+
+/// `session_id` is the owner session the alert belongs to, not the terminal key: an aux
+/// shell `S1::x1` reports `S1`. Terminal commands (`terminal_input` ...) take `term_key`.
+fn alert_payload(
+    identity: &crate::terminal::alerts::AlertIdentity,
+    alert: &crate::terminal::alerts::OutAlert,
+) -> serde_json::Value {
+    use crate::terminal::alerts::OutAlert;
+    let (kind, title, body) = match alert {
+        OutAlert::Notify { title, body } => ("notify", title.as_deref(), body.as_str()),
+        _ => ("bell", None, ""),
+    };
+    serde_json::json!({
+        "term_key": identity.term_key,
+        "session_id": identity.owner,
+        "pty_id": identity.pty_id,
+        "kind": kind,
+        "title": title,
+        "body": body,
+    })
+}
+
+fn progress_payload(
+    identity: &crate::terminal::alerts::AlertIdentity,
+    update: &crate::terminal::alerts::ProgressUpdate,
+) -> serde_json::Value {
+    use crate::terminal::alerts::ProgressState;
+    let state = update.state.map(|s| match s {
+        ProgressState::Normal => "normal",
+        ProgressState::Error => "error",
+        ProgressState::Indeterminate => "indeterminate",
+        ProgressState::Paused => "paused",
+    });
+    serde_json::json!({
+        "term_key": identity.term_key,
+        "session_id": identity.owner,
+        "pty_id": identity.pty_id,
+        "state": state,
+        "value": update.value,
+    })
+}
+
+/// A Claude Code agent terminal already notifies through its installed hooks, so its own
+/// OSC toasts would show twice; Codex has no such hook and keeps them.
+fn drops_agent_toast(
+    term_key: &str,
+    owner: Option<&str>,
+    agent_id: Option<&crate::agents::AgentId>,
+) -> bool {
+    owner == Some(term_key) && agent_id == Some(&crate::agents::AgentId::claude_code())
+}
+
+fn on_reader_eof(relay: &crate::terminal::alerts::AlertRelay, _agent_session: bool) {
+    relay.close();
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AlertRoute {
+    Alert,
+    Progress,
+    Drop,
+}
+
+/// Only a toast is subject to the agent filter: bells and progress from a Claude Code
+/// terminal carry no hook equivalent and must keep flowing.
+fn alert_route(
+    term_key: &str,
+    owner: Option<&str>,
+    agent_id: Option<&crate::agents::AgentId>,
+    alert: &crate::terminal::alerts::OutAlert,
+) -> AlertRoute {
+    use crate::terminal::alerts::OutAlert;
+    match alert {
+        OutAlert::Progress(_) => AlertRoute::Progress,
+        OutAlert::Notify { .. } if drops_agent_toast(term_key, owner, agent_id) => AlertRoute::Drop,
+        OutAlert::Notify { .. } | OutAlert::Bell => AlertRoute::Alert,
+    }
+}
+
+fn spawn_alert_pump(app: AppHandle, relay: crate::terminal::alerts::AlertRelay) {
+    use crate::terminal::alerts::OutAlert;
+    use tauri::Emitter;
+    std::thread::spawn(move || {
+        let Some(identity) = relay.identity() else {
+            return;
+        };
+        while let Some(batch) = relay.wait_drain() {
+            for alert in batch {
+                let agent = match &alert {
+                    OutAlert::Notify { .. } => identity.owner.as_deref().and_then(|owner| {
+                        app.try_state::<crate::agents::state::AgentRuntimeState>()
+                            .and_then(|agents| agents.resolve(owner))
+                    }),
+                    _ => None,
+                };
+                match alert_route(
+                    &identity.term_key,
+                    identity.owner.as_deref(),
+                    agent.as_ref(),
+                    &alert,
+                ) {
+                    AlertRoute::Drop => {}
+                    AlertRoute::Progress => {
+                        if let OutAlert::Progress(update) = &alert {
+                            let _ =
+                                app.emit("terminal:progress", progress_payload(&identity, update));
+                        }
+                    }
+                    AlertRoute::Alert => {
+                        let _ = app.emit("terminal:alert", alert_payload(&identity, &alert));
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+#[path = "pty_alerts_tests.rs"]
+mod alerts_tests;
+
+#[cfg(test)]
+#[path = "pty_alert_route_tests.rs"]
+mod alert_route_tests;
+
+#[cfg(test)]
+#[path = "pty_theme_palette_tests.rs"]
+mod theme_palette_tests;
+
+#[cfg(test)]
+#[path = "pty_search_core_tests.rs"]
+mod search_core_tests;

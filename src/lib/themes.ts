@@ -484,28 +484,26 @@ function readCacheSnapshot(): ThemeSnapshot | null {
   }
 }
 
-/// Apply the active theme to the DOM. When `themeId` matches a custom in
-/// `customs`, it inherits surface tokens from `custom.base_id` and overrides
-/// `--primary` / `--ring` / `--accent` plus the font stacks.
-export function applyTheme(themeId: string, customs?: CustomTheme[]): void {
-  const root = document.documentElement;
+export function resolveThemeSnapshot(
+  themeId: string,
+  customs: CustomTheme[] | undefined,
+): ThemeSnapshot {
   const custom = findCustomTheme(themeId, customs);
-
-  let snapshot: ThemeSnapshot;
   if (custom) {
-    const baseId = normalizeThemeId(custom.base_id);
-    snapshot = {
+    return {
       id: custom.id,
-      base: baseId,
+      base: normalizeThemeId(custom.base_id),
       primary: custom.primary,
       fonts: { ...custom.fonts },
     };
-  } else {
-    const id = normalizeThemeId(themeId);
-    const theme = getTheme(id);
-    snapshot = { id, base: id, primary: null, fonts: { ...theme.fonts } };
   }
+  const id = normalizeThemeId(themeId);
+  return { id, base: id, primary: null, fonts: { ...getTheme(id).fonts } };
+}
 
+export function applyTheme(themeId: string, customs?: CustomTheme[]): void {
+  const root = document.documentElement;
+  const snapshot = resolveThemeSnapshot(themeId, customs);
   applySnapshot(root, snapshot);
   writeCacheSnapshot(snapshot);
 }

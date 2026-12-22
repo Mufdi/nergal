@@ -1,0 +1,65 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "terminal-wezterm, keyboard-shortcuts",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-685",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE-capped"
+  },
+  "interview_answers": {
+    "osc52_write": "A program writing OSC 52 copies to the system clipboard through the existing arboard path. Cap 1 MiB decoded, larger payloads are dropped. Same Copied to clipboard toast as copy-on-select.",
+    "osc52_read": "Denied by the user: the ? query stays unanswered.",
+    "osc52_primary": "Reversible default: writes to the primary selection (p) are ignored.",
+    "osc52_toggle": "Reversible default: always on, no settings toggle; the cap and a visible toast per write are the guard.",
+    "triple_click": "Selects the whole logical line and copies it, mirroring double-click. Uses the wrapped row flag from terminal-links (FRI-681); falls back to the visual row.",
+    "search_shortcut": "Superseded 2026-12-09 by the user: global ctrl+shift+f (event.code KeyF); outside a terminal it focuses the focused pane terminal and opens the bar. open-files moves from ctrl+shift+f to leader shift+f.",
+    "search_scope": "Screen and scrollback, searched in the backend over stable row indexes because the frontend holds only the viewport. Case-insensitive by default with a toggle; regex out of scope.",
+    "search_ui": "Reversible default: React find bar mounted per terminal entry inside entry.container so it follows the terminal between panes and quake; Enter and Shift+Enter navigate, Esc closes.",
+    "search_scroll": "Reversible default: the current match is centered in the viewport.",
+    "viewport_top": "Reversible default: GridUpdate carries viewportTop so highlights of the snapshot track scrolling without a new search.",
+    "search_model": "Snapshot search: matches are computed when the query changes or on Enter/Shift+Enter. New output never updates matches, the counter or the viewport on its own. If the content moved (resize reflow, scrollback eviction), Enter re-searches before navigating.",
+    "anchor_full_ring": "Reversible default: the scroll anchor with a full scrollback ring is out of scope (pre-existing), tracked as a follow-up.",
+    "lock_budget": "Reversible default: at most 10 ms under the session lock to copy 10,000x200 rows; over it, the chunked copy fallback of design D5 ships."
+  },
+  "events": [
+    {
+      "event": "iprev-cap",
+      "detail": "round 3 REVISE, all findings addressed, no round 4 (cap 3, risk low)"
+    },
+    {
+      "event": "validated",
+      "detail": "openspec validate terminal-clipboard-search"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 5,
+        "medium": 10,
+        "low": 7
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "frontend": 2,
+        "verify": 1
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 5,
+      "walk_defects": 2,
+      "red_conflicts": 1,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = End hint that did nothing and typing not returning to the live bottom; walk_rounds = user walk, first close checks, walk fix 3 re-checks, close checks 2 and 3; no mutation run."
+    }
+  ]
+}

@@ -15,6 +15,7 @@ fn queued_send(target: &str, enabled: bool) -> Value {
     let mock = Arc::new(MockDelivery::new(false));
     mock.set_ready(false);
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: mock,

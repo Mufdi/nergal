@@ -1,0 +1,101 @@
+{
+  "tier": "XL",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "browser-agent-access, nergal-mcp-server",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-691",
+    "pending": [],
+    "sub_issues": [
+      "FRI-696",
+      "FRI-697",
+      "FRI-698"
+    ]
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "per_session_permission": "off by default (issue acceptance criteria)",
+    "agent_indicator_and_stop": "required",
+    "manual_browsing": "must keep working",
+    "no_os_input_control": "agent never drives the system mouse or keyboard",
+    "revision_2026_12_13_full_control": "settled by the user: the agent's control of the browser panel is as complete as the engine allows; 18 tools (snapshot with text, navigate, history, click with double/right/middle, hover, type, fill with many fields, select, press_key with combos, scroll, wait for text/element/navigation, tabs list/open/close/switch, screenshot of page or element as an MCP image through the native web view snapshot, upload by answering run-file-chooser, JavaScript dialogs read/accept/dismiss through script-dialog, best-effort drag and drop, console messages, evaluate); anything infeasible is stated with its reason (trusted native input needs GTK focus; CAPTCHAs and isTrusted-dependent editors are known limits)",
+    "revision_2026_12_13_one_authorization": "settled by the user: turning the session browser permission on is THE authorization; after that no per-action approval at all (no approval for new origins, form submits, password or payment typing); the sensitive-action dialog, its pending map, browser_approval_respond and the origin-approval model are removed; the visible indicator, the Stop control and the activity log stay",
+    "revision_2026_12_13_permission_paths": "settled by the user: the permission turns on from the toolbar toggle or from an agent through the ctl command browser.access-set (registered in the FRI-687 registry); turning it on through ctl always shows the FRI-687 one-click switch-enabling confirmation; turning it off never asks; the MCP tool path itself never raises dialogs and returns browser_access_disabled with a hint naming the ctl command when the permission is off",
+    "revision_2026_12_13_evaluate": "settled by the user: browser_evaluate is included; it runs only in the isolated child webview (no capabilities, per-workspace profile) and is logged like every action with the code truncated",
+    "revision_2026_12_13_safety_facts_kept": "child webview has no capabilities and cannot reach the app origin; page content is untrusted input and the residual prompt-injection risk is stated in design.md; typed text and filled values are logged length-only, evaluate code truncated to 160 characters, password fields are always length-only",
+    "reversible_defaults_chosen": "browser.access-set reachable while Agent control is off; tab switch changes the agent target only and never the user's view; tab close may close any tab of the session; redaction is length-only for every typed value (not decided from the page-reported field type); upload refuses only files inside Nergal's own data and config directories; held page dialogs auto-dismiss after 60 s; screenshots scaled to 1568 px and JPEG above 1.5 MiB; snapshot text 6000 characters and 64 KiB; wait and evaluate at most 30 s; no first-time dialog on the toolbar toggle (a caption states the grant); delivery split into slice A (core) and slice B (engine hooks) inside one change",
+    "reversible_defaults_round1": "engine script API (evaluate_javascript, call_async_javascript_function) instead of wry eval; runtime stays in the main world; tab mirror pushed by the frontend; agent opens tabs through a new store action; page dialogs held only while the agent acts on that tab (3 s window); navigate/history/tab close dismiss a held dialog; window minimized returns browser_unavailable; happy-dom dev dependency for runtime tests; tool failures return isError true; 18 schemas stay in tools/list (list_changed alternative recorded)"
+  },
+  "events": [
+    {
+      "type": "revision",
+      "date": "2026-12-13",
+      "summary": "requirements changed by the user: full control (18 tools), one authorization then free, evaluate included; artifacts rewritten; approval model removed"
+    },
+    {
+      "type": "iprev",
+      "date": "2026-12-13",
+      "summary": "round 1 REVISE, 22 findings applied; phase 1 re-aligned to the final plan (71d99d90); FRI-687 facts re-verified against the committed stubs"
+    },
+    {
+      "type": "revalidated",
+      "date": "2026-12-15",
+      "findings": "B0 repair 4783b13f: phase-1 seams now built in browser-child-webview (old group 9 and task 2.10 removed), anchors refreshed after FRI-688/689 (17 MCP tools -> 35; PUBLIC_NAMES 56 -> 57), host trait on CtlRuntime, upload deny = ctl protected_roots, browser activity rows rank 0. Re-triaged XL; user chose 3-way split FRI-696 access+control (needs FRI-693), FRI-697 page runtime+tools, FRI-698 engine hooks/screenshot/upload/dialogs (needs FRI-694, FRI-695); user accepted the planner's 4 unsettled decisions (session_id arg, protected_roots upload deny, dropped connection keeps permission ON, browser rows prune first)",
+      "iprev": "REVISE at cap (3 rounds), last findings applied"
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "A Monitor poll loop watching a subagent's output files was blocked by the hook; a watchdog script started with bg.py run and waited with bg.py wait worked and returned at once when the report appeared."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "Idle notifications of subagents were truncated again (rca-dialog); the full report had to be read from its file."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "Dialog Allow buttons move with the dialog length; a fixed-coordinate click hit Deny and set the 30 s cooldown. Screenshot the dialog bottom before clicking."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "xdotool windowsize has no effect on the Nergal window, so window-resize rows need the user's mouse."
+    },
+    {
+      "ts": "2026-12-22T01:20:00",
+      "type": "harness-issue",
+      "note": "A stray xdotool click landed in an input and Codex then refused session.send with draft_dirty; the test had to move to the Claude session."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 4,
+        "medium": 12,
+        "low": 6
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "verify": 1,
+        "frontend": 2
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 2,
+      "walk_defects": 6,
+      "red_conflicts": 4,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "iprev_rounds from the three round files (the modules file says 2); walk_defects = upload names, evaluate on a patched then, parked page size, hover and drag without refs, tab crash result type, plus the evaluate race counted once (S7, S8, S9, W9, W1 hover and drag, W8 crash); no mutation run."
+    }
+  ]
+}

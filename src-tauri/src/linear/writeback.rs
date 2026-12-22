@@ -19,8 +19,8 @@ use std::time::Duration;
 use anyhow::Result;
 use rusqlite::Connection;
 
-use super::client::LinearClient;
 use super::mirror;
+use crate::ctl::commands::integrations::ports::LinearApi;
 
 use super::DEFAULT_POLL_INTERVAL_SECS;
 pub(crate) use crate::tracker_shared::writeback_registry::{EchoCheckResult, check_echo};
@@ -113,7 +113,7 @@ pub enum CommentOutcome {
 ///
 /// `author_id` is the viewer id string used to match uncertain comments.
 pub async fn post_comment(
-    client: &LinearClient,
+    client: &dyn LinearApi,
     conn: &Connection,
     issue_id: &str,
     body: &str,
@@ -125,7 +125,8 @@ pub async fn post_comment(
         .unwrap_or(0);
 
     match client.comment_create(issue_id, body).await {
-        Ok(comment_id) => {
+        Ok(created) => {
+            let comment_id = created.id;
             if let Err(e) =
                 mirror::upsert_comment(conn, issue_id, &comment_id, author_id, body, now_secs)
             {
@@ -139,7 +140,7 @@ pub async fn post_comment(
             }
             CommentOutcome::Posted { id: comment_id }
         }
-        Err(e) => classify_comment_error(e),
+        Err(e) => classify_comment_error(anyhow::anyhow!(e)),
     }
 }
 
@@ -157,16 +158,19 @@ pub async fn post_comment(
 /// Returns `Err` when the live fetch itself fails (offline / rate-limited) —
 /// the caller must NOT retry in that case since it cannot confirm either way.
 pub async fn verify_comment_landed(
-    client: &LinearClient,
+    client: &dyn LinearApi,
     issue_id: &str,
     body: &str,
     author_id: Option<&str>,
     posted_at_secs: i64,
 ) -> Result<bool> {
-    let detail = client.issue_detail(issue_id).await?;
-    let found = detail.comments.iter().any(|c| {
+    let comments = client
+        .issue_comments(issue_id)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let found = comments.iter().any(|c| {
         let body_match = c.body.as_deref() == Some(body);
-        let author_match = match (author_id, c.user.as_ref().map(|u| u.id.as_str())) {
+        let author_match = match (author_id, c.author_id.as_deref()) {
             (Some(a), Some(b)) => a == b,
             // No author info on either side: match on body + timestamp only.
             (None, _) | (_, None) => true,

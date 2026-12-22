@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browser agent fixture</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  section { border: 1px solid #ccc; padding: 8px; margin-bottom: 12px; }
+  #drag-list li { padding: 4px; border: 1px solid #999; margin: 2px 0; background: #fafafa; }
+  #long-area { height: 3000px; background: linear-gradient(#fff, #ddd); }
+  #scroll-box { height: 80px; overflow: auto; border: 1px solid #999; }
+  #scroll-box > div { height: 400px; }
+</style>
+</head>
+<body>
+<h1>Browser agent fixture</h1>
+
+<section id="controlled">
+  <h2>Controlled input</h2>
+  <label for="ctl-name">Name</label>
+  <input id="ctl-name" type="text">
+  <button id="ctl-submit" type="button">Show state</button>
+  <output id="ctl-output"></output>
+</section>
+
+<section id="selects">
+  <h2>Selects</h2>
+  <label for="role">Role</label>
+  <select id="role">
+    <option value="a">Admin</option>
+    <option value="u">User</option>
+  </select>
+  <label for="tags">Tags</label>
+  <select id="tags" multiple>
+    <option value="a">Alpha</option>
+    <option value="b">Beta</option>
+    <option value="c">Gamma</option>
+  </select>
+  <label><input id="agree" type="checkbox"> Agree</label>
+  <output id="select-output"></output>
+</section>
+
+<section id="password-section">
+  <h2>Password</h2>
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="off">
+</section>
+
+<section id="form-section">
+  <h2>Form</h2>
+  <form id="search-form">
+    <label for="query">Query</label>
+    <input id="query" type="text" name="q">
+    <button id="form-submit" type="submit">Submit</button>
+  </form>
+  <output id="form-output"></output>
+</section>
+
+<section id="editable-section">
+  <h2>Contenteditable</h2>
+  <div id="editable" contenteditable="true" role="textbox" aria-label="Rich note" style="border:1px solid #999;min-height:24px"></div>
+</section>
+
+<section id="drag-section">
+  <h2>Drag and drop</h2>
+  <ul id="drag-list">
+    <li id="drag-1" draggable="true">First</li>
+    <li id="drag-2" draggable="true">Second</li>
+    <li id="drag-3" draggable="true">Third</li>
+  </ul>
+  <output id="drag-output"></output>
+</section>
+
+<section id="hover-section">
+  <h2>Hover menu</h2>
+  <button id="menu-button" type="button">Menu</button>
+  <div id="menu" hidden>
+    <button id="menu-item" type="button">Menu item</button>
+  </div>
+  <output id="hover-output"></output>
+</section>
+
+<section id="upload-section">
+  <h2>Upload</h2>
+  <label for="file">File</label>
+  <input id="file" type="file">
+  <button id="choose" type="button">Choose file</button>
+  <output id="file-output"></output>
+</section>
+
+<section id="dialogs">
+  <h2>Dialogs</h2>
+  <button id="do-alert" type="button">Open alert</button>
+  <button id="do-confirm" type="button">Open confirm</button>
+  <button id="do-prompt" type="button">Open prompt</button>
+  <output id="dialog-output"></output>
+</section>
+
+<section id="scrolling">
+  <h2>Scrolling</h2>
+  <div id="scroll-box"><div>Inner scroll area</div></div>
+  <div id="long-area">Long scrolling area, 3000 pixels high</div>
+  <button id="bottom-marker" type="button">Bottom marker</button>
+</section>
+
+<script>
+(function () {
+  var state = { name: "" };
+  var nameInput = document.getElementById("ctl-name");
+  var tracked = "";
+  var proto = Object.getPrototypeOf(nameInput);
+  var nativeDesc = Object.getOwnPropertyDescriptor(proto, "value");
+  Object.defineProperty(nameInput, "value", {
+    configurable: true,
+    get: function () { return nativeDesc.get.call(this); },
+    set: function (v) { tracked = String(v); nativeDesc.set.call(this, v); }
+  });
+  nameInput.addEventListener("input", function (e) {
+    var current = nativeDesc.get.call(e.target);
+    if (current === tracked) return;
+    tracked = current;
+    state.name = current;
+  });
+  document.getElementById("ctl-submit").addEventListener("click", function () {
+    document.getElementById("ctl-output").textContent = "submitted=" + state.name;
+  });
+
+  function describeSelects() {
+    var tags = Array.prototype.filter.call(document.getElementById("tags").options, function (o) { return o.selected; })
+      .map(function (o) { return o.value; }).join(",");
+    document.getElementById("select-output").textContent =
+      "role=" + document.getElementById("role").value + " tags=" + tags + " agree=" + document.getElementById("agree").checked;
+  }
+  ["role", "tags", "agree"].forEach(function (id) {
+    document.getElementById(id).addEventListener("change", describeSelects);
+  });
+
+  document.getElementById("search-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    document.getElementById("form-output").textContent = "submitted=" + document.getElementById("query").value;
+  });
+
+  var dragLog = [];
+  ["dragstart", "drag", "dragenter", "dragover", "drop", "dragend"].forEach(function (type) {
+    document.getElementById("drag-list").addEventListener(type, function (e) {
+      if (type === "dragover") e.preventDefault();
+      if (dragLog[dragLog.length - 1] !== type) dragLog.push(type);
+      document.getElementById("drag-output").textContent = dragLog.join(">");
+    });
+  });
+
+  var hoverLog = [];
+  ["mouseenter", "mouseover"].forEach(function (type) {
+    document.getElementById("menu-button").addEventListener(type, function () {
+      hoverLog.push(type);
+      document.getElementById("menu").hidden = false;
+      document.getElementById("hover-output").textContent = hoverLog.join(">");
+    });
+  });
+  document.getElementById("menu-item").addEventListener("click", function () {
+    document.getElementById("hover-output").textContent = hoverLog.join(">") + " clicked=menu-item";
+  });
+
+  var file = document.getElementById("file");
+  file.addEventListener("change", function () {
+    document.getElementById("file-output").textContent =
+      "files=" + Array.prototype.map.call(file.files, function (f) { return f.name; }).join(",");
+  });
+  document.getElementById("choose").addEventListener("click", function () { file.click(); });
+
+  var out = document.getElementById("dialog-output");
+  document.getElementById("do-alert").addEventListener("click", function () {
+    alert("fixture alert");
+    out.textContent = "alert closed";
+  });
+  document.getElementById("do-confirm").addEventListener("click", function () {
+    out.textContent = "confirm=" + confirm("fixture confirm");
+  });
+  document.getElementById("do-prompt").addEventListener("click", function () {
+    out.textContent = "prompt=" + prompt("fixture prompt", "default");
+  });
+
+  console.log("fixture loaded");
+  console.warn("fixture warning");
+  console.error("fixture error");
+})();
+</script>
+</body>
+</html>

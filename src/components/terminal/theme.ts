@@ -1,4 +1,5 @@
 // Default colors and font settings for the canvas terminal renderer.
+import { readAnsiTokens } from "./ansiPalette";
 
 /// Mutable so a theme switch can repoint `background`, `foreground`, and
 /// `cursorAccent` to the active CSS tokens without forcing every consumer
@@ -10,11 +11,14 @@ export const TERM_THEME = {
   cursor: "#f97316",
   cursorAccent: "#0a0a0b",
   selectionBackground: "rgba(80, 130, 245, 0.35)",
+  findMatchBackground: "rgba(250, 204, 21, 0.28)",
+  findCurrentBackground: "rgba(249, 115, 22, 0.55)",
+  ansi: [] as string[],
 };
 
-/// Re-read `--terminal-surface`, `--terminal-foreground`, and
-/// `--theme-font-terminal` from the document root and update [`TERM_THEME`]
-/// + [`TERM_FONT`] in place. Call once at module load and again whenever
+/// Re-read `--terminal-surface`, `--terminal-foreground`, the 16
+/// `--terminal-ansi-N` tokens and `--theme-font-terminal` from the document
+/// root and update [`TERM_THEME`] + [`TERM_FONT`] in place. Call once at module load and again whenever
 /// `data-theme` flips so the canvas tracks the active theme.
 /// Falls back silently when tokens are empty (e.g. headless tests).
 export function refreshTermTheme(): void {
@@ -28,6 +32,7 @@ export function refreshTermTheme(): void {
     TERM_THEME.cursorAccent = surface;
   }
   if (fg) TERM_THEME.foreground = fg;
+  TERM_THEME.ansi = readAnsiTokens((name) => cs.getPropertyValue(name));
   if (fontFamily) TERM_FONT.family = terminalFontStack(fontFamily);
 }
 

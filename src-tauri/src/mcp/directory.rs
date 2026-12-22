@@ -333,6 +333,7 @@ mod tests {
             g.create_workspace("ws1", "ws", "/tmp/repo").unwrap();
         }
         DaemonContext {
+            ctl: crate::ctl::CtlRuntime::headless(),
             db,
             agents,
             delivery: std::sync::Arc::new(crate::mcp::delivery::NoopDelivery),

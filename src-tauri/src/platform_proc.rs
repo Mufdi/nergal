@@ -663,6 +663,55 @@ pub fn exe_file_name_of(_pid: u32) -> Option<String> {
     None
 }
 
+#[cfg(target_os = "linux")]
+pub fn exe_path_of(pid: u32) -> Option<String> {
+    let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn exe_path_of(_pid: u32) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub fn cgroup_of(pid: u32) -> Option<String> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    Some(text.trim().to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn cgroup_of(_pid: u32) -> Option<String> {
+    None
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn parse_tty_nr(line: &[u8]) -> Option<u64> {
+    let close = line.iter().rposition(|b| *b == b')')?;
+    let rest = std::str::from_utf8(&line[close + 1..]).ok()?;
+    rest.split_whitespace().nth(4)?.parse().ok()
+}
+
+#[cfg(target_os = "linux")]
+pub fn tty_nr_of(pid: u32) -> Option<u64> {
+    parse_tty_nr(&std::fs::read(format!("/proc/{pid}/stat")).ok()?)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn tty_nr_of(_pid: u32) -> Option<u64> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub fn parent_of(pid: u32) -> Option<u32> {
+    read_proc_stat(pid).map(|stat| stat.ppid)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn parent_of(_pid: u32) -> Option<u32> {
+    None
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupMember {

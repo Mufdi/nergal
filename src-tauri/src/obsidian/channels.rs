@@ -29,32 +29,68 @@ impl QuickCaptureWriter {
             .unwrap_or(true);
         // O_APPEND so concurrent sessions in the same workspace interleave
         // at line boundaries instead of byte-stomping each other.
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
             .with_context(|| format!("opening quick_capture {}", path.display()))?;
-        // Only the first write seeds the deep link, so captures don't repeat it.
-        if is_new && let Some(repo) = project_path.filter(|p| !p.is_empty()) {
-            let header = format!(
-                "# Inbox\n\n[Open in Nergal](nergal://open-workspace?path={})\n",
-                crate::obsidian::bootstrap::encode_uri_component(repo)
-            );
-            file.write_all(header.as_bytes())
-                .with_context(|| format!("writing inbox header to {}", path.display()))?;
-        }
-        let tag = tag.unwrap_or("nergal-inbox");
-        let block = format!(
-            "\n\n## {}\n{}\n\n#{}\n",
-            human_timestamp_local(),
-            text.trim_end(),
-            tag
-        );
-        file.write_all(block.as_bytes())
-            .with_context(|| format!("appending to {}", path.display()))?;
-        file.sync_all().ok();
-        Ok(Some(path.to_path_buf()))
+        write_capture(file, path, is_new, text, tag, project_path)
     }
+
+    /// For a path that was vetted just before: it follows no symbolic link, so one placed after
+    /// the check fails instead of redirecting the append.
+    pub fn append_vetted(
+        cfg: &ResolvedObsidianConfig,
+        text: &str,
+        tag: Option<&str>,
+        project_path: Option<&str>,
+    ) -> Result<Option<std::path::PathBuf>> {
+        let Some(path_str) = cfg.quick_capture_path.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        let path = Path::new(path_str);
+        let file = crate::fs_guard::open_append_without_symlinks(path)
+            .with_context(|| format!("opening quick_capture {}", path.display()))?;
+        let is_new = file.metadata().map(|m| m.len() == 0).unwrap_or(true);
+        write_capture(file, path, is_new, text, tag, project_path)
+    }
+}
+
+fn write_capture(
+    mut file: std::fs::File,
+    path: &Path,
+    is_new: bool,
+    text: &str,
+    tag: Option<&str>,
+    project_path: Option<&str>,
+) -> Result<Option<std::path::PathBuf>> {
+    // Only the first write seeds the deep link, so captures don't repeat it.
+    if is_new && let Some(repo) = project_path.filter(|p| !p.is_empty()) {
+        let header = format!(
+            "# Inbox\n\n[Open in Nergal](nergal://open-workspace?path={})\n",
+            crate::obsidian::bootstrap::encode_uri_component(repo)
+        );
+        file.write_all(header.as_bytes())
+            .with_context(|| format!("writing inbox header to {}", path.display()))?;
+    }
+    let block = format!(
+        "\n\n## {}\n{}\n\n#{}\n",
+        human_timestamp_local(),
+        text.trim_end(),
+        tag.unwrap_or("nergal-inbox")
+    );
+    file.write_all(block.as_bytes())
+        .with_context(|| format!("appending to {}", path.display()))?;
+    file.sync_all().ok();
+    Ok(Some(path.to_path_buf()))
+}
+
+pub fn is_symlink_refusal(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(crate::fs_guard::is_symlink_refusal)
+    })
 }
 
 /// #2 continuous session log. One file per workspace (`session_log_path` is a
@@ -360,6 +396,67 @@ mod tests {
         // Fresh inbox gets the one-time Open-in-Nergal deep link.
         assert!(contents.starts_with("# Inbox"));
         assert!(contents.contains("nergal://open-workspace?path=%2Fhome%2Fme%2Fproj"));
+    }
+
+    #[cfg(unix)]
+    fn config_for(target: &Path) -> ObsidianConfig {
+        ObsidianConfig {
+            quick_capture_path: Some(target.to_string_lossy().into_owned()),
+            ..ObsidianConfig::defaults()
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vetted_append_refuses_a_symlink_swapped_in_at_the_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        let outside = dir.path().join("outside.md");
+        std::fs::write(&outside, "keep\n").unwrap();
+        let target = vault.join("Inbox.md");
+        std::os::unix::fs::symlink(&outside, &target).unwrap();
+
+        let error =
+            QuickCaptureWriter::append_vetted(&config_for(&target), "x", None, None).unwrap_err();
+
+        assert!(is_symlink_refusal(&error), "{error:#}");
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vetted_append_refuses_a_folder_swapped_for_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("vault");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, vault.join("Inbox")).unwrap();
+        let target = vault.join("Inbox").join("q.md");
+
+        let error =
+            QuickCaptureWriter::append_vetted(&config_for(&target), "x", None, None).unwrap_err();
+
+        assert!(is_symlink_refusal(&error), "{error:#}");
+        assert!(!elsewhere.join("q.md").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vetted_append_creates_missing_folders_and_appends() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vault").join("a").join("b").join("q.md");
+
+        QuickCaptureWriter::append_vetted(&config_for(&target), "first", None, Some("/p")).unwrap();
+        QuickCaptureWriter::append_vetted(&config_for(&target), "second", None, Some("/p"))
+            .unwrap();
+
+        let body = std::fs::read_to_string(&target).unwrap();
+        assert!(body.starts_with("# Inbox"), "{body}");
+        assert_eq!(body.matches("# Inbox").count(), 1, "{body}");
+        assert!(body.contains("first") && body.contains("second"), "{body}");
+        assert!(body.trim_end().ends_with("#nergal-inbox"), "{body}");
     }
 
     #[test]

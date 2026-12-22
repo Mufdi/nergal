@@ -161,6 +161,9 @@ pub struct AgentRuntimeState {
     /// stays reserved for the phase-6 AI recap. Cleared on
     /// [`Self::forget_session`].
     session_last_message: Arc<DashMap<String, String>>,
+    /// `nergal_session_id → permission_mode` of the last hook payload that carried one. It
+    /// is as old as that hook: a Shift+Tab switch shows at the next event.
+    permission_modes: Arc<DashMap<String, String>>,
     /// `nergal_session_id → pty id` of the PTY currently backing the session.
     /// Written only by the PTY lifecycle; the pty id lets a stale teardown
     /// (older PTY) avoid clearing a newer PTY's entry.
@@ -216,6 +219,16 @@ struct LivePty {
     notes: Vec<(usize, Vec<String>)>,
     turns_started: usize,
     reserved_turn: usize,
+    wake_hold: Option<WakeHold>,
+}
+
+/// Closes the window between a wake's submit and the turn-start hook, during which the agent
+/// still reads as idle.
+#[derive(Debug, Clone)]
+struct WakeHold {
+    owner: OwnerKey,
+    turns_at_paste: usize,
+    deadline: std::time::Instant,
 }
 
 impl LivePty {
@@ -233,6 +246,7 @@ impl LivePty {
     fn release_notes(&mut self) -> Vec<String> {
         self.turns_started = 0;
         self.reserved_turn = 0;
+        self.wake_hold = None;
         std::mem::take(&mut self.notes)
             .into_iter()
             .flat_map(|(_, ids)| ids)
@@ -299,6 +313,7 @@ impl AgentRuntimeState {
             session_activity: Arc::new(DashMap::new()),
             session_files: Arc::new(DashMap::new()),
             session_last_message: Arc::new(DashMap::new()),
+            permission_modes: Arc::new(DashMap::new()),
             live_ptys,
             launch_renames: Arc::new(DashMap::new()),
             program_status: Arc::new(DashMap::new()),
@@ -336,6 +351,7 @@ impl AgentRuntimeState {
         self.session_activity.remove(nergal_session_id);
         self.session_files.remove(nergal_session_id);
         self.session_last_message.remove(nergal_session_id);
+        self.permission_modes.remove(nergal_session_id);
         let was_live = self.live_ptys.remove(nergal_session_id).is_some();
         self.launch_renames.remove(nergal_session_id);
         self.program_status.remove(nergal_session_id);
@@ -360,6 +376,7 @@ impl AgentRuntimeState {
                     notes: Vec::new(),
                     turns_started: 0,
                     reserved_turn: 0,
+                    wake_hold: None,
                 },
             )
             .is_none()
@@ -491,6 +508,7 @@ impl AgentRuntimeState {
             && live.owner_key() == *owner
         {
             live.turns_started += 1;
+            live.wake_hold = None;
         }
     }
 
@@ -512,6 +530,49 @@ impl AgentRuntimeState {
             .get(session_id)
             .filter(|live| live.owner_key() == *owner)
             .map_or(0, |live| live.turns_started)
+    }
+
+    pub fn set_permission_mode(&self, session_id: &str, mode: &str) {
+        self.permission_modes
+            .insert(session_id.to_string(), mode.to_string());
+    }
+
+    pub fn permission_mode(&self, session_id: &str) -> Option<String> {
+        self.permission_modes
+            .get(session_id)
+            .map(|mode| mode.clone())
+    }
+
+    /// A hold for an owner that is no longer the current one is ignored: that owner's turn
+    /// accounting is gone, so nothing could end the hold except its deadline.
+    pub fn hold_wake_at(
+        &self,
+        session_id: &str,
+        owner: &OwnerKey,
+        now: std::time::Instant,
+        ttl: std::time::Duration,
+    ) {
+        let Some(mut live) = self.live_ptys.get_mut(session_id) else {
+            return;
+        };
+        if live.owner_key() != *owner {
+            return;
+        }
+        live.wake_hold = Some(WakeHold {
+            owner: owner.clone(),
+            turns_at_paste: live.turns_started,
+            deadline: now + ttl,
+        });
+    }
+
+    pub fn wake_held_at(&self, session_id: &str, now: std::time::Instant) -> bool {
+        self.live_ptys.get(session_id).is_some_and(|live| {
+            live.wake_hold.as_ref().is_some_and(|hold| {
+                live.owner_key() == hold.owner
+                    && live.turns_started <= hold.turns_at_paste
+                    && now < hold.deadline
+            })
+        })
     }
 
     pub fn reserve_wake_turn(&self, session_id: &str, owner: &OwnerKey) -> usize {
@@ -665,20 +726,27 @@ impl AgentRuntimeState {
         hint: Option<&str>,
         ancestors: &[u32],
     ) -> Result<String, CallerError> {
-        let bound = ancestors
-            .iter()
-            .find_map(|pid| {
-                self.live_ptys
-                    .iter()
-                    .find(|e| e.shell_pid == Some(*pid))
-                    .map(|e| e.key().clone())
-            })
+        let bound = self
+            .ancestor_session(ancestors)
             .ok_or(CallerError::Unidentified)?;
         match hint {
             None => Ok(bound),
             Some(h) if self.resolve_session_hint(h).as_deref() == Some(bound.as_str()) => Ok(bound),
             Some(_) => Err(CallerError::Unidentified),
         }
+    }
+
+    pub fn shell_pids(&self) -> Vec<u32> {
+        self.live_ptys.iter().filter_map(|e| e.shell_pid).collect()
+    }
+
+    pub fn ancestor_session(&self, ancestors: &[u32]) -> Option<String> {
+        ancestors.iter().find_map(|pid| {
+            self.live_ptys
+                .iter()
+                .find(|e| e.shell_pid == Some(*pid))
+                .map(|e| e.key().clone())
+        })
     }
 
     pub fn mark_dead(&self, session_id: &str) -> bool {
@@ -1208,3 +1276,11 @@ mod owner_identity_tests;
 #[cfg(test)]
 #[path = "state_probe_tests.rs"]
 mod state_probe_tests;
+
+#[cfg(test)]
+#[path = "state_hold_tests.rs"]
+mod state_hold_tests;
+
+#[cfg(test)]
+#[path = "state_permission_mode_tests.rs"]
+mod state_permission_mode_tests;

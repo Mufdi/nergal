@@ -9,6 +9,7 @@
 //! - Decision 3: snapshot-then-release; no blocking I/O under a lock (in `directory`).
 //! - Decision 8: `mcp_server_enabled` defaults off; `tools/call` → `mcp_disabled`.
 
+pub mod browser_tools;
 pub mod delivery;
 pub mod directory;
 pub mod messaging;
@@ -23,8 +24,8 @@ pub mod worktree_sessions;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::agents::state::AgentRuntimeState;
 use crate::config::Config;
@@ -37,7 +38,7 @@ pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 // JSON-RPC error codes: the standard band plus one nergal server error.
 const PARSE_ERROR: i64 = -32700;
-const METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
 /// Server is reachable but disabled by the user (default-off posture).
@@ -69,9 +70,17 @@ pub fn socket_path() -> PathBuf {
 /// controls whether agents have the shim wired at all.
 #[tauri::command]
 pub fn mcp_set_enabled(enabled: bool) -> Result<(), String> {
-    let mut config = Config::load();
-    config.mcp_server_enabled = enabled;
-    config.save().map_err(|e| format!("{e:#}"))?;
+    mcp_set_enabled_with(&crate::config::ConfigHandle::app(), enabled)
+}
+
+pub fn mcp_set_enabled_with(
+    handle: &crate::config::ConfigHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    handle.update(|config| {
+        config.mcp_server_enabled = enabled;
+        Ok(())
+    })?;
     let res = if enabled {
         registration::register()
     } else {
@@ -91,6 +100,65 @@ pub struct DaemonContext {
     /// In-memory queue + terminal ledger for agent-spawned-worktree requests.
     /// Shared with the Tauri gate commands (the same underlying maps).
     pub worktree_gate: worktree_sessions::WorktreeGateState,
+    pub ctl: crate::ctl::CtlRuntime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallerInfo {
+    pub session: Option<String>,
+    pub label: String,
+    pub peer_pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallerKind {
+    Session,
+    External,
+}
+
+impl CallerInfo {
+    pub fn new(session: Option<String>, label: impl Into<String>, peer_pid: Option<u32>) -> Self {
+        Self {
+            session,
+            label: crate::ctl::redact::bounded_label(&label.into()),
+            peer_pid,
+        }
+    }
+
+    pub fn none() -> Self {
+        Self {
+            session: None,
+            label: "external".to_string(),
+            peer_pid: None,
+        }
+    }
+
+    pub fn kind(&self) -> CallerKind {
+        if self.session.is_some() {
+            CallerKind::Session
+        } else {
+            CallerKind::External
+        }
+    }
+
+    /// Limits are per caller; every external caller shares one key because
+    /// a pid is not an identity.
+    pub fn key(&self) -> String {
+        match &self.session {
+            Some(id) => id.clone(),
+            None if self.is_unattributed() => "unattributed".to_string(),
+            None => "external".to_string(),
+        }
+    }
+
+    /// A process inside Nergal that no session shell accounts for. It has its own key so it
+    /// cannot spend the limits or the cooldowns of the user's real terminal.
+    pub fn is_unattributed(&self) -> bool {
+        self.session.is_none()
+            && self
+                .label
+                .starts_with(crate::ctl::caller::UNATTRIBUTED_PREFIX)
+    }
 }
 
 impl DaemonContext {
@@ -169,6 +237,107 @@ fn tool_ok(id: Option<Value>, value: Value) -> JsonRpcResponse {
     )
 }
 
+fn tool_result(id: Option<Value>, value: Value, is_error: bool) -> JsonRpcResponse {
+    ok(
+        id,
+        json!({
+            "content": [{ "type": "text", "text": value.to_string() }],
+            "isError": is_error,
+        }),
+    )
+}
+
+fn tool_ok_with_image(id: Option<Value>, value: Value, mime: &str, data: &str) -> JsonRpcResponse {
+    ok(
+        id,
+        json!({
+            "content": [
+                { "type": "text", "text": value.to_string() },
+                { "type": "image", "data": data, "mimeType": mime },
+            ],
+            "isError": false,
+        }),
+    )
+}
+
+/// A `ctl` envelope as a tool result: a refusal is an error result carrying the reason, never a
+/// protocol error, so the model reads it and adapts.
+fn ctl_tool_result(id: Option<Value>, envelope: Value) -> JsonRpcResponse {
+    let failed = envelope.get("ok").and_then(Value::as_bool) != Some(true);
+    ok(
+        id,
+        json!({
+            "content": [{ "type": "text", "text": envelope.to_string() }],
+            "isError": failed,
+        }),
+    )
+}
+
+const CTL_CALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+pub(crate) struct CtlRoute {
+    pub transport: crate::ctl::Transport,
+    pub params: Value,
+}
+
+impl CtlRoute {
+    pub fn respond(&self, id: Option<Value>, envelope: Value) -> JsonRpcResponse {
+        match self.transport {
+            crate::ctl::Transport::Cli => ok(id, envelope),
+            crate::ctl::Transport::Mcp(_) => ctl_tool_result(id, envelope),
+        }
+    }
+}
+
+pub(crate) fn ctl_route(req: &JsonRpcRequest) -> Option<CtlRoute> {
+    if req.method == "nergal/ctl" {
+        return Some(CtlRoute {
+            transport: crate::ctl::Transport::Cli,
+            params: req.params.clone(),
+        });
+    }
+    if req.method != "tools/call" {
+        return None;
+    }
+    let arguments = req
+        .params
+        .get("arguments")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let params = match req.params.get("name").and_then(Value::as_str)? {
+        "ctl" => arguments,
+        "ctl_help" => {
+            let mut args = json!({});
+            if let Some(command) = arguments.get("command") {
+                args["command"] = command.clone();
+            }
+            json!({"command": "help", "args": args})
+        }
+        _ => return None,
+    };
+    let queued = req
+        .params
+        .get("_nergal_queued_ms")
+        .and_then(Value::as_u64)
+        .map_or(std::time::Duration::ZERO, std::time::Duration::from_millis);
+    Some(CtlRoute {
+        transport: crate::ctl::Transport::Mcp(crate::ctl::CallBudget {
+            total: CTL_CALL_BUDGET.saturating_sub(queued),
+        }),
+        params,
+    })
+}
+
+fn mcp_disabled_response(id: Option<Value>) -> JsonRpcResponse {
+    err(
+        id,
+        MCP_DISABLED,
+        "nergal MCP server is disabled",
+        Some(json!({ "reason": "mcp_disabled", "hint": "enable it in nergal Settings → MCP" })),
+    )
+}
+
 /// Run a blocking tracker-tool body (subprocess-based, no internal timeout)
 /// off the tokio worker via `spawn_blocking`, bounded by
 /// `TRACKER_TOOL_TIMEOUT`. `tracker.rs` stays sync and unit-testable; this is
@@ -187,6 +356,29 @@ async fn run_blocking_tool(
             None,
         ),
         Err(_elapsed) => err(id, INTERNAL_ERROR, "tracker tool timed out", None),
+    }
+}
+
+/// Runs a side-effecting tool body to completion with no timeout, so an
+/// abandoned closure can never leave an orphan request behind. A dedicated
+/// thread, not `spawn_blocking`: the effect can run minutes and must not hold
+/// a blocking-pool slot or stall a paused test clock.
+async fn run_blocking_effect(
+    id: Option<Value>,
+    f: impl FnOnce() -> Value + Send + 'static,
+) -> JsonRpcResponse {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("ctl-effect".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        });
+    if let Err(e) = spawned {
+        return err(id, INTERNAL_ERROR, &format!("tool task failed: {e}"), None);
+    }
+    match rx.await {
+        Ok(value) => tool_ok(id, value),
+        Err(e) => err(id, INTERNAL_ERROR, &format!("tool task failed: {e}"), None),
     }
 }
 
@@ -227,14 +419,19 @@ pub fn initialize_result() -> Value {
     tracker item the session is bound to (what it is working on); \
     `pinned_clickup_task_ids` / `pinned_linear_issue_ids` are extra items kept in \
     context; `pinned_note_paths` are the Obsidian notes in the session's context. \
-    Ids are opaque — resolve titles/status via `get_tracker_task`.",
+    Ids are opaque — resolve titles/status via `get_tracker_task`.\n\
+    - Agent control: `ctl` runs the same commands as `nergal ctl` (sessions, workspaces, \
+    layout, tabs, settings). Agent control is off by default: until the user turns it on \
+    in Settings, `ctl` refuses with `agent_control_disabled`. Call `ctl_help` first for the \
+    command list and arguments; it works even while agent control is off. Sensitive commands ask the user in a dialog, \
+    and a refusal is an error result carrying a `reason` you can act on.",
     })
 }
 
 /// The tool registry — the daemon owns it; the shim vendors this exact list for
 /// degraded `tools/list` (single source, no drift).
 pub fn tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": "whoami",
             "description": "Identify the calling agent's own nergal session (or report unidentified).",
@@ -305,7 +502,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "create_worktree_session",
-            "description": "REQUEST (do not create) a new dedicated worktree session under an active workspace, behind a mandatory human gate. Non-blocking: returns { pending_request_id } immediately — it NEVER waits for the human decision. The outcome arrives asynchronously (you are woken if idle) or via get_worktree_request_status(request_id). status: pending (queued), disabled (feature off), invalid_workspace, invalid_request, too_many_pending_requests. The human sees your prompt + requested agent + permission preset and may Approve/Edit/Deny; on approve the session starts with your prompt as its first turn and control passes to the user.",
+            "description": "REQUEST (do not create) a new dedicated worktree session under an active workspace. Non-blocking: returns { pending_request_id, auto_approve } immediately — it NEVER waits for a human decision. Behind the human gate by default; when the user turned Agent control on, a request without escalation inputs (bypass preset, startup_command, allow_skip_in_cycle) is approved without the gate (auto_approve: true), and with Free mode on every request is. A request that is not auto-approved waits for the user to Approve/Edit/Deny it. The outcome arrives asynchronously (you are woken if idle) or via get_worktree_request_status(request_id). status: pending (queued), disabled (feature off), invalid_workspace, invalid_request, too_many_pending_requests. On approve the session starts with your prompt as its first turn and control passes to the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -331,7 +528,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "request_session_resume",
-            "description": "REQUEST (behind the same human gate) reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id }; on approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed message. It is delivered once the revived agent is ready to receive it; no first completed turn is needed. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
+            "description": "REQUEST reviving an existing but currently-INACTIVE session — e.g. yesterday's session holds context you need now and send_to_session refused it (inactive_target). Non-blocking: returns { pending_request_id, auto_approve }; the human gate applies unless the user turned Agent control on and the session was not stored with bypass, a startup command or skip-in-cycle (or Free mode is on); a request that is auto-approved cannot be cancelled. On approval nergal resumes the session in its own worktree and delivers your optional message to it: as a labeled, advisory relayed message. It is delivered once the revived agent is ready to receive it; no first completed turn is needed. status: pending | disabled | unknown_session | already_live (just send_to_session it) | not_revivable (a Codex session with no recorded thread) | cross_session_disabled (a Codex message needs cross-session messaging on) | too_many_pending_requests. Use this to revive a session; use create_worktree_session only to make a brand-new one.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -356,7 +553,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "cancel_worktree_request",
-            "description": "Withdraw a still-pending worktree request you created (no effect once it has been approved/denied/timed out). Returns { state }: cancelled on success, else the current state.",
+            "description": "Withdraw a still-pending worktree request you created, while it waits in the human gate (no effect once it has been approved/denied/timed out, and none on a request that was auto-approved). Returns { state }: cancelled on success, else the current state.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "request_id": { "type": "string", "description": "The pending_request_id to cancel." } },
@@ -410,14 +607,68 @@ pub fn tool_definitions() -> Vec<Value> {
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
         }),
-    ]
+        json!({
+            "name": "ctl",
+            "description": "Run one Nergal agent-control command, the same set as the `nergal ctl` CLI: sessions, workspaces, worktree requests, layout, tabs, panels, settings, Linear issues, Obsidian notes, the scratchpad, AI summaries, cross-session messages, keymap, custom themes, git (status, commits, stash, merge), pull requests and ship, branches, conflicts, plans, annotations, tasks, OpenSpec artifacts and files. Call `ctl_help` first to list the commands and their arguments. Sensitive commands open a dialog the user must answer; on refusal the result is an error whose envelope carries a `reason` such as agent_control_disabled, confirmation_denied, confirmation_timeout or not_ready. A call that outlasts its time budget returns still_running while it finishes: check `activity.list` before retrying (`session.list` when the command created a session), so the command does not run twice.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "Command name, e.g. session.list." },
+                    "args": { "type": "object", "description": "Arguments of the command, as `ctl_help` documents them." },
+                },
+                "required": ["command"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+        }),
+        json!({
+            "name": "ctl_help",
+            "description": "List the Nergal agent-control commands that `ctl` accepts, with their arguments and whether each one asks the user first. Works while agent control is off and never opens a dialog.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "Show only this command." },
+                },
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+        }),
+    ];
+    tools.extend(browser_tools::browser_tool_definitions());
+    tools
+}
+
+/// Routes `nergal/ctl` and the `ctl` tools to the ctl executor. The CLI method has its own
+/// switch and does not follow `enabled`; the tools are part of the MCP server and do.
+pub async fn dispatch_with_caller(
+    ctx: &DaemonContext,
+    identity: Option<&str>,
+    caller: &CallerInfo,
+    enabled: bool,
+    req: &JsonRpcRequest,
+) -> JsonRpcResponse {
+    if let Some(route) = ctl_route(req) {
+        if !enabled && matches!(route.transport, crate::ctl::Transport::Mcp(_)) {
+            return mcp_disabled_response(req.id.clone());
+        }
+        let envelope = crate::ctl::execute_over(
+            ctx,
+            caller,
+            &route.params,
+            crate::ctl::cancel::CancelToken::never(),
+            None,
+            route.transport,
+        )
+        .await;
+        return route.respond(req.id.clone(), envelope);
+    }
+    dispatch(ctx, identity, enabled, req).await
 }
 
 /// Pure JSON-RPC dispatch. `identity` is the caller's resolved nergal session
 /// id (or `None` = unidentified). `enabled` is resolved by the caller from
 /// config per request so this stays pure and unit-testable (async because
-/// `get_pr_status`/`get_git_status` hop to the blocking pool; every other arm
-/// still resolves without an await point).
+/// `get_pr_status`/`get_git_status` hop to the blocking pool).
 pub async fn dispatch(
     ctx: &DaemonContext,
     identity: Option<&str>,
@@ -429,14 +680,7 @@ pub async fn dispatch(
         "tools/list" => ok(req.id.clone(), json!({ "tools": tool_definitions() })),
         "tools/call" => {
             if !enabled {
-                return err(
-                    req.id.clone(),
-                    MCP_DISABLED,
-                    "nergal MCP server is disabled",
-                    Some(
-                        json!({ "reason": "mcp_disabled", "hint": "enable it in nergal Settings → MCP" }),
-                    ),
-                );
+                return mcp_disabled_response(req.id.clone());
             }
             let name = req.params.get("name").and_then(|v| v.as_str());
             let args = req
@@ -534,26 +778,40 @@ pub async fn dispatch(
                     let prompt = args.get("prompt").and_then(|v| v.as_str());
                     match (workspace_id, prompt) {
                         (Some(workspace_id), Some(prompt)) => {
-                            let branch_name = args.get("branch_name").and_then(|v| v.as_str());
-                            let agent = args.get("agent").and_then(|v| v.as_str());
+                            let branch_name = args
+                                .get("branch_name")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
+                            let agent = args
+                                .get("agent")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
                             let launch_options = args
                                 .get("launch_options")
                                 .cloned()
                                 .and_then(|v| serde_json::from_value(v).ok());
-                            let cfg = Config::load().agent_spawned_worktrees;
-                            tool_ok(
-                                req.id.clone(),
+                            let cfg = ctx.ctl.config.load_read_only().agent_spawned_worktrees;
+                            let control = ctx.ctl.config.load_read_only().agent_control;
+                            let (ctx, requester, workspace_id, prompt) = (
+                                ctx.clone(),
+                                requester.to_string(),
+                                workspace_id.to_string(),
+                                prompt.to_string(),
+                            );
+                            run_blocking_effect(req.id.clone(), move || {
                                 worktree_sessions::create_worktree_session(
-                                    ctx,
+                                    &ctx,
                                     &cfg,
-                                    requester,
-                                    workspace_id,
-                                    prompt,
-                                    branch_name,
-                                    agent,
+                                    &control,
+                                    &requester,
+                                    &workspace_id,
+                                    &prompt,
+                                    branch_name.as_deref(),
+                                    agent.as_deref(),
                                     launch_options,
-                                ),
-                            )
+                                )
+                            })
+                            .await
                         }
                         _ => err(
                             req.id.clone(),
@@ -569,20 +827,28 @@ pub async fn dispatch(
                     };
                     match args.get("session_id").and_then(|v| v.as_str()) {
                         Some(session_id) => {
-                            let message = args.get("message").and_then(|v| v.as_str());
-                            let config = Config::load();
+                            let message = args
+                                .get("message")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string);
+                            let config = ctx.ctl.config.load_read_only();
                             let cfg = config.agent_spawned_worktrees;
-                            tool_ok(
-                                req.id.clone(),
+                            let cross_enabled = config.cross_session.enabled;
+                            let control = ctx.ctl.config.load_read_only().agent_control;
+                            let (ctx, requester, session_id) =
+                                (ctx.clone(), requester.to_string(), session_id.to_string());
+                            run_blocking_effect(req.id.clone(), move || {
                                 worktree_sessions::request_session_resume(
-                                    ctx,
+                                    &ctx,
                                     &cfg,
-                                    requester,
-                                    session_id,
-                                    message,
-                                    config.cross_session.enabled,
-                                ),
-                            )
+                                    &control,
+                                    &requester,
+                                    &session_id,
+                                    message.as_deref(),
+                                    cross_enabled,
+                                )
+                            })
+                            .await
                         }
                         None => err(
                             req.id.clone(),
@@ -675,6 +941,20 @@ pub async fn dispatch(
                         ),
                     }
                 }
+                Some(browser) if crate::browser_agent::tools::is_browser_tool(browser) => {
+                    let caller = browser_caller(ctx, identity, None, None);
+                    let (_source, token) = crate::ctl::cancel::channel();
+                    browser_tools::call(
+                        req.id.clone(),
+                        ctx,
+                        identity,
+                        &caller,
+                        browser,
+                        &args,
+                        token,
+                    )
+                    .await
+                }
                 Some(other) => err(
                     req.id.clone(),
                     METHOD_NOT_FOUND,
@@ -738,6 +1018,23 @@ pub async fn serve(listener: crate::platform::PlatformListener, ctx: DaemonConte
 
 const UNIDENTIFIED_MESSAGE: &str = "caller does not run inside a Nergal session terminal (for example a shared agent daemon, `exec tmux`, or a helper started outside the PTY)";
 
+const UNIDENTIFIED_WARN_EVERY: Duration = Duration::from_secs(300);
+static UNIDENTIFIED_WARNED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The shim opens one connection per request, so a per-connection flag would warn on every
+/// request of a loose terminal; journald backpressure has frozen the window before.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn throttle_open(slot: &Mutex<Option<Instant>>, now: Instant, every: Duration) -> bool {
+    let Ok(mut last) = slot.lock() else {
+        return false;
+    };
+    if last.is_some_and(|at| now.duration_since(at) < every) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 /// Per-connection caller identity from the peer process.
 pub(crate) struct ConnIdentity {
     peer_pid: Option<u32>,
@@ -759,6 +1056,14 @@ impl ConnIdentity {
         }
     }
 
+    pub(crate) fn peer_pid(&self) -> Option<u32> {
+        self.peer_pid
+    }
+
+    pub(crate) fn recorded_start_time(&self) -> Option<u64> {
+        self.recorded_start_time
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn resolve(
         &mut self,
@@ -769,7 +1074,13 @@ impl ConnIdentity {
         let resolved = self.resolve_from_process(agents, hint, pid);
         if resolved.is_none() && !self.warned {
             self.warned = true;
-            tracing::warn!(peer_pid = pid, "mcp: {}", self.unidentified_message());
+            if throttle_open(
+                &UNIDENTIFIED_WARNED_AT,
+                Instant::now(),
+                UNIDENTIFIED_WARN_EVERY,
+            ) {
+                tracing::warn!(peer_pid = pid, "mcp: {}", self.unidentified_message());
+            }
         }
         resolved
     }
@@ -813,9 +1124,16 @@ async fn handle_connection(
     peer_pid: Option<u32>,
 ) {
     let mut conn_identity = ConnIdentity::new(peer_pid);
-    // Per-connection cooperative identity hint, captured from `initialize`.
-    // Re-resolved against the live registry on every tool call (lazy
-    // re-validation handles the connect-before-register race).
+    let peer_note = peer_pid.map(|pid| {
+        crate::ctl::caller::connection_peer(
+            pid,
+            conn_identity.recorded_start_time(),
+            &*ctx.ctl.proc_info,
+        )
+    });
+    // Per-connection cooperative identity hint, taken from the first request that carries one
+    // (`nergal ctl` sends it on `initialize`, the shim on every request). Re-resolved against
+    // the live registry on every tool call (lazy re-validation handles the connect-before-register race).
     let mut hint: Option<String> = None;
     loop {
         let frame = match transport::read_frame(&mut stream).await {
@@ -836,10 +1154,9 @@ async fn handle_connection(
                 continue;
             }
         };
-        // Latch the hint on the FIRST initialize that carries it — a later
-        // initialize can't silently re-identify the connection.
+        // Latch the first hint the connection carries — a later request can't
+        // silently re-identify it.
         if hint.is_none()
-            && req.method == "initialize"
             && let Some(h) = req
                 .params
                 .get("_nergal_session_hint")
@@ -849,14 +1166,162 @@ async fn handle_connection(
         }
         // JSON-RPC notifications (no id) get no response.
         let is_notification = req.id.is_none();
-        let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
         let enabled = Config::load().mcp_server_enabled;
+        let ctl_call = ctl_route(&req)
+            .filter(|route| enabled || matches!(route.transport, crate::ctl::Transport::Cli));
+        if let Some(route) = ctl_call {
+            // An outside terminal is a normal ctl caller, not a misconfiguration to warn about.
+            conn_identity.warned = true;
+            let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
+            let caller = crate::ctl::caller::classify_caller(
+                &ctx.agents,
+                identity,
+                conn_identity.peer_pid(),
+                conn_identity.recorded_start_time(),
+                &*ctx.ctl.proc_info,
+                &|id| {
+                    ctx.with_db(|db| db.find_session(id))
+                        .ok()
+                        .flatten()
+                        .map(|session| session.name)
+                },
+            );
+            let envelope =
+                run_ctl_call(&mut stream, &ctx, &caller, &route, peer_note.clone()).await;
+            let Some(envelope) = envelope else { break };
+            if is_notification {
+                continue;
+            }
+            if write_response(&mut stream, &route.respond(req.id.clone(), envelope))
+                .await
+                .is_err()
+            {
+                break;
+            }
+            continue;
+        }
+        let identity = conn_identity.resolve(&ctx.agents, hint.as_deref());
+        let browser_name = req
+            .params
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| {
+                enabled && req.method == "tools/call" && browser_tools::is_browser_call(Some(name))
+            });
+        if let (Some(name), Some(session)) = (browser_name, identity.as_deref()) {
+            let caller = browser_caller(
+                &ctx,
+                identity.as_deref(),
+                conn_identity.peer_pid(),
+                conn_identity.recorded_start_time(),
+            );
+            let args = req
+                .params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let resp = run_browser_call(
+                &mut stream,
+                &ctx,
+                (req.id.clone(), session, &caller),
+                name,
+                &args,
+            )
+            .await;
+            let Some(resp) = resp else { break };
+            if !is_notification && write_response(&mut stream, &resp).await.is_err() {
+                break;
+            }
+            continue;
+        }
         let resp = dispatch(&ctx, identity.as_deref(), enabled, &req).await;
         if is_notification {
             continue;
         }
         if write_response(&mut stream, &resp).await.is_err() {
             break;
+        }
+    }
+}
+
+/// Runs one ctl call while watching the connection: a client that closes (or misbehaves)
+/// cancels the call so it closes its dialog and logs `cancelled`. `None` means the connection
+/// is gone.
+async fn run_ctl_call<S>(
+    stream: &mut S,
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    route: &CtlRoute,
+    peer_note: Option<String>,
+) -> Option<Value>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let (source, token) = crate::ctl::cancel::channel();
+    let call = crate::ctl::execute_over(
+        ctx,
+        caller,
+        &route.params,
+        token,
+        peer_note,
+        route.transport,
+    );
+    tokio::pin!(call);
+    let mut probe = [0u8; 1];
+    tokio::select! {
+        value = &mut call => Some(value),
+        _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
+            source.cancel();
+            let _ = (&mut call).await;
+            None
+        }
+    }
+}
+
+/// The one place a browser call's caller is built, for the connection path and `dispatch` alike.
+pub(crate) fn browser_caller(
+    ctx: &DaemonContext,
+    identity: Option<&str>,
+    peer_pid: Option<u32>,
+    recorded_start: Option<u64>,
+) -> CallerInfo {
+    crate::ctl::caller::classify_caller(
+        &ctx.agents,
+        identity.map(str::to_string),
+        peer_pid,
+        recorded_start,
+        &*ctx.ctl.proc_info,
+        &|id| {
+            ctx.with_db(|db| db.find_session(id))
+                .ok()
+                .flatten()
+                .map(|session| session.name)
+        },
+    )
+}
+
+/// Runs one browser tool call while watching the connection: a client that aborts cancels the
+/// call and frees the session lock. `None` means the connection is gone.
+async fn run_browser_call<S>(
+    stream: &mut S,
+    ctx: &DaemonContext,
+    (id, session, caller): (Option<Value>, &str, &CallerInfo),
+    name: &str,
+    args: &Value,
+) -> Option<JsonRpcResponse>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let (source, token) = crate::ctl::cancel::channel();
+    let call = browser_tools::call(id, ctx, Some(session), caller, name, args, token);
+    tokio::pin!(call);
+    let mut probe = [0u8; 1];
+    tokio::select! {
+        response = &mut call => Some(response),
+        _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
+            source.cancel();
+            let _ = (&mut call).await;
+            None
         }
     }
 }
@@ -871,6 +1336,38 @@ async fn write_response(
     });
     transport::write_frame(stream, &bytes).await
 }
+
+#[cfg(test)]
+#[path = "ctl_dispatch_tests.rs"]
+mod ctl_dispatch_tests;
+
+#[cfg(test)]
+#[path = "ctl_cancel_tests.rs"]
+mod ctl_cancel_tests;
+
+#[cfg(test)]
+#[path = "review_round1_tests.rs"]
+mod review_round1_tests;
+
+#[cfg(test)]
+#[path = "review_round2_tests.rs"]
+mod review_round2_tests;
+
+#[cfg(test)]
+#[path = "tool_args_tests.rs"]
+mod tool_args_tests;
+
+#[cfg(test)]
+#[path = "tool_description_tests.rs"]
+mod tool_description_tests;
+
+#[cfg(all(test, unix))]
+#[path = "ctl_socket_tests.rs"]
+mod ctl_socket_tests;
+
+#[cfg(test)]
+#[path = "run_blocking_effect_tests.rs"]
+mod run_blocking_effect_tests;
 
 #[cfg(test)]
 #[path = "peer_identity_tests.rs"]
@@ -906,6 +1403,7 @@ mod tests {
             agents,
             delivery: Arc::new(crate::mcp::delivery::NoopDelivery),
             worktree_gate: Default::default(),
+            ctl: crate::ctl::CtlRuntime::headless(),
         }
     }
 
@@ -950,9 +1448,60 @@ mod tests {
                 "get_tracker_task",
                 "get_pr_status",
                 "get_git_status",
+                "ctl",
+                "ctl_help",
+                "browser_snapshot",
+                "browser_navigate",
+                "browser_history",
+                "browser_click",
+                "browser_hover",
+                "browser_type",
+                "browser_fill",
+                "browser_select",
+                "browser_press_key",
+                "browser_scroll",
+                "browser_wait",
+                "browser_tabs",
+                "browser_screenshot",
+                "browser_upload",
+                "browser_dialog",
+                "browser_drag",
+                "browser_console",
+                "browser_evaluate",
             ]
         );
+        assert_eq!(names.len(), 35);
         assert_eq!(tools, tool_definitions());
+    }
+
+    #[test]
+    fn a_failed_tool_result_is_an_error_result_and_a_success_is_not() {
+        let failed = tool_result(Some(json!(1)), json!({"ok": false}), true)
+            .result
+            .unwrap();
+        let fine = tool_result(Some(json!(1)), json!({"ok": true}), false)
+            .result
+            .unwrap();
+
+        assert_eq!(failed["isError"], true);
+        assert_eq!(fine["isError"], false);
+        assert_eq!(failed["content"][0]["type"], "text");
+    }
+
+    #[test]
+    fn an_image_result_is_carried_as_an_mcp_image_item() {
+        let result = tool_ok_with_image(Some(json!(1)), json!({"ok": true}), "image/png", "AAAA")
+            .result
+            .unwrap();
+
+        let content = result["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], json!({"ok": true}).to_string());
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["data"], "AAAA");
+        assert_eq!(content[1]["mimeType"], "image/png");
+        assert_eq!(result["isError"], false);
     }
 
     #[tokio::test]
@@ -1103,3 +1652,17 @@ mod tests {
 #[cfg(test)]
 #[path = "conn_identity_no_pid_tests.rs"]
 mod conn_identity_no_pid_tests;
+
+#[cfg(test)]
+#[path = "ctl_tool_tests.rs"]
+mod ctl_tool_tests;
+
+#[cfg(test)]
+#[path = "ctl_description_tests.rs"]
+mod ctl_description_tests;
+
+#[cfg(test)]
+mod ctl_help_disabled_tests;
+
+#[cfg(test)]
+mod browser_tools_tests;

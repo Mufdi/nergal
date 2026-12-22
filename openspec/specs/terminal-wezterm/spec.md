@@ -37,7 +37,7 @@ The backend SHALL emit a `terminal:grid-update` event with changed rows, cursor 
 - **AND** the frontend SHALL be able to use this to render the terminal from scratch
 
 ### Requirement: Input encoding via wezterm
-User key events SHALL be encoded to terminal bytes using `wezterm-term`'s input encoder in the backend. The frontend SHALL NOT encode key events locally.
+User key events SHALL be encoded to terminal bytes in the backend. The frontend SHALL NOT encode key events locally. With kitty keys not active, the backend SHALL use `wezterm-term`'s input encoder. While kitty keys are active (flag 1 or flag 8 set on the active screen), the backend SHALL use the kitty encoder for the keys the requirement "Kitty key encoding while flags are active" lists, write plain text, Enter, Tab and Backspace directly, and use `wezterm-term`'s encoder only for arrows, Home, End, Insert, Delete, Page keys and F1 to F12.
 
 #### Scenario: Key event sent to backend
 - **WHEN** the user presses a key while the terminal has focus
@@ -45,14 +45,21 @@ User key events SHALL be encoded to terminal bytes using `wezterm-term`'s input 
 - **AND** the frontend SHALL NOT attempt to compute the terminal byte representation locally
 
 #### Scenario: Backend encodes and writes to PTY
-- **WHEN** `terminal_input` is invoked
+- **WHEN** `terminal_input` is invoked while kitty keys are not active
 - **THEN** the backend SHALL map the event to `wezterm_term::KeyCode` + `Modifiers`
 - **AND** SHALL call `Terminal::key_down`, which SHALL encode and write bytes to the PTY writer
 
+#### Scenario: Keypad navigation key with Num Lock off
+- **GIVEN** no kitty flags are active
+- **WHEN** the frontend sends code `Numpad1` with typed key `End`, then `Numpad8` with typed key `ArrowUp`
+- **THEN** the PTY SHALL receive `ESC[F` and `ESC[A`
+- **AND** a keypad key whose typed key is `Clear` SHALL send nothing
+
 #### Scenario: Ctrl+Backspace encodes distinctly from Backspace
-- **WHEN** the user presses Ctrl+Backspace with Kitty keyboard protocol enabled
-- **THEN** the bytes written to the PTY SHALL include the Ctrl modifier in the encoding (per Kitty protocol CSI-u)
-- **AND** SHALL be distinguishable from the bytes produced by plain Backspace
+- **GIVEN** the app pushed kitty flags 1
+- **WHEN** the user presses Ctrl+Backspace
+- **THEN** the PTY SHALL receive exactly `ESC[127;5u`
+- **AND** plain Backspace SHALL send `0x7f`
 
 ### Requirement: Canvas-based frontend renderer
 
@@ -131,15 +138,39 @@ The terminal SHALL support mouse-drag selection, keyboard copy, and paste. A use
 - **THEN** it SHALL return an error and write nothing to any PTY
 
 ### Requirement: OSC 8 hyperlinks
-Cells carrying OSC 8 hyperlink metadata SHALL be rendered as clickable links.
+Cells carrying OSC 8 hyperlink metadata SHALL be treated as links. Hovering any cell of a link SHALL underline every cell of the contiguous run on that row that carries the same URI, and SHALL show the pointer cursor. Leaving the link SHALL remove the underline and the pointer. A plain click on a link cell with no drag SHALL open the URI, but only when its scheme is allowed by the requirement `Opened links pass a scheme allowlist`.
 
 #### Scenario: Hyperlinked cell renders underlined
-- **WHEN** a cell's `hyperlink` field is present
-- **THEN** the cell SHALL be rendered with an underline style
+- **WHEN** the pointer hovers a cell whose `hyperlink` field is present
+- **THEN** that cell SHALL be rendered with an underline style
+- **AND** cells of the same link SHALL NOT be underlined while no cell of the link is hovered
+
+#### Scenario: Hover underlines the whole link run
+- **GIVEN** row 3 holds the text `see docs here` and cells 4 to 7 carry the URI `https://example.com/docs`
+- **WHEN** the pointer moves over the cell at column 5
+- **THEN** cells 4, 5, 6 and 7 of row 3 SHALL be drawn underlined
+- **AND** the canvas cursor SHALL be `pointer`
+
+#### Scenario: Two adjacent links with different URIs underline separately
+- **GIVEN** cells 0 to 2 carry `https://a.test` and cells 3 to 5 carry `https://b.test`
+- **WHEN** the pointer moves over column 4
+- **THEN** only cells 3 to 5 SHALL be underlined
+
+#### Scenario: Leaving the link clears the underline
+- **GIVEN** the pointer hovers a link run
+- **WHEN** the pointer moves to a cell without a hyperlink
+- **THEN** no cell SHALL be underlined by the link hover
+- **AND** the canvas cursor SHALL be `default`
 
 #### Scenario: Click opens the link
-- **WHEN** the user clicks on a cell with a hyperlink
-- **THEN** the URL SHALL be opened via the system handler (browser for http(s), OS file handler for file://)
+- **WHEN** the user clicks, without dragging, a cell whose URI is `https://example.com/docs`
+- **THEN** the URL SHALL be opened with the system handler
+
+#### Scenario: A file URI opens inside Nergal
+- **GIVEN** a session whose directory is `/work/proj` and the file `/work/proj/src/a.ts` exists
+- **WHEN** the user clicks a cell whose URI is `file:///work/proj/src/a.ts`
+- **THEN** the file SHALL open in the right panel file view
+- **AND** the OS handler SHALL NOT be called
 
 ### Requirement: Feature flag for migration
 A config flag SHALL gate the new terminal path so both implementations can coexist during migration.
@@ -173,18 +204,49 @@ In the primary screen, wheel input SHALL scroll the local scrollback at the term
 - **WHEN** the alternate screen is active (agent TUI, vim, less)
 - **THEN** wheel events SHALL be forwarded to the running application via wezterm-term's mouse pipeline instead of scrolling local scrollback
 
-### Requirement: Kitty keyboard protocol not advertised
-The terminal SHALL NOT answer the Kitty keyboard query, because the key encoder cannot produce Kitty sequences and advertising Kitty makes apps skip their modifyOtherKeys request. There SHALL be no user-facing setting to enable it: a config file that still carries the removed `terminal_kitty_keyboard` key SHALL be loaded with that key ignored. Kitty advertising returns only together with a real Kitty key encoder (FRI-503, option A).
+### Requirement: Kitty keyboard protocol is advertised and tracked
+The terminal SHALL answer the kitty keyboard query `ESC [ ? u` with `ESC [ ? <flags> u`, where `<flags>` is the current flag value of the screen in use (0 when nothing was pushed). It SHALL track `ESC [ > <flags> u` (push), `ESC [ < <n> u` (pop `n` entries, default 1) and `ESC [ = <flags> ; <mode> u` (set) per screen, so the main screen and the alternate screen keep separate stacks, and the alternate screen's stack SHALL be emptied whenever the alternate screen is entered or left. A full reset (`ESC c`) SHALL clear the stacks. Setting the environment variable `NERGAL_DISABLE_KITTY_KEYBOARD` to `1` for the Nergal process SHALL restore the previous behavior for sessions created afterwards: no answer to the query, pushes ignored and every key encoded by the legacy path. There SHALL be no user-facing setting: a config file that still carries the removed `terminal_kitty_keyboard` key SHALL be loaded with that key ignored.
 
-#### Scenario: Session does not answer the Kitty query
-- **WHEN** a session created through the normal app path receives `ESC[?u`
-- **THEN** the terminal SHALL write nothing to the PTY
+#### Scenario: Session answers the Kitty query with zero flags
+- **WHEN** a session built by the app's session builder receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?0u` to the PTY
+
+#### Scenario: Push is reported by the query
+- **GIVEN** the app wrote `ESC[>5u`
+- **WHEN** the session receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?5u`
+
+#### Scenario: Pop restores the previous flags
+- **GIVEN** the app wrote `ESC[>1u` then `ESC[>5u`
+- **WHEN** the app writes `ESC[<u` and the session receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?1u`
+
+#### Scenario: The alternate screen has its own stack
+- **GIVEN** the app wrote `ESC[?1049h` then `ESC[>1u`
+- **WHEN** the app writes `ESC[?1049l` and the session receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?0u`
+
+#### Scenario: Flags left on the alternate screen do not reach the next program
+- **GIVEN** the app wrote `ESC[?1049h` then `ESC[>1u` and the program never popped
+- **WHEN** the app writes `ESC[?1049h` again and the session receives `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?0u`
 
 #### Scenario: Legacy config key is ignored
 - **GIVEN** a saved config containing `"terminal_kitty_keyboard": true`
-- **WHEN** the config is loaded and a session is created through the normal app path
+- **WHEN** the config is loaded and a session is built by the app's session builder
 - **THEN** the load SHALL succeed
-- **AND** the session SHALL NOT answer `ESC[?u`
+- **AND** the session SHALL answer `ESC[?u` with `ESC[?0u`
+
+#### Scenario: Session does not answer the Kitty query
+- **GIVEN** `NERGAL_DISABLE_KITTY_KEYBOARD=1` when the session is created (the kill switch)
+- **WHEN** the session receives `ESC[>5u` and then `ESC[?u`
+- **THEN** the terminal SHALL write nothing to the PTY
+- **AND** Ctrl+Enter SHALL encode as it did before this change
+
+#### Scenario: Full reset clears the stack
+- **GIVEN** the app wrote `ESC[>5u`
+- **WHEN** the session receives `ESC c` and then `ESC[?u`
+- **THEN** the terminal SHALL write exactly `ESC[?0u`
 
 ### Requirement: Focus reporting
 The terminal SHALL forward focus changes of its input surface to wezterm-term. wezterm-term SHALL emit a focus report only when the running app enabled DECSET 1004, and only when the focus state changes.
@@ -340,7 +402,7 @@ The PTY writer that wezterm-term uses SHALL write each message completely, retry
 - **THEN** the PTY SHALL receive all 9 bytes in order
 
 ### Requirement: Color queries report the theme colors
-The terminal SHALL answer `OSC 10 ; ?` with the foreground and `OSC 11 ; ?` with the background that the canvas paints for the active theme. When the theme changes, every live session SHALL answer the new colors without a restart. Until the frontend reports colors, the terminal SHALL answer wezterm's default palette. A color an application sets with `OSC 10` or `OSC 11` SHALL keep taking precedence, as wezterm does.
+The terminal SHALL answer `OSC 10 ; ?` with the foreground and `OSC 11 ; ?` with the background that the canvas paints for the active theme. When the theme changes, every live session whose application has not forked its palette SHALL answer the new colors without a restart. Until the frontend reports colors, the terminal SHALL answer wezterm's default palette. Any set of `OSC 4`, `OSC 10`, `OSC 11`, `OSC 12`, `OSC 17` or `OSC 19` by an application forks the palette of that session, so from then on that session SHALL keep answering `OSC 10` and `OSC 11` with its forked colors across theme switches, until the application resets it (see "The ANSI palette follows the theme").
 
 #### Scenario: Light theme reports a white background
 - **GIVEN** the frontend reported foreground `#18181b` and background `#ffffff`
@@ -1557,3 +1619,1265 @@ After the emulator draws a sixel image, the system SHALL apply one line feed wit
 - **GIVEN** a terminal with 8-pixel-high cells
 - **WHEN** one PTY read carries `ESC [ 5 ; 5 H ESC [ ? 80 h`, and the next read carries `a=d,d=a` and a 16x16 sixel ending with `-`
 - **THEN** the cursor SHALL stay at row 5, column 5
+
+### Requirement: The cell snapshot carries text attributes
+Each cell in a grid snapshot SHALL carry, besides the existing fields, the attributes `dim`, `strike` and `hidden`, an `underline_style`, and an `underline_color`. The IPC payload SHALL omit each of them while it has its default value: `dim`, `strike` and `hidden` false, `underline_style` absent for no underline and for a single underline, `underline_color` absent for the default color. The existing boolean `underline` SHALL stay true for every underline style. `underline_style` SHALL be one of `double`, `curly`, `dotted` or `dashed`. SGR 2 SHALL set `dim`, SGR 9 SHALL set `strike`, SGR 8 SHALL set `hidden`, and `SGR 4:2`, `SGR 21`, `SGR 4:3`, `SGR 4:4`, `SGR 4:5` SHALL set the matching style. SGR 58 SHALL set `underline_color` as an RGBA value, and SGR 59 SHALL clear it. A palette-indexed underline color SHALL resolve through the active palette, like `fg` and `bg`. Bold and dim SHALL be mutually exclusive, because the emulator stores one intensity: `SGR 1` then `SGR 2` leaves dim only, and `SGR 2` then `SGR 1` leaves bold only. A kitty unicode placeholder cell SHALL carry no `dim`, `strike`, `hidden`, `underline_style` or `underline_color`. A frontend that receives a cell without these fields SHALL treat each as its default.
+
+#### Scenario: Default cell stays lean
+- **GIVEN** a session that received `hello`
+- **WHEN** the snapshot is serialized to JSON
+- **THEN** the first cell holds `ch`, `fg`, `bg`, `bold`, `italic`, `underline`, `reverse` and `hyperlink` and no `dim`, `strike`, `hidden`, `underline_style` or `underline_color` key
+
+#### Scenario: Dim, strikethrough and hidden
+- **GIVEN** a session that received `ESC[2mA ESC[0m ESC[9mB ESC[0m ESC[8mC ESC[0m`
+- **WHEN** the snapshot is built
+- **THEN** the cell `A` has `dim` true, the cell `B` has `strike` true, and the cell `C` has `hidden` true
+- **AND** the cell after `ESC[0m` has all three false
+
+#### Scenario: Underline styles
+- **GIVEN** a session that received `ESC[4mA`, `ESC[4:2mB`, `ESC[4:3mC`, `ESC[4:4mD`, `ESC[4:5mE` and `ESC[21mF`, each followed by `ESC[0m`
+- **WHEN** the snapshot is built
+- **THEN** `A` has `underline` true and no `underline_style`
+- **AND** `B` and `F` have `underline_style` `double`, `C` has `curly`, `D` has `dotted`, `E` has `dashed`, and all six have `underline` true
+
+#### Scenario: Underline color
+- **GIVEN** a session that received `ESC[4;58;2;255;0;0mA ESC[59mB`
+- **WHEN** the snapshot is built
+- **THEN** `A` has `underline_color` `[255, 0, 0, 255]`
+- **AND** `B` has no `underline_color`
+
+#### Scenario: Palette-indexed underline color
+- **GIVEN** a session whose palette index 1 is `[204, 85, 85, 255]` and that received `ESC[4;58;5;1mA`
+- **WHEN** the snapshot is built
+- **THEN** `A` has `underline_color` `[204, 85, 85, 255]`
+
+#### Scenario: Bold and dim exclude each other
+- **GIVEN** a session that received `ESC[1;2mA` and `ESC[2;1mB`
+- **WHEN** the snapshot is built
+- **THEN** `A` has `dim` true and `bold` false, and `B` has `bold` true and `dim` false
+
+#### Scenario: Placeholder cells carry no decorations
+- **GIVEN** a kitty unicode placeholder cell whose underline color encodes the placement id and that also has `SGR 9` and `SGR 4:3` set
+- **WHEN** the snapshot is built
+- **THEN** the cell has no `underline_color`, no `strike`, no `underline_style`, and `underline` false
+- **AND** the placeholder still resolves to its image tile
+
+#### Scenario: Missing fields read as defaults
+- **GIVEN** a cell object without `dim`, `strike`, `hidden`, `underline_style` and `underline_color`
+- **WHEN** the frontend resolves its decorations
+- **THEN** it draws no dimming, no strikethrough, no hiding, and a single line only when `underline` is true
+
+### Requirement: The canvas draws text decorations
+The canvas SHALL draw a dim cell at alpha 0.5 by drawing its glyph, its strikethrough and its underline under a global alpha of 0.5, whatever the foreground color format. It SHALL draw `strike` as a line through the vertical middle of the glyph box, using the foreground color and the underline thickness. It SHALL draw no glyph and no decoration for a `hidden` cell, while its background still paints. It SHALL draw the underline in `underline_color` when present, otherwise in the foreground color. It SHALL draw `double` as two lines, `curly` as a wave, `dotted` as dots, and `dashed` as dashes, all inside the cell box and contiguous across neighboring cells with the same style. The underline plan SHALL keep every line inside the cell box: its block starts at `min(baseline + 1, cellHeight - blockHeight)`, a `double` underline keeps its two lines one thickness apart, and a `curly` wave uses amplitude 1 px in a cell under 24 px high and 2 px otherwise. A wide cell (two columns) SHALL draw one decoration across its full width, and a `curly` wave SHALL use one period per column. A reverse cell SHALL keep swapping foreground and background before any of these apply.
+
+#### Scenario: Dim is an alpha, not a color
+- **GIVEN** a cell with `fg` `[200, 100, 50, 255]`, `dim` true, and the theme colors `fg` `#ededef` and `bg` `#0a0a0b`
+- **WHEN** the decoration helper plans the cell
+- **THEN** it returns `drawGlyph` true, `glyphColor` `rgb(200, 100, 50)` and `alpha` `0.5`
+
+#### Scenario: Dim on the default foreground
+- **GIVEN** a dim cell with `fg` null and the theme foreground `#ededef`
+- **WHEN** the decoration helper plans the cell
+- **THEN** it returns `drawGlyph` true, `glyphColor` `#ededef` and `alpha` `0.5`
+
+#### Scenario: Reverse with default colors
+- **GIVEN** a reverse cell with `fg` null and `bg` null, theme foreground `#ededef` and theme background `#0a0a0b`
+- **WHEN** the decoration helper plans the cell
+- **THEN** `glyphColor` is `#0a0a0b`, so the text reads dark on the foreground-colored cell background
+
+#### Scenario: Reverse with dim
+- **GIVEN** a reverse and dim cell with `fg` `[200, 100, 50, 255]` and `bg` null
+- **WHEN** the decoration helper plans the cell
+- **THEN** `glyphColor` is the theme background, `alpha` is `0.5` and `drawGlyph` is true
+
+#### Scenario: Dim also dims the decorations
+- **GIVEN** a dim cell with `strike` true and `underline` true
+- **WHEN** the decoration helper plans the cell
+- **THEN** the plan has one `alpha` of `0.5` that applies to the glyph, the strike line and the underline
+
+#### Scenario: Hidden cell plans nothing over its background
+- **GIVEN** a cell with `ch` `X`, `bg` `[0, 0, 255, 255]`, `underline` true, `strike` true and `hidden` true
+- **WHEN** the decoration helper plans the cell
+- **THEN** `drawGlyph` is false and the underline plan and the strike plan are null
+
+#### Scenario: Underline geometry per style
+- **GIVEN** a synthetic cell of 8 x 20 px at x 0, baseline 15 (the real baseline would be 16; the input is synthetic), underline thickness 1, free height defined as `cellHeight - (baseline + 1)`
+- **WHEN** the decoration helper plans each style
+- **THEN** `single` returns one segment `{x: 0, y: 16, w: 8, h: 1}`
+- **AND** `double` returns two segments `{x: 0, y: 16, w: 8, h: 1}` and `{x: 0, y: 18, w: 8, h: 1}`
+- **AND** `dotted` returns segments of width 1 at x 0, 2, 4 and 6 on row 16
+- **AND** `dashed` returns segments of width 3 at x 0 and 4 on row 16, because dot and dash phase come from the absolute x (`origin + local x`) and the period divides 8
+- **AND** `curly` returns the five points `(0,17) (2,16) (4,17) (6,18) (8,17)`, where the first and last point share the same y so neighbors connect
+
+#### Scenario: Dotted and dashed stay even across neighboring cells
+- **GIVEN** two neighboring cells of 9 x 20 px at origins x 0 and x 9, thickness 1
+- **WHEN** the decoration helper plans `dotted` and `dashed` for each
+- **THEN** `dotted` returns dots at local x 0, 2, 4, 6, 8 for the first cell and 1, 3, 5, 7 for the second, so no two dots touch at the border
+- **AND** `dashed` returns `{x: 0, w: 3}`, `{x: 4, w: 3}`, `{x: 8, w: 1}` for the first cell and `{x: 0, w: 2}`, `{x: 3, w: 3}`, `{x: 7, w: 2}` for the second
+
+#### Scenario: Underline clamps in a small cell
+- **GIVEN** a cell of 8 x 15 px, baseline 12 (free height 2), thickness 1
+- **WHEN** the decoration helper plans `double` and `curly`
+- **THEN** `double` returns segments at y 12 and y 14, both inside the 15 px box
+- **AND** `curly` uses amplitude 1 and every point has y between 12 and 14
+- **AND** the block start is `min(baseline + 1, cellHeight - blockHeight)`, where `blockHeight` is `3 * thickness` for `double` and `2 * amplitude + thickness` for `curly`; amplitude is 1 for a cell under 24 px high and 2 otherwise
+
+#### Scenario: Wide cell decorations
+- **GIVEN** a wide cell (span 2) of 16 x 20 px total width, baseline 15, thickness 1
+- **WHEN** the decoration helper plans `single` and `curly`
+- **THEN** `single` returns one segment of width 16 and `curly` returns the nine points `(0,17) (2,16) (4,17) (6,18) (8,17) (10,16) (12,17) (14,18) (16,17)`
+
+#### Scenario: Strikethrough geometry
+- **GIVEN** a cell of 8 x 20 px and thickness 1
+- **WHEN** the decoration helper plans `strike`
+- **THEN** it returns one segment `{x: 0, y: 10, w: 8, h: 1}`, with `y = floor(cellHeight / 2)`
+
+#### Scenario: Underline color wins over the foreground
+- **GIVEN** a cell with `fg` red, `underline` true and `underline_color` green
+- **WHEN** the decoration helper resolves colors
+- **THEN** the glyph is red and the underline is green
+
+### Requirement: The cursor honors DECSCUSR shape and blink
+The cursor snapshot SHALL carry `shape` (`block`, `underline` or `bar`) and `blink` (boolean), taken from the last DECSCUSR the program sent. `DECSCUSR 0` and a program that never sent one SHALL give a steady block, as before. `DECSCUSR 1` and `2` SHALL give a blinking and a steady block, `3` and `4` an underline, `5` and `6` a bar. The canvas SHALL draw a block over the whole cell with the glyph inverted, except that a `hidden` cell keeps no glyph under the block, an underline as a bar at the cell bottom, and a bar as a vertical line at the cell left edge. The bar and underline thickness SHALL be `max(1, floor(cellHeight / 8))` px for the underline and `max(1, floor(cellWidth / 6))` px for the bar. A blinking cursor SHALL toggle visible and hidden every 530 ms while its pane has input focus, is on screen, and the cursor is visible. A pane without input focus, a pane off screen, and a cursor hidden by DECTCEM or by scrollback SHALL draw the cursor steady and visible without any timer running. The blink SHALL resume when a pane is shown again or the window regains focus, even when no `focus` event fires on the input surface. When `prefers-reduced-motion: reduce` matches, the cursor SHALL NOT blink. Any cursor movement, shape change or visibility change SHALL restart the blink in the visible phase, with a fresh 530 ms interval. When a blinking cursor stops blinking (blur, shape change to steady, reduced motion on, pane hidden), the canvas SHALL draw it in the visible phase at once. A snapshot without `shape` or `blink` SHALL read as a steady block.
+
+#### Scenario: Shape mapping
+- **WHEN** the session receives `CSI 0 SP q`, `CSI 1 SP q`, `CSI 2 SP q`, `CSI 3 SP q`, `CSI 4 SP q`, `CSI 5 SP q` and `CSI 6 SP q` in turn
+- **THEN** the cursor snapshot after each is `block/steady`, `block/blink`, `block/steady`, `underline/blink`, `underline/steady`, `bar/blink`, `bar/steady`
+
+#### Scenario: No DECSCUSR keeps the steady block
+- **GIVEN** a fresh session that sent no DECSCUSR
+- **WHEN** the snapshot is built
+- **THEN** the cursor has shape `block` and blink false
+
+#### Scenario: Shape change alone re-emits
+- **GIVEN** a differ that emitted a snapshot with a `block` cursor
+- **WHEN** the next snapshot differs only in cursor shape `bar`
+- **THEN** the differ returns an update whose cursor shape is `bar`
+
+#### Scenario: Blink phases
+- **GIVEN** a blink scheduler with `shouldRun` true, a fake interval timer, and `reconcile(true)` called at 0 ms
+- **WHEN** the timer advances to 529 ms, 530 ms, 1059 ms and 1060 ms
+- **THEN** the phase reads visible, hidden, hidden, visible
+
+#### Scenario: Unfocused pane does not blink
+- **GIVEN** a blink scheduler whose `shouldRun` returns false because the pane has no input focus
+- **WHEN** `reconcile(true)` is called and the timer advances 530 ms
+- **THEN** no interval was created and the phase is visible
+
+#### Scenario: Reduced motion does not blink
+- **GIVEN** a blink scheduler whose `shouldRun` returns false because reduced motion matches
+- **WHEN** `reconcile(true)` is called and the timer advances 530 ms
+- **THEN** no interval was created and the phase is visible
+
+#### Scenario: Hidden cursor does not run the timer
+- **GIVEN** a blink scheduler whose `shouldRun` returns false because the cursor is not visible
+- **WHEN** `reconcile(true)` is called
+- **THEN** no interval was created
+
+#### Scenario: Activity restarts the interval
+- **GIVEN** a running scheduler with the timer at 500 ms
+- **WHEN** `activity()` is called and the timer advances to 1029 ms and then 1030 ms
+- **THEN** the phase reads visible at 1029 ms and hidden at 1030 ms
+
+#### Scenario: Activity on a stopped scheduler does nothing
+- **GIVEN** a stopped scheduler
+- **WHEN** `activity()` is called
+- **THEN** no interval is created and `repaint` is not called
+
+#### Scenario: Stopping during the hidden phase shows the cursor
+- **GIVEN** a running scheduler in the hidden phase
+- **WHEN** `stop()` is called
+- **THEN** the phase is visible and `repaint` ran once
+
+#### Scenario: A pane that is no longer on screen stops the timer
+- **GIVEN** a running scheduler in the hidden phase and a pane that loses input focus or is hidden without a `blur` event
+- **WHEN** the next tick finds `shouldRun` false
+- **THEN** the scheduler stops, the phase is visible, and `repaint` ran once
+
+#### Scenario: Re-showing a pane resumes the blink without a focus event
+- **GIVEN** a stopped scheduler whose pane was hidden while the input surface kept DOM focus
+- **WHEN** the pane is shown again, `shouldRun` becomes true, and `reconcile(true)` is called, with no `focus` event
+- **THEN** an interval starts and the phase toggles after 530 ms
+
+#### Scenario: Disposing clears the timer without a repaint
+- **GIVEN** a running scheduler
+- **WHEN** `dispose()` is called
+- **THEN** the interval is cleared and `repaint` is not called
+
+#### Scenario: A hidden cell under a block cursor shows no glyph
+- **GIVEN** a block cursor over a cell with `ch` `X` and `hidden` true
+- **WHEN** the helper plans the cursor
+- **THEN** the plan holds the block rectangle and no glyph
+
+#### Scenario: Cursor rectangles per shape
+- **GIVEN** a cell of 8 x 20 px at column 2, row 3
+- **WHEN** the helper computes the cursor rectangle
+- **THEN** `block` returns `{x: 16, y: 60, w: 8, h: 20}`, `underline` returns `{x: 16, y: 78, w: 8, h: 2}`, and `bar` returns `{x: 16, y: 60, w: 1, h: 20}`
+
+### Requirement: A row re-emits when only a text attribute changes
+The differ SHALL include `dim`, `strike`, `hidden`, `underline_style` and `underline_color` in the row hash, and the cursor shape and blink in the cursor comparison. A snapshot that differs from the last emission only in one of these fields SHALL produce an update.
+
+#### Scenario: Attribute-only change re-emits the row
+- **GIVEN** a differ that emitted a row of `A` with no attributes
+- **WHEN** the next snapshot holds the same `A` with `dim` true
+- **THEN** the update contains that row and no other row
+
+#### Scenario: Underline color change re-emits the row
+- **GIVEN** a differ that emitted a row of an underlined `A` with `underline_color` red
+- **WHEN** the next snapshot holds the same cell with `underline_color` blue
+- **THEN** the update contains that row
+
+### Requirement: A cached glyph never marks another glyph
+Every glyph the terminal caches SHALL paint only inside its own cell box in the glyph cache, whatever its width class (normal, scaled to fit, wide). Ink that a font draws outside the cell (an accent above a capital, a box-drawing stroke, a block element) SHALL be cut at the cell edge, so a glyph cached earlier next to it keeps its own pixels and the screen never shows a dot or hook under an unrelated letter.
+
+#### Scenario: Normal glyph stays in its slot
+- **GIVEN** a glyph cache of 8 x 16 px cells
+- **WHEN** `É` is cached as a normal-width glyph at its natural size
+- **THEN** its text is drawn only while the drawing area is limited to the 8 x 16 px box of its own slot
+
+#### Scenario: Scaled and wide glyphs stay in their slots
+- **GIVEN** a glyph cache of 8 x 16 px cells
+- **WHEN** a Nerd Font symbol wider than the cell is cached scaled to fit, and an emoji is cached as a wide glyph
+- **THEN** each is drawn only while the drawing area is limited to its own slot box, 8 x 16 px for the symbol and 16 x 16 px for the emoji
+
+### Requirement: Plain-text URLs and file paths open with Ctrl+click
+The frontend SHALL detect `http` and `https` URLs and file paths in the rendered row text. While Ctrl is held, hovering a detected link SHALL underline it and show the pointer cursor. Ctrl+click on a detected link with no drag SHALL open it and SHALL NOT forward the click to the running app. A plain click SHALL NOT open a detected link. Ctrl+Shift+click SHALL NOT open one either and SHALL behave as a click with no link: it is the bypass that lets the app receive the click. A detected link that wraps onto the next row SHALL be joined into one link when the backend marks the first row as wrapped, and both rows SHALL be underlined.
+
+#### Scenario: URL under Ctrl hover
+- **GIVEN** row 2 holds `docs: https://example.com/a?b=1, ok`
+- **WHEN** the pointer is over the `x` of `example` with Ctrl held
+- **THEN** the cells covering `https://example.com/a?b=1` SHALL be underlined
+- **AND** the trailing `,` SHALL NOT be underlined
+- **AND** the canvas cursor SHALL be `pointer`
+
+#### Scenario: No Ctrl, no link
+- **GIVEN** row 2 holds `https://example.com`
+- **WHEN** the pointer is over the URL without Ctrl
+- **THEN** no cell SHALL be underlined
+- **AND** a plain click SHALL NOT open anything and SHALL leave text selection to a drag
+
+#### Scenario: Ctrl pressed while the pointer rests
+- **GIVEN** the pointer rests over `https://example.com` and Ctrl is up
+- **WHEN** the user presses Ctrl without moving the pointer
+- **THEN** the URL SHALL be underlined and the cursor SHALL be `pointer`
+
+#### Scenario: Output moves under a resting pointer
+- **GIVEN** the pointer rests over `https://a.test` with Ctrl held and the URL is underlined
+- **WHEN** a grid update replaces that row with other text, or the wheel scrolls the view
+- **THEN** the underline SHALL be recomputed for the text now under the pointer, or cleared if it holds no link
+- **AND** Ctrl+click SHALL open only a link that is under the pointer in the current grid
+
+#### Scenario: Hover clears on every exit
+- **GIVEN** a link is underlined
+- **WHEN** the pointer enters the container margin outside the canvas, a mouse press starts, or a drag begins
+- **THEN** the underline SHALL be cleared and the cursor SHALL be `default`
+- **AND** streaming output during the drag or in the margin SHALL NOT bring the underline back
+
+#### Scenario: Ctrl released while the window was away
+- **GIVEN** Ctrl was held and the window lost focus before Ctrl was released
+- **WHEN** the next grid update arrives
+- **THEN** no detected link SHALL be underlined
+
+#### Scenario: Ctrl+click opens a URL
+- **WHEN** the user Ctrl+clicks, without dragging, a cell of `https://example.com/a`
+- **THEN** `https://example.com/a` SHALL be opened with the system handler
+- **AND** no mouse report SHALL be sent to the running app
+
+#### Scenario: Wrapped URL joins both rows
+- **GIVEN** a 20-column terminal where row 4 holds `see https://example.c`, row 5 holds `om/long/path`, and row 4 is marked wrapped
+- **WHEN** the pointer is over row 5 with Ctrl held
+- **THEN** the cells of `https://example.c` on row 4 and `om/long/path` on row 5 SHALL be underlined
+- **AND** Ctrl+click SHALL open `https://example.com/long/path`
+
+#### Scenario: Unwrapped neighbor rows are not joined
+- **GIVEN** row 4 holds `https://example.c`, row 5 holds `om/long`, and row 4 is not marked wrapped
+- **WHEN** the pointer is over row 4 with Ctrl held
+- **THEN** only `https://example.c` SHALL be the link
+
+#### Scenario: Hover on the right half of a wide character
+- **GIVEN** `✅ PR #12` is one OSC 8 link
+- **WHEN** the pointer is over the right half of the emoji
+- **THEN** the whole link, emoji included, SHALL be underlined
+
+#### Scenario: A link after an emoji lines up
+- **GIVEN** row 1 holds `🚀 https://a.test` and `✅ https://a.test`
+- **WHEN** the pointer is over the `a` of `a.test` with Ctrl held
+- **THEN** the cells of `https://a.test` on screen SHALL be underlined, starting at column 3 (the emoji fills columns 0 and 1 and the space is column 2)
+
+#### Scenario: Shift bypasses a detected link
+- **GIVEN** an app with mouse reporting on shows `https://a.test`
+- **WHEN** the user Ctrl+Shift+clicks it
+- **THEN** nothing SHALL open and the app SHALL receive the click with Ctrl and Shift held
+
+#### Scenario: Ctrl+click on a path before the check answers
+- **GIVEN** the pointer is over a path candidate whose existence check has not answered
+- **WHEN** the user Ctrl+clicks it
+- **THEN** the file SHALL open when the check reports an existing file
+- **AND** when it reports a miss, in an alternate-screen app the press and release SHALL be forwarded to the app with Ctrl held, as if no link existed
+
+#### Scenario: Ctrl+click on a path-shaped word that is not a file
+- **GIVEN** an app with mouse reporting on shows `and/or` and the user Ctrl+clicks it
+- **WHEN** the existence check reports a miss
+- **THEN** the app SHALL receive the click with Ctrl held
+- **AND** nothing SHALL open
+
+**Limitation:** a Ctrl+click on a URL or a path already known to exist is consumed and never reaches the app. Programs that break long lines with explicit newlines (Claude Code) produce rows with `wrapped = false`. A long URL from them opens only the fragment on the hovered row.
+
+### Requirement: File path candidates are detected in row text
+A file path candidate SHALL have one of these forms: `src/foo.ts`, `./a/b.rs:42`, `main.rs:42` (a bare name with an extension and a line), `src/foo.ts:42:7`, an absolute path, `app/[slug]/page.tsx:12` (balanced brackets and parentheses inside the path), or a `file://` URI. A trailing `.`, `,`, `;`, `:` and an unbalanced bracket, parenthesis or quote at either end is not part of the candidate, and a path inside a URL is not a separate candidate. A candidate longer than 4096 characters SHALL be ignored.
+
+#### Scenario: Bracketed route path
+- **WHEN** the pointer hovers `app/[slug]/page.tsx:12` with Ctrl held and the file exists
+- **THEN** the whole `app/[slug]/page.tsx:12` SHALL be underlined, not a fragment starting at `/page.tsx`
+
+#### Scenario: Bare name with a line
+- **WHEN** the pointer hovers `main.rs:42` with Ctrl held and `main.rs` exists in the session directory
+- **THEN** `main.rs:42` SHALL be underlined
+
+#### Scenario: Overlong candidate
+- **WHEN** a run of path characters is 5000 characters long
+- **THEN** it SHALL NOT be a candidate and no resolver call SHALL be made
+
+### Requirement: File paths in terminal output open in the right panel
+A candidate becomes a link only when the backend reports that it resolves to an existing file inside the session workspace. Relative paths SHALL resolve first against the session's last reported working directory, then against the session directory. A path outside the session workspace, a path containing `..`, a directory, and a missing file SHALL NOT become links. An absolute path SHALL be checked against the session directory by its text before the filesystem is touched, and a path that starts with `//` or `\\` (a network path) SHALL be rejected without any filesystem call, so hovering or clicking never opens a network connection. A file link SHALL open in the right panel file view at the given line; a column is ignored. When a tab for that file is already open, the open SHALL only activate it and move its line, SHALL NOT change the tab's session, and SHALL leave a tab with unsaved edits at its current line. Free shell panes have no session workspace, so they detect URLs only, and a `file://` link in one does nothing and logs one console warning.
+
+#### Scenario: Existing relative path with line opens in the app
+- **GIVEN** a session directory `/work/proj` and the file `/work/proj/src/foo.ts` exists
+- **WHEN** the user Ctrl+clicks `src/foo.ts:42:7` in the terminal output
+- **THEN** the right panel SHALL open `/work/proj/src/foo.ts` at line 42
+
+#### Scenario: Network and outside paths are never resolved
+- **WHEN** the terminal output holds `//host/share/x.ts` or an absolute path outside the session directory
+- **THEN** the resolver SHALL report no file and SHALL NOT canonicalize that path
+
+#### Scenario: Already open file moves to the new line
+- **GIVEN** the tab for `src/foo.ts` of this session is open at line 10 with no unsaved edits
+- **WHEN** the user Ctrl+clicks `src/foo.ts:42`
+- **THEN** the same tab SHALL become active and show line 42
+- **AND** the tab's session SHALL be unchanged
+
+#### Scenario: A tab opened elsewhere is the same tab
+- **GIVEN** the user opened `src/foo.ts` from the file browser (tab path `src/foo.ts`), or a deep link opened `/work/proj/src/foo.ts` for the same session
+- **WHEN** the user Ctrl+clicks `src/foo.ts:42` in that session's terminal
+- **THEN** exactly one tab for the file SHALL exist, active and at line 42
+- **AND** a tab of another session with the same relative path SHALL NOT be touched or reused
+
+#### Scenario: Unsaved edits are never lost
+- **GIVEN** the tab for `src/foo.ts`, opened from the file browser, has unsaved edits
+- **WHEN** the user Ctrl+clicks `src/foo.ts:42`, from this or another session's terminal
+- **THEN** the tab SHALL become active with its edits and its line unchanged
+- **AND** the tab's session SHALL be unchanged
+
+#### Scenario: An edit typed in the file view counts as unsaved
+- **GIVEN** the tab for `src/foo.ts`, opened from the file browser, is at line 10 and the user typed ` EDITX` on line 6 without saving
+- **WHEN** the user Ctrl+clicks `src/foo.ts:30`
+- **THEN** the tab SHALL be listed as having unsaved edits and SHALL become active with ` EDITX` kept and its line still 10
+- **AND** after the user saves the file the tab SHALL be listed without unsaved edits, and a Ctrl+click on `src/foo.ts:30` SHALL move it to line 30
+
+#### Scenario: Repeated Ctrl+click on the same line
+- **GIVEN** the tab for `src/foo.ts` is open at line 42
+- **WHEN** the user scrolls the editor away and Ctrl+clicks `src/foo.ts:42` again
+- **THEN** the tab SHALL become active and the editor view SHALL NOT scroll again, because the line did not change
+
+#### Scenario: Trailing punctuation is not part of the path
+- **WHEN** the pointer hovers `src/foo.ts:42,` or `(src/foo.ts)` or `'src/foo.ts'` with Ctrl held, and the file exists
+- **THEN** only `src/foo.ts:42`, `src/foo.ts` and `src/foo.ts` SHALL be underlined, without the punctuation
+
+#### Scenario: Missing file is not a link
+- **GIVEN** `src/gone.ts` does not exist in the session directory
+- **WHEN** the pointer hovers `src/gone.ts:3` with Ctrl held
+- **THEN** no cell SHALL be underlined and the cursor SHALL stay `default`
+
+#### Scenario: Path outside the workspace is not a link
+- **GIVEN** the session directory is `/work/proj` and `/etc/hosts` exists
+- **WHEN** the pointer hovers `/etc/hosts` with Ctrl held
+- **THEN** no cell SHALL be underlined
+
+#### Scenario: Parent traversal is not a link
+- **WHEN** the pointer hovers `../secret.txt` with Ctrl held
+- **THEN** no cell SHALL be underlined
+
+#### Scenario: Directory is not a link
+- **GIVEN** `src` is a directory in the session directory
+- **WHEN** the pointer hovers `src/` with Ctrl held
+- **THEN** no cell SHALL be underlined
+
+### Requirement: Opened links pass a scheme allowlist
+Every URI the terminal opens, from OSC 8 or from detection, SHALL have one of the schemes `http`, `https`, `mailto` or `file`, compared case-insensitively. A `file` URI SHALL have an empty host or `localhost`, and SHALL open through the in-app file flow, never through the OS handler. A URI with any other scheme, or one that does not parse, SHALL NOT be opened and SHALL log a console warning naming the scheme.
+
+#### Scenario: Allowed schemes open
+- **WHEN** the user clicks OSC 8 links with the URIs `https://a.test`, `HTTP://a.test`, and `mailto:me@a.test`
+- **THEN** each one SHALL be passed to the system handler
+
+#### Scenario: Other schemes are refused
+- **WHEN** the user clicks an OSC 8 link whose URI is `tel:+1555`, `javascript:alert(1)`, `ssh://host`, or `vscode://file/x`
+- **THEN** nothing SHALL open
+- **AND** one console warning SHALL be logged
+
+#### Scenario: Scheme case is normalized
+- **WHEN** the user clicks an OSC 8 link whose URI is `HTTP://a.test`
+- **THEN** the system handler SHALL receive the normalized `http://a.test/`
+
+#### Scenario: Malformed percent escape is refused
+- **WHEN** the user clicks an OSC 8 link whose URI is `file:///work/a%zz.ts`
+- **THEN** nothing SHALL open and no error SHALL surface beyond one console warning
+
+#### Scenario: Remote file host is refused
+- **WHEN** the user clicks an OSC 8 link whose URI is `file://other-host/etc/passwd`
+- **THEN** nothing SHALL open
+
+### Requirement: Grid rows are indexed by screen column
+Each grid row sent to the frontend SHALL hold one cell per screen column, so that index `i` is column `i`. The cell after a double-width character SHALL be an empty continuation cell with an empty `ch`. Copy text built from cells SHALL therefore not gain a space after a wide character.
+
+#### Scenario: Continuation cell follows a wide character
+- **GIVEN** the program writes `✅ x`
+- **WHEN** the row is snapshotted
+- **THEN** cell 0 SHALL hold `✅`, cell 1 SHALL have an empty `ch`, cell 2 SHALL hold a space and cell 3 SHALL hold `x`
+
+#### Scenario: Continuation inherits the attributes of its wide cell
+- **GIVEN** the program writes `✅` inside an OSC 8 link to `https://a.test` with a red background
+- **WHEN** the row is snapshotted
+- **THEN** cell 1 SHALL carry the same hyperlink and background as cell 0
+
+#### Scenario: CJK text keeps two columns per character
+- **GIVEN** the program writes `中文`
+- **WHEN** the row is snapshotted
+- **THEN** cells 0 to 3 SHALL hold `中`, empty, `文`, empty
+- **AND** the canvas SHALL draw each character across two cells, with no gap and no default-background band
+
+#### Scenario: Row with no wide characters is unchanged
+- **WHEN** the program writes `abc`
+- **THEN** cells 0, 1 and 2 SHALL hold `a`, `b` and `c`
+
+### Requirement: Grid rows report whether they wrap
+Each grid row sent to the frontend SHALL carry a `wrapped` flag that is true when the emulator marked the row as continuing on the next row. The grid-update contract SHALL keep sending only changed rows, and a change of the flag alone SHALL count as a row change.
+
+#### Scenario: Wrapped row is flagged
+- **GIVEN** a terminal with 10 columns
+- **WHEN** the program writes 15 characters without a newline
+- **THEN** the first row SHALL be sent with `wrapped = true`
+- **AND** the second row SHALL be sent with `wrapped = false`
+
+#### Scenario: Flag change alone re-sends the row
+- **GIVEN** the differ already emitted a row with identical cells and `wrapped = false`
+- **WHEN** the same cells are snapshotted with `wrapped = true`
+- **THEN** the differ SHALL include that row in the next update
+
+### Requirement: OSC 52 writes reach the system clipboard
+When a program in the PTY writes an OSC 52 sequence that sets the clipboard selection, the emulator SHALL hand the decoded text to Nergal, and Nergal SHALL write it to the system clipboard through the same path as copy-on-select. The write SHALL accept the `c` selection and the empty selection. A write to the primary selection (`p`) SHALL be ignored, and so SHALL a write whose decoded text is empty. Any other selection letter reaches the clipboard path as the emulator reports it, which is the clipboard. A payload larger than 1 MiB (1,048,576 bytes) decoded SHALL be dropped without touching the clipboard. A write that reaches the clipboard SHALL raise a toast that names the writing session, "<session name> wrote to the clipboard" (a terminal with no session name reads "A terminal"), and the toast of one session SHALL NOT be deduplicated against another session or against the "Copied to clipboard" toast of the user's own copy. A dropped write SHALL raise the toast "Clipboard write blocked: over 1 MiB". Several writes in one chunk of PTY output SHALL produce one clipboard write holding the last text, and writes from different chunks SHALL reach the clipboard in the order the program sent them. An OSC 52 clear (`ESC]52;c BEL`), an empty write (`ESC]52;c;BEL`), and an OSC 52 query (payload `?`), SHALL NOT change the clipboard and SHALL NOT write any reply to the PTY. The toast SHALL NOT take keyboard focus away from whatever held it, be it a terminal or a find bar input. Aux shells and free shells SHALL behave like agent sessions.
+
+#### Scenario: Text is copied
+- **WHEN** the PTY output contains `ESC ] 52 ; c ; aGVsbG8= BEL`
+- **THEN** the system clipboard SHALL hold `hello`
+- **AND** the toast "<session name> wrote to the clipboard" SHALL show
+
+#### Scenario: Writers are not merged
+- **WHEN** sessions `a` and `b` each write through OSC 52 within 1 second
+- **THEN** two toasts SHALL show, "a wrote to the clipboard" and "b wrote to the clipboard"
+
+#### Scenario: Empty selection field is accepted
+- **WHEN** the PTY output contains `ESC ] 52 ; ; aGVsbG8= ESC \`
+- **THEN** the system clipboard SHALL hold `hello`
+
+#### Scenario: Primary selection is ignored
+- **WHEN** the PTY output contains `ESC ] 52 ; p ; aGVsbG8= BEL`
+- **THEN** the system clipboard SHALL NOT change
+- **AND** no toast SHALL show
+
+#### Scenario: Oversized payload is dropped
+- **WHEN** the PTY output carries an OSC 52 payload that decodes to 1,048,577 bytes
+- **THEN** the system clipboard SHALL NOT change
+- **AND** the toast "Clipboard write blocked: over 1 MiB" SHALL show
+
+#### Scenario: Payload at the cap is accepted
+- **WHEN** the PTY output carries an OSC 52 payload that decodes to exactly 1,048,576 bytes
+- **THEN** the system clipboard SHALL hold that text
+
+#### Scenario: Query gets no answer
+- **WHEN** the PTY output contains `ESC ] 52 ; c ; ? BEL`
+- **THEN** the emulator SHALL write nothing to the PTY
+- **AND** the system clipboard SHALL NOT change
+
+#### Scenario: Clear does not touch the clipboard
+- **GIVEN** the clipboard holds `keep`
+- **WHEN** the PTY output contains `ESC ] 52 ; c BEL`
+- **THEN** the system clipboard SHALL hold `keep`
+
+#### Scenario: Empty write does not touch the clipboard
+- **GIVEN** the clipboard holds `keep`
+- **WHEN** the PTY output contains `ESC ] 52 ; c ; BEL`
+- **THEN** the system clipboard SHALL hold `keep`
+- **AND** no toast SHALL show
+
+#### Scenario: Writes land in order
+- **WHEN** a 1 MiB OSC 52 write is followed in a later chunk by the write `small`
+- **THEN** the system clipboard SHALL hold `small` once both complete
+
+#### Scenario: Toast keeps the focus where it was
+- **GIVEN** the user types in terminal A while a background session B emits an OSC 52 write
+- **WHEN** the toast appears
+- **THEN** terminal A SHALL still hold keyboard focus, and so SHALL a find bar input that held it
+
+#### Scenario: Last write in a chunk wins
+- **WHEN** one chunk of PTY output contains OSC 52 writes of `one` then `two`
+- **THEN** the system clipboard SHALL hold `two` after a single write
+
+### Requirement: Triple click selects a logical line
+A triple click (the third left press of a click series, `MouseEvent.detail` equal to 3) on a terminal cell SHALL select the whole logical line under the pointer and copy it to the system clipboard with the toast "Copied to clipboard". The logical line is the chain of rows linked by the per-row `wrapped` flag, limited to the rows the frontend holds. With no wrapped link, the logical line is the visual row. The copied text SHALL join the rows of a wrapped chain without a newline, SHALL drop trailing blanks of the last row only, and SHALL copy a double-width character once (its empty continuation cell adds no text). The selection highlight SHALL cover the chain from column 0 of its first row to the last column of its last row. A double click SHALL keep selecting one word, and the third press SHALL replace the double-click selection. A triple click SHALL NOT send a mouse report to the running app.
+
+#### Scenario: One row line
+- **GIVEN** row 5 holds `cargo test --all` followed by blanks and is not wrapped
+- **WHEN** the user triple-clicks any cell of row 5
+- **THEN** row 5 SHALL be highlighted
+- **AND** the clipboard SHALL hold `cargo test --all`
+
+#### Scenario: Wrapped line is one selection
+- **GIVEN** a 10-column terminal where row 2 holds `0123456789` marked wrapped and row 3 holds `abc`
+- **WHEN** the user triple-clicks a cell of row 3
+- **THEN** rows 2 and 3 SHALL be highlighted
+- **AND** the clipboard SHALL hold `0123456789abc` with no newline
+
+#### Scenario: Blank row
+- **GIVEN** row 7 holds only blanks
+- **WHEN** the user triple-clicks row 7
+- **THEN** the clipboard SHALL NOT change and no toast SHALL show
+
+#### Scenario: Double click still selects a word
+- **GIVEN** row 5 holds `cargo test --all`
+- **WHEN** the user double-clicks the `t` of `test`
+- **THEN** `test` SHALL be selected and copied
+
+#### Scenario: Triple click over a mouse-reporting TUI
+- **GIVEN** the running app has mouse tracking on in the alt screen
+- **WHEN** the user triple-clicks a row
+- **THEN** the row SHALL be selected and copied
+- **AND** no mouse press and no mouse release SHALL be reported for the third click
+- **AND** the first two clicks SHALL still reach the app as ordinary clicks
+
+#### Scenario: Double-width characters copy once
+- **GIVEN** a row holding the cells `中`, an empty continuation cell, `文` and an empty continuation cell
+- **WHEN** the user triple-clicks that row
+- **THEN** the clipboard SHALL hold `中文`
+
+### Requirement: The terminal searches the screen and the scrollback
+The backend SHALL provide a search over one terminal's screen and scrollback, given a query and a case-sensitivity flag. It SHALL return every match in order from the oldest row to the newest, each match as one segment per row it touches: a stable row index, a start column and an end column (inclusive). The stable row index SHALL stay valid while new output arrives and SHALL stop resolving once the row leaves the scrollback. A match SHALL be found across the rows of a wrapped chain. Matching is by character, case-insensitive unless the flag is set. An empty query, and a query longer than 256 characters, SHALL return no matches. The result SHALL hold at most 10,000 matches and SHALL report when it was truncated. The result SHALL report whether it came from the alternate screen and the reflow epoch of the terminal, a counter that increases whenever the column count changes (a column change rewraps the scrollback, so stable rows then point at other content). A second command SHALL take a stable row and the epoch of the search it came from. It SHALL scroll the primary screen so that the row sits in the middle of the viewport, clamped to the available history, and answer `scrolled`. It SHALL change nothing and answer `stale` when the epoch differs or the row is outside the scrollback, and answer `unavailable` on the alt screen. The command SHALL validate the row before use, so a row far outside the scrollback never panics the session.
+
+#### Scenario: Find in scrollback
+- **GIVEN** a 5-row terminal that printed `line1` to `line20`, so `line1` is in scrollback
+- **WHEN** the search runs with query `line1` and case-insensitive
+- **THEN** the matches SHALL be `line1`, `line10` to `line19`, in oldest-to-newest order
+- **AND** the first match SHALL have a stable row index lower than the first visible row
+
+#### Scenario: Case-insensitive by default
+- **GIVEN** the screen holds `Error: boom` and `error again`
+- **WHEN** the search runs with query `ERROR` and case-sensitive off
+- **THEN** it SHALL return two matches
+- **AND** with case-sensitive on it SHALL return none
+
+#### Scenario: Match across a wrapped row
+- **GIVEN** a 10-column terminal where the program wrote `hello world`, so row 0 holds `hello worl` marked wrapped and row 1 holds `d`
+- **WHEN** the search runs with query `world`
+- **THEN** it SHALL return one match with two segments: row 0 columns 6 to 9 and row 1 column 0
+
+#### Scenario: Wide characters keep column positions
+- **GIVEN** a row holding `ab` + a double-width character + `cd`
+- **WHEN** the search runs with query `cd`
+- **THEN** the segment SHALL start at column 4 and end at column 5
+
+#### Scenario: Alt screen is searched
+- **GIVEN** the program is on the alternate screen showing `menu: save`
+- **WHEN** the search runs with query `save`
+- **THEN** it SHALL return one match and report `altScreen`
+
+#### Scenario: Overlong query
+- **WHEN** the search runs with a query of 257 characters
+- **THEN** it SHALL return no matches
+
+#### Scenario: Empty query
+- **WHEN** the search runs with an empty query
+- **THEN** it SHALL return no matches
+
+#### Scenario: Match cap
+- **GIVEN** more than 10,000 rows each holding `x`
+- **WHEN** the search runs with query `x`
+- **THEN** it SHALL return 10,000 matches and report `truncated`
+
+#### Scenario: Scroll to a match
+- **GIVEN** a 5-row terminal with 100 rows of history and a match 50 rows above the live bottom
+- **WHEN** the scroll command runs for that match's stable row
+- **THEN** the row SHALL be visible at viewport row index 2
+
+#### Scenario: Scroll survives output that arrived before it
+- **GIVEN** a terminal scrolled up, with 5 new lines of output since the last snapshot
+- **WHEN** the scroll command runs for a stable row and the next snapshot is taken
+- **THEN** that row SHALL be visible at viewport row index 2, not moved up by the 5 new lines
+
+#### Scenario: Scroll to the oldest row
+- **GIVEN** the same terminal and a match on the oldest history row
+- **WHEN** the scroll command runs for that row
+- **THEN** the scroll offset SHALL clamp to the maximum offset
+- **AND** the row SHALL be visible at viewport row index 0
+
+#### Scenario: Scroll to a vanished row
+- **WHEN** the scroll command runs for a stable row that scrolled out of the scrollback
+- **THEN** it SHALL answer `stale` and the scroll offset SHALL NOT change
+
+#### Scenario: Scroll with an out-of-range row
+- **WHEN** the scroll command runs with the stable row `-1`, the minimum or the maximum 64-bit value
+- **THEN** it SHALL answer `stale`, the session SHALL stay usable and the scroll offset SHALL NOT change
+
+#### Scenario: Scroll after a column resize
+- **GIVEN** a search ran at 80 columns and the terminal was then resized to 60 columns
+- **WHEN** the scroll command runs with the epoch of that search
+- **THEN** it SHALL answer `stale` and the scroll offset SHALL NOT change
+
+#### Scenario: Scroll on the alt screen
+- **GIVEN** the program is on the alternate screen
+- **WHEN** the scroll command runs
+- **THEN** it SHALL answer `unavailable` and the scroll offset SHALL NOT change
+
+### Requirement: The find bar drives the search
+The find bar SHALL be a small bar anchored to the top right of the terminal it searches. It SHALL hold a text input, a match counter, a case toggle, previous and next buttons, and a close button. Typing SHALL search after a pause of at most 150 ms, with the query as written. The counter SHALL read `n of m`, or `No results` for a non-empty query with no match. When the search is truncated the counter SHALL read `n of 10000+`. The search is a snapshot: matches are computed when the query or the case toggle changes, and on Enter and Shift+Enter when the snapshot is stale. New output SHALL NOT change the matches, the counter or the viewport. Matches of the snapshot that are inside the visible viewport SHALL be highlighted on the canvas, and the current match SHALL be drawn in a stronger color. Enter SHALL go to the next match and Shift+Enter to the previous, wrapping around. Enter and Shift+Enter SHALL navigate only from the input: on a focused button of the bar, Enter SHALL activate that button. Enter pressed while an input method is composing SHALL NOT navigate. Only a query change, Enter and Shift+Enter SHALL scroll the viewport to a match. For a new query the current match SHALL be the newest match at or above the last visible row, or the first match when every match is below it. The snapshot is stale when the reflow epoch or the screen (primary versus alternate) differs from the one it was taken on, or when the scroll command answers `stale`. The reflow epoch counts column changes, so a column change followed by a return to the same column count is still stale. While it is stale no highlight SHALL show, and Enter or Shift+Enter SHALL run a new search, as for a new query, and go to the match it picks, with no further step. Enter pressed while a typed query is still waiting for its search SHALL run that search at once and go to the match it picks. Only the latest search request SHALL be applied: a response for an older request, for a closed bar or for a removed terminal SHALL be ignored, and at most one search SHALL run at a time. Esc SHALL close the bar, remove every highlight and return keyboard focus to the terminal. `Ctrl+Shift+F` with the bar already open SHALL focus the input and select its text, keeping the query. The bar SHALL keep the input focused against zone changes and clicks on the bar, and a click on the bar SHALL set the focus zone and the focused pane of the terminal it belongs to. A terminal hidden without a blur event SHALL NOT keep the focus guard on. Tab SHALL move focus inside the bar in the center terminal and in the quake shell. While the bar is open the scroll indicator SHALL move below it. Typing, Tab and Esc in the bar SHALL NOT reach the PTY. A click on any control of the bar, or Tab onto one, SHALL keep keyboard focus in the bar, and an explicit request to focus the terminal (`Ctrl+Ñ`, the focus-terminal shortcut, `leader .`) SHALL move focus to the terminal and leave the bar open. When the scroll command answers `unavailable` (alt screen) Enter SHALL still advance the current match and the counter, repaint the current highlight and not scroll. Enter pressed while the search for the typed query is in flight SHALL go to that search's picked match when it arrives and SHALL NOT navigate the previous query's matches. The bar and its state SHALL belong to one terminal: another terminal's search is not affected.
+
+#### Scenario: Type to search and highlight
+- **GIVEN** the find bar is open over a terminal showing `build ok` and `build failed`
+- **WHEN** the user types `build`
+- **THEN** the counter SHALL read `2 of 2`, the newest match at or above the last visible row being current
+- **AND** both words SHALL be highlighted, `build failed` in the current-match color
+
+#### Scenario: Next and previous wrap around
+- **GIVEN** the counter reads `2 of 2`
+- **WHEN** the user presses Enter
+- **THEN** the counter SHALL read `1 of 2`
+- **AND** pressing Shift+Enter SHALL return to `2 of 2`
+
+#### Scenario: Next scrolls into scrollback
+- **GIVEN** the only match for `deploy` is 300 rows above the viewport
+- **WHEN** the user types `deploy`
+- **THEN** the viewport SHALL scroll so that match is visible
+- **AND** the scroll indicator SHALL show
+
+#### Scenario: No results
+- **WHEN** the user types `zzzzqq` and nothing matches
+- **THEN** the counter SHALL read `No results`
+- **AND** no highlight SHALL show
+
+#### Scenario: Escape closes and refocuses
+- **GIVEN** the find bar is open with highlights
+- **WHEN** the user presses Esc
+- **THEN** the bar SHALL close and the highlights SHALL disappear
+- **AND** the next typed character SHALL reach the terminal
+
+#### Scenario: Enter on a focused button activates it
+- **GIVEN** the find bar shows `1 of 3` and the user moved focus with Tab to the close button
+- **WHEN** the user presses Enter
+- **THEN** the bar SHALL close
+- **AND** the counter SHALL NOT have moved to `2 of 3` before closing
+
+#### Scenario: Keys stay in the bar
+- **GIVEN** the find bar input has focus
+- **WHEN** the user types `ls` and presses Tab
+- **THEN** the PTY SHALL receive no input
+
+#### Scenario: Case toggle
+- **GIVEN** the screen holds `Error: boom` and `error again`, and the query is `error`
+- **WHEN** the user turns the case toggle on
+- **THEN** the counter SHALL read `1 of 1`
+- **AND** the one highlighted match SHALL be the one in `error again`
+
+#### Scenario: New output does not touch the snapshot
+- **GIVEN** the find bar shows `1 of 1` for `ok` and the viewport is scrolled to that match
+- **WHEN** the program prints 50 more lines, 10 of them containing `ok`
+- **THEN** the counter SHALL still read `1 of 1`
+- **AND** the viewport and the highlights SHALL NOT change because of the output
+- **AND** pressing Enter SHALL NOT yet search again, because the snapshot is not stale
+
+#### Scenario: Enter after a column resize searches again
+- **GIVEN** the bar shows `2 of 5` for `deploy` at 80 columns
+- **WHEN** the terminal is resized to 60 columns
+- **THEN** the highlights SHALL disappear and the counter SHALL stay `2 of 5`
+- **AND** pressing Enter SHALL run a new search and go to the match it picks, with the counter showing the new total
+
+#### Scenario: Enter after the match scrolled out of the scrollback
+- **GIVEN** the bar shows `1 of 3` and the first match is the oldest row
+- **WHEN** later output pushes that row out of the scrollback and the user presses Shift+Enter
+- **THEN** the scroll command SHALL answer `stale`
+- **AND** a new search SHALL run and the viewport SHALL go to the match it picks
+
+#### Scenario: Column round trip is still stale
+- **GIVEN** the bar shows `2 of 5` at 80 columns
+- **WHEN** the terminal is resized to 60 columns, receives output, and is resized back to 80 columns
+- **THEN** the highlights SHALL stay hidden and pressing Enter SHALL run a new search
+
+#### Scenario: Click on a bar button keeps the focus
+- **GIVEN** the right panel holds focus and the bar is open
+- **WHEN** the user clicks the next button
+- **THEN** the focus zone SHALL become `terminal` and keyboard focus SHALL stay in the bar, so a following Enter reaches the bar and not the PTY
+
+#### Scenario: Focus the terminal on request
+- **GIVEN** the find input holds focus
+- **WHEN** the user presses `Ctrl+Ñ` or the focus-terminal shortcut
+- **THEN** the terminal SHALL take keyboard focus and the bar SHALL stay open
+
+#### Scenario: Enter while the typed query is searching
+- **GIVEN** the bar shows matches for `dep` and the search for `deploy` is in flight
+- **WHEN** the user presses Enter
+- **THEN** no scroll SHALL happen for the `dep` matches and no second search SHALL start
+- **AND** when the `deploy` search answers, the viewport SHALL go to the match it picks
+
+#### Scenario: Enter on the alternate screen
+- **GIVEN** the bar holds matches taken on the alternate screen and the scroll command answers `unavailable`
+- **WHEN** the user presses Enter
+- **THEN** the counter and the current highlight SHALL advance and the viewport SHALL NOT scroll
+
+#### Scenario: Screen switch hides the highlights
+- **GIVEN** the bar shows `2 of 5` on the primary screen
+- **WHEN** the program enters the alternate screen
+- **THEN** the highlights SHALL disappear and the counter SHALL stay `2 of 5`
+- **AND** pressing Enter SHALL search the alternate screen
+
+#### Scenario: Enter before the debounce fires
+- **GIVEN** the user typed `deploy` 50 ms ago
+- **WHEN** the user presses Enter
+- **THEN** the search SHALL run at once and the viewport SHALL go to the match it picks
+- **AND** exactly one search SHALL have run for the query
+
+#### Scenario: Stale response is dropped
+- **GIVEN** a search for `ab` is in flight and the user types `abc`
+- **WHEN** the response for `ab` arrives after the response for `abc`
+- **THEN** the counter SHALL still show the result for `abc`
+
+#### Scenario: Current match at the live bottom
+- **GIVEN** the viewport is at the live bottom and every match for `deploy` is in history
+- **WHEN** the user types `deploy`
+- **THEN** the current match SHALL be the newest match, and the viewport SHALL scroll to it
+
+#### Scenario: Open from another zone keeps the input focus
+- **GIVEN** the right panel holds focus
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** the find input SHALL hold focus after the zone change settles
+- **AND** a click on the bar SHALL NOT move focus to the terminal
+
+#### Scenario: Click on the bar sets the zone
+- **GIVEN** the right panel holds focus and a find bar is open in the second pane
+- **WHEN** the user clicks the bar input
+- **THEN** the focus zone SHALL be `terminal` and the focused pane SHALL be the second pane
+
+#### Scenario: Open bar and Ctrl+Shift+F
+- **GIVEN** the bar is open with the query `deploy` and the input is not focused
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** the input SHALL hold focus with `deploy` selected and no search SHALL run
+
+#### Scenario: Hidden terminal does not keep the focus guard
+- **GIVEN** the find input holds focus and the user switches to another session, hiding the terminal without a blur event
+- **WHEN** the terminal is shown again and the focus zone becomes `terminal`
+- **THEN** the terminal's own input SHALL receive focus
+
+#### Scenario: Tab stays in the bar
+- **GIVEN** the find bar is open over a quake shell
+- **WHEN** the user presses Tab
+- **THEN** focus SHALL move to the next control of the bar and the PTY SHALL receive no input
+
+#### Scenario: Works in an aux shell
+- **GIVEN** an aux shell in the quake overlay with output
+- **WHEN** the find bar opens there and the user types a query
+- **THEN** the matches SHALL come from that shell's own screen and scrollback
+
+### Requirement: Grid updates report the first visible row
+Each grid update and snapshot SHALL carry `viewportTop`, the stable row index of the first row of the visible window, so the frontend can place search matches, and `reflowEpoch`, the counter that increases whenever the column count changes. The differ SHALL treat a change of either as a reason to emit an update.
+
+#### Scenario: Viewport top follows scrolling
+- **GIVEN** a terminal at the live bottom with `viewportTop` equal to V
+- **WHEN** the user scrolls 3 lines up
+- **THEN** the next update SHALL carry `viewportTop` equal to V - 3
+
+#### Scenario: Reflow epoch follows column changes
+- **GIVEN** a terminal at 80 columns with `reflowEpoch` equal to E
+- **WHEN** it is resized to 60 columns and back to 80 columns
+- **THEN** the next update SHALL carry `reflowEpoch` equal to E + 2, and a rows-only resize SHALL leave it unchanged
+
+#### Scenario: Viewport top follows output
+- **GIVEN** a terminal pinned to the live bottom with a full scrollback ring that discards its oldest rows
+- **WHEN** one new line scrolls in
+- **THEN** the next update SHALL carry the stable index of the new first visible row
+
+### Requirement: End returns a scrolled-back view to the live bottom
+While the primary screen is scrolled back (scroll offset above 0) and the terminal has focus, End with no modifier SHALL move the view to the live bottom and SHALL NOT send a byte to the PTY. At offset 0, End SHALL reach the PTY. Any other key the terminal sends to the PTY, and a paste, SHALL also move the view to the live bottom, in agent panes, free shell panes and quake shells alike; the key or the paste still reaches the PTY. A key the terminal does not send (a lone modifier, an app shortcut) SHALL NOT move the view. The scroll indicator SHALL read `Scrolled — type or press End to return`, or `Scrolled — Esc closes search, then End returns` while the find bar is open, since End there moves the input caret.
+
+#### Scenario: End while scrolled back returns to the live bottom
+- **GIVEN** a terminal scrolled 30 rows into history, with keyboard focus in the terminal
+- **WHEN** the user presses End
+- **THEN** the view SHALL move to scroll offset 0
+- **AND** no byte SHALL reach the PTY
+
+#### Scenario: End at the live bottom reaches the shell
+- **GIVEN** a terminal at scroll offset 0 with keyboard focus in the terminal
+- **WHEN** the user presses End
+- **THEN** the key SHALL reach the PTY and the view SHALL stay at offset 0
+
+#### Scenario: Typing while scrolled back returns to the live bottom
+- **GIVEN** a free shell pane, an agent pane or a quake shell scrolled 30 rows into history, with keyboard focus in the terminal
+- **WHEN** the user types `e`
+- **THEN** the view SHALL move to scroll offset 0
+- **AND** `e` SHALL reach the PTY
+
+#### Scenario: A paste while scrolled back returns to the live bottom
+- **GIVEN** a terminal scrolled 30 rows into history
+- **WHEN** the user pastes `echo typed`
+- **THEN** the view SHALL move to scroll offset 0 and the pasted text SHALL reach the PTY
+
+#### Scenario: The scroll indicator names the keys that work
+- **GIVEN** a terminal scrolled back into history
+- **WHEN** the find bar is closed
+- **THEN** the scroll indicator SHALL read `Scrolled — type or press End to return`
+- **AND** with the find bar open it SHALL read `Scrolled — Esc closes search, then End returns`
+
+### Requirement: Terminal alerts reach Nergal
+Every terminal SHALL install an alert handler on its wezterm-term `Terminal` for BEL, and SHALL read toast notifications from the parsed actions: OSC 9 (including text that contains `;`), OSC 777;notify and OSC 99. Each alert SHALL carry the terminal key (`<session>` for the agent terminal, `<session>::<shell>` for an auxiliary shell, `free::<shell>` for a free shell pane), the owning session id (`null` for a free shell) and the pty id. Toast text SHALL have control characters and invisible format characters (bidi controls such as U+202E, zero-width characters, the byte order mark) removed; the title SHALL be cut to 80 characters and the body to 400. A toast whose title and body are both empty after cleaning SHALL be dropped. An OSC 9 whose whole text is a number from 1 to 12 is a ConEmu command, not a notification, and SHALL be dropped; so SHALL `OSC 9;<n>;...` for `n` from 1 to 12 except 4. The body of OSC 777;notify SHALL keep `;` characters after the title. A toast from the agent terminal of a Claude Code session SHALL be dropped, because Claude Code notifies through Nergal hooks (`Notification`, `Stop`, plan and question hooks). A toast from the agent terminal of a Codex session SHALL be kept: Codex installs no `Notification` or permission hook, so its OSC 9 approval request is the only signal. Toasts from auxiliary shells and free shells SHALL be kept. BEL and progress SHALL apply to every terminal.
+
+#### Scenario: OSC 9 becomes a program notification
+- **GIVEN** an auxiliary shell `S1::x1` of session `S1`
+- **WHEN** the PTY output contains `ESC ] 9 ; Build finished BEL`
+- **THEN** the terminal SHALL report one notify alert with no title, body `Build finished`, terminal key `S1::x1` and owner `S1`
+
+#### Scenario: OSC 777 notify carries a title
+- **WHEN** a shell terminal receives `ESC ] 777 ; notify ; Deploy ; Done in 12s BEL`
+- **THEN** it SHALL report one notify alert with title `Deploy` and body `Done in 12s`
+
+#### Scenario: OSC 777 body keeps semicolons
+- **WHEN** a shell terminal receives `ESC ] 777 ; notify ; Deploy ; step 1; step 2 BEL`
+- **THEN** the body SHALL be `step 1; step 2`
+
+#### Scenario: OSC 9 text with a semicolon is kept whole
+- **WHEN** a shell terminal receives `ESC ] 9 ; step 1; step 2 BEL`
+- **THEN** it SHALL report one notify alert with body `step 1; step 2`
+
+#### Scenario: ConEmu commands are not notifications
+- **WHEN** a shell terminal receives `ESC ] 9 ; 9 ; /srv/app BEL`, `ESC ] 9 ; 12 BEL`, `ESC ] 9 ; 5 BEL` and `ESC ] 9 ; 1 ; 100 BEL`
+- **THEN** it SHALL report no notify alert
+
+#### Scenario: Control characters are removed
+- **WHEN** a shell terminal receives an OSC 9 whose body is `ok`, TAB, `done`, DEL (0x7f)
+- **THEN** the reported body SHALL be `okdone`
+
+#### Scenario: Long text is cut
+- **WHEN** an OSC 777 notify carries a 200-character title and a 1000-character body
+- **THEN** the reported title SHALL have 80 characters and the body 400
+
+#### Scenario: Claude Code terminal toasts are dropped
+- **GIVEN** the agent terminal of a Claude Code session
+- **WHEN** it receives `ESC ] 9 ; Needs input BEL`, an OSC 777 notify and an OSC 99 notification
+- **THEN** no notify alert SHALL be emitted to the frontend
+- **AND** a BEL and an `OSC 9;4;1;50` on the same terminal SHALL still be emitted
+
+#### Scenario: Codex terminal toasts are kept
+- **GIVEN** the agent terminal of a Codex session
+- **WHEN** it receives `ESC ] 9 ; approval-requested BEL`
+- **THEN** one notify alert SHALL be emitted to the frontend
+
+#### Scenario: Free shell has no owner
+- **WHEN** the terminal `free::x9` receives `ESC ] 9 ; Done BEL`
+- **THEN** the notify alert SHALL carry owner `null` and terminal key `free::x9`
+
+### Requirement: Alerts are limited with a trailing edge
+The terminal SHALL apply flood limits when alerts are drained, from a drain loop that wakes at the next deadline, so a held alert is delivered even when no more PTY bytes arrive. Notify alerts SHALL pass at most one per 2 seconds per terminal: the first passes at once, later ones in the window replace one held alert, and the held alert (the newest) SHALL pass when the window ends. Bell alerts SHALL pass at most one per second, extras dropped. Progress alerts SHALL pass at most one per 100 ms whatever their type: the first outside the window passes at once, any later event, a state change or a removal included, replaces the held one, and the held event (the newest) SHALL pass when the window ends. Not-yet-drained raw progress events SHALL be coalesced the same way, so a flood cannot grow the queue. The final drain after the terminal closes SHALL release every held and every not-yet-drained toast at once, in order, before the progress removal, and SHALL discard a held progress update.
+
+#### Scenario: Burst keeps the last toast
+- **WHEN** a shell terminal receives `ESC ] 9 ; Step 1 done BEL` at t=0 and `ESC ] 9 ; Build finished BEL` at t=1.0 s
+- **THEN** it SHALL pass `Step 1 done` at t=0 and `Build finished` at t=2.0 s, and nothing else
+
+#### Scenario: Twenty toasts in one second
+- **WHEN** a shell terminal receives 20 OSC 9 toasts within 1 second
+- **THEN** it SHALL pass exactly two: the first at once and the last at the end of the 2-second window
+
+#### Scenario: Bell burst is debounced
+- **WHEN** 50 BEL bytes arrive within 200 ms
+- **THEN** the terminal SHALL pass one bell alert
+
+#### Scenario: A removal replaces the held update
+- **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 99 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 100 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 0 BEL` at t=20 ms
+- **THEN** the alerts SHALL be 99 at t=0 and the removal at t=100 ms, and nothing SHALL pass after the removal
+
+#### Scenario: A state change replaces the held update
+- **WHEN** a terminal receives `ESC ] 9 ; 4 ; 1 ; 50 BEL` at t=0, `ESC ] 9 ; 4 ; 1 ; 60 BEL` at t=10 ms and `ESC ] 9 ; 4 ; 2 BEL` at t=20 ms
+- **THEN** the alerts SHALL be 50 at t=0 and the error state at t=100 ms, and nothing SHALL pass after it
+
+#### Scenario: Alternating states cannot flood
+- **WHEN** a terminal receives 1000 alternations of `ESC ] 9 ; 4 ; 3 BEL` and `ESC ] 9 ; 4 ; 0 BEL` within 50 ms, ending with the removal
+- **THEN** at most 2 progress alerts SHALL pass and the last SHALL be the removal
+
+#### Scenario: Toasts not yet drained pass when the terminal closes
+- **WHEN** a shell terminal receives two OSC 9 toasts within 100 ms, no drain runs between them, and its PTY closes
+- **THEN** the final drain SHALL pass both toasts in order, then the progress removal if a state existed, with no wait for the 2-second window
+
+#### Scenario: Fast progress ends on the last value
+- **WHEN** 100 sequences `ESC ] 9 ; 4 ; 1 ; N BEL` with N from 1 to 100 arrive within 50 ms and no more bytes follow
+- **THEN** the terminal SHALL pass at most 2 progress alerts
+- **AND** the last passed alert SHALL have percent 100 within 150 ms of the last byte
+
+### Requirement: OSC 99 basic notifications
+The terminal SHALL parse OSC 99 (kitty desktop notifications) as `ESC ] 99 ; <metadata> ; <payload> ST`. Metadata is colon-separated `key=value` pairs; unknown keys (`u`, `f`, `t`, `w`, `n`, `s`, `o`, `a`, `c` and others) SHALL be tolerated and have no effect. A sequence with `p` absent or `p=title` SHALL set the title; `p=body` SHALL set the body. A payload with `e=1` SHALL be decoded from base64 as UTF-8; an invalid one SHALL be ignored. Chunks that share an `i` value and carry `d=0` SHALL be held and joined with the next sequence of that `i`; the notification SHALL pass on the sequence without `d=0`. At most one chunk SHALL stay held per terminal, for at most 2 seconds, and the held title and body SHALL each be cut to the 80 and 400 character limits as chunks arrive. A sequence with `p` other than `title` or `body` (for example `p=?`, `p=close`, `p=buttons`, `p=icon`) SHALL be ignored, and the terminal SHALL write nothing to the PTY for any OSC 99. The payload MAY contain `;`.
+
+#### Scenario: Title only
+- **WHEN** a shell terminal receives `ESC ] 99 ; ; Hello world ST`
+- **THEN** it SHALL report one notify alert with title `Hello world` and an empty body
+
+#### Scenario: Held chunks stay bounded
+- **WHEN** a shell terminal receives 50 chunks `ESC ] 99 ; i=1:d=0:p=title ; <500 characters> ST` and 50 body chunks of 2000 characters
+- **THEN** the held text SHALL not exceed 80 title characters and 400 body characters
+
+#### Scenario: Title chunk then body chunk
+- **WHEN** a shell terminal receives `ESC ] 99 ; i=7:d=0:p=title ; Tests ST` then `ESC ] 99 ; i=7:p=body ; 3 failed ST`
+- **THEN** it SHALL report exactly one notify alert with title `Tests` and body `3 failed`
+
+#### Scenario: Base64 payload
+- **WHEN** a shell terminal receives `ESC ] 99 ; e=1 ; SGVsbG8= ST`
+- **THEN** it SHALL report one notify alert with title `Hello`
+
+#### Scenario: Payload with a semicolon and unknown keys
+- **WHEN** a shell terminal receives `ESC ] 99 ; u=1:a=-focus:o=unfocused ; a;b ST`
+- **THEN** the reported title SHALL be `a;b`
+
+#### Scenario: Unsupported forms are ignored
+- **WHEN** a shell terminal receives `ESC ] 99 ; i=1:p=? ; ST` or `ESC ] 99 ; p=buttons ; Yes ST` or `ESC ] 99 ; e=1 ; !!! ST`
+- **THEN** it SHALL report no notify alert and write nothing to the PTY
+
+#### Scenario: A stale chunk is dropped
+- **GIVEN** a title chunk `i=7:d=0:p=title` arrived 3 seconds ago
+- **WHEN** `ESC ] 99 ; i=7:p=body ; late ST` arrives
+- **THEN** the terminal SHALL report a notify alert with body `late` and no title
+
+### Requirement: BEL raises a bell signal
+A BEL byte (0x07) outside an OSC string SHALL raise a bell alert for the terminal. The terminal SHALL NOT play a sound.
+
+#### Scenario: One bell
+- **WHEN** the PTY output contains a single `0x07`
+- **THEN** the terminal SHALL report one bell alert
+
+#### Scenario: BEL that ends an OSC is not a bell
+- **WHEN** a session is fed `ESC ] 0 ; title BEL` through `advance_bytes`
+- **THEN** it SHALL report no bell alert
+
+### Requirement: OSC 9;4 progress parsing
+The terminal SHALL parse the ConEmu and Windows Terminal progress sequence `ESC ] 9 ; 4 ; <st> ; <pr> ST` and keep one progress state per terminal. `st` 0 SHALL remove the state. `st` 1 SHALL set a normal state with `pr` as percent, clamped to 0..=100, with a missing `pr` read as 0. `st` 2 SHALL set an error state, `st` 3 an indeterminate state with no percent, and `st` 4 a paused state. For `st` 2 and 4 a missing `pr` SHALL keep the previous percent, or 0 when there is none. An unknown `st` or a `pr` that is not a number SHALL be ignored. A progress sequence SHALL NOT produce a notification. A removal with no state SHALL produce no alert. A sequence that repeats the current state SHALL be reported again when 5 seconds passed since the last report, so the frontend can tell the program is alive.
+
+#### Scenario: Normal progress
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 1 ; 40 BEL`
+- **THEN** the progress state SHALL be normal with percent 40
+- **AND** no notify alert SHALL be reported
+
+#### Scenario: Percent is clamped
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 1 ; 250 BEL`
+- **THEN** the percent SHALL be 100
+
+#### Scenario: Indeterminate
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 3 BEL`
+- **THEN** the progress state SHALL be indeterminate with no percent
+
+#### Scenario: Error keeps the previous percent
+- **GIVEN** the progress state is normal with percent 60
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 2 BEL`
+- **THEN** the state SHALL be error with percent 60
+
+#### Scenario: Remove
+- **GIVEN** the progress state is paused with percent 30
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 0 BEL`
+- **THEN** the terminal SHALL have no progress state
+- **AND** a removal alert SHALL be reported
+
+#### Scenario: Removal with no state is silent
+- **GIVEN** the terminal has no progress state
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 0 BEL` at every prompt
+- **THEN** no alert SHALL be reported
+
+#### Scenario: Invalid forms are ignored
+- **WHEN** the PTY output contains `ESC ] 9 ; 4 ; 9 ; 10 BEL` or `ESC ] 9 ; 4 ; 1 ; abc BEL`
+- **THEN** the progress state SHALL not change
+
+#### Scenario: Unchanged state is repeated as a heartbeat
+- **GIVEN** the state is normal with percent 99, reported at t=0
+- **WHEN** the same sequence arrives at t=2 s and at t=6 s
+- **THEN** the terminal SHALL report nothing at t=2 s and one alert at t=6 s
+
+#### Scenario: Exit clears progress
+- **GIVEN** the progress state is normal with percent 80
+- **WHEN** the PTY of that terminal closes
+- **THEN** a removal alert SHALL be reported even for an agent terminal
+
+### Requirement: The ANSI palette follows the theme
+The terminal SHALL take the 16 ANSI colors (indices 0 to 15) from the active theme. The frontend SHALL read them from the tokens `--terminal-ansi-0` to `--terminal-ansi-15` and push them to the backend with the default colors. Indices 16 to 255 SHALL stay the standard 6x6x6 color cube and the 24-step grayscale. Until the frontend pushes a palette, and whenever the frontend pushes none because a token does not parse as a color, the terminal SHALL use wezterm's default 16 colors. The backend SHALL resolve palette-indexed cell colors and answer `OSC 4` queries from the same palette, so a query for an index reports the color the canvas draws for it. When the frontend pushes a changed palette, every live terminal SHALL re-emit its full grid. The drawn colors SHALL follow the live palette of the emulator: a color an application sets with `OSC 4` SHALL change the drawn cells, as it already changes the query answers. Any set of `OSC 4`, `OSC 10`, `OSC 11`, `OSC 12`, `OSC 17` or `OSC 19` forks the whole palette of that session, so from then on the session SHALL keep its forked palette across theme switches, until the application resets it to the configured palette: the 16 indices stay frozen in the drawn cells and in the query answers, while the foreground and background stay frozen only in the `OSC 10` and `OSC 11` answers, because default-colored cells carry no resolved color and the canvas draws them from the theme CSS. A dark base palette equal to wezterm's default colors SHALL apply to every theme without its own override, and a light base palette SHALL apply to the light theme. A custom theme SHALL inherit the tokens of its base theme.
+
+#### Scenario: Indexed color uses the theme palette
+- **GIVEN** the frontend pushed ANSI color 1 as `[207, 34, 46]`
+- **WHEN** a session receives `ESC[31mx`
+- **THEN** the snapshot cell `x` has `fg` `[207, 34, 46, 255]`
+
+#### Scenario: Cube and grayscale are unchanged
+- **GIVEN** the frontend pushed any ANSI palette
+- **WHEN** a session receives `ESC[38;5;196mx` and `ESC[38;5;244my`
+- **THEN** `x` has `fg` `[255, 0, 0, 255]` and `y` has `fg` `[128, 128, 128, 255]`
+
+#### Scenario: OSC 4 answers the drawn color
+- **GIVEN** the frontend pushed ANSI color 4 as `[5, 80, 174]`
+- **WHEN** a session receives `ESC]4;4;?ESC\`
+- **THEN** it answers `ESC]4;4;rgb:0505/5050/aeae ESC\`
+
+#### Scenario: Theme switch re-emits the grid
+- **GIVEN** a live session whose differ already emitted a grid with `ESC[31mx` drawn
+- **WHEN** the frontend pushes a different ANSI color 1
+- **THEN** the next emission contains every row again and the cell `x` carries the new `fg`
+
+#### Scenario: Unchanged palette does not re-emit
+- **GIVEN** a live session after the frontend pushed a palette
+- **WHEN** the frontend pushes the same palette again
+- **THEN** the differ is not invalidated and no full re-emit happens
+
+#### Scenario: No palette uses wezterm's default
+- **GIVEN** the frontend pushed no palette
+- **WHEN** a session receives `ESC[31mx`
+- **THEN** the cell `x` has the same `fg` as before this change
+
+#### Scenario: Application palette keeps precedence
+- **GIVEN** a session where the application sent `ESC]4;1;rgb:1111/2222/3333ESC\`
+- **WHEN** the frontend pushes a new ANSI color 1
+- **THEN** the session still resolves index 1 to `[17, 34, 51]`
+
+#### Scenario: An application color changes the drawn cells
+- **GIVEN** a session where the application sent `ESC]4;1;rgb:1111/2222/3333ESC\`
+- **WHEN** the session receives `ESC[31mx`
+- **THEN** the cell `x` has `fg` `[17, 34, 51, 255]`
+
+#### Scenario: Any palette set freezes the whole palette
+- **GIVEN** a session where the application sent `ESC]11;rgb:1111/2222/3333ESC\`
+- **WHEN** the frontend pushes a different ANSI color 4 and the session receives `ESC[34mx`
+- **THEN** the cell `x` keeps the ANSI color 4 of the theme from before the push
+
+#### Scenario: Missing token falls back
+- **GIVEN** a theme where `--terminal-ansi-5` is empty
+- **WHEN** the frontend reads the tokens
+- **THEN** it sends no palette (`null`) and the backend uses wezterm's default 16 colors, re-emitting every grid when that changes the stored palette
+
+#### Scenario: Custom theme inherits the base palette
+- **GIVEN** a custom theme with base `v1-light`
+- **WHEN** it is applied
+- **THEN** the palette sent to the backend equals the `v1-light` palette
+
+### Requirement: Text and basic keys are written directly while kitty keys are active
+Kitty keys are active when the flags of the active screen include bit 1 (disambiguate) or bit 8 (report all keys). Flags that hold neither (for example 2, 4 or 16 alone) SHALL behave as flags 0 for every key. While kitty keys are active, a lone modifier key SHALL send nothing. Text from an IME (event code `IME`) and text typed with no Ctrl, Alt or Super SHALL be written as the typed UTF-8 text, never through the modifyOtherKeys form, so Shift+Space and Shift+É stay text. A text key is a single printable character; control characters are not text. Unmodified Enter, Tab and Backspace SHALL be written as `0x0d`, `0x09` and `0x7f`.
+
+#### Scenario: Shifted text stays text
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Shift+a and Shift+Space
+- **THEN** the PTY SHALL receive `A` and a space
+
+#### Scenario: IME text is not escaped
+- **GIVEN** the app pushed flags 9
+- **WHEN** the frontend sends the composed text `é` with event code `IME`
+- **THEN** the PTY SHALL receive the UTF-8 bytes of `é`
+
+#### Scenario: Plain Enter, Tab and Backspace under flags 5
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Enter, Tab and Backspace
+- **THEN** the PTY SHALL receive `0x0d`, `0x09` and `0x7f`
+
+### Requirement: Kitty key encoding while flags are active
+While kitty keys are active, the terminal SHALL decide the remaining keys in this order, first match wins:
+1. With flag 8 set, unmodified unshifted text, Enter, Tab and Backspace SHALL use the kitty encoder, which leaves ASCII letters, digits and punctuation as text unless flag 4 is also set (then `a` is `ESC[97;1u`) and escapes the space and other characters (`ESC[32;1u`, `ESC[233;1u`); Shift-only text and IME text stay text.
+2. Escape with no modifier, flag 1 set and flag 8 not set SHALL encode as `ESC[27u`.
+3. Enter, Tab, Backspace and Escape with at least one of Shift, Ctrl, Alt or Super, and every Escape under flag 8, SHALL use the kitty encoder.
+4. Text with Ctrl, Alt or Super, and F13 to F24, SHALL use the kitty encoder.
+5. Keypad keys SHALL use the kitty encoder only with flag 8 set; without it, keypad digits are their text and NumpadEnter is Enter, so Ctrl+NumpadEnter encodes exactly like Ctrl+Enter.
+6. Everything else, including arrows, Home, End, Insert, Delete, Page keys and F1 to F12 with or without modifiers, SHALL use the legacy encoder, whatever the flags (Delete stays `ESC[3~` under flag 8).
+
+#### Scenario: Ctrl+Enter, Shift+Enter, Alt+Enter with flags 5
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Ctrl+Enter, Shift+Enter and Alt+Enter
+- **THEN** the PTY SHALL receive `ESC[13;5u`, `ESC[13;2u` and `ESC[13;3u`
+
+#### Scenario: Ctrl+NumpadEnter matches Ctrl+Enter without flag 8
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Ctrl+NumpadEnter and Shift+NumpadEnter
+- **THEN** the PTY SHALL receive `ESC[13;5u` and `ESC[13;2u`
+
+#### Scenario: Alt+a and Ctrl+c with flags 1
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Alt+a and Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[97;3u` and `ESC[99;5u`
+
+#### Scenario: Plain Delete keeps its legacy form
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Delete with no modifier
+- **THEN** the PTY SHALL receive `ESC[3~`
+
+#### Scenario: Escape is disambiguated
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Escape
+- **THEN** the PTY SHALL receive `ESC[27u`
+
+#### Scenario: Escape with a modifier keeps the modifier
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Ctrl+Escape, Alt+Escape and Shift+Escape
+- **THEN** the PTY SHALL receive `ESC[27;5u`, `ESC[27;3u` and `ESC[27;2u`
+
+#### Scenario: Shift+Tab with flags 1
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses Shift+Tab
+- **THEN** the PTY SHALL receive `ESC[9;2u`
+
+#### Scenario: Arrows and function keys stay legacy
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Up, Ctrl+Up and F1
+- **THEN** the PTY SHALL receive `ESC[A`, `ESC[1;5A` and `ESC O P`
+
+#### Scenario: F13 uses the kitty code
+- **GIVEN** the app pushed flags 1
+- **WHEN** the user presses F13
+- **THEN** the PTY SHALL receive `ESC[57376;1u`
+
+#### Scenario: Report all keys encodes the basic keys
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses Enter, Escape, Tab, Backspace and Space
+- **THEN** the PTY SHALL receive `ESC[13;1u`, `ESC[27;1u`, `ESC[9;1u`, `ESC[127;1u` and `ESC[32;1u`
+
+#### Scenario: Keypad with flag 8
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses Numpad1 (typed key `1`) and NumpadEnter
+- **THEN** the PTY SHALL receive `ESC[57400;129u` and `ESC[57414;1u`
+
+#### Scenario: Keypad without flag 8 is text
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses Numpad1 (typed key `1`)
+- **THEN** the PTY SHALL receive `1`
+
+#### Scenario: Flags without disambiguate behave as flags 0
+- **GIVEN** the app pushed flags 2
+- **WHEN** the user presses Ctrl+Enter in a Claude Code session
+- **THEN** the PTY SHALL receive `ESC[27;5;13~` once
+
+### Requirement: Kitty mode takes precedence over modifyOtherKeys
+Claude Code writes `ESC[>4;2m` (modifyOtherKeys 2) and `ESC[>5u` together. While kitty keys are active, the modifyOtherKeys level SHALL have no effect on any key: text is written as UTF-8 and chords use the kitty form. The level SHALL apply whenever kitty keys are not active on the current screen (including a level set while they were active, seen from another screen), until it is cleared as the requirement "The shell after an agent exits receives legacy keys" says.
+
+#### Scenario: Shift+Space and Shift+accented text under both modes
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
+- **WHEN** the user presses Shift+Space and Shift+É
+- **THEN** the PTY SHALL receive a space and `É`
+- **AND** no `ESC[27;2;32~` or `ESC[27;2;201~` SHALL be written
+
+#### Scenario: Chords under both modes
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
+- **WHEN** the user presses Ctrl+Enter and Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[13;5u` and `ESC[99;5u`
+
+#### Scenario: Popping the kitty flags also ends modifyOtherKeys
+- **GIVEN** the app wrote `ESC[>4;2m`, `ESC[>5u` and `ESC[<u`
+- **WHEN** the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+### Requirement: The shell after an agent exits receives legacy keys
+The modifyOtherKeys level SHALL end with the kitty lifetime, decided per parsed action and never per read chunk. For each kitty push, pop, set or full reset (`ESC c`) the terminal received, if the active kitty flags go from active to not active across that one action, it SHALL clear the modifyOtherKeys level locally, as if `ESC[>4m` had been received, before the next action runs, and without writing anything to the PTY. Entering or leaving the alternate screen is not such an action and never clears the level. The result is the same however the bytes are split across reads. After an agent exits, the shell prompt SHALL therefore receive Ctrl+C as `0x03`, Ctrl+R as `0x12` and Ctrl+Backspace as `0x17`, whether or not the agent reset modifyOtherKeys itself. Claude Code resets it (it writes `ESC[<u` and `ESC[>4m` on exit), so this is a guarantee for crashes and other programs. A program that is suspended or killed without popping keeps its flags and level until it resumes or `reset`, as before.
+
+#### Scenario: Claude Code exit sequence
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`, and later `ESC[<u` then `ESC[>4m`
+- **WHEN** the user presses Ctrl+c, Ctrl+r and Ctrl+Backspace
+- **THEN** the PTY SHALL receive `0x03`, `0x12` and `0x17`
+
+#### Scenario: Agent that forgets to reset modifyOtherKeys
+- **GIVEN** the app wrote `ESC[>4;2m`, `ESC[>5u` and `ESC[<u` and never `ESC[>4m`
+- **WHEN** the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: Push, set and pop in one write
+- **WHEN** the app writes `ESC[>5u ESC[>4;2m ESC[<u` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: Pushing inactive flags over active ones
+- **WHEN** the app writes `ESC[>5u ESC[>4;2m ESC[>2u` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: A later set survives an earlier pop
+- **GIVEN** the app wrote `ESC[>5u`
+- **WHEN** the app writes `ESC[<u ESC[>4;2m` in a single write and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[27;5;99~`
+
+#### Scenario: Full reset clears it too
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u`
+- **WHEN** the terminal receives `ESC c` and the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `0x03`
+
+#### Scenario: Entering the alternate screen does not clear it
+- **GIVEN** the app wrote `ESC[>4;2m` and `ESC[>5u` on the main screen
+- **WHEN** the app writes `ESC[?1049h` and the user presses Ctrl+Enter in a non-Claude-Code session
+- **THEN** the PTY SHALL receive `ESC[27;5;13~`
+
+#### Scenario: modifyOtherKeys without kitty is untouched
+- **GIVEN** the app wrote `ESC[>4;2m` and never pushed kitty flags
+- **WHEN** the user presses Ctrl+c
+- **THEN** the PTY SHALL receive `ESC[27;5;99~`
+
+### Requirement: Keys use the legacy encoding when kitty keys are not active
+While kitty keys are not active (flags 0, flags without bit 1 or 8, or `NERGAL_DISABLE_KITTY_KEYBOARD=1`), every key SHALL encode as it did before kitty support: the wezterm-term encoder, the modifyOtherKeys form after `ESC[>4;2m`, Ctrl+Backspace as `0x17`, and the key hacks of the requirement "Kitty encoding takes precedence over the legacy key hacks".
+
+#### Scenario: Plain shell chords
+- **GIVEN** no kitty flags are active
+- **WHEN** the user presses Enter, Ctrl+Enter, Escape, Ctrl+Backspace, Alt+a and Ctrl+c
+- **THEN** the PTY SHALL receive `0x0d`, `0x0d`, `0x1b`, `0x17`, `ESC a` and `0x03`
+
+#### Scenario: Flags return to zero
+- **GIVEN** the app pushed flags 5 and then popped them
+- **WHEN** the user presses Ctrl+Backspace
+- **THEN** the PTY SHALL receive `0x17`
+
+#### Scenario: modifyOtherKeys still works
+- **GIVEN** no kitty flags are active and the app wrote `ESC[>4;2m`
+- **WHEN** the user presses Ctrl+Enter in a non-Claude-Code session
+- **THEN** the PTY SHALL receive `ESC[27;5;13~`
+
+#### Scenario: Kill switch keeps Ctrl+Enter as before
+- **GIVEN** `NERGAL_DISABLE_KITTY_KEYBOARD=1` when the session is created
+- **WHEN** the app writes `ESC[>5u` and the user presses Ctrl+Enter
+- **THEN** the PTY SHALL receive `0x0d` in a plain session and `ESC[27;5;13~` in a Claude Code session
+
+### Requirement: Kitty encoding takes precedence over the legacy key hacks
+Nergal keeps three key hacks for programs that do not use kitty keys: the Claude Code Ctrl+Enter override (`ESC[27;5;13~`), the Shift+Enter line feed (`0x0a`) and the Ctrl+Backspace to Ctrl+W remap. They SHALL apply only while kitty keys are not active. While kitty keys are active, the kitty rules decide every key and none of the three hacks SHALL fire.
+
+#### Scenario: Claude Code before it pushes flags
+- **GIVEN** a Claude Code session with kitty flags 0
+- **WHEN** the user presses Ctrl+Enter
+- **THEN** the PTY SHALL receive `ESC[27;5;13~` once
+
+#### Scenario: Claude Code after it pushes flags 5
+- **GIVEN** a Claude Code session whose app wrote `ESC[>5u`
+- **WHEN** the user presses Ctrl+Enter, then Shift+Enter
+- **THEN** the PTY SHALL receive `ESC[13;5u`, then `ESC[13;2u`
+- **AND** no `ESC[27;5;13~` and no `0x0a` SHALL be written
+
+#### Scenario: Shift+Enter in a plain shell
+- **GIVEN** a session with kitty flags 0
+- **WHEN** the user presses Shift+Enter
+- **THEN** the PTY SHALL receive exactly `0x0a`
+
+### Requirement: Keys written in kitty mode keep their typed order
+While kitty keys are active, text, unmodified Enter, Tab and Backspace, and every kitty-encoded key SHALL reach the PTY in the order the user pressed them. Arrows, Home, End, Insert, Delete, Page keys and F1 to F12 go through the wezterm-term writer and MAY overtake or trail a key pressed within the same few milliseconds.
+
+#### Scenario: Text then Shift+Enter then text
+- **GIVEN** the app pushed flags 5
+- **WHEN** the user presses `h`, `i`, Shift+Enter and `x` in quick succession
+- **THEN** the PTY SHALL receive `h`, `i`, `ESC[13;2u` and `x` in that order
+
+### Requirement: The first kitty keyboard version reports key presses only
+The terminal SHALL send no key release or repeat event, whatever the flags say. It SHALL send nothing for a modifier key pressed alone. It SHALL set the Num Lock bit of the modifier field only for keypad digit keys under flag 8, derived from the typed key (a single digit means Num Lock on; a navigation name such as `End` means off and the key uses the legacy encoder), and it SHALL never set the Caps Lock bit. Under flag 8 the terminal deviates from the protocol in two ways: unmodified ASCII letters, digits and punctuation (without flag 4), and Shift-only text, stay text instead of becoming escape codes. These limits SHALL hold whether or not flag 2 or flag 8 is active.
+
+#### Scenario: Flag 2 gives presses only
+- **GIVEN** the app pushed flags 3
+- **WHEN** the user presses and releases Ctrl+Enter
+- **THEN** the PTY SHALL receive `ESC[13;5u` once and nothing on release
+
+#### Scenario: A lone modifier sends nothing
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses and releases Shift alone
+- **THEN** the PTY SHALL receive nothing
+
+#### Scenario: Keypad with Num Lock off uses the legacy form
+- **GIVEN** the app pushed flags 9
+- **WHEN** the user presses Numpad1 with typed key `End`
+- **THEN** the PTY SHALL receive `ESC[F`

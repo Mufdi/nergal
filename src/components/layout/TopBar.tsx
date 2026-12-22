@@ -16,7 +16,8 @@ import {
   currentSpecArtifactAtom,
   type TabType,
 } from "@/stores/rightPanel";
-import { toggleRightPanelAtom, focusZoneAtom, toggleQuake } from "@/stores/shortcuts";
+import { toggleRightPanelAtom, focusZoneAtom, toggleQuake, openShellPane } from "@/stores/shortcuts";
+import { visiblePanelButtonTypes, type PanelButtonType } from "./topBarPanels";
 import { quakeOpenMapAtom } from "@/stores/quake";
 import { softCloseSessionAction } from "@/stores/sessionTabs";
 import { moveSessionToTabAction, openSessionAction } from "@/stores/sessionPlacement";
@@ -80,6 +81,8 @@ import {
   AlertTriangle,
   Pin,
   SquareTerminal,
+  SquareSplitHorizontal,
+  Bot,
 } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
@@ -240,23 +243,22 @@ function clickupPinsChipTooltip(
   return `${count} ${noun}${unsupported}`;
 }
 
-const PANEL_BUTTONS: {
-  type: TabType;
-  label: string;
-  shortcut: string;
-  icon: ComponentType<{ size?: number | string; className?: string }>;
-}[] = [
-  { type: "plan", label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
-  { type: "file", label: "Files", shortcut: "Ctrl+Shift+F", icon: Files },
-  { type: "diff", label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
-  { type: "spec", label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
-  { type: "git", label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
-  { type: "browser", label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
-  { type: "obsidiannote", label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
-  { type: "clickup", label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
-  { type: "linear", label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
-  { type: "crosssession", label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
-];
+const PANEL_BUTTONS: Record<
+  PanelButtonType,
+  { label: string; shortcut: string; icon: ComponentType<{ size?: number | string; className?: string }> }
+> = {
+  plan: { label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
+  file: { label: "Files", shortcut: "Ctrl+Space Shift+F", icon: Files },
+  diff: { label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
+  spec: { label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
+  git: { label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
+  browser: { label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
+  obsidiannote: { label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
+  clickup: { label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
+  linear: { label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
+  crosssession: { label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
+  agentactivity: { label: "Agent activity", shortcut: "Ctrl+Space Shift+A", icon: Bot },
+};
 
 
 const PANE_MARKER_CLASS: Record<PaneTabMarker | "none", string> = {
@@ -292,14 +294,15 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   const linearIssues = useAtomValue(linearIssuesAtom);
   const clickupPinsMap = useAtomValue(clickupPinsMapAtom);
   const clickupTasks = useAtomValue(clickupTasksAtom);
-  const visiblePanelButtons = PANEL_BUTTONS.filter((b) => {
-    if (b.type === "plan" && !planAvailable) return false;
-    if (b.type === "obsidiannote" && !obsidianEnabled) return false;
-    if (b.type === "clickup" && !clickupConfigured) return false;
-    if (b.type === "linear" && !linearConfigured) return false;
-    if (b.type === "crosssession" && !config.cross_session?.enabled) return false;
-    return true;
+  const visibleTypes = visiblePanelButtonTypes({
+    planAvailable,
+    obsidianEnabled,
+    clickupConfigured,
+    linearConfigured,
+    crossSessionEnabled: config.cross_session?.enabled === true,
+    agentControlEnabled: config.agent_control?.enabled === true,
   });
+  const visiblePanelButtons = visibleTypes.map((type) => ({ type, ...PANEL_BUTTONS[type] }));
 
   const setActiveSessionId = useSetAtom(activeSessionIdAtom);
   const [sessionTabIds, setSessionTabIds] = useAtom(sessionTabIdsAtom);
@@ -774,7 +777,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             {dropdownOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setDropdownOpen(false)} />
-                <div className="absolute right-0 top-full z-50 mt-1 w-44 rounded border border-border bg-card py-1 shadow-lg">
+                <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-44 rounded border border-border bg-card py-1 shadow-lg">
                   {available.map((editor) => (
                     <button
                       key={editor.id}
@@ -927,6 +930,24 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               <SquareTerminal size={14} />
             </TooltipTrigger>
             <TooltipContent side="bottom">Quake Terminal (Ctrl+&#125;)</TooltipContent>
+          </Tooltip>
+        )}
+
+        {sessionId && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <div
+                  role="button"
+                  onClick={() => openShellPane()}
+                  className="flex size-7 items-center justify-center rounded transition-colors cursor-pointer text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                  aria-label="Shell Pane"
+                />
+              }
+            >
+              <SquareSplitHorizontal size={14} />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Shell Pane (Alt+&#125;)</TooltipContent>
           </Tooltip>
         )}
 

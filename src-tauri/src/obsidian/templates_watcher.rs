@@ -61,13 +61,27 @@ fn emit_list(dir: &Path, app: &AppHandle) {
 
 pub struct TemplatesWatcherState {
     pub watcher: Mutex<Option<TemplatesWatcher>>,
+    workspace: Mutex<Option<String>>,
 }
 
 impl TemplatesWatcherState {
     pub fn new() -> Self {
         Self {
             watcher: Mutex::new(None),
+            workspace: Mutex::new(None),
         }
+    }
+
+    /// The workspace whose templates the palette shows; only the window sets it, so an agent
+    /// reading another workspace's templates cannot move the shared watcher.
+    pub fn bind_workspace(&self, workspace_id: &str) {
+        if let Ok(mut guard) = self.workspace.lock() {
+            *guard = Some(workspace_id.to_string());
+        }
+    }
+
+    pub fn bound_workspace(&self) -> Option<String> {
+        self.workspace.lock().ok().and_then(|guard| guard.clone())
     }
 
     pub fn current_root(&self) -> Option<PathBuf> {
@@ -109,6 +123,15 @@ mod tests {
     fn state_starts_empty() {
         let s = TemplatesWatcherState::new();
         assert!(s.current_root().is_none());
+    }
+
+    #[test]
+    fn the_bound_workspace_is_the_last_one_the_window_asked_for() {
+        let s = TemplatesWatcherState::new();
+        assert_eq!(s.bound_workspace(), None);
+        s.bind_workspace("W1");
+        s.bind_workspace("W2");
+        assert_eq!(s.bound_workspace().as_deref(), Some("W2"));
     }
 
     #[test]

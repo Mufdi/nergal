@@ -1,0 +1,64 @@
+{
+ "tier": "M",
+ "ceremony": "standard",
+ "risk_tier": "low",
+ "spec_target": "terminal-wezterm, desktop-notification-policy, session-state-indicators",
+ "tracker": {
+  "system": "linear",
+  "id": "FRI-682",
+  "pending": []
+ },
+ "validation": "validated",
+ "planning_only": false,
+ "iprev": {
+  "rounds": 3,
+  "verdict": "REVISE-capped"
+ },
+ "interview_answers": {
+  "notification_kind": "New kind program, treated as a waiting kind: notifies at all and waiting, never at none, never while the Nergal window has the focus. Reversible default chosen by the planner.",
+  "policy_location": "Reuse the frontend notify() pipeline; the 2 s per-terminal limit (trailing edge) lives in the backend alert relay so a flood never crosses IPC.",
+  "title_default": "Program title if given, else the owning session name; body falls back to the title text.",
+  "click_to_focus": "Not supported: notify-send is spawned with no action or wait. Documented non-goal.",
+  "osc99": "Parsed in Nergal from the Unspecified OSC. Basic form: title, body, e=1 base64, i plus d=0 chunk chaining with 2 s TTL. Unknown keys tolerated. Replies, buttons, icons, close ignored.",
+  "bell": "No sound, no desktop notification. Background session row glows 10 s with the neutral color, reusing the FRI-676 data-session-glow span. Debounce 1 s.",
+  "progress": "Parsed from the Unspecified OSC 9;4. State per terminal key under its owner, stored with pty_id; a removal applies only when term_key and pty_id match. 2 px bar on the sidebar row, agent and free-shell pane headers and the quake shell tab chip. Cleared on st=0, 15 s without a heartbeat, or PTY EOF.",
+  "claude_code": "Probe of 2.1.341 saw no OSC 9, 9;4, 99 or 777. Likely gated by terminal detection. TERM_PROGRAM is not faked. Documented as a known limit.",
+  "agent_terminal_toasts": "Toasts from the main PTY of a Claude Code session are dropped (hooks notify); Codex main PTY toasts are kept because Codex installs no Notification or permission hook; aux and free shells keep theirs. BEL and progress apply to all. Reversible default.",
+  "notify_send": "Pre-existing argv injection in notify.rs fixed with -- before positional args; body escapes &, <, > for markup-rendering servers.",
+  "identity": "Alerts carry term_key, owner (before ::, null for free) and pty_id; verified against spawn_aux_shell and spawn_pty."
+ },
+ "events": [
+  {
+   "ts": "2026-12-12T21:18:08Z",
+   "type": "iprev-cap",
+   "note": "3 rounds, all findings of round 3 applied without re-review"
+  },
+  {
+   "ts": "2026-12-12T21:18:08Z",
+   "type": "validated"
+  },
+  {
+   "type": "yield",
+   "at": "2026-12-22T02:22:03",
+   "iprev_rounds": 3,
+   "iprev_round1": {
+    "critical": 1,
+    "high": 4,
+    "medium": 4,
+    "low": 4
+   },
+   "iprev_final_verdict": "REVISE",
+   "important_findings": {
+    "adversarial": 3,
+    "security": 0
+   },
+   "plan_covered_no": 0,
+   "walk_rounds": 2,
+   "walk_defects": 0,
+   "red_conflicts": 1,
+   "gate_failures": 0,
+   "mutation_survivors": 0,
+   "notes": "walk_rounds = user walk plus close checks 3; Codex double notification accepted by the user, not counted as a defect; adversarial review has no plan-covered line so plan_covered_no is 0 by default; the batch security review (PASS, 4 nits) is attached to this change as well as to the other four terminal changes it covered; no mutation run."
+  }
+ ]
+}

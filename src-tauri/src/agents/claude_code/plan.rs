@@ -41,6 +41,15 @@ impl PlanWatcher {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Result<Self> {
+        let watcher = notify::recommended_watcher(|_: Result<notify::Event, notify::Error>| {})?;
+        Ok(Self {
+            watcher,
+            watched: HashSet::new(),
+        })
+    }
+
     /// Idempotent: adding an already-watched path is a no-op. Skips paths
     /// that don't yet exist on disk; callers re-invoke on plans-dir creation
     /// via [`Self::ensure_dir_and_watch`].
@@ -73,6 +82,7 @@ pub type SharedPlanWatcher = Arc<Mutex<PlanWatcher>>;
 pub struct PlanManager {
     pub plans_dir: PathBuf,
     pub current_plan: Option<PlanFile>,
+    pub review_plan: Option<PlanFile>,
 }
 
 #[derive(Debug)]
@@ -94,7 +104,25 @@ impl PlanManager {
         Self {
             plans_dir,
             current_plan: None,
+            review_plan: None,
         }
+    }
+
+    pub fn set_review_plan(&mut self, path: PathBuf, content: String) {
+        self.review_plan = Some(PlanFile {
+            path,
+            original: content.clone(),
+            content,
+        });
+    }
+
+    pub fn clear_review_plan(&mut self) {
+        self.review_plan = None;
+    }
+
+    /// The plan an agent is waiting on wins over whatever the plan list browsed last.
+    pub fn active_plan(&self) -> Option<&PlanFile> {
+        self.review_plan.as_ref().or(self.current_plan.as_ref())
     }
 
     pub fn load_plan(&mut self, path: &Path) -> Result<()> {
@@ -166,7 +194,7 @@ impl PlanManager {
 
     /// Updates the in-memory content and writes edits to disk.
     pub fn save_edits(&mut self, content: String) -> Result<PathBuf> {
-        let Some(plan) = self.current_plan.as_mut() else {
+        let Some(plan) = self.review_plan.as_mut().or(self.current_plan.as_mut()) else {
             anyhow::bail!("no plan loaded to save edits to");
         };
 
@@ -174,6 +202,28 @@ impl PlanManager {
         std::fs::write(&plan.path, &plan.content)
             .with_context(|| format!("writing plan edits: {}", plan.path.display()))?;
 
+        Ok(plan.path.clone())
+    }
+}
+
+impl PlanManager {
+    /// Saves into `file`, the confined form of `expected`, so a path vetted by the caller is
+    /// the one written and the write never follows a symlink planted after the check.
+    pub fn save_edits_to(
+        &mut self,
+        content: String,
+        expected: &Path,
+        file: &Path,
+    ) -> Result<PathBuf> {
+        let Some(plan) = self.review_plan.as_mut().or(self.current_plan.as_mut()) else {
+            anyhow::bail!("no plan loaded to save edits to");
+        };
+        if plan.path != expected {
+            anyhow::bail!("target_changed: the plan changed after the dialog was shown");
+        }
+        crate::fs_guard::write_no_follow(file, content.as_bytes())
+            .with_context(|| format!("writing plan edits: {}", file.display()))?;
+        plan.content = content;
         Ok(plan.path.clone())
     }
 }

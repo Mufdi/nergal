@@ -16,7 +16,13 @@ import { invoke } from "@/lib/tauri";
 import { Channel } from "@tauri-apps/api/core";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { readText as readClipboard } from "@tauri-apps/plugin-clipboard-manager";
-import type { CellSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
+import type { CellSnapshot, CursorSnapshot, GridUpdate, ImageRun, TerminalKeyEvent } from "@/lib/types";
+import { closeFindAndRefocus, isFindBarEvent, scrollIndicatorText, scrollIndicatorTop, scrollSnapKey } from "./findBarEvent";
+import { createFindMount, type FindMount } from "./findMount";
+import { shouldFocusTextarea } from "./findState";
+import { paintFindMatches } from "./findPaint";
+import { tripleClickSelection } from "./lineSelect";
+import { mouseUpAction, suppressReleaseOnPress } from "./mouseUpAction";
 import { appStore } from "@/stores/jotaiStore";
 import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
@@ -24,17 +30,32 @@ import { toastsAtom } from "@/stores/toast";
 import { FREE_SHELL_OWNER, freeShellKey, freeShellSpawnArgs, isShellAssigned } from "@/lib/shellPane";
 import { imageLayers } from "./imageLayers";
 
-import { FontAtlas, isWideCell, measureFont, type FontMetrics } from "./fontAtlas";
+import { FontAtlas, measureFont, type FontMetrics } from "./fontAtlas";
+import { cellSpan, ownerCol } from "./cellSpan";
+import { linkAtCell, rowChain, type LinkKind, type LinkSpan } from "./linkDetect";
+import { keyEventPayload } from "./keyEventPayload";
+import { cellInSpans, hoverAfter, hoverNeedsRefresh, hyperlinkRun, resolveHover, spanRows, spansEqual, type CacheState } from "./linkHover";
+import { normalizeDetected } from "./linkTarget";
+import { wordRangeIn } from "./wordRange";
+import { clickRoute, handleDeferredPath, openTerminalUri, type ClickCandidate } from "./linkClick";
+import { createResolveCache } from "./linkResolveCache";
+import { openFileTab, type ResolvedPath } from "@/lib/openFileTab";
+import { cwdMapAtom } from "@/stores/workspace";
 import { afterResizeFailure, nextResize, pixelGeometry, recordRequest, type Sent } from "./pixelGeometry";
 import { auxButtonToForward, keyboardMenuKey, releasePointerCell, reportsMouse, suppressContextMenu, auxReduce, type AuxHeld, type KeyboardMenuKey } from "./mouseButtons";
 import { SYMBOLS_FONT_FAMILY, TERM_FONT, TERM_THEME, refreshTermTheme, rgbaToCss } from "./theme";
+import { readAnsiPalette } from "./ansiPalette";
+import { clearTerminalTitle, programTitleTarget, setTerminalTitle } from "@/stores/terminalTitles";
 import { readingLayout } from "./readingCols";
 import { clampedCell } from "./cellMapping";
 import { createImageCache, headerBlob, headerPixels, type ImageCache } from "./imageCache";
 import { decodeAnimated, type AnimatedBitmap } from "./animatedBitmap";
 import { createGifPlayer, type GifPlayer } from "./gifPlayer";
-import { disposeResources, hideResources } from "./entryLifecycle";
-import { orderSelection, paintSelection, paintSelectionRows } from "./imageSelection";
+import { createDestroyEpochs, disposeResources, hideResources } from "./entryLifecycle";
+import { orderSelection, paintSelectionRows } from "./imageSelection";
+import { blinkAllowed, createCursorBlink, type CursorBlink } from "./cursorBlink";
+import { cellPlan, cursorPlan, type CellGeometry } from "./textDecorations";
+import { repaintRows as repaintRowsPure, selectionRowExtent } from "./repaintRows";
 import { createWindowShown, isHiddenProbe, onlyFocusGained, type WindowShown } from "./windowShown";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyRowImages, drawParams, runRects } from "./imagePlacement";
@@ -46,6 +67,7 @@ import { shouldPassThrough } from "./passThrough";
 import { isOnScreen } from "./paneVisibility";
 import { focusedPaneKey } from "@/lib/paneLayout";
 import { paneLayoutAtom } from "@/stores/workspace";
+import { reopenSessionState } from "@/stores/sessionScope";
 
 const ATTACH_ATTEMPTS = 20;
 const ATTACH_RETRY_MS = 100;
@@ -69,6 +91,10 @@ export type Region = "center" | "quake";
 
 type DrawableBitmap = ImageBitmap | AnimatedBitmap;
 type BitmapCache = ImageCache<DrawableBitmap>;
+
+interface LinkHover {
+  spans: LinkSpan[];
+}
 
 interface Entry {
   images: BitmapCache;
@@ -103,8 +129,10 @@ interface Entry {
   lastRequested: Sent | null;
   totalRows: number;
   grid: CellSnapshot[][];
-  cursor: { x: number; y: number; visible: boolean };
+  cursor: CursorSnapshot;
+  cursorBlink: CursorBlink;
   title: string | null;
+  destroyEpoch: number;
   scrollOffset: number;
   isAltScreen: boolean;
   mouseTracking: boolean;
@@ -117,12 +145,16 @@ interface Entry {
   // change to key off of) and shift the selection to follow it.
   selectionAnchorText: string | null;
   // False once the anchor text disappears from the viewport in alt screen;
-  // toggled back on when the content scrolls back into view. paintSelection
+  // toggled back on when the content scrolls back into view. paintSelectionRows
   // skips while false instead of leaving a stale highlight on top of
   // unrelated content.
   selectionVisible: boolean;
   isDragging: boolean;
-  hoveredHyperlink: string | null;
+  wrapped: boolean[];
+  linkHover: LinkHover | null;
+  lastPointer: { cell: CellCoord; ctrl: boolean } | null;
+  /// Bumped by every mousedown so a deferred Ctrl+click answer can tell a newer click arrived.
+  clickSeq: number;
   composing: boolean;
   /// Last composition result + timestamp. Some browsers fire a trailing
   /// keydown with the composed char after `compositionend`; we suppress
@@ -135,20 +167,30 @@ interface Entry {
   wheelAccum: number;
   auxHeld: AuxHeld | null;
   pendingKeyboardMenu: KeyboardMenuKey | null;
+  viewportTop: number;
+  /// Mirrors the backend reflow epoch so a find snapshot taken before a column change is
+  /// recognised as stale.
+  reflowEpoch: number;
+  find: FindMount | null;
+  /// Viewport rows that held a find highlight at the last repaint, so a change can clear them.
+  findRows: Set<number>;
+  /// A triple click selects on press; the matching release must not reach a mouse-reporting app.
+  suppressRelease: boolean;
 }
 
 // ── Module state ──
 
 const entries = new Map<string, Entry>();
+const destroyEpochs = createDestroyEpochs();
 const pending = new Set<string>();
-// The backend answers OSC 10/11 color queries from these, so the agent CLI can pick a
-// light or dark palette that matches the app theme.
+// The backend draws default-colored cells and answers OSC 10/11 and OSC 4 queries from
+// these, so the agent CLI picks a palette that matches the app theme.
 async function syncDefaultColors(): Promise<void> {
   const fg = cssColorToRgb(TERM_THEME.foreground);
   const bg = cssColorToRgb(TERM_THEME.background);
   if (!fg || !bg) return;
   try {
-    await invoke("set_terminal_default_colors", { fg, bg });
+    await invoke("set_terminal_default_colors", { fg, bg, ansi: readAnsiPalette(TERM_THEME.ansi) });
   } catch (err) {
     console.warn("set_terminal_default_colors failed", err);
   }
@@ -189,6 +231,7 @@ const paneHosts = new Map<string, HTMLDivElement>();
 /// moved on lands in the pane that holds the key at that moment.
 const paneKeys = new Map<string, string>();
 let centerFocusListener: ((key: string) => void) | null = null;
+let findZoneListener: ((region: Region, key: string) => void) | null = null;
 let deferredFocusGuard: (() => boolean) | null = null;
 let terminalReadyListener: ((key: string) => void) | null = null;
 
@@ -197,6 +240,21 @@ let terminalReadyListener: ((key: string) => void) | null = null;
 // rasterizes new variants — no manual cache invalidation needed.
 refreshTermTheme();
 void syncDefaultColors();
+
+let reducedMotion: MediaQueryList | undefined;
+
+function blinkShouldRun(entry: Entry): boolean {
+  return blinkAllowed({
+    focused: hasInputFocus(entry),
+    onScreen: entryOnScreen(entry),
+    cursorVisible: entry.cursor.visible,
+    reducedMotion: reducedMotion?.matches === true,
+  });
+}
+
+function reconcileBlink(entry: Entry): void {
+  entry.cursorBlink.reconcile(entry.cursor.blink === true);
+}
 
 // Window-level so a middle/right release off the pane still reaches the app
 // (CC pastes on release); one listener for all terminals instead of one per
@@ -210,7 +268,28 @@ if (typeof window !== "undefined") {
     }
   });
   window.addEventListener("blur", () => {
-    for (const entry of entries.values()) entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+    for (const entry of entries.values()) {
+      entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+      reconcileBlink(entry);
+      applyHoverExit(entry, "blur");
+    }
+  });
+  // Capture: leader raw mode stops propagation of bare modifiers before a bubble listener sees them.
+  const onCtrlChange = (e: KeyboardEvent) => {
+    if (e.code !== "ControlLeft" && e.code !== "ControlRight") return;
+    for (const entry of entries.values()) {
+      if (!entry.lastPointer || entry.isDragging) continue;
+      refreshLinkHover(entry, entry.lastPointer.cell, e.type === "keydown");
+    }
+  };
+  window.addEventListener("keydown", onCtrlChange, { capture: true });
+  window.addEventListener("keyup", onCtrlChange, { capture: true });
+  window.addEventListener("focus", () => {
+    for (const entry of entries.values()) reconcileBlink(entry);
+  });
+  reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", () => {
+    for (const entry of entries.values()) reconcileBlink(entry);
   });
 }
 
@@ -337,16 +416,21 @@ export function setRegionVisible(region: Region, visible: boolean): void {
   if (wasHidden === !visible) return;
   for (const entry of entries.values()) {
     if (entry.region !== region) continue;
-    if (!visible) hideResources(entry);
-    else if (entry.container.style.display !== "none") paintAll(entry);
+    if (!visible) {
+      entry.find?.controller.releaseFocus();
+      hideResources(entry);
+    } else if (entry.container.style.display !== "none") paintAll(entry);
+    reconcileBlink(entry);
   }
 }
 
 function hideEntry(entry: Entry): void {
   if (entry.container.style.display === "none") return;
   reportUnfocused(entry);
+  entry.find?.controller.releaseFocus();
   entry.container.style.display = "none";
   hideResources(entry);
+  reconcileBlink(entry);
 }
 
 function isAssigned(key: string): boolean {
@@ -572,6 +656,7 @@ async function showTerminal(opts: {
       fit(entry);
       paintAll(entry);
       if (mayFocus()) focusCanvas(entry);
+      reconcileBlink(entry);
     });
     return;
   }
@@ -636,7 +721,7 @@ async function showTerminal(opts: {
         container.appendChild(textarea);
 
         const scrollIndicator = document.createElement("div");
-        scrollIndicator.textContent = "Scrolled — type or press End to return";
+        scrollIndicator.textContent = scrollIndicatorText(false);
         scrollIndicator.style.cssText = [
           "position:absolute",
           "top:8px",
@@ -672,6 +757,12 @@ async function showTerminal(opts: {
           clearTimeout: (handle) => window.clearTimeout(handle),
           shouldRun: (hash) => isAnimationVisible(entry, hash),
           onFrame: (hash) => repaintImageRows(entry, hash),
+        });
+        const cursorBlink = createCursorBlink({
+          shouldRun: () => blinkShouldRun(entry),
+          repaint: () => repaintRows(entry, [entry.cursor.y]),
+          setInterval: (fn, ms) => window.setInterval(fn, ms),
+          clearInterval: (id) => window.clearInterval(id),
         });
         const entry: Entry = {
           animations,
@@ -710,7 +801,9 @@ async function showTerminal(opts: {
           totalRows: rows,
           grid: emptyGrid(cols, rows),
           cursor: { x: 0, y: 0, visible: true },
+          cursorBlink,
           title: null,
+          destroyEpoch: destroyEpochs.current(ownerSessionId),
           scrollOffset: 0,
           isAltScreen: false,
           mouseTracking: false,
@@ -720,12 +813,20 @@ async function showTerminal(opts: {
           selectionAnchorText: null,
           selectionVisible: true,
           isDragging: false,
-          hoveredHyperlink: null,
+          wrapped: new Array<boolean>(rows).fill(false),
+          linkHover: null,
+          lastPointer: null,
+          clickSeq: 0,
           composing: false,
           lastComposed: null,
           wheelAccum: 0,
           auxHeld: null,
           pendingKeyboardMenu: null,
+          viewportTop: 0,
+          reflowEpoch: 0,
+          find: null,
+          findRows: new Set(),
+          suppressRelease: false,
         };
 
         wireInput(entry);
@@ -764,6 +865,7 @@ async function showTerminal(opts: {
 
         paintAll(entry);
         entries.set(key, entry);
+        reopenSessionState(key);
         let hiddenAtEnd = false;
         if (region === "center") {
           const assigned = assignedPaneOf(key);
@@ -789,6 +891,7 @@ async function showTerminal(opts: {
         if (region === "quake" && activeIds.get(region) !== key) {
           container.style.display = "none";
         }
+        reconcileBlink(entry);
       } catch (err) {
         container?.remove();
         throw err;
@@ -812,10 +915,13 @@ async function showTerminal(opts: {
 /// kill_session_pty tears down both backend-side.
 export function destroy(sessionId: string): void {
   restoreLaunchQueue.drop(sessionId);
+  destroyEpochs.bump(sessionId);
+  clearTerminalTitle(sessionId);
   for (const [paneId, key] of [...paneKeys]) if (key === sessionId) paneKeys.delete(paneId);
   for (const [id, entry] of [...entries]) {
     if (entry.ownerSessionId !== sessionId) continue;
     entry.unlisten();
+    entry.find?.dispose();
     disposeResources(entry);
     entry.container.remove();
     entries.delete(id);
@@ -833,6 +939,7 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   const entry = entries.get(key);
   if (!entry) return;
   entry.unlisten();
+  entry.find?.dispose();
   disposeResources(entry);
   entry.container.remove();
   entries.delete(key);
@@ -849,9 +956,12 @@ export function fitActive(region: Region): void {
 /// With no live terminal in the focused pane (empty, still spawning, or a
 /// completed session) the other panes' inputs are blurred, so keys typed in
 /// that window never reach a pane that is not focused.
-export function focusActive(region: Region = "center"): void {
+export function focusActive(region: Region = "center", options: { force?: boolean } = {}): void {
   const entry = activeEntry(region);
   if (entry) {
+    const force = options.force ?? false;
+    if (!shouldFocusTextarea({ ownsFocus: entry.find?.controller.findOwnsFocus() ?? false, force })) return;
+    if (force) entry.find?.controller.releaseFocus();
     focusCanvas(entry);
     return;
   }
@@ -903,7 +1013,7 @@ function sendMouseButton(
   kind: "press" | "release" | "move",
   col: number,
   row: number,
-  mods: MouseEvent,
+  mods: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "altKey">,
 ): void {
   invoke("terminal_mouse_button", {
     sessionId: entry.sessionId,
@@ -931,6 +1041,7 @@ function hasInputFocus(entry: Entry): boolean {
 // held slot must be dropped with it or the real release would act twice.
 function sendFocus(entry: Entry, focused: boolean): void {
   if (!focused) entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+  reconcileBlink(entry);
   invoke("terminal_focus", { sessionId: entry.sessionId, focused }).catch(
     (err: unknown) => console.error("terminal_focus failed", err),
   );
@@ -947,6 +1058,84 @@ function reportUnfocused(entry: Entry): void {
 export function reportRegionUnfocused(region: Region): void {
   const entry = activeEntry(region);
   if (entry && !hasInputFocus(entry)) reportUnfocused(entry);
+}
+
+function findView(entry: Entry) {
+  return {
+    viewportTop: entry.viewportTop,
+    rows: entry.rows,
+    reflowEpoch: entry.reflowEpoch,
+    isAltScreen: entry.isAltScreen,
+  };
+}
+
+function findRowsNow(entry: Entry): Set<number> {
+  return new Set(entry.find?.controller.segments().map((segment) => segment.row));
+}
+
+function repaintFindRows(entry: Entry): void {
+  const next = findRowsNow(entry);
+  const stale = entry.findRows;
+  entry.findRows = next;
+  repaintRows(entry, new Set([...stale, ...next]));
+}
+
+function onFindChange(entry: Entry): void {
+  const find = entry.find;
+  if (!find) return;
+  find.render();
+  const findOpen = find.controller.isOpen();
+  entry.scrollIndicator.style.top = scrollIndicatorTop(findOpen);
+  entry.scrollIndicator.textContent = scrollIndicatorText(findOpen);
+  repaintFindRows(entry);
+}
+
+function syncFindView(entry: Entry, viewportMoved: boolean, touchedRows: Set<number>): void {
+  const find = entry.find;
+  if (!find) return;
+  const before = entry.findRows;
+  find.controller.setView(findView(entry));
+  const after = findRowsNow(entry);
+  entry.findRows = after;
+  if (!viewportMoved) return;
+  for (const y of before) touchedRows.add(y);
+  for (const y of after) touchedRows.add(y);
+}
+
+function closeFind(entry: Entry): void {
+  closeFindAndRefocus(entry.find?.controller, entry.textarea);
+}
+
+function ensureFind(entry: Entry): FindMount {
+  if (entry.find) return entry.find;
+  const mount = createFindMount({
+    sessionId: entry.sessionId,
+    container: entry.container,
+    invoke: (command, args) => invoke(command, args),
+    isRegistered: () => entries.get(entry.sessionId) === entry,
+    isOnScreen: () => entryOnScreen(entry),
+    onChange: () => onFindChange(entry),
+    onClose: () => closeFind(entry),
+    onHostMouseDown: () => findZoneListener?.(entry.region, entry.sessionId),
+  });
+  entry.find = mount;
+  mount.controller.setView(findView(entry));
+  return mount;
+}
+
+export function hasFindEntry(region: Region): boolean {
+  const entry = activeEntry(region);
+  return entry !== undefined && entryOnScreen(entry);
+}
+
+export function openTerminalFind(region: Region): void {
+  const entry = activeEntry(region);
+  if (!entry) return;
+  ensureFind(entry).controller.open();
+}
+
+export function setFindZoneListener(fn: ((region: Region, key: string) => void) | null): void {
+  findZoneListener = fn;
 }
 
 // ── Private: input wiring ──
@@ -988,13 +1177,9 @@ function wireInput(entry: Entry): void {
       return;
     }
 
-    // Shift+End and Escape (while scrolled) snap the viewport back to the
-    // live bottom without sending any byte to the PTY. Plain End is left
-    // alone so shells still treat it as "move cursor to end of line".
-    if (
-      (e.code === "End" && e.shiftKey)
-      || (e.code === "Escape" && entry.scrollOffset > 0)
-    ) {
+    // Plain End snaps only while scrolled back; at the live bottom it still
+    // reaches the shell as "move cursor to end of line".
+    if (scrollSnapKey(e, entry.scrollOffset)) {
       e.preventDefault();
       invoke("terminal_scroll_to_bottom", { sessionId: entry.sessionId }).catch(
         (err: unknown) => console.error("terminal_scroll_to_bottom failed", err),
@@ -1063,6 +1248,8 @@ function wireInput(entry: Entry): void {
   // ── Mouse: lives on the visible canvas ──
 
   entry.canvas.addEventListener("mousedown", (e) => {
+    entry.clickSeq += 1;
+    applyHoverExit(entry, "mousedown");
     const aux = auxButtonToForward(e.button, reportsMouse(entry.mouseTracking, entry.scrollOffset, e.shiftKey));
     if (aux) {
       e.preventDefault();
@@ -1077,8 +1264,14 @@ function wireInput(entry: Entry): void {
     if (e.button !== 0) return;
     e.preventDefault();
     focusCanvas(entry);
+    entry.suppressRelease = suppressReleaseOnPress(e.detail);
     const cell = mouseToCell(entry, e);
     if (!cell) return;
+
+    if (e.detail === 3) {
+      selectLine(entry, cell);
+      return;
+    }
 
     // Always start selection bookkeeping, even over a TUI in alt screen. A real
     // drag becomes an auto-copy (the plain select-to-copy the user expects); a
@@ -1095,6 +1288,10 @@ function wireInput(entry: Entry): void {
 
   // On the container so a drag into the centered canvas's margins keeps extending the selection.
   entry.container.addEventListener("mousemove", (e) => {
+    if (isFindBarEvent(e.target)) {
+      applyHoverExit(entry, "margin");
+      return;
+    }
     if (entry.isDragging && entry.selection) {
       const cell = pointerCell(entry, e);
       const delta = entry.scrollOffset - entry.selectionScrollOffset;
@@ -1105,19 +1302,19 @@ function wireInput(entry: Entry): void {
     }
 
     const cell = mouseToCell(entry, e);
-    if (!cell) return;
+    if (!cell) {
+      applyHoverExit(entry, "margin");
+      return;
+    }
 
     if (entry.isAltScreen && (e.buttons & 1) === 1) {
       sendMouseButton(entry, "left", "move", cell.col, cell.row, e);
     }
 
-    // Hover: detect hyperlink under the cursor and flip the pointer.
-    const hyperlink = entry.grid[cell.row]?.[cell.col]?.hyperlink ?? null;
-    if (hyperlink !== entry.hoveredHyperlink) {
-      entry.hoveredHyperlink = hyperlink;
-      entry.canvas.style.cursor = hyperlink ? "pointer" : "default";
-    }
+    refreshLinkHover(entry, cell, e.ctrlKey);
   });
+
+  entry.container.addEventListener("mouseleave", () => applyHoverExit(entry, "mouseleave"));
 
   // Resolve a finished selection drag: plain click → hyperlink, real drag →
   // auto-copy. Shared by the canvas mouseup and the window-level mouseup that
@@ -1130,18 +1327,7 @@ function wireInput(entry: Entry): void {
     if (isClick) {
       entry.selection = null;
       const cell = mouseToCell(entry, e);
-      const hyperlink = cell ? entry.grid[cell.row]?.[cell.col]?.hyperlink : null;
-      if (hyperlink) {
-        openShell(hyperlink).catch((err: unknown) => {
-          console.error("shell.open hyperlink failed", err);
-        });
-      } else if (entry.isAltScreen && cell) {
-        // No drag over a TUI → it was a click meant for the app. Deliver a full
-        // press+release now (a TUI with mouse reporting on responds; wezterm
-        // no-ops when it's off). Selection only happens on a real drag.
-        sendMouseButton(entry, "left", "press", cell.col, cell.row, e);
-        sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
-      }
+      if (cell) routeClick(entry, cell, e);
       paintAll(entry);
       return;
     }
@@ -1172,15 +1358,18 @@ function wireInput(entry: Entry): void {
 
   entry.canvas.addEventListener("mouseup", (e) => {
     if (e.button !== 0) return;
-    if (!entry.isDragging) {
-      if (entry.isAltScreen && e.button === 0) {
-        const cell = mouseToCell(entry, e);
-        if (cell) sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
-      }
-      return;
+    const action = mouseUpAction({
+      isDragging: entry.isDragging,
+      isAltScreen: entry.isAltScreen,
+      suppressRelease: entry.suppressRelease,
+    });
+    if (action === "finish-drag") {
+      entry.isDragging = false;
+      finishSelectionDrag(e);
+    } else if (action === "send-release") {
+      const cell = mouseToCell(entry, e);
+      if (cell) sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
     }
-    entry.isDragging = false;
-    finishSelectionDrag(e);
   });
 
   // A right click forwarded to the app (paste on release) must not also open
@@ -1189,6 +1378,7 @@ function wireInput(entry: Entry): void {
   // container because the keyboard-opened menu fires on the focused textarea,
   // a sibling of the canvas.
   entry.container.addEventListener("contextmenu", (e) => {
+    if (isFindBarEvent(e.target)) return;
     const suppress = suppressContextMenu({
       tracking: entry.mouseTracking,
       offset: entry.scrollOffset,
@@ -1230,11 +1420,7 @@ function wireInput(entry: Entry): void {
     paintAll(entry);
     const text = serializeSelection(entry);
     if (!text) return;
-    appStore.set(toastsAtom, { message: "Copied to clipboard", type: "success" });
-    invoke("terminal_clipboard_write", { text }).catch((err: unknown) => {
-      console.error("auto-copy failed", err);
-    });
-    entry.textarea.focus({ preventScroll: true });
+    copyWithToast(entry, text);
   });
 
   // ── Wheel: scrollback (primary screen) or PTY forward (alt screen) ──
@@ -1284,6 +1470,24 @@ function wireInput(entry: Entry): void {
   );
 }
 
+function copyWithToast(entry: Entry, text: string): void {
+  appStore.set(toastsAtom, { message: "Copied to clipboard", type: "success" });
+  invoke("terminal_clipboard_write", { text }).catch((err: unknown) => {
+    console.error("auto-copy failed", err);
+  });
+  entry.textarea.focus({ preventScroll: true });
+}
+
+function selectLine(entry: Entry, cell: CellCoord): void {
+  const line = tripleClickSelection(entry.grid, entry.wrapped, cell.row, entry.cols, entry.scrollOffset);
+  entry.selection = { anchor: line.anchor, head: line.head };
+  entry.selectionScrollOffset = line.scrollOffset;
+  entry.selectionAnchorText = rowText(entry, line.anchorRow);
+  entry.selectionVisible = true;
+  paintAll(entry);
+  if (line.text) copyWithToast(entry, line.text);
+}
+
 function rowText(entry: Entry, row: number): string | null {
   const cells = entry.grid[row];
   if (!cells) return null;
@@ -1319,24 +1523,177 @@ function syncSelectionToContent(entry: Entry): void {
   };
 }
 
+const resolveCache = createResolveCache<ResolvedPath>({ now: () => Date.now() });
+
+function linkCwdHint(entry: Entry): string | null {
+  return appStore.get(cwdMapAtom)[entry.ownerSessionId] ?? null;
+}
+
+function resolveKey(entry: Entry, token: string): string {
+  return `${entry.ownerSessionId}\u0000${linkCwdHint(entry) ?? ""}\u0000${token}`;
+}
+
+function invokeResolve(owner: string, cwdHint: string | null, token: string): Promise<ResolvedPath | null> {
+  return invoke<ResolvedPath | null>("resolve_terminal_path", { sessionId: owner, cwdHint, token }).catch(
+    (err: unknown) => {
+      console.error("resolve_terminal_path failed", err);
+      return null;
+    },
+  );
+}
+
+interface LinkTarget {
+  osc8Uri: string | null;
+  osc8Spans: LinkSpan[] | null;
+  detected: { kind: LinkKind; text: string; spans: LinkSpan[] } | null;
+  cacheState: CacheState;
+}
+
+function linkTargetAt(entry: Entry, cell: CellCoord, withDetection: boolean): LinkTarget {
+  const row = entry.grid[cell.row];
+  const target: LinkTarget = { osc8Uri: null, osc8Spans: null, detected: null, cacheState: "unknown" };
+  if (!row) return target;
+  const col = ownerCol(row, cell.col);
+  const run = hyperlinkRun(row, col);
+  if (run) {
+    target.osc8Uri = row[col].hyperlink;
+    target.osc8Spans = [{ row: cell.row, ...run }];
+    return target;
+  }
+  if (!withDetection) return target;
+  const raw = linkAtCell(entry.grid, entry.wrapped, cell.row, cell.col);
+  const match = raw ? normalizeDetected(raw, entry.ownerSessionId === FREE_SHELL_OWNER) : null;
+  if (!match) return target;
+  if (match.kind === "path") target.cacheState = resolveCache.get(resolveKey(entry, match.text)).state;
+  target.detected = match;
+  return target;
+}
+
+function computeLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): LinkHover | null {
+  const target = linkTargetAt(entry, cell, ctrl);
+  const spans = resolveHover({
+    cell,
+    ctrl,
+    osc8: target.osc8Spans,
+    detected: target.detected,
+    cacheState: target.cacheState,
+  });
+  const { detected } = target;
+  if (detected?.kind === "path" && target.cacheState === "unknown" && ctrl) requestResolve(entry, detected.text);
+  return spans.length > 0 ? { spans } : null;
+}
+
+function requestResolve(entry: Entry, token: string): void {
+  const key = resolveKey(entry, token);
+  const owner = entry.ownerSessionId;
+  void resolveCache.request(key, () => invokeResolve(owner, linkCwdHint(entry), token)).then((answer) => {
+    resolveCache.put(key, answer);
+    if (entries.get(entry.sessionId) !== entry || !entry.lastPointer || entry.isDragging) return;
+    refreshLinkHover(entry, entry.lastPointer.cell, entry.lastPointer.ctrl);
+  });
+}
+
+function setLinkHover(entry: Entry, next: LinkHover | null): number[] {
+  const rows = new Set([...spanRows(entry.linkHover?.spans), ...spanRows(next?.spans)]);
+  const unchanged = spansEqual(entry.linkHover?.spans, next?.spans);
+  entry.linkHover = next;
+  entry.canvas.style.cursor = next ? "pointer" : "default";
+  return unchanged ? [] : [...rows];
+}
+
+function refreshLinkHover(entry: Entry, cell: CellCoord, ctrl: boolean): void {
+  entry.lastPointer = { cell, ctrl };
+  const ys = setLinkHover(entry, computeLinkHover(entry, cell, ctrl));
+  if (ys.length > 0) repaintRows(entry, ys);
+}
+
+function applyHoverExit(entry: Entry, event: "margin" | "mousedown" | "drag-start" | "mouseleave" | "blur"): void {
+  const after = hoverAfter(event);
+  if (after.clearPointer) entry.lastPointer = null;
+  if (after.hover === "clear") {
+    const ys = setLinkHover(entry, null);
+    if (ys.length > 0) repaintRows(entry, ys);
+  }
+}
+
+function routeClick(entry: Entry, cell: CellCoord, e: MouseEvent): void {
+  const target = linkTargetAt(entry, cell, e.ctrlKey);
+  const candidate: ClickCandidate | null = target.detected
+    ? { kind: target.detected.kind, cached: target.detected.kind === "path" ? target.cacheState : "unknown" }
+    : null;
+  const { route } = clickRoute({
+    osc8Uri: target.osc8Uri,
+    ctrl: e.ctrlKey,
+    shift: e.shiftKey,
+    candidate,
+    altScreen: entry.isAltScreen,
+  });
+  const ctx = { ownerSessionId: entry.ownerSessionId, isFreeShell: entry.ownerSessionId === FREE_SHELL_OWNER };
+  const uriDeps = {
+    shellOpen: (uri: string) => openShell(uri),
+    resolveFile: (owner: string, path: string) => invokeResolve(owner, null, path),
+    openFileTab,
+    warn: (message: string) => console.warn(message),
+  };
+  const report = (err: unknown) => console.error("terminal link open failed", err);
+
+  switch (route) {
+    case "open-osc8":
+      if (target.osc8Uri) void openTerminalUri(target.osc8Uri, ctx, uriDeps).catch(report);
+      return;
+    case "open-detected": {
+      const detected = target.detected;
+      if (!detected) return;
+      if (detected.kind !== "path") {
+        void openTerminalUri(detected.text, ctx, uriDeps).catch(report);
+        return;
+      }
+      void openDetectedPath(entry, detected.text);
+      return;
+    }
+    case "defer-path": {
+      const detected = target.detected;
+      if (!detected) return;
+      void handleDeferredPath(
+        {
+          token: detected.text,
+          ownerSessionId: entry.ownerSessionId,
+          cell: { row: cell.row, col: cell.col },
+          modifiers: { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+          clickSeqAtClick: entry.clickSeq,
+        },
+        {
+          resolve: (owner, token) => invokeResolve(owner, linkCwdHint(entry), token),
+          isStillRegistered: () => entries.get(entry.sessionId) === entry,
+          isAltScreenNow: () => entry.isAltScreen,
+          clickSeqNow: () => entry.clickSeq,
+          sendMouseButton: (kind, at, m) =>
+            sendMouseButton(entry, "left", kind, at.col, at.row, { shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt }),
+          openFileTab,
+          cachePut: (token, value) => resolveCache.put(resolveKey(entry, token), value),
+        },
+      ).catch(report);
+      return;
+    }
+    case "forward-to-app":
+      sendMouseButton(entry, "left", "press", cell.col, cell.row, e);
+      sendMouseButton(entry, "left", "release", cell.col, cell.row, e);
+      return;
+    case "none":
+      return;
+  }
+}
+
+async function openDetectedPath(entry: Entry, token: string): Promise<void> {
+  const resolved = await invokeResolve(entry.ownerSessionId, linkCwdHint(entry), token);
+  resolveCache.put(resolveKey(entry, token), resolved);
+  if (!resolved || entries.get(entry.sessionId) !== entry) return;
+  openFileTab({ resolved, sessionId: entry.ownerSessionId, line: resolved.line });
+}
+
 function wordRangeAt(entry: Entry, cell: CellCoord): { startCol: number; endCol: number } | null {
   const row = entry.grid[cell.row];
-  if (!row) return null;
-  const ch = row[cell.col]?.ch;
-  if (!ch || ch === " ") return null;
-  let startCol = cell.col;
-  while (startCol > 0) {
-    const prev = row[startCol - 1]?.ch;
-    if (!prev || prev === " ") break;
-    startCol -= 1;
-  }
-  let endCol = cell.col;
-  while (endCol < entry.cols - 1) {
-    const next = row[endCol + 1]?.ch;
-    if (!next || next === " ") break;
-    endCol += 1;
-  }
-  return { startCol, endCol };
+  return row ? wordRangeIn(row, entry.cols, cell.col) : null;
 }
 
 function pointerCell(entry: Entry, e: MouseEvent): CellCoord {
@@ -1399,22 +1756,8 @@ function serializeSelection(entry: Entry): string {
   return lines.join("\n");
 }
 
-function isPrintable(key: string): boolean {
-  if (key.length !== 1) return false;
-  const code = key.charCodeAt(0);
-  return code >= 0x20 && code !== 0x7f;
-}
-
 function sendKeyEvent(entry: Entry, e: KeyboardEvent): void {
-  const payload: TerminalKeyEvent = {
-    code: e.code,
-    key: e.key,
-    text: isPrintable(e.key) ? e.key : undefined,
-    ctrl: e.ctrlKey,
-    shift: e.shiftKey,
-    alt: e.altKey,
-    meta: e.metaKey,
-  };
+  const payload = keyEventPayload(e);
   invoke("terminal_input", { sessionId: entry.sessionId, event: payload }).catch(
     (err: unknown) => console.error("terminal_input failed", err),
   );
@@ -1482,6 +1825,7 @@ function focusCanvas(entry: Entry): void {
   // Input focus lives on the hidden textarea so IME/composition events
   // reach us; the canvas is purely visual + mouse.
   entry.textarea.focus({ preventScroll: true });
+  reconcileBlink(entry);
 }
 
 // ── Private: resize + layout ──
@@ -1553,6 +1897,7 @@ function fit(entry: Entry): void {
     entry.cols = cols;
     entry.rows = rows;
     entry.grid = reshapeGrid(entry.grid, cols, rows);
+    entry.wrapped = resizeWrapped(entry.wrapped, rows);
   }
   if (entry.canvas.width !== pixelWidth || entry.canvas.height !== pixelHeight) {
     sizeCanvas(entry.canvas, cols, rows, entry.metrics);
@@ -1599,10 +1944,17 @@ function reshapeGrid(
   return next;
 }
 
+function resizeWrapped(prev: boolean[], rows: number): boolean[] {
+  const next = prev.slice(0, rows);
+  while (next.length < rows) next.push(false);
+  return next;
+}
+
 function applyUpdate(entry: Entry, update: GridUpdate): void {
   if (update.totalRows !== entry.totalRows) {
     entry.totalRows = update.totalRows;
     entry.grid = reshapeGrid(entry.grid, entry.cols, update.totalRows);
+    entry.wrapped = resizeWrapped(entry.wrapped, update.totalRows);
   }
   if (update.cols !== entry.cols) {
     // The backend's cols won the race; we rely on the next fit() cycle.
@@ -1613,10 +1965,13 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
 
   const previousCursor = entry.cursor;
   const touchedRows = new Set<number>();
+  const previousSelection = entry.selection;
+  const previousScrollDelta = entry.scrollOffset - entry.selectionScrollOffset;
 
   for (const row of update.rows) {
     if (row.index >= entry.grid.length) continue;
     entry.grid[row.index] = normalizeRow(row.cells, entry.cols);
+    entry.wrapped[row.index] = row.wrapped === true;
     touchedRows.add(row.index);
   }
 
@@ -1633,32 +1988,62 @@ function applyUpdate(entry: Entry, update: GridUpdate): void {
 
   entry.cursor = update.cursor;
   entry.title = update.title;
-  if (entry.scrollOffset !== update.scrollOffset) {
+  const titleTarget = programTitleTarget(entry.sessionId);
+  if (titleTarget !== null && !destroyEpochs.isStale(entry.ownerSessionId, entry.destroyEpoch)) {
+    setTerminalTitle(titleTarget, update.title);
+  }
+  const scrollChanged = entry.scrollOffset !== update.scrollOffset;
+  if (scrollChanged) {
     entry.scrollOffset = update.scrollOffset;
     entry.scrollIndicator.style.display = update.scrollOffset > 0 ? "block" : "none";
   }
   entry.isAltScreen = update.isAltScreen;
   entry.mouseTracking = update.mouseTracking;
+  const viewportMoved = entry.viewportTop !== update.viewportTop;
+  entry.viewportTop = update.viewportTop;
+  entry.reflowEpoch = update.reflowEpoch;
+  syncFindView(entry, viewportMoved, touchedRows);
   syncSelectionToContent(entry);
+
+  if (entry.linkHover) {
+    const first = entry.linkHover.spans[0];
+    const needs = hoverNeedsRefresh({
+      spans: entry.linkHover.spans,
+      chain: first ? rowChain(entry.wrapped, first.row, entry.grid.length) : null,
+      touchedRows: update.rows.map((r) => r.index),
+      scrollChanged,
+      isDragging: entry.isDragging,
+    });
+    if (needs) {
+      const next = entry.lastPointer ? computeLinkHover(entry, entry.lastPointer.cell, entry.lastPointer.ctrl) : null;
+      for (const y of setLinkHover(entry, next)) touchedRows.add(y);
+    }
+  }
+
+  const selectionMoved = entry.selection !== previousSelection || entry.scrollOffset - entry.selectionScrollOffset !== previousScrollDelta;
+  if (selectionMoved) {
+    if (previousSelection) for (const y of selectionRowExtent(previousSelection, previousScrollDelta, entry.rows)) touchedRows.add(y);
+    if (entry.selection) {
+      for (const y of selectionRowExtent(entry.selection, entry.scrollOffset - entry.selectionScrollOffset, entry.rows)) touchedRows.add(y);
+    }
+  }
 
   // The cursor area needs repainting whenever the cursor moves, even if the
   // underlying row did not otherwise change.
   if (
     previousCursor.x !== update.cursor.x ||
     previousCursor.y !== update.cursor.y ||
-    previousCursor.visible !== update.cursor.visible
+    previousCursor.visible !== update.cursor.visible ||
+    previousCursor.shape !== update.cursor.shape ||
+    previousCursor.blink !== update.cursor.blink
   ) {
     touchedRows.add(previousCursor.y);
     touchedRows.add(update.cursor.y);
+    entry.cursorBlink.activity();
   }
 
-  for (const y of touchedRows) {
-    if (y >= 0 && y < entry.rows) paintRow(entry, y);
-  }
-  // `paintRow` overwrites the row entirely, so any selection tint on those
-  // rows needs to be re-applied before the cursor draws on top.
-  paintSelection(entry);
-  paintCursor(entry);
+  repaintRows(entry, touchedRows);
+  reconcileBlink(entry);
 }
 
 function normalizeRow(cells: CellSnapshot[], cols: number): CellSnapshot[] {
@@ -1674,9 +2059,26 @@ function normalizeRow(cells: CellSnapshot[], cols: number): CellSnapshot[] {
 function paintAll(entry: Entry): void {
   entry.ctx.fillStyle = TERM_THEME.background;
   entry.ctx.fillRect(0, 0, entry.canvas.width, entry.canvas.height);
-  for (let y = 0; y < entry.rows; y += 1) paintRow(entry, y);
-  paintSelection(entry);
+  const all: number[] = [];
+  for (let y = 0; y < entry.rows; y += 1) {
+    paintRow(entry, y);
+    all.push(y);
+  }
+  paintOverlays(entry, all);
   paintCursor(entry);
+}
+
+function paintOverlays(entry: Entry, ys: number[]): void {
+  paintFindMatches({ ctx: entry.ctx, metrics: entry.metrics, grid: entry.grid, find: entry.find?.controller ?? null }, ys);
+  paintSelectionRows(entry, ys);
+}
+
+function repaintRows(entry: Entry, ys: Iterable<number>): void {
+  repaintRowsPure(ys, entry.rows, entry.cursor.y, {
+    paintRow: (y) => paintRow(entry, y),
+    paintOverlays: (rows) => paintOverlays(entry, rows),
+    paintCursor: () => paintCursor(entry),
+  });
 }
 
 function paintRow(entry: Entry, y: number): void {
@@ -1693,7 +2095,7 @@ function paintRow(entry: Entry, y: number): void {
 
   for (let x = 0; x < cols; x += 1) {
     const cell = row[x];
-    const span = isWideCell(cell.ch) ? 2 : 1;
+    const span = cellSpan(row, x);
     let bg = rgbaToCss(cell.bg, TERM_THEME.background);
     if (cell.reverse) bg = rgbaToCss(cell.fg, TERM_THEME.foreground);
     if (bg !== TERM_THEME.background) {
@@ -1708,29 +2110,56 @@ function paintRow(entry: Entry, y: number): void {
   for (let x = 0; x < cols; x += 1) {
     const cell = row[x];
     const dxCell = x * metrics.cellWidth;
-    const span = isWideCell(cell.ch) ? 2 : 1;
-    const cellPx = metrics.cellWidth * span;
+    const span = cellSpan(row, x);
 
-    let fg = rgbaToCss(cell.fg, TERM_THEME.foreground);
-    if (cell.reverse) fg = rgbaToCss(cell.bg, TERM_THEME.background);
+    const geometry: CellGeometry = {
+      origin: dxCell,
+      cellWidth: metrics.cellWidth,
+      cellHeight: metrics.cellHeight,
+      baseline: metrics.baseline,
+      thickness: Math.max(1, Math.floor(metrics.cellHeight / 16)),
+      span,
+    };
+    const hovered = !cell.underline && cellInSpans(entry.linkHover?.spans, y, x);
+    const plan = cellPlan(hovered ? { ...cell, underline: true } : cell, geometry, { fg: TERM_THEME.foreground, bg: TERM_THEME.background });
+    ctx.globalAlpha = plan.alpha;
 
-    if (cell.ch && cell.ch !== " ") {
-      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, fg, cell.bold, cell.italic);
+    if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
+      atlas.drawGlyph(ctx, dxCell, dyCell, cell.ch, plan.glyphColor, cell.bold, cell.italic, span);
     }
 
-    if (cell.underline) {
-      ctx.fillStyle = fg;
-      ctx.fillRect(
-        dxCell,
-        dyCell + metrics.baseline + 1,
-        cellPx,
-        Math.max(1, Math.floor(metrics.cellHeight / 16)),
-      );
+    if (plan.underline) {
+      ctx.fillStyle = plan.underlineColor;
+      if (plan.underline.kind === "segments") {
+        for (const seg of plan.underline.segments) ctx.fillRect(dxCell + seg.x, dyCell + seg.y, seg.w, seg.h);
+      } else {
+        ctx.strokeStyle = plan.underlineColor;
+        ctx.lineWidth = geometry.thickness;
+        const offset = geometry.thickness % 2 === 1 ? 0.5 : 0;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(dxCell, dyCell, geometry.cellWidth * geometry.span, geometry.cellHeight);
+        ctx.clip();
+        ctx.beginPath();
+        plan.underline.points.forEach((pt, i) => {
+          const px = dxCell + pt.x;
+          const py = dyCell + pt.y + offset;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // Wezterm emits a blank placeholder in the column right after a
-    // wide cell. Skip it so we do not paint over the right half of the
-    // emoji we just drew.
+    if (plan.strike) {
+      ctx.fillStyle = plan.glyphColor;
+      ctx.fillRect(dxCell + plan.strike.x, dyCell + plan.strike.y, plan.strike.w, plan.strike.h);
+    }
+    ctx.globalAlpha = 1;
+
+    // The snapshot carries an empty continuation cell after a wide cell. Skip it
+    // so we do not paint over the right half of the glyph we just drew.
     if (span === 2) x += 1;
   }
 
@@ -1786,15 +2215,7 @@ function drawImageRuns(entry: Entry, runs: ImageRun[], y: number): void {
 function repaintImageRows(entry: Entry, hash: string): void {
   const rows = entry.rowsByHash.get(hash);
   if (!rows) return;
-  const repainted: number[] = [];
-  for (const y of rows) {
-    if (y >= entry.rows) continue;
-    paintRow(entry, y);
-    repainted.push(y);
-  }
-  if (repainted.length === 0) return;
-  paintSelectionRows(entry, repainted);
-  if (repainted.includes(entry.cursor.y)) paintCursor(entry);
+  repaintRows(entry, rows);
 }
 
 function isAnimationVisible(entry: Entry, hash: string): boolean {
@@ -1817,26 +2238,27 @@ function repaintAnimatedImages(): void {
 }
 
 function paintCursor(entry: Entry): void {
-  if (!entry.cursor.visible) return;
+  if (!entry.cursor.visible || !entry.cursorBlink.visible()) return;
   const { ctx, metrics, cursor, cols, rows } = entry;
   if (cursor.x < 0 || cursor.x >= cols || cursor.y < 0 || cursor.y >= rows) return;
 
-  const dx = cursor.x * metrics.cellWidth;
-  const dy = cursor.y * metrics.cellHeight;
+  const cell = entry.grid[cursor.y]?.[cursor.x] ?? emptyCell();
+  const plan = cursorPlan(cursor.shape ?? "block", cell, cursor.x, cursor.y, metrics);
 
+  const span = cellSpan(entry.grid[cursor.y] ?? [], cursor.x);
   ctx.fillStyle = TERM_THEME.cursor;
-  ctx.fillRect(dx, dy, metrics.cellWidth, metrics.cellHeight);
+  ctx.fillRect(plan.rect.x, plan.rect.y, plan.drawGlyph ? plan.rect.w * span : plan.rect.w, plan.rect.h);
 
-  const cell = entry.grid[cursor.y]?.[cursor.x];
-  if (cell?.ch && cell.ch !== " ") {
+  if (plan.drawGlyph && cell.ch && cell.ch !== " ") {
     entry.atlas.drawGlyph(
       ctx,
-      dx,
-      dy,
+      plan.rect.x,
+      plan.rect.y,
       cell.ch,
       TERM_THEME.cursorAccent,
       cell.bold,
       cell.italic,
+      span,
     );
   }
 }

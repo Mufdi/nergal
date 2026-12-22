@@ -149,6 +149,7 @@ fn a_background_agent_completing_frees_a_working_root() {
 
 fn ctx_with(mock: &Arc<MockDelivery>) -> DaemonContext {
     DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: mock.clone(),

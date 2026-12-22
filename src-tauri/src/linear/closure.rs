@@ -54,6 +54,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use super::writeback::{self, CommentOutcome, WriteField, WritebackRegistry};
+use crate::ctl::commands::integrations::ports::{CreatedComment, LinearApi};
 
 /// A token expires this long after issuance.  Short enough to make replay
 /// implausible; long enough for the async round-trip through the webview.
@@ -62,7 +63,7 @@ pub const TOKEN_TTL: Duration = Duration::from_secs(30);
 /// A confirmed gated-write token.  Scoped to `(issue_id, state_id?, comment?,
 /// close_out)`.  Single-use (destructive `take`) and short-lived (TOKEN_TTL).
 #[derive(Debug)]
-struct GatedToken {
+pub(crate) struct GatedToken {
     issue_id: String,
     /// `None` → state half not selected; skip the state write.
     state_id: Option<String>,
@@ -92,7 +93,7 @@ impl Default for GatedTokenStore {
 
 impl GatedTokenStore {
     /// Issue a new token.  The caller is responsible for validating inputs.
-    fn issue(
+    pub(crate) fn issue(
         &self,
         issue_id: String,
         state_id: Option<String>,
@@ -118,7 +119,7 @@ impl GatedTokenStore {
     /// Consume and return the token — single-use destructive take.
     ///
     /// Returns `Err` if the token is unknown or expired.
-    fn take(&self, token_str: &str) -> Result<GatedToken> {
+    pub(crate) fn take(&self, token_str: &str) -> Result<GatedToken> {
         let mut guard = self
             .tokens
             .lock()
@@ -209,6 +210,80 @@ pub struct GatedWriteResult {
     pub comment: CommentOutcome,
     /// Whether the local close-out (unbind + durable marker) was applied.
     pub closed_out: bool,
+    /// The timestamp stored with the posted comment, which `verify_comment_landed` matches
+    /// against; a later clock read would drift by however long the state write took.
+    #[serde(skip)]
+    pub posted_at: Option<i64>,
+}
+
+pub(crate) fn is_missing_key(message: &str) -> bool {
+    message.contains("no active Linear workspace") || message.contains("no Linear key")
+}
+
+pub(crate) const MAX_COMMENT_LEN: usize = 10_000;
+
+pub(crate) fn checked_comment(comment: &str) -> Result<String, String> {
+    if comment.trim().is_empty() {
+        return Err("comment must not be empty".into());
+    }
+    if comment.chars().count() > MAX_COMMENT_LEN {
+        return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
+    }
+    Ok(sanitize_comment_text(comment))
+}
+
+pub(crate) fn optional_comment(comment: Option<&str>) -> Result<Option<String>, String> {
+    match comment {
+        Some(text) if !text.trim().is_empty() => checked_comment(text).map(Some),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) struct GatedRequest<'a> {
+    pub issue_id: &'a str,
+    pub state_id: Option<&'a str>,
+    pub comment: Option<String>,
+    pub close_out: bool,
+    pub session_id: &'a str,
+}
+
+/// A write that cannot reach Linear or names a state the mirror no longer knows must stop before
+/// the local close-out, which would otherwise unbind a session for a change that never happened.
+fn validate_requested_state(
+    request: &GatedRequest<'_>,
+    db: &crate::db::SharedDb,
+) -> Result<(), String> {
+    let Some(state_id) = request.state_id else {
+        return Ok(());
+    };
+    let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+    let team_id = super::mirror::get_issue_team_id(guard.conn(), request.issue_id)
+        .map_err(|e| format!("{e:#}"))?;
+    super::mirror::validate_state_for_team(guard.conn(), &team_id, state_id)
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// The ctl path has already asked the user, so a token is issued and consumed inside the call
+/// and never leaves it.
+pub(crate) async fn run_gated(
+    request: GatedRequest<'_>,
+    db: &crate::db::SharedDb,
+    registry: &WritebackRegistry,
+    client: &dyn LinearApi,
+) -> Result<GatedWriteResult, String> {
+    if request.state_id.is_some() || request.comment.is_some() {
+        client.ready().await?;
+    }
+    validate_requested_state(&request, db)?;
+    let store = GatedTokenStore::default();
+    let issued = store.issue(
+        request.issue_id.to_string(),
+        request.state_id.map(str::to_string),
+        request.comment,
+        request.close_out,
+    );
+    let tok = store.take(&issued).map_err(|e| format!("{e:#}"))?;
+    execute_token(tok, request.session_id, db, registry, client).await
 }
 
 // ── Tauri commands ──
@@ -224,14 +299,7 @@ pub async fn linear_request_comment_token(
     comment: String,
     store: tauri::State<'_, GatedTokenStore>,
 ) -> Result<String, String> {
-    if comment.trim().is_empty() {
-        return Err("comment must not be empty".into());
-    }
-    const MAX_COMMENT_LEN: usize = 10_000;
-    if comment.chars().count() > MAX_COMMENT_LEN {
-        return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
-    }
-    let sanitized = sanitize_comment_text(&comment);
+    let sanitized = checked_comment(&comment)?;
     Ok(store.issue(issue_id, None, Some(sanitized), false))
 }
 
@@ -252,16 +320,7 @@ pub async fn linear_request_closure_token(
     store: tauri::State<'_, GatedTokenStore>,
 ) -> Result<String, String> {
     // Validate + sanitize the comment before touching the DB.
-    let sanitized_comment = match comment {
-        Some(ref text) if !text.trim().is_empty() => {
-            const MAX_COMMENT_LEN: usize = 10_000;
-            if text.chars().count() > MAX_COMMENT_LEN {
-                return Err(format!("comment exceeds {MAX_COMMENT_LEN}-character limit"));
-            }
-            Some(sanitize_comment_text(text))
-        }
-        _ => None,
-    };
+    let sanitized_comment = optional_comment(comment.as_deref())?;
 
     // Server-side state validation (non-synthetic team membership).
     if let Some(ref sid) = state_id {
@@ -303,7 +362,16 @@ pub async fn linear_execute_gated_write(
 
     let stored = super::load_active_stored_key(&db).await?;
     let client = super::build_client(stored.key);
+    execute_token(tok, &session_id, &db, &registry, &client).await
+}
 
+async fn execute_token(
+    tok: GatedToken,
+    session_id: &str,
+    db: &crate::db::SharedDb,
+    registry: &WritebackRegistry,
+    client: &dyn LinearApi,
+) -> Result<GatedWriteResult, String> {
     // ── 1. State half ──
     let state_outcome = match tok.state_id {
         None => StateOutcome::Skipped,
@@ -349,14 +417,16 @@ pub async fn linear_execute_gated_write(
                         assignee_id: None,
                         cycle_id: None,
                     };
+                    let input = serde_json::to_value(&input).map_err(|e| format!("{e:#}"))?;
                     match client.issue_update(&tok.issue_id, input).await {
-                        Ok(_) => StateOutcome::Ok,
+                        Ok(()) => StateOutcome::Ok,
                         Err(e) => {
                             // Clear provisional record on failure.
                             registry.clear_entry(&tok.issue_id, &WriteField::State);
-                            StateOutcome::Failed {
-                                error: format!("{e:#}"),
+                            if is_missing_key(&e) {
+                                return Err(e);
                             }
+                            StateOutcome::Failed { error: e }
                         }
                     }
                 }
@@ -365,6 +435,7 @@ pub async fn linear_execute_gated_write(
     };
 
     // ── 2. Comment half ──
+    let mut posted_at = None;
     let comment_outcome = match tok.comment {
         None => CommentOutcome::Skipped,
         Some(ref text) => {
@@ -382,8 +453,9 @@ pub async fn linear_execute_gated_write(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
+            posted_at = Some(now_secs);
             match client.comment_create(&tok.issue_id, text).await {
-                Ok(comment_id) => {
+                Ok(CreatedComment { id: comment_id, .. }) => {
                     let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
                     if let Err(e) = super::mirror::upsert_comment(
                         guard.conn(),
@@ -401,7 +473,8 @@ pub async fn linear_execute_gated_write(
                     }
                     CommentOutcome::Posted { id: comment_id }
                 }
-                Err(e) => writeback::classify_comment_error(e),
+                Err(e) if is_missing_key(&e) => return Err(e),
+                Err(e) => writeback::classify_comment_error(anyhow::anyhow!(e)),
             }
         }
     };
@@ -411,14 +484,14 @@ pub async fn linear_execute_gated_write(
         // Unbind the issue from the session regardless of Linear outcomes.
         if let Err(e) = {
             let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-            guard.set_active_linear_issue(&session_id, None)
+            guard.set_active_linear_issue(session_id, None)
         } {
             tracing::warn!(session = %session_id, "linear closure unbind failed: {e:#}");
         }
         // A closed issue is done — drop its pin so it stops re-seeding spawns.
         if let Err(e) = {
             let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
-            guard.remove_pinned_linear_issue(&session_id, &tok.issue_id)
+            guard.remove_pinned_linear_issue(session_id, &tok.issue_id)
         } {
             tracing::warn!(session = %session_id, "linear closure unpin failed: {e:#}");
         }
@@ -442,6 +515,7 @@ pub async fn linear_execute_gated_write(
         state: state_outcome,
         comment: comment_outcome,
         closed_out,
+        posted_at,
     })
 }
 
@@ -625,6 +699,7 @@ mod tests {
             },
             comment: CommentOutcome::Posted { id: "cmt1".into() },
             closed_out: true,
+            posted_at: Some(1),
         };
         let json = serde_json::to_string(&r).unwrap();
         assert!(
@@ -645,6 +720,7 @@ mod tests {
             state: StateOutcome::Skipped,
             comment: CommentOutcome::Skipped,
             closed_out: true,
+            posted_at: None,
         };
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains("\"status\":\"skipped\""), "got: {json}");

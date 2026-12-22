@@ -14,9 +14,12 @@ import {
   browserReloadAction,
   browserSessionForActiveAtom,
   browserToggleModeAction,
+  browserWebviewSupportedAtom,
   type BrowserSlotBbox,
 } from "@/stores/browser";
+import { effectiveRender } from "@/lib/browser/renderBackend";
 import { BrowserPanel } from "./BrowserPanel";
+import { useBrowserChildViews } from "./useBrowserChildViews";
 
 export const DOCK_SLOT_ATTR = "data-browser-dock-slot";
 export const FLOATING_SLOT_ATTR = "data-browser-floating-slot";
@@ -52,6 +55,9 @@ export function BrowserHost() {
   const browserOpenInDock =
     activeTab?.type === "browser" || activePanelView === "browser";
   const shouldShow = mode === "floating" || browserOpenInDock;
+  const supported = useAtomValue(browserWebviewSupportedAtom);
+  const activeBrowserTab = sessionState.tabs.find((t) => t.id === sessionState.activeTabId);
+  const iframeActive = effectiveRender(activeBrowserTab?.render, supported) === "iframe";
 
   const [bbox, setBbox] = useState<BrowserSlotBbox | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -104,6 +110,7 @@ export function BrowserHost() {
   }, [shouldShow, mode]);
 
   const visible = shouldShow && bbox != null;
+  useBrowserChildViews(visible);
 
   // Auto-focus the panel content when the browser becomes VISIBLE (not
   // just shouldShow — shouldShow flips before bbox is set, while the
@@ -120,6 +127,8 @@ export function BrowserHost() {
     if (!visible) wasShownRef.current = false;
   }, [visible]);
 
+  // Iframe fallback only: a native page reports its keys through the GTK key filter
+  // (`browser:child-key`, see useBrowserChildViews).
   // Reserved shortcuts (Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+0, …) live as
   // Tauri OS-level globals so the runtime intercepts them BEFORE the cross-
   // origin iframe traps the keystroke — that's the only way these chords reach
@@ -138,7 +147,7 @@ export function BrowserHost() {
   //     it swallowed the panel's own Ctrl+Tab / Ctrl+W (cycle/close right-panel
   //     tabs) while the browser merely stayed open in the dock.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !iframeActive) return;
     let windowFocused = true;
     let registered = false;
     let unlistenWindow: (() => void) | null = null;
@@ -174,7 +183,7 @@ export function BrowserHost() {
         void invoke("browser_unregister_shortcuts").catch(() => {});
       unlistenWindow?.();
     };
-  }, [visible]);
+  }, [visible, iframeActive]);
 
   // Dispatch reserved-shortcut events to the matching atom action. Stays
   // mounted across visibility flips so we don't miss events emitted while

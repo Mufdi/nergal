@@ -54,6 +54,28 @@ pub fn map_event(event: &TerminalKeyEvent) -> Option<(KeyCode, Modifiers)> {
         return Some((KeyCode::Char('w'), Modifiers::CTRL));
     }
 
+    // With Num Lock off the browser reports a keypad code whose `key` names the navigation key it
+    // acts as; the text fallback below would otherwise write the first letter of that name.
+    if event.code.starts_with("Numpad") && event.code != "NumpadEnter" {
+        let nav = match event.key.as_str() {
+            "Home" => Some(KeyCode::Home),
+            "End" => Some(KeyCode::End),
+            "ArrowUp" => Some(KeyCode::UpArrow),
+            "ArrowDown" => Some(KeyCode::DownArrow),
+            "ArrowLeft" => Some(KeyCode::LeftArrow),
+            "ArrowRight" => Some(KeyCode::RightArrow),
+            "PageUp" => Some(KeyCode::PageUp),
+            "PageDown" => Some(KeyCode::PageDown),
+            "Insert" => Some(KeyCode::Insert),
+            "Delete" => Some(KeyCode::Delete),
+            "Clear" => return None,
+            _ => None,
+        };
+        if let Some(key) = nav {
+            return Some((key, mods));
+        }
+    }
+
     // Physical key mappings first — these must not be shadowed by `text`
     // because some of them (Backspace, Enter) carry no printable `key`.
     let key = match event.code.as_str() {
@@ -223,5 +245,39 @@ mod tests {
         // `Char('D')` to the PTY.
         let e = evt("BracketRight", "Dead");
         assert!(map_event(&e).is_none());
+    }
+
+    #[test]
+    fn keypad_keys_with_num_lock_off_map_to_the_navigation_key_they_type() {
+        let cases = [
+            ("Numpad7", "Home", KeyCode::Home),
+            ("Numpad1", "End", KeyCode::End),
+            ("Numpad9", "PageUp", KeyCode::PageUp),
+            ("Numpad3", "PageDown", KeyCode::PageDown),
+            ("Numpad0", "Insert", KeyCode::Insert),
+            ("NumpadDecimal", "Delete", KeyCode::Delete),
+            ("Numpad8", "ArrowUp", KeyCode::UpArrow),
+            ("Numpad2", "ArrowDown", KeyCode::DownArrow),
+            ("Numpad4", "ArrowLeft", KeyCode::LeftArrow),
+            ("Numpad6", "ArrowRight", KeyCode::RightArrow),
+        ];
+        for (code, key, want) in cases {
+            assert_eq!(
+                map_event(&evt(code, key)).map(|(k, _)| k),
+                Some(want),
+                "{code} typed {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn keypad_five_with_num_lock_off_maps_to_nothing() {
+        assert_eq!(map_event(&evt("Numpad5", "Clear")), None);
+    }
+
+    #[test]
+    fn keypad_digit_with_num_lock_on_stays_text() {
+        let (kc, _) = map_event(&evt("Numpad1", "1")).unwrap();
+        assert_eq!(kc, KeyCode::Char('1'));
     }
 }

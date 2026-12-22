@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { configAtom, settingsRequestedSectionAtom } from "@/stores/config";
+import {
+  configAtom,
+  configBaselineAtom,
+  consumeSettingsSectionRequestAtom,
+  settingsFocusOnOpenAtom,
+  settingsSectionRequestAtom,
+} from "@/stores/config";
+import { changedConfigKeys } from "@/lib/configMerge";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableAgentsAtom, type AgentDetection } from "@/stores/agent";
 import { invoke } from "@/lib/tauri";
@@ -29,7 +36,7 @@ import remarkGfm from "remark-gfm";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { toastsAtom } from "@/stores/toast";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { relaunchAfterFlush } from "@/lib/relaunchApp";
 import { HexColorPicker } from "react-colorful";
 import { scratchpadPathAtom, reloadTabsFromBackend } from "@/stores/scratchpad";
 import {
@@ -1066,7 +1073,7 @@ type NotificationLevelValue = NonNullable<Config["notification_level"]>;
 
 const NOTIFICATION_LEVEL_OPTIONS = [
   { value: "all", label: "All" },
-  { value: "waiting", label: "Only when an agent waits for you" },
+  { value: "waiting", label: "Agent waits or a program notifies" },
   { value: "none", label: "None" },
 ];
 
@@ -2151,7 +2158,7 @@ function NotificationsSection({
           options={NOTIFICATION_LEVEL_OPTIONS}
         />
         <p className="text-xs text-muted-foreground">
-          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". Applies immediately.
+          Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". "Agent waits or a program notifies" also lets a program running in any shell notify. Applies immediately.
         </p>
       </div>
     </div>
@@ -2379,7 +2386,7 @@ function AboutSection({ appVersion }: { appVersion: string }) {
 
   async function handleRelaunch() {
     try {
-      await relaunch();
+      await relaunchAfterFlush();
     } catch (err) {
       console.error("[about] relaunch failed:", err);
     }
@@ -2960,14 +2967,18 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   // Deep-link into a section when a caller requested one (e.g. the update
   // toast's "Open About"). Consume the request so a later plain open lands on
   // whatever section the user last viewed.
-  const requestedSection = useAtomValue(settingsRequestedSectionAtom);
-  const clearRequestedSection = useSetAtom(settingsRequestedSectionAtom);
+  const requestedSection = useAtomValue(settingsSectionRequestAtom);
+  const focusOnOpen = useAtomValue(settingsFocusOnOpenAtom);
+  const setFocusOnOpen = useSetAtom(settingsFocusOnOpenAtom);
   useEffect(() => {
-    if (open && requestedSection) {
-      setActiveSection(requestedSection as SectionId);
-      clearRequestedSection(null);
-    }
-  }, [open, requestedSection, clearRequestedSection]);
+    if (!open) setFocusOnOpen(true);
+  }, [open, setFocusOnOpen]);
+  const consumeRequestedSection = useSetAtom(consumeSettingsSectionRequestAtom);
+  useEffect(() => {
+    if (!open || !requestedSection) return;
+    const section = consumeRequestedSection();
+    if (section) setActiveSection(section as SectionId);
+  }, [open, requestedSection, consumeRequestedSection]);
 
   const FOCUSABLE_SELECTOR =
     'input:not([type="hidden"]):not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), [role="combobox"]:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), textarea:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), button:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"])';
@@ -3356,7 +3367,12 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   }
 
   function handleSave() {
-    invoke("save_config", { config }).catch(() => {});
+    const changed = changedConfigKeys(config, appStore.get(configBaselineAtom));
+    if (Object.keys(changed).length > 0) {
+      invoke("save_config", { config: changed })
+        .then(() => appStore.set(configBaselineAtom, (prev) => ({ ...prev, ...changed })))
+        .catch(() => {});
+    }
     // Per-workspace OpenSpec override rides the same Save (it lives in the DB,
     // not the global config). Skip a no-op write; match-default clears it.
     const od = appStore.get(openspecDirDraftAtom);
@@ -3400,7 +3416,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl h-[640px]">
+      <DialogContent className="sm:max-w-3xl h-[640px]" initialFocus={focusOnOpen}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>

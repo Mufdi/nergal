@@ -1,6 +1,7 @@
+import { paletteEnterAction, paletteInputTakesFocus, paletteKeyAction } from "./paletteKeys";
 import { useState, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { commandPaletteOpenAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
+import { commandPaletteOpenAtom, paletteArmedAtom, resolvedShortcutsAtom, focusZoneAtom, type ShortcutAction } from "@/stores/shortcuts";
 import { formatKeyParts, chordContinuation } from "@/lib/keymap";
 import * as terminalService from "@/components/terminal/terminalService";
 import { activeSessionIdAtom } from "@/stores/workspace";
@@ -12,6 +13,8 @@ import { Search } from "lucide-react";
 export function CommandPalette() {
   const isOpen = useAtomValue(commandPaletteOpenAtom);
   const setOpen = useSetAtom(commandPaletteOpenAtom);
+  const armed = useAtomValue(paletteArmedAtom);
+  const setArmed = useSetAtom(paletteArmedAtom);
   const registry = useAtomValue(resolvedShortcutsAtom);
   const templates = useAtomValue(obsidianTemplatesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
@@ -26,16 +29,24 @@ export function CommandPalette() {
     if (isOpen) {
       setQuery("");
       setSelectedIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
+    } else {
+      setArmed(true);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (paletteInputTakesFocus(isOpen, armed)) requestAnimationFrame(() => inputRef.current?.focus());
+  }, [isOpen, armed]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     function handleKeyDown(e: KeyboardEvent) {
+      const action = paletteKeyAction(e.key, armed);
+      if (action === "ignore") return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         // Dismissing the palette returns focus to the terminal prompt.
         setOpen(false);
         setFocusZone("terminal");
@@ -54,24 +65,32 @@ export function CommandPalette() {
       }
       if (e.key === "Enter") {
         e.preventDefault();
-        // selectedIndex tracks the grouped render order, not registry order —
-        // index the same flat list the render walks (orderedActions), else the
-        // highlighted row and the fired action desync across categories.
-        const action = orderedActions[selectedIndex];
-        if (action) {
-          setOpen(false);
-          action.handler();
-          return;
-        }
-        const template = filteredTemplates[selectedIndex - orderedActions.length];
-        if (template) void sendTemplate(template);
+        paletteEnterAction(armed, () => {
+          // selectedIndex tracks the grouped render order, not registry order —
+          // index the same flat list the render walks (orderedActions), else the
+          // highlighted row and the fired action desync across categories.
+          const action = orderedActions[selectedIndex];
+          if (action) {
+            setOpen(false);
+            action.handler();
+            return;
+          }
+          const template = filteredTemplates[selectedIndex - orderedActions.length];
+          if (template) void sendTemplate(template);
+        });
         return;
       }
     }
 
+    // The terminal textarea forwards Escape to the PTY from its own listener, so an
+    // agent-opened palette has to take it in the capture phase before it gets there.
+    if (!armed) {
+      window.addEventListener("keydown", handleKeyDown, { capture: true });
+      return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
+    }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, selectedIndex, query, templates]);
+  }, [isOpen, selectedIndex, query, templates, armed]);
 
   useEffect(() => {
     if (!isOpen || !listRef.current) return;
@@ -160,6 +179,7 @@ export function CommandPalette() {
 
   return (
     <div
+      data-nergal-overlay=""
       className="fixed inset-0 z-50 flex justify-center pt-[20vh]"
       onClick={() => {
         setOpen(false);
@@ -167,7 +187,7 @@ export function CommandPalette() {
         requestAnimationFrame(() => terminalService.focusActive());
       }}
     >
-      <div className="fixed inset-0 bg-scrim nergal-blur-md" />
+      <div data-nergal-overlay="" className="fixed inset-0 bg-scrim nergal-blur-md" />
       <div
         className="nergal-glow relative z-10 w-full max-w-lg rounded-lg border-2 border-primary bg-card shadow-lg max-h-[70vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -176,6 +196,7 @@ export function CommandPalette() {
           <Search className="size-4 text-muted-foreground shrink-0" />
           <input
             ref={inputRef}
+            onFocus={() => setArmed(true)}
             type="text"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}

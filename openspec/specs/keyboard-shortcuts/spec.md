@@ -145,7 +145,7 @@ The system SHALL provide shortcuts for navigating and managing tabs in the right
 - **THEN** the most recently closed tab reopens
 
 ### Requirement: Panel opening shortcuts
-Daily surfaces SHALL keep `Ctrl+Shift+letter` (mnemonic = initial): `P` plan, `G` git, `D` diff, `F` files, `S` spec, `K` file picker, `T` reopen last closed, `H` toggle annotation mode, `R` revise/resolve/apply (contextual), `B` right panel, `O` Obsidian panel (was `Ctrl+Shift+Q`; keeps the `obsidianEnabledAtom` gate). Long-tail surfaces SHALL move to the leader layer: `leader a` activity drawer, `leader b` browser, `leader c` ClickUp, `leader l` Linear, `leader o` ports popover, `leader x` cross-session, `leader s` scratchpad, `leader d` annotations drawer, `leader 0` zen (expand active panel). The system MUST NOT bind `Ctrl+Shift+U` (IBus), `Ctrl+Shift+C` (terminal copy), or `Ctrl+Shift+A`/`Ctrl+Shift+E` (OpenCode select-line).
+Daily surfaces SHALL keep `Ctrl+Shift+letter` (mnemonic = initial): `P` plan, `G` git, `D` diff, `S` spec, `K` file picker, `T` reopen last closed, `H` toggle annotation mode, `R` revise/resolve/apply (contextual), `B` right panel, `O` Obsidian panel (was `Ctrl+Shift+Q`; keeps the `obsidianEnabledAtom` gate). Long-tail surfaces SHALL move to the leader layer: `leader a` activity drawer, `leader b` browser, `leader c` ClickUp, `leader l` Linear, `leader o` ports popover, `leader x` cross-session, `leader s` scratchpad, `leader d` annotations drawer, `leader 0` zen (expand active panel), `leader Shift+F` files panel (moved from `Ctrl+Shift+F`, which now opens the in-terminal find bar). The system MUST NOT bind `Ctrl+Shift+U` (IBus), `Ctrl+Shift+C` (terminal copy), or `Ctrl+Shift+A`/`Ctrl+Shift+E` (OpenCode select-line).
 
 #### Scenario: Integration panel via leader
 - **WHEN** the user presses `Ctrl+Space` then `l`
@@ -154,6 +154,14 @@ Daily surfaces SHALL keep `Ctrl+Shift+letter` (mnemonic = initial): `P` plan, `G
 #### Scenario: Zen via leader 0
 - **WHEN** a panel is active and the user presses `Ctrl+Space` then `0`
 - **THEN** the active panel expands to Zen (same contextual routing as the old `Ctrl+Shift+0`)
+
+#### Scenario: Files panel via leader
+- **WHEN** the user presses `Ctrl+Space` then `Shift+F`
+- **THEN** the Files panel toggles, as `Ctrl+Shift+F` did before
+
+#### Scenario: Ctrl+Shift+F no longer opens Files
+- **WHEN** the user presses `Ctrl+Shift+F` while the Files panel is closed
+- **THEN** the Files panel stays closed and the find bar opens over the focused terminal
 
 ### Requirement: Action shortcuts
 The system SHALL provide: `Ctrl+Shift+Enter` Ship (was `Ctrl+Shift+Y`), `leader p` push, `leader m` complete merge, `leader r` rename branch, `leader q` Obsidian quick capture, `leader v` vault search, `leader n` new session, `leader w` close session (soft-close), `leader Shift+W` add workspace, `leader e` open in IDE, `leader t` clear completed tasks. The stale `Ctrl+Shift+M` (merge modal) and `Ctrl+Shift+C` (commit modal) bindings no longer exist (merge/commit live in the Git panel; `Ctrl+Shift+C` is never-bind).
@@ -495,3 +503,80 @@ The system SHALL provide the rebindable action `focus-panel` ("Focus Right Panel
 #### Scenario: No duplicate binding
 - **WHEN** the registry is scanned for equal code and modifier combos
 - **THEN** `focus-panel` shares its combo with no other action
+
+### Requirement: Every shortcut action is classified for agent control
+
+Every action in the shortcut registry (`src/stores/shortcuts.ts`) SHALL have exactly one row in the agent control classification table (`ui.action`), and the coverage ledger SHALL cover it. A row SHALL state whether the action is runnable by an agent, and whether it is destructive. A developer who adds, renames or removes a shortcut action SHALL update the table in the same change. A test SHALL fail when the registry and the table differ, and SHALL print the missing or extra id with the remediation `Fix: add a row to ctl/commands/ui_actions.rs and an entry to ctl/coverage.rs`. This requirement adds no keybinding and changes no key.
+
+#### Scenario: New shortcut without a row
+
+- **GIVEN** a developer adds the action `open-foo` to the shortcut registry
+- **WHEN** the test suite runs
+- **THEN** the classification test SHALL fail and name `open-foo`
+
+#### Scenario: Removed shortcut leaves a row
+
+- **GIVEN** a developer removes the action `rename-branch` from the registry
+- **WHEN** the test suite runs
+- **THEN** the classification test SHALL fail and name `rename-branch` as extra
+
+#### Scenario: Palette-only action is classified too
+
+- **GIVEN** the key-less action `provider-status-claude`
+- **WHEN** the test suite runs
+- **THEN** it SHALL have a row, and it SHALL be runnable and not destructive
+
+### Requirement: One keymap validator serves the editor and agent control
+
+The Settings keymap editor and the ctl command `keymap.set` SHALL validate a binding with the same function. The function SHALL keep returning `{ok:true}` for a valid binding, and an invalid one SHALL carry a kind (`invalid`, `reserved`, `collision`) and, for a collision, the id of the action that holds the keys, so a caller can name it. The locked check SHALL stay with the caller (the editor hides Rebind, the ctl handler checks the locked ids). The editor SHALL show the same messages as before and its existing tests SHALL pass unchanged. A binding that the editor refuses SHALL be refused by `keymap.set`, and the reverse.
+
+#### Scenario: Editor and command agree on a collision
+
+- **GIVEN** `focus-worktree-gate` uses `leader g`
+- **WHEN** the editor records `leader g` for `open-files`, and separately an agent runs `nergal ctl keymap.set action=open-files keys="leader g"`
+- **THEN** both SHALL be refused, and the message of each SHALL name `focus-worktree-gate`
+
+#### Scenario: Editor and command agree on a bare global key
+
+- **WHEN** the editor records a plain `g` as a global shortcut, and separately an agent runs `nergal ctl keymap.set action=open-git keys=g`
+- **THEN** both SHALL be refused as invalid
+
+#### Scenario: Locked shortcut
+
+- **WHEN** an agent runs `nergal ctl keymap.set action=session-3 keys=ctrl+alt+y`
+- **THEN** the call SHALL be refused as locked and the editor SHALL show no Rebind button for `session-3`
+
+#### Scenario: A binding equal to the default removes the override
+
+- **GIVEN** `open-git` has an override
+- **WHEN** the editor or `keymap.set` records the default keys of `open-git`
+- **THEN** `keymap_overrides` SHALL no longer hold `open-git`
+
+### Requirement: In-terminal search shortcut
+The registry entry `terminal-find` SHALL be bound to the global `Ctrl+Shift+F`, matched by `event.code` `KeyF`, in every focus zone and in both ownership modes. The handler SHALL open the find bar over a terminal: the quake shell when the quake zone holds focus, otherwise the terminal of the focused center pane. When focus is outside a terminal, the handler SHALL first move focus to that terminal (zone `terminal`), then open the bar with its input focused. With no live terminal to search, the handler SHALL do nothing. The binding SHALL be rebindable like other global entries. The Files panel entry `open-files` SHALL move to `leader Shift+F`, and no other registry entry SHALL use either combo.
+
+#### Scenario: Open the find bar from the terminal zone
+- **GIVEN** the terminal zone holds focus with a live agent terminal
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** a find bar SHALL appear over that terminal with its input focused
+
+#### Scenario: Open the find bar from another zone
+- **GIVEN** the right panel holds focus and the focused pane has a live terminal
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** the focus zone SHALL become `terminal`
+- **AND** the find bar SHALL open over the focused pane's terminal
+
+#### Scenario: Open the find bar in the quake shell
+- **GIVEN** the quake overlay is open with a shell and the quake zone holds focus
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** the find bar SHALL appear over the quake shell, not over the center terminal
+
+#### Scenario: No terminal, no effect
+- **GIVEN** the focused pane has no live terminal
+- **WHEN** the user presses `Ctrl+Shift+F`
+- **THEN** nothing SHALL open and no error SHALL show
+
+#### Scenario: No collision
+- **WHEN** the registry loads
+- **THEN** `Ctrl+Shift+F` SHALL map to exactly one entry, `terminal-find`
+- **AND** `leader Shift+F` SHALL map to exactly one entry, `open-files`

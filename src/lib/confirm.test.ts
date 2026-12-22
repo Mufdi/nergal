@@ -1,17 +1,48 @@
 import { describe, it, expect } from "vitest";
-import { confirm, resolveConfirm, getActiveConfirm, enterKeyConfirms } from "@/lib/confirm";
+import { confirm, resolveConfirm, getActiveConfirm, confirmKeyAction } from "@/lib/confirm";
 
-describe("enterKeyConfirms (D5 anti-stray-Enter)", () => {
-  it("defaults to true when enterConfirms is unset — every existing caller is unaffected", () => {
-    expect(enterKeyConfirms({ title: "t" })).toBe(true);
+describe("confirmKeyAction (Enter inside the dialog)", () => {
+  it("default opts: Enter confirms when unlocked and does nothing while locked", () => {
+    expect(confirmKeyAction({ title: "t" }, false, false)).toBe("confirm");
+    expect(confirmKeyAction({ title: "t" }, false, true)).toBe("none");
   });
 
-  it("is true when enterConfirms is explicitly true", () => {
-    expect(enterKeyConfirms({ title: "t", enterConfirms: true })).toBe(true);
+  it("enterConfirms true behaves like the default", () => {
+    const opts = { title: "t", enterConfirms: true };
+    expect(confirmKeyAction(opts, false, false)).toBe("confirm");
+    expect(confirmKeyAction(opts, false, true)).toBe("none");
   });
 
-  it("is false when enterConfirms is explicitly false (the deep-link variant)", () => {
-    expect(enterKeyConfirms({ title: "t", enterConfirms: false })).toBe(false);
+  it("a stray Enter does not confirm the external dialog", () => {
+    const opts = { title: "t", enterConfirms: false };
+    expect(confirmKeyAction(opts, false, false)).toBe("none");
+    expect(confirmKeyAction(opts, false, true)).toBe("none");
+  });
+
+  it("Ctrl+Enter confirms with any options when unlocked and does nothing when locked", () => {
+    for (const enterConfirms of [undefined, true, false]) {
+      const opts = { title: "t", enterConfirms };
+      expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+      expect(confirmKeyAction(opts, true, true)).toBe("none");
+    }
+  });
+
+  it("Ctrl+Enter allows and Enter alone does not", () => {
+    const opts = { title: "t", enterConfirms: false, confirmDelayMs: 700 };
+    expect(confirmKeyAction(opts, false, false)).toBe("none");
+    expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+  });
+
+  it("Ctrl+Enter does nothing while Allow is locked", () => {
+    const opts = { title: "t", enterConfirms: false, confirmDelayMs: 700 };
+    expect(confirmKeyAction(opts, true, true)).toBe("none");
+    expect(confirmKeyAction(opts, false, true)).toBe("none");
+  });
+
+  it("Ctrl+Enter confirms the external dialog", () => {
+    const opts = { title: "t", enterConfirms: false };
+    expect(confirmKeyAction(opts, true, false)).toBe("confirm");
+    expect(confirmKeyAction(opts, false, false)).toBe("none");
   });
 });
 
@@ -31,6 +62,41 @@ describe("confirm() queue", () => {
 
     resolveConfirm(false);
     expect(await second).toBe(false);
+    expect(getActiveConfirm()).toBeNull();
+  });
+});
+
+describe("confirm() abort signal", () => {
+  it("aborting a queued confirm removes it and resolves false without touching the active one", async () => {
+    const first = confirm({ title: "first" });
+    const controller = new AbortController();
+    const queued = confirm({ title: "queued", signal: controller.signal });
+    const third = confirm({ title: "third" });
+
+    controller.abort();
+    expect(await queued).toBe(false);
+    expect(getActiveConfirm()?.opts.title).toBe("first");
+
+    resolveConfirm(true);
+    expect(await first).toBe(true);
+    expect(getActiveConfirm()?.opts.title).toBe("third");
+
+    resolveConfirm(true);
+    expect(await third).toBe(true);
+    expect(getActiveConfirm()).toBeNull();
+  });
+
+  it("aborting the active confirm resolves false and shows the next one", async () => {
+    const controller = new AbortController();
+    const active = confirm({ title: "active", signal: controller.signal });
+    const next = confirm({ title: "next" });
+
+    controller.abort();
+    expect(await active).toBe(false);
+    expect(getActiveConfirm()?.opts.title).toBe("next");
+
+    resolveConfirm(true);
+    expect(await next).toBe(true);
     expect(getActiveConfirm()).toBeNull();
   });
 });

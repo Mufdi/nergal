@@ -21,6 +21,7 @@ import {
   ScrollText,
   Globe,
   MessagesSquare,
+  Bot,
   MoreHorizontal,
   Pin,
   X,
@@ -47,6 +48,7 @@ const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; classNa
   "linear-issue": LinearIcon,
   "linear-vault-issue": ObsidianIcon,
   crosssession: MessagesSquare,
+  agentactivity: Bot,
 };
 
 export function TabBar() {
@@ -200,7 +202,7 @@ export function TabBar() {
                 className="fixed inset-0 z-40"
                 onClick={() => setDropdownOpen(false)}
               />
-              <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-border bg-card py-1 shadow-lg">
+              <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-border bg-card py-1 shadow-lg">
                 {tabs.map((tab) => {
                   const Icon = TAB_ICONS[tab.type];
                   return (

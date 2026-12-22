@@ -129,4 +129,44 @@ impl Database {
             .collect();
         Ok(rows)
     }
+
+    /// Counts by a literal key prefix: `%`, `_` and `\` in the prefix match themselves.
+    pub fn count_spec_annotations_under(&self, prefix: &str) -> Result<Vec<(String, i64)>> {
+        let escaped = prefix
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let mut stmt = self.conn.prepare(
+            "SELECT spec_key, COUNT(*) FROM spec_annotations WHERE spec_key LIKE ?1 ESCAPE '\\' GROUP BY spec_key",
+        )?;
+        let rows = stmt
+            .query_map([format!("{escaped}%")], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(rows)
+    }
+
+    pub fn annotation_session(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT session_id FROM annotations WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn spec_annotation_key(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT spec_key FROM spec_annotations WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
 }

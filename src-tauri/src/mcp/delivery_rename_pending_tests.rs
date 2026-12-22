@@ -147,3 +147,31 @@ fn the_delivered_name_is_the_latest_stored_one() {
     mock.settle(true);
     assert!(!flag(&db, "rp-latest"));
 }
+
+#[test]
+fn a_failed_submit_a_blocked_drain_or_a_teardown_keeps_the_pending_flag() {
+    let agents = agents();
+
+    let (db, mock) = (
+        db_pending("rp-all-fail", "later", true),
+        MockDelivery::new(false),
+    );
+    armed_after_first_stop(&agents, "rp-all-fail");
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "rp-all-fail"), 1);
+    mock.settle(false);
+    assert!(flag(&db, "rp-all-fail"), "failed submit");
+
+    let (db, mock) = (
+        db_pending("rp-all-block", "later", true),
+        MockDelivery::new(false),
+    );
+    armed_after_first_stop(&agents, "rp-all-block");
+    mock.set_draft_clean(false);
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "rp-all-block"), 0);
+    assert!(flag(&db, "rp-all-block"), "blocked drain");
+
+    let db = db_pending("rp-all-kill", "later", true);
+    armed_after_first_stop(&agents, "rp-all-kill");
+    agents.disarm_launch_rename("rp-all-kill");
+    assert!(flag(&db, "rp-all-kill"), "teardown");
+}

@@ -1,7 +1,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use super::types::{CellSnapshot, CursorSnapshot, GridRow, GridSnapshot, GridUpdate, ImageRun};
+use super::types::{
+    CellSnapshot, CursorSnapshot, CursorStyle, GridRow, GridSnapshot, GridUpdate, ImageRun,
+};
 
 /// Keeps track of the last emitted state so subsequent [`GridDiffer::compute_update`]
 /// calls can return only the rows that actually changed. This is the core of
@@ -11,6 +13,8 @@ pub struct GridDiffer {
     last_cursor: Option<CursorSnapshot>,
     last_title: Option<String>,
     last_mouse_tracking: Option<bool>,
+    last_viewport_top: Option<i64>,
+    last_reflow_epoch: Option<u64>,
     emitted_first: bool,
 }
 
@@ -21,6 +25,8 @@ impl GridDiffer {
             last_cursor: None,
             last_title: None,
             last_mouse_tracking: None,
+            last_viewport_top: None,
+            last_reflow_epoch: None,
             emitted_first: false,
         }
     }
@@ -33,6 +39,8 @@ impl GridDiffer {
         self.last_cursor = None;
         self.last_title = None;
         self.last_mouse_tracking = None;
+        self.last_viewport_top = None;
+        self.last_reflow_epoch = None;
         self.emitted_first = false;
     }
 
@@ -51,7 +59,8 @@ impl GridDiffer {
 
         for (index, row) in snapshot.rows.iter().enumerate() {
             let runs = snapshot.images.get(index).map_or(&[][..], Vec::as_slice);
-            let hash = hash_row(row, runs);
+            let wrapped = snapshot.wrapped.get(index).copied().unwrap_or(false);
+            let hash = hash_row(row, runs, wrapped);
             let was_different = !self.emitted_first || self.row_hashes[index] != hash;
             if was_different {
                 self.row_hashes[index] = hash;
@@ -59,6 +68,7 @@ impl GridDiffer {
                     index,
                     cells: row.clone(),
                     images: runs.to_vec(),
+                    wrapped,
                 });
             }
         }
@@ -67,8 +77,13 @@ impl GridDiffer {
         let title_changed = self.last_title != snapshot.title;
         let mouse_tracking_changed = self.last_mouse_tracking != Some(snapshot.mouse_tracking);
 
+        let viewport_changed = self.last_viewport_top != Some(snapshot.viewport_top);
+        let reflow_changed = self.last_reflow_epoch != Some(snapshot.reflow_epoch);
+
         if !self.emitted_first
             || !changed_rows.is_empty()
+            || viewport_changed
+            || reflow_changed
             || cursor_changed
             || title_changed
             || mouse_tracking_changed
@@ -76,6 +91,8 @@ impl GridDiffer {
             self.last_cursor = Some(snapshot.cursor);
             self.last_title = snapshot.title.clone();
             self.last_mouse_tracking = Some(snapshot.mouse_tracking);
+            self.last_viewport_top = Some(snapshot.viewport_top);
+            self.last_reflow_epoch = Some(snapshot.reflow_epoch);
             self.emitted_first = true;
             Some(GridUpdate {
                 session_id: session_id.to_owned(),
@@ -87,6 +104,8 @@ impl GridDiffer {
                 scroll_offset: snapshot.scroll_offset,
                 is_alt_screen: snapshot.is_alt_screen,
                 mouse_tracking: snapshot.mouse_tracking,
+                viewport_top: snapshot.viewport_top,
+                reflow_epoch: snapshot.reflow_epoch,
             })
         } else {
             None
@@ -100,10 +119,11 @@ impl Default for GridDiffer {
     }
 }
 
-fn hash_row(row: &[CellSnapshot], runs: &[ImageRun]) -> u64 {
+fn hash_row(row: &[CellSnapshot], runs: &[ImageRun], wrapped: bool) -> u64 {
     let mut hasher = DefaultHasher::new();
     row.hash(&mut hasher);
     runs.hash(&mut hasher);
+    wrapped.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -134,6 +154,11 @@ impl Hash for CellSnapshot {
         self.underline.hash(state);
         self.reverse.hash(state);
         self.hyperlink.hash(state);
+        self.dim.hash(state);
+        self.strike.hash(state);
+        self.hidden.hash(state);
+        self.underline_style.hash(state);
+        self.underline_color.hash(state);
     }
 }
 
@@ -149,12 +174,17 @@ mod tests {
                 x: cursor_x,
                 y: 0,
                 visible: true,
+                shape: CursorStyle::Block,
+                blink: false,
             },
             title: None,
             scroll_offset: 0,
             is_alt_screen: false,
             mouse_tracking: false,
             images: vec![],
+            wrapped: vec![],
+            viewport_top: 0,
+            reflow_epoch: 0,
         }
     }
 
@@ -216,6 +246,52 @@ mod tests {
     }
 
     #[test]
+    fn attribute_only_change_re_emits_the_row() {
+        let mut differ = GridDiffer::new();
+        differ.compute_update("s1", &snapshot(vec![row("A", 3), row("b", 3)], 0));
+        let mut next = snapshot(vec![row("A", 3), row("b", 3)], 0);
+        next.rows[0][0].dim = true;
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("dim change must emit");
+        let indexes: Vec<usize> = update.rows.iter().map(|r| r.index).collect();
+        assert_eq!(indexes, [0]);
+    }
+
+    #[test]
+    fn underline_color_change_re_emits_the_row() {
+        let mut differ = GridDiffer::new();
+        let mut first = snapshot(vec![row("A", 3)], 0);
+        first.rows[0][0].underline = true;
+        first.rows[0][0].underline_color = Some([255, 0, 0, 255]);
+        differ.compute_update("s1", &first);
+        let mut next = first.clone();
+        next.rows[0][0].underline_color = Some([0, 0, 255, 255]);
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("underline color change must emit");
+        assert_eq!(update.rows.len(), 1);
+        assert_eq!(
+            update.rows[0].cells[0].underline_color,
+            Some([0, 0, 255, 255])
+        );
+    }
+
+    #[test]
+    fn a_cursor_shape_change_alone_re_emits_with_the_new_shape() {
+        let mut differ = GridDiffer::new();
+        let base = snapshot(vec![row("a", 5)], 1);
+        differ.compute_update("s1", &base);
+        let mut next = base.clone();
+        next.cursor.shape = CursorStyle::Bar;
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("shape-only change must emit");
+        assert!(update.rows.is_empty());
+        assert_eq!(update.cursor.shape, CursorStyle::Bar);
+    }
+
+    #[test]
     fn invalidate_forces_full_resend() {
         let mut differ = GridDiffer::new();
         let snap = snapshot(vec![row("a", 5)], 1);
@@ -239,6 +315,21 @@ mod tests {
         assert_eq!(update.rows.len(), 3);
         assert_eq!(update.total_rows, 3);
     }
+
+    #[test]
+    fn flag_change_alone_re_sends_the_row() {
+        let mut differ = GridDiffer::new();
+        let mut snap = snapshot(vec![row("abc", 5), row("d", 5)], 0);
+        snap.wrapped = vec![false, false];
+        differ.compute_update("s1", &snap);
+        let mut next = snap.clone();
+        next.wrapped = vec![true, false];
+        let update = differ
+            .compute_update("s1", &next)
+            .expect("wrapped flip must emit");
+        let flags: Vec<(usize, bool)> = update.rows.iter().map(|r| (r.index, r.wrapped)).collect();
+        assert_eq!(flags, [(0, true)]);
+    }
 }
 
 #[cfg(test)]
@@ -248,3 +339,7 @@ mod mouse_tracking_tests;
 #[cfg(test)]
 #[path = "differ_image_tests.rs"]
 mod image_tests;
+
+#[cfg(test)]
+#[path = "differ_viewport_tests.rs"]
+mod viewport_tests;

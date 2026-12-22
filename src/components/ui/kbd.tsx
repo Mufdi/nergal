@@ -34,6 +34,8 @@ function formatKey(part: string): string {
   if (part === "arrowdown") return "↓";
   if (part === "arrowleft") return "←";
   if (part === "arrowright") return "→";
+  if (part === "pageup") return "PgUp";
+  if (part === "pagedown") return "PgDn";
   return part.charAt(0).toUpperCase() + part.slice(1);
 }
 
@@ -42,6 +44,8 @@ const SPOKEN_KEYS: Record<string, string> = {
   arrowdown: "Down arrow",
   arrowleft: "Left arrow",
   arrowright: "Right arrow",
+  pageup: "Page Up",
+  pagedown: "Page Down",
   enter: "Enter",
   escape: "Escape",
   esc: "Escape",

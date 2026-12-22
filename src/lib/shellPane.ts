@@ -14,6 +14,10 @@ export function freeShellKey(shellId: string): string {
   return `${FREE_SHELL_OWNER}${KEY_SEPARATOR}${shellId}`;
 }
 
+export function auxTermKey(sessionId: string, shellId: string): string {
+  return `${sessionId}${KEY_SEPARATOR}${shellId}`;
+}
+
 export function parseFreeShellKey(termId: string): string | null {
   const prefix = `${FREE_SHELL_OWNER}${KEY_SEPARATOR}`;
   return termId.startsWith(prefix) ? termId.slice(prefix.length) : null;

@@ -1,0 +1,63 @@
+{
+ "tier": "L",
+ "ceremony": "deep",
+ "risk_tier": "medium",
+ "spec_target": "terminal-wezterm",
+ "tracker": {
+  "system": "linear",
+  "id": "FRI-683",
+  "pending": []
+ },
+ "validation": "validated",
+ "planning_only": false,
+ "iprev": {
+  "rounds": 3,
+  "verdict": "REVISE-capped"
+ },
+ "interview_answers": {
+  "encoder_source": "Git dependency on wezterm-input-types at the same tag as termwiz (builds standalone, probed). Vendoring and an own encoder were considered and rejected; the wrapper fixes three upstream quirks.",
+  "routing": "Kitty encoder only where it adds information (Escape with flag 1, Enter/Tab/Backspace with modifiers, Ctrl/Alt/Super text, F13+, flag 8 keys). Everything else stays on termwiz. Reversible default chosen by the planner.",
+  "hack_precedence": "Hacks apply only while kitty keys are not active (flags & 9 == 0). One session lock in terminal_input_for_agent decides and encodes (no TOCTOU); note_input and the instances lock keep their order.",
+  "key_release": "Not supported: the frontend sends keydown only. Flag 2 apps get presses only. Modifier-only keys stay dropped. Documented limit.",
+  "lock_bits": "Caps Lock never set. Num Lock bit only for keypad digits under flag 8, derived from the typed key (no frontend or TerminalKeyEvent change).",
+  "kill_switch": "NERGAL_DISABLE_KITTY_KEYBOARD=1, separate from NERGAL_DISABLE_KITTY (graphics), read when the config is built.",
+  "stale_flags": "No automatic recovery: fish 4 legitimately holds flags at the prompt. Recovery is reset (RIS clears the stack) or the kill switch.",
+  "spec_rename": "Requirement renamed to 'Kitty keyboard protocol is advertised and tracked'; the validator requires the old scenario heading, kept for the kill-switch scenario.",
+  "mok_precedence": "While kitty keys are active (flags & 9 != 0) text is written as direct UTF-8 and chords use the kitty form; modifyOtherKeys has no effect. It applies again at flags 0 (RIS does not clear it).",
+  "ordering": "Text, plain Enter/Tab/Backspace and kitty keys go through one ordered sink; named keys (arrows, F-keys, Delete) stay on the wezterm writer, residual reorder accepted.",
+  "shell_after_agent": "After the agent exits, the shell prompt receives legacy keys: Ctrl+C is 0x03, Ctrl+R is 0x12, Ctrl+Backspace erases a word. Measured: Claude Code 2.1.341 writes CSI < u and CSI > 4 m on exit (and CSI > 4 m before opening the external editor). Guaranteed independently of the agent: the terminal clears modifyOtherKeys locally on each kitty pop, set or full reset that takes the flags from active to not active, decided per parsed action via perform_tracked (design D8)."
+ },
+ "events": [
+  {
+   "type": "iprev-cap",
+   "detail": "3 rounds, REVISE-capped; all round 3 findings applied"
+  },
+  {
+   "type": "validated",
+   "detail": "openspec validate terminal-kitty-keyboard passes"
+  },
+  {
+   "type": "yield",
+   "at": "2026-12-22T02:22:03",
+   "iprev_rounds": 3,
+   "iprev_round1": {
+    "critical": 0,
+    "high": 1,
+    "medium": 7,
+    "low": 5
+   },
+   "iprev_final_verdict": "REVISE",
+   "important_findings": {
+    "adversarial": 2,
+    "security": 0
+   },
+   "plan_covered_no": 0,
+   "walk_rounds": 2,
+   "walk_defects": 0,
+   "red_conflicts": 0,
+   "gate_failures": 0,
+   "mutation_survivors": 0,
+   "notes": "change still active when this event was written; walk_rounds = user walk plus close checks 3; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no mutation run."
+  }
+ ]
+}

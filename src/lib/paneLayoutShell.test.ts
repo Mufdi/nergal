@@ -44,7 +44,7 @@ const shells = (l: PaneLayout) => l.panes.map((p) => p.shellId ?? null);
 const KEYS = { panes: "panes", noSession: "none" };
 
 describe("shell pane in the model", () => {
-  it("is not an empty pane and is not counted as a session pane", () => {
+  it("The top bar shell button opens a shell pane", () => {
     const { layout, result } = openShellPaneBeside(lay(["s1"], 0), "x1", 3);
 
     expect(result).toBe("opened");

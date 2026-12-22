@@ -49,9 +49,20 @@ reference.
 | Layer | Keys | Meaning | Rule |
 |-------|------|---------|------|
 | **Core** | `Ctrl+{key}` | Global + OS-mirroring | if the OS / a browser / an editor already binds it, match them (`Ctrl+1..9` sessions, `Ctrl+B` sidebar, `Ctrl+K` palette, `Ctrl+,` settings, `Ctrl+S` save, `Ctrl+W` close, `Ctrl+Enter` fullscreen, `Ctrl+Tab` cycle, `Ctrl+Space` leader; deliberate exceptions: `Ctrl+Ñ` focus terminal and its sibling `Ctrl+{` focus right panel, the key right of Ñ, `code: Quote`) |
-| **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, files, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
+| **Surfaces** | `Ctrl+Shift+{letter}` | **Open / toggle a PANEL** (nouns) | plan, diff, spec, git, right panel, file-picker, annotation mode, obsidian (`O`), revise/resolve/apply; digit row `Ctrl+Shift+1..9` jumps to indexed projects |
 | **Leader** | `Ctrl+Space` then `{key}` | **ACTION verb** / secondary surface (the long tail) | two discrete presses, 2 s timeout, which-key popover after a 150 ms hesitation; flat namespace in v1 (`leader p`, `leader m`, …) — see §1.3 |
 | **App-scope** | a subset of Core/Surfaces keys | yields to the agent CLI when disputed | `Ctrl+B/W/S/L`, `Alt+↑/↓` — gated by `keyboard_ownership`, §1.4 |
+
+**Browser pages intercept a narrow chord set.** A native browser page is a
+separate GTK widget, so its keys never reach the webview's key handlers. The
+frontend pushes the chords Nergal owns (leader, `Ctrl+K`, `Ctrl+L`, the
+`Ctrl+Tab` family, `Ctrl+1..9`, the four zone-focus chords, the
+`Ctrl+Shift+{key}` surfaces, quake and shell pane, plus the eight browser
+chords) and each carries a kind: `overlay` and `move` hand focus to the host,
+`action` leaves it on the page. Every other chord reaches the page. Browser
+chords call the browser atom actions; the rest are replayed as a `keydown` on
+`document.body`, so the dispatcher's `elementOf(e.target)` guards must hold for
+any target. See `docs/shortcuts.md` for the `Ctrl+Shift+R` shadow.
 
 **Palette-only** entries (`keys: ""`, e.g. provider-status) have no keyboard
 binding at all — reachable only from the command palette. The keymap editor
@@ -66,9 +77,9 @@ tier and dissolving the Windows `AltGr ≡ Ctrl+Alt` collision class.
 `Ctrl+Space` (rebindable; OS-reserved combos rejected by validation)
 opens a tmux/vim-style second-key namespace for anything that doesn't earn a
 Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
-`leader b`, cross-session `leader x`), git actions (`leader p/m/r`), session
+`leader b`, cross-session `leader x`, files `leader shift+f`, agent activity `leader shift+a`), git actions (`leader p/m/r`), session
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
-(`leader s` scratchpad, `leader o` ports, `leader h` notifications, `leader d`
+(`leader s` scratchpad, `leader o` ports, `leader k` stop the browser agent, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
 `leader g` focus the worktree-request popup), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
@@ -76,6 +87,10 @@ tab in a new pane, `leader u` close the focused pane, which is also how a pane
 session goes back to a tab).
 New features are **born in the leader**; promotion to `Ctrl+Shift` requires
 daily-use evidence (see `docs/shortcuts.md`).
+
+`Ctrl+Shift+F` is find in the focused terminal (center pane or quake shell): it
+opens the find bar and focuses its input, moving focus to the terminal first when
+it sat elsewhere. The Files panel moved to `leader Shift+F`.
 
 `leader .` is explicit passthrough: the *next* keystroke forwards verbatim to
 the active PTY (session or quake shell, by focus zone), so every agent
@@ -312,7 +327,10 @@ and (where ≤9 options) `1–9`.
 mini-modal (`TextInputDialog`): iconless, `Kbd` chips in the footer buttons.
 Don't hand-roll a confirm `Dialog`, and don't reach for a bare `Dialog` when a
 `confirm()` suffices. `body` renders as HTML — escape user-controlled substrings
-upstream. SweetAlert2 was removed (2026-06-25); `@/lib/swal` no longer exists.
+upstream. A confirm raised by external input (agent action, deep link) passes
+`enterConfirms: false`: Enter does nothing, `esc` cancels, `ctrl+enter` confirms
+(its chip sits on the confirm button), and keyboard confirms wait for `confirmDelayMs` like the
+button. SweetAlert2 was removed (2026-06-25); `@/lib/swal` no longer exists.
 
 **Footer buttons carry their shortcut chip.** Cancel (`variant="secondary"`)
 shows `<Kbd keys="esc" />`; the primary shows `<Kbd keys="enter" tone="onPrimary" />`
@@ -660,6 +678,42 @@ and right clicks go to the app and the native context menu is suppressed.
 Shift bypasses reporting and opens the context menu (wezterm/xterm convention).
 A view scrolled back into history sends no press: its rows are not the live
 screen. The release of a button pressed at the live bottom still goes out. Canonical: `reportsMouse` + `auxReduce` in `mouseButtons.ts`.
+
+### 15.1 Find bar and triple click
+
+`Ctrl+Shift+F` opens a find bar over the focused terminal. Search is a snapshot:
+output that arrives while the bar is open never moves the viewport or changes the
+match list or counter; Enter searches again once a column resize or an alt-screen
+switch makes the snapshot stale. The bar's own keys (`Enter`, `Shift+Enter`, `Esc`,
+`Tab`) stay inside it and never reach the PTY. A triple click selects and copies
+the whole logical line (the chain of wrapped rows) and is not reported to a
+mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts`.
+
+## 16. Browser page views: overlay marker and no toasts over the page
+
+A native browser page is drawn by the OS above the whole React tree, so no
+`z-index` can put a Nergal overlay over it. `BrowserHost` instead hides the
+page while an overlay intersects the page slot, and restores it when the overlay
+goes. Mark an overlay for that scan:
+
+- Anything with `role="dialog"`, `alertdialog`, `menu` or `listbox` is found by
+  its role.
+- An overlay with none of those roles carries `data-nergal-overlay`: the command
+  palette wrapper and scrim, which-key, the search modal, the confirm dialog,
+  the toolbar ports menu, every `FloatingPanel` card except `panelId="browser"`,
+  the fullscreen terminal container (only while fullscreen), the quake root
+  (while it is not hidden), the `TabBar` overflow list and the editors dropdown.
+  A new roleless popup, scrim or panel that can cover the browser slot must
+  carry the marker or the page will draw over it.
+- Tooltips are not scanned. Tooltips inside the browser panel use `side="top"`
+  so they do not flicker the page.
+- Toasts cannot appear over the page: `Toaster` moves to `bottom-left` while a
+  page is visible (`browserChildVisibleAtom`, `toasterPosition`). Browser
+  notices (fallback, blocked download) use the inline notice row of the toolbar,
+  never a toast.
+
+Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
+`src/components/browser/useBrowserChildViews.ts` (the scan and the state push).
 
 ---
 

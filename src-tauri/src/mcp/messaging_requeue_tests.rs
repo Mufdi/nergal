@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 fn ctx_with_pending() -> DaemonContext {
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: Arc::new(MockDelivery::new(false)),

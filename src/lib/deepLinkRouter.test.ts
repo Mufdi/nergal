@@ -103,7 +103,7 @@ describe("session/new", () => {
     resolveConfirm(false);
   });
 
-  it("a declined confirm creates nothing", async () => {
+  it("deep link with prompt is declined", async () => {
     dispatchDeepLink("nergal://session/new?cwd=/tmp/proj&prompt=hello");
     await waitForPendingConfirm();
     resolveConfirm(false);
@@ -117,21 +117,46 @@ describe("session/new", () => {
     expect(calls).not.toContain("queue_session_prompt");
   });
 
-  it("a confirmed link creates the workspace, then the session, then queues the prompt, in order", async () => {
+  it("deep link with prompt is confirmed: workspace, session and prompt in order, then the session is active", async () => {
     dispatchDeepLink("nergal://session/new?cwd=/tmp/proj&prompt=hello");
-    await waitForPendingConfirm();
+    const pending = await waitForPendingConfirm();
+    expect(pending.opts.body).toContain("/tmp/proj");
+    expect(pending.opts.body).toContain("hello");
     resolveConfirm(true);
     await waitForInvoke("queue_session_prompt");
+    await vi.waitFor(() => {
+      if (appStore.get(activeSessionIdAtom) !== "s1") throw new Error("session not active yet");
+    });
 
     const order = invokeMock.mock.calls
       .map((c) => c[0])
       .filter((cmd) => ["create_workspace", "create_session", "queue_session_prompt"].includes(cmd));
     expect(order).toEqual(["create_workspace", "create_session", "queue_session_prompt"]);
+    expect(invokeMock.mock.calls.find((c) => c[0] === "queue_session_prompt")?.[1]).toMatchObject({
+      prompt: "hello",
+    });
+  });
+
+  it("non-git target is flagged", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "probe_workspace_path") {
+        return { is_dir: true, is_git_repo: false, resolved: args?.path };
+      }
+      throw new Error(`unmocked invoke: ${cmd}`);
+    });
+
+    dispatchDeepLink("nergal://session/new?cwd=/tmp/plain&prompt=hello");
+    const pending = await waitForPendingConfirm();
+
+    expect(pending.opts.body).toContain("Not a git repository");
+    expect(pending.opts.body).toContain("/tmp/plain");
+    expect(invokeMock.mock.calls.map((c) => c[0])).not.toContain("create_workspace");
+    resolveConfirm(false);
   });
 });
 
 describe("open-file", () => {
-  it("gates the unknown-path branch and creates nothing on decline", async () => {
+  it("open-file for an unknown path is gated: a decline creates nothing", async () => {
     dispatchDeepLink("nergal://open-file?path=/tmp/proj/src/main.rs");
     const pending = await waitForPendingConfirm();
     expect(pending.opts.enterConfirms).toBe(false);
@@ -190,6 +215,20 @@ describe("open-file", () => {
 });
 
 describe("open-workspace", () => {
+  it("workspace-creation from an external link is confirmed", async () => {
+    dispatchDeepLink("nergal://open-workspace?path=/tmp/other");
+    const pending = await waitForPendingConfirm();
+    expect(pending.opts.enterConfirms).toBe(false);
+    expect(pending.opts.body).toContain("/tmp/other");
+    expect(invokeMock.mock.calls.map((c) => c[0])).not.toContain("create_workspace");
+    resolveConfirm(true);
+    await waitForInvoke("create_workspace");
+
+    expect(invokeMock.mock.calls.find((c) => c[0] === "create_workspace")?.[1]).toMatchObject({
+      repoPath: "/tmp/other",
+    });
+  });
+
   it("gates an unknown path and creates no workspace on decline", async () => {
     dispatchDeepLink("nergal://open-workspace?path=/tmp/other");
     const pending = await waitForPendingConfirm();
@@ -256,7 +295,7 @@ describe("hostile input handling", () => {
 });
 
 describe("pending confirm queue", () => {
-  it("a second deep link arriving while one confirm is pending is queued, not coalesced", async () => {
+  it("a second deep link does not bypass a pending confirm: it is queued, not coalesced", async () => {
     dispatchDeepLink("nergal://session/new?cwd=/tmp/one&prompt=first-link");
     const firstPending = await waitForPendingConfirm();
     expect(firstPending.opts.body).toContain("first-link");

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn a_resume_of_a_codex_session_with_a_pending_rename_arms_it() {
+fn a_resume_with_a_pending_rename_arms_it() {
     assert!(should_arm_rename_pending(
         true,
         Some("continue"),
@@ -21,7 +21,7 @@ fn a_resume_by_id_of_a_codex_session_with_a_pending_rename_arms_it() {
 }
 
 #[test]
-fn a_resume_without_a_pending_rename_stays_unarmed() {
+fn not_sent_on_resume_unless_a_rename_is_pending() {
     assert!(!should_arm_rename_pending(
         true,
         Some("continue"),
@@ -31,7 +31,7 @@ fn a_resume_without_a_pending_rename_stays_unarmed() {
 }
 
 #[test]
-fn a_resume_that_fell_back_to_a_fresh_launch_stays_unarmed_even_when_pending() {
+fn a_resume_that_fell_back_to_a_fresh_launch_with_a_pending_rename() {
     assert!(!should_arm_rename_pending(
         true,
         Some("continue"),

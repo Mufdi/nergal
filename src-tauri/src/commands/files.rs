@@ -153,7 +153,7 @@ pub struct EditorInfo {
 }
 
 /// Find the first available command candidate via the `which` crate.
-fn find_available_command(candidates: &[&str]) -> Option<String> {
+pub(crate) fn find_available_command(candidates: &[&str]) -> Option<String> {
     candidates
         .iter()
         .find(|cmd| which::which(cmd).is_ok())
@@ -191,67 +191,98 @@ pub fn open_in_editor(
     spec_change_name: Option<String>,
     spec_artifact_path: Option<String>,
 ) -> Result<(), String> {
+    let (cwd, resolved_file) = {
+        let db = db.lock().map_err(|e| e.to_string())?;
+        let cwd = resolve_session_cwd(&db, &session_id)?;
+
+        let resolved_file = if let Some(fp) = file_path {
+            Some(PathBuf::from(fp))
+        } else if let (Some(change), Some(artifact)) = (&spec_change_name, &spec_artifact_path) {
+            // Resolve openspec artifact to absolute path
+            let changes_dir = resolve_openspec_dir(&db, &session_id)?.join("changes");
+            let change_dir = changes_dir.join(change);
+            let path = if change_dir.exists() {
+                change_dir.join(artifact)
+            } else {
+                changes_dir.join("archive").join(change).join(artifact)
+            };
+            path.exists().then_some(path)
+        } else {
+            None
+        };
+        (cwd, resolved_file)
+    };
+
+    open_in_editor_core(
+        &cwd,
+        &editor_id,
+        resolved_file.as_deref(),
+        &|command| find_available_command(&[command]),
+        &spawn_editor,
+    )
+}
+
+pub(crate) type EditorSpawn<'a> =
+    dyn Fn(&str, &std::path::Path, Option<&std::path::Path>) -> Result<(), String> + 'a;
+
+pub(crate) fn spawn_editor(
+    command: &str,
+    cwd: &std::path::Path,
+    file: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let mut process = std::process::Command::new(command);
+    // Spawn cwd matches the session — relative file paths from list_directory
+    // would otherwise resolve against nergal's launch dir and the editor
+    // would report "failed to load".
+    process.current_dir(cwd);
+    process.arg(cwd);
+    if let Some(file) = file {
+        process.arg(file);
+    }
+    crate::platform_spawn::SpawnReaped::spawn_reaped(&mut process)
+        .map_err(|e| format!("failed to open {command}: {e}"))?;
+    Ok(())
+}
+
+pub(crate) fn open_in_editor_core(
+    cwd: &std::path::Path,
+    editor_id: &str,
+    file: Option<&std::path::Path>,
+    which: &dyn Fn(&str) -> Option<String>,
+    spawn: &EditorSpawn<'_>,
+) -> Result<(), String> {
     let candidates = KNOWN_EDITORS
         .iter()
         .find(|(id, _, _)| *id == editor_id)
         .map(|(_, _, c)| *c)
         .ok_or_else(|| format!("unknown editor: {editor_id}"))?;
 
-    let cmd = find_available_command(candidates)
+    let cmd = candidates
+        .iter()
+        .find_map(|candidate| which(candidate))
         .ok_or_else(|| format!("editor {editor_id} not found in PATH"))?;
 
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let cwd = resolve_session_cwd(&db, &session_id)?;
-
-    // Resolve the file to open
-    let resolved_file = if let Some(ref fp) = file_path {
-        Some(fp.clone())
-    } else if let (Some(change), Some(artifact)) = (&spec_change_name, &spec_artifact_path) {
-        // Resolve openspec artifact to absolute path
-        let changes_dir = resolve_openspec_dir(&db, &session_id)?.join("changes");
-        let change_dir = changes_dir.join(change);
-        let path = if change_dir.exists() {
-            change_dir.join(artifact)
-        } else {
-            changes_dir.join("archive").join(change).join(artifact)
-        };
-        if path.exists() {
-            Some(path.to_string_lossy().into_owned())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let cwd_str = cwd.to_string_lossy();
-
-    tracing::info!("open_in_editor: cmd={cmd} cwd={cwd_str} file={resolved_file:?}");
-
-    let mut command = std::process::Command::new(&cmd);
-    // Spawn cwd matches the session — relative file paths from list_directory
-    // would otherwise resolve against nergal's launch dir and the editor
-    // would report "failed to load".
-    command.current_dir(&cwd);
-    command.arg(cwd_str.as_ref());
-
-    if let Some(ref fp) = resolved_file {
-        command.arg(fp);
-    }
-
-    crate::platform_spawn::SpawnReaped::spawn_reaped(&mut command)
-        .map_err(|e| format!("failed to open {cmd}: {e}"))?;
-
-    Ok(())
+    tracing::info!(
+        "open_in_editor: cmd={cmd} cwd={} file={file:?}",
+        cwd.display()
+    );
+    spawn(&cmd, cwd, file)
 }
 
 // ── File Browser ──
 
 #[derive(serde::Serialize)]
 pub struct DirEntry {
-    name: String,
-    is_dir: bool,
-    path: String,
+    pub(crate) name: String,
+    pub(crate) is_dir: bool,
+    pub(crate) path: String,
+}
+
+/// Resolves the working root under a short lock, so callers can walk the tree or read files
+/// without holding the database.
+pub(crate) fn resolve_session_root(db: &SharedDb, session_id: &str) -> Result<PathBuf, String> {
+    let db = db.lock().map_err(|e| e.to_string())?;
+    resolve_session_cwd(&db, session_id)
 }
 
 #[tauri::command]
@@ -260,9 +291,15 @@ pub fn list_directory(
     path: String,
     db: State<'_, SharedDb>,
 ) -> Result<Vec<DirEntry>, String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let cwd = resolve_session_cwd(&db, &session_id)?;
-    let target = crate::fs_guard::resolve_within_base(&cwd, &path)?;
+    let cwd = resolve_session_root(db.inner(), &session_id)?;
+    list_directory_core(&cwd, &path)
+}
+
+pub(crate) fn list_directory_core(
+    root: &std::path::Path,
+    path: &str,
+) -> Result<Vec<DirEntry>, String> {
+    let target = crate::fs_guard::resolve_within_base(root, path)?;
 
     let mut entries = Vec::new();
     let read_dir = std::fs::read_dir(&target).map_err(|e| e.to_string())?;
@@ -319,14 +356,20 @@ pub fn search_files(
     query: String,
     db: State<'_, SharedDb>,
 ) -> Result<Vec<DirEntry>, String> {
+    let cwd = resolve_session_root(db.inner(), &session_id)?;
+    search_files_core(&cwd, &query)
+}
+
+pub(crate) fn search_files_core(
+    cwd: &std::path::Path,
+    query: &str,
+) -> Result<Vec<DirEntry>, String> {
     let query_lc = query.trim().to_lowercase();
     if query_lc.is_empty() {
         return Ok(Vec::new());
     }
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let cwd = resolve_session_cwd(&db, &session_id)?;
     let mut hits = Vec::new();
-    let mut stack = vec![cwd.clone()];
+    let mut stack = vec![cwd.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let read = match std::fs::read_dir(&dir) {
             Ok(r) => r,
@@ -348,7 +391,7 @@ pub fn search_files(
             }
             if name.to_lowercase().contains(&query_lc) {
                 let rel = entry_path
-                    .strip_prefix(&cwd)
+                    .strip_prefix(cwd)
                     .unwrap_or(&entry_path)
                     .to_string_lossy()
                     .into_owned();
@@ -373,10 +416,88 @@ pub fn read_file_content(
     path: String,
     db: State<'_, SharedDb>,
 ) -> Result<String, String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let cwd = resolve_session_cwd(&db, &session_id)?;
+    let cwd = resolve_session_root(db.inner(), &session_id)?;
     let file_path = crate::fs_guard::resolve_within_base(&cwd, &path)?;
     std::fs::read_to_string(&file_path).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct FileChunk {
+    pub content: String,
+    pub truncated: bool,
+    pub next_offset: Option<u64>,
+}
+
+pub(crate) fn read_file_core(
+    root: &std::path::Path,
+    path: &str,
+    offset: u64,
+    limit: usize,
+) -> Result<FileChunk, String> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let file_path = crate::fs_guard::resolve_within_base(root, path)?;
+    let mut file = std::fs::File::open(&file_path).map_err(|e| e.to_string())?;
+    let total = file.metadata().map_err(|e| e.to_string())?.len();
+    if offset >= total {
+        return Ok(FileChunk {
+            content: String::new(),
+            truncated: false,
+            next_offset: None,
+        });
+    }
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| e.to_string())?;
+    // A UTF-8 character is at most 4 bytes, so 3 extra bytes always complete the last one.
+    let mut raw = Vec::new();
+    file.take(limit as u64 + 3)
+        .read_to_end(&mut raw)
+        .map_err(|e| e.to_string())?;
+    let is_continuation = |byte: &u8| byte & 0xC0 == 0x80;
+    let skip = if offset > 0 {
+        raw.iter()
+            .take(3)
+            .take_while(|b| is_continuation(b))
+            .count()
+    } else {
+        0
+    };
+    let body = &raw[skip..];
+    let mut end = body.len().min(limit);
+    while end < body.len() && is_continuation(&body[end]) {
+        end += 1;
+    }
+    let content = std::str::from_utf8(&body[..end])
+        .map_err(|_| "not_text: the file is not valid UTF-8 text".to_string())?
+        .to_string();
+    let consumed = offset + skip as u64 + end as u64;
+    let more = consumed < total;
+    Ok(FileChunk {
+        content,
+        truncated: more,
+        next_offset: more.then_some(consumed),
+    })
+}
+
+pub(crate) const WRITE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+
+pub(crate) fn write_file_core(
+    root: &std::path::Path,
+    path: &str,
+    content: &str,
+) -> Result<String, String> {
+    if content.len() > WRITE_LIMIT_BYTES {
+        return Err(format!(
+            "too_large: {} bytes is more than the {WRITE_LIMIT_BYTES} byte limit",
+            content.len()
+        ));
+    }
+    let file_path = crate::fs_guard::resolve_within_base_strict(root, path)?;
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    crate::fs_guard::write_no_follow(&file_path, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(file_path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -386,11 +507,35 @@ pub fn write_file_content(
     content: String,
     db: State<'_, SharedDb>,
 ) -> Result<String, String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let cwd = resolve_session_cwd(&db, &session_id)?;
-    let file_path = crate::fs_guard::resolve_within_base(&cwd, &path)?;
-    std::fs::write(&file_path, &content).map_err(|e| e.to_string())?;
+    let cwd = resolve_session_root(db.inner(), &session_id)?;
+    save_file_as_is(&cwd, &path, &content)
+}
+
+/// The editor save: no size limit and no directory creation, unlike the ctl write core.
+pub(crate) fn save_file_as_is(
+    root: &std::path::Path,
+    path: &str,
+    content: &str,
+) -> Result<String, String> {
+    let file_path = crate::fs_guard::resolve_within_base(root, path)?;
+    std::fs::write(&file_path, content).map_err(|e| e.to_string())?;
     Ok(file_path.to_string_lossy().to_string())
+}
+
+/// A subdirectory of the vault must stay relative and inside it: `Path::join` with an absolute
+/// argument would replace the vault root.
+pub(crate) fn validate_vault_subdir(subdir: &str) -> Result<(), String> {
+    let sub = subdir.trim();
+    if sub.starts_with('/') || sub.starts_with('~') || sub.starts_with('\\') {
+        return Err(format!("vault subdirectory `{sub}` must be relative"));
+    }
+    if std::path::Path::new(sub).is_absolute() {
+        return Err(format!("vault subdirectory `{sub}` must be relative"));
+    }
+    if sub.split(['/', '\\']).any(|c| c == "..") {
+        return Err(format!("vault subdirectory `{sub}` must not contain `..`"));
+    }
+    Ok(())
 }
 
 /// Global search engine (obsidian-bridge M2). `active_workspace_id` resolves
@@ -403,78 +548,13 @@ pub async fn search(
     // Narrows only the Vault scope, never the other scopes.
     vault_subdir: Option<String>,
 ) -> Result<Vec<crate::search::SearchHit>, String> {
-    let ctx = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-
-        let mut workspace_paths = std::collections::HashMap::new();
-        let mut openspec_dir = None;
-        for ws in db.get_workspaces().map_err(|e| e.to_string())? {
-            if Some(&ws.id) == active_workspace_id.as_ref() {
-                // Honor the per-workspace override (specs living outside the
-                // repo); fall back to <repo>/openspec.
-                let candidate = db
-                    .get_workspace_openspec_dir(&ws.id)
-                    .ok()
-                    .flatten()
-                    .map(|d| {
-                        let expanded = crate::obsidian::config::expand_home(&d);
-                        std::path::PathBuf::from(crate::obsidian::config::resolve_case_insensitive(
-                            &expanded,
-                        ))
-                    })
-                    .unwrap_or_else(|| ws.repo_path.join("openspec"));
-                if candidate.is_dir() {
-                    openspec_dir = Some(candidate);
-                }
-            }
-            workspace_paths.insert(ws.id, ws.repo_path);
-        }
-
-        let vault_root = active_workspace_id
-            .as_deref()
-            .and_then(|wid| {
-                crate::obsidian::config::resolve(wid, |w| db.get_obsidian_config(w)).ok()
-            })
-            .and_then(|cfg| cfg.vault_root)
-            .filter(|v| !v.is_empty())
-            .map(|v| std::path::PathBuf::from(crate::obsidian::config::expand_home(&v)));
-
-        // Reject `..` components so the toggle can't climb out of the vault.
-        let vault_root = match vault_subdir.as_deref().map(str::trim) {
-            Some(sub) if !sub.is_empty() && !sub.split('/').any(|c| c == "..") => {
-                match vault_root {
-                    Some(root) => {
-                        // The saved subdir keeps whatever case the user typed;
-                        // on a case-sensitive FS a mismatch yields a non-existent
-                        // dir and the engine silently returns nothing. Case-correct
-                        // the join, and fall back to the whole vault if the scoped
-                        // dir still doesn't exist (mistyped subdir → search all,
-                        // not empty).
-                        let joined = root.join(sub);
-                        let resolved = std::path::PathBuf::from(
-                            crate::obsidian::config::resolve_case_insensitive(
-                                &joined.to_string_lossy(),
-                            ),
-                        );
-                        if resolved.is_dir() {
-                            Some(resolved)
-                        } else {
-                            Some(root)
-                        }
-                    }
-                    None => None,
-                }
-            }
-            _ => vault_root,
-        };
-
-        crate::search::SearchContext {
-            vault_root,
-            transcripts_dir: Some(crate::config::Config::load().transcripts_directory),
-            openspec_dir,
-            workspace_paths,
-        }
-    };
+    let ctx = build_search_context(
+        db.inner(),
+        active_workspace_id.as_deref(),
+        vault_subdir.as_deref(),
+        crate::config::Config::load().transcripts_directory,
+        None,
+    )?;
 
     tauri::async_runtime::spawn_blocking(move || {
         crate::search::SearchEngine::search(&query, &ctx).map_err(|e| e.to_string())
@@ -482,3 +562,98 @@ pub async fn search(
     .await
     .map_err(|e| e.to_string())?
 }
+
+pub(crate) fn build_search_context(
+    db: &SharedDb,
+    active_workspace_id: Option<&str>,
+    vault_subdir: Option<&str>,
+    transcripts_dir: PathBuf,
+    protected: Option<&[PathBuf]>,
+) -> Result<crate::search::SearchContext, String> {
+    let sub = vault_subdir.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(sub) = sub {
+        validate_vault_subdir(sub)?;
+    }
+    let db = db.lock().map_err(|e| e.to_string())?;
+
+    let mut workspace_paths = std::collections::HashMap::new();
+    let mut openspec_dir = None;
+    for ws in db.get_workspaces().map_err(|e| e.to_string())? {
+        if Some(ws.id.as_str()) == active_workspace_id {
+            // Honor the per-workspace override (specs living outside the
+            // repo); fall back to <repo>/openspec.
+            let candidate = db
+                .get_workspace_openspec_dir(&ws.id)
+                .ok()
+                .flatten()
+                .map(|d| {
+                    let expanded = crate::obsidian::config::expand_home(&d);
+                    PathBuf::from(crate::obsidian::config::resolve_case_insensitive(&expanded))
+                })
+                .unwrap_or_else(|| ws.repo_path.join("openspec"));
+            let inside_protected = protected.is_some_and(|roots| {
+                let canonical = candidate
+                    .canonicalize()
+                    .unwrap_or_else(|_| candidate.clone());
+                roots.iter().any(|root| canonical.starts_with(root))
+            });
+            if candidate.is_dir() && !inside_protected {
+                openspec_dir = Some(candidate);
+            }
+        }
+        workspace_paths.insert(ws.id, ws.repo_path);
+    }
+
+    let vault_root = active_workspace_id
+        .and_then(|wid| crate::obsidian::config::resolve(wid, |w| db.get_obsidian_config(w)).ok())
+        .and_then(|cfg| cfg.vault_root)
+        .filter(|v| !v.is_empty())
+        .map(|v| PathBuf::from(crate::obsidian::config::expand_home(&v)));
+
+    let vault_root = match (sub, vault_root) {
+        (Some(sub), Some(root)) => {
+            // The saved subdir keeps whatever case the user typed;
+            // on a case-sensitive FS a mismatch yields a non-existent
+            // dir and the engine silently returns nothing. Case-correct
+            // the join, and fall back to the whole vault if the scoped
+            // dir still doesn't exist (mistyped subdir → search all,
+            // not empty).
+            let joined = root.join(sub);
+            let resolved = PathBuf::from(crate::obsidian::config::resolve_case_insensitive(
+                &joined.to_string_lossy(),
+            ));
+            if resolved.is_dir() {
+                let canonical_root = root.canonicalize().unwrap_or_else(|_| root.clone());
+                let canonical = resolved.canonicalize().map_err(|e| e.to_string())?;
+                if !canonical.starts_with(&canonical_root) {
+                    return Err(format!("vault subdirectory `{sub}` leaves the vault"));
+                }
+                Some(resolved)
+            } else {
+                Some(root)
+            }
+        }
+        (Some(_), None) => None,
+        (None, root) => root,
+    };
+
+    Ok(crate::search::SearchContext {
+        vault_root,
+        transcripts_dir: Some(transcripts_dir),
+        openspec_dir,
+        workspace_paths,
+        denied_roots: protected.map(<[PathBuf]>::to_vec).unwrap_or_default(),
+    })
+}
+
+#[cfg(test)]
+#[path = "files_core_tests.rs"]
+mod files_core_tests;
+
+#[cfg(test)]
+#[path = "files_review_tests.rs"]
+mod files_review_tests;
+
+#[cfg(test)]
+#[path = "files_webview_tests.rs"]
+mod files_webview_tests;

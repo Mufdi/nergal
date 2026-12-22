@@ -3,7 +3,8 @@ import { confirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
 import { appStore } from "@/stores/jotaiStore";
 import { toastsAtom } from "@/stores/toast";
-import { openTabAction } from "@/stores/rightPanel";
+import { findFileTab } from "@/lib/openFileTab";
+import { activeTabStateAtom, openTabAction } from "@/stores/rightPanel";
 import {
   activeSessionIdAtom,
   activeSessionAtom,
@@ -431,8 +432,13 @@ async function handleOpenFile(path: string | null, lineRaw: string | null): Prom
   }
 
   const name = path.split("/").pop() ?? path;
+  const existing = sessionId
+    ? findFileTab(appStore.get(activeTabStateAtom).tabs, sessionId, { path, rel: path, alias: path, line: null })
+    : undefined;
   appStore.set(openTabAction, {
-    tab: { id: `file:${path}`, type: "file", label: name, data: { path, sessionId, line } },
+    tab: existing
+      ? { id: existing.id, type: "file", label: existing.label, data: { path: existing.data?.path, sessionId, line } }
+      : { id: `file:${path}`, type: "file", label: name, data: { path, sessionId, line } },
   });
   appStore.set(toastsAtom, {
     type: "success",

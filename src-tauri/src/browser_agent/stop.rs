@@ -1,0 +1,46 @@
+use std::time::Instant;
+
+use super::access::TickReport;
+use super::host::BrowserAgentHost;
+
+pub fn on_action_start(host: &dyn BrowserAgentHost, now: Instant) {
+    let shared = host.shared();
+    if shared.access.active_sessions(now).is_empty() {
+        return;
+    }
+    if shared.claim_chord() {
+        host.chord_register();
+    }
+}
+
+pub fn apply_tick(host: &dyn BrowserAgentHost, now: Instant) -> TickReport {
+    let shared = host.shared();
+    let report = shared.access.tick(now);
+    for (session, tab) in &report.release {
+        host.release_lease(session, tab);
+    }
+    for session in &report.idle {
+        host.emit_state(session);
+    }
+    if shared.access.active_sessions(now).is_empty() && shared.release_chord() {
+        host.chord_unregister();
+    }
+    report
+}
+
+/// What every way of stopping a session does before the permission goes: nothing the page is
+/// holding for the agent may outlive the stop, and none of its tabs stays pinned against eviction.
+pub fn release_holds(host: &dyn BrowserAgentHost, session: &str) {
+    host.release_held_dialogs(session);
+    host.clear_armed_choosers(session);
+    host.shared().unpin_session(session);
+}
+
+pub fn stop_all_active(host: &dyn BrowserAgentHost, now: Instant) -> Vec<String> {
+    let active = host.shared().access.active_sessions(now);
+    for session in &active {
+        release_holds(host, session);
+        host.revoke(session);
+    }
+    active
+}

@@ -644,7 +644,7 @@ The frontend SHALL title the stop notification from the session's agent through 
 
 Codex has no launch flag for the session name. After a FRESH Codex launch, Nergal SHALL send `/rename <session name>` into the session's PTY through the same idle-delivery path that wakes an idle session for cross-session messages: a bracketed paste, then a submit after a settle, guarded by the per-session in-flight marker so at most one paste happens per idle transition. The rename SHALL be eligible only after the session completes its first turn (the Codex `Stop` hook of that launch). Nergal SHALL read the name from the session row when it sends, and SHALL strip control characters and surrounding whitespace first. An empty name sends nothing.
 
-Nergal SHALL send only when the user's input box is empty, approximated as: the last input Nergal forwarded to that PTY ended with Enter (`\r`), or nothing was forwarded since launch. A keystroke other than a bare Enter counts as an edit, a lone modifier key changes nothing, a paste counts as an edit, and a raw write counts as Enter only when its last byte is `\r`. Alt-screen scroll counts as an edit. A mouse button press counts as an edit when the terminal has mouse reporting on. Enter that accepts a completion popup counts as Enter; this is an accepted limit.
+Nergal SHALL send only when the user's input box is empty, approximated as: the last input Nergal forwarded to that PTY ended with Enter (`\r`), or nothing was forwarded since launch. A keystroke other than a bare Enter counts as an edit, a lone modifier key changes nothing, a paste counts as an edit, and a raw write counts as Enter only when its last byte is `\r`. Alt-screen scroll counts as an edit only when the terminal has mouse reporting off, because only then does a wheel tick reach the agent as Up or Down keys, which can recall history into the input box; with mouse reporting on the wheel reaches the agent as a mouse report and changes nothing. A mouse button press never counts as an edit: it writes a mouse report or nothing, never text. A click that makes the agent insert text by itself (picking a suggestion) is not seen; this is an accepted limit. Enter that accepts a completion popup counts as Enter; this is an accepted limit.
 
 When the rename is not eligible at a `Stop` (draft not empty, session not ready, another paste in flight), it stays pending and the next `Stop` retries. A failed submit also stays pending. The rename is complete only on a confirmed submit. Closing the PTY removes the pending rename, and a relaunch arms a new one that needs its own first `Stop`. A manual rename through `rename_session` removes the pending rename. For a live Codex session the backend `rename_session` also delivers `/rename <name>` through the same path (paste, then a separate settled submit, same readiness, draft and in-flight guards); when a guard fails, the manual rename becomes the pending rename, replaces any pending launch rename, and the next eligible `Stop` delivers it. A resume arms the rename only when `codex_rename_pending` is set; the flag is stored in the database, set by a manual rename of a Codex session that is not live or whose live delivery is blocked, cleared by a confirmed submit, and kept by a failed submit, a blocked drain and a teardown. When Codex does not trust Nergal's hooks, no `Stop` arrives and no rename happens; this is accepted.
 
@@ -761,9 +761,21 @@ When the rename is not eligible at a `Stop` (draft not empty, session not ready,
 
 #### Scenario: Scroll and mouse writes dirty the draft
 
-- **GIVEN** the draft is empty and the terminal is on the alt screen
-- **WHEN** a wheel tick is forwarded, and separately a mouse button press is forwarded with mouse reporting on
-- **THEN** the draft SHALL be dirty after each
+- **GIVEN** the draft is empty, the terminal is on the alt screen, mouse reporting is off and application cursor keys are off
+- **WHEN** a wheel tick up is forwarded
+- **THEN** every byte the PTY receives SHALL be part of an Up key `ESC [ A`, and the draft SHALL be dirty
+
+#### Scenario: Wheel and click with mouse reporting on keep the draft empty
+
+- **GIVEN** the draft is empty, the terminal is on the alt screen and mouse reporting is on with SGR encoding
+- **WHEN** a wheel tick up at column 10, row 5 is forwarded, then a left button press at the same cell
+- **THEN** the PTY SHALL receive `ESC [ < 64 ; 11 ; 6 M` for the wheel and `ESC [ < 0 ; 11 ; 6 M` for the click, and the draft SHALL stay empty after each
+
+#### Scenario: A dirty draft stays dirty after a click
+
+- **GIVEN** the user typed `abc` after their last Enter and mouse reporting is on
+- **WHEN** a left button press is forwarded
+- **THEN** the draft SHALL still be dirty
 
 #### Scenario: Mouse without reporting does not dirty the draft
 

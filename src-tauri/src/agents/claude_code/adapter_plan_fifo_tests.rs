@@ -73,3 +73,36 @@ fn release_with_nothing_registered_is_none() {
     let a = ClaudeCodeAdapter::new();
     assert_eq!(a.release_pending_plan_fifo("s1"), None);
 }
+
+#[test]
+fn peek_does_not_consume() {
+    let a = ClaudeCodeAdapter::new();
+    a.register_pending_plan_fifo("s1", PathBuf::from("/p/a"));
+
+    assert_eq!(a.peek_pending_plan_fifo("s1"), Some(PathBuf::from("/p/a")));
+    assert_eq!(a.peek_pending_plan_fifo("s1"), Some(PathBuf::from("/p/a")));
+    assert!(a.claim_pending_plan_fifo("s1", Path::new("/p/a")));
+}
+
+#[test]
+fn peek_with_nothing_registered_is_none() {
+    let a = ClaudeCodeAdapter::new();
+
+    assert_eq!(a.peek_pending_plan_fifo("s1"), None);
+}
+
+#[test]
+fn the_fifo_path_comes_from_the_registration() {
+    let a = ClaudeCodeAdapter::new();
+    a.register_pending_plan_fifo("s1", PathBuf::from("/p/one"));
+    a.register_pending_plan_fifo("s2", PathBuf::from("/p/two"));
+
+    assert_eq!(
+        a.peek_pending_plan_fifo("s1"),
+        Some(PathBuf::from("/p/one"))
+    );
+    assert_eq!(
+        a.peek_pending_plan_fifo("s2"),
+        Some(PathBuf::from("/p/two"))
+    );
+}

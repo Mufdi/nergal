@@ -119,8 +119,14 @@ fn codex_config_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".codex").join("config.toml"))
 }
 
+/// Codex cuts a tool call at 60 s unless the entry says otherwise, and a confirmation dialog
+/// waits up to 90 s.
+const CODEX_TOOL_TIMEOUT_SECS: i64 = 120;
+
 /// Add/remove `[mcp_servers.nergal]` in a parsed Codex TOML doc, preserving
-/// every other table, key, comment and whitespace. Returns true if it changed.
+/// every other table, key, comment and whitespace. An existing entry is edited in place:
+/// the command, the args and a tool timeout below the budget are corrected, and a higher
+/// timeout the user chose stays. Returns true if it changed.
 fn apply_codex_registration(
     doc: &mut toml_edit::DocumentMut,
     command: &str,
@@ -128,36 +134,49 @@ fn apply_codex_registration(
 ) -> bool {
     use toml_edit::{Array, Item, Table, value};
     if register {
-        // Idempotent: bail if the entry already pins this exact command + args.
-        if let Some(existing) = doc
-            .get("mcp_servers")
-            .and_then(|i| i.as_table())
-            .and_then(|t| t.get(SERVER_KEY))
-            .and_then(|i| i.as_table())
-        {
-            let cmd_ok = existing.get("command").and_then(|i| i.as_str()) == Some(command);
-            let args_ok = existing
-                .get("args")
-                .and_then(|i| i.as_array())
-                .map(|a| a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("mcp"))
-                .unwrap_or(false);
-            if cmd_ok && args_ok {
-                return false;
-            }
-        }
         let servers = doc
             .entry("mcp_servers")
             .or_insert(Item::Table(Table::new()));
         let Some(servers) = servers.as_table_mut() else {
             return false;
         };
-        let mut entry = Table::new();
-        entry["command"] = value(command);
-        let mut args = Array::new();
-        args.push("mcp");
-        entry["args"] = value(args);
-        servers.insert(SERVER_KEY, Item::Table(entry));
-        true
+        if !servers.contains_key(SERVER_KEY) {
+            let mut entry = Table::new();
+            entry["command"] = value(command);
+            let mut args = Array::new();
+            args.push("mcp");
+            entry["args"] = value(args);
+            entry["tool_timeout_sec"] = value(CODEX_TOOL_TIMEOUT_SECS);
+            servers.insert(SERVER_KEY, Item::Table(entry));
+            return true;
+        }
+        let Some(entry) = servers.get_mut(SERVER_KEY).and_then(|i| i.as_table_mut()) else {
+            return false;
+        };
+        let mut changed = false;
+        if entry.get("command").and_then(|i| i.as_str()) != Some(command) {
+            entry["command"] = value(command);
+            changed = true;
+        }
+        let args_ok = entry
+            .get("args")
+            .and_then(|i| i.as_array())
+            .is_some_and(|a| a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("mcp"));
+        if !args_ok {
+            let mut args = Array::new();
+            args.push("mcp");
+            entry["args"] = value(args);
+            changed = true;
+        }
+        let timeout_ok = entry
+            .get("tool_timeout_sec")
+            .and_then(|i| i.as_integer())
+            .is_some_and(|t| t >= CODEX_TOOL_TIMEOUT_SECS);
+        if !timeout_ok {
+            entry["tool_timeout_sec"] = value(CODEX_TOOL_TIMEOUT_SECS);
+            changed = true;
+        }
+        changed
     } else {
         let Some(servers) = doc.get_mut("mcp_servers").and_then(|i| i.as_table_mut()) else {
             return false;
@@ -446,3 +465,7 @@ mod tests {
         assert!(root["mcp"]["other"].is_object());
     }
 }
+
+#[cfg(test)]
+#[path = "registration_codex_timeout_tests.rs"]
+mod codex_timeout_tests;

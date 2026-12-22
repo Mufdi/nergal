@@ -1,12 +1,13 @@
 import { atom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { appStore } from "./jotaiStore";
-import { configAtom, settingsOpenAtom } from "./config";
+import { configAtom, settingsFocusOnOpenAtom, settingsOpenAtom } from "./config";
 import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom, paneLayoutAtom, paneCountAtom } from "./workspace";
 import { cycleTabForFocusedPane, focusedShellId, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
 import { closeFocusedPaneAction, closeShellPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction, openShellPaneAction } from "./panes";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import * as terminalService from "@/components/terminal/terminalService";
+import { findTarget } from "@/components/terminal/findState";
 import {
   activeTabsAtom,
   activeTabAtom,
@@ -33,7 +34,15 @@ import { focusWorktreeGateAtom, worktreeRequestsAtom } from "./worktreeGate";
 import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseAtom, REOPEN_TAB_DEFAULT_KEYS } from "./sessionTabs";
 import { invoke as invokeCmd } from "@/lib/tauri";
 import { scratchpadOpenAtom } from "./scratchpad";
-import { browserToggleModeAction, localhostPortsAtom, portsPopoverOpenAtom } from "./browser";
+import {
+  browserCycleTabAction,
+  browserSessionsAtom,
+  browserToggleModeAction,
+  localhostPortsAtom,
+  portsPopoverOpenAtom,
+} from "./browser";
+import { tabCycleTarget } from "@/lib/browser/tabCycle";
+import { stopIndicatedAgentsAction } from "./browserAgent";
 import { notificationHistoryOpenAtom } from "./notifications";
 import { obsidianEnabledAtom } from "./obsidian";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -75,6 +84,19 @@ export const focusZoneAtom = atom<FocusZone>("terminal");
 export const sidebarKeyboardEntryAtom = atom(false);
 export const previousNonTerminalZoneAtom = atom<FocusZone>("panel");
 export const commandPaletteOpenAtom = atom(false);
+/// Enter runs the highlighted action only while the palette is armed: an agent opens it unarmed,
+/// so a stray keystroke of the user cannot run an action nobody chose.
+export const paletteArmedAtom = atom(true);
+
+export function togglePalette(target: typeof appStore): void {
+  const open = target.get(commandPaletteOpenAtom);
+  if (open && !target.get(paletteArmedAtom)) {
+    target.set(paletteArmedAtom, true);
+    return;
+  }
+  target.set(paletteArmedAtom, true);
+  target.set(commandPaletteOpenAtom, !open);
+}
 export const closedTabsStackAtom = atom<Tab[]>([]);
 export const CLOSED_TABS_MAX = 30;
 
@@ -161,6 +183,44 @@ function switchToSession(index: number) {
   if (alreadyActive) terminalService.focusActive();
 }
 
+export function openPanel(type: Tab["type"], options: { focus?: boolean } = {}): void {
+  const s = store();
+  const tabs = s.get(activeTabsAtom);
+  const lastOfType = [...tabs].reverse().find((t: Tab) => t.type === type);
+  if (lastOfType) {
+    s.set(activeTabIdAtom, lastOfType.id);
+  } else {
+    const sessionId = s.get(activeSessionIdAtom);
+    if (sessionId) {
+      s.set(tabStateMapAtom, (prev) => {
+        const state = prev[sessionId] ?? { tabs: [], activeTabId: null, previewTabId: null };
+        return { ...prev, [sessionId]: { ...state, activeTabId: null } };
+      });
+    }
+  }
+  s.set(activePanelViewAtom, type);
+  s.set(expandRightPanelAtom, (prev: number) => prev + 1);
+  if (options.focus !== false) globalThis.requestAnimationFrame?.(() => focusZone("panel"));
+}
+
+let agentInitiated = false;
+
+export function setTerminalFullscreen(next: boolean): void {
+  store().set(terminalFullscreenAtom, next);
+  void getCurrentWindow().setFullscreen(next).catch(() => {});
+}
+
+/// Runs a keyboard handler on behalf of an agent: handlers skip every step that moves the
+/// keyboard focus or revives a closed session, so the keystrokes of the user stay where they are.
+export function runAgentInitiated<T>(run: () => T): T {
+  agentInitiated = true;
+  try {
+    return run();
+  } finally {
+    agentInitiated = false;
+  }
+}
+
 function togglePanel(type: Tab["type"], _label: string) {
   const s = store();
   const currentView = s.get(activePanelViewAtom);
@@ -177,31 +237,14 @@ function togglePanel(type: Tab["type"], _label: string) {
       // Shift focus before the preset collapses the panel, else activeElement
       // orphans to <body> (same constraint as Workspace.handleToggleRight).
       s.set(focusZoneAtom, "terminal");
-      requestAnimationFrame(() => terminalService.focusActive());
+      if (!agentInitiated) requestAnimationFrame(() => terminalService.focusActive());
     } else {
       s.set(toggleRightPanelAtom, (p: number) => p + 1);
     }
     return;
   }
 
-  // Try to restore last open tab of this type
-  const tabs = s.get(activeTabsAtom);
-  const lastOfType = [...tabs].reverse().find((t: Tab) => t.type === type);
-  if (lastOfType) {
-    s.set(activeTabIdAtom, lastOfType.id);
-  } else {
-    const sessionId = s.get(activeSessionIdAtom);
-    if (sessionId) {
-      s.set(tabStateMapAtom, (prev) => {
-        const state = prev[sessionId] ?? { tabs: [], activeTabId: null, previewTabId: null };
-        return { ...prev, [sessionId]: { ...state, activeTabId: null } };
-      });
-    }
-  }
-  s.set(activePanelViewAtom, type);
-  s.set(expandRightPanelAtom, (prev: number) => prev + 1);
-  // Move focus to panel after opening
-  requestAnimationFrame(() => focusZone("panel"));
+  openPanel(type, { focus: !agentInitiated });
 }
 
 function getVisibleZones(): FocusZone[] {
@@ -221,6 +264,7 @@ function detectCurrentZone(): FocusZone {
 }
 
 function focusZone(zone: FocusZone) {
+  if (agentInitiated) return;
   if (zone === "sidebar" && store().get(focusZoneAtom) !== "sidebar") {
     store().set(sidebarKeyboardEntryAtom, true);
   }
@@ -230,9 +274,9 @@ function focusZone(zone: FocusZone) {
   if (!el) return;
 
   if (zone === "terminal") {
-    terminalService.focusActive();
+    terminalService.focusActive("center", { force: true });
   } else if (zone === "quake") {
-    terminalService.focusActive("quake");
+    terminalService.focusActive("quake", { force: true });
   } else {
     // Blur the terminal's input textarea first so it doesn't immediately
     // recapture focus after we move it to the target zone.
@@ -271,6 +315,19 @@ function focusPanelIfOpen() {
 /// Ctrl+} cycle: hidden→open+focus; visible+unfocused→focus;
 /// visible+focused→hide (focus returns to the agent terminal). Visibility
 /// is per-session, like the right panel's collapsed state.
+function openTerminalFind() {
+  const s = store();
+  const zone = s.get(focusZoneAtom);
+  const target = findTarget({
+    zone,
+    quakeEntryExists: terminalService.hasFindEntry("quake"),
+    centerEntryExists: terminalService.hasFindEntry("center"),
+  });
+  if (!target) return;
+  if (target === "center" && zone !== "terminal") s.set(focusZoneAtom, "terminal");
+  terminalService.openTerminalFind(target);
+}
+
 export function toggleQuake() {
   const s = store();
   const sid = s.get(activeSessionIdAtom);
@@ -332,25 +389,51 @@ function navigateItems(direction: "up" | "down") {
   items[nextIdx].scrollIntoView({ block: "nearest" });
 }
 
+function cycleTarget(zone: string) {
+  const s = store();
+  const sessionId = s.get(activeSessionIdAtom);
+  const tabCount = sessionId ? (s.get(browserSessionsAtom)[sessionId]?.tabs.length ?? 0) : 0;
+  const inChrome = typeof document !== "undefined" && document.activeElement?.closest("[data-browser-host]") != null;
+  return tabCycleTarget(zone, inChrome, tabCount);
+}
+
+function cycleBrowserTab(direction: 1 | -1) {
+  const s = store();
+  const sessionId = s.get(activeSessionIdAtom);
+  if (sessionId) s.set(browserCycleTabAction, { sessionId, direction });
+}
+
 function nextTab() {
   const zone = store().get(focusZoneAtom);
-  if (zone === "quake") {
-    cycleQuakeShell(1);
-  } else if (zone === "panel") {
-    nextPanelTab();
-  } else {
-    nextSessionTab();
+  switch (cycleTarget(zone)) {
+    case "quake":
+      cycleQuakeShell(1);
+      break;
+    case "browser":
+      cycleBrowserTab(1);
+      break;
+    case "panel":
+      nextPanelTab();
+      break;
+    default:
+      nextSessionTab();
   }
 }
 
 function prevTab() {
   const zone = store().get(focusZoneAtom);
-  if (zone === "quake") {
-    cycleQuakeShell(-1);
-  } else if (zone === "panel") {
-    prevPanelTab();
-  } else {
-    prevSessionTab();
+  switch (cycleTarget(zone)) {
+    case "quake":
+      cycleQuakeShell(-1);
+      break;
+    case "browser":
+      cycleBrowserTab(-1);
+      break;
+    case "panel":
+      prevPanelTab();
+      break;
+    default:
+      prevSessionTab();
   }
 }
 
@@ -400,7 +483,7 @@ function closeFocusedShellPane(): boolean {
   const shellId = focusedShellId(s.get(paneLayoutAtom));
   if (shellId === null || s.get(focusZoneAtom) !== "terminal") return false;
   s.set(closeShellPaneAction, shellId);
-  terminalService.focusActive();
+  if (!agentInitiated) terminalService.focusActive();
   return true;
 }
 
@@ -408,7 +491,7 @@ function closeFocusedPane() {
   const s = store();
   if (s.get(paneCountAtom) < 2) return;
   s.set(closeFocusedPaneAction);
-  if (s.get(focusZoneAtom) === "terminal") terminalService.focusActive();
+  if (!agentInitiated && s.get(focusZoneAtom) === "terminal") terminalService.focusActive();
 }
 
 function nextSessionTab() {
@@ -505,7 +588,7 @@ function reopenLastTab() {
   // toast advertises this binding, so with no panel tab to reopen it revives
   // the session instead of doing nothing.
   const panelTabWaiting = zone === "panel" && s.get(closedTabsStackAtom).length > 0;
-  if (!panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
+  if (!agentInitiated && !panelTabWaiting && s.get(hasPendingSessionCloseAtom)) {
     s.set(undoSessionCloseAction);
     return;
   }
@@ -543,6 +626,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
     s.set(portsPopoverOpenAtom, (p) => !p);
   } },
+  { id: "browser-agent-stop", label: "Stop Browser Agent", keys: "leader k", category: "panel", group: "surfaces", keywords: ["browser", "agent", "stop", "revoke", "access", "kill"], handler: () => { void store().set(stopIndicatedAgentsAction).catch(() => {}); } },
   { id: "toggle-notifications", label: "Toggle Notification History", keys: "leader h", category: "navigation", group: "surfaces", keywords: ["notifications", "history", "toasts", "alerts", "log", "bell"], handler: () => store().set(notificationHistoryOpenAtom, (p) => !p) },
   { id: "toggle-reading-mode", label: "Toggle Reading Mode", keys: "leader f", category: "navigation", group: "surfaces", keywords: ["reading", "read", "focus", "width", "narrow", "column", "zen"], handler: () => toggleReadingMode(store(), store().get(focusZoneAtom)) },
   { id: "nav-up", label: "Navigate Up", keys: "alt+arrowup", category: "navigation", keywords: ["navigate", "up", "item"], scope: "app", handler: () => navigateItems("up") },
@@ -593,7 +677,8 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   { id: "close-tab", label: "Close Active Tab (panel tab or session, by focused zone)", keys: "ctrl+w", category: "panel", keywords: ["tab", "close", "session"], scope: "app", handler: closeCurrentTab },
   { id: "reopen-tab", label: "Reopen Last Closed (session if pending, else panel tab)", keys: REOPEN_TAB_DEFAULT_KEYS, category: "panel", keywords: ["tab", "reopen", "undo", "session"], handler: reopenLastTab },
   { id: "open-plan", label: "Open Plan Panel", keys: "ctrl+shift+p", category: "panel", keywords: ["plan", "panel"], handler: () => togglePanel("plan", "Plan") },
-  { id: "open-files", label: "Open Files Panel", keys: "ctrl+shift+f", category: "panel", keywords: ["files", "modified", "panel"], handler: () => togglePanel("file", "Files") },
+  { id: "open-files", label: "Open Files Panel", keys: "leader shift+f", category: "panel", group: "surfaces", keywords: ["files", "modified", "panel"], handler: () => togglePanel("file", "Files") },
+  { id: "terminal-find", label: "Find in Terminal", keys: "ctrl+shift+f", category: "action", keywords: ["find", "search", "terminal", "scrollback"], handler: openTerminalFind },
   { id: "open-diff", label: "Open Diff Panel", keys: "ctrl+shift+d", category: "panel", keywords: ["diff", "changes", "panel"], handler: () => togglePanel("diff", "Diff") },
   { id: "open-spec", label: "Open Spec Panel", keys: "ctrl+shift+s", category: "panel", keywords: ["spec", "openspec", "panel"], handler: () => togglePanel("spec", "Spec") },
   { id: "open-git", label: "Open Git Panel", keys: "ctrl+shift+g", category: "panel", keywords: ["git", "branch", "panel"], handler: () => togglePanel("git", "Git") },
@@ -666,6 +751,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
     togglePanel("crosssession", "Cross-session");
   }},
+  { id: "open-agent-activity", label: "Open Agent Activity", keys: "leader shift+a", category: "panel", group: "surfaces", keywords: ["agent", "activity", "ctl", "log", "control"], handler: () => togglePanel("agentactivity", "Agent activity") },
   { id: "toggle-scratchpad", label: "Toggle Scratchpad", keys: "leader s", category: "panel", group: "surfaces", keywords: ["scratchpad", "notes", "scratch", "buffer"], handler: () => store().set(scratchpadOpenAtom, (prev: boolean) => !prev) },
   { id: "obsidian-quick-capture", label: "Quick Capture to Obsidian", keys: "leader q", category: "action", group: "vault", keywords: ["obsidian", "vault", "capture", "inbox", "note"], handler: () => {
     const s = store();
@@ -795,10 +881,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     }
   }},
   { id: "fullscreen-terminal", label: "Fullscreen Terminal", keys: "ctrl+enter", category: "navigation", keywords: ["fullscreen", "terminal", "maximize", "zen", "collapse"], handler: () => {
-    const s = store();
-    const next = !s.get(terminalFullscreenAtom);
-    s.set(terminalFullscreenAtom, next);
-    void getCurrentWindow().setFullscreen(next).catch(() => {});
+    setTerminalFullscreen(!store().get(terminalFullscreenAtom));
     focusZone("terminal");
   }},
 
@@ -919,7 +1002,11 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
       .catch((err: unknown) => s.set(toastsAtom, { message: "Push failed", description: String(err), type: "error" }));
   }},
   { id: "command-palette", label: "Command Palette", keys: "ctrl+k", category: "navigation", keywords: ["command", "palette", "search", "find"], handler: () => {} },
-  { id: "open-settings", label: "Open Settings", keys: "ctrl+,", category: "navigation", keywords: ["settings", "preferences", "config", "options"], handler: () => store().set(settingsOpenAtom, (prev: boolean) => !prev) },
+  { id: "open-settings", label: "Open Settings", keys: "ctrl+,", category: "navigation", keywords: ["settings", "preferences", "config", "options"], handler: () => {
+    const s = store();
+    s.set(settingsFocusOnOpenAtom, !agentInitiated);
+    s.set(settingsOpenAtom, (prev: boolean) => !prev);
+  } },
   // Palette-only (keys: "") — StatusBar owns the popover as local state, so
   // these dispatch the same nergal:* CustomEvent pattern as the other
   // registry entries that forward to component-local handlers. One entry per
@@ -947,11 +1034,14 @@ export const keymapOverridesAtom = atom((get) => get(configAtom).keymap_override
 /// declared OS-reservation bans in validateCombo instead of a UI lock.
 /// Overrides for ids no longer in the registry are inert here too: this maps
 /// over the current registry, so a stale override key is simply never looked up.
-export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) => {
-  const overrides = get(keymapOverridesAtom);
-  return get(shortcutRegistryAtom).map((action) => {
+export function applyKeymapOverrides(registry: ShortcutAction[], overrides: Record<string, string>): ShortcutAction[] {
+  return registry.map((action) => {
     if (LOCKED_SHORTCUT_IDS.has(action.id)) return action;
     const override = overrides[action.id];
     return override && override !== action.keys ? { ...action, keys: override } : action;
   });
-});
+}
+
+export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) =>
+  applyKeymapOverrides(get(shortcutRegistryAtom), get(keymapOverridesAtom)),
+);

@@ -25,16 +25,7 @@ pub fn get_plan(
     session_id: String,
     state: State<'_, SharedPlanState>,
 ) -> Result<Option<PlanResponse>, String> {
-    let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let runtime = mgr.get_or_create(&session_id);
-    let Some(plan) = &runtime.current_plan else {
-        return Ok(None);
-    };
-    Ok(Some(PlanResponse {
-        path: plan.path.clone(),
-        content: plan.content.clone(),
-        has_edits: plan.has_edits(),
-    }))
+    plan_get_core(state.inner(), &session_id)
 }
 
 #[tauri::command]
@@ -43,10 +34,7 @@ pub fn save_plan(
     content: String,
     state: State<'_, SharedPlanState>,
 ) -> Result<String, String> {
-    let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let runtime = mgr.get_or_create(&session_id);
-    let path = runtime.save_edits(content).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    plan_save_core(state.inner(), &session_id, &content)
 }
 
 #[tauri::command]
@@ -54,21 +42,7 @@ pub fn diff_plan(
     session_id: String,
     state: State<'_, SharedPlanState>,
 ) -> Result<Option<String>, String> {
-    let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let runtime = mgr.get_or_create(&session_id);
-    let Some(plan) = &runtime.current_plan else {
-        return Ok(None);
-    };
-    if !plan.has_edits() {
-        return Ok(None);
-    }
-    let diff = similar::TextDiff::from_lines(&plan.original, &plan.content);
-    let unified = diff
-        .unified_diff()
-        .context_radius(3)
-        .header("original", "edited")
-        .to_string();
-    Ok(Some(unified))
+    plan_diff_core(state.inner(), &session_id)
 }
 
 #[tauri::command]
@@ -97,14 +71,16 @@ pub fn reject_plan(session_id: String, state: State<'_, SharedPlanState>) -> Res
 
 /// Persists in-place edits to disk if the plan was modified, mirroring
 /// `save_plan`'s propagation so a failed write aborts the caller before a
-/// decision is sent for the still-stale-on-disk content.
+/// decision is sent for the still-stale-on-disk content. The plan file may have been swapped for
+/// a symlink since a ctl `plan.save`, so a decision never writes through one, from either caller.
 fn save_plan_edits_if_dirty(runtime: &mut PlanManager) -> Result<(), String> {
-    if let Some(plan) = &runtime.current_plan
-        && plan.content != plan.original
+    for plan in [runtime.review_plan.as_ref(), runtime.current_plan.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter(|plan| plan.content != plan.original)
     {
-        runtime
-            .save_edits(plan.content.clone())
-            .map_err(|e| e.to_string())?;
+        crate::fs_guard::write_no_follow(&plan.path, plan.content.as_bytes())
+            .map_err(|e| format!("writing plan edits: {}: {e}", plan.path.display()))?;
     }
     Ok(())
 }
@@ -119,46 +95,75 @@ pub async fn submit_plan_decision(
     state: State<'_, SharedPlanState>,
     agent_state: State<'_, AgentRuntimeState>,
 ) -> Result<(), String> {
-    if let Ok(mut mgr) = state.lock() {
-        let runtime = mgr.get_or_create(&session_id);
+    let plans = state.inner().clone();
+    let agents = agent_state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        submit_plan_decision_core(
+            &plans,
+            &agents,
+            &session_id,
+            &decision_path,
+            approved,
+            feedback.as_deref(),
+            None,
+        )
+    })
+    .await
+    .map_err(|e| format!("plan decision task failed: {e}"))?
+}
+
+pub(crate) fn deny_message(feedback: Option<&str>) -> String {
+    let msg = feedback.unwrap_or("Plan changes requested");
+    format!(
+        "YOUR PLAN WAS NOT APPROVED.\n\n\
+         You MUST revise the plan to address ALL of the feedback below before calling ExitPlanMode again.\n\n\
+         Rules:\n\
+         - Do not resubmit the same plan unchanged.\n\
+         - Do NOT change the plan title (first # heading) unless the user explicitly asks you to.\n\n\
+         {msg}"
+    )
+}
+
+/// `pinned_path`, when given, is the registration the caller was shown and the only one claimed.
+pub(crate) fn submit_plan_decision_core(
+    plans: &SharedPlanState,
+    agents: &AgentRuntimeState,
+    session_id: &str,
+    decision_path: &str,
+    approved: bool,
+    feedback: Option<&str>,
+    pinned_path: Option<&std::path::Path>,
+) -> Result<(), String> {
+    if let Ok(mut mgr) = plans.lock() {
+        let runtime = mgr.get_or_create(session_id);
         save_plan_edits_if_dirty(runtime)?;
     }
 
     let decision = if approved {
         serde_json::json!({ "approved": true })
     } else {
-        let msg = feedback.unwrap_or_else(|| "Plan changes requested".to_string());
-        let deny_msg = format!(
-            "YOUR PLAN WAS NOT APPROVED.\n\n\
-             You MUST revise the plan to address ALL of the feedback below before calling ExitPlanMode again.\n\n\
-             Rules:\n\
-             - Do not resubmit the same plan unchanged.\n\
-             - Do NOT change the plan title (first # heading) unless the user explicitly asks you to.\n\n\
-             {msg}"
-        );
-        serde_json::json!({ "approved": false, "message": deny_msg })
+        serde_json::json!({ "approved": false, "message": deny_message(feedback) })
     };
 
     let payload = serde_json::to_string(&decision).map_err(|e| e.to_string())?;
 
     #[cfg(unix)]
     {
-        let fifo = std::path::PathBuf::from(&decision_path);
-        if !agent_state
+        let fifo = pinned_path.map_or_else(|| std::path::PathBuf::from(decision_path), Into::into);
+        if !agents
             .claude_code
-            .claim_pending_plan_fifo(&session_id, &fifo)
+            .claim_pending_plan_fifo(session_id, &fifo)
         {
             return Err("no pending plan review for this decision path".to_string());
         }
-        tokio::task::spawn_blocking(move || {
-            crate::plan_fifo::write_plan_decision(
-                &fifo,
-                payload.as_bytes(),
-                std::time::Duration::from_secs(5),
-            )
-        })
-        .await
-        .map_err(|e| format!("plan decision task failed: {e}"))?
+        if let Ok(mut mgr) = plans.lock() {
+            mgr.get_or_create(session_id).clear_review_plan();
+        }
+        crate::plan_fifo::write_plan_decision(
+            &fifo,
+            payload.as_bytes(),
+            std::time::Duration::from_secs(5),
+        )
         .map_err(|e| format!("writing decision to FIFO: {e}"))?;
     }
 
@@ -170,7 +175,7 @@ pub async fn submit_plan_decision(
     #[cfg(windows)]
     {
         use std::io::Write;
-        let _ = &agent_state;
+        let _ = (&agents, pinned_path);
         let mut stream = crate::platform::sync_connect(std::path::Path::new(&decision_path))
             .map_err(|e| format!("connecting to plan-review gate pipe: {e}"))?;
         stream
@@ -185,6 +190,84 @@ pub async fn submit_plan_decision(
     Ok(())
 }
 
+pub(crate) fn plan_get_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+) -> Result<Option<PlanResponse>, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    Ok(runtime.active_plan().map(|plan| PlanResponse {
+        path: plan.path.clone(),
+        content: plan.content.clone(),
+        has_edits: plan.has_edits(),
+    }))
+}
+
+pub(crate) fn plan_save_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+    content: &str,
+) -> Result<String, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    let path = runtime
+        .save_edits(content.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+pub(crate) fn plan_save_confined_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+    content: &str,
+    expected: &std::path::Path,
+    file: &std::path::Path,
+) -> Result<String, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    let path = runtime
+        .save_edits_to(content.to_string(), expected, file)
+        .map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+pub(crate) fn plan_diff_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+) -> Result<Option<String>, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    let Some(plan) = runtime.active_plan() else {
+        return Ok(None);
+    };
+    if !plan.has_edits() {
+        return Ok(None);
+    }
+    let diff = similar::TextDiff::from_lines(&plan.original, &plan.content);
+    let unified = diff
+        .unified_diff()
+        .context_radius(3)
+        .header("original", "edited")
+        .to_string();
+    Ok(Some(unified))
+}
+
+pub(crate) fn plan_load_core(
+    plans: &SharedPlanState,
+    session_id: &str,
+    path: &std::path::Path,
+) -> Result<PlanResponse, String> {
+    let mut mgr = plans.lock().map_err(|e| e.to_string())?;
+    let runtime = mgr.get_or_create(session_id);
+    runtime.load_plan(path).map_err(|e| e.to_string())?;
+    let plan = runtime.current_plan.as_ref().ok_or("plan was not loaded")?;
+    Ok(PlanResponse {
+        path: plan.path.clone(),
+        content: plan.content.clone(),
+        has_edits: plan.has_edits(),
+    })
+}
+
 #[cfg(test)]
 mod plan_edit_save_tests {
     use super::{PlanManager, save_plan_edits_if_dirty};
@@ -196,6 +279,22 @@ mod plan_edit_save_tests {
             plan.content = "edited".to_string();
         }
         mgr
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_decision_never_writes_through_a_plan_swapped_for_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan_path = dir.path().join("plan.md");
+        let victim = dir.path().join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &plan_path).unwrap();
+        let mut mgr = dirty_plan(dir.path().to_path_buf(), plan_path);
+
+        let result = save_plan_edits_if_dirty(&mut mgr);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
     }
 
     #[test]
@@ -309,9 +408,9 @@ fn session_cwd_opt(db: &crate::db::Database, session: &Session) -> Option<PathBu
     db.workspace_repo_path(&session.workspace_id).ok().flatten()
 }
 
-fn resolve_session_plan_capability(
-    db_state: &State<'_, SharedDb>,
-    agent_state: &State<'_, AgentRuntimeState>,
+pub(crate) fn resolve_session_plan_capability(
+    db_state: &SharedDb,
+    agent_state: &AgentRuntimeState,
     session_id: &str,
 ) -> Result<Option<(Session, PlanCapability)>, String> {
     let db = db_state.lock().map_err(|e| e.to_string())?;
@@ -335,8 +434,16 @@ pub fn list_session_plans(
     agent_state: State<'_, AgentRuntimeState>,
     session_id: String,
 ) -> Result<SessionPlansResponse, String> {
+    session_plans_core(db.inner(), agent_state.inner(), &session_id)
+}
+
+pub(crate) fn session_plans_core(
+    db: &SharedDb,
+    agent_state: &AgentRuntimeState,
+    session_id: &str,
+) -> Result<SessionPlansResponse, String> {
     let Some((_session, capability)) =
-        resolve_session_plan_capability(&db, &agent_state, &session_id)?
+        resolve_session_plan_capability(db, agent_state, session_id)?
     else {
         return Ok(SessionPlansResponse::NotApplicable { plans: vec![] });
     };
@@ -355,7 +462,8 @@ pub fn get_session_plan_capability(
     agent_state: State<'_, AgentRuntimeState>,
     session_id: String,
 ) -> Result<PlanCapabilityWire, String> {
-    let Some((_, capability)) = resolve_session_plan_capability(&db, &agent_state, &session_id)?
+    let Some((_, capability)) =
+        resolve_session_plan_capability(db.inner(), agent_state.inner(), &session_id)?
     else {
         return Ok(PlanCapabilityWire::NotApplicable);
     };
@@ -368,14 +476,9 @@ pub fn load_plan(
     path: String,
     state: State<'_, SharedPlanState>,
 ) -> Result<PlanResponse, String> {
-    let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let runtime = mgr.get_or_create(&session_id);
-    let plan_path = PathBuf::from(path);
-    runtime.load_plan(&plan_path).map_err(|e| e.to_string())?;
-    let plan = runtime.current_plan.as_ref().ok_or("plan was not loaded")?;
-    Ok(PlanResponse {
-        path: plan.path.clone(),
-        content: plan.content.clone(),
-        has_edits: plan.has_edits(),
-    })
+    plan_load_core(state.inner(), &session_id, &PathBuf::from(path))
 }
+
+#[cfg(test)]
+#[path = "plans_core_tests.rs"]
+mod plans_core_tests;

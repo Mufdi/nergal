@@ -42,6 +42,8 @@ const RESERVED_SHORTCUTS: &[(&str, &str)] = &[
     // the browser toolbar button.
 ];
 
+pub const BROWSER_AGENT_STOP_CHORD: &str = "ctrl+alt+shift+period";
+
 const ALLOWED_SCHEMES: &[&str] = &["http", "https"];
 const ABOUT_BLANK: &str = "about:blank";
 
@@ -73,10 +75,21 @@ pub fn validate_url(raw: &str) -> Result<Url, String> {
     }
 }
 
+/// Page-chosen URLs can carry signed tokens in the query, and the log is readable by agents.
+pub fn loggable_url(url: &Url) -> String {
+    match url.host_str() {
+        Some(host) => match url.port() {
+            Some(port) => format!("{}://{host}:{port}", url.scheme()),
+            None => format!("{}://{host}", url.scheme()),
+        },
+        None => format!("{}:", url.scheme()),
+    }
+}
+
 #[tauri::command]
 pub async fn browser_validate_url(url: String) -> Result<String, String> {
     let parsed = validate_url(&url)?;
-    tracing::info!("browser navigate ok: {parsed}");
+    tracing::info!("browser navigate ok: {}", loggable_url(&parsed));
     Ok(parsed.to_string())
 }
 
@@ -138,6 +151,34 @@ pub async fn browser_unregister_shortcuts(app: AppHandle) -> Result<(), String> 
     Ok(())
 }
 
+/// A global shortcut because the stop has to work while another window has the keyboard, which
+/// is exactly when the agent is driving a page the user is not looking at.
+pub fn agent_stop_chord_register(
+    app: &AppHandle,
+    on_press: impl Fn() + Send + Sync + 'static,
+) -> Result<(), String> {
+    let manager = app.global_shortcut();
+    let shortcut: Shortcut = BROWSER_AGENT_STOP_CHORD
+        .parse()
+        .map_err(|e| format!("invalid shortcut {BROWSER_AGENT_STOP_CHORD}: {e}"))?;
+    let _ = manager.unregister(shortcut);
+    manager
+        .on_shortcut(shortcut, move |_app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                on_press();
+            }
+        })
+        .map_err(|e| format!("register {BROWSER_AGENT_STOP_CHORD} failed: {e}"))
+}
+
+pub fn agent_stop_chord_unregister(app: &AppHandle) {
+    if let Ok(shortcut) = BROWSER_AGENT_STOP_CHORD.parse::<Shortcut>()
+        && let Err(e) = app.global_shortcut().unregister(shortcut)
+    {
+        tracing::warn!("unregister {BROWSER_AGENT_STOP_CHORD} failed: {e}");
+    }
+}
+
 fn basename(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
@@ -189,7 +230,7 @@ fn resolve_label(args: &[String], exe_base: Option<&str>, comm: Option<&str>) ->
 /// Best-effort Docker attribution for a published port (the listener on the
 /// host is root-owned `docker-proxy`, so /proc can't see it). No-op when the
 /// `docker` CLI is absent or the user lacks access.
-fn docker_container_for_port(port: u16) -> Option<PortProcess> {
+pub(crate) fn docker_container_for_port(port: u16) -> Option<PortProcess> {
     let out = std::process::Command::new("docker")
         .no_window()
         .args(["ps", "--format", "{{.Names}}\t{{.Image}}\t{{.Ports}}"])
@@ -236,20 +277,38 @@ pub struct PortProcess {
 #[tauri::command]
 pub fn port_process_info(port: u16) -> Option<PortProcess> {
     if let Some(owner) = crate::platform_proc::port_owner(port) {
-        let label = resolve_label(
-            &owner.args,
-            owner.exe_base.as_deref(),
-            owner.comm.as_deref(),
-        )
-        .unwrap_or_else(|| "unknown".into());
         return Some(PortProcess {
-            label,
+            label: owner_label(&owner),
             project: owner.cwd_basename,
             kind: "process".into(),
             pid: Some(owner.pid),
         });
     }
     docker_container_for_port(port)
+}
+
+pub(crate) fn owner_label(owner: &crate::platform_proc::PortOwner) -> String {
+    resolve_label(
+        &owner.args,
+        owner.exe_base.as_deref(),
+        owner.comm.as_deref(),
+    )
+    .unwrap_or_else(|| "unknown".into())
+}
+
+pub(crate) fn docker_stop(name: &str) -> Result<(), String> {
+    let out = std::process::Command::new("docker")
+        .no_window()
+        .args(["stop", name])
+        .output()
+        .map_err(|e| format!("docker stop {name}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "docker stop {name} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 /// SIGTERM the process listening on `port` to free it. Resolves the owning PID
@@ -264,19 +323,7 @@ pub fn kill_port(port: u16) -> Result<(), String> {
             .map_err(|e| format!("kill({}) failed: {e}", owner.pid));
     }
     if let Some(dp) = docker_container_for_port(port) {
-        let out = std::process::Command::new("docker")
-            .no_window()
-            .args(["stop", &dp.label])
-            .output()
-            .map_err(|e| format!("docker stop {}: {e}", dp.label))?;
-        if !out.status.success() {
-            return Err(format!(
-                "docker stop {} failed: {}",
-                dp.label,
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
-        }
-        return Ok(());
+        return docker_stop(&dp.label);
     }
     Err("could not resolve the owning process or container".into())
 }
@@ -364,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_disallowed_schemes() {
+    fn reject_disallowed_schemes() {
         for url in [
             "file:///etc/passwd",
             "javascript:alert(1)",

@@ -209,13 +209,49 @@ pub fn resolve<F>(workspace_id: &str, db_read: F) -> Result<ResolvedObsidianConf
 where
     F: FnOnce(&str) -> Result<Option<ObsidianConfig>>,
 {
+    match global_toml_path() {
+        Some(toml_path) => resolve_with(workspace_id, db_read, &toml_path),
+        None => resolve_with(workspace_id, db_read, Path::new("")),
+    }
+}
+
+/// The override file is a parameter so agent-control callers and their tests choose it instead
+/// of reading the machine's real one.
+pub fn resolve_with<F>(
+    workspace_id: &str,
+    db_read: F,
+    toml_path: &Path,
+) -> Result<ResolvedObsidianConfig>
+where
+    F: FnOnce(&str) -> Result<Option<ObsidianConfig>>,
+{
     let base = db_read(workspace_id)
         .with_context(|| format!("loading obsidian_config for {workspace_id}"))?
         .unwrap_or_else(ObsidianConfig::defaults);
-    let Some(toml_path) = global_toml_path() else {
-        return Ok(base);
+    Ok(apply_toml_override(base, toml_path))
+}
+
+pub fn override_fields(toml_path: &Path) -> Vec<&'static str> {
+    let Ok(contents) = std::fs::read_to_string(toml_path) else {
+        return Vec::new();
     };
-    Ok(apply_toml_override(base, &toml_path))
+    let Ok(parsed) = toml::from_str::<TomlOverride>(&contents) else {
+        return Vec::new();
+    };
+    [
+        ("vault_root", parsed.vault_root.is_some()),
+        ("vault_name", parsed.vault_name.is_some()),
+        ("session_log_path", parsed.session_log_path.is_some()),
+        ("quick_capture_path", parsed.quick_capture_path.is_some()),
+        ("moc_path", parsed.moc_path.is_some()),
+        ("templates_path", parsed.templates_path.is_some()),
+        ("backlinks_enabled", parsed.backlinks_enabled.is_some()),
+        ("render_wikilinks", parsed.render_wikilinks.is_some()),
+        ("search_subdir", parsed.search_subdir.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(name, set)| set.then_some(name))
+    .collect()
 }
 
 // Option-wrapped fields so apply_toml_override can distinguish "field absent"

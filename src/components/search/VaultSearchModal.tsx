@@ -209,8 +209,8 @@ export function VaultSearchModal() {
 
   return (
     <TooltipProvider delay={0}>
-    <div className="fixed inset-0 z-50 flex justify-center pt-[20vh]" onClick={close}>
-      <div className="fixed inset-0 bg-scrim nergal-blur-md" />
+    <div data-nergal-overlay="" className="fixed inset-0 z-50 flex justify-center pt-[20vh]" onClick={close}>
+      <div data-nergal-overlay="" className="fixed inset-0 bg-scrim nergal-blur-md" />
       <div
         role="dialog"
         aria-modal="true"

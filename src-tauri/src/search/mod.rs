@@ -82,6 +82,9 @@ pub struct SearchContext {
     pub openspec_dir: Option<PathBuf>,
     /// workspace_id -> repo_path
     pub workspace_paths: HashMap<String, PathBuf>,
+    /// Canonical roots no hit may come from, even when a searched root contains them
+    /// (a workspace at `$HOME` holds `~/.ssh`).
+    pub denied_roots: Vec<PathBuf>,
 }
 
 struct ScopePlan {
@@ -89,19 +92,41 @@ struct ScopePlan {
     root: PathBuf,
     markdown_only: bool,
     excludes: &'static [&'static str],
+    canonical_root: PathBuf,
+    denied: Vec<PathBuf>,
+}
+
+impl ScopePlan {
+    fn is_denied(&self, path: &Path) -> bool {
+        if self.denied.is_empty() {
+            return false;
+        }
+        let canonical = match path.strip_prefix(&self.root) {
+            Ok(rel) => self.canonical_root.join(rel),
+            Err(_) => path.to_path_buf(),
+        };
+        self.denied.iter().any(|root| canonical.starts_with(root))
+    }
 }
 
 pub struct SearchEngine;
 
 impl SearchEngine {
     pub fn search(query: &SearchQuery, ctx: &SearchContext) -> Result<Vec<SearchHit>> {
+        Self::search_with(query, ctx, which::which("rg").is_ok())
+    }
+
+    fn search_with(
+        query: &SearchQuery,
+        ctx: &SearchContext,
+        rg_available: bool,
+    ) -> Result<Vec<SearchHit>> {
         let needle = query.text.trim();
         if needle.is_empty() {
             return Ok(Vec::new());
         }
 
         let plans = resolve_plans(&query.scopes, ctx);
-        let rg_available = which::which("rg").is_ok();
 
         let mut hits: Vec<SearchHit> = Vec::new();
         let mut title_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
@@ -148,47 +173,44 @@ impl SearchEngine {
     }
 }
 
+fn plan_for(
+    ctx: &SearchContext,
+    label: &'static str,
+    root: PathBuf,
+    markdown_only: bool,
+    excludes: &'static [&'static str],
+) -> ScopePlan {
+    ScopePlan {
+        label,
+        canonical_root: dunce::canonicalize(&root).unwrap_or_else(|_| root.clone()),
+        denied: ctx.denied_roots.clone(),
+        root,
+        markdown_only,
+        excludes,
+    }
+}
+
 fn resolve_plans(scopes: &[SearchScope], ctx: &SearchContext) -> Vec<ScopePlan> {
     let mut plans = Vec::new();
     let push_scope = |scope: &SearchScope, plans: &mut Vec<ScopePlan>| match scope {
         SearchScope::Vault => {
             if let Some(root) = &ctx.vault_root {
-                plans.push(ScopePlan {
-                    label: "vault",
-                    root: root.clone(),
-                    markdown_only: true,
-                    excludes: &[],
-                });
+                plans.push(plan_for(ctx, "vault", root.clone(), true, &[]));
             }
         }
         SearchScope::SessionTranscripts => {
             if let Some(root) = &ctx.transcripts_dir {
-                plans.push(ScopePlan {
-                    label: "transcripts",
-                    root: root.clone(),
-                    markdown_only: false,
-                    excludes: &[],
-                });
+                plans.push(plan_for(ctx, "transcripts", root.clone(), false, &[]));
             }
         }
         SearchScope::OpenSpec => {
             if let Some(root) = &ctx.openspec_dir {
-                plans.push(ScopePlan {
-                    label: "openspec",
-                    root: root.clone(),
-                    markdown_only: true,
-                    excludes: &[],
-                });
+                plans.push(plan_for(ctx, "openspec", root.clone(), true, &[]));
             }
         }
         SearchScope::WorkspaceFiles { workspace_id } => {
             if let Some(root) = ctx.workspace_paths.get(workspace_id) {
-                plans.push(ScopePlan {
-                    label: "files",
-                    root: root.clone(),
-                    markdown_only: false,
-                    excludes: REPO_EXCLUDES,
-                });
+                plans.push(plan_for(ctx, "files", root.clone(), false, REPO_EXCLUDES));
             }
         }
         SearchScope::All => {}
@@ -289,6 +311,9 @@ fn collect_ripgrep_hits(
         let Some(path) = data.path.and_then(|p| p.text) else {
             continue;
         };
+        if plan.is_denied(Path::new(&path)) {
+            continue;
+        }
         let line_text = data
             .lines
             .and_then(|l| l.text)
@@ -325,7 +350,7 @@ fn collect_walkdir_hits(
 
     for entry in walkdir::WalkDir::new(&plan.root)
         .into_iter()
-        .filter_entry(|e| !is_excluded_dir(e, plan.excludes))
+        .filter_entry(|e| !is_excluded_dir(e, plan.excludes) && !plan.is_denied(e.path()))
         .filter_map(|e| e.ok())
     {
         if !entry.file_type().is_file() {
@@ -374,7 +399,7 @@ fn collect_title_hits(
 
     for entry in walkdir::WalkDir::new(&plan.root)
         .into_iter()
-        .filter_entry(|e| !is_excluded_dir(e, plan.excludes))
+        .filter_entry(|e| !is_excluded_dir(e, plan.excludes) && !plan.is_denied(e.path()))
         .filter_map(|e| e.ok())
     {
         if !entry.file_type().is_file() {

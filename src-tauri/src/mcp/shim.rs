@@ -1,17 +1,18 @@
 //! `nergal mcp` — the stdio MCP shim each agent spawns. It is a pure relay:
 //! newline-delimited JSON-RPC on stdio ↔ length-framed JSON-RPC on the daemon
-//! socket. It injects the cooperative session hint into `initialize` from its
-//! own env (inherited `NERGAL_SESSION_ID`, or CC's `CLAUDE_CODE_SESSION_ID`).
+//! socket, one connection per request. It injects the cooperative session hint into every
+//! request from its own env (inherited `NERGAL_SESSION_ID`, or CC's `CLAUDE_CODE_SESSION_ID`).
 //!
 //! Degraded mode (daemon unreachable): `initialize` and `tools/list` are
 //! answered locally from the SAME daemon-owned source (`initialize_result` /
 //! `tool_definitions`), so a degraded reply cannot drift from the real one;
 //! `tools/call` returns a structured error. No hang when the daemon is down —
-//! the connect attempt fails fast and every message degrades.
+//! the connect attempt fails fast and only that request degrades.
 
 use anyhow::Context;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::task::AbortHandle;
 
 use super::transport;
 
@@ -23,8 +24,8 @@ pub fn run() -> anyhow::Result<()> {
     rt.block_on(run_async())
 }
 
-async fn run_async() -> anyhow::Result<()> {
-    let hint = std::env::var("NERGAL_SESSION_ID")
+pub(crate) fn session_hint() -> Option<String> {
+    std::env::var("NERGAL_SESSION_ID")
         .ok()
         .filter(|s| !s.is_empty())
         .or_else(|| {
@@ -39,85 +40,171 @@ async fn run_async() -> anyhow::Result<()> {
         // restricted by SIP; `None` there is expected and non-fatal.
         .or_else(|| {
             crate::platform_proc::ancestor_env(&["NERGAL_SESSION_ID", "CLAUDE_CODE_SESSION_ID"], 8)
-        });
+        })
+}
 
-    let mut origin: Option<Origin> = None;
+async fn run_async() -> anyhow::Result<()> {
+    let connect: Connect<crate::platform::PlatformStream> = std::sync::Arc::new(|| {
+        Box::pin(async {
+            crate::platform::PlatformStream::connect(&super::socket_path())
+                .await
+                .ok()
+        })
+    });
+    run_with(
+        BufReader::new(tokio::io::stdin()),
+        tokio::io::stdout(),
+        session_hint(),
+        connect,
+    )
+    .await
+}
 
-    // Fast, non-hanging connect: a missing/dead endpoint → degraded mode.
-    let mut daemon = crate::platform::PlatformStream::connect(&super::socket_path())
-        .await
-        .ok();
+pub(crate) type Connect<S> = std::sync::Arc<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<S>> + Send>>
+        + Send
+        + Sync,
+>;
 
-    let mut reader = BufReader::new(tokio::io::stdin());
-    let mut stdout = tokio::io::stdout();
+pub(crate) const MAX_IN_FLIGHT: usize = 4;
+
+type Pending = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, AbortHandle>>>;
+
+/// One daemon connection per request: a `ctl` call that waits on a dialog must not hold back
+/// the next tool call, and closing a connection is how the daemon learns a call was cancelled.
+pub(crate) async fn run_with<R, W, S>(
+    mut reader: R,
+    writer: W,
+    hint: Option<String>,
+    connect: Connect<S>,
+) -> anyhow::Result<()>
+where
+    R: tokio::io::AsyncBufRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let writer_task = tokio::spawn(async move {
+        let mut writer = writer;
+        while let Some(response) = out_rx.recv().await {
+            let Ok(mut bytes) = serde_json::to_vec(&response) else {
+                continue;
+            };
+            bytes.push(b'\n');
+            if writer.write_all(&bytes).await.is_err() || writer.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let pending: Pending = Pending::default();
+    let in_flight = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_IN_FLIGHT));
+    let mut tasks = tokio::task::JoinSet::new();
     let mut line = String::new();
-
     loop {
         line.clear();
-        let n = reader.read_line(&mut line).await?;
-        if n == 0 {
-            break; // stdin EOF — agent closed the shim
+        if reader.read_line(&mut line).await? == 0 {
+            break;
         }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let mut msg: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue, // ignore non-JSON noise
+        let Ok(mut msg) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
         };
-
         let method = msg
             .get("method")
-            .and_then(|m| m.as_str())
+            .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let is_notification = msg.get("id").is_none();
-
-        if method == "initialize"
-            && let Some(h) = &hint
-        {
-            match msg.get_mut("params").and_then(|p| p.as_object_mut()) {
-                Some(obj) => {
-                    obj.insert("_nergal_session_hint".into(), json!(h));
-                }
-                None => msg["params"] = json!({ "_nergal_session_hint": h }),
-            }
-        }
-
-        // Notifications get no response; relay best-effort, don't await a reply.
-        if is_notification {
-            if let Some(conn) = daemon.as_mut()
-                && let Ok(bytes) = serde_json::to_vec(&msg)
+        let Some(id) = msg.get("id").filter(|id| !id.is_null()).cloned() else {
+            if method == "notifications/cancelled"
+                && let Some(request_id) = msg.pointer("/params/requestId")
+                && let Some(handle) = pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&request_id.to_string())
             {
-                let _ = transport::write_frame(conn, &bytes).await;
+                handle.abort();
             }
             continue;
-        }
-
-        let response = if let Some(conn) = daemon.as_mut() {
-            match relay(conn, &msg).await {
-                Ok(resp) => resp,
-                Err(_) => {
-                    // Daemon died mid-session → degrade from here on.
-                    daemon = None;
-                    degraded_response(&msg, *origin.get_or_insert_with(Origin::detect))
-                }
-            }
-        } else {
-            degraded_response(&msg, *origin.get_or_insert_with(Origin::detect))
         };
 
-        let mut out = serde_json::to_vec(&response)?;
-        out.push(b'\n');
-        stdout.write_all(&out).await?;
-        stdout.flush().await?;
+        if let Some(hint) = &hint {
+            match msg.get_mut("params").and_then(Value::as_object_mut) {
+                Some(params) => {
+                    params.insert("_nergal_session_hint".into(), json!(hint));
+                }
+                None => msg["params"] = json!({ "_nergal_session_hint": hint }),
+            }
+        }
+
+        let key = id.to_string();
+        let received = std::time::Instant::now();
+        let out = out_tx.clone();
+        let connect = connect.clone();
+        let in_flight = in_flight.clone();
+        spawn_tracked(&mut tasks, &pending, key, async move {
+            let mut msg = msg;
+            // Waits its turn instead of failing; the daemon caps its connections globally, and
+            // one agent must not use them all.
+            let _slot = in_flight.acquire_owned().await;
+            let waited = received.elapsed();
+            if waited >= std::time::Duration::from_millis(1)
+                && let Some(params) = msg.get_mut("params").and_then(Value::as_object_mut)
+            {
+                params.insert(
+                    "_nergal_queued_ms".into(),
+                    json!(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX)),
+                );
+            }
+            let response = match connect().await {
+                Some(mut conn) => match relay(&mut conn, &msg).await {
+                    Ok(response) => response,
+                    Err(_) => degraded_response(&msg, Origin::detect()),
+                },
+                None => degraded_response(&msg, Origin::detect()),
+            };
+            let _ = out.send(response);
+        });
     }
 
+    tasks.shutdown().await;
+    drop(out_tx);
+    let _ = writer_task.await;
     Ok(())
 }
 
-async fn relay(conn: &mut crate::platform::PlatformStream, msg: &Value) -> anyhow::Result<Value> {
+/// The abort handle is registered under the lock before the task can finish, so a task that
+/// answers at once removes its own entry instead of racing the insert and leaving a stale
+/// handle. Finished tasks are reaped so the set does not grow with every request.
+fn spawn_tracked(
+    tasks: &mut tokio::task::JoinSet<()>,
+    pending: &Pending,
+    key: String,
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) {
+    while tasks.try_join_next().is_some() {}
+    let mut registered = pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let registry = pending.clone();
+    let done_key = key.clone();
+    let handle = tasks.spawn(async move {
+        work.await;
+        registry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&done_key);
+    });
+    registered.insert(key, handle);
+}
+
+async fn relay<S>(conn: &mut S, msg: &Value) -> anyhow::Result<Value>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let bytes = serde_json::to_vec(msg)?;
     transport::write_frame(conn, &bytes).await?;
     let frame = transport::read_frame(conn)
@@ -195,6 +282,10 @@ fn find_in_environ(data: &[u8], key: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "shim_tracking_tests.rs"]
+mod tracking_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -251,3 +342,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "shim_concurrency_tests.rs"]
+mod concurrency_tests;

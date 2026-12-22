@@ -249,7 +249,7 @@ pub fn run() -> Result<()> {
     run_at(&settings_path()?)
 }
 
-fn run_at(settings_path: &Path) -> Result<()> {
+pub(crate) fn run_at(settings_path: &Path) -> Result<()> {
     let mut settings = load_settings(settings_path)?;
     let changes = apply_setup(&mut settings)?;
 
@@ -309,7 +309,7 @@ pub(crate) fn binary_on_path() -> bool {
     true
 }
 
-fn hooks_status_at(path: &Path) -> Result<HooksStatus> {
+pub(crate) fn hooks_status_at(path: &Path) -> Result<HooksStatus> {
     let mut settings = match std::fs::read_to_string(path) {
         Ok(contents) => parse_settings(&contents)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
@@ -565,7 +565,7 @@ fn merge_statusline(settings: &mut Map<String, Value>) -> bool {
     true
 }
 
-fn settings_path() -> Result<PathBuf> {
+pub(crate) fn settings_path() -> Result<PathBuf> {
     let home = dirs::home_dir().context("cannot determine home directory")?;
     Ok(home.join(".claude").join("settings.json"))
 }

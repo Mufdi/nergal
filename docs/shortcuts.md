@@ -14,7 +14,7 @@ shortcut.
 | Layer | Keys | Allocation rule |
 |-------|------|------------------|
 | **Core** | bare `Ctrl+{key}` | Reserved for OS/browser/editor-mirroring globals only (session switch, palette, save, close, fullscreen, the leader key itself). Effectively closed — don't add here. Two deliberate exceptions jump straight to a zone: `Ctrl+Ñ` focus terminal (`code: Semicolon`) and its sibling `Ctrl+{` focus right panel (`code: Quote`, the key right of Ñ). |
-| **Surfaces** | `Ctrl+Shift+{letter}` | Panels/nouns the user opens dozens of times a session. Nearly saturated (`u` is reserved by IBus, see below); a new panel almost never gets a free slot. |
+| **Surfaces** | `Ctrl+Shift+{letter}` | Panels/nouns the user opens dozens of times a session. Nearly saturated (`u` is reserved by IBus, see below); a new panel almost never gets a free slot. `Ctrl+Shift+F` is find in the focused terminal; the Files panel lives at `leader Shift+F`. |
 | **Leader** | `Ctrl+Space` then `{key}` | **Default home for new features.** Flat namespace in v1 — a family gets a direct letter (`leader p`), not a sub-prefix (`leader g p`); depth-2 groups are a documented future evolution, not implemented. |
 | **App-scope** | a marked subset of Core/Surfaces | Not a separate keyspace — a `scope: "app"` tag on an existing Core/Surfaces entry that yields to the agent CLI under `keyboard_ownership: "agent"` while terminal/quake holds focus. |
 
@@ -67,11 +67,21 @@ Nergal's default (`keyboard_ownership: "nergal"`) claims `Ctrl+B/W/S/L`,
 agent bindings (background-command, delete-word, save-session, clear-line,
 scroll-history, and Claude Code's send-now since v2.1.275 — whatever the active
 CLI does with them). Send-now stays reachable through `leader .` then
-`Ctrl+Enter`, or CC's own `Ctrl+X Ctrl+S`. Claude Code only enables
-modifyOtherKeys in terminals it recognizes, so for Claude Code sessions the PTY
-input path writes `Ctrl+Enter` as `CSI 27;5;13~` itself
-(`claude_code_key_override` in `src-tauri/src/pty.rs`); other agents and shells
-keep the encoder's output. Two mitigations, layered:
+`Ctrl+Enter`, or CC's own `Ctrl+X Ctrl+S`. While the app has not pushed kitty
+keyboard flags (flags 0, or flags that hold neither bit 1 nor bit 8), Claude
+Code does not enable modifyOtherKeys, so in every session the PTY input path
+writes `Shift+Enter` as LF and Ctrl+Backspace is Ctrl+W (the legacy encoder
+output); for Claude Code sessions it also writes `Ctrl+Enter` as `CSI 27;5;13~`
+itself (`claude_code_key_override` in `src-tauri/src/pty.rs`), while other
+agents and shells keep the encoder's `\r`. Once the app pushes kitty flags
+with bit 1 or bit 8 (Claude Code and Codex push flags 5) those overrides stop and the session encodes keys itself
+(`src-tauri/src/terminal/kitty_keyboard.rs`): modified Enter, Tab, Backspace
+and Escape, Ctrl/Alt chords and F13+ go out as kitty `CSI u`, text and plain
+Enter/Tab/Backspace stay as plain bytes, and arrows and F1-F12 keep the legacy
+xterm forms. modifyOtherKeys has no effect while the flags are active and is
+cleared locally when the flags go inactive. Key release events are not sent.
+`NERGAL_DISABLE_KITTY_KEYBOARD=1` restores the previous behavior for new
+sessions. Two mitigations, layered:
 
 1. **`leader .` passthrough** — the next keystroke after `leader .` (Ctrl may
    stay held) forwards
@@ -83,9 +93,28 @@ keep the encoder's output. Two mitigations, layered:
    native muscle memory for users who lean on those specific agent bindings
    constantly. Toggle in Settings → Keymap; see `docs/patterns.md` §1.4.
 
+### Browser page: `Ctrl+Shift+R`
+
+While a browser page holds focus, `Ctrl+Shift+R` is a hard reload of that page
+and `revise-or-resolve` does not run: the browser chord wins in
+`buildIntercepts` (the chord appears once, as kind `action`) and the key is
+replayed nowhere. Mitigation: click out of the page, open the palette or press
+`Ctrl+L` first; `revise-or-resolve` runs everywhere else, and the palette entry
+stays available.
+
+### Browser panel: `Ctrl+Tab`
+
+While keyboard focus is in the browser panel (its page, URL bar, tab strip or
+toolbar) and the session has two or more browser tabs, `Ctrl+Tab` and
+`Ctrl+Shift+Tab` cycle the browser tabs instead of the right-panel tabs. A page
+reports the chord through the GTK key filter; the chrome goes through
+`tabCycleTarget` in the global `next-tab` and `prev-tab` handlers. Mitigation:
+with one browser tab the chords cycle the right-panel tabs as before, and a
+click on another panel tab leaves the browser from any tab count.
+
 ## Mode-independent exceptions
 
-Three chord groups stay fixed regardless of `keyboard_ownership` — they aren't
+Four chord groups stay fixed regardless of `keyboard_ownership` — they aren't
 part of the nergal/agent dispute this switch arbitrates:
 
 - **Quake tab-management overrides** — `Ctrl+W` / `Ctrl+Shift+T` while a quake
@@ -98,14 +127,30 @@ part of the nergal/agent dispute this switch arbitrates:
   same reason as quake: the pane hosts a plain shell, not the agent CLI.
   Readline's `Ctrl+W` stays reachable via `leader .`. With the sidebar zone
   focused, `Ctrl+W` keeps its normal meaning (soft-close the session).
-- **Browser-iframe Tauri reserved set** — `Ctrl+T/W/Tab/Shift+Tab`, `F5`,
-  `Ctrl+R`, and `Ctrl+Shift+0` (`browser:toggle-mode`) are registered as
-  OS-level globals in `src-tauri/src/browser.rs` (`RESERVED_SHORTCUTS`) so
-  they fire even while a cross-origin `<iframe>` traps keyboard focus —
-  ordinary registry shortcuts (leader included) go silent there. `Ctrl+Shift+0`
+- **Browser-iframe Tauri reserved set (iframe fallback only)** —
+  `Ctrl+T/W/Tab/Shift+Tab`, `F5`, `Ctrl+R`, and `Ctrl+Shift+0`
+  (`browser:toggle-mode`) are registered as OS-level globals in
+  `src-tauri/src/browser.rs` (`RESERVED_SHORTCUTS`) so they fire even while a
+  cross-origin `<iframe>` traps keyboard focus — ordinary registry shortcuts
+  (leader included) go silent there. A native page view (the default on Linux)
+  does not use this set: its GTK key filter intercepts the chords the frontend
+  pushes with `browser_webview_set_key_intercepts` (`buildIntercepts` in
+  `src/lib/browser/keyIntercepts.ts`, rebuilt from the resolved registry, so a
+  rebound shortcut is followed). Chords outside that set, such as `Ctrl+B`,
+  `Ctrl+S`, `Ctrl+Enter` and the editing chords, reach the page. `Alt+ArrowLeft`
+  and `Alt+ArrowRight` stay in the set as zone moves, so they keep moving zone
+  focus from a page. `Ctrl+Shift+0`
   is a deliberate survivor here even though the *global* zen shortcut moved to
   `leader 0`: it's a different mechanism (OS-level bypass, iframe-scoped) kept
   alive specifically because the registry can't reach the iframe.
+- **Browser agent stop**: `leader k` (`browser-agent-stop`, a regular registry
+  entry) turns the agent permission off for every session whose browser
+  indicator is showing, the same as the status-bar chip. The Stop button in the
+  pill stops only the session it belongs to. The OS-level chord
+  `Ctrl+Alt+Shift+.` is not in the frontend registry: the backend registers it
+  only while an agent action runs and it stops every session with an indicator.
+  On Wayland the grab may not fire, so the pill, the chip and `leader k` are the
+  guaranteed paths.
 
 ## Leader mechanics summary
 
@@ -146,6 +191,12 @@ part of the nergal/agent dispute this switch arbitrates:
   Same fallback applies.
 - **Linux / IBus**: verified free on the dev machine 2026-07-02 — GNOME/IBus
   default to `Super+Space` for input-source switching, not `Ctrl+Space`.
+
+## Agent classification
+
+Every id in `src/stores/shortcuts.ts` has a row in the `ACTIONS` table of `src-tauri/src/ctl/commands/ui_actions.rs` (the `ui.action` command lists and runs them). A row has a class (view, session, zone, dialog, editor or excluded) and a destructive rule (always, never, or depends on the focus zone). A new shortcut id without a row fails the Rust test that parses `shortcuts.ts`; add the row in the same change. Ids that another command replaces (`session-1..9` by `session.open`, `command-palette` by `palette.set`, `terminal-find` by `session.search-output`) are excluded and name that command.
+
+`keymap.set` (agent control) validates a binding with the same validator as the Settings keymap editor, so the never-bind list and the reserved combos above apply to it unchanged. It adds no binding of its own, and rebinding a protected action asks the user like `ui.action` does.
 
 ## Provenance
 

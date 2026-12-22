@@ -1,9 +1,14 @@
+pub mod agent_skill;
 pub mod agents;
 mod atomic_write;
 mod browser;
+pub mod browser_agent;
+mod browser_webview;
+pub mod cli;
 pub mod clickup;
 mod commands;
 pub mod config;
+pub mod ctl;
 mod db;
 mod feeds;
 mod fs_guard;
@@ -25,6 +30,7 @@ mod pty;
 pub mod scratchpad;
 mod search;
 pub mod setup;
+mod shutdown;
 mod tasks;
 mod terminal;
 mod tracker_shared;
@@ -36,6 +42,12 @@ mod log_owner_tests;
 
 #[cfg(test)]
 mod csp_tests;
+
+#[cfg(test)]
+mod lib_ctl_tests;
+
+#[cfg(test)]
+mod capabilities_tests;
 
 use agents::claude_code::plan::{PlanWatcher, SharedPlanWatcher};
 use agents::claude_code::transcript::TranscriptWatcher;
@@ -396,6 +408,7 @@ pub fn run() {
     // Agent-spawned-worktree gate: shared between the MCP daemon (the request
     // tools) and the Tauri gate commands (the human approval path).
     let worktree_gate = crate::mcp::worktree_sessions::WorktreeGateState::default();
+    let ctl_bridge: std::sync::Arc<crate::ctl::bridge::CtlBridge> = std::sync::Arc::default();
 
     // Take the EventSink receiver from the bootstrap'd runtime state — the
     // consumer task is spawned from the Tauri setup callback below where
@@ -442,32 +455,8 @@ pub fn run() {
             // App closing with sessions still open → snapshot them before exit.
             // Detached + non-blocking so the window closes immediately.
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // Stop shell-started processes before exit so they don't leak
-                // (BUG-06). `shutdown_all` signals every tree synchronously
-                // (just kill() syscalls) and defers only the child reaping to
-                // a detached thread, so window close still isn't blocked.
                 let app = window.app_handle();
-                if let Some(pty) = app.try_state::<crate::pty::PtyManager>() {
-                    // Stop docker compose stacks rooted in our workspaces /
-                    // live-session dirs first (non-destructive, detached), then
-                    // SIGTERM shell process groups. Compose containers are
-                    // daemon-managed and live outside the shell tree, so
-                    // shutdown_all alone never reaches them.
-                    let mut owned = pty.live_session_cwds();
-                    if let Some(db) = app.try_state::<crate::db::SharedDb>()
-                        && let Ok(guard) = db.lock()
-                        && let Ok(workspaces) = guard.get_workspaces()
-                    {
-                        owned.extend(
-                            workspaces
-                                .into_iter()
-                                .map(|w| w.repo_path.display().to_string()),
-                        );
-                    }
-                    crate::pty::stop_compose_projects(&owned);
-                    pty.shutdown_all();
-                }
-                queue_close_markers(app);
+                shutdown_cleanup(app);
 
                 // The JS close listener (BUG-28 delete flush) makes Tauri route
                 // the close through the webview, so a frozen renderer swallows
@@ -500,10 +489,12 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_deep_link::init())
         .manage(PtyManager::new())
+        .manage(crate::ctl::commands::integrations::restart::RestartReady::default())
         .manage(db.clone())
         .manage(plan_state.clone())
         .manage(agent_state.clone())
         .manage(worktree_gate.clone())
+        .manage(Arc::new(browser_webview::registry::BrowserWebviewRegistry::new()))
         .manage(ScratchpadState::new(scratchpad_root.clone()))
         .manage(crate::obsidian::templates_watcher::TemplatesWatcherState::new())
         .manage(crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState::new())
@@ -514,8 +505,23 @@ pub fn run() {
         .manage(linear::writeback::WritebackRegistry::default())
         .manage(linear::closure::GatedTokenStore::default())
         .manage(PendingDeepLinks::default())
+        .manage(ctl_bridge.clone())
         .manage(ReconciledWorktrees(Mutex::new(demoted_worktrees)))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+                && let Some(bridge) = webview.try_state::<std::sync::Arc<crate::ctl::bridge::CtlBridge>>()
+            {
+                bridge.reset();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::ctl_respond,
+            commands::ctl_frontend_ready,
+            commands::restart_ready,
+            commands::agent_control_set,
+            commands::agent_activity_list,
+            commands::get_config_snapshot,
             // PTY commands
             pty::start_claude_session,
             pty::kill_session_pty,
@@ -531,6 +537,8 @@ pub fn run() {
             pty::set_terminal_default_colors,
             pty::terminal_scroll,
             pty::terminal_scroll_to_bottom,
+            pty::terminal_search,
+            pty::terminal_scroll_to_row,
             pty::terminal_mouse_button,
             pty::terminal_focus,
             pty::terminal_paste,
@@ -675,6 +683,7 @@ pub fn run() {
             commands::open_branch_session,
             commands::delete_local_branch,
             commands::list_directory,
+            commands::resolve_terminal_path,
             commands::search_files,
             commands::read_file_content,
             commands::write_file_content,
@@ -797,10 +806,31 @@ pub fn run() {
             // Live preview browser
             browser::browser_validate_url,
             browser::browser_get_listening_ports,
+            browser_agent::tauri_commands::browser_agent_access_set,
+            browser_agent::tauri_commands::browser_agent_access_get,
+            browser_agent::tauri_commands::browser_agent_stop,
+            browser_agent::tauri_commands::browser_agent_session_closed,
+            browser_agent::tauri_commands::browser_agent_view_set,
+            browser_agent::tauri_commands::browser_agent_tab_opened,
             browser::browser_register_shortcuts,
             browser::browser_unregister_shortcuts,
             browser::port_process_info,
             browser::kill_port,
+            browser_webview::commands::browser_webview_supported,
+            browser_webview::commands::browser_webview_open,
+            browser_webview::commands::browser_webview_set_state,
+            browser_webview::commands::browser_webview_navigate,
+            browser_webview::commands::browser_webview_history,
+            browser_webview::commands::browser_webview_focus,
+            browser_webview::commands::browser_webview_focus_host,
+            browser_webview::commands::browser_webview_hold_page_focus,
+            browser_webview::commands::browser_webview_release_page_focus,
+            browser_webview::commands::browser_webview_set_key_intercepts,
+            browser_webview::commands::browser_webview_release_focus,
+            browser_webview::commands::browser_webview_close,
+            browser_webview::commands::browser_webview_close_session,
+            browser_webview::commands::browser_webview_close_all,
+            browser_webview::commands::browser_webview_app_port,
             // Updater (download .deb / AppImage, reveal in file manager)
             updater::get_install_source,
             updater::check_system_health,
@@ -814,6 +844,11 @@ pub fn run() {
         ])
         .setup(move |app| {
             sentinel_arm.arm();
+            let config_events = app.handle().clone();
+            config::set_change_listener(Some(Arc::new(move |cfg, rev| {
+                let _ = config_events
+                    .emit("config:changed", serde_json::json!({"rev": rev, "config": cfg}));
+            })));
             // Managed state outlives setup (the FnOnce closure drops its captures on return) and
             // lives until the app exits, which keeps the flock held for the whole process.
             app.manage(LogOwner {
@@ -835,6 +870,8 @@ pub fn run() {
                     Err(e) => tracing::error!("window.set_icon failed: {e}"),
                 }
 
+                #[cfg(target_os = "linux")]
+                browser_webview::layout_linux::wrap_host_once(app.handle());
                 // BUG-01: a WebKitWebProcess crash (e.g. SIGILL from external
                 // browser-panel content) turns every shared webview — including
                 // the main UI — gray, and the Rust side never hears about it.
@@ -858,6 +895,27 @@ pub fn run() {
             }
 
             let app_handle = app.handle().clone();
+            let ctl_host = std::sync::Arc::new(crate::ctl::app_host::AppCtlHost::new(
+                app_handle.clone(),
+                ctl_bridge.clone(),
+            ));
+            let browser_shared = Arc::new(browser_agent::shared::BrowserAgentShared::new());
+            browser_shared.attach_pins(
+                app.state::<Arc<browser_webview::registry::BrowserWebviewRegistry>>()
+                    .inner()
+                    .clone(),
+            );
+            app.manage(Arc::new(browser_agent::hooks::BrowserAgentHooks::new(
+                browser_shared.clone(),
+                Arc::new(browser_webview::commands::TauriEmitter(app_handle.clone())),
+            )) as Arc<dyn browser_webview::hooks::ChildHooks>);
+            let browser_host = Arc::new(browser_agent::app_host::AppBrowserAgentHost::new(
+                app_handle.clone(),
+                browser_shared,
+                ctl_host.clone(),
+            ));
+            app.manage(browser_host.clone());
+            browser_agent::app_host::AppBrowserAgentHost::spawn_ticker(browser_host.clone());
             // Always compute the socket path from the per-user IPC dir resolver
             // (keyed off getuid(), never stored in config). This guarantees that
             // both the GUI (bind) and the CLI hooks (connect) derive the identical
@@ -936,15 +994,47 @@ pub fn run() {
             // (default off) per request. The same-principal wall is enforced
             // inside `serve` via `PeerIdentity` (no raw uid here).
             {
+                crate::agent_skill::sync_production(
+                    crate::config::Config::load().agent_control.enabled,
+                );
                 let mcp_db = db.clone();
                 let mcp_agents = agent_state.clone();
                 let mcp_app = app_handle.clone();
                 let mcp_worktree_gate = worktree_gate.clone();
+                let mcp_plans = plan_state.clone();
+                let mcp_ctl_host = ctl_host.clone();
+                let mcp_browser = browser_host.clone();
                 tauri::async_runtime::spawn(async move {
                     let path = crate::mcp::socket_path();
                     match crate::platform::PlatformListener::bind(&path) {
                         Ok(listener) => {
                             let ctx = crate::mcp::DaemonContext {
+                                ctl: crate::ctl::CtlRuntime::new(
+                                    mcp_ctl_host,
+                                    crate::config::ConfigHandle::app(),
+                                    crate::ctl::caller::default_proc_info(),
+                                )
+                                .with_browser(mcp_browser)
+                                .with_ports(
+                                    crate::ctl::commands::integrations::app_ports::production(
+                                        mcp_app.clone(),
+                                        mcp_db.clone(),
+                                    ),
+                                )
+                                .with_side_effects(std::sync::Arc::new(
+                                    crate::ctl::commands::AppSideEffects::new(mcp_app.clone()),
+                                ))
+                                .with_skill_targets(crate::agent_skill::production_targets())
+                                .with_plans(mcp_plans)
+                                .with_claude_projects_dir(
+                                    dirs::home_dir()
+                                        .unwrap_or_default()
+                                        .join(".claude")
+                                        .join("projects"),
+                                )
+                                .with_transcripts_dir(
+                                    crate::config::Config::load().transcripts_directory,
+                                ),
                                 db: mcp_db,
                                 agents: mcp_agents,
                                 delivery: std::sync::Arc::new(
@@ -1211,8 +1301,41 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                shutdown_cleanup(app);
+            }
+        });
+}
+
+/// Stop shell-started processes and compose stacks before exit so they don't leak (BUG-06).
+/// `shutdown_all` signals every tree synchronously and defers only the child reaping to a
+/// detached thread, so neither the window close nor the exit request is blocked.
+fn shutdown_cleanup(app: &tauri::AppHandle) {
+    static ONCE: std::sync::LazyLock<shutdown::ShutdownOnce> =
+        std::sync::LazyLock::new(shutdown::ShutdownOnce::new);
+    ONCE.run(|| {
+        if let Some(pty) = app.try_state::<crate::pty::PtyManager>() {
+            // Compose containers are daemon-managed and live outside the shell tree, so
+            // shutdown_all alone never reaches them.
+            let mut owned = pty.live_session_cwds();
+            if let Some(db) = app.try_state::<crate::db::SharedDb>()
+                && let Ok(guard) = db.lock()
+                && let Ok(workspaces) = guard.get_workspaces()
+            {
+                owned.extend(
+                    workspaces
+                        .into_iter()
+                        .map(|w| w.repo_path.display().to_string()),
+                );
+            }
+            crate::pty::stop_compose_projects(&owned);
+            pty.shutdown_all();
+        }
+        queue_close_markers(app);
+    });
 }
 
 /// On app close, drop a marker for every still-open session whose workspace has

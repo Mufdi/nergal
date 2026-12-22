@@ -4,7 +4,7 @@ use super::shared::blocking;
 
 use super::shared::{resolve_session_base, resolve_session_branch, resolve_session_cwd};
 use crate::db::SharedDb;
-use crate::platform_spawn::NoWindow;
+use crate::worktree::GhBin;
 
 /// Summary of a single PR rendered in the GitPanel PRs sidebar list.
 #[derive(Clone, serde::Serialize)]
@@ -18,6 +18,13 @@ pub struct PrSummary {
     pub updated_at: String,
 }
 
+fn workspace_repo(db: &SharedDb, workspace_id: &str) -> Result<std::path::PathBuf, String> {
+    let db = db.lock().map_err(|e| e.to_string())?;
+    db.workspace_repo_path(workspace_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "workspace not found".to_string())
+}
+
 /// List the workspace's pull requests via `gh pr list`. Ordered with OPEN
 /// first (by `updatedAt` desc), then MERGED/CLOSED. Capped at 20.
 #[tauri::command]
@@ -26,40 +33,40 @@ pub async fn list_prs(
     workspace_id: String,
 ) -> Result<Vec<PrSummary>, String> {
     let db = db.inner().clone();
-    blocking(move || list_prs_blocking(&db, workspace_id)).await
+    blocking(move || list_prs_blocking(&db, workspace_id, &GhBin::default())).await
 }
 
-fn list_prs_blocking(db: &SharedDb, workspace_id: String) -> Result<Vec<PrSummary>, String> {
-    let repo_path = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        db.workspace_repo_path(&workspace_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("workspace not found")?
-    };
+pub(crate) fn list_prs_blocking(
+    db: &SharedDb,
+    workspace_id: String,
+    gh: &GhBin,
+) -> Result<Vec<PrSummary>, String> {
+    let repo_path = workspace_repo(db, &workspace_id)?;
 
-    let output = std::process::Command::new("gh")
-        .no_window()
-        .args([
-            "pr",
-            "list",
-            "--state",
-            "all",
-            "--limit",
-            "20",
-            "--json",
-            "number,title,state,url,baseRefName,headRefName,updatedAt",
-        ])
-        .current_dir(&repo_path)
-        .output()
+    let output = gh
+        .run(
+            &[
+                "pr",
+                "list",
+                "--state",
+                "all",
+                "--limit",
+                "20",
+                "--json",
+                "number,title,state,url,baseRefName,headRefName,updatedAt",
+            ],
+            &repo_path,
+        )
         .map_err(|e| format!("failed to invoke gh: {e}"))?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("gh pr list failed: {stderr}"));
+    if output.timed_out {
+        return Err("gh pr list timed out".to_string());
+    }
+    if !output.success {
+        return Err(format!("gh pr list failed: {}", output.stderr));
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let raw: Vec<serde_json::Value> = serde_json::from_str(&stdout).unwrap_or_default();
+    let raw: Vec<serde_json::Value> = serde_json::from_str(&output.stdout).unwrap_or_default();
 
     let mut prs: Vec<PrSummary> = raw
         .into_iter()
@@ -98,26 +105,29 @@ pub fn get_pr_diff(
     workspace_id: String,
     pr_number: u32,
 ) -> Result<String, String> {
-    let repo_path = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        db.workspace_repo_path(&workspace_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("workspace not found")?
-    };
+    pr_diff_core(db.inner(), &workspace_id, pr_number, &GhBin::default())
+}
 
-    let output = std::process::Command::new("gh")
-        .no_window()
-        .args(["pr", "diff", &pr_number.to_string()])
-        .current_dir(&repo_path)
-        .output()
+pub(crate) fn pr_diff_core(
+    db: &SharedDb,
+    workspace_id: &str,
+    pr_number: u32,
+    gh: &GhBin,
+) -> Result<String, String> {
+    let repo_path = workspace_repo(db, workspace_id)?;
+
+    let output = gh
+        .run(&["pr", "diff", &pr_number.to_string()], &repo_path)
         .map_err(|e| format!("failed to invoke gh: {e}"))?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("gh pr diff failed: {stderr}"));
+    if output.timed_out {
+        return Err("gh pr diff timed out".to_string());
+    }
+    if !output.success {
+        return Err(format!("gh pr diff failed: {}", output.stderr));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
 }
 
 /// CI checks for an arbitrary PR (workspace-scoped, not session-scoped). Used
@@ -131,13 +141,21 @@ pub fn get_pr_checks(
     workspace_id: String,
     pr_number: u32,
 ) -> Result<Option<crate::worktree::PrChecks>, String> {
-    let repo_path = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        db.workspace_repo_path(&workspace_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("workspace not found")?
-    };
-    Ok(crate::worktree::pr_checks(&repo_path, pr_number).ok())
+    pr_checks_core(db.inner(), &workspace_id, pr_number, &GhBin::default())
+}
+
+pub(crate) fn pr_checks_core(
+    db: &SharedDb,
+    workspace_id: &str,
+    pr_number: u32,
+    gh: &GhBin,
+) -> Result<Option<crate::worktree::PrChecks>, String> {
+    let repo_path = workspace_repo(db, workspace_id)?;
+    match crate::worktree::pr_checks(gh, &repo_path, pr_number) {
+        Ok(checks) => Ok(Some(checks)),
+        Err(error) if error.to_string().contains("timed out") => Err(error.to_string()),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Merge a PR via `gh pr merge <number>`. `strategy` is one of `squash`
@@ -154,29 +172,68 @@ pub fn gh_pr_merge(
     pr_number: u32,
     strategy: Option<String>,
 ) -> Result<(), String> {
-    let strategy = strategy.unwrap_or_else(|| "squash".to_string());
-    if !matches!(strategy.as_str(), "squash" | "merge" | "rebase") {
+    gh_pr_merge_core(
+        db.inner(),
+        &workspace_id,
+        pr_number,
+        strategy.as_deref(),
+        &GhBin::default(),
+    )
+}
+
+pub(crate) fn gh_pr_merge_core(
+    db: &SharedDb,
+    workspace_id: &str,
+    pr_number: u32,
+    strategy: Option<&str>,
+    gh: &GhBin,
+) -> Result<(), String> {
+    gh_pr_merge_core_at(db, workspace_id, pr_number, strategy, gh, None)
+}
+
+pub(crate) fn gh_pr_merge_core_at(
+    db: &SharedDb,
+    workspace_id: &str,
+    pr_number: u32,
+    strategy: Option<&str>,
+    gh: &GhBin,
+    match_head: Option<&str>,
+) -> Result<(), String> {
+    let strategy = strategy.unwrap_or("squash");
+    if !matches!(strategy, "squash" | "merge" | "rebase") {
         return Err(format!("unknown merge strategy: {strategy}"));
     }
 
-    let cwd = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        db.workspace_repo_path(&workspace_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("workspace not found")?
-    };
+    let cwd = workspace_repo(db, workspace_id)?;
     let strategy_flag = format!("--{strategy}");
     let pr_arg = pr_number.to_string();
 
-    let output = std::process::Command::new("gh")
-        .no_window()
-        .args(["pr", "merge", &pr_arg, &strategy_flag])
-        .current_dir(&cwd)
-        .output()
+    if let Ok(view) = gh.run(&["pr", "view", &pr_arg, "--json", "mergeable"], &cwd)
+        && view.success
+        && serde_json::from_str::<serde_json::Value>(&view.stdout)
+            .ok()
+            .and_then(|v| {
+                v.get("mergeable")
+                    .and_then(|m| m.as_str().map(str::to_owned))
+            })
+            .as_deref()
+            == Some("CONFLICTING")
+    {
+        return Err(format!(
+            "mergeable=false: pull request {pr_number} has merge conflicts"
+        ));
+    }
+
+    let mut merge_args = vec!["pr", "merge", pr_arg.as_str(), strategy_flag.as_str()];
+    if let Some(oid) = match_head {
+        merge_args.extend(["--match-head-commit", oid]);
+    }
+    let output = gh
+        .run(&merge_args, &cwd)
         .map_err(|e| format!("failed to invoke gh: {e}"))?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.success {
+        let stderr = output.stderr;
         // Marker the frontend can grep for to route to the conflicts tab
         // instead of a generic error toast.
         if stderr.contains("not mergeable") || stderr.contains("merge conflict") {
@@ -194,12 +251,13 @@ pub async fn get_pr_status(
     session_id: String,
 ) -> Result<Option<crate::worktree::PrInfo>, String> {
     let db = db.inner().clone();
-    blocking(move || get_pr_status_blocking(&db, session_id)).await
+    blocking(move || get_pr_status_blocking(&db, session_id, &GhBin::default())).await
 }
 
-fn get_pr_status_blocking(
+pub(crate) fn get_pr_status_blocking(
     db: &SharedDb,
     session_id: String,
+    gh: &GhBin,
 ) -> Result<Option<crate::worktree::PrInfo>, String> {
     let (cwd, worktree_branch) = {
         let db = db.lock().map_err(|e| e.to_string())?;
@@ -226,7 +284,7 @@ fn get_pr_status_blocking(
             &branch_owned
         }
     };
-    crate::worktree::pr_status(&cwd, branch).map_err(|e| e.to_string())
+    crate::worktree::pr_status(gh, &cwd, branch).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -236,13 +294,23 @@ pub fn create_pr(
     title: String,
     body: String,
 ) -> Result<crate::worktree::PrInfo, String> {
+    create_pr_core(db.inner(), &session_id, &title, &body, &GhBin::default())
+}
+
+pub(crate) fn create_pr_core(
+    db: &SharedDb,
+    session_id: &str,
+    title: &str,
+    body: &str,
+    gh: &GhBin,
+) -> Result<crate::worktree::PrInfo, String> {
     // Extract everything under a short guard, then drop it before the
     // network-bound list_branches / create_pr calls below.
     let (cwd, branch, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
 
         let Some(session) = db
-            .find_session(&session_id)
+            .find_session(session_id)
             .map_err(|e: anyhow::Error| e.to_string())?
         else {
             return Err("session not found".into());
@@ -252,7 +320,7 @@ pub fn create_pr(
             return Err("session has no worktree branch".into());
         };
 
-        let cwd = resolve_session_cwd(&db, &session_id)?;
+        let cwd = resolve_session_cwd(&db, session_id)?;
 
         let repo_path = db
             .workspace_repo_path(&session.workspace_id)
@@ -269,7 +337,7 @@ pub fn create_pr(
         "master"
     };
 
-    crate::worktree::create_pr(&cwd, &branch, base, &title, &body).map_err(|e| e.to_string())
+    crate::worktree::create_pr(gh, &cwd, &branch, base, title, body).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -277,9 +345,16 @@ pub fn complete_pending_merge(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<String, String> {
+    complete_pending_merge_core(db.inner(), &session_id)
+}
+
+pub(crate) fn complete_pending_merge_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<String, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
     crate::worktree::complete_pending_merge(&cwd).map_err(|e| e.to_string())
 }
@@ -293,7 +368,10 @@ pub async fn has_pending_merge(
     blocking(move || has_pending_merge_blocking(&db, session_id)).await
 }
 
-fn has_pending_merge_blocking(db: &SharedDb, session_id: String) -> Result<bool, String> {
+pub(crate) fn has_pending_merge_blocking(
+    db: &SharedDb,
+    session_id: String,
+) -> Result<bool, String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
         resolve_session_cwd(&db, &session_id)?
@@ -307,16 +385,36 @@ pub fn enable_pr_auto_merge(
     session_id: String,
     pr_number: u32,
 ) -> Result<(), String> {
+    enable_auto_merge_core(db.inner(), &session_id, pr_number, &GhBin::default())
+}
+
+pub(crate) fn enable_auto_merge_core(
+    db: &SharedDb,
+    session_id: &str,
+    pr_number: u32,
+    gh: &GhBin,
+) -> Result<(), String> {
+    enable_auto_merge_core_at(db, session_id, pr_number, gh, None)
+}
+
+pub(crate) fn enable_auto_merge_core_at(
+    db: &SharedDb,
+    session_id: &str,
+    pr_number: u32,
+    gh: &GhBin,
+    match_head: Option<&str>,
+) -> Result<(), String> {
     let cwd = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_session_cwd(&db, &session_id)?
+        resolve_session_cwd(&db, session_id)?
     };
-    crate::worktree::enable_pr_auto_merge(&cwd, pr_number).map_err(|e| e.to_string())
+    crate::worktree::enable_pr_auto_merge_at(gh, &cwd, pr_number, match_head)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn gh_available() -> bool {
-    crate::worktree::gh_available()
+    crate::worktree::gh_available(&GhBin::default())
 }
 
 #[tauri::command]
@@ -328,7 +426,7 @@ pub async fn get_pr_preview_data(
     blocking(move || get_pr_preview_data_blocking(&db, session_id)).await
 }
 
-fn get_pr_preview_data_blocking(
+pub(crate) fn get_pr_preview_data_blocking(
     db: &SharedDb,
     session_id: String,
 ) -> Result<crate::worktree::PrPreviewData, String> {
@@ -348,12 +446,13 @@ pub async fn poll_pr_checks(
     session_id: String,
 ) -> Result<Option<crate::worktree::PrChecks>, String> {
     let db = db.inner().clone();
-    blocking(move || poll_pr_checks_blocking(&db, session_id)).await
+    blocking(move || poll_pr_checks_blocking(&db, session_id, &GhBin::default())).await
 }
 
-fn poll_pr_checks_blocking(
+pub(crate) fn poll_pr_checks_blocking(
     db: &SharedDb,
     session_id: String,
+    gh: &GhBin,
 ) -> Result<Option<crate::worktree::PrChecks>, String> {
     let (cwd, branch) = {
         let db = db.lock().map_err(|e| e.to_string())?;
@@ -362,13 +461,13 @@ fn poll_pr_checks_blocking(
             resolve_session_branch(&db, &session_id)?,
         )
     };
-    let Some(pr) = crate::worktree::pr_status(&cwd, &branch).map_err(|e| e.to_string())? else {
+    let Some(pr) = crate::worktree::pr_status(gh, &cwd, &branch).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
     if pr.state != "OPEN" {
         return Ok(None);
     }
-    crate::worktree::pr_checks(&cwd, pr.number)
+    crate::worktree::pr_checks(gh, &cwd, pr.number)
         .map(Some)
         .map_err(|e| e.to_string())
 }
@@ -385,43 +484,71 @@ pub async fn git_ship(
     auto_merge: Option<bool>,
     target_branch: Option<String>,
 ) -> Result<crate::worktree::ShipResult, String> {
+    use tauri::Emitter;
+
     let db = db.inner().clone();
     blocking(move || {
-        git_ship_blocking(
-            app,
+        let sid = session_id.clone();
+        let stage_app = app.clone();
+        let on_stage = move |stage: crate::worktree::ShipStage, ok: bool| {
+            let _ = stage_app.emit(
+                "ship:progress",
+                serde_json::json!({
+                    "session_id": sid,
+                    "stage": stage.as_str(),
+                    "ok": ok,
+                }),
+            );
+        };
+        let auto_sid = session_id.clone();
+        let on_auto_merge = move |ok: bool| {
+            let _ = app.emit(
+                "ship:progress",
+                serde_json::json!({ "session_id": auto_sid, "stage": "auto-merge", "ok": ok }),
+            );
+        };
+        git_ship_core(
             &db,
-            session_id,
-            message,
-            pr_title,
-            pr_body,
-            auto_merge,
-            target_branch,
+            &session_id,
+            &ShipArgs {
+                message: message.as_deref(),
+                pr_title: &pr_title,
+                pr_body: &pr_body,
+                auto_merge: auto_merge.unwrap_or(false),
+                target_branch: target_branch.as_deref(),
+            },
+            &GhBin::default(),
+            &on_stage,
+            &on_auto_merge,
         )
     })
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-fn git_ship_blocking(
-    app: tauri::AppHandle,
-    db: &SharedDb,
-    session_id: String,
-    message: Option<String>,
-    pr_title: String,
-    pr_body: String,
-    auto_merge: Option<bool>,
-    target_branch: Option<String>,
-) -> Result<crate::worktree::ShipResult, String> {
-    use tauri::Emitter;
+pub(crate) struct ShipArgs<'a> {
+    pub message: Option<&'a str>,
+    pub pr_title: &'a str,
+    pub pr_body: &'a str,
+    pub auto_merge: bool,
+    pub target_branch: Option<&'a str>,
+}
 
+pub(crate) fn git_ship_core(
+    db: &SharedDb,
+    session_id: &str,
+    args: &ShipArgs<'_>,
+    gh: &GhBin,
+    on_stage: &dyn Fn(crate::worktree::ShipStage, bool),
+    on_auto_merge: &dyn Fn(bool),
+) -> Result<crate::worktree::ShipResult, String> {
     // Extract everything under a short guard, then drop it before the
     // git/network work below (branch/base resolution can shell out to git,
     // and worktree::ship pushes + calls gh).
     let (cwd, worktree_branch, repo_path) = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        let cwd = resolve_session_cwd(&db, &session_id)?;
+        let cwd = resolve_session_cwd(&db, session_id)?;
         let Some(session) = db
-            .find_session(&session_id)
+            .find_session(session_id)
             .map_err(|e: anyhow::Error| e.to_string())?
         else {
             return Err("session not found".into());
@@ -441,11 +568,7 @@ fn git_ship_blocking(
     // Frontend override (PR target picker on Step 2) wins over the
     // session's resolved base when supplied; otherwise fall back to
     // the workspace default.
-    let base = match target_branch
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    let base = match args.target_branch.map(str::trim).filter(|s| !s.is_empty()) {
         Some(override_base) => override_base.to_string(),
         None => {
             let branches = crate::worktree::list_branches(&repo_path).map_err(|e| e.to_string())?;
@@ -456,42 +579,29 @@ fn git_ship_blocking(
             }
         }
     };
-    let sid = session_id.clone();
-    let app_clone = app.clone();
-    let on_stage = move |stage: crate::worktree::ShipStage, ok: bool| {
-        let _ = app_clone.emit(
-            "ship:progress",
-            serde_json::json!({
-                "session_id": sid,
-                "stage": stage.as_str(),
-                "ok": ok,
-            }),
-        );
-    };
     let result = crate::worktree::ship(
+        gh,
         &cwd,
         &branch,
         &base,
-        message.as_deref(),
-        &pr_title,
-        &pr_body,
+        args.message,
+        args.pr_title,
+        args.pr_body,
         on_stage,
     )
     .map_err(|e| e.to_string())?;
 
-    if auto_merge.unwrap_or(false) && result.pr_info.number > 0 {
-        let _ = app.emit(
-            "ship:progress",
-            serde_json::json!({ "session_id": session_id, "stage": "auto-merge", "ok": true }),
-        );
-        if let Err(e) = crate::worktree::enable_pr_auto_merge(&cwd, result.pr_info.number) {
-            let _ = app.emit(
-                "ship:progress",
-                serde_json::json!({ "session_id": session_id, "stage": "auto-merge", "ok": false, "error": e.to_string() }),
-            );
+    if args.auto_merge && result.pr_info.number > 0 {
+        let enabled = crate::worktree::enable_pr_auto_merge(gh, &cwd, result.pr_info.number);
+        on_auto_merge(enabled.is_ok());
+        if let Err(e) = enabled {
             return Err(format!("PR created but auto-merge failed: {e}"));
         }
     }
 
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "ship_pr_core_tests.rs"]
+mod ship_pr_core_tests;

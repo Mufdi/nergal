@@ -80,6 +80,13 @@ export interface Config {
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;
   notification_level?: "all" | "waiting" | "none";
+  /// Backend-owned; toggled via agent_control_set and never written back by Save.
+  agent_control?: AgentControlConfig;
+}
+
+export interface AgentControlConfig {
+  enabled: boolean;
+  free_mode: boolean;
 }
 
 export interface CrossSessionConfig {
@@ -129,12 +136,19 @@ export interface CellSnapshot {
   underline: boolean;
   reverse: boolean;
   hyperlink: string | null;
+  dim?: boolean;
+  strike?: boolean;
+  hidden?: boolean;
+  underline_style?: "double" | "curly" | "dotted" | "dashed";
+  underline_color?: [number, number, number, number];
 }
 
 export interface CursorSnapshot {
   x: number;
   y: number;
   visible: boolean;
+  shape?: "block" | "underline" | "bar";
+  blink?: boolean;
 }
 
 export interface ImageRun {
@@ -156,6 +170,7 @@ export interface GridRow {
   index: number;
   cells: CellSnapshot[];
   images?: ImageRun[];
+  wrapped?: boolean;
 }
 
 export interface GridUpdate {
@@ -168,7 +183,28 @@ export interface GridUpdate {
   scrollOffset: number;
   isAltScreen: boolean;
   mouseTracking: boolean;
+  viewportTop: number;
+  reflowEpoch: number;
 }
+
+export interface SearchSegment {
+  stableRow: number;
+  startCol: number;
+  endCol: number;
+}
+
+export interface SearchMatch {
+  segments: SearchSegment[];
+}
+
+export interface SearchResult {
+  matches: SearchMatch[];
+  truncated: boolean;
+  altScreen: boolean;
+  epoch: number;
+}
+
+export type ScrollOutcome = "scrolled" | "stale" | "unavailable";
 
 export interface TerminalKeyEvent {
   code: string;
@@ -305,4 +341,24 @@ export interface CodexHooksStatus {
   binary_on_path: boolean;
   codex_installed: boolean;
   error: string | null;
+}
+
+export type TerminalProgressState = "normal" | "error" | "indeterminate" | "paused";
+
+export interface TerminalAlertPayload {
+  term_key: string;
+  /** Owner session (an aux shell `S1::x1` reports `S1`), never a key for `terminal_*` commands: use `term_key`. */
+  session_id: string | null;
+  pty_id: string;
+  kind: "notify" | "bell";
+  title: string | null;
+  body: string;
+}
+
+export interface TerminalProgressPayload {
+  term_key: string;
+  session_id: string | null;
+  pty_id: string;
+  state: TerminalProgressState | null;
+  value: number | null;
 }

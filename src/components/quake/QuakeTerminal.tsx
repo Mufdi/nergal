@@ -19,6 +19,8 @@ import { configAtom } from "@/stores/config";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { appStore } from "@/stores/jotaiStore";
 import * as terminalService from "@/components/terminal/terminalService";
+import { TermProgressBar } from "@/components/terminal/TerminalProgressBar";
+import { auxTermKey } from "@/lib/shellPane";
 import { SLIDE_MS, initialSlidePhase, isSliding, nextSlidePhase, slideClass } from "./quakeSlide";
 
 const MIN_HEIGHT = 150;
@@ -172,6 +174,7 @@ export function QuakeTerminal() {
     <div
       ref={overlayRef}
       data-focus-zone="quake"
+      data-nergal-overlay={phase === "hidden" ? undefined : ""}
       style={{ height }}
       // z-[45]: above the BrowserHost iframe (portaled to body at z-40),
       // below dialogs/zen (z-50+).
@@ -194,13 +197,19 @@ export function QuakeTerminal() {
           return (
             <span
               key={sh.shellId}
-              className={`group flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
+              className={`group relative flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
                 active
                   ? "bg-secondary text-foreground"
                   : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
               }`}
             >
               <button onClick={() => selectShell(sh.shellId)}>{sh.label}</button>
+              {activeSessionId && (
+                <TermProgressBar
+                  termKey={auxTermKey(activeSessionId, sh.shellId)}
+                  className="absolute inset-x-0 bottom-0"
+                />
+              )}
               <button
                 aria-label={`Close ${sh.label}`}
                 onClick={(e) => {

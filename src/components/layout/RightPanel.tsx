@@ -37,9 +37,10 @@ import { LinearVaultIssueTab } from "@/components/linear/LinearVaultIssueTab";
 import type { VaultIssueTarget } from "@/stores/linearVaultTab";
 import { LinearPanel } from "@/components/linear/LinearPanel";
 import { CrossSessionPanel } from "@/components/crosssession/CrossSessionPanel";
+import { AgentActivityPanel } from "@/components/agentactivity/AgentActivityPanel";
 import { VaultNoteFinder } from "@/components/obsidian/VaultNoteFinder";
 import * as terminalService from "@/components/terminal/terminalService";
-import { CodeEditor } from "@/components/editor/CodeEditor";
+import { FileTabEditor } from "@/components/editor/FileTabEditor";
 import { DOCK_SLOT_ATTR } from "@/components/browser/BrowserHost";
 import { browserModeForSessionAtom, browserSetModeAction } from "@/stores/browser";
 import { openZenModeAtom } from "@/stores/zenMode";
@@ -153,8 +154,8 @@ export function RightPanel({ collapsed }: RightPanelProps) {
   function handlePanelKeyDown(e: React.KeyboardEvent) {
     if (e.ctrlKey || e.altKey || pickerOpen) return;
     if (!activeTab) return;
-    // ClickUp owns ↑/↓ for row navigation (window-level listener in the panel).
-    if (activeTab.type === "clickup") return;
+    // ClickUp and Agent activity own ↑/↓ (and Agent activity PageUp/PageDown) through a window-level listener in the panel.
+    if (activeTab.type === "clickup" || activeTab.type === "agentactivity") return;
 
     const SCROLL_KEYS = ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"];
     if (!SCROLL_KEYS.includes(e.key)) return;
@@ -444,6 +445,8 @@ function ViewPanelContent({ view }: { view: TabType }) {
       return <LinearPanel />;
     case "crosssession":
       return <CrossSessionPanel />;
+    case "agentactivity":
+      return <AgentActivityPanel />;
     default:
       return null;
   }
@@ -478,7 +481,7 @@ function DocumentContent({ tab }: { tab: Tab }) {
       const fileSession = tab.data?.sessionId as string | undefined;
       const gotoLine = tab.data?.line as number | undefined;
       return filePath && fileSession
-        ? <CodeEditor key={tab.id} filePath={filePath} sessionId={fileSession} gotoLine={gotoLine ?? null} />
+        ? <FileTabEditor key={tab.id} tabId={tab.id} filePath={filePath} sessionId={fileSession} gotoLine={gotoLine ?? null} />
         : <PlaceholderView label={`File: ${filePath ?? "unknown"}`} />;
     }
     case "browser":
@@ -521,7 +524,7 @@ function DocumentContent({ tab }: { tab: Tab }) {
 /// the iframe lives inside the FloatingPanel chrome; the dock slot shows a
 /// placeholder card with a "Return to dock" affordance so the tab is never
 /// visually empty.
-function BrowserDockSlot() {
+export function BrowserDockSlot() {
   const mode = useAtomValue(browserModeForSessionAtom);
   const sessionId = useAtomValue(activeSessionIdAtom);
   const setMode = useSetAtom(browserSetModeAction);

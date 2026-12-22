@@ -3,7 +3,9 @@
 ## Purpose
 
 Let the user choose how a session launches — initial permission mode, bypass availability, and a shell prelude — at creation time, per session, applied again on every resume. Complements the `agent-adapter` spec (which owns the adapter-side flag mapping); this spec owns persistence and UI.
+
 ## Requirements
+
 ### Requirement: Launch options persist on the session row
 
 `LaunchOptions { permission_preset, allow_skip_in_cycle, startup_command }` SHALL persist as a nullable JSON column `launch_options` on `sessions` (migration `011`). All-default options SHALL be stored as NULL. A malformed column SHALL parse as `None` and never break session loading. `startup_command` is a **prelude**: a quick command expected to exit (env setup like `nvm use`, `source .env`) that runs in the agent terminal so the agent inherits its environment. Long-running commands SHALL be expressed as environment shells (see the `quake-terminal` spec), never as the prelude — a non-exiting prelude blocks the agent launch.
@@ -48,7 +50,7 @@ The agent picker modal SHALL open on every session creation — even with a sing
 
 A session spawned as a result of an external `nergal://` deep link SHALL require explicit in-app confirmation before any workspace is created, any session is spawned, or any prompt is queued. This applies to every route that creates a workspace/session for an unknown path — `session/new` (with a prompt) AND `open-file` (which creates a workspace + session and spawns the agent for an unknown path) AND `open-workspace`'s workspace-creation branch. The confirmation SHALL display the resolved absolute `cwd`/path, a warning when the target is not a git repository (determined by a pre-creation probe, before any workspace exists), and, when present, the literal prompt text (HTML-escaped). If the user declines, no workspace is created, no session is spawned, and no prompt is queued.
 
-The confirmation's default keyboard action SHALL NOT be "proceed": because the dialog is triggered by external input and steals focus, a stray Enter SHALL NOT confirm it. The proceed action requires an explicit pointer or keyed action on the proceed control.
+The confirmation's default keyboard action SHALL NOT be "proceed": because the dialog is triggered by external input and steals focus, a stray Enter SHALL NOT confirm it: Enter alone SHALL do nothing. Escape SHALL cancel. The proceed action requires a click on the proceed control or Ctrl+Enter, a chord a stray keypress does not produce.
 
 The only deep-link route exempt is focusing an ALREADY-KNOWN session/workspace (no creation, no prompt).
 
@@ -86,11 +88,16 @@ The only deep-link route exempt is focusing an ALREADY-KNOWN session/workspace (
 
 - **GIVEN** the deep-link confirmation is open and the user is typing in the terminal
 - **WHEN** an Enter keypress reaches the dialog
-- **THEN** it does not trigger the proceed action (proceed requires an explicit pointer/keyed action on the proceed control)
+- **THEN** it does not trigger the proceed action: the dialog stays open and no workspace or session is created
+
+#### Scenario: Ctrl+Enter confirms the external dialog
+
+- **GIVEN** the deep-link confirmation for `nergal://session/new?cwd=/home/u/proj&prompt=hi` is open
+- **WHEN** the user presses Ctrl+Enter
+- **THEN** the session is spawned in `/home/u/proj` with the prompt `hi` queued, as a click on the proceed control does
 
 #### Scenario: a second deep link does not bypass a pending confirm
 
 - **GIVEN** a deep-link confirmation is already pending
 - **WHEN** a second deep link arrives
 - **THEN** it is queued behind the first (honoring the confirm queue), not coalesced or auto-confirmed
-

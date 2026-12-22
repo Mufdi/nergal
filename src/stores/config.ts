@@ -4,12 +4,22 @@ import { DEFAULT_THEME_ID } from "@/lib/themes";
 
 export const settingsOpenAtom = atom(false);
 
+/// An agent opens Settings without the initial focus: the dialog holds the free-mode switch, so
+/// a keystroke of the user typed meanwhile must not land on its controls.
+export const settingsFocusOnOpenAtom = atom(true);
+
 /// When set, the SettingsPanel jumps to this section on its next open and
 /// clears the atom. Lets callers deep-link into a section (e.g. the update
 /// toast's "Open About" button) instead of landing on the default.
-export const settingsRequestedSectionAtom = atom<string | null>(null);
+export const settingsSectionRequestAtom = atom<string | null>(null);
 
-export const configAtom = atom<Config>({
+export const consumeSettingsSectionRequestAtom = atom(null, (get, set): string | null => {
+  const requested = get(settingsSectionRequestAtom);
+  if (requested !== null) set(settingsSectionRequestAtom, null);
+  return requested;
+});
+
+const DEFAULT_CONFIG: Config = {
   claude_binary: "claude",
   transcripts_directory: "",
   hook_socket_path: "",
@@ -34,6 +44,11 @@ export const configAtom = atom<Config>({
   reading_mode_terminal: false,
   reading_mode_markdown: false,
   reading_mode_full_width_tables: true,
-});
+};
+
+export const configAtom = atom<Config>(DEFAULT_CONFIG);
+
+export const configBaselineAtom = atom<Config>(DEFAULT_CONFIG);
+export const configRevAtom = atom<number | null>(null);
 
 export const configLoadedAtom = atom(false);

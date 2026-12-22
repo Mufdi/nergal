@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -257,6 +259,86 @@ pub struct Config {
     pub claude_keep_sessions_in_terminal: bool,
     #[serde(default)]
     pub notification_level: NotificationLevel,
+    /// Backend-owned: written only by `agent_control_set` and `agent-control.set`.
+    #[serde(default)]
+    pub agent_control: AgentControlConfig,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentControlConfig {
+    pub enabled: bool,
+    pub free_mode: bool,
+}
+
+impl AgentControlConfig {
+    /// Free mode stored next to a disabled agent control (an older config) has no effect, so
+    /// it must not count as already on.
+    pub fn effective_free_mode(self) -> bool {
+        self.enabled && self.free_mode
+    }
+
+    /// Free mode is only meaningful while agent control is on: turning agent control off
+    /// also turns free mode off, so turning it back on never silently restores free mode.
+    pub fn after_set(self, enabled: Option<bool>, free_mode: Option<bool>) -> Self {
+        let enabled_next = enabled.unwrap_or(self.enabled);
+        let carried_free = self.free_mode && self.enabled && enabled_next;
+        Self {
+            enabled: enabled_next,
+            free_mode: free_mode.unwrap_or(carried_free),
+        }
+    }
+}
+
+pub type ConfigNotifier = Arc<dyn Fn(&Config, u64) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ConfigHandle {
+    pub path: PathBuf,
+    pub notify: ConfigNotifier,
+}
+
+impl ConfigHandle {
+    pub fn app() -> Self {
+        Self {
+            path: Config::config_path(),
+            notify: Arc::new(global_notify),
+        }
+    }
+
+    pub fn for_tests(path: PathBuf, notify: ConfigNotifier) -> Self {
+        Self { path, notify }
+    }
+
+    pub fn load_read_only(&self) -> Config {
+        Config::load_read_only_from(&self.path)
+    }
+
+    pub fn update<T>(&self, f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        Config::update_at(&self.path, &*self.notify, f)
+    }
+}
+
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static REV: AtomicU64 = AtomicU64::new(0);
+static LISTENER: RwLock<Option<ConfigNotifier>> = RwLock::new(None);
+
+fn lock_writes() -> MutexGuard<'static, ()> {
+    WRITE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn global_notify(cfg: &Config, rev: u64) {
+    let listener = LISTENER
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if let Some(listener) = listener {
+        listener(cfg, rev);
+    }
+}
+
+pub fn set_change_listener(listener: Option<ConfigNotifier>) {
+    *LISTENER.write().unwrap_or_else(PoisonError::into_inner) = listener;
 }
 
 /// Tuning + kill-switch for agent-spawned worktree sessions. All fields have
@@ -477,6 +559,7 @@ impl Default for Config {
             reading_mode_full_width_tables: true,
             claude_keep_sessions_in_terminal: true,
             notification_level: NotificationLevel::default(),
+            agent_control: AgentControlConfig::default(),
         }
     }
 }
@@ -501,7 +584,7 @@ impl Config {
     /// silently; an UNPARSEABLE file (crash-truncated write, hand-edit typo)
     /// is backed up to `<path>.corrupt` before falling back to defaults, so
     /// the next `save()` can't permanently overwrite recoverable settings.
-    fn load_from(path: &Path) -> Self {
+    pub(crate) fn load_from(path: &Path) -> Self {
         let mut cfg: Self = match std::fs::read_to_string(path) {
             Ok(contents) => match serde_json::from_str(&contents) {
                 Ok(cfg) => cfg,
@@ -535,7 +618,7 @@ impl Config {
         Self::load_read_only_from(&Self::config_path())
     }
 
-    fn load_read_only_from(path: &Path) -> Self {
+    pub(crate) fn load_read_only_from(path: &Path) -> Self {
         let mut cfg: Self = std::fs::read_to_string(path)
             .ok()
             .and_then(|contents| serde_json::from_str(&contents).ok())
@@ -553,15 +636,71 @@ impl Config {
         }
     }
 
-    /// Save config to disk.
-    pub fn save(&self) -> anyhow::Result<()> {
-        let path = Self::config_path();
+    pub(crate) fn save_to(&self, path: &Path) -> anyhow::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(self)?;
-        crate::atomic_write::write_atomic(&path, json)?;
+        crate::atomic_write::write_atomic(path, json)?;
         Ok(())
+    }
+
+    /// Every config write funnels through here: load-change-save under one
+    /// process-wide lock, so a concurrent writer can never restore a value
+    /// another writer just changed (the kill switch above all). Nothing is
+    /// written or announced when `f` fails.
+    pub(crate) fn update_at<T>(
+        path: &Path,
+        notify: &dyn Fn(&Config, u64),
+        f: impl FnOnce(&mut Config) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _guard = lock_writes();
+        let mut cfg = Self::load_from(path);
+        let value = f(&mut cfg)?;
+        cfg.save_to(path).map_err(|e| format!("{e:#}"))?;
+        let rev = REV.fetch_add(1, Ordering::SeqCst) + 1;
+        notify(&cfg, rev);
+        Ok(value)
+    }
+
+    pub fn update<T>(f: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        Self::update_at(&Self::config_path(), &global_notify, f)
+    }
+
+    pub(crate) fn patch_raw_at(
+        path: &Path,
+        notify: &dyn Fn(&Config, u64),
+        f: impl FnOnce(Option<&str>) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let _guard = lock_writes();
+        let raw = match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let patched = f(raw.as_deref())?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        crate::atomic_write::write_atomic(path, patched).map_err(|e| e.to_string())?;
+        let rev = REV.fetch_add(1, Ordering::SeqCst) + 1;
+        notify(&Self::load_read_only_from(path), rev);
+        Ok(())
+    }
+
+    pub fn patch_raw(f: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<(), String> {
+        Self::patch_raw_at(&Self::config_path(), &global_notify, f)
+    }
+
+    /// Reading the rev under the write lock pairs it with a config no newer
+    /// than the rev, so the frontend can order a snapshot against events.
+    pub(crate) fn snapshot_at(path: &Path) -> (u64, Config) {
+        let _guard = lock_writes();
+        (REV.load(Ordering::SeqCst), Self::load_read_only_from(path))
+    }
+
+    pub fn snapshot() -> (u64, Config) {
+        Self::snapshot_at(&Self::config_path())
     }
 
     /// Canonicalize a project path so [`Self::agent_overrides`] is keyed
@@ -586,6 +725,15 @@ impl Config {
             .get(&key)
             .cloned()
             .or_else(|| self.default_agent.clone())
+    }
+
+    /// The one place a configured agent id becomes the agent that launches: a stale or
+    /// malformed id falls through to Claude Code, so the escalation check, the gate and the
+    /// executor never disagree about which agent a request runs.
+    pub fn resolve_agent_id_for_project(&self, project_path: &Path) -> crate::agents::AgentId {
+        self.resolve_agent_for_project(project_path)
+            .and_then(|configured| crate::agents::AgentId::new(&configured).ok())
+            .unwrap_or_else(crate::agents::AgentId::claude_code)
     }
 
     /// Effective summary backend for a project, applying the per-project
@@ -671,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_terminal_kitty_keyboard_key_is_ignored() {
+    fn legacy_config_key_is_ignored() {
         let mut json = serde_json::to_value(Config::default()).unwrap();
         json["terminal_kitty_keyboard"] = serde_json::Value::Bool(true);
         let cfg: Config = serde_json::from_value(json).unwrap();
@@ -833,6 +981,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "config_agent_control_set_tests.rs"]
+mod agent_control_set_tests;
+
+#[cfg(test)]
 #[path = "config_reading_mode_tests.rs"]
 mod reading_mode_tests;
 
@@ -855,3 +1007,11 @@ mod notification_level_tests;
 #[cfg(test)]
 #[path = "config_notification_level_review_tests.rs"]
 mod notification_level_review_tests;
+
+#[cfg(test)]
+#[path = "config_agent_control_tests.rs"]
+mod agent_control_tests;
+
+#[cfg(test)]
+#[path = "config_writers_tests.rs"]
+mod writers_tests;

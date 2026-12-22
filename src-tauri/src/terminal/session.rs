@@ -4,21 +4,62 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
-use wezterm_term::TerminalConfiguration;
 use wezterm_term::color::ColorPalette;
+use wezterm_term::{Clipboard, ClipboardSelection, TerminalConfiguration};
 use wezterm_term::{Terminal, TerminalSize};
 
+use super::alerts::{AlertIdentity, AlertRelay};
 use super::apc_guard::ApcGuard;
 use super::config::NergalTerminalConfig;
 use super::image_fetch::{ImageRegistry, hash_to_hex};
 use super::input::map_event;
 use super::kitty_apc::{KittyKeyReader, pair};
 use super::kitty_gate::{GateGeometry, GateItem, GateLimits, KittyGate, PlaceKey};
+use super::kitty_keyboard::{Route, encode, kitty_keys_active, route, text_bytes};
 use super::kitty_placeholder::{PlaceholderCell, parse_cell, resolve_line};
 use super::kitty_virtual::VirtualImages;
 use super::program_status::{Osc7501, ProgramStatusScanner};
 use super::sixel_cursor::{SixelModes, needs_extra_row};
-use super::types::{CellSnapshot, CursorSnapshot, GridSnapshot, ImageRun, TerminalKeyEvent};
+use super::types::{
+    CellSnapshot, CursorSnapshot, CursorStyle, GridSnapshot, ImageRun, ScrollOutcome, SearchMatch,
+    SearchResult, SearchSegment, TerminalKeyEvent, UnderlineStyle,
+};
+
+const OSC52_MAX_BYTES: usize = 1_048_576;
+pub(crate) const SEARCH_MAX_QUERY_CHARS: usize = 256;
+const SEARCH_MAX_MATCHES: usize = 10_000;
+
+#[derive(Default)]
+struct ClipboardInbox {
+    text: Option<String>,
+    dropped: bool,
+}
+
+struct OscClipboard(Arc<Mutex<ClipboardInbox>>);
+
+impl Clipboard for OscClipboard {
+    fn set_contents(
+        &self,
+        selection: ClipboardSelection,
+        data: Option<String>,
+    ) -> anyhow::Result<()> {
+        let Some(text) = data else {
+            return Ok(());
+        };
+        if selection == ClipboardSelection::PrimarySelection || text.is_empty() {
+            return Ok(());
+        }
+        let Ok(mut inbox) = self.0.lock() else {
+            return Ok(());
+        };
+        if text.len() > OSC52_MAX_BYTES {
+            inbox.dropped = true;
+        } else {
+            inbox.text = Some(text);
+        }
+        Ok(())
+    }
+}
 
 pub type SyncState = Arc<Mutex<Option<Instant>>>;
 
@@ -141,11 +182,6 @@ pub struct TerminalSession {
     rows: u16,
     pixel_width: u16,
     pixel_height: u16,
-    /// Snapshot of the palette at construction time. Used to resolve
-    /// `PaletteIndex(n)` cell attributes into concrete RGBA when building
-    /// a [`GridSnapshot`] — without this, the frontend would see `None`
-    /// for every ANSI-colored character and render the default foreground.
-    palette: ColorPalette,
     /// How many lines above the live bottom the visible window is currently
     /// scrolled. `0` means pinned to the bottom; positive values reveal
     /// scrollback history.
@@ -155,22 +191,130 @@ pub struct TerminalSession {
     /// same content when new PTY output pushes lines into scrollback while
     /// the user is scrolled up.
     last_scrollback_rows: usize,
+    /// Bumped when the column count changes: a column change rewraps the scrollback, so a
+    /// stable row index then names different content.
+    reflow_epoch: u64,
+    clipboard_inbox: Arc<Mutex<ClipboardInbox>>,
     sync_since: SyncState,
     sync_tail: Vec<u8>,
     image_registry: ImageRegistry,
     status_scanner: ProgramStatusScanner,
     status_reply: Option<Box<dyn Write + Send>>,
     query_seen: bool,
+    title_set: bool,
     parser: termwiz::escape::parser::Parser,
     kitty_gate: KittyGate,
     sixel_modes: SixelModes,
     kitty_keys: KittyKeyReader,
     virtual_images: VirtualImages,
     apc_guard: ApcGuard,
+    alerts: AlertRelay,
+    key_sink: SharedSink,
     #[cfg(test)]
     guarded_tap: Option<Vec<u8>>,
     #[cfg(test)]
     bypass_apc_guard: bool,
+}
+
+/// The writer is shared with wezterm-term so keys the session encodes itself and the replies
+/// wezterm writes reach the PTY through one handle; the mutex is held for one write and flush.
+#[derive(Clone)]
+struct SharedSink(Arc<Mutex<Box<dyn Write + Send>>>);
+
+impl SharedSink {
+    fn send(&self, bytes: &[u8]) -> std::io::Result<()> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.write_all(bytes)?;
+        inner.flush()
+    }
+}
+
+impl Write for SharedSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let mut inner = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("key sink poisoned"))?;
+        inner.flush()
+    }
+}
+
+fn changes_kitty_flags(action: &termwiz::escape::Action) -> bool {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Keyboard};
+    use termwiz::escape::esc::{Esc, EscCode};
+    matches!(
+        action,
+        Action::CSI(CSI::Keyboard(
+            Keyboard::PushKittyState { .. }
+                | Keyboard::PopKittyState(_)
+                | Keyboard::SetKittyState { .. }
+        )) | Action::Esc(Esc::Code(EscCode::FullReset))
+    )
+}
+
+fn alt_screen_toggle(action: &termwiz::escape::Action) -> Option<bool> {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, DecPrivateMode, DecPrivateModeCode, Mode};
+    let Action::CSI(CSI::Mode(Mode::SetDecPrivateMode(mode) | Mode::ResetDecPrivateMode(mode))) =
+        action
+    else {
+        return None;
+    };
+    let DecPrivateMode::Code(
+        DecPrivateModeCode::EnableAlternateScreen
+        | DecPrivateModeCode::OptEnableAlternateScreen
+        | DecPrivateModeCode::ClearAndEnableAlternateScreen,
+    ) = mode
+    else {
+        return None;
+    };
+    Some(matches!(
+        action,
+        Action::CSI(CSI::Mode(Mode::SetDecPrivateMode(_)))
+    ))
+}
+
+fn is_title_osc(action: &termwiz::escape::Action) -> bool {
+    use termwiz::escape::osc::OperatingSystemCommand as Osc;
+    matches!(
+        action,
+        termwiz::escape::Action::OperatingSystemCommand(osc)
+            if matches!(
+                **osc,
+                Osc::SetIconNameAndWindowTitle(_)
+                    | Osc::SetWindowTitle(_)
+                    | Osc::SetWindowTitleSun(_)
+                    | Osc::SetIconName(_)
+                    | Osc::SetIconNameSun(_)
+            )
+    )
+}
+
+fn clear_kitty_stack() -> termwiz::escape::Action {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Keyboard};
+    Action::CSI(CSI::Keyboard(Keyboard::PopKittyState(128)))
+}
+
+fn clear_modify_other_keys() -> termwiz::escape::Action {
+    use termwiz::escape::Action;
+    use termwiz::escape::csi::{CSI, Mode, XtermKeyModifierResource};
+    Action::CSI(CSI::Mode(Mode::XtermKeyMode {
+        resource: XtermKeyModifierResource::OtherKeys,
+        value: None,
+    }))
 }
 
 impl TerminalSession {
@@ -225,35 +369,45 @@ impl TerminalSession {
             pixel_height: pixel_height as usize,
             dpi: 0,
         };
-        let palette = config.color_palette();
-        let terminal = Terminal::new(
+        let key_sink = SharedSink(Arc::new(Mutex::new(writer)));
+        let mut terminal = Terminal::new(
             size,
             Arc::new(config),
             "nergal",
             env!("CARGO_PKG_VERSION"),
-            writer,
+            Box::new(key_sink.clone()),
         );
+        let clipboard_inbox = Arc::new(Mutex::new(ClipboardInbox::default()));
+        let clipboard_handler: Arc<dyn Clipboard> =
+            Arc::new(OscClipboard(Arc::clone(&clipboard_inbox)));
+        terminal.set_clipboard(&clipboard_handler);
+        let alerts = AlertRelay::new();
+        terminal.set_notification_handler(alerts.bell_handler());
         Self {
             terminal,
             cols,
             rows,
             pixel_width,
             pixel_height,
-            palette,
             scroll_offset: 0,
             last_scrollback_rows: 0,
+            reflow_epoch: 0,
+            clipboard_inbox,
             sync_since: Arc::new(Mutex::new(None)),
             sync_tail: Vec::new(),
             image_registry: ImageRegistry::default(),
             status_scanner: ProgramStatusScanner::default(),
             status_reply: None,
             query_seen: false,
+            title_set: false,
             parser: termwiz::escape::parser::Parser::new(),
             kitty_gate: KittyGate::default(),
             sixel_modes: SixelModes::default(),
             kitty_keys: KittyKeyReader::new(),
             virtual_images: VirtualImages::default(),
             apc_guard: ApcGuard::new(),
+            alerts,
+            key_sink,
             #[cfg(test)]
             guarded_tap: None,
             #[cfg(test)]
@@ -298,6 +452,14 @@ impl TerminalSession {
 
     pub fn take_kitty_capped_notice(&mut self) -> bool {
         self.kitty_gate.take_capped_notice()
+    }
+
+    pub fn alerts(&self) -> AlertRelay {
+        self.alerts.clone()
+    }
+
+    pub fn set_alert_identity(&mut self, identity: AlertIdentity) {
+        self.alerts.set_identity(identity);
     }
 
     pub fn set_status_reply(&mut self, writer: Box<dyn Write + Send>) {
@@ -388,6 +550,12 @@ impl TerminalSession {
         }
         let records = self.kitty_keys.feed(&guarded);
         let actions = self.parser.parse_as_vec(&guarded);
+        for action in &actions {
+            self.alerts.observe(action);
+            if is_title_osc(action) {
+                self.title_set = true;
+            }
+        }
         // Without a kitty action there is nothing to pair, judge or stack-check, and a pending
         // terminator swallow is the only gate state a plain batch could change.
         if self.kitty_gate.passes_plain_batches()
@@ -414,7 +582,7 @@ impl TerminalSession {
             for action in &actions {
                 self.sixel_modes.observe(action);
             }
-            self.terminal.perform_actions(actions);
+            self.perform_tracked(actions);
             return;
         }
         let cell_height = self.cell_pixels().1;
@@ -430,7 +598,67 @@ impl TerminalSession {
                 batch.push(Action::Control(termwiz::escape::ControlCode::LineFeed));
             }
         }
-        self.terminal.perform_actions(batch);
+        self.perform_tracked(batch);
+    }
+
+    /// An agent that leaves its kitty flags can leave modifyOtherKeys on, and RIS does not clear
+    /// that level, so the shell would keep getting `ESC[27;5;99~` for Ctrl+C. Each action that can
+    /// end the active flags runs alone so the decision never depends on how a read was cut.
+    fn perform_tracked(&mut self, actions: Vec<termwiz::escape::Action>) {
+        if !actions
+            .iter()
+            .any(|a| changes_kitty_flags(a) || alt_screen_toggle(a).is_some())
+        {
+            self.terminal.perform_actions(actions);
+            return;
+        }
+        let mut run = Vec::new();
+        for action in actions {
+            if let Some(enter) = alt_screen_toggle(&action) {
+                if !run.is_empty() {
+                    self.terminal.perform_actions(std::mem::take(&mut run));
+                }
+                self.perform_alt_screen_toggle(action, enter);
+                continue;
+            }
+            if !changes_kitty_flags(&action) {
+                run.push(action);
+                continue;
+            }
+            if !run.is_empty() {
+                self.terminal.perform_actions(std::mem::take(&mut run));
+            }
+            let was_active = kitty_keys_active(self.kitty_flags());
+            self.terminal.perform_actions(vec![action]);
+            if was_active && !kitty_keys_active(self.kitty_flags()) {
+                self.terminal
+                    .perform_actions(vec![clear_modify_other_keys()]);
+            }
+        }
+        if !run.is_empty() {
+            self.terminal.perform_actions(run);
+        }
+    }
+
+    /// wezterm clears the kitty stack only on RIS, so flags a program left on the alternate screen
+    /// would reach the next program that enters it. Kitty keeps one stack per screen and a screen
+    /// starts empty; entering or leaving drops whatever the alternate stack still holds. The
+    /// modifyOtherKeys level is not touched here: it follows D8, which reads the current screen.
+    fn perform_alt_screen_toggle(&mut self, action: termwiz::escape::Action, enter: bool) {
+        if !enter && self.terminal.is_alt_screen_active() {
+            self.terminal.perform_actions(vec![clear_kitty_stack()]);
+        }
+        self.terminal.perform_actions(vec![action]);
+        if enter && self.terminal.is_alt_screen_active() {
+            self.terminal.perform_actions(vec![clear_kitty_stack()]);
+        }
+    }
+
+    pub fn kitty_flags(&self) -> u16 {
+        match self.terminal.get_keyboard_encoding() {
+            termwiz::input::KeyboardEncoding::Kitty(flags) => flags.bits(),
+            _ => 0,
+        }
     }
 
     fn cell_pixels(&self) -> (u32, u32) {
@@ -628,6 +856,9 @@ impl TerminalSession {
             dpi: 0,
         };
         self.terminal.resize(size);
+        if cols != self.cols {
+            self.reflow_epoch += 1;
+        }
         self.cols = cols;
         self.rows = rows;
         self.pixel_width = pixel_width;
@@ -642,14 +873,33 @@ impl TerminalSession {
         self.rows
     }
 
-    /// Translate and encode a frontend key event. wezterm owns the actual
-    /// byte encoding (CSI-u, Kitty keyboard protocol, etc.) and writes the
-    /// result into the writer registered at construction time.
+    /// Translate and encode a frontend key event into the writer registered at construction
+    /// time. While the app's kitty flags are active the session encodes through `kitty_keyboard`;
+    /// otherwise wezterm-term does.
     ///
     /// Returns `Ok(false)` when the event carries no mappable key (e.g. a
     /// dead key stroke or a browser-only synthetic event); callers can
     /// treat that as a silent no-op.
     pub fn key_down(&mut self, event: &TerminalKeyEvent) -> Result<bool> {
+        let flags = self.kitty_flags();
+        if !kitty_keys_active(flags) {
+            return self.legacy_key_down(event);
+        }
+        let bytes = match route(event, flags) {
+            Route::Legacy => return self.legacy_key_down(event),
+            Route::Text => text_bytes(event),
+            Route::Direct(bytes) => Some(bytes.to_vec()),
+            Route::Escape => Some(b"\x1b[27u".to_vec()),
+            Route::Kitty => encode(event, flags),
+        };
+        let Some(bytes) = bytes else {
+            return Ok(false);
+        };
+        self.key_sink.send(&bytes)?;
+        Ok(true)
+    }
+
+    fn legacy_key_down(&mut self, event: &TerminalKeyEvent) -> Result<bool> {
         let Some((key, mods)) = map_event(event) else {
             return Ok(false);
         };
@@ -869,12 +1119,15 @@ impl TerminalSession {
         let end = total_rows.saturating_sub(self.scroll_offset);
         let start = end.saturating_sub(physical_rows);
         let screen = self.terminal.screen();
+        let viewport_top = screen.phys_to_stable_row_index(start) as i64;
         let visible = screen.lines_in_phys_range(start..end);
         let mut rows: Vec<Vec<CellSnapshot>> = Vec::with_capacity(visible.len());
         let mut images: Vec<Vec<ImageRun>> = Vec::with_capacity(visible.len());
+        let mut wrapped: Vec<bool> = Vec::with_capacity(visible.len());
         self.image_registry.prune();
         let mut hex_by_image: HashMap<*const termwiz::image::ImageData, String> = HashMap::new();
         let (cell_w, cell_h) = self.cell_pixels();
+        let palette = self.terminal.palette();
 
         for line in &visible {
             let mut row_cells: Vec<CellSnapshot> = Vec::with_capacity(cols);
@@ -908,21 +1161,46 @@ impl TerminalSession {
                         underline: attrs.underline_color(),
                     });
                 }
+                let is_placeholder = parsed.is_some();
                 let snap = CellSnapshot {
-                    ch: if parsed.is_some() {
+                    ch: if is_placeholder {
                         " ".to_owned()
                     } else {
                         cell.str().to_owned()
                     },
-                    fg: color_to_rgba(attrs.foreground(), &self.palette),
-                    bg: color_to_rgba(attrs.background(), &self.palette),
+                    fg: color_to_rgba(attrs.foreground(), &palette),
+                    bg: color_to_rgba(attrs.background(), &palette),
                     bold: attrs.intensity() == termwiz::cell::Intensity::Bold,
                     italic: attrs.italic(),
-                    underline: attrs.underline() != termwiz::cell::Underline::None,
+                    underline: !is_placeholder
+                        && attrs.underline() != termwiz::cell::Underline::None,
                     reverse: attrs.reverse(),
                     hyperlink: attrs.hyperlink().map(|h| h.uri().to_owned()),
+                    dim: !is_placeholder && attrs.intensity() == termwiz::cell::Intensity::Half,
+                    strike: !is_placeholder && attrs.strikethrough(),
+                    hidden: !is_placeholder && attrs.invisible(),
+                    underline_style: if is_placeholder {
+                        None
+                    } else {
+                        underline_style(attrs.underline())
+                    },
+                    underline_color: if is_placeholder {
+                        None
+                    } else {
+                        color_to_rgba(attrs.underline_color(), &palette)
+                    },
                 };
+                let screen_end = cell.cell_index() + cell.width().max(1);
+                let continuation = (screen_end > row_cells.len() + 1).then(|| CellSnapshot {
+                    ch: String::new(),
+                    ..snap.clone()
+                });
                 row_cells.push(snap);
+                if let Some(continuation) = continuation {
+                    while row_cells.len() < screen_end {
+                        row_cells.push(continuation.clone());
+                    }
+                }
             }
             let virtual_images = &self.virtual_images;
             let tiles = resolve_line(
@@ -969,6 +1247,7 @@ impl TerminalSession {
             }
             rows.push(row_cells);
             images.push(runs);
+            wrapped.push(line.last_cell_was_wrapped());
         }
 
         let cursor_pos = self.terminal.cursor_pos();
@@ -978,14 +1257,18 @@ impl TerminalSession {
         // line.
         let cursor_visible = self.scroll_offset == 0
             && cursor_pos.visibility == termwiz::surface::CursorVisibility::Visible;
+        let (shape, blink) = cursor_style(cursor_pos.shape);
         let cursor = CursorSnapshot {
             x: cursor_pos.x,
             y: cursor_pos.y.max(0) as usize,
             visible: cursor_visible,
+            shape,
+            blink,
         };
 
+        // wezterm seeds its title with "wezterm"; only a title the program set is the program's.
         let raw_title = self.terminal.get_title();
-        let title = if raw_title.is_empty() {
+        let title = if raw_title.is_empty() || !self.title_set {
             None
         } else {
             Some(raw_title.to_owned())
@@ -1001,12 +1284,362 @@ impl TerminalSession {
             scroll_offset: self.scroll_offset,
             is_alt_screen,
             mouse_tracking: self.terminal.is_mouse_grabbed(),
+            wrapped,
             images,
+            viewport_top,
+            reflow_epoch: self.reflow_epoch,
         }
+    }
+
+    pub fn take_clipboard_writes(&mut self) -> ClipboardWrite {
+        let Ok(mut inbox) = self.clipboard_inbox.lock() else {
+            return ClipboardWrite::default();
+        };
+        let taken = std::mem::take(&mut *inbox);
+        ClipboardWrite {
+            text: taken.text,
+            dropped: taken.dropped,
+        }
+    }
+
+    /// The only part of a search that runs under the session lock, so it copies raw text and
+    /// leaves case folding and matching to `find_matches`.
+    pub fn collect_logical_lines(&self) -> LogicalLines {
+        let screen = self.terminal.screen();
+        let mut builder = LineBuilder::default();
+        screen.for_each_phys_line(|phys, line| {
+            builder.push_row(screen.phys_to_stable_row_index(phys) as i64, line);
+        });
+        LogicalLines {
+            lines: builder.finish(),
+            alt_screen: self.terminal.is_alt_screen_active(),
+            epoch: self.reflow_epoch,
+        }
+    }
+
+    fn collect_chunk(&self, state: &mut ChunkState, chunk_rows: usize) -> ChunkStep {
+        if self.reflow_epoch != state.epoch
+            || self.terminal.is_alt_screen_active() != state.alt_screen
+        {
+            return ChunkStep::EpochChanged;
+        }
+        let screen = self.terminal.screen();
+        let total = screen.scrollback_rows();
+        if total == 0 {
+            return ChunkStep::Done;
+        }
+        let oldest = screen.phys_to_stable_row_index(0) as i64;
+        let newest = (screen.phys_to_stable_row_index(total - 1) as i64).min(state.last_stable);
+        let start_stable = state.next_stable.max(oldest);
+        if start_stable > newest {
+            return ChunkStep::Done;
+        }
+        let Some(start) = screen.stable_row_to_phys(start_stable as isize) else {
+            return ChunkStep::Done;
+        };
+        let last = (newest - oldest) as usize;
+        let mut end = (start + chunk_rows.max(1)).min(last + 1);
+        let mut rows = screen.lines_in_phys_range(start..end);
+        while end <= last && rows.last().is_some_and(|row| row.last_cell_was_wrapped()) {
+            rows.extend(screen.lines_in_phys_range(end..end + 1));
+            end += 1;
+        }
+        for (offset, line) in rows.iter().enumerate() {
+            state
+                .builder
+                .push_row(screen.phys_to_stable_row_index(start + offset) as i64, line);
+        }
+        state.next_stable = screen.phys_to_stable_row_index(end) as i64;
+        if end > last {
+            ChunkStep::Done
+        } else {
+            ChunkStep::More
+        }
+    }
+
+    pub fn scroll_to_stable_row(&mut self, stable: i64, epoch: u64) -> ScrollOutcome {
+        if self.terminal.is_alt_screen_active() {
+            return ScrollOutcome::Unavailable;
+        }
+        if epoch != self.reflow_epoch {
+            return ScrollOutcome::Stale;
+        }
+        let screen = self.terminal.screen();
+        let total = screen.scrollback_rows();
+        let physical_rows = screen.physical_rows;
+        if total == 0 {
+            return ScrollOutcome::Stale;
+        }
+        let oldest = screen.phys_to_stable_row_index(0) as i64;
+        let newest = screen.phys_to_stable_row_index(total - 1) as i64;
+        if stable < oldest || stable > newest {
+            return ScrollOutcome::Stale;
+        }
+        let Some(phys) = screen.stable_row_to_phys(stable as isize) else {
+            return ScrollOutcome::Stale;
+        };
+        let end = (phys + physical_rows - physical_rows / 2)
+            .max(physical_rows)
+            .min(total);
+        self.scroll_offset = total - end;
+        self.last_scrollback_rows = total;
+        ScrollOutcome::Scrolled
     }
 }
 
-#[cfg(test)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClipboardWrite {
+    pub text: Option<String>,
+    pub dropped: bool,
+}
+
+#[derive(Default)]
+struct LogicalLine {
+    text: String,
+    /// A multi-char cell maps every one of its chars to the cell's column.
+    cols: Vec<u16>,
+    row_starts: Vec<(i64, usize)>,
+    chars: usize,
+}
+
+impl LogicalLine {
+    fn trim_trailing_blanks(&mut self) {
+        let trimmed = self.text.trim_end_matches(' ');
+        let kept = trimmed.chars().count();
+        self.text.truncate(trimmed.len());
+        self.cols.truncate(kept);
+        self.chars = kept;
+    }
+}
+
+#[derive(Default)]
+struct LineBuilder {
+    lines: Vec<LogicalLine>,
+    open: Option<LogicalLine>,
+}
+
+impl LineBuilder {
+    fn push_row(&mut self, stable_row: i64, line: &termwiz::surface::line::Line) {
+        let current = self.open.get_or_insert_with(LogicalLine::default);
+        current.row_starts.push((stable_row, current.chars));
+        for cell in line.visible_cells() {
+            let col = cell.cell_index().min(u16::MAX as usize) as u16;
+            for ch in cell.str().chars() {
+                current.text.push(ch);
+                current.cols.push(col);
+            }
+        }
+        current.chars = current.cols.len();
+        if !line.last_cell_was_wrapped() {
+            self.close_open();
+        }
+    }
+
+    fn close_open(&mut self) {
+        let Some(mut done) = self.open.take() else {
+            return;
+        };
+        done.trim_trailing_blanks();
+        if !done.text.is_empty() {
+            self.lines.push(done);
+        }
+    }
+
+    fn finish(mut self) -> Vec<LogicalLine> {
+        self.close_open();
+        self.lines
+    }
+}
+
+struct ChunkState {
+    epoch: u64,
+    alt_screen: bool,
+    next_stable: i64,
+    last_stable: i64,
+    builder: LineBuilder,
+}
+
+enum ChunkStep {
+    More,
+    Done,
+    EpochChanged,
+}
+
+const SEARCH_CHUNK_ROWS: usize = 500;
+const SEARCH_MAX_RESTARTS: usize = 2;
+
+/// Copies the scrollback in chunks of rows, locking the session once per chunk, so a search
+/// over a full ring never holds the lock long enough to stall the PTY reader. `between` runs
+/// with the lock released after each chunk.
+pub fn collect_logical_lines_chunked(
+    session: &Mutex<TerminalSession>,
+    chunk_rows: usize,
+    between: &mut dyn FnMut(usize),
+) -> Result<LogicalLines, String> {
+    for _ in 0..=SEARCH_MAX_RESTARTS {
+        let (epoch, alt_screen, first, last) = {
+            let guard = session.lock().map_err(|e| e.to_string())?;
+            let screen = guard.terminal.screen();
+            let total = screen.scrollback_rows();
+            if total == 0 {
+                return Ok(guard.collect_logical_lines());
+            }
+            (
+                guard.reflow_epoch,
+                guard.terminal.is_alt_screen_active(),
+                screen.phys_to_stable_row_index(0) as i64,
+                screen.phys_to_stable_row_index(total - 1) as i64,
+            )
+        };
+        let mut state = ChunkState {
+            epoch,
+            alt_screen,
+            next_stable: first,
+            last_stable: last,
+            builder: LineBuilder::default(),
+        };
+        let mut chunks = 0;
+        let step = loop {
+            let step = session
+                .lock()
+                .map_err(|e| e.to_string())?
+                .collect_chunk(&mut state, chunk_rows);
+            chunks += 1;
+            match step {
+                ChunkStep::More => between(chunks),
+                other => break other,
+            }
+        };
+        if matches!(step, ChunkStep::Done) {
+            return Ok(LogicalLines {
+                lines: state.builder.finish(),
+                alt_screen,
+                epoch,
+            });
+        }
+    }
+    Ok(session
+        .lock()
+        .map_err(|e| e.to_string())?
+        .collect_logical_lines())
+}
+
+pub fn collect_logical_lines_in_chunks(
+    session: &Mutex<TerminalSession>,
+) -> Result<LogicalLines, String> {
+    collect_logical_lines_chunked(session, SEARCH_CHUNK_ROWS, &mut |_| {})
+}
+
+pub struct LogicalLines {
+    lines: Vec<LogicalLine>,
+    pub alt_screen: bool,
+    pub epoch: u64,
+}
+
+impl LogicalLines {
+    pub fn texts(&self) -> Vec<String> {
+        self.lines.iter().map(|line| line.text.clone()).collect()
+    }
+
+    pub fn lines_containing(&self, query: &str, case_sensitive: bool) -> Vec<(i64, &str)> {
+        let needle: String = if case_sensitive {
+            query.to_owned()
+        } else {
+            query.chars().map(fold_char).collect()
+        };
+        self.lines
+            .iter()
+            .filter(|line| {
+                if case_sensitive {
+                    line.text.contains(&needle)
+                } else {
+                    line.text
+                        .chars()
+                        .map(fold_char)
+                        .collect::<String>()
+                        .contains(&needle)
+                }
+            })
+            .map(|line| {
+                let row = line.row_starts.first().map_or(0, |(row, _)| *row);
+                (row, line.text.as_str())
+            })
+            .collect()
+    }
+}
+
+fn fold_char(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(single), None) => single,
+        _ => c,
+    }
+}
+
+/// Takes no session so the session lock is never held while matching.
+pub fn find_matches(lines: &LogicalLines, query: &str, case_sensitive: bool) -> SearchResult {
+    let mut result = SearchResult {
+        matches: Vec::new(),
+        truncated: false,
+        alt_screen: lines.alt_screen,
+        epoch: lines.epoch,
+    };
+    let query_chars = query.chars().count();
+    if query_chars == 0 || query_chars > SEARCH_MAX_QUERY_CHARS {
+        return result;
+    }
+    let needle: String = if case_sensitive {
+        query.to_owned()
+    } else {
+        query.chars().map(fold_char).collect()
+    };
+
+    for line in &lines.lines {
+        let folded: Option<String> =
+            (!case_sensitive).then(|| line.text.chars().map(fold_char).collect());
+        let haystack = folded.as_deref().unwrap_or(&line.text);
+        let mut search_from = 0;
+        let mut cursor_byte = 0;
+        let mut cursor_char = 0;
+        while let Some(offset) = haystack[search_from..].find(&needle) {
+            let byte = search_from + offset;
+            cursor_char += haystack[cursor_byte..byte].chars().count();
+            cursor_byte = byte;
+            if result.matches.len() >= SEARCH_MAX_MATCHES {
+                result.truncated = true;
+                return result;
+            }
+            result.matches.push(SearchMatch {
+                segments: segments_for(line, cursor_char, cursor_char + query_chars),
+            });
+            search_from = byte + needle.len();
+        }
+    }
+    result
+}
+
+fn segments_for(line: &LogicalLine, start: usize, end: usize) -> Vec<SearchSegment> {
+    let mut segments = Vec::new();
+    for (i, &(stable_row, row_start)) in line.row_starts.iter().enumerate() {
+        let row_end = line
+            .row_starts
+            .get(i + 1)
+            .map_or(line.chars, |next| next.1)
+            .min(line.chars);
+        let from = start.max(row_start);
+        let to = end.min(row_end);
+        if from >= to {
+            continue;
+        }
+        segments.push(SearchSegment {
+            stable_row,
+            start_col: line.cols[from] as usize,
+            end_col: line.cols[to - 1] as usize,
+        });
+    }
+    segments
+}
+
 fn push_image_cell(runs: &mut Vec<ImageRun>, col: usize, image: &termwiz::image::ImageCell) {
     let mut open_runs = OpenRuns::new();
     for (index, run) in runs.iter().enumerate() {
@@ -1120,6 +1753,29 @@ fn push_image_cell_hashed(
         .push(index);
 }
 
+fn underline_style(underline: termwiz::cell::Underline) -> Option<UnderlineStyle> {
+    use termwiz::cell::Underline;
+    match underline {
+        Underline::None | Underline::Single => None,
+        Underline::Double => Some(UnderlineStyle::Double),
+        Underline::Curly => Some(UnderlineStyle::Curly),
+        Underline::Dotted => Some(UnderlineStyle::Dotted),
+        Underline::Dashed => Some(UnderlineStyle::Dashed),
+    }
+}
+
+fn cursor_style(shape: termwiz::surface::CursorShape) -> (CursorStyle, bool) {
+    use termwiz::surface::CursorShape;
+    match shape {
+        CursorShape::Default | CursorShape::SteadyBlock => (CursorStyle::Block, false),
+        CursorShape::BlinkingBlock => (CursorStyle::Block, true),
+        CursorShape::SteadyUnderline => (CursorStyle::Underline, false),
+        CursorShape::BlinkingUnderline => (CursorStyle::Underline, true),
+        CursorShape::SteadyBar => (CursorStyle::Bar, false),
+        CursorShape::BlinkingBar => (CursorStyle::Bar, true),
+    }
+}
+
 fn color_to_rgba(color: termwiz::color::ColorAttribute, palette: &ColorPalette) -> Option<[u8; 4]> {
     use termwiz::color::ColorAttribute;
     match color {
@@ -1145,6 +1801,7 @@ fn scale(f: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::types::UnderlineStyle;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
@@ -1311,6 +1968,21 @@ mod tests {
     }
 
     #[test]
+    fn icon_title_wins_until_cleared() {
+        let mut s = session(20, 3);
+        s.advance_bytes(b"\x1b]1;foo\x07\x1b]2;bar\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("foo"));
+
+        s.advance_bytes(b"\x1b]0;baz\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("baz"));
+
+        s.advance_bytes(b"\x1b]1;qux\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("qux"));
+        s.advance_bytes(b"\x1b]1;\x07");
+        assert_eq!(s.grid_snapshot().title.as_deref(), Some("baz"));
+    }
+
+    #[test]
     fn ctrl_backspace_emits_ctrl_w_for_word_delete() {
         // The map_event layer remaps Ctrl+Backspace to Ctrl+W so it lands
         // on every shell's default `backward-kill-word` binding without
@@ -1471,18 +2143,18 @@ mod tests {
     }
 
     #[test]
-    fn kitty_keyboard_query_is_not_answered_by_default() {
-        assert!(answer_to(b"\x1b[?u").is_empty());
+    fn kitty_keyboard_query_is_answered_by_default() {
+        assert_eq!(answer_to(b"\x1b[?u"), b"\x1b[?0u");
     }
 
     #[test]
-    fn kitty_flags_push_does_not_change_ctrl_enter() {
+    fn kitty_flags_push_makes_ctrl_enter_distinct() {
         let (mut s, w) = session_with_writer(80, 24);
         s.advance_bytes(b"\x1b[>1u");
         let mut ctrl_enter = evt("Enter", "Enter");
         ctrl_enter.ctrl = true;
         s.key_down(&ctrl_enter).unwrap();
-        assert_eq!(w.drain(), b"\r", "termwiz has no kitty encoder");
+        assert_eq!(w.drain(), b"\x1b[13;5u");
     }
 
     #[test]
@@ -1567,6 +2239,139 @@ mod tests {
         }
     }
 
+    fn row_cells(s: &mut TerminalSession) -> Vec<CellSnapshot> {
+        s.grid_snapshot().rows.remove(0)
+    }
+
+    #[test]
+    fn default_cell_stays_lean() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"hello");
+        let json = serde_json::to_value(&row_cells(&mut s)[0]).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "bg",
+                "bold",
+                "ch",
+                "fg",
+                "hyperlink",
+                "italic",
+                "reverse",
+                "underline"
+            ]
+        );
+    }
+
+    #[test]
+    fn dim_strikethrough_and_hidden() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[2mA\x1b[0m\x1b[9mB\x1b[0m\x1b[8mC\x1b[0mD");
+        let cells = row_cells(&mut s);
+        let flags: Vec<(bool, bool, bool)> = cells[..4]
+            .iter()
+            .map(|c| (c.dim, c.strike, c.hidden))
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+                (false, false, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn underline_styles_map_to_the_enum_and_single_has_none() {
+        let mut s = session(10, 2);
+        s.advance_bytes(
+            b"\x1b[4mA\x1b[0m\x1b[4:2mB\x1b[0m\x1b[4:3mC\x1b[0m\x1b[4:4mD\x1b[0m\x1b[4:5mE\x1b[0m\x1b[21mF\x1b[0m",
+        );
+        let cells = row_cells(&mut s);
+        let got: Vec<(bool, Option<UnderlineStyle>)> = cells[..6]
+            .iter()
+            .map(|c| (c.underline, c.underline_style))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (true, None),
+                (true, Some(UnderlineStyle::Double)),
+                (true, Some(UnderlineStyle::Curly)),
+                (true, Some(UnderlineStyle::Dotted)),
+                (true, Some(UnderlineStyle::Dashed)),
+                (true, Some(UnderlineStyle::Double)),
+            ]
+        );
+    }
+
+    #[test]
+    fn sgr_58_sets_the_underline_color_and_sgr_59_clears_it() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[4;58;2;255;0;0mA\x1b[59mB");
+        let cells = row_cells(&mut s);
+        assert_eq!(cells[0].underline_color, Some([255, 0, 0, 255]));
+        assert_eq!(cells[1].underline_color, None);
+    }
+
+    #[test]
+    fn a_palette_indexed_underline_color_resolves_through_the_palette() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[4;58;5;1mA");
+        assert_eq!(
+            row_cells(&mut s)[0].underline_color,
+            Some([204, 85, 85, 255])
+        );
+    }
+
+    #[test]
+    fn bold_and_dim_exclude_each_other_and_the_last_one_wins() {
+        let mut s = session(10, 2);
+        s.advance_bytes(b"\x1b[1;2mA\x1b[0m\x1b[2;1mB");
+        let cells = row_cells(&mut s);
+        assert_eq!((cells[0].dim, cells[0].bold), (true, false));
+        assert_eq!((cells[1].dim, cells[1].bold), (false, true));
+    }
+
+    #[test]
+    fn decscusr_maps_all_seven_values_to_a_style_and_a_blink_flag() {
+        let mut s = session(10, 2);
+        let mut got = Vec::new();
+        for n in 0..=6 {
+            s.advance_bytes(format!("\x1b[{n} q").as_bytes());
+            let cursor = s.grid_snapshot().cursor;
+            got.push((cursor.shape, cursor.blink));
+        }
+        assert_eq!(
+            got,
+            [
+                (CursorStyle::Block, false),
+                (CursorStyle::Block, true),
+                (CursorStyle::Block, false),
+                (CursorStyle::Underline, true),
+                (CursorStyle::Underline, false),
+                (CursorStyle::Bar, true),
+                (CursorStyle::Bar, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_decscusr_keeps_the_steady_block() {
+        let mut s = session(10, 2);
+        let cursor = s.grid_snapshot().cursor;
+        assert_eq!((cursor.shape, cursor.blink), (CursorStyle::Block, false));
+    }
+
     fn plain_text(row: &[CellSnapshot]) -> String {
         row.iter()
             .map(|c| c.ch.as_str())
@@ -1615,3 +2420,43 @@ mod apc_guard_session_tests;
 #[cfg(test)]
 #[path = "session_kitty_replace_tests.rs"]
 mod kitty_replace_tests;
+
+#[cfg(test)]
+#[path = "session_links_tests.rs"]
+mod links_tests;
+
+#[cfg(test)]
+#[path = "session_clipboard_tests.rs"]
+mod clipboard_tests;
+
+#[cfg(test)]
+#[path = "session_search_tests.rs"]
+mod search_tests;
+
+#[cfg(test)]
+#[path = "session_search_spike_tests.rs"]
+mod search_spike_tests;
+
+#[cfg(test)]
+#[path = "session_search_chunk_tests.rs"]
+mod search_chunk_tests;
+
+#[cfg(test)]
+#[path = "session_kitty_keyboard_tests.rs"]
+mod kitty_keyboard_tests;
+
+#[cfg(test)]
+#[path = "session_kitty_push_tests.rs"]
+mod kitty_push_tests;
+
+#[cfg(test)]
+#[path = "kitty_keyboard_review_tests.rs"]
+mod kitty_keyboard_review_tests;
+
+#[cfg(test)]
+#[path = "session_search_alt_chunk_tests.rs"]
+mod search_alt_chunk_tests;
+
+#[cfg(test)]
+#[path = "session_review_tests.rs"]
+mod review_tests;

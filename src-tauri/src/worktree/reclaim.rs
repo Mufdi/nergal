@@ -298,13 +298,16 @@ pub fn claim_removal(path: &Path) -> Result<RemovalClaim, ClaimError> {
     Ok(RemovalClaim(canonical))
 }
 
-struct Finished {
-    status: Option<ExitStatus>,
-    stdout: String,
-    stderr_head: String,
+pub(super) struct Finished {
+    pub status: Option<ExitStatus>,
+    pub stdout: String,
+    pub stderr_head: String,
 }
 
-fn spawn_head_reader<R: Read + Send + 'static>(mut source: R) -> std::thread::JoinHandle<String> {
+fn spawn_head_reader<R: Read + Send + 'static>(
+    mut source: R,
+    cap: usize,
+) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut head = Vec::new();
         let mut buf = [0u8; 4096];
@@ -312,7 +315,7 @@ fn spawn_head_reader<R: Read + Send + 'static>(mut source: R) -> std::thread::Jo
             if n == 0 {
                 break;
             }
-            let room = OUTPUT_HEAD_BYTES.saturating_sub(head.len());
+            let room = cap.saturating_sub(head.len());
             head.extend_from_slice(&buf[..n.min(room)]);
         }
         String::from_utf8_lossy(&head).into_owned()
@@ -333,6 +336,15 @@ fn kill_group(pid: u32) {
     }
 }
 
+pub(super) struct RunExtras<'a> {
+    pub cwd: Option<&'a Path>,
+    pub env: &'a [(String, String)],
+    pub head_cap: usize,
+    /// A session leader is also a process-group leader, so `kill_group` still reaches the
+    /// whole tree; `process_group(0)` would make `setsid` fail with EPERM.
+    pub detach: bool,
+}
+
 fn run_limited(
     program: &Path,
     args: &[OsString],
@@ -340,7 +352,25 @@ fn run_limited(
     capture_stdout: bool,
     on_expiry: impl FnOnce(),
 ) -> std::io::Result<Finished> {
-    let mut child = Command::new(program)
+    let extras = RunExtras {
+        cwd: None,
+        env: &[],
+        head_cap: OUTPUT_HEAD_BYTES,
+        detach: false,
+    };
+    run_limited_with(program, args, limit, capture_stdout, on_expiry, &extras)
+}
+
+pub(super) fn run_limited_with(
+    program: &Path,
+    args: &[OsString],
+    limit: Duration,
+    capture_stdout: bool,
+    on_expiry: impl FnOnce(),
+    extras: &RunExtras<'_>,
+) -> std::io::Result<Finished> {
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(if capture_stdout {
@@ -348,11 +378,33 @@ fn run_limited(
         } else {
             Stdio::null()
         })
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
-    let stdout_reader = child.stdout.take().map(spawn_head_reader);
-    let stderr_reader = child.stderr.take().map(spawn_head_reader);
+        .stderr(Stdio::piped());
+    if let Some(cwd) = extras.cwd {
+        command.current_dir(cwd);
+    }
+    for (key, value) in extras.env {
+        command.env(key, value);
+    }
+    if extras.detach {
+        // SAFETY: setsid is async-signal-safe and touches no memory of the forked child.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    } else {
+        command.process_group(0);
+    }
+    let mut child = command.spawn()?;
+    let stdout_reader = child
+        .stdout
+        .take()
+        .map(|source| spawn_head_reader(source, extras.head_cap));
+    let stderr_reader = child
+        .stderr
+        .take()
+        .map(|source| spawn_head_reader(source, extras.head_cap));
 
     let deadline = Instant::now() + limit;
     let mut on_expiry = Some(on_expiry);

@@ -9,7 +9,17 @@ import { setupObsidianListeners } from "./stores/obsidian";
 import { setupClickUpListeners } from "./stores/clickup";
 import { setupLinearListeners } from "./stores/linear";
 import { setupCrossSessionListeners } from "./stores/crossSession";
-import { configAtom, configLoadedAtom, settingsOpenAtom, settingsRequestedSectionAtom } from "./stores/config";
+import {
+  configAtom,
+  configBaselineAtom,
+  configLoadedAtom,
+  configRevAtom,
+  settingsOpenAtom,
+  settingsSectionRequestAtom,
+} from "./stores/config";
+import { applyConfigUpdate, shouldApplyRev, type ConfigUpdate } from "./lib/configMerge";
+import { setupCtlBridge } from "./lib/ctl/bridge";
+import { setupAgentActivityListeners } from "./stores/agentActivity";
 import { toastsAtom } from "./stores/toast";
 import { droppedKeymapOverridesAtom } from "./stores/keymapMigration";
 import { shortcutRegistryAtom } from "./stores/shortcuts";
@@ -17,10 +27,12 @@ import { migrateKeymapOverrides } from "./lib/keymapMigration";
 import { initKeyboardLayoutLabels } from "./lib/keymap";
 import { invoke, listen } from "./lib/tauri";
 import { dispatchDeepLink } from "./lib/deepLinkRouter";
-import { hasPendingDeletes, flushPendingDeletes } from "./stores/pendingDeletes";
-import { flushLayoutSave, hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
+import { hasPendingDeletes } from "./stores/pendingDeletes";
+import { hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
+import { flushBeforeExit } from "./lib/flushBeforeExit";
+import { listenBeforeRestart } from "./lib/restartListener";
 import { applyTheme, extractPaletteFromComputedStyle } from "./lib/themes";
-import type { Config, ThemePalette } from "./lib/types";
+import type { ThemePalette } from "./lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // Trailing-edge debounce so rapid theme clicks collapse to a single backend
@@ -88,6 +100,21 @@ export function App() {
 
   useEffect(() => startLayoutPersistence(), []);
 
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listenBeforeRestart()
+      .then((u) => {
+        if (disposed) u();
+        else unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Flush in-flight grace-window deletions before the window closes, so a
   // close inside the 7s undo window still finalizes the delete + cleanup
   // (BUG-28). A close inside the 500ms layout debounce would lose the layout,
@@ -111,10 +138,7 @@ export function App() {
         if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
         flushStarted = true;
         event.preventDefault();
-        await Promise.race([
-          Promise.all([flushPendingDeletes(), flushLayoutSave()]),
-          new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-        ]);
+        await flushBeforeExit();
         raceSettled = true;
         // destroy() force-closes (needs allow-destroy); if it ever fails, the
         // fallback close() re-enters the handler and passes through via
@@ -137,37 +161,72 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    invoke<Config>("get_config", {})
-      .then((cfg) => {
-        setConfig(cfg);
-        store.set(configLoadedAtom, true);
-        // One-pass keymap_overrides cleanup after the restructure: drop
-        // overrides for removed ids and overrides that now collide with a
-        // NEW default binding on a different id. Idempotent — an
-        // already-clean config produces zero drops and this is a no-op.
-        const { cleaned, dropped } = migrateKeymapOverrides(
-          cfg.keymap_overrides ?? {},
-          store.get(shortcutRegistryAtom),
-        );
-        if (dropped.length === 0) return;
-        const migrated: Config = { ...cfg, keymap_overrides: cleaned };
-        setConfig(migrated);
-        invoke("save_config", { config: migrated }).catch(() => {});
-        store.set(droppedKeymapOverridesAtom, dropped);
-        setToasts({
-          message: "Keyboard overrides reset",
-          description: `${dropped.length} keymap override${dropped.length === 1 ? "" : "s"} reset by the shortcuts restructure — details in Settings → Keymap.`,
-          type: "info",
-          action: {
-            label: "Open Keymap",
-            onClick: () => {
-              store.set(settingsRequestedSectionAtom, "keymap");
-              store.set(settingsOpenAtom, true);
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const apply = (update: ConfigUpdate): boolean => {
+      const before = store.get(configRevAtom);
+      if (!shouldApplyRev(before, update.rev)) return false;
+      const next = applyConfigUpdate(
+        {
+          config: store.get(configAtom),
+          baseline: store.get(configBaselineAtom),
+          rev: before,
+          loaded: store.get(configLoadedAtom),
+        },
+        update,
+      );
+      store.set(configAtom, next.config);
+      store.set(configBaselineAtom, next.baseline);
+      store.set(configRevAtom, next.rev);
+      store.set(configLoadedAtom, next.loaded);
+      return true;
+    };
+    // The listener attaches before the snapshot is requested so a write landing
+    // in between is never lost; the rev gate drops whichever of the two is older.
+    listen<ConfigUpdate>("config:changed", (update) => {
+      apply(update);
+    })
+      .then((u) => {
+        if (disposed) {
+          u();
+          return;
+        }
+        unlisten = u;
+        return invoke<ConfigUpdate>("get_config_snapshot", {}).then((snapshot) => {
+          if (disposed) return;
+          apply(snapshot);
+          // One-pass keymap_overrides cleanup after the restructure: drop
+          // overrides for removed ids and overrides that now collide with a
+          // NEW default binding on a different id. Idempotent — an
+          // already-clean config produces zero drops and this is a no-op.
+          const { cleaned, dropped } = migrateKeymapOverrides(
+            store.get(configBaselineAtom).keymap_overrides ?? {},
+            store.get(shortcutRegistryAtom),
+          );
+          if (dropped.length === 0) return;
+          setConfig((prev) => ({ ...prev, keymap_overrides: cleaned }));
+          store.set(configBaselineAtom, (prev) => ({ ...prev, keymap_overrides: cleaned }));
+          invoke("save_config", { config: { keymap_overrides: cleaned } }).catch(() => {});
+          store.set(droppedKeymapOverridesAtom, dropped);
+          setToasts({
+            message: "Keyboard overrides reset",
+            description: `${dropped.length} keymap override${dropped.length === 1 ? "" : "s"} reset by the shortcuts restructure — details in Settings → Keymap.`,
+            type: "info",
+            action: {
+              label: "Open Keymap",
+              onClick: () => {
+                store.set(settingsSectionRequestAtom, "keymap");
+                store.set(settingsOpenAtom, true);
+              },
             },
-          },
+          });
         });
       })
       .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [setConfig, setToasts, store]);
 
   // Surface a published release as a toast on launch so users on an older
@@ -186,7 +245,7 @@ export function App() {
           action: {
             label: "Open About",
             onClick: () => {
-              store.set(settingsRequestedSectionAtom, "about");
+              store.set(settingsSectionRequestAtom, "about");
               store.set(settingsOpenAtom, true);
             },
           },
@@ -215,6 +274,8 @@ export function App() {
     const unlistenClickUp = setupClickUpListeners(store);
     const unlistenLinear = setupLinearListeners(store);
     const unlistenCrossSession = setupCrossSessionListeners(store);
+    const unlistenCtl = setupCtlBridge(store);
+    const unlistenAgentActivity = setupAgentActivityListeners(store);
     const unlistenDeepLink = listen<string>("deeplink:received", (url) => {
       dispatchDeepLink(url);
     });
@@ -236,6 +297,12 @@ export function App() {
         for (const fn of fns) fn();
       });
       unlistenCrossSession.then((fns) => {
+        for (const fn of fns) fn();
+      });
+      unlistenCtl.then((fns) => {
+        for (const fn of fns) fn();
+      });
+      unlistenAgentActivity.then((fns) => {
         for (const fn of fns) fn();
       });
       unlistenDeepLink.then((fn) => fn());

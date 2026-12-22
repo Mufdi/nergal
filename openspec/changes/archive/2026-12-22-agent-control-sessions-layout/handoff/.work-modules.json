@@ -1,0 +1,60 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "agent-control, nergal-mcp-server, agent-spawned-worktrees, keyboard-shortcuts",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-688",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "agent_control_default": "off",
+    "enabling_agent_control_or_free_mode_via_ctl": "always asks one click",
+    "free_mode": "off = destructive actions confirm; on = no confirmations",
+    "activity_log": "always on",
+    "external_terminals": "same OS user may use nergal ctl",
+    "agent_created_worktree_sessions": "auto-approved with agent control on, get their initial prompt",
+    "mcp_exposure": "one generic tool ctl plus read-only ctl_help; ctl annotated non-destructive and closed-world so Codex auto preset can call it, Nergal dialog is the control",
+    "agent_skill": "ships in this sub-issue",
+    "planner_defaults_reversible": {
+      "session_send_label": "text sent verbatim, no advisory label",
+      "session_search_output_other_session": "read-only, no dialog",
+      "codex_skill_install": "installed too, in Codex user skills dir; ctl MCP tool annotated non-destructive so Codex auto preset can call it",
+      "directory_overrides": "destructive when non-blank",
+      "workspace_session_delete": "always destructive, keeps the Undo window",
+      "cross_session_ledger_entries": "re-tagged to FRI-690"
+    }
+  },
+  "events": [
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 6,
+        "medium": 11,
+        "low": 2
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "verify": 2,
+        "frontend": 1
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 4,
+      "walk_defects": 2,
+      "red_conflicts": 12,
+      "gate_failures": 1,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = mouse reports dirtying the draft and the missing standalone shell button; gate_failures = Red locks gate failing after a later change edited a locked file (harness-issue event); mutation_survivors 0 because the mutation run of the work folder failed in an unmutated tree and tested no mutants; red_conflicts counted from the ruling entries in evidence.md; adversarial and security reviews predate the recording rule."
+    }
+  ]
+}

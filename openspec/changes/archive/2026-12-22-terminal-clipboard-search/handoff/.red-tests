@@ -1,0 +1,17 @@
+df94e832e51d57b67d1b0a1719984073859fd1aa  src-tauri/src/terminal/session_clipboard_tests.rs
+38bc32b7e387be6d64636952fca5ed157042b194  src-tauri/src/pty_clipboard_tests.rs
+8bc40bc55cd0c589c4718899f5487aaeb6fb829b  src-tauri/src/terminal/session_search_tests.rs
+ee8125bf79f5d1daa5f6585e5041152f983e0ec2  src-tauri/src/terminal/differ_viewport_tests.rs
+3ec7e640bc101edae024de85a40e34c288bbe49f  src/stores/terminalClipboard.test.ts
+4ce27a01574fe80d3a874af884386cbaf3332636  src/stores/focusRestore.test.ts
+bd7336c528c456c235c96ec394390eeed50256ba  src/components/terminal/lineSelect.test.ts
+71aaf094e1e3951a2e1e881bb7ed85d4bca1f13b  src/components/terminal/mouseUpAction.test.ts
+c6e172b284294b4395dfff0262d5c6fbb1ec706b  src/components/terminal/findState.test.ts
+54ce03477c5405128a9ddf54cb33d33651df70f6  src/components/terminal/findPaint.test.ts
+e185edcb7457adcaea9aa846f4dcd35ba9ca712c  src/components/terminal/terminalFind.test.ts
+db25e25e703d81507a64f5279bbd3ca4ddde4b8b  src/stores/terminalFindShortcut.test.ts
+646eca75dbaf689f6399bf90146d4cb6d42efd80  src/components/terminal/findBarEvent.test.ts
+c049bf637ac4456e67d1d489cb8baa53810bec23  src/components/terminal/findBarEventReview.test.ts
+18949219f9b14d8ec0056f1ee7a0ed14f7671803  src/components/terminal/findBarImeWiring.test.ts
+0220cc372f2681e46add7f87dc2cb947023c93cc  src/components/terminal/scrollKeys.test.ts
+27565d936819e52d78412379292312ef60fddef5  src-tauri/src/pty_scroll_on_input_tests.rs

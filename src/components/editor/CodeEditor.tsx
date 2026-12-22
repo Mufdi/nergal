@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { EditorView, keymap } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Text } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import { syntaxHighlighting } from "@codemirror/language";
 import { currentHighlightStyle, useThemeName } from "@/lib/codemirrorHighlight";
@@ -72,13 +72,14 @@ interface CodeEditorProps {
   readOnly?: boolean;
   /// 1-based line to reveal + select on open (deep-link `open-file?line=N`).
   gotoLine?: number | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = null }: CodeEditorProps) {
+export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = null, onDirtyChange }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const propsRef = useRef({ filePath, sessionId });
-  propsRef.current = { filePath, sessionId };
+  const propsRef = useRef({ filePath, sessionId, onDirtyChange });
+  propsRef.current = { filePath, sessionId, onDirtyChange };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -88,13 +89,34 @@ export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = n
   // Keyed by file identity — when filePath/sessionId change we drop the
   // stash and re-read from disk.
   const docStashRef = useRef<{ key: string; doc: string } | null>(null);
+  // The disk content the edits are measured against. It outlives the view
+  // like the stash, so a rebuild for a theme or `gotoLine` change does not
+  // turn an edited buffer clean.
+  const baselineRef = useRef<{ key: string; doc: Text } | null>(null);
+  // Null until the first build reports, so a stale flag left in the tab store
+  // by an editor that unmounted with edits is corrected on mount.
+  const dirtyRef = useRef<boolean | null>(null);
+
+  function reportDirty(doc: Text) {
+    const baseline = baselineRef.current;
+    const dirty = baseline !== null && !doc.eq(baseline.doc);
+    if (dirty === dirtyRef.current) return;
+    dirtyRef.current = dirty;
+    propsRef.current.onDirtyChange?.(dirty);
+  }
 
   function saveFromView(v: EditorView) {
     if (readOnly) return;
     const { sessionId: sid, filePath: fp } = propsRef.current;
-    const content = v.state.doc.toString();
-    invoke<string>("write_file_content", { sessionId: sid, path: fp, content })
+    const written = v.state.doc;
+    const key = `${sid}::${fp}`;
+    invoke<string>("write_file_content", { sessionId: sid, path: fp, content: written.toString() })
       .then(() => {
+        if (baselineRef.current?.key === key) {
+          baselineRef.current = { key, doc: written };
+          const current = viewRef.current;
+          if (current) reportDirty(current.state.doc);
+        }
         setSaved(true);
         setTimeout(() => setSaved(false), 1500);
       })
@@ -103,6 +125,11 @@ export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = n
         setError(String(err));
       });
   }
+
+  // The buffer and its edits die with the component, so the marker must too.
+  useEffect(() => () => {
+    if (dirtyRef.current) propsRef.current.onDirtyChange?.(false);
+  }, []);
 
   // Listen for global save event (from Ctrl+S when focus is NOT in editor)
   useEffect(() => {
@@ -154,10 +181,17 @@ export function CodeEditor({ filePath, sessionId, readOnly = false, gotoLine = n
             "&": { height: "100%", fontSize: "12px" },
             ".cm-scroller": { overflow: "auto" },
           }),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) reportDirty(update.state.doc);
+          }),
         ],
       });
 
+      if (baselineRef.current?.key !== stashKey) {
+        baselineRef.current = { key: stashKey, doc: state.doc };
+      }
       const view = new EditorView({ state, parent: container });
+      reportDirty(state.doc);
       viewRef.current = view;
       if (appStore.get(focusZoneAtom) === "panel") view.focus();
       if (gotoLine && gotoLine >= 1 && gotoLine <= view.state.doc.lines) {

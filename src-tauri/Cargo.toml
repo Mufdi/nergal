@@ -7,7 +7,9 @@ edition = "2024"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# Without `unstable` tauri attaches a resize handler that aborts the app once the host is
+# wrapped for browser pages (docs/architecture.md, "Tauri upgrades: browser pages").
+tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -83,6 +85,7 @@ futures-util = "0.3"
 # logic has been stable since. Update deliberately if upstream ships fixes.
 wezterm-term = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
 termwiz = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
+wezterm-input-types = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22", default-features = false }
 vtparse = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-110809-5046fc22" }
 
 # toml_edit preserves formatting (used by codex theme sync). plain `toml`
@@ -118,9 +121,14 @@ listeners = "0.6"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Pinned to wry's version so we share one webkit2gtk build. Used only to connect
-# the main webview's `web-process-terminated` signal for crash recovery (BUG-01).
+# Pinned to wry's version so we share one webkit2gtk build; re-check on every tauri or
+# wry bump (docs/architecture.md, "Tauri upgrades: browser pages").
 webkit2gtk = "=2.0.2"
+gtk = "0.18"
+# webkit2gtk re-exports only ffi, gio and glib; reading an engine call result needs `ValueExt`.
+javascriptcore-rs = "1.1"
+# Naming the type of the surface that `WebViewExt::snapshot` hands back.
+cairo-rs = "0.18"
 
 # clickup-sync / linear-sync: Personal API token storage in the OS keyring.
 # Per-target backend — no plaintext fallback, secret storage stays on a real
@@ -163,6 +171,7 @@ features = [
 [dev-dependencies]
 tempfile = "3"
 proptest = "1"
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1", features = ["test-util", "macros", "rt", "rt-multi-thread", "time"] }
 
 [profile.release]

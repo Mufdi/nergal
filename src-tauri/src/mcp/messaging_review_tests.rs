@@ -125,6 +125,7 @@ fn enabled() -> crate::config::CrossSessionConfig {
 fn a_done_report_before_stop_opens_the_settle_window_for_a_send() {
     let mock = Arc::new(MockDelivery::new(false));
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: mock.clone(),

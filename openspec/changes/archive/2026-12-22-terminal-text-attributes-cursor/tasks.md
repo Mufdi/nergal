@@ -1,0 +1,40 @@
+## 1. Snapshot fields and differ (Rust)
+
+- [x] 1.1 Test (Red): in `src-tauri/src/terminal/session.rs` tests, add cases for scenarios "Default cell stays lean", "Dim, strikethrough and hidden", "Underline styles", "Underline color", "Palette-indexed underline color", "Bold and dim exclude each other", "Shape mapping" (all seven DECSCUSR values plus the no-DECSCUSR default). Add "Placeholder cells carry no decorations" in `src-tauri/src/terminal/session_placeholder_tests.rs`, which already builds virtual images. They fail to compile or assert until 1.2.
+- [x] 1.2 Add `UnderlineStyle` (derives `Debug, Clone, Copy, PartialEq, Eq, Hash`) and `CursorStyle` (named so it does not collide with `termwiz::surface::CursorShape`) enums and the new `CellSnapshot` and `CursorSnapshot` fields in `src-tauri/src/terminal/types.rs`, with `skip_serializing_if` on `dim`, `strike`, `hidden`, `underline_style`, `underline_color`; update `Default` impls and Rust test literals with `..Default::default()` for `CellSnapshot` and by hand for the four `CursorSnapshot` literals (it has no `Default`).
+- [x] 1.3 Fill the fields in `session.rs` snapshot build (`dim` from half intensity, `strike`, `hidden`, style, color via `color_to_rgba`; every decoration default and `underline` false on placeholder cells) and map the qualified `termwiz::surface::CursorShape` to `CursorStyle` and blink (`Default` is steady block).
+- [x] 1.4 Test (Red): in `src-tauri/src/terminal/differ.rs` tests, add "Attribute-only change re-emits the row" and "Underline color change re-emits the row". Add "Shape change alone re-emits" as a regression test (it passes once 1.2 lands, because the cursor compare is a derived `PartialEq`).
+- [x] 1.5 Hash the five new fields in `impl Hash for CellSnapshot` in `differ.rs`.
+
+## 2. Pure helpers (TS)
+
+- [x] 2.1 Test (Red): `src/components/terminal/textDecorations.test.ts` for "Dim is an alpha, not a color", "Dim on the default foreground", "Reverse with default colors", "Reverse with dim", "Dim also dims the decorations", "Hidden cell plans nothing over its background", "Underline geometry per style" (single, double, dotted, dashed, curly at 8 x 20), "Underline clamps in a small cell" (8 x 15), "Wide cell decorations", "Strikethrough geometry", "Dotted and dashed stay even across neighboring cells" (9 px cells), "Underline color wins over the foreground", "Missing fields read as defaults", "A hidden cell under a block cursor shows no glyph", and "Cursor rectangles per shape".
+- [x] 2.2 Implement `src/components/terminal/textDecorations.ts` with `cellPlan(cell, geometry, theme)` as specified in design D6.
+- [x] 2.3 Test (Red): `src/components/terminal/cursorBlink.test.ts` with fake timers and injected `setInterval`/`clearInterval` for "Blink phases", "Unfocused pane does not blink", "Reduced motion does not blink", "Hidden cursor does not run the timer", "Activity restarts the interval", "Activity on a stopped scheduler does nothing", "Stopping during the hidden phase shows the cursor", "A pane that is no longer on screen stops the timer", "Re-showing a pane resumes the blink without a focus event", "Disposing clears the timer without a repaint", and that a second `reconcile(true)` while running creates no second interval.
+- [x] 2.4 Implement `src/components/terminal/cursorBlink.ts` (`createCursorBlink`, `BLINK_MS = 530`) with the API of design D4.
+- [x] 2.5 Test (Red): `src/components/terminal/repaintRows.test.ts`: out-of-range rows are dropped (cursor row 30 with 24 rows calls nothing), rows are deduplicated and sorted, `paintOverlays` is called once with the filtered list after every `paintRow`, `paintCursor` is called only when the cursor row is among them, and an empty list calls nothing. Also test `selectionRowExtent`: a selection over two blank rows and a box border shifted by a scroll delta of 2 returns both the old and the new rows.
+- [x] 2.6 Implement `src/components/terminal/repaintRows.ts`.
+- [x] 2.7 Test (Red): extend `src/components/terminal/entryLifecycle.test.ts` so the fixture holds a real `createCursorBlink` with a `repaint` spy and fake timers; `disposeResources` clears its interval and the spy is never called, even in the hidden phase.
+
+## 3. Canvas wiring
+
+- [x] 3.1 Add the optional cell fields and the optional cursor `shape` and `blink` to `src/lib/types.ts`; change `Entry.cursor` at `terminalService.ts:106` to `CursorSnapshot`.
+- [x] 3.2 Add the `repaintRows(entry, ys)` wrapper and `paintOverlays(entry, ys)` to `terminalService.ts` and route `applyUpdate` and `repaintImageRows` through them (selection through `paintSelectionRows`); `paintAll` calls `paintOverlays` for all rows.
+- [x] 3.3 Draw dim (global alpha around glyph, strike and underline), hidden, reverse, strike, underline styles and underline color in `paintRow` through `cellPlan` with the theme fallbacks.
+- [x] 3.4 Draw the cursor by shape in `paintCursor` through `cursorPlan` (no glyph for a hidden cell, nothing in the hidden phase).
+- [x] 3.5 Wire the scheduler as `entry.cursorBlink`: `shouldRun` with `cursor.visible`, `reconcileBlink(entry)` from `sendFocus`, `focusCanvas`, the tails of `showTerminal`, `showInPane`, `showShellInPane`, `showShell` and the spawn path, `hideEntry`, `setRegionVisible` (both values), `hideAll`, the end of `applyUpdate`, and the window `focus` and `blur` listeners; in `applyUpdate` call `activity()` BEFORE `repaintRows` and `reconcileBlink` AFTER it, and add the old and new selection extents to `touchedRows` on a scroll or a selection shift; one module-level reduced-motion `MediaQueryList`; `DisposeTarget` and `disposeResources` call `dispose`; `activity()` and the shape and blink repaint condition in `applyUpdate`.
+- [x] 3.6 Screenshot check: terminal pane vs the three requirements. Run `printf '\e[2mdim\e[0m \e[9mstrike\e[0m \e[8mhidden\e[0m \e[4:3;58;2;255;0;0mcurly\e[0m \e[4:4mdotted\e[0m \e[4:5mdashed\e[0m \e[21mdouble\e[0m\n'` and `printf '\e[5 q'` (bar), `'\e[3 q'` (underline), `'\e[1 q'` (block) in a session.
+
+## 4. Glyph cache clip (Revision 1, FRI-710)
+
+- [x] 4.1 Test (Red): `src/components/terminal/fontAtlasRasterize.test.ts` (new file: `fontAtlas.test.ts` is locked by terminal-links) with a recording 2D context for "Normal glyph stays in its slot" and "Scaled and wide glyphs stay in their slots": every `fillText` of a rasterization runs between a `clip()` whose last `rect` is the slot box and the matching `restore()`.
+- [x] 4.2 Clip every rasterization to its slot in `FontAtlas.rasterize` (`src/components/terminal/fontAtlas.ts`): one save, rect, clip and restore around the normal, scaled and wide paths.
+- [x] 4.3 Screenshot check on the installed deb: Claude Code dim text ("Called nergal N times") and accented capitals show no dot or hook under unrelated letters.
+
+## 5. Verification
+
+- [x] 5.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check`
+- [x] 5.2 `npx tsc --noEmit`
+- [x] 5.3 `pnpm test`
+- [x] 5.4 Manual walk: a selected row does not darken across repeated updates; scroll with a selection that spans blank lines and box borders and the tint follows the selection with no stale rows; alt-tab away while the cursor is in the hidden phase and it draws steady at once; hide and re-show the pane (quake close and open) and alt-tab away and back, and a blinking cursor keeps blinking; a reverse-video line (`printf '\e[7mx\e[0m'`) reads dark text on a light cell; `printf '\e[1;2mx'` shows dim only; a hidden word under a block cursor shows no glyph; the `printf` lines of 3.6 draw each style as specified; the hidden word shows nothing; a blinking cursor (`printf '\e[1 q'`) blinks at about two toggles a second only in the focused pane and stays solid in an unfocused pane; with the OS reduced-motion setting on it does not blink; `claude` still shows its images and kitty placeholders unchanged.
+- [x] 5.5 Scan the change directory for machine-specific absolute paths with the global git-local-path-check hook (it runs on commit); audit added code comments for WHY-only.

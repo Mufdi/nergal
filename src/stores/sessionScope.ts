@@ -12,6 +12,17 @@ interface RegistryEntry {
 
 const registry: RegistryEntry[] = [];
 
+/// Late backend events (progress, bells) for a permanently closed session must not
+/// recreate its entries; `workspacesAtom` cannot tell, it still lists a session closed by tab.
+const closedSessions = new Set<string>();
+
+/// For per-session side state that a map value cannot identify, such as a timer keyed by session.
+const pruneHooks: Array<(sessionId: string) => void> = [];
+
+export function onSessionPruned(hook: (sessionId: string) => void): void {
+  pruneHooks.push(hook);
+}
+
 export function sessionScopedMapAtom<T>(
   initial: Record<string, T> = {},
   onPrune?: (value: T) => void,
@@ -28,6 +39,8 @@ export function sessionScopedMapAtom<T>(
 /// permanent-close time (finalize / grace-delete) — never at soft-close,
 /// which must keep state alive for the undo window (design D2).
 export const pruneSessionStateAction = atom(null, (get, set, sessionId: string) => {
+  closedSessions.add(sessionId);
+  for (const hook of pruneHooks) hook(sessionId);
   for (const { atom: mapAtom, onPrune } of registry) {
     const current = get(mapAtom);
     if (!(sessionId in current)) continue;
@@ -36,3 +49,11 @@ export const pruneSessionStateAction = atom(null, (get, set, sessionId: string) 
     set(mapAtom, rest);
   }
 });
+
+export function isSessionClosed(sessionId: string): boolean {
+  return closedSessions.has(sessionId);
+}
+
+export function reopenSessionState(sessionId: string): void {
+  closedSessions.delete(sessionId);
+}

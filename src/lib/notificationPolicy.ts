@@ -1,4 +1,4 @@
-export type NotificationKind = "input" | "attention" | "plan" | "idle" | "info";
+export type NotificationKind = "input" | "attention" | "plan" | "idle" | "info" | "program";
 export type NotificationLevel = "all" | "waiting" | "none";
 
 export const LIMIT_MS = 300_000;

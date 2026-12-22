@@ -26,6 +26,7 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { focusZoneAtom, resolvedShortcutsAtom } from "@/stores/shortcuts";
 import { leaderPendingAtom } from "@/stores/leader";
 import * as terminalService from "@/components/terminal/terminalService";
+import { BrowserAgentChip } from "@/components/browser/BrowserAgentChip";
 import { Badge } from "@/components/ui/badge";
 import { Kbd } from "@/components/ui/kbd";
 import { GitBranch, FolderOpen, Zap, ChevronUp, Gauge, DatabaseZap, Clock, Globe, CalendarRange, Pencil, TriangleAlert, Timer, History, X, Check, Copy, ExternalLink } from "lucide-react";
@@ -276,6 +277,7 @@ export function StatusBar() {
           <TooltipContent>{summary.lastAction ?? "Click to toggle the activity drawer"}</TooltipContent>
         </Tooltip>
 
+        <BrowserAgentChip />
         <LocalhostPortChips />
         <IncidentChips openProvider={openProvider} setOpenProvider={setOpenProvider} />
         <NotificationHistory />

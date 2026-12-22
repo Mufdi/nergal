@@ -1,6 +1,8 @@
 import { useEffect } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { shouldYieldToAgent, yieldToAgent } from "@/lib/agentYield";
+import { releaseBrowserPageFocus } from "@/lib/browser/releaseFocus";
+import { elementOf } from "@/lib/dom";
 import { zoneOf } from "@/lib/focusZoneSync";
 import {
   resolvedShortcutsAtom,
@@ -10,6 +12,7 @@ import {
   toggleQuake,
   openShellPane,
   focusZoneAtom,
+  togglePalette,
 } from "@/stores/shortcuts";
 import { parseKeys, isChord } from "@/lib/keymap";
 import { isOpenShellPaneKey } from "@/lib/shellPane";
@@ -19,6 +22,7 @@ import {
   enterRawMode,
   flagNonContinuationHint,
   cancelLeaderPending,
+  abortLeaderPending,
   resolveContinuation,
   BARE_MODIFIER_CODES,
 } from "@/stores/leader";
@@ -45,12 +49,12 @@ import { activeSessionIdAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
+import { tabRoute } from "./tabRoute";
 
 export function useKeyboardShortcuts() {
   const registry = useAtomValue(resolvedShortcutsAtom);
   const overrides = useAtomValue(keymapOverridesAtom);
   const paletteOpen = useAtomValue(commandPaletteOpenAtom);
-  const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
   const zenState = useAtomValue(zenModeAtom);
   const conflictsZen = useAtomValue(conflictsZenOpenAtom);
   const prZen = useAtomValue(prZenAtom);
@@ -85,11 +89,11 @@ export function useKeyboardShortcuts() {
           }
           e.preventDefault();
           e.stopPropagation();
-          const rawTarget = e.target as HTMLElement | null;
-          const inQuakeZone = !!rawTarget?.closest("[data-focus-zone='quake']") || appStore.get(focusZoneAtom) === "quake";
+          const rawEl = elementOf(e.target);
+          const inQuakeZone = !!rawEl?.closest("[data-focus-zone='quake']") || appStore.get(focusZoneAtom) === "quake";
           const region = inQuakeZone ? "quake" : "center";
           terminalService.sendSpecialKeyToActive(e.code, e.key, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, region);
-          terminalService.focusActive(region);
+          terminalService.focusActive(region, { force: true });
           cancelLeaderPending();
           return;
         }
@@ -111,7 +115,7 @@ export function useKeyboardShortcuts() {
           case "cancel":
             e.preventDefault();
             e.stopPropagation();
-            cancelLeaderPending();
+            abortLeaderPending();
             return;
           case "raw":
             e.preventDefault();
@@ -128,51 +132,25 @@ export function useKeyboardShortcuts() {
             e.stopPropagation();
             cancelLeaderPending();
             resolution.action.handler();
+            releaseBrowserPageFocus();
             return;
         }
       }
 
       // Tab / Shift+Tab routing (single source of truth in capture phase).
-      // - Target inside the terminal zone → forward to Claude via the active
-      //   PTY directly. We do NOT defer to the textarea's bubble handler
-      //   because the bubble route was failing intermittently (focus would
-      //   leak / keymap wouldn't fire). Re-focus the textarea on the way
-      //   out so the terminal cursor stays visible.
-      // - Target in another text input / CodeMirror → native Tab behavior.
-      // - Anywhere else → consume silently (no browser focus traversal).
+      // The terminal and quake routes write to the PTY directly: the textarea's
+      // bubble handler was failing intermittently (focus would leak / keymap
+      // wouldn't fire). Re-focus on the way out so the cursor stays visible.
       if (e.code === "Tab" && !e.ctrlKey && !e.altKey) {
-        const target = e.target as HTMLElement | null;
-        const terminalZone = target?.closest("[data-focus-zone='terminal']");
-        if (terminalZone) {
-          e.preventDefault();
-          e.stopPropagation();
-          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey });
-          terminalService.focusActive();
-          return;
-        }
-        // Quake shells need the same capture-phase route — the bubble path
-        // this fix replaced was failing intermittently for center, and the
-        // quake textarea has the identical wiring.
-        if (target?.closest("[data-focus-zone='quake']")) {
-          e.preventDefault();
-          e.stopPropagation();
-          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey }, "quake");
-          terminalService.focusActive("quake");
-          return;
-        }
-        const inTextInput = target?.tagName === "INPUT"
-          || target?.tagName === "TEXTAREA"
-          || !!target?.closest(".cm-editor")
-          || target?.getAttribute("contenteditable") === "true";
-        // The worktree gate is a self-contained form (prompt → branch → agent →
-        // preset → buttons) — let native Tab traverse its controls instead of
-        // consuming the key, so the user can move off the picker triggers.
-        const inGate = !!target?.closest("[data-focus-zone='worktree-gate']");
-        if (inTextInput || inGate) {
-          return;
-        }
+        const route = tabRoute(elementOf(e.target));
+        if (route === "native") return;
         e.preventDefault();
         e.stopPropagation();
+        if (route === "terminal" || route === "quake") {
+          const zone = route === "quake" ? "quake" : undefined;
+          terminalService.sendSpecialKeyToActive("Tab", "Tab", { shift: e.shiftKey }, zone);
+          terminalService.focusActive(zone);
+        }
         return;
       }
       // Quake-focused overrides: Ctrl+W closes the active shell tab (the
@@ -180,7 +158,7 @@ export function useKeyboardShortcuts() {
       // opens a new one (terminal-emulator muscle memory; plain Ctrl+T
       // belongs to the shell itself).
       {
-        const target = e.target as HTMLElement | null;
+        const target = elementOf(e.target);
         if (target?.closest("[data-focus-zone='quake']") && e.ctrlKey && !e.altKey) {
           if (!e.shiftKey && e.code === "KeyW") {
             e.preventDefault();
@@ -202,7 +180,7 @@ export function useKeyboardShortcuts() {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyK") {
         e.preventDefault();
         e.stopPropagation();
-        setPaletteOpen(!paletteOpen);
+        togglePalette(appStore);
         return;
       }
 
@@ -213,7 +191,7 @@ export function useKeyboardShortcuts() {
       // working as global controls.
       const scratchpadOpen = appStore.get(scratchpadOpenAtom);
       if (scratchpadOpen) {
-        const target = e.target as HTMLElement | null;
+        const target = elementOf(e.target);
         const inScratchpad = !!target?.closest('[data-floating-panel-id="scratchpad"]');
         if (inScratchpad) {
           if (e.ctrlKey && !e.altKey && e.code === "Tab") {
@@ -267,8 +245,9 @@ export function useKeyboardShortcuts() {
 
       // The session menu is a modal popup in a portal, outside every focus zone;
       // without this its keys reach zone handlers and global chords underneath.
+      const menuEl = elementOf(e.target);
       const menuOwnsKeys =
-        (e.target as HTMLElement | null)?.closest?.('[role="menu"]') != null ||
+        menuEl?.closest('[role="menu"]') != null ||
         document.activeElement?.closest('[role="menu"]') != null;
       if (menuOwnsKeys) return;
 
@@ -286,7 +265,7 @@ export function useKeyboardShortcuts() {
       }
 
       // Let CodeMirror handle Ctrl+S when editor is focused
-      const target = e.target as HTMLElement | null;
+      const target = elementOf(e.target);
       const inEditor = target?.closest(".cm-editor") != null;
       // Ctrl+Enter is a submit gesture in non-terminal text fields (stash
       // message, commit message, PR comment) — those scoped handlers win.
@@ -382,7 +361,7 @@ export function useKeyboardShortcuts() {
           // can lag DOM focus. Only the terminal's input textarea forwards keys
           // to the PTY, so a key yielded from any other element is lost. The
           // mark keeps the terminal's pass-through table from dropping it.
-          const yieldTarget = e.target as HTMLElement | null;
+          const yieldTarget = elementOf(e.target);
           if (shouldYieldToAgent({
             ownership: appStore.get(configAtom).keyboard_ownership ?? "nergal",
             scope: action.scope,
@@ -404,5 +383,5 @@ export function useKeyboardShortcuts() {
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [registry, overrides, paletteOpen, setPaletteOpen, zenOpen]);
+  }, [registry, overrides, paletteOpen, zenOpen]);
 }

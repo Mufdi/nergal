@@ -8,6 +8,7 @@ import {
   validateCombo,
   formatKeyParts,
   eventToKeys,
+  canonicalKeys,
 } from "@/lib/keymap";
 
 describe("parseKeys", () => {
@@ -173,5 +174,68 @@ describe("ctrl+{ token (key right of Ñ)", () => {
 
   it("renders as Ctrl and {", () => {
     expect(formatKeyParts("ctrl+{")).toEqual(["Ctrl", "{"]);
+  });
+});
+
+describe("validateCombo failure details", () => {
+  const effective = [
+    { id: "open-git", keys: "leader g" },
+    { id: "open-files", keys: "leader shift+f" },
+  ];
+
+  it("names the holder of a colliding leader continuation", () => {
+    const result = validateCombo("leader g", "open-files", effective);
+    expect(result).toMatchObject({ ok: false, kind: "collision", clashId: "open-git" });
+    expect(result.reason).toContain("open-git");
+  });
+
+  it("flags a bare global key as invalid", () => {
+    expect(validateCombo("g", "open-git", effective)).toMatchObject({ ok: false, kind: "invalid" });
+  });
+
+  it("flags an OS-reserved combo as reserved", () => {
+    expect(validateCombo("ctrl+alt+t", "open-git", effective)).toMatchObject({ ok: false, kind: "reserved" });
+  });
+
+  it("keeps the existing reason strings", () => {
+    expect(validateCombo("g", "open-git", effective).reason).toBe(
+      "Use Ctrl or Alt — bare or Shift-only combos would interfere with typing in the terminal.",
+    );
+    expect(validateCombo("ctrl+alt+t", "open-git", effective).reason).toBe(
+      "Reserved by the system (GNOME open-terminal). Choose another combo.",
+    );
+    expect(validateCombo("leader g", "open-files", effective).reason).toBe(
+      'Already bound to "open-git". Pick a free combo or rebind that one first.',
+    );
+  });
+
+  it("returns exactly { ok: true } for a valid combo", () => {
+    expect(validateCombo("ctrl+alt+y", "open-git", effective)).toEqual({ ok: true });
+    expect(validateCombo("leader y", "open-git", effective)).toEqual({ ok: true });
+  });
+});
+
+describe("canonicalKeys", () => {
+  it("re-emits modifiers in the order eventToKeys produces", () => {
+    expect(canonicalKeys("alt+ctrl+g")).toBe("ctrl+alt+g");
+    expect(canonicalKeys("alt+shift+ctrl+g")).toBe("ctrl+shift+alt+g");
+  });
+
+  it("lowercases mixed case", () => {
+    expect(canonicalKeys("Ctrl+Shift+G")).toBe("ctrl+shift+g");
+  });
+
+  it("canonicalizes the continuation of a chord", () => {
+    expect(canonicalKeys("Leader Shift+F")).toBe("leader shift+f");
+    expect(canonicalKeys("leader g")).toBe("leader g");
+  });
+
+  it("returns null for a combo that does not parse", () => {
+    expect(canonicalKeys("ctrl+")).toBeNull();
+    expect(canonicalKeys("")).toBeNull();
+  });
+
+  it("agrees with comboSignature on the canonical form", () => {
+    expect(comboSignature(canonicalKeys("alt+ctrl+g") ?? "")).toBe(comboSignature("alt+ctrl+g"));
   });
 });

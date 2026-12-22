@@ -115,9 +115,16 @@ pub fn list_openspec_changes(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<Vec<OpenSpecChange>, String> {
+    openspec_list_core(db.inner(), &session_id)
+}
+
+pub(crate) fn openspec_list_core(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<Vec<OpenSpecChange>, String> {
     let openspec_dir = {
         let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_openspec_dir(&db, &session_id)?
+        resolve_openspec_dir(&db, session_id)?
     };
     let changes_dir = openspec_dir.join("changes");
 
@@ -225,19 +232,76 @@ pub fn read_openspec_artifact(
     change_name: String,
     artifact_path: String,
 ) -> Result<String, String> {
-    let openspec_dir = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_openspec_dir(&db, &session_id)?
-    };
-
+    let openspec_dir = openspec_dir_of(db.inner(), &session_id)?;
     let file_path = resolve_artifact_path(&openspec_dir, &change_name, &artifact_path)?;
 
     std::fs::read_to_string(&file_path)
         .map_err(|e| format!("failed to read {}: {e}", file_path.display()))
 }
 
-/// Write content to an artifact file in an active OpenSpec change.
-/// Rejects writes to archived changes and master specs.
+pub(crate) fn openspec_dir_of(
+    db: &SharedDb,
+    session_id: &str,
+) -> Result<std::path::PathBuf, String> {
+    let db = db.lock().map_err(|e| e.to_string())?;
+    resolve_openspec_dir(&db, session_id)
+}
+
+/// `./archive/x` and `archive/x` name the same directory, so `.` components are dropped first.
+pub(crate) fn is_archived_change(change_name: &str) -> bool {
+    std::path::Path::new(change_name)
+        .components()
+        .find(|c| !matches!(c, std::path::Component::CurDir))
+        .is_some_and(|c| c.as_os_str() == "archive")
+}
+
+pub(crate) fn writable_artifact_path(
+    openspec_dir: &std::path::Path,
+    change_name: &str,
+    artifact_path: &str,
+) -> Result<std::path::PathBuf, String> {
+    if change_name == "_master" {
+        return Err("master specs are read-only".into());
+    }
+    let changes_dir = openspec_dir.join("changes");
+    let change_dir = crate::fs_guard::resolve_within_base(&changes_dir, change_name)?;
+
+    if !change_dir.exists() {
+        return Err("change not found or is archived".into());
+    }
+
+    crate::fs_guard::resolve_within_base(&change_dir, artifact_path)
+}
+
+pub(crate) fn read_artifact_path(
+    openspec_dir: &std::path::Path,
+    change_name: &str,
+    artifact_path: &str,
+) -> Result<std::path::PathBuf, String> {
+    resolve_artifact_path(openspec_dir, change_name, artifact_path)
+}
+
+pub(crate) fn write_artifact_file(
+    file_path: &std::path::Path,
+    content: &str,
+) -> Result<(), String> {
+    write_artifact_with(file_path, content, false)
+}
+
+/// `no_follow` is the ctl form; the webview command passes false and keeps its plain write.
+pub(crate) fn write_artifact_with(
+    file_path: &std::path::Path,
+    content: &str,
+    no_follow: bool,
+) -> Result<(), String> {
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("failed to create directory: {e}"))?;
+    }
+
+    crate::fs_guard::write_file(file_path, content.as_bytes(), no_follow)
+        .map_err(|e| format!("failed to write {}: {e}", file_path.display()))
+}
+
 #[tauri::command]
 pub fn write_openspec_artifact(
     db: State<'_, SharedDb>,
@@ -249,27 +313,9 @@ pub fn write_openspec_artifact(
     if change_name == "_master" {
         return Err("master specs are read-only".into());
     }
-
-    let openspec_dir = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        resolve_openspec_dir(&db, &session_id)?
-    };
-    let changes_dir = openspec_dir.join("changes");
-    let change_dir = crate::fs_guard::resolve_within_base(&changes_dir, &change_name)?;
-
-    if !change_dir.exists() {
-        return Err("change not found or is archived".into());
-    }
-
-    let file_path = crate::fs_guard::resolve_within_base(&change_dir, &artifact_path)?;
-
-    // Ensure parent directory exists (for new spec files)
-    if let Some(parent) = file_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("failed to create directory: {e}"))?;
-    }
-
-    std::fs::write(&file_path, &content)
-        .map_err(|e| format!("failed to write {}: {e}", file_path.display()))
+    let openspec_dir = openspec_dir_of(db.inner(), &session_id)?;
+    let file_path = writable_artifact_path(&openspec_dir, &change_name, &artifact_path)?;
+    write_artifact_file(&file_path, &content)
 }
 
 /// The OpenSpec dir override for a workspace, plus the computed default
@@ -286,13 +332,20 @@ pub fn get_workspace_openspec_dir(
     db: State<'_, SharedDb>,
     workspace_id: String,
 ) -> Result<OpenSpecDirInfo, String> {
+    openspec_dirs_core(db.inner(), &workspace_id)
+}
+
+pub(crate) fn openspec_dirs_core(
+    db: &SharedDb,
+    workspace_id: &str,
+) -> Result<OpenSpecDirInfo, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
     let repo_path = db
-        .workspace_repo_path(&workspace_id)
+        .workspace_repo_path(workspace_id)
         .map_err(|e| e.to_string())?
         .ok_or("workspace not found")?;
     let configured = db
-        .get_workspace_openspec_dir(&workspace_id)
+        .get_workspace_openspec_dir(workspace_id)
         .map_err(|e| e.to_string())?;
     Ok(OpenSpecDirInfo {
         configured,

@@ -1,7 +1,8 @@
 import { atom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { activeSessionIdAtom } from "./workspace";
-import { sessionScopedMapAtom } from "./sessionScope";
+import { FALLBACK_NOTICE } from "@/lib/browser/notices";
+import { onSessionPruned, sessionScopedMapAtom } from "./sessionScope";
 
 export type BrowserMode = "dock" | "floating";
 export type BrowserColorScheme = "light" | "dark";
@@ -20,6 +21,20 @@ export interface BrowserTab {
   cacheBust: number;
   /// Best-effort label derived from URL hostname or last path segment.
   label: string;
+  render?: "webview" | "iframe";
+  canBack?: boolean;
+  canForward?: boolean;
+  title?: string;
+  loading?: boolean;
+}
+
+export interface BrowserPageEvent {
+  tab_id: string;
+  url: string;
+  title?: string | null;
+  loading?: boolean;
+  can_back: boolean;
+  can_forward?: boolean;
 }
 
 export interface BrowserSessionState {
@@ -30,6 +45,11 @@ export interface BrowserSessionState {
 }
 
 const DEFAULT_URL = "about:blank";
+const BLANK_URLS = new Set(["", DEFAULT_URL]);
+
+export function isBlankUrl(url: string): boolean {
+  return BLANK_URLS.has(url);
+}
 
 function emptyState(): BrowserSessionState {
   // Default `dark` matches nergal's chrome aesthetic. Sites that respect
@@ -81,6 +101,21 @@ export const browserColorSchemeForSessionAtom = atom<BrowserColorScheme>((get) =
 /// Not per-session.
 export const localhostPortsAtom = atom<number[]>([]);
 
+/// `null` until the backend answers the render-path probe.
+export const browserWebviewSupportedAtom = atom<boolean | null>(null);
+
+/// Count of page views currently shown; the toaster moves aside while it is above zero.
+export const browserChildVisibleAtom = atom(0);
+
+export const browserNoticeAtom = atom<string | null>(null);
+
+/// Port of the app's own dev server (dev builds only); pages never navigate to it.
+export const browserAppPortAtom = atom<number | null>(null);
+
+function fire(command: string, args: Record<string, unknown>): void {
+  Promise.resolve(invoke(command, args)).catch(() => {});
+}
+
 /// Open-state of the status-bar ports popover, lifted out of the component so a
 /// global shortcut can toggle it (and keyboard-nav/kill from there).
 export const portsPopoverOpenAtom = atom(false);
@@ -113,6 +148,13 @@ function updateTab(
     ...state,
     tabs: state.tabs.map((t) => (t.id === tabId ? updater(t) : t)),
   };
+}
+
+function isWebviewTab(
+  sessions: Record<string, BrowserSessionState>,
+  params: { sessionId: string; tabId: string },
+): boolean {
+  return sessions[params.sessionId]?.tabs.find((t) => t.id === params.tabId)?.render === "webview";
 }
 
 /// Open a new internal tab (and create the panel state if first). If a tab
@@ -154,9 +196,46 @@ export const browserNewTabAction = atom(
   },
 );
 
+// Synchronous so the caller gets the id back before the next mirror push; the backend validates the URL again before it loads.
+function agentTabUrl(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("invalid_args");
+  }
+  return url;
+}
+
+export const browserAgentOpenTabAction = atom(
+  null,
+  (_get, set, params: { sessionId: string; url: string }): string => {
+    const url = agentTabUrl(params.url);
+    const newTab: BrowserTab = {
+      id: makeTabId(),
+      url,
+      back: [],
+      forward: [],
+      reloadKey: 0,
+      cacheBust: 0,
+      label: deriveLabel(url),
+    };
+    set(browserSessionsAtom, (prev) =>
+      updateSession(prev, params.sessionId, (state) => ({
+        ...state,
+        tabs: [...state.tabs, newTab],
+        activeTabId: state.activeTabId ?? newTab.id,
+      })),
+    );
+    return newTab.id;
+  },
+);
+
 export const browserCloseTabAction = atom(
   null,
-  (_get, set, params: { sessionId: string; tabId: string }) => {
+  (get, set, params: { sessionId: string; tabId: string }) => {
+    const closing = get(browserSessionsAtom)[params.sessionId]?.tabs.find((t) => t.id === params.tabId);
+    if (closing && closing.render !== "iframe") {
+      fire("browser_webview_close", { tabId: params.tabId });
+    }
     set(browserSessionsAtom, (prev) => {
       return updateSession(prev, params.sessionId, (state) => {
         const idx = state.tabs.findIndex((t) => t.id === params.tabId);
@@ -188,17 +267,26 @@ export const browserActivateTabAction = atom(
 
 /// Validate via backend then commit the navigation to the active tab (or a
 /// specific tabId). Pushes the previous URL to history.back, clears
-/// history.forward.
+/// history.forward. A page view reports its own URL through `browser:page-event`, so writing
+/// it here would race a fast redirect and put the typed URL back in the bar.
 export const browserNavigateAction = atom(
   null,
   async (
-    _get,
+    get,
     set,
     params: { sessionId: string; url: string; tabId?: string },
   ) => {
     const validated = await invoke<string>("browser_validate_url", {
       url: params.url,
     });
+    const state = get(browserSessionsAtom)[params.sessionId];
+    const targetId = params.tabId ?? state?.activeTabId;
+    const target = state?.tabs.find((t) => t.id === targetId);
+    // A blank tab owns no page view (the sync closes it), so the committed URL is what opens a new one.
+    if (target?.render === "webview" && !isBlankUrl(target.url)) {
+      await invoke("browser_webview_navigate", { tabId: targetId, url: validated });
+      return;
+    }
     set(browserSessionsAtom, (prev) => {
       const state = prev[params.sessionId] ?? emptyState();
       const tabId = params.tabId ?? state.activeTabId;
@@ -224,7 +312,11 @@ export const browserNavigateAction = atom(
 
 export const browserGoBackAction = atom(
   null,
-  (_get, set, params: { sessionId: string; tabId: string }) => {
+  (get, set, params: { sessionId: string; tabId: string }) => {
+    if (isWebviewTab(get(browserSessionsAtom), params)) {
+      fire("browser_webview_history", { tabId: params.tabId, action: "back" });
+      return;
+    }
     set(browserSessionsAtom, (prev) => {
       return updateSession(prev, params.sessionId, (state) =>
         updateTab(state, params.tabId, (t) => {
@@ -245,7 +337,11 @@ export const browserGoBackAction = atom(
 
 export const browserGoForwardAction = atom(
   null,
-  (_get, set, params: { sessionId: string; tabId: string }) => {
+  (get, set, params: { sessionId: string; tabId: string }) => {
+    if (isWebviewTab(get(browserSessionsAtom), params)) {
+      fire("browser_webview_history", { tabId: params.tabId, action: "forward" });
+      return;
+    }
     set(browserSessionsAtom, (prev) => {
       return updateSession(prev, params.sessionId, (state) =>
         updateTab(state, params.tabId, (t) => {
@@ -266,7 +362,11 @@ export const browserGoForwardAction = atom(
 
 export const browserReloadAction = atom(
   null,
-  (_get, set, params: { sessionId: string; tabId: string }) => {
+  (get, set, params: { sessionId: string; tabId: string }) => {
+    if (isWebviewTab(get(browserSessionsAtom), params)) {
+      fire("browser_webview_history", { tabId: params.tabId, action: "reload" });
+      return;
+    }
     set(browserSessionsAtom, (prev) => {
       return updateSession(prev, params.sessionId, (state) =>
         updateTab(state, params.tabId, (t) => ({
@@ -284,7 +384,11 @@ export const browserReloadAction = atom(
 /// of Ctrl+Shift+R in real browsers.
 export const browserHardReloadAction = atom(
   null,
-  (_get, set, params: { sessionId: string; tabId: string }) => {
+  (get, set, params: { sessionId: string; tabId: string }) => {
+    if (isWebviewTab(get(browserSessionsAtom), params)) {
+      fire("browser_webview_history", { tabId: params.tabId, action: "hard_reload" });
+      return;
+    }
     set(browserSessionsAtom, (prev) => {
       return updateSession(prev, params.sessionId, (state) =>
         updateTab(state, params.tabId, (t) => ({
@@ -350,3 +454,48 @@ export const browserSetColorSchemeAction = atom(
     });
   },
 );
+
+export const browserPageEventAction = atom(
+  null,
+  (_get, set, params: { sessionId: string; event: BrowserPageEvent }) => {
+    const { event } = params;
+    set(browserSessionsAtom, (prev) => {
+      if (!prev[params.sessionId]) return prev;
+      return updateSession(prev, params.sessionId, (state) =>
+        updateTab(state, event.tab_id, (t) => ({
+          ...t,
+          url: event.url,
+          label: deriveLabel(event.url),
+          canBack: event.can_back,
+          canForward: event.can_forward ?? t.canForward,
+          title: event.title ?? t.title,
+          loading: event.loading ?? t.loading,
+        })),
+      );
+    });
+  },
+);
+
+export const browserSetRenderAction = atom(
+  null,
+  (_get, set, params: { sessionId: string; tabId: string; render: "webview" | "iframe" }) => {
+    set(browserSessionsAtom, (prev) => {
+      if (!prev[params.sessionId]) return prev;
+      return updateSession(prev, params.sessionId, (state) =>
+        updateTab(state, params.tabId, (t) => ({ ...t, render: params.render })),
+      );
+    });
+  },
+);
+
+export const browserMarkIframeFallbackAction = atom(
+  null,
+  (_get, set, params: { sessionId: string; tabId: string }) => {
+    set(browserSetRenderAction, { ...params, render: "iframe" });
+    set(browserNoticeAtom, FALLBACK_NOTICE);
+  },
+);
+
+onSessionPruned((sessionId) => {
+  fire("browser_webview_close_session", { sessionId });
+});

@@ -71,6 +71,7 @@ struct World {
 fn world(tag: &str) -> World {
     let rec = Recorder::default();
     let ctx = DaemonContext {
+        ctl: crate::ctl::CtlRuntime::headless(),
         db: Arc::new(Mutex::new(Database::open_in_memory().unwrap())),
         agents: AgentRuntimeState::bootstrap().unwrap(),
         delivery: Arc::new(rec.clone()),

@@ -6,6 +6,8 @@ import {
   browserNewTabAction,
   browserSessionForActiveAtom,
 } from "@/stores/browser";
+import { requestPageFocus } from "@/components/browser/useBrowserChildViews";
+import { tabTooltip } from "@/lib/browser/notices";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 interface Props {
@@ -37,7 +39,10 @@ export function BrowserTabStrip({ sessionId }: Props) {
                   render={
                     <button
                       type="button"
-                      onClick={() => activate({ sessionId, tabId: tab.id })}
+                      onClick={() => {
+                        activate({ sessionId, tabId: tab.id });
+                        if (tab.render === "webview") requestPageFocus(tab.id);
+                      }}
                       onMouseDown={(e) => {
                         // Middle-click to close — standard browser convention.
                         if (e.button === 1) {
@@ -59,9 +64,9 @@ export function BrowserTabStrip({ sessionId }: Props) {
                 >
                   {tab.label}
                 </TooltipTrigger>
-                {tab.url ? (
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    {tab.url}
+                {tab.title || tab.url ? (
+                  <TooltipContent side="top" className="text-[10px]">
+                    {tabTooltip(tab)}
                   </TooltipContent>
                 ) : null}
               </Tooltip>
@@ -81,7 +86,7 @@ export function BrowserTabStrip({ sessionId }: Props) {
                 >
                   <X size={10} />
                 </TooltipTrigger>
-                <TooltipContent side="bottom" className="text-[10px]">Close tab</TooltipContent>
+                <TooltipContent side="top" className="text-[10px]">Close tab</TooltipContent>
               </Tooltip>
             </div>
           );
@@ -100,7 +105,7 @@ export function BrowserTabStrip({ sessionId }: Props) {
         >
           <Plus size={12} />
         </TooltipTrigger>
-        <TooltipContent side="bottom" className="text-[10px]">New tab</TooltipContent>
+        <TooltipContent side="top" className="text-[10px]">New tab</TooltipContent>
       </Tooltip>
     </div>
   );

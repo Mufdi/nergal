@@ -1,11 +1,12 @@
-import { applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
+import { applyPlanDecided, applyPlanReady, applyReviewClosed, documentBase } from "@/stores/planReady";
+import { isSessionClosed } from "./sessionScope";
 import { type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import { settleOnAgentReady } from "@/lib/agentReady";
 import { settleOnAgentStatus } from "@/lib/agentStatusReady";
 import { restoreLaunchQueue } from "./restoreQueue";
 import type { HookEvent, CostSummary, Task, ActivityEntry } from "@/lib/types";
-import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, type AgentStatus } from "./workspace";
+import { costMapAtom, modeMapAtom, cwdMapAtom, agentStatusMapAtom, activeSessionIdAtom, lastResponseEffortMapAtom, workspacesAtom, sessionNameMapAtom, type AgentStatus } from "./workspace";
 import { stopNotificationTitle } from "@/lib/stopNotification";
 import { taskMapAtom } from "./tasks";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
@@ -27,10 +28,16 @@ import {
 } from "./activity";
 import { buildToolUseEntry, handbackReport, notificationAttentionMessage, shouldLogGenericActivity, shouldClearOnBackgroundCompletion, shouldClearOnTurnEvent } from "@/lib/agentTelemetry";
 import { toastsAtom } from "./toast";
+import { captureFocus } from "./focusRestore";
+import { clipboardNotice, type ClipboardLastShown, type ClipboardOutcome } from "./terminalClipboard";
 import { KITTY_CAPPED_DESCRIPTION, KITTY_CAPPED_TITLE, kittyCappedNotice } from "./kittyCapped";
 import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
 import { loadWorktreeRequests } from "./worktreeGate";
+import { handleBell, watchBellActivation } from "./terminalAlerts";
+import { programNotificationTitle } from "@/lib/paneLabelText";
+import { handleTerminalProgress } from "./terminalProgress";
+import type { TerminalAlertPayload, TerminalProgressPayload } from "@/lib/types";
 import { notify, pruneNotificationLimits } from "@/lib/notifications";
 import { notificationKindFor } from "@/lib/notificationPolicy";
 import type { UnlistenFn } from "@tauri-apps/api/event";
@@ -346,6 +353,17 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
   );
 
   unlisteners.push(
+    await listen<{ session_id: string; approved: boolean }>("plan:decided", (payload) => {
+      const sid = payload.session_id;
+      if (!sid) return;
+      set(planReviewStatusMapAtom, (prev) => ({
+        ...prev,
+        [sid]: applyPlanDecided(prev[sid] ?? "idle", payload.approved),
+      }));
+    }),
+  );
+
+  unlisteners.push(
     await listen<{ path: string; content: string; session_id: string; decision_path?: string }>("plan:ready", (payload) => {
       const sid = payload.session_id;
       if (!sid) return;
@@ -504,6 +522,43 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       kittyNotified = next;
       if (notify)
         set(toastsAtom, { message: KITTY_CAPPED_TITLE, description: KITTY_CAPPED_DESCRIPTION, type: "info" });
+    }),
+  );
+
+  unlisteners.push(
+    await listen<TerminalAlertPayload>("terminal:alert", (payload) => {
+      if (payload.kind === "bell") {
+        handleBell(store, payload);
+        return;
+      }
+      if (payload.session_id !== null && isSessionClosed(payload.session_id)) return;
+      const ownerName = payload.session_id ? get(sessionNameMapAtom).get(payload.session_id) : undefined;
+      notify(
+        "program",
+        payload.session_id ?? payload.term_key,
+        programNotificationTitle(ownerName, payload.title),
+        payload.body || payload.title || "",
+      );
+    }),
+  );
+  unlisteners.push(
+    await listen<TerminalProgressPayload>("terminal:progress", (payload) => {
+      handleTerminalProgress(store, payload);
+    }),
+  );
+  unlisteners.push(watchBellActivation(store));
+
+  let clipboardShown: ClipboardLastShown = {};
+  unlisteners.push(
+    await listen<{ session_id: string | null; outcome: ClipboardOutcome }>("terminal:clipboard", (payload) => {
+      const writer = payload.session_id ? get(sessionNameMapAtom).get(payload.session_id) ?? "A terminal" : "A terminal";
+      const { toast, next } = clipboardNotice(clipboardShown, payload.outcome, Date.now(), writer);
+      clipboardShown = next;
+      if (!toast) return;
+      const restore = captureFocus({ activeElement: document.activeElement as HTMLElement | null });
+      set(toastsAtom, toast);
+      restore();
+      requestAnimationFrame(restore);
     }),
   );
 

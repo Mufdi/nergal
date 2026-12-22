@@ -105,24 +105,24 @@ pub fn check_system_health() -> SystemHealth {
 }
 
 #[derive(serde::Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    html_url: String,
-    body: Option<String>,
+pub(crate) struct GithubRelease {
+    pub(crate) tag_name: String,
+    pub(crate) html_url: String,
+    pub(crate) body: Option<String>,
     #[serde(default)]
-    prerelease: bool,
+    pub(crate) prerelease: bool,
     #[serde(default)]
-    draft: bool,
+    pub(crate) draft: bool,
     #[serde(default)]
-    assets: Vec<GithubAsset>,
+    pub(crate) assets: Vec<GithubAsset>,
 }
 
 #[derive(serde::Deserialize)]
-struct GithubAsset {
-    name: String,
-    browser_download_url: String,
+pub(crate) struct GithubAsset {
+    pub(crate) name: String,
+    pub(crate) browser_download_url: String,
     #[serde(default)]
-    size: u64,
+    pub(crate) size: u64,
 }
 
 /// `currentVersion` echoes back from cargo here so the UI doesn't have
@@ -143,10 +143,15 @@ pub struct UpdateCheckResult {
     pub dmg_asset_size: Option<u64>,
 }
 
-const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/Mufdi/nergal/releases/latest";
+pub(crate) const GITHUB_RELEASES_URL: &str =
+    "https://api.github.com/repos/Mufdi/nergal/releases/latest";
 
 /// GitHub rejects unauthenticated requests without a User-Agent header.
-const USER_AGENT: &str = concat!("nergal-updater/", env!("CARGO_PKG_VERSION"));
+pub(crate) const USER_AGENT: &str = concat!("nergal-updater/", env!("CARGO_PKG_VERSION"));
+
+pub(crate) fn release_tag_url(version: &str) -> String {
+    format!("https://api.github.com/repos/Mufdi/nergal/releases/tags/v{version}")
+}
 
 /// Distinct from `check_app_update`: this is always-on "what's new in
 /// what you have", so dev builds and up-to-date installs still see a
@@ -155,7 +160,7 @@ const USER_AGENT: &str = concat!("nergal-updater/", env!("CARGO_PKG_VERSION"));
 #[tauri::command]
 pub async fn get_current_release_notes() -> Result<Option<CurrentReleaseInfo>, String> {
     let current = env!("CARGO_PKG_VERSION");
-    let url = format!("https://api.github.com/repos/Mufdi/nergal/releases/tags/v{current}");
+    let url = release_tag_url(current);
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(15))
@@ -212,6 +217,10 @@ pub async fn check_app_update() -> Result<UpdateCheckResult, String> {
         .json()
         .await
         .map_err(|e| format!("github releases body: {e}"))?;
+    build_check_result(release)
+}
+
+pub(crate) fn build_check_result(release: GithubRelease) -> Result<UpdateCheckResult, String> {
     if release.draft || release.prerelease {
         return Err("latest release is a draft/prerelease".into());
     }
@@ -268,13 +277,13 @@ fn downloads_from(dl: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
 
 /// `dirs::download_dir()` covers both Linux (respects xdg-user-dirs) and macOS
 /// (`~/Downloads`); no subprocess needed.
-fn resolve_downloads_dir() -> Result<PathBuf, String> {
+pub(crate) fn resolve_downloads_dir() -> Result<PathBuf, String> {
     Ok(downloads_from(dirs::download_dir(), dirs::home_dir()))
 }
 
 /// Filename comes from the frontend; reject anything that would
 /// escape the Downloads dir.
-fn validate_filename(filename: &str) -> Result<(), String> {
+pub(crate) fn validate_filename(filename: &str) -> Result<(), String> {
     if filename.is_empty()
         || filename.contains('/')
         || filename.contains('\\')
@@ -288,7 +297,7 @@ fn validate_filename(filename: &str) -> Result<(), String> {
 /// A staged download counts as complete only when its size matches the
 /// release asset byte count — a partial file from an interrupted download
 /// must not short-circuit the re-download.
-async fn staged_download_complete(target: &Path, expected_size: Option<u64>) -> bool {
+pub(crate) async fn staged_download_complete(target: &Path, expected_size: Option<u64>) -> bool {
     match tokio::fs::metadata(target).await {
         Ok(meta) => meta.is_file() && expected_size.is_some_and(|s| meta.len() == s),
         Err(_) => false,
@@ -311,6 +320,11 @@ pub async fn find_downloaded_update(
     }
 }
 
+pub(crate) fn is_allowed_download_url(url: &str) -> bool {
+    url.starts_with("https://github.com/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+}
+
 #[tauri::command]
 pub async fn download_app_update(
     url: String,
@@ -319,9 +333,7 @@ pub async fn download_app_update(
 ) -> Result<String, String> {
     // Host allow-list closes a path that would otherwise let the
     // frontend coerce this command into fetching arbitrary URLs.
-    if !url.starts_with("https://github.com/")
-        && !url.starts_with("https://objects.githubusercontent.com/")
-    {
+    if !is_allowed_download_url(&url) {
         return Err("refusing to download outside github.com hosts".into());
     }
     validate_filename(&filename)?;
@@ -377,10 +389,7 @@ fn default_app_for_mime(mime: &str) -> Option<String> {
 /// so report a clear error instead of opening a non-existent file.
 #[tauri::command]
 pub fn open_log_file(app: tauri::AppHandle) -> Result<(), String> {
-    let log_path = dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("nergal")
-        .join("nergal.log");
+    let log_path = log_path();
     if !log_path.is_file() {
         return Err(format!(
             "no log file at {} (only written when launched from the app launcher)",
@@ -430,34 +439,63 @@ fn open_log_path(app: &tauri::AppHandle, log_path: &Path) -> Result<(), String> 
         .map_err(|e| e.to_string())
 }
 
-fn read_log_tail(n: usize) -> String {
-    let log_path = dirs::cache_dir()
+pub(crate) fn log_path() -> PathBuf {
+    dirs::cache_dir()
         .unwrap_or_else(|| PathBuf::from("/tmp"))
         .join("nergal")
-        .join("nergal.log");
-    match std::fs::read_to_string(&log_path) {
-        Ok(content) => {
-            let lines: Vec<&str> = content.lines().collect();
-            let start = lines.len().saturating_sub(n);
-            lines[start..].join("\n")
-        }
-        Err(_) => "(no log file — only written when launched from the app launcher)".to_string(),
-    }
+        .join("nergal.log")
 }
+
+/// 150 lines of a verbose log stay well under this; the cap bounds memory when the log grows
+/// to hundreds of megabytes and an agent asks for the diagnostics in a loop.
+pub(crate) const LOG_TAIL_MAX_BYTES: u64 = 256 * 1024;
+
+pub(crate) fn read_log_tail(log_path: &Path, n: usize) -> String {
+    read_log_tail_capped(log_path, n, LOG_TAIL_MAX_BYTES)
+}
+
+pub(crate) fn read_log_tail_capped(log_path: &Path, n: usize, max_bytes: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let read = || -> std::io::Result<String> {
+        let mut file = std::fs::File::open(log_path)?;
+        let len = file.metadata()?.len();
+        let cut = len > max_bytes;
+        file.seek(SeekFrom::Start(len.saturating_sub(max_bytes)))?;
+        let mut bytes = Vec::new();
+        file.take(max_bytes).read_to_end(&mut bytes)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let whole = if cut {
+            text.split_once('\n').map_or("", |(_, rest)| rest)
+        } else {
+            &text
+        };
+        let lines: Vec<&str> = whole.lines().collect();
+        Ok(lines[lines.len().saturating_sub(n)..].join("\n"))
+    };
+    read().unwrap_or_else(|_| {
+        "(no log file — only written when launched from the app launcher)".to_string()
+    })
+}
+
+pub(crate) const DIAGNOSTICS_LOG_LINES: usize = 150;
 
 /// Build a diagnostics bundle (version, install source, OS, recent log tail)
 /// the user can paste into a bug report. Best-effort: missing pieces render as
 /// "unknown" rather than failing.
-#[tauri::command]
-pub fn collect_diagnostics() -> String {
+pub(crate) fn diagnostics_text(log_tail: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let source = format!("{:?}", detect_install_source()).to_lowercase();
     let os = crate::platform_proc::os_name().unwrap_or_else(|| "unknown".into());
     let kernel = crate::platform_proc::kernel_version().unwrap_or_else(|| "unknown".into());
-    let log_tail = read_log_tail(150);
     format!(
-        "Nergal diagnostics\nVersion: {version}\nInstall source: {source}\nOS: {os}\nKernel: {kernel}\n\n---- log tail (last 150 lines) ----\n{log_tail}"
+        "Nergal diagnostics\nVersion: {version}\nInstall source: {source}\nOS: {os}\nKernel: {kernel}\n\n---- log tail (last {DIAGNOSTICS_LOG_LINES} lines) ----\n{log_tail}"
     )
+}
+
+#[tauri::command]
+pub fn collect_diagnostics() -> String {
+    diagnostics_text(&read_log_tail(&log_path(), DIAGNOSTICS_LOG_LINES))
 }
 
 #[tauri::command]

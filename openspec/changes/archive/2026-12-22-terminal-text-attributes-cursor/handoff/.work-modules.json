@@ -1,0 +1,91 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "terminal-wezterm",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-684",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE-capped"
+  },
+  "interview_answers": {
+    "text_blink_sgr5_6": "out of scope; listed as not supported in terminal-capabilities",
+    "cursor_blink_period_ms": 530,
+    "cursor_blink_focus": "only while the pane has input focus; unfocused is steady solid (today's paintCursor has no hollow variant)",
+    "reduced_motion": "prefers-reduced-motion: reduce disables blink",
+    "dim_rendering": "foreground at alpha 0.5",
+    "default_cursor": "Default and DECSCUSR 0 map to steady block (today's behavior)",
+    "payload": "new cell fields skipped when default; frontend treats missing as default",
+    "hidden_cells": "no glyph and no decorations, background still paints"
+  },
+  "events": [
+    {
+      "ts": "2026-12-09T23:07:59Z",
+      "type": "iprev-cap",
+      "note": "3 rounds, all findings of round 3 applied without re-review"
+    },
+    {
+      "ts": "2026-12-09T23:07:59Z",
+      "type": "validated"
+    },
+    {
+      "ts": "2026-12-21T18:20:00",
+      "type": "harness-issue",
+      "note": "Installed playwright-cli expects webkit-2412/chrome builds absent from the cache (cache: chromium-1247; webkit-2368 lacks libavif.so.13); worked around with playwright-core + explicit chromium executablePath."
+    },
+    {
+      "ts": "2026-12-21T18:20:00",
+      "type": "harness-issue",
+      "note": "R1 regression misclassified as pre-existing from a code-level A/B of fontAtlas.ts in a synthetic setup; the trigger depends on runtime atlas content, so classification needs observed behaviour on main."
+    },
+    {
+      "ts": "2026-12-21T18:45:00",
+      "type": "harness-issue",
+      "note": "A glob rg (-uu -g '.red-tests*' with -l) for lock entries matching fontAtlas printed nothing useful, so a locked test file (fontAtlas.test.ts, locked by terminal-links) was edited; the hash-object lock loop caught it before commit. Check locks with the hash loop."
+    },
+    {
+      "ts": "2026-12-21T18:45:00",
+      "type": "harness-issue",
+      "note": "Flaky Rust test from a process-wide in-flight set keyed by literal session ids shared across parallel tests (S4); fixed with per-test ids, recorded in pitfalls.md."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 1,
+        "medium": 7,
+        "low": 6
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "security": 0,
+        "adversarial": 1
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 3,
+      "walk_defects": 1,
+      "red_conflicts": 0,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = glyph cache bleed (FRI-710 regression found by the user); walk_rounds = user walk, first close checks, close checks 2; adversarial review has no plan-covered line so plan_covered_no is 0 by default; batch security review attached; no mutation run."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-22T05:27:27+00:00",
+      "notes": "review-findings.py add parses only '## Important' headings; a review that marks the section with bold '**Important**' records nothing (B7 backfill 2026-12-22 had to feed a normalized copy)."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-22T05:27:27+00:00",
+      "notes": "scenario-trace.py archive gate was added mid-batch (2026-12-14); 691 scenarios of plans written before it had no test named after them and needed a dedicated rename round before archive."
+    }
+  ]
+}

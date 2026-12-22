@@ -1,0 +1,232 @@
+{
+  "tier": "XL",
+  "ceremony": "deep",
+  "risk_tier": "high",
+  "spec_target": "agent-control,linear-writeback,keyboard-shortcuts,cross-session-messaging",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-690",
+    "pending": [],
+    "sub_issues": [
+      "FRI-700",
+      "FRI-701",
+      "FRI-702"
+    ]
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "agent_control_default": "off by default",
+    "enable_agent_control_or_free_mode_via_ctl": "always asks one click, even in free mode",
+    "free_mode": "off = destructive actions confirm; on = no confirmations",
+    "activity_log": "always on",
+    "external_terminals": "same-OS-user external terminals may use nergal ctl",
+    "linear_closure_token_under_ctl": "2026-12-13: Linear writes that need the human closure token are destructive ctl actions; with free mode off the one-click ctl confirmation replaces the token, with free mode on they run with no confirmation; outside ctl (Linear MCP path) the token flow is unchanged",
+    "mcp_annotations": "the MCP ctl tool is destructiveHint false, openWorldHint false (Codex); this change adds no MCP tool"
+  },
+  "events": [
+    {
+      "type": "revalidated",
+      "date": "2026-12-15",
+      "findings": "B0 repair f1150706: 103 Pending(FRI-690) rows (93 + 10 cross_session; plan missed cross_session_set_enabled -> Covered(settings.set)); false claims corrected (confine.rs exists, maxLength exists, DetailLine.block replaces full_text, confirm_args_for, Precheck::Integration(&str)); send-issue via session_ops::send; dev-port filter. Re-triaged XL; user chose split FRI-700 base/settings/frontend executors/small domains, FRI-701 scratchpad/summaries/Obsidian/cross-session, FRI-702 Linear + ledger closure (last); user accepted the 4 unsettled planner decisions",
+      "iprev": "REVISE at cap (3 rounds), last findings applied"
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T22:00:00",
+      "tool": "review-findings.py add",
+      "notes": "parse() counts column-0 numbered lines inside an Important finding as new findings: the 3 numbered scenario steps of ADV1-2 became ADV1-3..5 (marked duplicate). Review prompts now ask for - bullets inside findings."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T23:30:00",
+      "tool": "auto-mode classifier + rtk hook",
+      "notes": "fixer-700-r1: two Bash calls rejected after the rtk hook rewrote them (git show -> rtk git show in a command writing files; cat >> evidence.md -> rtk read). Producing file content with git show or cat is unreliable under the rtk rewrite."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-17T01:40:00",
+      "tool": "block-poll-loops hook",
+      "notes": "false positive: denied a one-shot ps -eo ... | grep (pgrep|sleep |cargo test) check for stray loops before a handoff; no loop in the command. Used bg.py list instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T19:30:00",
+      "tool": "bg.py wait --grep",
+      "notes": "fixer-701-r2: wait crashes with a Python traceback when the --grep regex has an unescaped parenthesis (re.error) instead of reporting a bad pattern."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T19:30:00",
+      "tool": "bg.py run",
+      "notes": "fixer-701-r2: run always logs to its cache dir (~/.cache/work-engine/bg/<name>/log) and has no option for the log path the brief asks for; agents redirect output inside the command instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "bg.py run --cwd",
+      "notes": "red-702: the --cwd option was not honoured; the job died after 2 s and recorded the wrong cwd. Worked with bash -c \"cd <dir> && <cmd> > <log> 2>&1\"."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "block-secret-reads hook",
+      "notes": "red-702: blocked a python3 -I heredoc that only wrote test text containing words like key/keyring (false positive on content, not a credentials read). Wrote the text with Edit."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T20:05:00",
+      "tool": "rtk hook + Bash retry",
+      "notes": "red-702: a Bash call with several cat commands was rewritten to rtk read and came back asking for a retry. Used the Read tool instead."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T21:30:00",
+      "tool": "subagent prompt rules",
+      "notes": "red-702, fixer-701-r3, build-702 and fixer-702-r4 all used heredocs (and fixer-701-r3 cat >>) although every brief forbids them; no hook blocks a heredoc unless its text trips block-secret-reads. The rule is not enforced and is ignored about 4 times in 5."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T21:50:00",
+      "tool": "Grep tool in subagents",
+      "notes": "fixer-702-r5 (general-purpose sonnet) reported the Grep tool was not available in its session and fell back to grep through Bash (which the rtk hook rewrites)."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T22:45:00",
+      "tool": "auto-mode classifier + rtk hook",
+      "notes": "fixer-sec6: again two Bash calls rewritten by the rtk hook were blocked by the auto-mode classifier; one passed on an identical retry (non-deterministic block). bg.py wait --grep paren crash hit again (already logged)."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-16T23:00:00",
+      "tool": "bg.py stop",
+      "notes": "bg.py stop deb printed stop sent but the pnpm tauri build / cargo build children kept running (the signal does not reach the process group); they had to be killed with pkill by pattern."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-17T01:10:00",
+      "tool": "Grep",
+      "notes": "The Grep tool is not available in this session (No such tool available), while RULES.md and the rtk/secret rules say recursive search goes through the Grep tool; fell back to grep -rn on code paths only."
+    },
+    {
+      "type": "harness-issue",
+      "at": "2026-12-17T00:30:00",
+      "tool": "bg.py run",
+      "notes": "A command started with & inside a bg.py bash -c job ignores SIGINT (non-interactive bash sets SIG_IGN for async jobs), so a Ctrl+C simulation with kill -INT silently did nothing; needed a python Popen with preexec_fn restoring SIG_DFL. Worth a note in the bg.py help."
+    },
+    {
+      "ts": "2026-12-19T23:51:13",
+      "type": "harness-issue",
+      "note": "rtk proxy pnpm fails with Exec format error (test-writer 2026-12-19); pnpm vitest run directly works."
+    },
+    {
+      "ts": "2026-12-19T23:51:13",
+      "type": "harness-issue",
+      "note": "git-red-lock-check also locks test-support files (ctl/sessions_layout_support.rs); a new struct field forced re-locks of 4 locked files across two changes before the Red commit."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "work-gates.sh gate 2 FAILs a change's Red locks when a later change on the same branch legitimately edited the locked file (sessions-layout locks vs the browser-agent-tools build 824a932b); needed a manual re-lock with an evidence note."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "A sonnet test-writer produced a fake-clock Red test (restart_tests.rs) that no implementation could pass (wait_ready returned bool, relative clock); the Red check (fails by assertion) did not catch unsatisfiable tests, the Builder did."
+    },
+    {
+      "ts": "2026-12-20T00:45:00",
+      "type": "harness-issue",
+      "note": "The Builder's final report was truncated in the idle notification; the rest needed a SendMessage round-trip."
+    },
+    {
+      "ts": "2026-12-21T01:30:00",
+      "type": "harness-issue",
+      "note": "Auto mode blocked xdotool confirmation of Nergal agent-control dialogs for test sessions as Undermining Oversight until the user authorized it explicitly; the walk checklist needs that authorization stated up front."
+    },
+    {
+      "ts": "2026-12-21T01:30:00",
+      "type": "harness-issue",
+      "note": "Test-writer and Builder idle reports were truncated in the idle notification again ([result truncated])."
+    },
+    {
+      "ts": "2026-12-21T18:50:00",
+      "type": "harness-issue",
+      "note": "A sleep >=30 s to wait out the agent-control Deny cooldown is blocked by the PreToolUse sleep hook (use bg.py); the cooldown also starts when a dialog times out unanswered."
+    },
+    {
+      "ts": "2026-12-21T18:50:00",
+      "type": "harness-issue",
+      "note": "xdotool type into Nergal lags several seconds and mistypes ~ under the Latam layout; use absolute paths and wait >=5 s before screenshots."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "xdotool windowactivate on the Nergal window steals focus from the user's console; the user's typing landed in Nergal. GUI agents must return focus to the previous window after each step."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A hook rewrote a Bash call (rtk read) after the auto-mode review, which returned no verdict; the call had to be re-sent verbatim."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "Subagent idle reports were truncated again ([result truncated]); the rest had to be requested via SendMessage."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A GUI agent typed with xdotool while Nergal was closed; the keys went to the lead's console and arrived as a fake user message. GUI agents must check getactivewindow equals the Nergal window before every type or key."
+    },
+    {
+      "ts": "2026-12-21T20:45:00",
+      "type": "harness-issue",
+      "note": "A GUI agent sat in a sleep loop waiting for the Nergal window and could not read the lead's messages until the lead launched Nergal itself."
+    },
+    {
+      "ts": "2026-12-21T21:05:00",
+      "type": "harness-issue",
+      "note": "xdotool ctrl+Return sent with no dialog on screen toggles the terminal fullscreen; GUI steps must screenshot the dialog before pressing it."
+    },
+    {
+      "ts": "2026-12-21T21:40:00",
+      "type": "harness-issue",
+      "note": "After the user ran dpkg -i Nergal was not running and the first ctl call failed with app_not_running; check pgrep before driving the app after an install."
+    },
+    {
+      "ts": "2026-12-21T21:30:00",
+      "type": "harness-issue",
+      "note": "The external Claude Code session is unidentified for the nergal MCP browser tools, so browser walk rows need an agent session inside Nergal."
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T02:22:03",
+      "iprev_rounds": 3,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 7,
+        "medium": 7,
+        "low": 2
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "adversarial": 15,
+        "security": 7,
+        "verify": 3
+      },
+      "plan_covered_no": 15,
+      "walk_rounds": 2,
+      "walk_defects": 1,
+      "red_conflicts": 10,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "walk_defects = the L1 help text fix; red_conflicts counted from the ruling entries in evidence.md; no mutation run; gate_failures 0 recorded in evidence."
+    }
+  ]
+}

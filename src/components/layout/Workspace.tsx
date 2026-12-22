@@ -1,3 +1,5 @@
+import { toasterPosition } from "@/lib/browser/toasterPosition";
+import { browserChildVisibleAtom } from "@/stores/browser";
 import { useState, useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { settingsOpenAtom } from "@/stores/config";
@@ -6,6 +8,7 @@ import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "sileo";
+import { TERMINAL_FULLSCREEN_CLASS } from "./terminalFullscreenClass";
 import { TerminalManager } from "@/components/terminal/TerminalManager";
 import { QuakeTerminal } from "@/components/quake/QuakeTerminal";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -21,7 +24,8 @@ import { planReviewStatusMapAtom, planStateMapAtom } from "@/stores/plan";
 import { defaultRightPanelSizes } from "@/lib/rightPanelWidth";
 import { toggleSidebarAtom, toggleRightPanelAtom, focusZoneAtom } from "@/stores/shortcuts";
 
-import { layoutPresetAtom, PRESET_SIZES, sessionLayoutPresetAtom, terminalFullscreenAtom, type LayoutPreset } from "@/stores/layout";
+import { layoutPresetAtom, PRESET_SIZES, rightCollapsedAtom, sessionLayoutPresetAtom, sidebarCollapsedAtom, terminalFullscreenAtom, type LayoutPreset } from "@/stores/layout";
+import { registerPanels } from "./panelRequests";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { CommandPalette } from "@/components/command/CommandPalette";
 import { WhichKeyPopover } from "@/components/command/WhichKeyPopover";
@@ -60,6 +64,7 @@ export function Workspace() {
 
   const [settingsOpen, setSettingsOpen] = useAtom(settingsOpenAtom);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const browserChildVisible = useAtomValue(browserChildVisibleAtom);
   const rightCollapsedMap = useAtomValue(rightPanelCollapsedMapAtom);
   const setRightCollapsedMap = useSetAtom(rightPanelCollapsedMapAtom);
   const expandSignal = useAtomValue(expandRightPanelAtom);
@@ -70,6 +75,8 @@ export function Workspace() {
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
   const paneCount = useAtomValue(sessionPaneCountAtom);
+  const setSidebarMirror = useSetAtom(sidebarCollapsedAtom);
+  const setRightMirror = useSetAtom(rightCollapsedAtom);
 
   const sidebarPanelRef = usePanelRef();
   const centerPanelRef = usePanelRef();
@@ -111,6 +118,29 @@ export function Workspace() {
       resizeRightToDefault();
     }
   }
+
+  useEffect(
+    () =>
+      registerPanels({
+        sidebar: {
+          isCollapsed: () => sidebarPanelRef.current?.isCollapsed() ?? false,
+          collapse: () => {
+            sidebarAutoCollapsedRef.current = false;
+            sidebarPanelRef.current?.collapse();
+          },
+          expand: () => {
+            sidebarAutoCollapsedRef.current = false;
+            sidebarPanelRef.current?.expand();
+          },
+        },
+        right: {
+          isCollapsed: () => rightPanelRef.current?.isCollapsed() ?? true,
+          collapse: () => rightPanelRef.current?.collapse(),
+          expand: expandRight,
+        },
+      }),
+    [],
+  );
 
   // Redistribute space when sidebar collapses/expands manually
   const prevSidebarCollapsed = useRef(sidebarCollapsed);
@@ -371,7 +401,9 @@ export function Workspace() {
             collapsible
             collapsedSize={32}
             onResize={(size) => {
-              setSidebarCollapsed(size.inPixels <= 32);
+              const collapsed = size.inPixels <= 32;
+              setSidebarCollapsed(collapsed);
+              setSidebarMirror(collapsed);
             }}
           >
             <Sidebar collapsed={sidebarCollapsed} />
@@ -392,10 +424,11 @@ export function Workspace() {
               <div
                 className={
                   terminalFullscreen
-                    ? "fixed inset-0 z-[60] overflow-hidden bg-terminal-surface p-2"
+                    ? TERMINAL_FULLSCREEN_CLASS
                     : "flex-1 min-h-0 overflow-visible"
                 }
                 data-focus-zone="terminal"
+                data-nergal-overlay={terminalFullscreen ? "" : undefined}
                 onMouseDown={() => {
                   setFocusZone("terminal");
                   terminalService.focusActive();
@@ -419,7 +452,9 @@ export function Workspace() {
             collapsible
             collapsedSize={COLLAPSED_SIZE_PX}
             onResize={(size) => {
-              setRightCollapsed(size.inPixels <= COLLAPSED_SIZE_PX);
+              const collapsed = size.inPixels <= COLLAPSED_SIZE_PX;
+              setRightCollapsed(collapsed);
+              setRightMirror(collapsed);
             }}
           >
             <RightPanel collapsed={rightCollapsed} />
@@ -431,7 +466,7 @@ export function Workspace() {
       <WhichKeyPopover />
 
       <ZenMode />
-      <Toaster position="bottom-right" />
+      <Toaster position={toasterPosition(browserChildVisible)} />
       <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
       <CommandPalette />
       <ShipDialog />

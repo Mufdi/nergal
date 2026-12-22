@@ -6,7 +6,7 @@ vi.mock("@/components/terminal/terminalService", () => ({
   hasTerminal: vi.fn(() => false),
 }));
 
-import type { TerminalProgressPayload } from "@/lib/types";
+import type { TerminalAlertPayload, TerminalProgressPayload } from "@/lib/types";
 import {
   applyTerminalProgress,
   handleTerminalProgress,
@@ -19,7 +19,8 @@ import {
 } from "./terminalProgress";
 import { isSessionClosed, pruneSessionStateAction, reopenSessionState } from "./sessionScope";
 import { finalizeSessionCloseAction, pendingSessionClosesAtom } from "./sessionTabs";
-import { workspacesAtom, type Workspace } from "./workspace";
+import { activeSessionIdAtom, workspacesAtom, type Workspace } from "./workspace";
+import { handleBell, terminalBellAtom } from "./terminalAlerts";
 
 function payload(over: Partial<TerminalProgressPayload> = {}): TerminalProgressPayload {
   return {
@@ -30,6 +31,10 @@ function payload(over: Partial<TerminalProgressPayload> = {}): TerminalProgressP
     value: 40,
     ...over,
   };
+}
+
+function bellAlert(owner: string): TerminalAlertPayload {
+  return { term_key: owner, session_id: owner, pty_id: "P1", kind: "bell", title: null, body: "" };
 }
 
 const removal = (over: Partial<TerminalProgressPayload> = {}) =>
@@ -51,19 +56,19 @@ describe("applyTerminalProgress", () => {
     expect(next.S1.S1).toEqual(entry({ state: "error", value: 60, updatedAt: 2500 }));
   });
 
-  it("a removal clears the entry of its own terminal key", () => {
+  it("Removal clears the bar", () => {
     const prev: TerminalProgressRecord = { S1: { S1: entry() } };
     const next = applyTerminalProgress(prev, removal(), 2000, true);
     expect(next.S1?.S1).toBeUndefined();
   });
 
-  it("a removal from another terminal key leaves the state alone", () => {
+  it("A removal from another terminal or an older pty does not clear the state", () => {
     const prev: TerminalProgressRecord = { S1: { S1: entry() } };
     const next = applyTerminalProgress(prev, removal({ term_key: "S1::x1" }), 2000, true);
     expect(next).toEqual(prev);
   });
 
-  it("a removal from an older pty is ignored and one from the stored pty clears", () => {
+  it("A removal from a replaced pty is ignored", () => {
     const prev: TerminalProgressRecord = { S1: { S1: entry({ ptyId: "P2" }) } };
     expect(applyTerminalProgress(prev, removal({ pty_id: "P1" }), 2000, true)).toEqual(prev);
     expect(applyTerminalProgress(prev, removal({ pty_id: "P2" }), 2000, true).S1?.S1).toBeUndefined();
@@ -79,11 +84,16 @@ describe("applyTerminalProgress", () => {
     expect(next).toEqual({ free: { "free::x9": entry({ ptyId: "P9" }) } });
   });
 
-  it("the first update of a live owner creates its bucket", () => {
+  it("The first alert of a live session creates its entry", () => {
     expect(applyTerminalProgress({}, payload(), 1000, true).S1.S1.value).toBe(40);
+
+    const store = createStore();
+    store.set(activeSessionIdAtom, "S2");
+    handleBell(store, bellAlert("tp-live"));
+    expect(store.get(terminalBellAtom)["tp-live"]).toBeGreaterThan(0);
   });
 
-  it("a removal never creates a bucket", () => {
+  it("A removal never creates an entry", () => {
     expect(applyTerminalProgress({}, removal(), 1000, true)).toEqual({});
   });
 
@@ -128,7 +138,7 @@ describe("handleTerminalProgress timers", () => {
     vi.useRealTimers();
   });
 
-  it("silence clears the bar at 15 seconds", () => {
+  it("Silence clears the bar after 15 seconds", () => {
     const store = createStore();
     handleTerminalProgress(store, payload({ term_key: "tp-silence", session_id: "tp-silence" }));
     vi.advanceTimersByTime(14_999);
@@ -137,7 +147,7 @@ describe("handleTerminalProgress timers", () => {
     expect(store.get(terminalProgressAtom)["tp-silence"]?.["tp-silence"]).toBeUndefined();
   });
 
-  it("heartbeats at 5 and 10 seconds keep the bar until 25 seconds", () => {
+  it("A heartbeat keeps a steady bar alive", () => {
     const store = createStore();
     const beat = () =>
       handleTerminalProgress(store, payload({ term_key: "tp-beat", session_id: "tp-beat", value: 99 }));
@@ -152,7 +162,7 @@ describe("handleTerminalProgress timers", () => {
     expect(store.get(terminalProgressAtom)["tp-beat"]?.["tp-beat"]).toBeUndefined();
   });
 
-  it("pruning the session clears its entries and cancels every timer", () => {
+  it("Closing the session clears progress and timers", () => {
     const store = createStore();
     handleTerminalProgress(store, payload({ term_key: "tp-prune", session_id: "tp-prune" }));
     handleTerminalProgress(store, payload({ term_key: "tp-prune::x1", session_id: "tp-prune" }));
@@ -217,28 +227,35 @@ describe("closed sessions", () => {
     store.set(finalizeSessionCloseAction, sessionId);
   }
 
-  it("a late update after a tab close creates no entry even while the session is listed", () => {
+  it("Late alerts after a tab close", () => {
     const store = createStore();
     closeWithTab(store, "cs-tab");
     expect(isSessionClosed("cs-tab")).toBe(true);
     handleTerminalProgress(store, payload({ term_key: "cs-tab", session_id: "cs-tab" }));
+    handleBell(store, bellAlert("cs-tab"));
     expect(store.get(terminalProgressAtom)).toEqual({});
+    expect(store.get(terminalBellAtom)).toEqual({});
   });
 
-  it("a late update after a prune creates no entry", () => {
+  it("Late alerts after the session closed", () => {
     const store = createStore();
     store.set(pruneSessionStateAction, "cs-pruned");
+    handleTerminalProgress(store, removal({ term_key: "cs-pruned", session_id: "cs-pruned" }));
     handleTerminalProgress(store, payload({ term_key: "cs-pruned", session_id: "cs-pruned" }));
+    handleBell(store, bellAlert("cs-pruned"));
     expect(store.get(terminalProgressAtom)).toEqual({});
+    expect(store.get(terminalBellAtom)).toEqual({});
   });
 
-  it("a resumed session accepts progress again", () => {
+  it("A resumed session accepts alerts again", () => {
     const store = createStore();
     store.set(pruneSessionStateAction, "cs-resumed");
     reopenSessionState("cs-resumed");
     expect(isSessionClosed("cs-resumed")).toBe(false);
     handleTerminalProgress(store, payload({ term_key: "cs-resumed", session_id: "cs-resumed" }));
+    handleBell(store, bellAlert("cs-resumed"));
     expect(store.get(terminalProgressAtom)["cs-resumed"]?.["cs-resumed"]?.value).toBe(40);
+    expect(store.get(terminalBellAtom)["cs-resumed"]).toBeGreaterThan(0);
   });
 
   it("the free shell bucket is always live", () => {

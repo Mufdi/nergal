@@ -46,7 +46,7 @@ fn envelope(resp: &super::JsonRpcResponse) -> (Value, bool) {
 }
 
 #[test]
-fn the_tool_list_holds_the_two_new_tools_besides_the_fifteen() {
+fn tool_list_holds_the_two_tools() {
     let names: Vec<String> = tool_definitions()
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
@@ -76,7 +76,7 @@ fn the_ctl_tool_description_points_to_help_and_warns_about_the_dialog() {
 }
 
 #[tokio::test]
-async fn ctl_runs_a_command_like_the_cli_and_records_the_mcp_transport() {
+async fn ctl_runs_theme_set_like_the_cli() {
     let sl = world(ON);
     sl.fake()
         .script_frontend("theme.set", vec![Ok(json!({"applied": true}))]);
@@ -110,7 +110,7 @@ async fn a_refusal_is_an_error_result_with_the_reason_in_the_envelope() {
 }
 
 #[tokio::test]
-async fn help_works_while_agent_control_is_off_and_never_asks() {
+async fn help_works_while_off() {
     let sl = world(OFF);
 
     let resp = over_mcp(&sl, true, "ctl_help", json!({})).await;
@@ -148,7 +148,7 @@ async fn a_destructive_call_over_mcp_asks_and_names_the_calling_session() {
 }
 
 #[tokio::test]
-async fn with_the_mcp_server_off_the_tool_is_refused_but_the_cli_path_still_works() {
+async fn mcp_server_off_blocks_the_tool_but_not_the_cli() {
     let sl = world(ON);
 
     let tool = over_mcp(&sl, false, "ctl", json!({"command": "session.list"})).await;

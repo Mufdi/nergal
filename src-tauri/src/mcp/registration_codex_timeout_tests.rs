@@ -11,7 +11,7 @@ fn timeout(doc: &toml_edit::DocumentMut) -> Option<i64> {
 }
 
 #[test]
-fn a_new_registration_carries_a_timeout_of_at_least_120_seconds() {
+fn codex_registration_carries_the_timeout() {
     let mut document = toml_edit::DocumentMut::new();
 
     let changed = apply_codex_registration(&mut document, COMMAND, true);
@@ -21,7 +21,7 @@ fn a_new_registration_carries_a_timeout_of_at_least_120_seconds() {
 }
 
 #[test]
-fn an_existing_entry_without_a_timeout_is_reconciled_and_keeps_user_keys() {
+fn existing_codex_entry_is_reconciled() {
     let mut document = doc(
         "[mcp_servers.nergal]\ncommand = \"/usr/bin/nergal\"\nargs = [\"mcp\"]\nstartup_timeout_sec = 30\n",
     );

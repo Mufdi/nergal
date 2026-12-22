@@ -88,11 +88,21 @@ fn eleven_paths_are_invalid() {
 }
 
 #[test]
-fn nergals_own_data_and_credential_folders_are_refused() {
+fn nergal_s_own_data_is_refused() {
     for path in [
         "/u/tester/.local/share/nergal/profile/cookies",
         "/u/tester/.config/nergal/config.toml",
         "/run/user/1000/nergal/hook.sock",
+    ] {
+        let error = check(&[path]).expect_err(path);
+
+        assert_eq!(error.reason, "path_not_allowed", "{path}");
+    }
+}
+
+#[test]
+fn credential_folders_are_refused() {
+    for path in [
         "/u/tester/.claude/settings.json",
         "/u/tester/.codex/auth.json",
         "/u/tester/.config/gh/hosts.yml",
@@ -106,14 +116,14 @@ fn nergals_own_data_and_credential_folders_are_refused() {
 }
 
 #[test]
-fn a_symlink_into_nergals_data_is_refused() {
+fn symlink_into_nergal_s_data_is_refused() {
     let error = check(&["/work/link.db"]).expect_err("a link to the profile");
 
     assert_eq!(error.reason, "path_not_allowed");
 }
 
 #[test]
-fn a_dot_dot_path_into_nergals_data_is_refused() {
+fn dot_dot_path_into_nergal_s_data_is_refused() {
     let path = format!("/work/..{DATA_DIR}/profile/cookies");
 
     let error = check(&[path.as_str()]).expect_err("a dot-dot path");
@@ -270,4 +280,31 @@ fn stopping_clears_the_armed_choosers_of_the_session() {
     stop(&*engine.host, "s1");
 
     assert!(!engine.host.shared().arms.is_armed("bt-1", now));
+}
+
+#[test]
+fn paths_are_validated() {
+    let eleven = ["/work/report.pdf"; 11];
+    let cases: [&[&str]; 4] = [
+        &["reports/a.pdf"],
+        &["/work/missing.pdf"],
+        &["/work/reports"],
+        &eleven,
+    ];
+
+    for paths in cases {
+        let error = check(paths).expect_err("an invalid call");
+
+        assert_eq!(error.reason, "invalid_args", "{paths:?}");
+    }
+}
+
+#[test]
+fn unarmed_chooser_stays_native() {
+    let arms = ChooserArms::new();
+
+    assert_eq!(
+        chooser_decision(&arms, "bt-1", true, Instant::now()),
+        ChooserDecision::Native
+    );
 }

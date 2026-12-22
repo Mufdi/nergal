@@ -6,7 +6,7 @@ fn os(items: &[&str]) -> Vec<OsString> {
 }
 
 #[test]
-fn a_title_that_looks_like_an_option_sits_after_the_double_dash() {
+fn text_cannot_inject_notify_send_options() {
     let args = notify_send_args("--urgency=critical", "-t 0");
     let n = args.len();
     assert_eq!(args[n - 3], OsString::from("--"));
@@ -30,7 +30,7 @@ fn a_normal_title_and_body_keep_the_old_options_plus_the_double_dash() {
 }
 
 #[test]
-fn the_body_markup_is_escaped_with_ampersand_first() {
+fn markup_in_the_body_is_escaped() {
     assert_eq!(
         escape_notify_body("a & <b>x</b>"),
         "a &amp; &lt;b&gt;x&lt;/b&gt;"

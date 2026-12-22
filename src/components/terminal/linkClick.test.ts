@@ -50,7 +50,7 @@ describe("clickRoute", () => {
     expect(clickRoute({ ...base, candidate, altScreen: false }).route).toBe("none");
   });
 
-  it("never opens on Ctrl+Shift+click of a URL", () => {
+  it("Shift bypasses a detected link", () => {
     const args = { ...base, ctrl: true, shift: true, candidate: cand("url", "unknown") };
     expect(clickRoute({ ...args, altScreen: true }).route).toBe("forward-to-app");
     expect(clickRoute({ ...args, altScreen: false }).route).toBe("none");
@@ -112,7 +112,7 @@ describe("handleDeferredPath", () => {
     return { d, calls };
   }
 
-  it("forwards press and release with the original modifiers on a miss in alt screen", async () => {
+  it("Ctrl+click on a path-shaped word that is not a file", async () => {
     const { d, calls } = deps(null);
     await handleDeferredPath(ctx, d);
     expect(calls.mouse).toEqual([
@@ -122,6 +122,23 @@ describe("handleDeferredPath", () => {
     expect(calls.opened).toEqual([]);
   });
 
+  it("Ctrl+click on a path before the check answers", async () => {
+    expect(clickRoute({ ...base, ctrl: true, candidate: cand("path", "unknown"), altScreen: true }).route).toBe(
+      "defer-path",
+    );
+    const hit = deps(resolved);
+    await handleDeferredPath(ctx, hit.d);
+    expect(hit.calls.opened).toEqual([{ resolved, sessionId: "owner-1", line: 12 }]);
+    expect(hit.calls.mouse).toEqual([]);
+    const miss = deps(null);
+    await handleDeferredPath(ctx, miss.d);
+    expect(miss.calls.opened).toEqual([]);
+    expect(miss.calls.mouse).toEqual([
+      ["press", ctx.cell, { ctrl: true, shift: false, alt: false }],
+      ["release", ctx.cell, { ctrl: true, shift: false, alt: false }],
+    ]);
+  });
+
   it("does nothing on a miss outside alt screen", async () => {
     const { d, calls } = deps(null, { isAltScreenNow: () => false });
     await handleDeferredPath(ctx, d);
@@ -129,7 +146,7 @@ describe("handleDeferredPath", () => {
     expect(calls.opened).toEqual([]);
   });
 
-  it("opens the file for the owner session on a hit and never forwards the click", async () => {
+  it("Existing relative path with line opens in the app", async () => {
     const { d, calls } = deps(resolved);
     await handleDeferredPath(ctx, d);
     expect(calls.resolveArgs).toEqual([["owner-1", "src/a.ts:12"]]);
@@ -162,14 +179,14 @@ describe("openTerminalUri", () => {
     ["https://a.test", "https://a.test/"],
     ["HTTP://a.test", "http://a.test/"],
     ["mailto:me@a.test", "mailto:me@a.test"],
-  ])("hands %s to the shell as %s", async (uri, normalized) => {
+  ])("Allowed schemes open: hands %s to the shell as %s", async (uri, normalized) => {
     const t = setup();
     await openTerminalUri(uri, ctx, t.deps);
     expect(t.shellOpen.mock.calls).toEqual([[normalized]]);
     expect(t.warn).not.toHaveBeenCalled();
   });
 
-  it.each(["tel:+1555", "javascript:alert(1)", "ssh://host"])("warns once and opens nothing for %s", async (uri) => {
+  it.each(["tel:+1555", "javascript:alert(1)", "ssh://host"])("Other schemes are refused: warns once and opens nothing for %s", async (uri) => {
     const t = setup();
     await openTerminalUri(uri, ctx, t.deps);
     expect(t.warn).toHaveBeenCalledTimes(1);
@@ -177,7 +194,20 @@ describe("openTerminalUri", () => {
     expect(t.resolveFile).not.toHaveBeenCalled();
   });
 
-  it("resolves a file URI for the owner session and opens it as a tab, never through the shell", async () => {
+  it("Allowed scheme opens", async () => {
+    const t = setup();
+    await openTerminalUri("https://example.com", ctx, t.deps);
+    expect(t.shellOpen.mock.calls).toEqual([["https://example.com/"]]);
+  });
+
+  it("Other scheme does nothing", async () => {
+    const t = setup();
+    await openTerminalUri("tel:+1555", ctx, t.deps);
+    expect(t.shellOpen).not.toHaveBeenCalled();
+    expect(t.openFileTab).not.toHaveBeenCalled();
+  });
+
+  it("A file URI opens inside Nergal", async () => {
     const t = setup();
     await openTerminalUri("file:///work/proj/src/a.ts", ctx, t.deps);
     expect(t.resolveFile.mock.calls).toEqual([["owner-1", "/work/proj/src/a.ts"]]);
@@ -190,6 +220,50 @@ describe("openTerminalUri", () => {
     await openTerminalUri("file:///work/proj/src/a.ts", ctx, t.deps);
     expect(t.openFileTab).not.toHaveBeenCalled();
     expect(t.shellOpen).not.toHaveBeenCalled();
+  });
+
+  it("Click opens the link", async () => {
+    const uri = "https://example.com/docs";
+    expect(clickRoute({ ...base, osc8Uri: uri })).toEqual({ route: "open-osc8", consumed: true });
+    const t = setup();
+    await openTerminalUri(uri, ctx, t.deps);
+    expect(t.shellOpen.mock.calls).toEqual([[uri]]);
+  });
+
+  it("Ctrl+click opens a URL", async () => {
+    const uri = "https://example.com/a";
+    for (const altScreen of [false, true]) {
+      expect(clickRoute({ ...base, ctrl: true, candidate: cand("url", "unknown"), altScreen })).toEqual({
+        route: "open-detected",
+        consumed: true,
+      });
+    }
+    const t = setup();
+    await openTerminalUri(uri, ctx, t.deps);
+    expect(t.shellOpen.mock.calls).toEqual([[uri]]);
+  });
+
+  it("Scheme case is normalized", async () => {
+    const t = setup();
+    await openTerminalUri("HTTP://a.test", ctx, t.deps);
+    expect(t.shellOpen.mock.calls).toEqual([["http://a.test/"]]);
+  });
+
+  it("Malformed percent escape is refused", async () => {
+    const t = setup();
+    await openTerminalUri("file:///work/a%zz.ts", ctx, t.deps);
+    expect(t.warn).toHaveBeenCalledTimes(1);
+    expect(t.shellOpen).not.toHaveBeenCalled();
+    expect(t.resolveFile).not.toHaveBeenCalled();
+    expect(t.openFileTab).not.toHaveBeenCalled();
+  });
+
+  it("Remote file host is refused", async () => {
+    const t = setup();
+    await openTerminalUri("file://other-host/etc/passwd", ctx, t.deps);
+    expect(t.shellOpen).not.toHaveBeenCalled();
+    expect(t.resolveFile).not.toHaveBeenCalled();
+    expect(t.openFileTab).not.toHaveBeenCalled();
   });
 
   it("warns once and never resolves a file URI in a free shell", async () => {

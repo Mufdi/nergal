@@ -7,7 +7,7 @@ describe("clipboardNotice with a named writer", () => {
     expect(toast).toMatchObject({ message: "auth-fix wrote to the clipboard", type: "success" });
   });
 
-  it("does not share dedupe between writers or with the anonymous copy toast", () => {
+  it("Writers are not merged", () => {
     const a = clipboardNotice({}, "copied", 0, "a");
     const b = clipboardNotice(a.next, "copied", 100, "b");
     expect(b.toast).toMatchObject({ message: "b wrote to the clipboard" });

@@ -109,7 +109,7 @@ fn control_characters_in_a_command_name_are_escaped() {
 }
 
 #[test]
-fn a_caller_label_of_300_characters_is_cut_to_80() {
+fn long_caller_label_is_bounded() {
     let label = "l".repeat(300);
 
     assert_eq!(bounded_label(&label).chars().count(), 80);

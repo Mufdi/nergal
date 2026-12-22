@@ -93,6 +93,14 @@ fn intercepted_move_chords_hand_focus_to_the_host_and_drop_the_memory() {
 }
 
 #[test]
+fn ctrl_l_from_inside_the_page() {
+    assert_eq!(
+        step(Focus::Page, FocusEvent::Intercept(ChordKind::Move)),
+        (Focus::Host, FocusEffect::MoveToHost)
+    );
+}
+
+#[test]
 fn stale_page_focus_does_not_leak_to_a_later_overlay() {
     let (state, effects) = run(
         Focus::Page,

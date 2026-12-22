@@ -196,7 +196,7 @@ impl SessionDelivery for HeldAfterHold {
 }
 
 #[test]
-fn the_drain_delivers_nothing_while_a_send_holds_the_target() {
+fn drain_waits_for_the_hold() {
     let db = db_with_pending("S1");
     let delivery = HeldAfterHold {
         inner: Recorder::default(),

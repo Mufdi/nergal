@@ -65,7 +65,7 @@ fn osc(text: &str) -> ClipboardJob {
 }
 
 #[test]
-fn a_slow_write_does_not_let_a_later_one_overtake_it() {
+fn writes_land_in_order() {
     let probe = Probe::default();
     let tx = probe.worker();
     tx.send(osc("big")).unwrap();

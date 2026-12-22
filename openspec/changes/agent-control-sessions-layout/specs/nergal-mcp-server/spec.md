@@ -58,7 +58,7 @@ The `instructions` of the MCP `initialize` result SHALL gain a paragraph that sa
 #### Scenario: Tool list holds the two tools
 
 - **WHEN** a client sends `tools/list`
-- **THEN** the response SHALL hold `ctl` and `ctl_help` besides the 15 existing tools
+- **THEN** the response SHALL hold `ctl` and `ctl_help` besides the other tools
 
 #### Scenario: ctl runs theme.set like the CLI
 

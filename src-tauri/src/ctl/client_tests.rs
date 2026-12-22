@@ -18,7 +18,7 @@ fn envelope_with(reason: &str) -> Value {
 }
 
 #[test]
-fn pairs_merge_over_the_args_flag() {
+fn pairs_merge_over_args() {
     let inv = parse(&[
         "settings.set",
         "--args",
@@ -50,7 +50,7 @@ fn a_non_json_pair_value_is_a_string() {
 }
 
 #[test]
-fn help_for_one_command_takes_a_topic() {
+fn help_for_one_command_with_json() {
     let inv = parse(&["help", "settings.get", "--json"]).unwrap();
 
     assert_eq!(inv.command, "help");
@@ -75,10 +75,22 @@ fn after_a_double_dash_a_pair_stays_a_pair() {
 }
 
 #[test]
-fn usage_errors_are_reported() {
+fn unknown_flag_is_a_usage_error() {
+    let err = parse(&["settings.get", "--jsno"]).unwrap_err();
+
+    assert_eq!(exit_code(&usage_envelope(&err)), 2);
+}
+
+#[test]
+fn invalid_args_json() {
+    let err = parse(&["settings.get", "--args", "{bad"]).unwrap_err();
+
+    assert_eq!(exit_code(&usage_envelope(&err)), 2);
+}
+
+#[test]
+fn a_second_command_a_missing_flag_value_and_help_are_usage_errors() {
     for argv in [
-        vec!["settings.get", "--jsno"],
-        vec!["settings.get", "--args", "{bad"],
         vec!["settings.get", "settings.set"],
         vec!["settings.get", "--timeout"],
         vec!["--help"],
@@ -225,7 +237,7 @@ mod daemon {
     }
 
     #[tokio::test]
-    async fn an_app_without_the_ctl_method_is_outdated() {
+    async fn running_app_without_the_ctl_method() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("d.sock");
         spawn_daemon(&socket, |method, _| {
@@ -241,14 +253,15 @@ mod daemon {
     }
 
     #[tokio::test]
-    async fn a_daemon_that_never_answers_times_out_and_closes() {
+    async fn client_timeout_closes_the_connection() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("d.sock");
         let listener = PlatformListener::bind(&socket).unwrap();
         let held = tokio::spawn(async move {
-            let accepted = listener.accept().await;
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-            drop(accepted);
+            let (mut stream, _, _) = listener.accept().await.unwrap();
+            let request = read_frame(&mut stream).await;
+            let after = read_frame(&mut stream).await;
+            request.is_ok_and(|frame| frame.is_some()) && matches!(after, Ok(None))
         });
         let mut inv = invocation("session.list");
         inv.timeout_secs = 1;
@@ -256,6 +269,13 @@ mod daemon {
         let out = run_invocation(&inv, &socket, None).await;
 
         assert_eq!(out["error"]["reason"], "client_timeout");
-        held.abort();
+        assert_eq!(exit_code(&out), 1);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(2), held)
+                .await
+                .expect("the server must see the connection close")
+                .unwrap(),
+            "the client must close its connection"
+        );
     }
 }

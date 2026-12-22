@@ -59,13 +59,31 @@ fn plain_session() -> TerminalSession {
 }
 
 #[test]
-fn osc_11_query_answers_the_theme_background() {
+fn light_theme_reports_a_white_background() {
     let cell = private_cell();
     set_colors(&cell, FG, WHITE);
     let (mut s, w) = colored_session(&cell);
     s.advance_bytes(b"\x1b]11;?\x1b\\");
     let answer = w.drain();
     assert!(answer.contains("rgb:ffff/ffff/ffff"), "{answer:?}");
+}
+
+#[test]
+fn background_query() {
+    let cell = private_cell();
+    set_colors(&cell, FG, WHITE);
+    let (mut s, w) = colored_session(&cell);
+    s.advance_bytes(b"\x1b]11;?\x1b\\");
+    assert_eq!(w.drain(), "\x1b]11;rgb:ffff/ffff/ffff\x1b\\");
+}
+
+#[test]
+fn palette_query_follows_the_theme() {
+    let ansi = private_ansi();
+    set_ansi(&ansi, Some(ansi_palette(1, RED_ANSI)));
+    let (mut s, w) = themed_session(&ansi);
+    s.advance_bytes(b"\x1b]4;1;?\x1b\\");
+    assert_eq!(w.drain(), "\x1b]4;1;rgb:cfcf/2222/2e2e\x1b\\");
 }
 
 #[test]
@@ -79,7 +97,7 @@ fn osc_10_query_answers_the_theme_foreground() {
 }
 
 #[test]
-fn later_set_colors_changes_the_answer_of_a_live_session() {
+fn theme_switch_reaches_a_live_session() {
     let cell = private_cell();
     set_colors(&cell, FG, WHITE);
     let (mut s, w) = colored_session(&cell);
@@ -93,7 +111,7 @@ fn later_set_colors_changes_the_answer_of_a_live_session() {
 }
 
 #[test]
-fn app_set_osc_11_keeps_precedence_over_a_new_set_colors() {
+fn colors_set_by_an_application_keep_precedence() {
     let cell = private_cell();
     set_colors(&cell, FG, WHITE);
     let (mut s, w) = colored_session(&cell);
@@ -105,7 +123,7 @@ fn app_set_osc_11_keeps_precedence_over_a_new_set_colors() {
 }
 
 #[test]
-fn default_colored_cells_snapshot_without_fg_or_bg() {
+fn default_cells_stay_unresolved() {
     let cell = private_cell();
     set_colors(&cell, FG, WHITE);
     let (mut s, _w) = colored_session(&cell);
@@ -224,7 +242,7 @@ fn indexed_color_uses_the_theme_palette() {
 }
 
 #[test]
-fn cube_and_grayscale_ignore_the_theme_palette() {
+fn cube_and_grayscale_are_unchanged() {
     let ansi = private_ansi();
     set_ansi(&ansi, Some(ansi_palette(1, RED_ANSI)));
     let (mut s, _w) = themed_session(&ansi);
@@ -235,7 +253,7 @@ fn cube_and_grayscale_ignore_the_theme_palette() {
 }
 
 #[test]
-fn osc_4_query_answers_the_drawn_theme_color() {
+fn osc_4_answers_the_drawn_color() {
     let ansi = private_ansi();
     set_ansi(&ansi, Some(ansi_palette(4, BLUE_ANSI)));
     let (mut s, w) = themed_session(&ansi);
@@ -245,7 +263,7 @@ fn osc_4_query_answers_the_drawn_theme_color() {
 }
 
 #[test]
-fn no_palette_keeps_wezterms_default_red() {
+fn no_palette_uses_wezterm_s_default() {
     let ansi = private_ansi();
     let (mut s, _w) = themed_session(&ansi);
     s.advance_bytes(b"\x1b[31mx");
@@ -253,7 +271,7 @@ fn no_palette_keeps_wezterms_default_red() {
 }
 
 #[test]
-fn an_application_osc_4_keeps_precedence_over_a_later_theme_push() {
+fn application_palette_keeps_precedence() {
     let ansi = private_ansi();
     let (mut s, _w) = themed_session(&ansi);
     s.advance_bytes(b"\x1b]4;1;rgb:1111/2222/3333\x1b\\");
@@ -263,7 +281,7 @@ fn an_application_osc_4_keeps_precedence_over_a_later_theme_push() {
 }
 
 #[test]
-fn an_application_osc_4_changes_the_drawn_cells() {
+fn an_application_color_changes_the_drawn_cells() {
     let ansi = private_ansi();
     let (mut s, _w) = themed_session(&ansi);
     s.advance_bytes(b"\x1b]4;1;rgb:1111/2222/3333\x1b\\\x1b[31mx");
@@ -271,7 +289,7 @@ fn an_application_osc_4_changes_the_drawn_cells() {
 }
 
 #[test]
-fn any_application_palette_set_freezes_the_whole_palette() {
+fn any_palette_set_freezes_the_whole_palette() {
     let ansi = private_ansi();
     set_ansi(&ansi, Some(ansi_palette(4, BLUE_ANSI)));
     let (mut s, _w) = themed_session(&ansi);

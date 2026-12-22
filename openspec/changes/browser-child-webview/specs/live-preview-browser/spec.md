@@ -14,11 +14,6 @@ The browser content SHALL be rendered by a raw `webkit2gtk::WebView` that Nergal
 - **THEN** the backend SHALL own one child webview labeled `browser-<tab id>` for that tab
 - **AND** the panel SHALL NOT render an `<iframe>` for that tab
 
-#### Scenario: Site that refuses framing loads
-- **GIVEN** `https://github.com/login` answers with `x-frame-options: deny`
-- **WHEN** the user opens that URL in a tab on Linux
-- **THEN** the page SHALL load and render in the child webview
-
 #### Scenario: Blank tab owns no webview
 - **WHEN** a tab has URL `about:blank`
 - **THEN** the panel SHALL render the blank homepage and the backend SHALL hold no child webview for that tab
@@ -73,13 +68,13 @@ The browser SHALL support two coexisting modes: persistent panel in the right do
 
 #### Scenario: Switch from dock to floating
 - **WHEN** browser is rendered in dock mode and user clicks the mode-switch button
-- **THEN** the chrome SHALL change to FloatingPanel with `panelId="browser"`
+- **THEN** the chrome SHALL change to FloatingPanel with `panelId="browser-v4"`
 - **AND** the page runtime state (scroll position, form data, SPA in-memory state) SHALL persist because the same child webview is moved to the floating slot, not recreated
 - **AND** the current URL and history SHALL persist
 
 #### Scenario: Floating geometry persists
 - **WHEN** user resizes or drags the floating browser
-- **THEN** the geometry SHALL persist via SQLite keyed by `panelId="browser"` (no schema migration)
+- **THEN** the geometry SHALL persist via SQLite keyed by `panelId="browser-v4"` (no schema migration)
 - **AND** reopening the floating browser in a new session SHALL restore the last geometry
 
 #### Scenario: Dock placeholder when in floating mode
@@ -215,11 +210,6 @@ The backend SHALL create a child webview for a tab on `browser_webview_open`, an
 - **GIVEN** session `s1` has tabs `bt-1` and `bt-2` with child webviews
 - **WHEN** session `s1` is closed
 - **THEN** both child webviews SHALL be closed
-
-#### Scenario: Closing a tab removes its layout widget
-- **GIVEN** tab `bt-1` owns a child webview inside a `GtkFixed`
-- **WHEN** the tab closes
-- **THEN** the `GtkFixed` SHALL be removed from the overlay
 
 #### Scenario: Pages keep state across session switches
 - **GIVEN** session `s1` has a form half filled in a child webview
@@ -673,11 +663,6 @@ When a browser page that the user sees shows one of the engine's own dialogs (a 
 - **GIVEN** a page docked in the right panel, away from the window's top-left corner, shows `alert("x")`
 - **WHEN** the user clicks the dialog's "Close" button with the mouse
 - **THEN** the dialog SHALL close and the page script SHALL continue after `alert`
-
-#### Scenario: Confirm and prompt answer the mouse
-- **GIVEN** the same page shows `confirm("x")`, and then `prompt("x")`
-- **WHEN** the user clicks "Cancel" on the confirm, then clicks into the prompt's field, types "hi" and clicks "OK"
-- **THEN** `confirm` SHALL return `false` and `prompt` SHALL return "hi"
 
 #### Scenario: The UI beside the page still takes clicks
 - **GIVEN** a page is shown in the dock

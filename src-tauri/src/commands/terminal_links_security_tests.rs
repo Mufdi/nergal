@@ -63,3 +63,22 @@ fn a_hint_outside_the_base_is_never_canonicalized() {
         None
     );
 }
+
+#[test]
+fn network_and_outside_paths_are_never_resolved() {
+    let base = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    touch(outside.path(), "x.ts");
+    let outside_abs = outside.path().join("x.ts").to_string_lossy().into_owned();
+    for token in [
+        "//host/share/x.ts",
+        "\\\\host\\share\\x.ts",
+        outside_abs.as_str(),
+    ] {
+        assert_eq!(
+            resolve_terminal_path_in(base.path(), None, token),
+            None,
+            "token {token:?}"
+        );
+    }
+}

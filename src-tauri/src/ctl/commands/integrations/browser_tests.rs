@@ -53,7 +53,7 @@ fn dialog_text(ig: &Ig) -> String {
 }
 
 #[tokio::test]
-async fn a_script_scheme_is_rejected_and_a_web_url_is_normalized() {
+async fn reject_a_script_scheme_and_normalize_a_web_url() {
     let ig = Ig::new(ON);
 
     let script = ig
@@ -240,7 +240,7 @@ async fn a_container_replaced_during_the_dialog_is_not_stopped() {
 }
 
 #[tokio::test]
-async fn nergals_own_listener_is_protected() {
+async fn nergal_s_own_listener_is_protected() {
     let ig = Ig::new(ON);
     ig.fake.process.listen(6000, owner(ig.fake.process.own, 1));
 

@@ -44,7 +44,7 @@ async fn cost_without_a_session_id_defaults_to_the_callers_session() {
 }
 
 #[tokio::test]
-async fn a_transcript_path_argument_is_refused() {
+async fn no_path_argument_a_transcript_path_is_refused() {
     let ig = with_transcript();
 
     let out = ig

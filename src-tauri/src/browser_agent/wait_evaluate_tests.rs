@@ -295,6 +295,35 @@ async fn a_syntax_error_is_a_script_error_that_starts_with_syntax_error() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn exception_and_syntax_error() {
+    let rig = rig_on();
+    rig.fake
+        .script(ScriptedCall::fail(HostError::Engine("nope".into())));
+    rig.fake.script(ScriptedCall::fail(HostError::Engine(
+        "SyntaxError: Unexpected end of script".into(),
+    )));
+
+    let thrown = rig
+        .tool(
+            "browser_evaluate",
+            json!({"code": "throw new Error('nope')"}),
+        )
+        .await;
+    let broken = rig
+        .tool("browser_evaluate", json!({"code": "return ("}))
+        .await;
+
+    assert_eq!(thrown.reason(), "script_error");
+    assert!(thrown.message().contains("nope"), "{}", thrown.message());
+    assert_eq!(broken.reason(), "script_error");
+    assert!(
+        broken.message().starts_with("SyntaxError"),
+        "{}",
+        broken.message()
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_unserializable_value_is_a_script_error() {
     let rig = rig_on();
     rig.fake.script(ScriptedCall::fail(HostError::Engine(
@@ -480,7 +509,7 @@ fn is_call_of(source: &str, name: &str) -> bool {
 }
 
 #[test]
-fn page_scripts_and_the_engine_call_builders_never_reach_nergal_or_eval() {
+fn a_csp_page_does_not_block_evaluate() {
     for (name, source) in [
         ("runtime.js", include_str!("runtime.js")),
         ("console.js", include_str!("console.js")),

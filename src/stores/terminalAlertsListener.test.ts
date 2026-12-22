@@ -81,7 +81,33 @@ describe("terminal:alert notify", () => {
     setLevel("waiting");
   });
 
-  it("an auxiliary shell toast with no title uses the session name as title", async () => {
+  it("Default level keeps a program notification", async () => {
+    const { stop } = await listening();
+    handlers["terminal:alert"](alertPayload({ body: "Build finished" }));
+    await flush();
+    expect(sends()).toHaveLength(1);
+    expect(sends()[0].body).toBe("Build finished");
+    stop();
+  });
+
+  it("OSC 9 from a shell", async () => {
+    const { stop } = await listening();
+    handlers["terminal:alert"](alertPayload({ body: "Build done" }));
+    await flush();
+    expect(sends()).toHaveLength(1);
+    expect(sends()[0].body).toBe("Build done");
+    stop();
+  });
+
+  it("Codex approval request notifies", async () => {
+    const { stop } = await listening();
+    handlers["terminal:alert"](alertPayload({ term_key: "S1", body: "approval-requested" }));
+    await flush();
+    expect(sends()).toEqual([{ title: "api-refactor", body: "approval-requested" }]);
+    stop();
+  });
+
+  it("Title defaults to the session name", async () => {
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({}));
     await flush();
@@ -89,7 +115,7 @@ describe("terminal:alert notify", () => {
     stop();
   });
 
-  it("a program title is always prefixed with the session name", async () => {
+  it("Program title is prefixed with the session name", async () => {
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({ title: "Deploy", body: "Done" }));
     await flush();
@@ -105,7 +131,7 @@ describe("terminal:alert notify", () => {
     stop();
   });
 
-  it("a free shell toast uses the title Terminal", async () => {
+  it("Free shell title", async () => {
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({ term_key: "free::x9", session_id: null }));
     await flush();
@@ -113,7 +139,7 @@ describe("terminal:alert notify", () => {
     stop();
   });
 
-  it("level none sends nothing", async () => {
+  it("Level none silences a program notification", async () => {
     setLevel("none");
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({}));
@@ -122,7 +148,8 @@ describe("terminal:alert notify", () => {
     stop();
   });
 
-  it("a focused window sends nothing", async () => {
+  it("Focused window silences a program notification", async () => {
+    setLevel("all");
     window.focused = true;
     const { stop } = await listening();
     handlers["terminal:alert"](alertPayload({}));
@@ -142,7 +169,7 @@ describe("terminal:alert bell", () => {
   const bell = (over: Record<string, unknown>) =>
     alertPayload({ kind: "bell", body: "", ...over });
 
-  it("a bell for a background session glows its row and sends no notification", async () => {
+  it("BEL is not a notification", async () => {
     const { store, stop } = await listening();
     store.set(activeSessionIdAtom, "S1");
     handlers["terminal:alert"](bell({ term_key: "B::x1", session_id: "B" }));
@@ -153,7 +180,7 @@ describe("terminal:alert bell", () => {
     stop();
   });
 
-  it("a bell for the active session sets no glow", async () => {
+  it("Bell in the active session", async () => {
     const { store, stop } = await listening();
     store.set(activeSessionIdAtom, "S1");
     handlers["terminal:alert"](bell({ term_key: "S1", session_id: "S1" }));
@@ -162,7 +189,7 @@ describe("terminal:alert bell", () => {
     stop();
   });
 
-  it("a bell from a free shell sets no glow", async () => {
+  it("Bell in a free shell", async () => {
     const { store, stop } = await listening();
     store.set(activeSessionIdAtom, "S1");
     handlers["terminal:alert"](bell({ term_key: "free::x9", session_id: null }));

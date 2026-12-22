@@ -2244,7 +2244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_default_cell_serializes_without_any_attribute_key() {
+    fn default_cell_stays_lean() {
         let mut s = session(10, 2);
         s.advance_bytes(b"hello");
         let json = serde_json::to_value(&row_cells(&mut s)[0]).unwrap();
@@ -2271,7 +2271,7 @@ mod tests {
     }
 
     #[test]
-    fn dim_strike_and_hidden_set_their_flags_and_reset_clears_them() {
+    fn dim_strikethrough_and_hidden() {
         let mut s = session(10, 2);
         s.advance_bytes(b"\x1b[2mA\x1b[0m\x1b[9mB\x1b[0m\x1b[8mC\x1b[0mD");
         let cells = row_cells(&mut s);
@@ -2366,7 +2366,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_that_never_sent_decscusr_has_a_steady_block() {
+    fn no_decscusr_keeps_the_steady_block() {
         let mut s = session(10, 2);
         let cursor = s.grid_snapshot().cursor;
         assert_eq!((cursor.shape, cursor.blink), (CursorStyle::Block, false));

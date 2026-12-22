@@ -39,9 +39,11 @@ describe("settings opened by an agent does not take the keyboard", () => {
     expect(appStore.get(settingsFocusOnOpenAtom)).toBe(false);
   });
 
-  it("settings.open section=... leaves the section for the panel to consume", async () => {
+  it("Settings opens on a section", async () => {
     await ctlHandlers["settings.open"]({ section: "mcp" });
 
+    expect(appStore.get(settingsOpenAtom)).toBe(true);
+    expect(appStore.get(settingsFocusOnOpenAtom)).toBe(false);
     expect(appStore.set(consumeSettingsSectionRequestAtom)).toBe("mcp");
     expect(appStore.set(consumeSettingsSectionRequestAtom)).toBeNull();
   });

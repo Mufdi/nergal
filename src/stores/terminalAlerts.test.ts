@@ -74,7 +74,7 @@ describe("handleBell timers", () => {
     return store;
   }
 
-  it("the first bell of a live owner creates the entry and it is deleted 10 seconds later", () => {
+  it("Bell in a background session", () => {
     const store = storeWithActive("A");
     handleBell(store, bell("tb-first"));
     expect(store.get(terminalBellAtom)["tb-first"]).toBe(10_000);
@@ -84,7 +84,7 @@ describe("handleBell timers", () => {
     expect(store.get(terminalBellAtom)["tb-first"]).toBeUndefined();
   });
 
-  it("a second bell at 6 seconds moves the expiry to 16 seconds", () => {
+  it("Second bell restarts the timer", () => {
     const store = storeWithActive("A");
     handleBell(store, bell("tb-second"));
     vi.advanceTimersByTime(6_000);
@@ -95,7 +95,7 @@ describe("handleBell timers", () => {
     expect(store.get(terminalBellAtom)["tb-second"]).toBeUndefined();
   });
 
-  it("an auxiliary shell bell glows its owner row", () => {
+  it("Bell in an auxiliary shell", () => {
     const store = storeWithActive("A");
     handleBell(store, bell("tb-aux", "tb-aux::x1"));
     expect(store.get(terminalBellAtom)["tb-aux"]).toBe(10_000);

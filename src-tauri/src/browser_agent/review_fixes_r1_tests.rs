@@ -22,7 +22,7 @@ fn held_then_revoked(session: &str) -> Vec<Hold> {
 }
 
 #[test]
-fn the_stop_button_and_leader_k_release_dialogs_and_choosers_before_revoking() {
+fn stop_releases_held_dialogs_and_choosers() {
     let rig = rig_on();
     let host = RecordingHost::new(rig.fake.clone());
 

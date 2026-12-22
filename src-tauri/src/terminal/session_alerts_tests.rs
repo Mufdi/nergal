@@ -61,7 +61,7 @@ fn osc_9_through_advance_bytes_yields_exactly_one_notify() {
 }
 
 #[test]
-fn osc_9_4_yields_one_progress_and_no_notify() {
+fn normal_progress() {
     assert_eq!(
         alerts_after(b"\x1b]9;4;1;40\x07"),
         vec![OutAlert::Progress(ProgressUpdate {

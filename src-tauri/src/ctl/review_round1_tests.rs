@@ -57,7 +57,7 @@ async fn targets_of_s2(sl: &SlEnv) -> Vec<(&'static str, Value)> {
 }
 
 #[tokio::test]
-async fn a_session_in_its_grace_window_is_not_a_target_of_open_split_action_or_send() {
+async fn other_targets_of_a_session_being_deleted() {
     let sl = world(ON);
     script_pending(&sl, &["S2"], &[]);
 
@@ -70,7 +70,7 @@ async fn a_session_in_its_grace_window_is_not_a_target_of_open_split_action_or_s
 }
 
 #[tokio::test]
-async fn a_workspace_in_its_grace_window_makes_all_its_sessions_non_targets() {
+async fn a_workspace_in_its_window_takes_its_sessions_with_it() {
     let sl = world(ON);
     script_pending(&sl, &[], &["W1"]);
 
@@ -131,7 +131,7 @@ fn approve_world() -> SlEnv {
 }
 
 #[tokio::test]
-async fn the_approve_dialog_shows_the_preset_the_approval_will_use() {
+async fn approve_shows_the_override() {
     let sl = approve_world();
 
     sl.run(
@@ -250,7 +250,37 @@ async fn tab_open_takes_no_cwd() {
 }
 
 #[tokio::test]
-async fn the_agent_control_switch_reports_the_skill_per_agent_and_one_failure_spares_the_other() {
+async fn install_on_enable_through_ctl() {
+    let mut sl = SlEnv::new(OFF);
+    sl.git_workspace("W1");
+    sl.session("S1", "W1", "caller");
+    let root = sl.env.dir.path().join("skills-root");
+    sl.env.ctx.ctl.skill_targets = Some(SkillTargets {
+        claude: SkillTarget {
+            dir: root.join("claude-skills"),
+        },
+        codex: SkillTarget {
+            dir: root.join("codex-skills"),
+        },
+    });
+
+    let on = sl
+        .run(
+            &session_caller("S1"),
+            "agent-control.set",
+            json!({"enabled": true}),
+        )
+        .await;
+
+    assert_eq!(on["ok"], true, "{on}");
+    assert_eq!(on["result"]["skill"]["claude"], "installed", "{on}");
+    assert_eq!(on["result"]["skill"]["codex"], "installed", "{on}");
+    assert!(root.join("claude-skills/nergal/SKILL.md").exists());
+    assert!(root.join("codex-skills/nergal/SKILL.md").exists());
+}
+
+#[tokio::test]
+async fn unwritable_directory() {
     let mut sl = SlEnv::new(OFF);
     sl.git_workspace("W1");
     sl.session("S1", "W1", "caller");
@@ -274,6 +304,7 @@ async fn the_agent_control_switch_reports_the_skill_per_agent_and_one_failure_sp
         .await;
 
     assert_eq!(on["ok"], true, "{on}");
+    assert_eq!(on["result"]["enabled"], true, "{on}");
     assert_eq!(on["result"]["skill"]["claude"], "installed", "{on}");
     assert_eq!(on["result"]["skill"]["codex"], "failed", "{on}");
     assert!(

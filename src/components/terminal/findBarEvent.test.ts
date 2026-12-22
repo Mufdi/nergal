@@ -37,3 +37,18 @@ describe("findBarKeyAction target", () => {
     expect(findBarKeyAction({ code: "Escape", shiftKey: false }, false)).toBe("close");
   });
 });
+
+describe("keys inside the bar", () => {
+  it("Keys stay in the bar", () => {
+    expect(isFindBarEvent(node(true))).toBe(true);
+    expect(findBarKeyAction({ code: "KeyL", shiftKey: false }, true)).toBeNull();
+    expect(findBarKeyAction({ code: "KeyS", shiftKey: false }, true)).toBeNull();
+    expect(findBarKeyAction({ code: "Tab", shiftKey: false }, true)).toBe("cycle");
+  });
+
+  it("Tab stays in the bar", () => {
+    expect(isFindBarEvent(node(true))).toBe(true);
+    expect(findBarKeyAction({ code: "Tab", shiftKey: false }, false)).toBe("cycle");
+    expect(findBarKeyAction({ code: "Tab", shiftKey: true }, true)).toBe("cycle");
+  });
+});

@@ -172,3 +172,19 @@ async fn the_claude_provider_returns_the_parsed_detail_from_a_scripted_response(
     assert!(out["result"].to_string().contains("API"), "{out}");
     assert_eq!(ig.gf.prompts(), 0);
 }
+
+#[tokio::test]
+async fn diagnostics_mask_quoted_and_scheme_forms() {
+    let ig = Ig::new(ON);
+    write_log(
+        &ig,
+        "{\"Authorization\":\"Bearer abc123\"}\nAuthorization: token abc123\npassword: \"two words\"\n\\\"api_key\\\":\\\"abc123\\\"\n",
+    );
+
+    let text = diagnostics(&ig).await;
+
+    assert!(!text.contains("abc123"), "{text}");
+    assert!(!text.contains("two"), "{text}");
+    assert!(!text.contains("words"), "{text}");
+    assert!(text.contains("Authorization: token ***"), "{text}");
+}

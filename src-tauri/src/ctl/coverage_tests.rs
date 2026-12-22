@@ -12,7 +12,7 @@ fn shortcut_ids() -> Vec<String> {
 }
 
 #[test]
-fn every_tauri_command_has_exactly_one_ledger_entry() {
+fn new_tauri_command_without_a_ledger_entry() {
     let names = lib_handlers();
 
     assert!(
@@ -51,7 +51,7 @@ fn the_last_handler_entry_is_read_without_a_trailing_comma() {
 }
 
 #[test]
-fn covered_entries_point_to_real_registry_commands() {
+fn covered_entry_points_to_a_real_command() {
     let covered: Vec<&str> = TAURI_COMMANDS
         .iter()
         .chain(SHORTCUT_ACTIONS.iter())

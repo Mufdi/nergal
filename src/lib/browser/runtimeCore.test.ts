@@ -173,6 +173,38 @@ describe("pointer actions", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("Left click runs the activation behavior", () => {
+    const page = ready(`<form id="f"><button id="b" type="submit">Go</button></form>`);
+    const form = el(page, "f");
+    form.addEventListener("submit", (e) => e.preventDefault());
+    const submits = record(form, ["submit"]);
+    const clicks = record(el(page, "b"), ["click"]);
+    expect(page.call("click", refOf(page, "Go"), {}).ok).toBe(true);
+    expect(submits).toHaveLength(1);
+    expect(clicks).toHaveLength(1);
+  });
+
+  it("Drag and drop", () => {
+    const page = ready(`<ul><li id="a" draggable="true" tabindex="0">One</li><li id="b" draggable="true" tabindex="0">Two</li></ul>`);
+    const win = page.window as unknown as { MouseEvent: typeof MouseEvent; DragEvent: unknown };
+    win.DragEvent = class extends win.MouseEvent {
+      readonly dataTransfer: DataTransfer | null;
+      constructor(type: string, init: MouseEventInit & { dataTransfer?: DataTransfer | null }) {
+        super(type, init);
+        this.dataTransfer = init.dataTransfer ?? null;
+      }
+    };
+    const order = ["dragstart", "drag", "dragenter", "dragover", "drop", "dragend"];
+    const fromEvents = record(el(page, "a"), order);
+    const toEvents = record(el(page, "b"), order);
+    const result = page.call("drag", refOf(page, "One"), refOf(page, "Two"));
+    expect(result.ok).toBe(true);
+    expect(result.fired).toEqual(order);
+    const byType = (type: string) => [...fromEvents, ...toEvents].find((e) => e.type === type) as DragEvent;
+    expect(byType("drop").dataTransfer).toBeTruthy();
+    expect(byType("drop").dataTransfer).toBe(byType("dragstart").dataTransfer);
+  });
+
   it("Double click", () => {
     const page = ready(`<button id="b">Go</button>`);
     const seen = record(el(page, "b"), events);
@@ -256,6 +288,54 @@ describe("text actions", () => {
     expect(kinds(seen)).toEqual([...typing, ...typing]);
     expect(trackerSets).toEqual([]);
     expect(nativeGet.call(input)).toBe("ab");
+  });
+
+  it("Typing updates a React controlled field", () => {
+    const page = ready(
+      `<label for="n">Name</label><input id="n" type="text"><button>Submit</button><p id="out"></p>`,
+    );
+    const input = el<HTMLInputElement>(page, "n");
+    const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value") as PropertyDescriptor;
+    let tracked = "";
+    let state = "";
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get() {
+        return descriptor.get?.call(this);
+      },
+      set(v: string) {
+        tracked = String(v);
+        descriptor.set?.call(this, v);
+      },
+    });
+    input.addEventListener("input", () => {
+      const current = descriptor.get?.call(input) as string;
+      if (current !== tracked) {
+        tracked = current;
+        state = current;
+      }
+    });
+    el(page, "out").parentElement?.querySelector("button")?.addEventListener("click", () => {
+      el(page, "out").textContent = `submitted=${state}`;
+    });
+    expect(page.call("type", refOf(page, "Name"), "Ada Lovelace", {}).ok).toBe(true);
+    expect(page.call("click", refOf(page, "Submit"), {}).ok).toBe(true);
+    expect(page.call("snapshot", {}).text).toContain("submitted=Ada Lovelace");
+  });
+
+  it("Plain contenteditable", () => {
+    const page = ready(`<div id="d" contenteditable="true" aria-label="Notes"></div>`);
+    const div = el(page, "d");
+    const inputs = record(div, ["input"]);
+    (page.document as unknown as { execCommand: unknown }).execCommand = (command: string, _ui: boolean, text: string) => {
+      if (command !== "insertText") return false;
+      div.textContent = `${div.textContent ?? ""}${text}`;
+      div.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    };
+    expect(page.call("type", refOf(page, "Notes"), "hello rich", {}).ok).toBe(true);
+    expect(div.textContent).toBe("hello rich");
+    expect(inputs.length).toBeGreaterThan(0);
   });
 
   it("Type appends on request", () => {

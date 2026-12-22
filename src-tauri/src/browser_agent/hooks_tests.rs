@@ -81,7 +81,7 @@ impl Agent {
 }
 
 #[test]
-fn a_dormant_tab_is_recreated_at_its_current_url_parked() {
+fn evicted_tab_is_recreated() {
     let agent = agent();
     agent.open_hidden("bt-1").expect("the tab opens");
     assert!(agent.rig.registry.mark_dormant("bt-1"));

@@ -228,7 +228,7 @@ fn two_creates_in_the_same_second_get_different_ids_and_worktrees() {
 }
 
 #[test]
-fn a_failed_insert_removes_the_worktree_it_built() {
+fn insert_failure_leaves_no_worktree() {
     let w = world();
     let repo = w.git_workspace("W1");
     w.create(w.input("W1", "main", 1_700_000_000)).unwrap();

@@ -55,7 +55,7 @@ async fn deliver_prompt_leaves_the_draft_clean_after_its_paste_and_submit() {
 }
 
 #[test]
-fn a_paste_without_submit_dirties_the_draft_and_a_submit_cleans_it() {
+fn nergal_s_own_pastes_follow_the_same_rule() {
     let mgr = PtyManager::new();
     session(&mgr, "di-2", "pty-2", b"");
 
@@ -269,4 +269,66 @@ fn closing_the_pty_disarms_the_entry_and_forgets_the_draft_flag() {
 
     assert!(!agents.launch_renames.contains_key("di-10"));
     assert!(mgr.draft_clean("di-10"));
+}
+
+#[test]
+fn draft_state_follows_the_last_input() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-11", "pty-11", b"");
+
+    terminal_input_inner(&mgr, "di-11", &key("KeyA", false)).unwrap();
+    terminal_input_inner(&mgr, "di-11", &key("KeyB", false)).unwrap();
+    terminal_input_inner(&mgr, "di-11", &key("Enter", false)).unwrap();
+    assert!(mgr.draft_clean("di-11"));
+
+    terminal_input_inner(&mgr, "di-11", &key("Enter", true)).unwrap();
+    assert!(!mgr.draft_clean("di-11"));
+    reap(&mgr, "pty-11");
+}
+
+#[test]
+fn lone_modifier_keys_do_not_dirty_the_draft() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-12", "pty-12", b"");
+    assert!(mgr.draft_clean("di-12"));
+
+    terminal_input_inner(&mgr, "di-12", &key("ShiftLeft", true)).unwrap();
+
+    assert!(mgr.draft_clean("di-12"));
+    reap(&mgr, "pty-12");
+}
+
+#[test]
+fn mouse_without_reporting_does_not_dirty_the_draft() {
+    let mgr = PtyManager::new();
+    session(&mgr, "di-13", "pty-13", b"");
+    let mods = MouseModsWire::default();
+
+    terminal_mouse_button_inner(&mgr, "di-13", "left", "press", 1, 1, &mods).unwrap();
+    terminal_mouse_button_inner(&mgr, "di-13", "none", "move", 2, 2, &mods).unwrap();
+
+    assert!(mgr.draft_clean("di-13"));
+    reap(&mgr, "pty-13");
+}
+
+#[test]
+fn a_teardown_removes_the_pending_rename() {
+    let (mgr, agents) = (PtyManager::new(), AgentRuntimeState::bootstrap().unwrap());
+    session(&mgr, "di-14", "pty-14", b"");
+    agents.mark_live("di-14", "p1");
+    agents.arm_launch_rename("di-14", "p1");
+    agents.note_launch_stop("di-14");
+    assert!(agents.launch_rename_eligible("di-14"));
+
+    kill_session_pty_inner(&mgr, &agents, "di-14").unwrap();
+    assert!(!agents.launch_renames.contains_key("di-14"));
+
+    agents.mark_live("di-14", "p2");
+    agents.arm_launch_rename("di-14", "p2");
+
+    assert!(agents.launch_renames.contains_key("di-14"));
+    assert!(
+        !agents.launch_rename_eligible("di-14"),
+        "needs its own first Stop"
+    );
 }

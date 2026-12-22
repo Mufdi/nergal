@@ -73,7 +73,7 @@ describe("a destructive ui.action never closes a shell pane the dialog did not n
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["close-session", "close-tab", "close-pane"])("%s is refused while a shell pane is focused", async (id) => {
+  it.each(["close-session", "close-tab", "close-pane"])("A destructive ui.action does not close a shell pane: %s is refused while one is focused", async (id) => {
     expect(await refusal({ id, zone: "terminal" })).toBe("shell_pane");
 
     expect(appStore.get(paneLayoutAtom)).toBe(shellFocused);

@@ -55,6 +55,16 @@ describe("computeChildState", () => {
   });
 });
 
+describe("session switches", () => {
+  it("Pages keep state across session switches", () => {
+    const away = computeChildState(input({ isActiveSession: false }));
+    const back = computeChildState(input());
+
+    expect(away.visible).toBe(false);
+    expect(back).toEqual({ visible: true, rect: SLOT });
+  });
+});
+
 function fakeEl(attrs: string[], rect: { x: number; y: number; width: number; height: number }) {
   return {
     hasAttribute: (name: string) => attrs.includes(name),

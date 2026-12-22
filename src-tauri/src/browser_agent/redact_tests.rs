@@ -84,7 +84,7 @@ fn evaluate_code_is_truncated_in_the_log() {
 }
 
 #[test]
-fn a_url_query_and_fragment_are_dropped() {
+fn url_query_is_dropped() {
     let summary = args_summary(
         "browser_navigate",
         &json!({"url": "https://example.com/a?token=abc#x"}),

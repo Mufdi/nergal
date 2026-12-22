@@ -210,7 +210,7 @@ fn review_event(fifo: &std::path::Path, plan: &str) -> crate::hooks::events::Hoo
 }
 
 #[tokio::test]
-async fn ctl_sees_the_plan_the_hook_stored_and_decides_its_review() {
+async fn the_plan_is_stored_under_the_nergal_session_id() {
     let s = setup(FREE);
     std::fs::write(
         s.gf.root().join("plans").join("hook.md"),

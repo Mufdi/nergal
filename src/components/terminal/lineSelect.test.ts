@@ -24,7 +24,7 @@ function row(chars: string[], cols: number): CellSnapshot[] {
 const text = (s: string, cols: number) => row([...s], cols);
 
 describe("logicalLineSelection", () => {
-  it("returns an unwrapped row alone with its trailing blanks trimmed", () => {
+  it("One row line", () => {
     const grid = [text("abc", 10), text("def", 10)];
     expect(logicalLineSelection([false, false], grid, 1, 10)).toEqual({
       first: 1,
@@ -33,7 +33,7 @@ describe("logicalLineSelection", () => {
     });
   });
 
-  it("joins a wrapped chain from either of its rows without a newline", () => {
+  it("Wrapped line is one selection", () => {
     const grid = [text("zz", 10), text("0123456789", 10), text("abc", 10)];
     const wrapped = [false, true, false];
     const expected = { first: 1, last: 2, text: "0123456789abc" };
@@ -60,11 +60,21 @@ describe("logicalLineSelection", () => {
     expect(logicalLineSelection([false], [text("", 6)], 0, 6).text).toBe("");
   });
 
-  it("copies a double-width character once", () => {
+  it("Double-width characters copy once", () => {
     const emoji = row(["✅", "", " ", "a", "b"], 8);
     const cjk = row(["中", "", "文", ""], 8);
     expect(logicalLineSelection([false], [emoji], 0, 8).text).toBe("✅ ab");
     expect(logicalLineSelection([false], [cjk], 0, 8).text).toBe("中文");
+  });
+});
+
+describe("triple click", () => {
+  it("Triple click selects a line", () => {
+    const grid = [text("hello world", 20)];
+
+    const selection = tripleClickSelection(grid, [false], 0, 20, 0);
+
+    expect(selection.text).toBe("hello world");
   });
 });
 

@@ -46,7 +46,7 @@ fn recorder_name(shared: &BrowserAgentShared, tab: &str, console: &PageScript) -
 }
 
 #[test]
-fn the_hook_returns_the_runtime_and_the_console_recorder() {
+fn page_cannot_reach_the_runtime() {
     let (_, hooks) = hooks();
 
     let (runtime, console) = split(hooks.user_scripts("bt-1", "s1"));

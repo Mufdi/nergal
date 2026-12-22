@@ -15,7 +15,7 @@ fn tool_call(arguments: Value) -> JsonRpcRequest {
 }
 
 #[tokio::test]
-async fn a_closed_connection_cancels_a_waiting_tools_call_and_its_dialog() {
+async fn closed_connection_cancels_a_waiting_ctl_tool_call() {
     let env = TestEnv::new(ON);
     env.host.script_confirm(ConfirmStep::Block);
     let before = read_config(&env.config_path).claude_binary;
@@ -44,6 +44,7 @@ async fn a_closed_connection_cancels_a_waiting_tools_call_and_its_dialog() {
     assert!(outcome.is_none(), "a closed connection has no answer");
     assert_eq!(env.host.confirm_cancels_seen(), 1, "the dialog was closed");
     assert_eq!(read_config(&env.config_path).claude_binary, before);
+    assert_eq!(env.rows().last().unwrap().outcome, "cancelled");
 }
 
 #[tokio::test]

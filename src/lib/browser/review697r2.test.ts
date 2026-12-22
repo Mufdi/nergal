@@ -102,6 +102,29 @@ describe("errors of the evaluate body", () => {
     expect(nothing).toBe("script error: the script threw an error");
   });
 
+  it("A page cannot inflate an error or a console read", async () => {
+    const page = recorded();
+    const win = page.window as unknown as { JSON: JSON; Error: { prototype: { toString(): string } } };
+    win.JSON.parse = () => {
+      throw new Error("page code ran");
+    };
+    win.Error.prototype.toString = () => "T".repeat(5_000_000);
+    Object.defineProperty(page.window.document, "title", {
+      get() {
+        throw new Error("A".repeat(5_000_000));
+      },
+    });
+    page.window.console.log("entry");
+
+    const error = await rejection(page, `return window.document.title`);
+    const read = JSON.parse(runConsole(page, { after: 0, limit: 50 }));
+
+    expect(typeof error).toBe("string");
+    expect((error as string).startsWith("script error: ")).toBe(true);
+    expect((error as string).length).toBeLessThanOrEqual(ERROR_LIMIT);
+    expect(read.entries).toHaveLength(1);
+  });
+
   it("cut a giant message from a getter", async () => {
     const page = recorded();
 

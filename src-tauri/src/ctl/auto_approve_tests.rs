@@ -53,7 +53,7 @@ fn failed_reason(env: &TestEnv, id: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_workspace_that_is_not_a_repository_fails_the_request_and_is_logged() {
+async fn auto_approval_failure_is_reported() {
     let env = TestEnv::new(ON);
     let plain = env.dir.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
@@ -108,7 +108,7 @@ async fn a_workspace_that_is_not_a_repository_fails_the_request_and_is_logged() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn activation_is_retried_and_opens_once() {
+async fn activation_is_retried_while_the_webview_stays_ready() {
     let env = TestEnv::new(ON);
     env.host.script_frontend(
         "session.activate-new",
@@ -148,7 +148,7 @@ async fn two_failed_activations_defer_the_session_once() {
 }
 
 #[tokio::test]
-async fn agent_control_turned_off_before_the_task_starts_fails_the_request() {
+async fn switch_turned_off_before_the_build() {
     let env = TestEnv::new(ON);
     let req = request("a2", None);
     gated(&env, &req);
@@ -169,7 +169,7 @@ async fn agent_control_turned_off_before_the_task_starts_fails_the_request() {
 }
 
 #[tokio::test]
-async fn free_mode_turned_off_before_the_task_stops_an_escalation_request() {
+async fn free_mode_turned_off_before_the_build() {
     let env = TestEnv::new(FREE);
     let req = request("a3", Some("pnpm install"));
     gated(&env, &req);
@@ -182,6 +182,9 @@ async fn free_mode_turned_off_before_the_task_stops_an_escalation_request() {
         "auto-approval conditions changed before build"
     );
     assert!(env.host.approve_calls().is_empty());
+    let rows = env.host.activities();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].outcome, "error");
 }
 
 #[tokio::test(start_paused = true)]

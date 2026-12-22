@@ -196,7 +196,7 @@ impl FileProbe for SwappedProbe {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_file_swapped_after_the_validation_is_never_read_or_sent() {
+async fn a_file_swapped_for_a_symlink_after_validation_is_not_read() {
     let probe = Arc::new(SwappedProbe {
         reads: AtomicUsize::new(0),
         metadata_calls: AtomicUsize::new(0),

@@ -130,18 +130,26 @@ async fn settle() {
 }
 
 #[tokio::test]
-async fn a_pending_ctl_call_does_not_delay_another_tool() {
+async fn a_dialog_does_not_block_other_tools() {
     let d = daemon(vec!["ctl"], 0);
     let mut rig = start(&d, Some("S1"));
 
     rig.send(call(1, "ctl")).await;
     rig.send(call(2, "whoami")).await;
+    rig.send(call(3, "read_messages")).await;
     let first = rig.next_response().await;
+    let second = rig.next_response().await;
 
+    let mut answered: Vec<u64> = [first.as_ref(), second.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["id"].as_u64())
+        .collect();
+    answered.sort_unstable();
     assert_eq!(
-        first.as_ref().map(|r| r["id"].clone()),
-        Some(json!(2)),
-        "whoami must answer before the dialog is answered: {first:?}"
+        answered,
+        vec![2, 3],
+        "whoami and read_messages must answer before the dialog is answered: {first:?} {second:?}"
     );
     d.hold.notify_waiters();
     settle().await;
@@ -149,7 +157,7 @@ async fn a_pending_ctl_call_does_not_delay_another_tool() {
 }
 
 #[tokio::test]
-async fn two_requests_back_to_back_use_separate_connections_and_nothing_queues() {
+async fn requests_do_not_queue() {
     let d = daemon(vec!["ctl"], 0);
     let mut rig = start(&d, None);
 
@@ -247,7 +255,7 @@ async fn an_unreachable_daemon_degrades_that_request_only() {
 }
 
 #[tokio::test]
-async fn the_degraded_tool_list_equals_the_daemons_with_the_two_new_tools() {
+async fn the_degraded_shim_returns_the_same_annotations() {
     let d = daemon(vec![], usize::MAX);
     let mut rig = start(&d, None);
 

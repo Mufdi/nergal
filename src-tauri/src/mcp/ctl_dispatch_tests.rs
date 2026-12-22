@@ -51,7 +51,7 @@ async fn ctl_works_with_the_mcp_server_off() {
 }
 
 #[tokio::test]
-async fn a_refusal_is_a_reason_code_not_a_json_rpc_error() {
+async fn reason_codes_pass_through() {
     let env = TestEnv::new(AgentControlConfig::default());
     let ctx = noop_ctx(&env);
 
@@ -111,7 +111,7 @@ async fn a_caller_inside_a_session_is_logged_with_its_id_and_name() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_closed_connection_cancels_a_waiting_ctl_call() {
+async fn a_closed_connection_cancels_the_dialog() {
     use crate::mcp::transport;
     use crate::platform::{PlatformListener, PlatformStream};
 
@@ -153,6 +153,65 @@ async fn a_closed_connection_cancels_a_waiting_ctl_call() {
     assert_eq!(
         crate::ctl::fake_host::read_config(&env.config_path).claude_binary,
         before
+    );
+    server.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn closed_connection_cancels_a_waiting_ctl_call() {
+    use crate::ctl::confirm_gate::ConfirmKind;
+    use crate::ctl::host::ConfirmOutcome;
+    use crate::mcp::transport;
+    use crate::platform::{PlatformListener, PlatformStream};
+
+    let env = TestEnv::new(ON);
+    env.host.script_confirm(ConfirmStep::Block);
+    let socket = env.dir.path().join("ctl.sock");
+    let listener = PlatformListener::bind(&socket).unwrap();
+    let server = tokio::spawn(serve(listener, env.ctx.clone()));
+    let before = crate::ctl::fake_host::read_config(&env.config_path).claude_binary;
+
+    let mut client = PlatformStream::connect(&socket).await.unwrap();
+    let req = ctl_request(
+        "settings.set",
+        json!({"key": "claude_binary", "value": "/opt/x"}),
+    );
+    let frame = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0", "id": req.id, "method": req.method, "params": req.params
+    }))
+    .unwrap();
+    transport::write_frame(&mut client, &frame).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), env.host.wait_for_confirm())
+        .await
+        .unwrap();
+
+    drop(client);
+    for _ in 0..200 {
+        if env.host.confirm_cancels_seen() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    env.host.release_confirm(ConfirmOutcome::Allow);
+
+    assert_eq!(env.host.confirm_cancels_seen(), 1);
+    assert_eq!(
+        crate::ctl::fake_host::read_config(&env.config_path).claude_binary,
+        before
+    );
+    let now = std::time::Instant::now();
+    let held: Vec<_> = (0..4)
+        .map(|n| {
+            env.ctx
+                .ctl
+                .confirm_gate
+                .admit(ConfirmKind::Destructive, &format!("k{n}"), now)
+        })
+        .collect();
+    assert!(
+        held.iter().all(Result::is_ok),
+        "the cancelled call must release its connection permit"
     );
     server.abort();
 }

@@ -43,16 +43,17 @@ fn entries(v: &Value) -> Vec<Value> {
 }
 
 #[test]
-fn a_plain_key_is_written_and_notifies_once() {
+fn set_a_plain_key() {
     let env = env();
 
-    set_with(
+    let out = set_with(
         &env,
         &Recorder::default(),
         json!({"key": "panel_glow", "value": true}),
     )
     .unwrap();
 
+    assert_eq!(out, json!({"key": "panel_glow", "value": true}));
     assert!(read_config(&env.config_path).panel_glow);
     assert_eq!(env.notified.lock().unwrap().len(), 1);
 }
@@ -115,24 +116,50 @@ fn an_unknown_key_is_reported() {
 }
 
 #[test]
-fn whole_object_writes_of_protected_sections_are_refused() {
+fn whole_object_write_of_the_switches_is_refused() {
     let env = env();
-    let rec = Recorder::default();
-    let before = read_config(&env.config_path);
 
-    for args in [
+    let err = set_with(
+        &env,
+        &Recorder::default(),
         json!({"key": "agent_control", "value": {"enabled": true, "free_mode": true}}),
-        json!({"key": "summary", "value": {"agent_command": "sh -c id"}}),
-        json!({"key": "cross_session", "value": {"enabled": true}}),
-    ] {
-        let err = set_with(&env, &rec, args.clone()).unwrap_err();
-        assert_eq!(err.reason, "not_settable", "{args}");
-    }
+    )
+    .unwrap_err();
 
-    let after = read_config(&env.config_path);
-    assert!(!after.agent_control.free_mode);
-    assert_eq!(after.summary.agent_command, before.summary.agent_command);
-    assert_eq!(after.cross_session.enabled, before.cross_session.enabled);
+    assert_eq!(err.reason, "not_settable");
+    assert!(!read_config(&env.config_path).agent_control.free_mode);
+}
+
+#[test]
+fn whole_object_write_of_a_code_execution_section_is_refused() {
+    let env = env();
+    let before = read_config(&env.config_path).summary.agent_command;
+
+    let err = set_with(
+        &env,
+        &Recorder::default(),
+        json!({"key": "summary", "value": {"agent_command": "sh -c id"}}),
+    )
+    .unwrap_err();
+
+    assert_eq!(err.reason, "not_settable");
+    assert_eq!(read_config(&env.config_path).summary.agent_command, before);
+}
+
+#[test]
+fn whole_object_write_of_a_capability_section_is_refused() {
+    let env = env();
+    let before = read_config(&env.config_path).cross_session.enabled;
+
+    let err = set_with(
+        &env,
+        &Recorder::default(),
+        json!({"key": "cross_session", "value": {"enabled": true}}),
+    )
+    .unwrap_err();
+
+    assert_eq!(err.reason, "not_settable");
+    assert_eq!(read_config(&env.config_path).cross_session.enabled, before);
 }
 
 #[test]
@@ -211,7 +238,7 @@ fn every_default_config_leaf_is_classified() {
 }
 
 #[test]
-fn the_side_effect_key_goes_through_the_injected_table() {
+fn side_effect_key_uses_the_dedicated_logic() {
     let env = env();
     let rec = Recorder::default();
 
@@ -226,4 +253,5 @@ fn the_side_effect_key_goes_through_the_injected_table() {
         *rec.calls.lock().unwrap(),
         vec![("mcp_server_enabled".to_string(), json!(true))]
     );
+    assert!(!read_config(&env.config_path).mcp_server_enabled);
 }

@@ -33,6 +33,7 @@ import { imageLayers } from "./imageLayers";
 import { FontAtlas, measureFont, type FontMetrics } from "./fontAtlas";
 import { cellSpan, ownerCol } from "./cellSpan";
 import { linkAtCell, rowChain, type LinkKind, type LinkSpan } from "./linkDetect";
+import { keyEventPayload } from "./keyEventPayload";
 import { cellInSpans, hoverAfter, hoverNeedsRefresh, hyperlinkRun, resolveHover, spanRows, spansEqual, type CacheState } from "./linkHover";
 import { normalizeDetected } from "./linkTarget";
 import { wordRangeIn } from "./wordRange";
@@ -1755,22 +1756,8 @@ function serializeSelection(entry: Entry): string {
   return lines.join("\n");
 }
 
-function isPrintable(key: string): boolean {
-  if (key.length !== 1) return false;
-  const code = key.charCodeAt(0);
-  return code >= 0x20 && code !== 0x7f;
-}
-
 function sendKeyEvent(entry: Entry, e: KeyboardEvent): void {
-  const payload: TerminalKeyEvent = {
-    code: e.code,
-    key: e.key,
-    text: isPrintable(e.key) ? e.key : undefined,
-    ctrl: e.ctrlKey,
-    shift: e.shiftKey,
-    alt: e.altKey,
-    meta: e.metaKey,
-  };
+  const payload = keyEventPayload(e);
   invoke("terminal_input", { sessionId: entry.sessionId, event: payload }).catch(
     (err: unknown) => console.error("terminal_input failed", err),
   );

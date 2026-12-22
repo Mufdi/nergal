@@ -77,7 +77,7 @@ fn codex_auto_needs_approval(annotations: &Value) -> bool {
 }
 
 #[test]
-fn every_tool_declares_exactly_the_annotations_of_its_spec_row() {
+fn tools_list_carries_the_annotations() {
     let expected = expected_annotations();
     let tools = tool_definitions();
 
@@ -136,4 +136,62 @@ fn the_eighteen_browser_tools_are_all_classified() {
         .filter(|n| n.starts_with("browser_"))
         .count();
     assert_eq!((read_only, changing), (3, 15));
+}
+
+#[test]
+fn no_tool_is_left_unclassified() {
+    let tables: [&[&str]; 3] = [&READ_ONLY_LOCAL, &READ_ONLY_OPEN_WORLD, &STATE_CHANGING];
+
+    for tool in tool_definitions() {
+        let name = tool_name(&tool);
+        let rows = tables.iter().filter(|table| table.contains(&name)).count();
+
+        assert_eq!(rows, 1, "tool `{name}` must sit in exactly one row");
+        assert!(
+            tool["annotations"].is_object(),
+            "tool `{name}` lacks annotations"
+        );
+    }
+}
+
+fn assert_runs_without_codex_approval(names: &[&str]) {
+    let tools = tool_definitions();
+    for name in names {
+        let tool = tools
+            .iter()
+            .find(|tool| tool_name(tool) == *name)
+            .unwrap_or_else(|| panic!("tool `{name}` is not registered"));
+
+        assert!(
+            !codex_auto_needs_approval(&tool["annotations"]),
+            "tool `{name}` would raise `MCP tool call requires approval`"
+        );
+    }
+}
+
+#[test]
+fn codex_in_the_auto_preset_calls_ctl() {
+    assert_runs_without_codex_approval(&["ctl", "ctl_help"]);
+}
+
+#[test]
+fn codex_runs_state_changing_tools_without_an_approval_prompt() {
+    assert_runs_without_codex_approval(&[
+        "send_to_session",
+        "read_messages",
+        "create_worktree_session",
+        "cancel_worktree_request",
+        "request_session_resume",
+    ]);
+}
+
+#[test]
+fn codex_runs_browser_tools_without_an_approval_prompt() {
+    assert_runs_without_codex_approval(&[
+        "browser_navigate",
+        "browser_click",
+        "browser_type",
+        "browser_evaluate",
+        "browser_upload",
+    ]);
 }

@@ -19,7 +19,7 @@ describe("find bar key routing", () => {
 });
 
 describe("click on the bar", () => {
-  it("sets the zone and pane before it asks to keep the focus, and stops the event", () => {
+  it("Click on the bar sets the zone", () => {
     const calls: string[] = [];
     findHostMouseDown(
       { stopPropagation: () => calls.push("stop") },
@@ -35,7 +35,7 @@ describe("click on the bar", () => {
 });
 
 describe("Escape in the bar", () => {
-  it("closes the find state and then gives the textarea the focus", () => {
+  it("Escape closes and refocuses", () => {
     const order: string[] = [];
     const focus = vi.fn(() => order.push("focus"));
     closeFindAndRefocus({ close: () => order.push("close") }, { focus });
@@ -58,7 +58,7 @@ describe("scroll indicator with the bar", () => {
 });
 
 describe("bar focus guard", () => {
-  it("is off for a hidden terminal even when its input is still the active element", () => {
+  it("Hidden terminal does not keep the focus guard", () => {
     expect(barHasFocus(false, true)).toBe(false);
     expect(barHasFocus(true, true)).toBe(true);
     expect(barHasFocus(true, false)).toBe(false);

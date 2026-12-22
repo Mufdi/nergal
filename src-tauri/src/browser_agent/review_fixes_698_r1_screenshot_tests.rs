@@ -98,7 +98,7 @@ fn only_the_crop_rectangle_is_converted() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_wide_page_asks_the_engine_for_the_visible_region_only() {
+async fn very_wide_page_falls_back_to_the_visible_area() {
     let engine = engine_rig();
     engine.fake.script(ScriptedCall::json(
         &json!({

@@ -419,6 +419,33 @@ mod tests {
         db
     }
 
+    #[test]
+    fn floating_geometry_persists() {
+        let db = in_memory();
+        assert_eq!(db.get_panel_geometry("browser-v4").unwrap(), None);
+
+        db.set_panel_geometry(
+            "browser-v4",
+            r#"{"x":10,"y":20,"width":800,"height":600}"#,
+            1.0,
+        )
+        .unwrap();
+        db.set_panel_geometry(
+            "browser-v4",
+            r#"{"x":30,"y":40,"width":900,"height":700}"#,
+            1.0,
+        )
+        .unwrap();
+
+        assert_eq!(
+            db.get_panel_geometry("browser-v4").unwrap(),
+            Some((
+                r#"{"x":30,"y":40,"width":900,"height":700}"#.to_string(),
+                1.0
+            ))
+        );
+    }
+
     fn seed_session(db: &Database, sid: &str) {
         db.create_workspace("ws1", "ws", "/tmp/repo").unwrap();
         let s = Session {

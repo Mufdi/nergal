@@ -72,6 +72,20 @@ describe("session.open", () => {
   });
 });
 
+describe("session.activate-new", () => {
+  it("Replay after reload opens the fresh session", async () => {
+    appStore.set(workspacesAtom, [workspace([])]);
+
+    const result = await ctlHandlers["session.activate-new"]({ session: makeSession("D1"), kind: "create" });
+
+    expect(result).toEqual({ session_id: "D1", kind: "create" });
+    expect(appStore.get(workspacesAtom)[0].sessions.map((s) => s.id)).toEqual(["D1"]);
+    expect(appStore.get(activeSessionIdAtom)).toBe("D1");
+    expect(appStore.get(freshSessionsAtom).has("D1")).toBe(true);
+    expect(appStore.get(sessionLaunchModeAtom)["D1"]).not.toBe("continue");
+  });
+});
+
 describe("session.close", () => {
   it("closes the tab and raises the Session closed toast with Undo", async () => {
     appStore.set(workspacesAtom, [workspace([makeSession("S")])]);

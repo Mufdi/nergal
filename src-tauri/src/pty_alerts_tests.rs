@@ -43,6 +43,18 @@ fn a_free_shell_bell_payload_has_a_null_owner() {
 }
 
 #[test]
+fn free_shell_has_no_owner() {
+    let alert = OutAlert::Notify {
+        title: None,
+        body: "Done".into(),
+    };
+    let payload = alert_payload(&identity("free::x9"), &alert);
+    assert_eq!(payload["kind"], json!("notify"));
+    assert_eq!(payload["term_key"], json!("free::x9"));
+    assert_eq!(payload["session_id"], json!(null));
+}
+
+#[test]
 fn a_progress_payload_carries_state_and_value() {
     let update = ProgressUpdate {
         state: Some(ProgressState::Paused),
@@ -74,7 +86,7 @@ fn a_progress_removal_payload_has_null_state_and_value() {
 
 #[test]
 #[allow(clippy::type_complexity)]
-fn only_the_claude_code_agent_terminal_drops_its_toasts() {
+fn claude_code_terminal_toasts_are_dropped() {
     let cc = AgentId::claude_code();
     let codex = AgentId::codex();
     let cases: [(&str, &str, Option<&str>, Option<&AgentId>, bool); 5] = [
@@ -125,7 +137,7 @@ fn drain_until_closed(relay: &AlertRelay) -> Vec<OutAlert> {
 }
 
 #[test]
-fn eof_of_an_agent_terminal_closes_the_relay_and_queues_the_removal() {
+fn exit_clears_progress() {
     let relay = relay_with_progress();
     on_reader_eof(&relay, true);
     assert_eq!(

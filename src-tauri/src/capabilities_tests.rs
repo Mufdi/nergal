@@ -86,6 +86,23 @@ fn capabilities_grant_nothing_to_browser_labels() {
     }
 }
 
+#[test]
+fn capabilities_file_unchanged() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json");
+    let capability: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).expect("valid JSON");
+
+    let permissions: Vec<&str> = capability["permissions"]
+        .as_array()
+        .expect("permissions is an array")
+        .iter()
+        .map(|p| p.as_str().expect("a plain permission string"))
+        .collect();
+    assert_eq!(permissions, PERMISSIONS);
+    assert_eq!(capability["webviews"], serde_json::json!(["main"]));
+    assert!(capability.get("windows").is_none());
+}
+
 mod runtime {
     use serde_json::json;
     use tauri::ipc::{CallbackFn, InvokeBody};

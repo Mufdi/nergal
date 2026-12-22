@@ -4,7 +4,7 @@ use super::host::{EngineValue, HostError};
 const KEPT_NOTHING: &str = "the page kept no result for this call";
 
 #[test]
-fn a_page_that_breaks_promise_then_does_not_break_evaluate() {
+fn a_page_that_breaks_promise_prototype_then_does_not_break_evaluate() {
     assert_eq!(
         evaluation_step(CallState::Gone, "v2"),
         EvalStep::Settled(Ok(EngineValue::Json("2".to_string())))

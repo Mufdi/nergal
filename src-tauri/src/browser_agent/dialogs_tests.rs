@@ -258,7 +258,7 @@ fn a_dialog_in_the_indicator_tail_is_still_held() {
 }
 
 #[test]
-fn a_user_dialog_while_the_agent_is_idle_stays_native() {
+fn user_dialog_while_idle_stays_native() {
     let (clock, shared) = shared_with_clock();
     drop(shared.access.begin("s1", Some("bt-1")));
     clock.advance(secs(10));
@@ -277,7 +277,7 @@ fn a_user_dialog_while_the_agent_is_idle_stays_native() {
 }
 
 #[test]
-fn a_dialog_while_the_permission_is_off_stays_native() {
+fn native_dialog_while_off() {
     let (clock, shared) = shared_with_clock();
     let _guard = shared.access.begin("s1", Some("bt-1"));
     shared.access.revoke("s1");
@@ -291,7 +291,7 @@ fn a_dialog_while_the_permission_is_off_stays_native() {
 }
 
 #[test]
-fn a_held_dialog_is_dismissed_by_the_timer_task_when_no_call_arrives() {
+fn held_dialog_times_out() {
     let engine = engine_rig();
     let start = engine.host.access().now();
     let id = engine
@@ -398,7 +398,7 @@ fn stopping_dismisses_one_dialog_per_tab_of_the_session_and_no_other() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_call_that_needs_the_page_returns_dialog_open_at_once() {
+async fn other_tools_do_not_hang() {
     let engine = engine_rig();
     hold(&engine, "bt-1", DialogKind::Confirm, "Delete?");
     let calls = [
@@ -469,7 +469,7 @@ async fn status_is_null_when_no_dialog_is_held() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn accepting_with_no_held_dialog_is_no_dialog() {
+async fn accept_with_no_dialog() {
     let engine = engine_rig();
 
     let reply = engine
@@ -481,7 +481,7 @@ async fn accepting_with_no_held_dialog_is_no_dialog() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_first_click_on_a_tab_with_no_earlier_action_holds_its_dialog() {
+async fn first_action_holds_its_dialog() {
     let engine = engine_rig();
     let shared = engine.fake.shared_arc();
     engine

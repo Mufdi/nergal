@@ -13,6 +13,17 @@ describe("mouseUpAction", () => {
   });
 });
 
+describe("triple click over a mouse-reporting TUI", () => {
+  it("Triple click over a mouse-reporting TUI", () => {
+    const afterThird = { isDragging: false, isAltScreen: true, suppressRelease: suppressReleaseOnPress(3) };
+    expect(mouseUpAction(afterThird)).toBe("none");
+    for (const detail of [1, 2]) {
+      const ordinary = { isDragging: false, isAltScreen: true, suppressRelease: suppressReleaseOnPress(detail) };
+      expect(mouseUpAction(ordinary)).toBe("send-release");
+    }
+  });
+});
+
 describe("suppressReleaseOnPress", () => {
   it("is set only by the third press and cleared by every other press", () => {
     expect(suppressReleaseOnPress(3)).toBe(true);

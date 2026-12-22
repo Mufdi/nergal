@@ -1,11 +1,18 @@
+// @vitest-environment happy-dom
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
-vi.mock("@/lib/tauri", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+vi.mock("@/lib/tauri", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+  listen: vi.fn(() => Promise.resolve(() => {})),
+}));
 
+import { shortcutRegistryAtom } from "./shortcuts";
 import {
   browserMarkIframeFallbackAction,
+  browserSetModeAction,
+  browserToggleModeAction,
   browserNavigateAction,
   browserNoticeAtom,
   browserSessionsAtom,
@@ -82,5 +89,56 @@ describe("browserMarkIframeFallbackAction", () => {
     expect(store.get(browserNoticeAtom)).toBe(
       "Browser engine unavailable for this tab, using the basic view",
     );
+  });
+});
+
+describe("browser mode", () => {
+  it("Switch from dock to floating", () => {
+    const store = createStore();
+    const before = seed("webview");
+    before.tabs[0].back = ["https://example.com/0"];
+    store.set(browserSessionsAtom, { s1: before });
+
+    store.set(browserSetModeAction, { sessionId: "s1", mode: "floating" });
+
+    const after = store.get(browserSessionsAtom).s1;
+    expect(after.mode).toBe("floating");
+    expect(after.tabs).toEqual(before.tabs);
+    expect(after.activeTabId).toBe("bt-1");
+  });
+
+  it("Ctrl+Shift+0 on the page moves it to the floating slot", () => {
+    const store = createStore();
+    store.set(browserSessionsAtom, { s1: seed("webview") });
+
+    store.set(browserToggleModeAction, "s1");
+    expect(store.get(browserSessionsAtom).s1.mode).toBe("floating");
+
+    store.set(browserToggleModeAction, "s1");
+    expect(store.get(browserSessionsAtom).s1.mode).toBe("dock");
+  });
+
+  it("Ctrl+Shift+0 in the toolbar does nothing", () => {
+    const registry = createStore().get(shortcutRegistryAtom);
+
+    expect(registry.some((shortcut) => shortcut.keys === "ctrl+shift+0")).toBe(false);
+  });
+});
+
+describe("dock slot", () => {
+  it("Dock placeholder when in floating mode", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { Provider } = await import("jotai");
+    const { BrowserDockSlot } = await import("@/components/layout/RightPanel");
+    const { activeSessionIdAtom } = await import("./workspace");
+    const store = createStore();
+    store.set(browserSessionsAtom, { s1: { ...seed("webview"), mode: "floating" } });
+    store.set(activeSessionIdAtom, "s1");
+
+    const html = renderToStaticMarkup(createElement(Provider, { store }, createElement(BrowserDockSlot)));
+
+    expect(html).toContain("Browser is in floating mode.");
+    expect(html).toContain("Return to dock");
   });
 });

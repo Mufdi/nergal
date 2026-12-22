@@ -120,7 +120,7 @@ async fn the_activity_event_carries_the_browser_source_so_no_toast_shows() {
 }
 
 #[tokio::test]
-async fn the_log_works_while_agent_control_is_off() {
+async fn log_works_without_agent_control() {
     let rig = rig_with(AgentControlConfig::default());
     rig.fake.set_on("s1", true);
     rig.fake

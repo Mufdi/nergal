@@ -50,7 +50,7 @@ fn the_hold_expires_after_five_seconds() {
 }
 
 #[test]
-fn a_turn_start_after_the_paste_ends_the_hold() {
+fn the_hold_ends_with_the_turn() {
     let (state, owner) = live("S1");
     let now = Instant::now();
     state.hold_wake_at("S1", &owner, now, TTL);

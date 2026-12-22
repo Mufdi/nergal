@@ -16,7 +16,7 @@ fn longest_run(summary: &str, ch: char) -> usize {
 }
 
 #[test]
-fn a_long_text_is_cut_to_80_characters() {
+fn long_prompt_is_cut() {
     let summary = args_summary(
         "session.send",
         &json!({"session_id": "S1", "text": "t".repeat(500)}),
@@ -36,7 +36,7 @@ fn message_and_prompt_are_cut_to_80_characters() {
 }
 
 #[test]
-fn the_activity_log_keeps_the_label_and_40_characters_of_an_env_shell_command() {
+fn env_shell_command_is_cut() {
     let summary = args_summary(
         "session.create",
         &json!({

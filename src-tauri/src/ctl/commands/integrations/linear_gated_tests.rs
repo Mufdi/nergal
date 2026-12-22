@@ -221,6 +221,19 @@ async fn allow_posts_once() {
 }
 
 #[tokio::test]
+async fn one_dialog_replaces_the_token() {
+    let ig = linear_world(ON);
+    ig.gf.allow();
+
+    let out = comment(&ig, &caller("S1"), "ok").await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(ig.fake.linear.posted().len(), 1);
+    assert_eq!(ig.gf.prompts(), 1);
+    assert!(!out.to_string().to_lowercase().contains("token"), "{out}");
+}
+
+#[tokio::test]
 async fn deny_posts_nothing() {
     let ig = linear_world(ON);
     ig.gf.deny();
@@ -506,6 +519,15 @@ async fn the_session_defaults_to_the_one_of_the_caller() {
 
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(ig.active_issue("S1"), None);
+}
+
+#[test]
+fn a_token_is_still_needed_outside_ctl() {
+    let store = GatedTokenStore::default();
+
+    let refused = store.take("never-issued");
+
+    assert!(refused.is_err());
 }
 
 #[test]

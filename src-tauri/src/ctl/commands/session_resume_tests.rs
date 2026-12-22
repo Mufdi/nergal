@@ -88,7 +88,7 @@ async fn an_unknown_session_is_refused() {
 }
 
 #[tokio::test]
-async fn a_message_for_an_agent_without_a_launch_prompt_needs_a_session_requester() {
+async fn message_needs_a_session_requester() {
     let sl = world();
     sl.session_with("S6", "W1", "codex", None);
 

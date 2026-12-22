@@ -71,7 +71,26 @@ fn held_id(engine: &EngineRig) -> u64 {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_screenshot_of_a_hidden_tab_takes_a_lease_and_returns_one_text_and_one_image() {
+async fn screenshot_of_a_hidden_tab() {
+    let engine = engine_rig();
+    engine.fake.script(rect_call(1000, 700, 1.0, 700.0));
+    engine.host.script_snapshot(Ok(opaque_white(1000, 700)));
+
+    let reply = engine.tool("browser_screenshot", json!({})).await;
+
+    assert!(!reply.is_error, "{:?}", reply.body);
+    assert_eq!(reply.content[1]["type"], "image");
+    assert!(engine.fake.log().contains(&Recorded::HoldLease {
+        session: "s1".into(),
+        tab: "bt-1".into(),
+    }));
+    tokio::time::advance(Duration::from_secs(61)).await;
+    apply_tick(&*engine.host, engine.host.access().now());
+    assert!(engine.fake.held_leases().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn visible_area_screenshot() {
     let engine = engine_rig();
     engine.fake.script(rect_call(1000, 700, 1.0, 700.0));
     engine.host.script_snapshot(Ok(opaque_white(1000, 700)));
@@ -91,17 +110,10 @@ async fn a_screenshot_of_a_hidden_tab_takes_a_lease_and_returns_one_text_and_one
     let decoded = image::load_from_memory(&png).expect("a PNG");
     assert_eq!((decoded.width(), decoded.height()), (1000, 700));
     assert_eq!(engine.host.regions(), vec![SnapshotRegion::Visible]);
-    assert!(engine.fake.log().contains(&Recorded::HoldLease {
-        session: "s1".into(),
-        tab: "bt-1".into(),
-    }));
-    tokio::time::advance(Duration::from_secs(61)).await;
-    apply_tick(&*engine.host, engine.host.access().now());
-    assert!(engine.fake.held_leases().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_failed_engine_snapshot_is_snapshot_failed() {
+async fn engine_snapshot_fails() {
     let engine = engine_rig();
     engine.fake.script(rect_call(1000, 700, 1.0, 700.0));
     engine
@@ -120,7 +132,7 @@ async fn a_failed_engine_snapshot_is_snapshot_failed() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_chooser_is_answered_with_the_validated_paths() {
+async fn chooser_answered_with_paths() {
     let engine = upload_rig();
     let answered: Arc<Mutex<Option<Vec<PathBuf>>>> = Arc::new(Mutex::new(None));
     let shared = engine.fake.shared_arc();
@@ -197,7 +209,7 @@ async fn run_fallback(engine: &EngineRig) -> (super::fake_host::Reply, Duration)
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_file_input_is_filled_through_a_data_transfer_when_no_chooser_opens() {
+async fn fallback_when_no_chooser_opens() {
     let engine = upload_rig();
 
     let (reply, waited) = run_fallback(&engine).await;
@@ -220,7 +232,7 @@ async fn the_file_input_is_filled_through_a_data_transfer_when_no_chooser_opens(
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_chooser_that_opens_after_the_fallback_stays_native() {
+async fn late_chooser_stays_native() {
     let engine = upload_rig();
 
     let (reply, _) = run_fallback(&engine).await;
@@ -235,7 +247,7 @@ async fn a_chooser_that_opens_after_the_fallback_stays_native() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_fallback_refuses_files_above_five_mebibytes() {
+async fn fallback_is_bounded() {
     let engine = upload_rig();
     engine.host.files().sized_file("/work/a.bin", 4 * MIB);
     engine.host.files().sized_file("/work/b.bin", 4 * MIB);
@@ -258,7 +270,7 @@ async fn the_fallback_refuses_files_above_five_mebibytes() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_button_that_opens_no_chooser_is_no_file_chooser() {
+async fn no_chooser_and_no_input() {
     let engine = upload_rig();
     engine.fake.script(ScriptedCall::json(OK));
     engine.fake.script(ScriptedCall::json(
@@ -304,7 +316,7 @@ async fn invalid_and_protected_paths_arm_no_chooser_and_reach_no_page() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_alert_is_held_by_the_click_and_accepted_by_the_dialog_tool() {
+async fn alert_is_held_and_accepted() {
     let engine = engine_rig();
     raise_on_click(&engine, DialogKind::Alert, "Saved", None);
 
@@ -344,7 +356,7 @@ async fn a_confirm_is_dismissed() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_prompt_receives_the_text_or_its_default() {
+async fn prompt_receives_text() {
     for (args, expected) in [
         (json!({"action": "accept", "text": "Grace"}), "Grace"),
         (json!({"action": "accept"}), "Ada"),
@@ -371,7 +383,7 @@ async fn a_prompt_receives_the_text_or_its_default() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn navigating_dismisses_a_held_dialog_first() {
+async fn navigate_dismisses_a_held_dialog() {
     let engine = engine_rig();
     let now = engine.host.access().now();
     let id = engine
@@ -403,7 +415,7 @@ async fn navigating_dismisses_a_held_dialog_first() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_navigation_that_raises_beforeunload_returns_with_the_dialog() {
+async fn navigation_raises_a_beforeunload_dialog() {
     let engine = engine_rig();
     engine.fake.set_load(Load::Never);
     let shared = engine.fake.shared_arc();
@@ -433,7 +445,7 @@ async fn a_navigation_that_raises_beforeunload_returns_with_the_dialog() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn history_across_push_state_entries_returns_the_earlier_url() {
+async fn history_across_pushstate_entries() {
     let engine = engine_rig();
     engine.fake.set_load(Load::Fragment);
     engine
@@ -455,7 +467,51 @@ async fn history_across_push_state_entries_returns_the_earlier_url() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_timeout_after_a_native_dialog_names_the_dialog() {
+async fn navigate_to_a_fragment() {
+    let engine = engine_rig();
+    engine.fake.set_load(Load::Fragment);
+    let started = Instant::now();
+
+    let reply = engine
+        .tool(
+            "browser_navigate",
+            json!({"url": "http://localhost:8765/a#b"}),
+        )
+        .await;
+
+    assert!(!reply.is_error, "{:?}", reply.body);
+    assert_eq!(reply.body["ok"], true);
+    assert_eq!(reply.body["url"], "http://localhost:8765/a#b");
+    assert_eq!(reply.body["loaded"], true);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_subresource_does_not_block_navigate() {
+    let engine = engine_rig();
+    engine.fake.set_load(Load::CommitOnly);
+    let started = Instant::now();
+
+    let reply = engine
+        .tool("browser_navigate", json!({"url": "http://localhost:8765/"}))
+        .await;
+
+    assert!(!reply.is_error, "{:?}", reply.body);
+    assert_eq!(reply.body["ok"], true);
+    assert_eq!(reply.body["loaded"], false);
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_secs(20) && took < Duration::from_secs(21),
+        "{took:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn native_dialog_explains_a_timeout() {
     let engine = engine_rig();
     let now = engine.host.access().now();
     assert!(

@@ -91,6 +91,22 @@ describe("openFileTab", () => {
     expect(fileTabs()[0].data?.line).toBe(42);
   });
 
+  it("A tab opened elsewhere is the same tab", () => {
+    const foreign = fileTab("file:other-session:src/a.ts", "src/a.ts", "other-session");
+    for (const [id, path] of [
+      ["file:src/a.ts", "src/a.ts"],
+      ["file:/work/proj/src/a.ts", "/work/proj/src/a.ts"],
+    ]) {
+      seed([fileTab(id, path, S), foreign]);
+      openFileTab({ resolved, sessionId: S, line: 42 });
+      const own = fileTabs().filter((t) => t.data?.sessionId === S);
+      expect(own).toHaveLength(1);
+      expect(own[0].data?.line).toBe(42);
+      expect(appStore.get(activeTabStateAtom).activeTabId).toBe(id);
+      expect(fileTabs().find((t) => t.id === foreign.id)).toBe(foreign);
+    }
+  });
+
   it("re-uses a tab that matches only through the alias", () => {
     seed([fileTab("file:/link/proj/src/a.ts", "/link/proj/src/a.ts", S)]);
     openFileTab({ resolved, sessionId: S, line: 42 });

@@ -126,26 +126,40 @@ async fn window_reasons_pass_through_and_unnamed_failures_are_frontend_error() {
     assert_eq!(reason(&focus), "frontend_error", "{focus}");
 }
 
+async fn closing_asks_before_it_runs(command: &str, args: Value) {
+    let sl = world(ON);
+    sl.fake()
+        .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Deny));
+    sl.fake().script_frontend(command, vec![Ok(json!({}))]);
+
+    let out = run(&sl, command, args).await;
+
+    assert_eq!(reason(&out), "confirmation_denied", "{command}: {out}");
+    assert_eq!(sl.fake().confirm_prompts().len(), 1, "{command}");
+    assert!(
+        sl.fake().calls_to(command).is_empty(),
+        "{command} ran before Allow"
+    );
+}
+
 #[tokio::test]
-async fn closing_a_shell_pane_or_a_quake_shell_always_asks() {
-    for (command, args) in [
-        ("pane.close-shell", json!({"shell_id": "sh1"})),
-        ("quake.shell-close", json!({})),
-    ] {
-        let sl = world(ON);
-        sl.fake()
-            .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Deny));
-        sl.fake().script_frontend(command, vec![Ok(json!({}))]);
+async fn close_a_shell_pane_asks() {
+    closing_asks_before_it_runs("pane.close-shell", json!({"shell_id": "sh1"})).await;
+}
 
-        let out = run(&sl, command, args).await;
+#[tokio::test]
+async fn closing_a_quake_shell_asks() {
+    closing_asks_before_it_runs("quake.shell-close", json!({})).await;
+}
 
-        assert_eq!(reason(&out), "confirmation_denied", "{command}: {out}");
-        assert_eq!(sl.fake().confirm_prompts().len(), 1, "{command}");
-        assert!(
-            sl.fake().calls_to(command).is_empty(),
-            "{command} ran before Allow"
-        );
-    }
+#[tokio::test]
+async fn unknown_settings_section() {
+    let sl = world(FREE);
+
+    let out = run(&sl, "settings.open", json!({"section": "clickup"})).await;
+
+    assert_eq!(reason(&out), "invalid_args", "{out}");
+    assert!(sl.fake().frontend_calls().is_empty());
 }
 
 #[tokio::test]
@@ -166,7 +180,7 @@ async fn in_free_mode_the_destructive_layout_commands_run_without_a_dialog() {
 }
 
 #[tokio::test]
-async fn tab_close_asks_only_when_it_discards() {
+async fn discarding_a_dirty_tab_asks() {
     let sl = world(ON);
     sl.fake()
         .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::Deny));

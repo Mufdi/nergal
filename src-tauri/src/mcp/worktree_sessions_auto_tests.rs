@@ -98,7 +98,7 @@ fn gate_requested(f: &Fixture) -> bool {
 }
 
 #[test]
-fn a_plain_create_is_approved_at_once() {
+fn request_approved_at_once() {
     let f = fixture();
 
     let v = create(&f, &CONTROL_ON, None);
@@ -144,7 +144,7 @@ fn free_mode_approves_escalation_inputs() {
 }
 
 #[test]
-fn agent_control_off_never_auto_approves() {
+fn auto_mode_cannot_bypass_the_gate() {
     let f = fixture();
 
     let v = create(&f, &AgentControlConfig::default(), None);
@@ -168,7 +168,7 @@ fn a_resume_is_approved_at_once() {
 }
 
 #[test]
-fn a_webview_that_is_not_ready_sends_the_request_to_the_gate() {
+fn webview_not_ready_sends_the_request_to_the_gate() {
     let f = fixture();
     f.env.host.set_ready(false);
 
@@ -207,7 +207,7 @@ fn the_worktree_cap_sends_the_request_to_the_gate() {
 }
 
 #[test]
-fn creates_and_resumes_share_one_rate_window() {
+fn spawn_rate_sends_the_request_to_the_gate() {
     let f = fixture();
 
     for _ in 0..3 {
@@ -260,7 +260,7 @@ fn the_in_flight_ticket_is_passed_on_and_held() {
 }
 
 #[test]
-fn a_request_inserted_while_agent_control_was_off_is_not_swept_or_approved() {
+fn earlier_request_is_not_swept() {
     let f = fixture();
     let v = create(&f, &AgentControlConfig::default(), None);
     let id = request_id(&v);

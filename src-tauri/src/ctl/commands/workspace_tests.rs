@@ -23,7 +23,7 @@ fn api_repo(sl: &SlEnv) -> std::path::PathBuf {
 }
 
 #[tokio::test]
-async fn creating_a_workspace_stores_it_lists_it_and_updates_the_sidebar() {
+async fn create_a_workspace() {
     let sl = SlEnv::new(ON);
     let repo = api_repo(&sl);
 
@@ -55,7 +55,7 @@ async fn creating_without_a_window_still_stores_the_workspace() {
 }
 
 #[tokio::test]
-async fn creating_the_same_path_again_is_idempotent() {
+async fn create_is_idempotent() {
     let sl = SlEnv::new(ON);
     let repo = api_repo(&sl);
     let first = sl
@@ -76,7 +76,7 @@ async fn creating_the_same_path_again_is_idempotent() {
 }
 
 #[tokio::test]
-async fn a_row_stored_with_a_trailing_separator_is_found() {
+async fn stored_path_was_not_canonical() {
     let sl = SlEnv::new(ON);
     let repo = api_repo(&sl);
     let stored = format!("{}/", repo.display());
@@ -93,7 +93,7 @@ async fn a_row_stored_with_a_trailing_separator_is_found() {
 }
 
 #[tokio::test]
-async fn a_trailing_separator_or_a_symlink_is_the_same_workspace() {
+async fn equivalent_paths_are_one_workspace() {
     let sl = SlEnv::new(ON);
     let repo = api_repo(&sl);
     let first = sl
@@ -121,7 +121,7 @@ async fn a_trailing_separator_or_a_symlink_is_the_same_workspace() {
 }
 
 #[tokio::test]
-async fn a_file_is_not_a_workspace() {
+async fn create_rejects_a_file() {
     let sl = SlEnv::new(ON);
     let file = sl.env.dir.path().join("README.md");
     std::fs::write(&file, "x").unwrap();
@@ -136,7 +136,7 @@ async fn a_file_is_not_a_workspace() {
 }
 
 #[tokio::test]
-async fn a_relative_path_is_refused_with_path_not_absolute() {
+async fn relative_workspace_path() {
     let sl = SlEnv::new(ON);
 
     let out = sl
@@ -174,7 +174,7 @@ async fn a_workspace_in_its_delete_grace_window_is_not_created_again() {
 }
 
 #[tokio::test]
-async fn deleting_a_workspace_asks_then_schedules_it_through_the_window() {
+async fn delete_asks_first_and_honors_the_undo_window() {
     let sl = SlEnv::new(ON);
     sl.git_workspace("W1");
     sl.session("S1", "W1", "one");
@@ -227,7 +227,7 @@ async fn a_denied_workspace_delete_schedules_nothing() {
 }
 
 #[tokio::test]
-async fn deleting_needs_the_window_and_changes_nothing_without_it() {
+async fn delete_needs_the_window() {
     let sl = SlEnv::new(FREE);
     sl.git_workspace("W1");
     sl.fake().set_ready(false);
@@ -301,7 +301,7 @@ fn order_of(sl: &SlEnv) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_partial_reorder_is_refused_and_changes_nothing() {
+async fn reorder_rejects_a_partial_list() {
     let sl = SlEnv::new(FREE);
     three(&sl);
     let before = order_of(&sl);
@@ -349,7 +349,7 @@ async fn a_full_reorder_persists_and_updates_the_sidebar() {
 }
 
 #[tokio::test]
-async fn a_directory_override_asks_and_clearing_it_does_not() {
+async fn directory_override_asks_clearing_does_not() {
     for command in ["workspace.set-plans-dir", "workspace.set-openspec-dir"] {
         let sl = SlEnv::new(ON);
         sl.git_workspace("W1");

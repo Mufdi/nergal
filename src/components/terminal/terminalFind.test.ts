@@ -88,7 +88,7 @@ describe("search", () => {
     expect(h.scrolls[0].args).toMatchObject({ sessionId: "s1", stableRow: 30, epoch: 0 });
   });
 
-  it("Enter during a pending debounce searches at once and does not step again", async () => {
+  it("Enter before the debounce fires", async () => {
     const { h, controller } = setup();
     controller.setQuery("ab");
     controller.enter(false);
@@ -100,7 +100,7 @@ describe("search", () => {
     expect(h.scrolls[0].args).toMatchObject({ stableRow: 30 });
   });
 
-  it("steps with Enter and Shift+Enter on a usable snapshot without searching again", async () => {
+  it("Next and previous wrap around", async () => {
     const { h, controller } = setup();
     await typeAndSearch(controller, "ab");
     expect(controller.counter()).toBe("3 of 3");
@@ -113,6 +113,7 @@ describe("search", () => {
     controller.enter(true);
     await settle();
     expect(h.scrolls[2].args).toMatchObject({ stableRow: 30 });
+    expect(controller.counter()).toBe("3 of 3");
     expect(h.searches).toHaveLength(1);
   });
 
@@ -127,12 +128,50 @@ describe("search", () => {
   });
 });
 
+describe("find bar scenarios", () => {
+  it("Type to search and highlight", async () => {
+    const { h, controller } = setup();
+    h.view = { ...h.view, viewportTop: 8, rows: 30 };
+    controller.setView(h.view);
+    await typeAndSearch(controller, "build");
+
+    expect(controller.counter()).toBe("3 of 3");
+    const segments = controller.segments();
+    expect(segments.map((s) => s.row)).toEqual([2, 12, 22]);
+    expect(segments.filter((s) => s.current).map((s) => s.row)).toEqual([22]);
+  });
+
+  it("Next scrolls into scrollback", async () => {
+    const { h, controller } = setup();
+    h.view = { ...h.view, viewportTop: 400, rows: 5 };
+    controller.setView(h.view);
+    await typeAndSearch(controller, "deploy");
+
+    expect(h.scrolls).toHaveLength(1);
+    expect(h.scrolls[0].args).toMatchObject({ stableRow: 30, epoch: 0 });
+    expect(controller.segments()).toEqual([]);
+  });
+
+  it("Focus the terminal on request", async () => {
+    const { controller } = setup();
+    await typeAndSearch(controller, "ab");
+    expect(controller.findOwnsFocus()).toBe(true);
+
+    controller.releaseFocus();
+    await settle(301);
+
+    expect(controller.findOwnsFocus()).toBe(false);
+    expect(controller.isOpen()).toBe(true);
+    expect(controller.getSnapshot()?.query).toBe("ab");
+  });
+});
+
 describe("staleness", () => {
   it.each([
-    { name: "a reflow epoch change", view: { reflowEpoch: 1 } },
-    { name: "two epoch changes that restore the same cols", view: { reflowEpoch: 2 } },
-    { name: "a switch to the alt screen", view: { isAltScreen: true } },
-  ])("$name hides highlights, keeps the counter and re-searches only on Enter", async ({ view }) => {
+    { name: "Enter after a column resize searches again", view: { reflowEpoch: 1 } },
+    { name: "Column round trip is still stale", view: { reflowEpoch: 2 } },
+    { name: "Screen switch hides the highlights", view: { isAltScreen: true } },
+  ])("$name: hides highlights, keeps the counter and re-searches only on Enter", async ({ view }) => {
     const { h, controller } = setup();
     await typeAndSearch(controller, "ab");
     h.view = { ...h.view, viewportTop: 28 };
@@ -153,7 +192,7 @@ describe("staleness", () => {
     expect(h.scrolls[1].args).toMatchObject({ stableRow: 30, epoch: h.view.reflowEpoch });
   });
 
-  it("treats a stale answer from the scroll command like a stale snapshot", async () => {
+  it("Enter after the match scrolled out of the scrollback", async () => {
     const { h, controller } = setup();
     await typeAndSearch(controller, "ab");
     h.nextScroll = "stale";
@@ -164,7 +203,7 @@ describe("staleness", () => {
     expect(h.scrolls[h.scrolls.length - 1].args).toMatchObject({ stableRow: 30 });
   });
 
-  it("Enter with a different draft while a search is in flight scrolls once, on arrival", async () => {
+  it("Enter while the typed query is searching", async () => {
     const { h, controller } = setup({ hold: true });
     await typeAndSearch(controller, "ab");
     controller.enter(false);
@@ -179,7 +218,7 @@ describe("staleness", () => {
     expect(h.scrolls[0].args).toMatchObject({ stableRow: 30 });
   });
 
-  it("an unavailable scroll advances the index, repaints and neither retries nor searches", async () => {
+  it("Enter on the alternate screen", async () => {
     const { h, controller } = setup();
     await typeAndSearch(controller, "ab");
     h.nextScroll = "unavailable";
@@ -195,7 +234,7 @@ describe("staleness", () => {
 });
 
 describe("single flight", () => {
-  it("queues one request, lets the latest replace it and ignores the superseded response", async () => {
+  it("Stale response is dropped", async () => {
     const { h, controller } = setup({ hold: true });
     await typeAndSearch(controller, "a");
     await typeAndSearch(controller, "b");
@@ -257,7 +296,7 @@ function seeded(seed: number) {
 }
 
 describe("snapshot invariant", () => {
-  it("appended output never changes matches, counter, current index or invoke calls until Enter", async () => {
+  it("New output does not touch the snapshot", async () => {
     const random = seeded(20261209);
     for (let run = 0; run < 200; run += 1) {
       const { h, controller, invoke } = setup();
@@ -308,7 +347,7 @@ describe("focus", () => {
     expect(controller.findOwnsFocus()).toBe(true);
   });
 
-  it("a bar mousedown opens a 300 ms pending window before any element has focus", async () => {
+  it("Click on a bar button keeps the focus", async () => {
     const { controller } = setup();
     await settle(301);
     controller.requestFocus();
@@ -348,7 +387,7 @@ describe("focus", () => {
     expect(controller.getSnapshot()?.query).toBe("ab");
   });
 
-  it("opening an already open bar focuses the input and keeps its state", async () => {
+  it("Open bar and Ctrl+Shift+F", async () => {
     const { h, controller, invoke } = setup();
     await typeAndSearch(controller, "ab");
     const calls = invoke.mock.calls.length;

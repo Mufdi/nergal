@@ -971,7 +971,7 @@ Every Tauri command and shortcut action that the ledger tagged `pending` for FRI
 #### Scenario: Session and workspace commands are covered
 
 - **WHEN** the test suite runs
-- **THEN** the ledger SHALL map `create_workspace` to `workspace.create`, `delete_session` to `session.delete`, `rename_session` to `session.rename`, `deliver_prompt_to_session` to `session.send`, `terminal_search` to `session.search-output` (it is `not_agent_facing` today), `create_session` to `session.create` (it is `covered` by `session.create-worktree` today) and `approve_worktree_request` to `worktree.approve`
+- **THEN** the ledger SHALL map `create_workspace` to `workspace.create`, `delete_session` to `session.delete`, `rename_session` to `session.rename`, `deliver_prompt_to_session` to `session.send`, `terminal_search` to `session.search-output`, `create_session` to `session.create` and `approve_worktree_request` to `worktree.approve`
 
 #### Scenario: Shortcut actions are covered
 

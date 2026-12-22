@@ -43,7 +43,7 @@ fn recording_inserts_one_row_and_emits_one_event_with_the_same_id() {
 }
 
 #[test]
-fn the_event_carries_read_only_from_the_registry() {
+fn activity_event_carries_read_only() {
     for (command, read_only) in [
         ("session.list", true),
         ("theme.set", false),

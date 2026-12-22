@@ -53,6 +53,35 @@ async fn list_then_delete_with_the_listed_sha() {
 }
 
 #[tokio::test]
+async fn the_restore_record_is_written_for_a_ctl_delete() {
+    let (gf, repo) = setup();
+    git(&repo, &["checkout", "-q", "-b", "nergal/old"]);
+    std::fs::write(repo.join("old.txt"), "old\n").unwrap();
+    git(&repo, &["add", "old.txt"]);
+    git(&repo, &["commit", "-q", "-m", "old work"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    let listing = gf
+        .run(&caller("S1"), "branch.list", json!({"workspace_id": "W1"}))
+        .await;
+    let sha = listed_sha(&listing, "nergal/old");
+    gf.allow();
+
+    let out = gf
+        .run(
+            &caller("S1"),
+            "branch.delete",
+            json!({"workspace_id": "W1", "branch": "nergal/old", "expected_sha": sha}),
+        )
+        .await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    let record = std::fs::read_to_string(gf.dirs.data_dir.join("deleted-branches.log")).unwrap();
+    let last = record.lines().last().unwrap_or_default();
+    assert!(last.contains(&repo.display().to_string()), "{last}");
+    assert!(last.ends_with(&format!("\tnergal/old\t{sha}")), "{last}");
+}
+
+#[tokio::test]
 async fn delete_without_expected_sha() {
     let (gf, repo) = setup();
     git(&repo, &["branch", "nergal/old"]);
@@ -71,6 +100,36 @@ async fn delete_without_expected_sha() {
         git(&repo, &["branch", "--list", "nergal/old"]),
         "nergal/old"
     );
+}
+
+#[tokio::test]
+async fn delete_through_ctl_keeps_the_sha_guard() {
+    let (gf, repo) = setup();
+    git(&repo, &["branch", "nergal/old"]);
+    let listing = gf
+        .run(&caller("S1"), "branch.list", json!({"workspace_id": "W1"}))
+        .await;
+    let listed = listed_sha(&listing, "nergal/old");
+    git(&repo, &["checkout", "-q", "nergal/old"]);
+    std::fs::write(repo.join("moved.txt"), "x\n").unwrap();
+    git(&repo, &["add", "moved.txt"]);
+    git(&repo, &["commit", "-q", "-m", "move"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    let moved_to = git(&repo, &["rev-parse", "nergal/old"]);
+    gf.allow();
+
+    let out = gf
+        .run(
+            &caller("S1"),
+            "branch.delete",
+            json!({"workspace_id": "W1", "branch": "nergal/old", "expected_sha": listed}),
+        )
+        .await;
+
+    assert_ne!(listed, moved_to);
+    assert_eq!(out["result"]["kind"], "kept", "{out}");
+    assert!(out.to_string().contains("changed"), "{out}");
+    assert_eq!(git(&repo, &["rev-parse", "nergal/old"]), moved_to);
 }
 
 #[tokio::test]

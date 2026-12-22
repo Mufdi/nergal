@@ -11,13 +11,18 @@ describe("readAnsiPalette", () => {
     expect(palette?.[10]).toEqual([0xaa, 0xaa, 0xaa]);
   });
 
-  it("parses short hex and rgb() forms", () => {
+  it("Colors are normalized before they are sent", () => {
     const values = [...HEX_16];
     values[1] = "#fff";
-    values[2] = "rgb(207, 34, 46)";
+    values[2] = "#FFFFFF";
+    values[3] = "rgb(255, 255, 255)";
     const palette = readAnsiPalette(values);
     expect(palette?.[1]).toEqual([255, 255, 255]);
-    expect(palette?.[2]).toEqual([207, 34, 46]);
+    expect(palette?.[2]).toEqual([255, 255, 255]);
+    expect(palette?.[3]).toEqual([255, 255, 255]);
+
+    values[4] = "not-a-color";
+    expect(readAnsiPalette(values)).toBeNull();
   });
 
   it.each([
@@ -30,7 +35,7 @@ describe("readAnsiPalette", () => {
 });
 
 describe("readAnsiTokens", () => {
-  it("overwrites every entry and leaves an empty string for a missing token", () => {
+  it("Missing token falls back", () => {
     const full = (name: string) => `value-of${name}`;
     const first = readAnsiTokens(full);
     expect(first).toHaveLength(16);

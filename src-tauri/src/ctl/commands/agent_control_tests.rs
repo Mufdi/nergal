@@ -73,7 +73,7 @@ fn setting_a_switch_to_its_current_value_writes_and_emits_nothing() {
 }
 
 #[test]
-fn a_turn_on_the_user_never_confirmed_is_refused_at_write_time() {
+fn switch_turned_off_between_decision_and_write() {
     let env = TestEnv::new(state(false, false));
 
     let err = set(

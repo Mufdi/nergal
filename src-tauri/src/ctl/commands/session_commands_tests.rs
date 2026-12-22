@@ -24,7 +24,7 @@ fn create_args(extra: Value) -> Value {
 }
 
 #[tokio::test]
-async fn creating_a_session_with_a_first_prompt_hands_the_prompt_to_the_host_and_opens_it() {
+async fn create_a_session_with_a_first_prompt() {
     let sl = SlEnv::new(ON);
     workspace(&sl);
 
@@ -264,7 +264,7 @@ async fn a_blank_or_oversized_name_and_an_unknown_session_are_refused() {
 }
 
 #[tokio::test]
-async fn the_last_repository_root_session_cannot_be_deleted() {
+async fn delete_refuses_the_last_root_session() {
     let sl = SlEnv::new(FREE);
     sl.git_workspace("W1");
     sl.session("R1", "W1", "root");
@@ -291,7 +291,7 @@ fn worktree_session(sl: &SlEnv, id: &str) {
 }
 
 #[tokio::test]
-async fn deleting_a_worktree_session_asks_and_schedules_it_through_the_window() {
+async fn delete_is_soft_and_asks() {
     let sl = SlEnv::new(ON);
     workspace(&sl);
     worktree_session(&sl, "S2");
@@ -350,7 +350,7 @@ async fn delete_failures_are_reported_and_schedule_nothing() {
 }
 
 #[tokio::test]
-async fn a_session_already_in_its_grace_window_is_not_scheduled_twice() {
+async fn double_delete() {
     let sl = SlEnv::new(FREE);
     workspace(&sl);
     worktree_session(&sl, "S2");
@@ -368,7 +368,7 @@ async fn a_session_already_in_its_grace_window_is_not_scheduled_twice() {
 }
 
 #[tokio::test]
-async fn a_session_the_window_does_not_list_is_not_in_window() {
+async fn session_not_listed_by_the_window() {
     let sl = SlEnv::new(FREE);
     workspace(&sl);
     worktree_session(&sl, "S9");
@@ -425,7 +425,7 @@ fn hit(row: i64, text: &str) -> SearchLine {
 }
 
 #[tokio::test]
-async fn searching_the_output_returns_rows_and_defaults_the_limit_to_20() {
+async fn search_the_output() {
     let sl = SlEnv::new(ON);
     workspace(&sl);
     sl.host.script_search(Ok(SearchOutput {
@@ -456,7 +456,7 @@ async fn searching_the_output_returns_rows_and_defaults_the_limit_to_20() {
 }
 
 #[tokio::test]
-async fn the_search_limit_is_capped_at_100_and_the_result_says_when_it_cut() {
+async fn search_caps_the_result() {
     let sl = SlEnv::new(ON);
     workspace(&sl);
     sl.host.script_search(Ok(SearchOutput {
@@ -506,6 +506,22 @@ async fn a_search_hit_is_cut_to_200_characters() {
 
     let text = out["result"]["matches"][0]["text"].as_str().unwrap();
     assert!(text.chars().count() <= 200, "{}", text.chars().count());
+}
+
+#[tokio::test]
+async fn search_over_the_length_limit() {
+    let sl = SlEnv::new(ON);
+    workspace(&sl);
+
+    let out = sl
+        .run(
+            &session_caller("S1"),
+            "session.search-output",
+            json!({"session_id": "S1", "query": "q".repeat(300)}),
+        )
+        .await;
+
+    assert_eq!(reason(&out), "query_too_long", "{out}");
 }
 
 #[tokio::test]

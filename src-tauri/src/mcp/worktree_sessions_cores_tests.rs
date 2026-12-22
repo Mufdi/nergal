@@ -102,7 +102,7 @@ fn a_denial_through_the_gate_button_reads_as_denied_by_the_user() {
 }
 
 #[test]
-fn a_denial_through_ctl_names_the_caller_and_not_the_user() {
+fn deny_names_the_caller() {
     let gate = WorktreeGateState::default();
     let agents = AgentRuntimeState::bootstrap().unwrap();
     gate.insert_pending(request("R3", "A"));
@@ -121,6 +121,26 @@ fn a_denial_through_ctl_names_the_caller_and_not_the_user() {
     assert!(notes[0].contains("ctl"), "{}", notes[0]);
     assert!(notes[0].contains("api-fix"), "{}", notes[0]);
     assert!(!notes[0].contains("denied by the user"), "{}", notes[0]);
+}
+
+#[test]
+fn deny_through_ctl() {
+    let gate = WorktreeGateState::default();
+    let agents = AgentRuntimeState::bootstrap().unwrap();
+    gate.insert_pending(request("R3", "A"));
+
+    deny_worktree_core(
+        &gate,
+        &MockDelivery::new(false),
+        &agents,
+        "R3",
+        Some("api-fix"),
+    )
+    .unwrap();
+
+    assert!(matches!(gate.status("R3"), WorktreeRequestState::Denied));
+    assert!(gate.list_pending().is_empty());
+    assert_eq!(gate.take_outcomes("A").len(), 1);
 }
 
 fn ctx_db() -> crate::db::SharedDb {

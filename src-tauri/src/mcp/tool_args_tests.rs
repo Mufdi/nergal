@@ -34,7 +34,7 @@ async fn create_with(fx: &TestEnv, arguments: Value) -> Value {
 }
 
 #[tokio::test]
-async fn a_top_level_auto_approve_argument_cannot_turn_the_gate_off() {
+async fn no_tool_argument_requests_auto_approval() {
     let fx = fixture(AgentControlConfig {
         enabled: false,
         free_mode: false,

@@ -38,3 +38,10 @@ describe("wordRangeIn", () => {
     expect(wordRangeIn(cells, cells.length, 1)).toBeNull();
   });
 });
+
+describe("double click", () => {
+  it("Double click still selects a word", () => {
+    const cells = row([..."cargo test --all"]);
+    expect(wordRangeIn(cells, cells.length, 6)).toEqual({ startCol: 6, endCol: 9 });
+  });
+});

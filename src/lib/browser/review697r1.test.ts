@@ -166,6 +166,23 @@ describe("recorder result cap", () => {
     expect(out?.length).toBe(64 * 1024 + 1);
   });
 
+  it("A page cannot inflate the result", () => {
+    const page = recorded();
+    const win = page.window as unknown as { JSON: JSON; String: StringConstructor };
+    win.JSON.stringify = () => "hijacked";
+    win.String.prototype.slice = () => "hijacked";
+    const hostile = {
+      get big() {
+        return "g".repeat(5_000_000);
+      },
+    };
+
+    const out = capture(page, hostile.big);
+
+    expect(out?.length).toBe(64 * 1024 + 1);
+    expect(out).not.toBe("hijacked");
+  });
+
   it("passes a small value through as its JSON text", () => {
     expect(capture(recorded(), { a: [1, "b"] })).toBe('{"a":[1,"b"]}');
   });

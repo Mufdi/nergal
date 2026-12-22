@@ -46,7 +46,7 @@ describe("openPanel", () => {
     expect(appStore.get(activePanelViewAtom)).toBe("git");
   });
 
-  it("expands a collapsed right panel", () => {
+  it("Panel open expands a collapsed panel", () => {
     const before = appStore.get(expandRightPanelAtom);
 
     openPanel("diff");

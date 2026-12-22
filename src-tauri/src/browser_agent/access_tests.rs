@@ -218,7 +218,7 @@ fn a_lease_is_released_sixty_seconds_after_the_last_action() {
 }
 
 #[test]
-fn a_second_action_extends_the_lease_without_releasing_it_between() {
+fn lease_spans_consecutive_actions() {
     let (access, clock) = access();
     access.grant("s1");
     drop(access.begin("s1", Some("bt-1")));

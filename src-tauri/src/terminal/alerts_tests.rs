@@ -163,14 +163,14 @@ fn drain_until_closed(relay: &AlertRelay) -> Vec<OutAlert> {
 }
 
 #[test]
-fn osc_9_text_becomes_a_notify_with_no_title() {
+fn osc_9_becomes_a_program_notification() {
     let r = rig();
     r.feed(&osc("9;Build finished"));
     assert_eq!(r.drain_now(), vec![notify(None, "Build finished")]);
 }
 
 #[test]
-fn osc_9_text_with_semicolons_is_kept_whole() {
+fn osc_9_text_with_a_semicolon_is_kept_whole() {
     let r = rig();
     r.feed(&osc("9;step 1; step 2"));
     assert_eq!(r.drain_now(), vec![notify(None, "step 1; step 2")]);
@@ -186,7 +186,7 @@ fn conemu_commands_are_not_notifications() {
 }
 
 #[test]
-fn osc_777_notify_carries_title_and_body() {
+fn osc_777_notify_carries_a_title() {
     let r = rig();
     r.feed(&osc("777;notify;Deploy;Done in 12s"));
     assert_eq!(r.drain_now(), vec![notify(Some("Deploy"), "Done in 12s")]);
@@ -223,7 +223,7 @@ fn sanitize_drops_controls_and_cuts_by_chars() {
 }
 
 #[test]
-fn toast_title_is_cut_to_80_chars_and_body_to_400() {
+fn long_text_is_cut_to_80_title_and_400_body_chars() {
     let r = rig();
     let title = "t".repeat(200);
     let body = "b".repeat(1000);
@@ -250,7 +250,7 @@ fn owner_of_splits_aux_keys_and_hides_free_shells() {
 }
 
 #[test]
-fn two_toasts_with_no_drain_between_them_pass_in_order_when_the_relay_closes() {
+fn toasts_not_yet_drained_pass_when_the_terminal_closes() {
     let r = rig();
     r.feed(&osc("9;4;1;50"));
     assert_eq!(
@@ -324,7 +324,7 @@ fn close_queues_a_removal_and_wait_drain_ends() {
 }
 
 #[test]
-fn a_thousand_alternations_in_50ms_pass_at_most_two_alerts_ending_with_the_removal() {
+fn alternating_states_cannot_flood() {
     let r = rig();
     let mut out = Vec::new();
     for i in 0..1000u64 {
@@ -372,7 +372,7 @@ fn a_state_change_replaces_the_held_update() {
 }
 
 #[test]
-fn a_hundred_fast_updates_end_on_the_last_value_within_150ms() {
+fn fast_progress_ends_on_the_last_value() {
     let r = rig();
     let mut out = Vec::new();
     for n in 1..=100u64 {
@@ -388,7 +388,7 @@ fn a_hundred_fast_updates_end_on_the_last_value_within_150ms() {
 }
 
 #[test]
-fn a_toast_at_zero_and_one_second_pass_at_zero_and_two_seconds() {
+fn burst_keeps_the_last_toast() {
     let r = rig();
     let out = r.play(&[(0, osc("9;Step 1 done")), (1000, osc("9;Build finished"))]);
     assert_eq!(
@@ -398,6 +398,20 @@ fn a_toast_at_zero_and_one_second_pass_at_zero_and_two_seconds() {
             (2000, notify(None, "Build finished")),
         ]
     );
+}
+
+#[test]
+fn burst_of_notifications() {
+    let r = rig();
+    let script: Vec<(u64, Vec<u8>)> = (0..20u64)
+        .map(|i| (i * 50, osc(&format!("9;t{i}"))))
+        .collect();
+
+    let out = r.play(&script);
+
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].0, 0);
+    assert_eq!(out[1].0, 2000);
 }
 
 #[test]
@@ -414,7 +428,7 @@ fn twenty_toasts_in_one_second_pass_the_first_and_the_last() {
 }
 
 #[test]
-fn the_toast_window_reopens_after_two_seconds() {
+fn window_reopens_after_2_seconds() {
     let r = rig();
     let out = r.play(&[(0, osc("9;one")), (2100, osc("9;two"))]);
     assert_eq!(
@@ -424,7 +438,7 @@ fn the_toast_window_reopens_after_two_seconds() {
 }
 
 #[test]
-fn terminals_do_not_share_the_toast_window() {
+fn terminals_do_not_share_the_window() {
     let (a, b) = (rig(), rig());
     a.feed(&osc("9;from a"));
     b.feed(&osc("9;from b"));
@@ -433,7 +447,7 @@ fn terminals_do_not_share_the_toast_window() {
 }
 
 #[test]
-fn fifty_bells_in_200ms_pass_one() {
+fn bell_burst_is_debounced() {
     let r = rig();
     let mut out = Vec::new();
     for i in 0..50u64 {
@@ -456,7 +470,7 @@ fn osc_99_title_only() {
 }
 
 #[test]
-fn osc_99_chunks_with_the_same_id_join_into_one_notification() {
+fn title_chunk_then_body_chunk() {
     let r = rig();
     r.feed(&osc_st("99;i=7:d=0:p=title;Tests"));
     assert_eq!(r.drain_now(), Vec::<OutAlert>::new());
@@ -473,14 +487,14 @@ fn osc_99_base64_payload_is_decoded() {
 }
 
 #[test]
-fn osc_99_unknown_keys_are_tolerated_and_the_payload_may_hold_semicolons() {
+fn payload_with_a_semicolon_and_unknown_keys() {
     let r = rig();
     r.feed(&osc_st("99;u=1:a=-focus:o=unfocused;a;b"));
     assert_eq!(r.drain_now(), vec![notify(Some("a;b"), "")]);
 }
 
 #[test]
-fn osc_99_queries_unsupported_payloads_and_invalid_base64_are_ignored() {
+fn unsupported_forms_are_ignored() {
     let r = rig();
     r.feed(&osc_st("99;i=1:p=?;"));
     r.feed(&osc_st("99;p=buttons;Yes"));
@@ -489,7 +503,7 @@ fn osc_99_queries_unsupported_payloads_and_invalid_base64_are_ignored() {
 }
 
 #[test]
-fn an_osc_99_chunk_older_than_two_seconds_is_dropped() {
+fn a_stale_chunk_is_dropped() {
     let r = rig();
     let out = r.play(&[
         (0, osc_st("99;i=7:d=0:p=title;Tests")),
@@ -516,7 +530,17 @@ fn progress_states_map_to_state_and_value() {
 }
 
 #[test]
-fn error_and_paused_keep_the_previous_percent() {
+fn percent_is_clamped() {
+    let r = rig();
+    r.feed(&osc("9;4;1;250"));
+    assert_eq!(
+        r.drain_now(),
+        vec![progress(ProgressState::Normal, Some(100))]
+    );
+}
+
+#[test]
+fn error_keeps_the_previous_percent() {
     let r = rig();
     let out = r.play(&[
         (0, osc("9;4;1;60")),
@@ -558,7 +582,7 @@ fn a_removal_with_no_state_is_silent() {
 }
 
 #[test]
-fn invalid_progress_forms_leave_the_state_unchanged() {
+fn invalid_forms_are_ignored() {
     let r = rig();
     let out = r.play(&[
         (0, osc("9;4;1;40")),
@@ -569,7 +593,7 @@ fn invalid_progress_forms_leave_the_state_unchanged() {
 }
 
 #[test]
-fn an_unchanged_state_is_reported_again_only_after_five_seconds() {
+fn unchanged_state_is_repeated_as_a_heartbeat() {
     let r = rig();
     let out = r.play(&[
         (0, osc("9;4;1;99")),

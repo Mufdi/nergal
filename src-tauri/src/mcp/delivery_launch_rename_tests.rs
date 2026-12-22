@@ -84,7 +84,7 @@ fn a_confirmed_submit_disarms_the_entry_and_frees_the_marker() {
 }
 
 #[test]
-fn a_failed_submit_frees_the_marker_and_the_next_drain_pastes_again() {
+fn a_failed_submit_stays_pending() {
     let (db, agents, mock) = (
         db_with_session("lr-failed", "fix login"),
         agents(),
@@ -103,7 +103,7 @@ fn a_failed_submit_frees_the_marker_and_the_next_drain_pastes_again() {
 }
 
 #[test]
-fn no_rename_is_pasted_before_the_first_stop_of_the_launch() {
+fn not_sent_before_the_first_stop() {
     let (db, agents, mock) = (
         db_with_session("lr-nostop", "fix login"),
         agents(),
@@ -135,7 +135,7 @@ fn a_relaunched_pty_never_receives_the_rename_of_the_previous_one() {
 }
 
 #[test]
-fn a_session_that_is_not_ready_gets_no_rename_and_stays_armed() {
+fn deferred_when_the_session_is_not_ready_for_a_wake() {
     let (db, agents, mock) = (
         db_with_session("lr-notready", "fix login"),
         agents(),
@@ -151,7 +151,7 @@ fn a_session_that_is_not_ready_gets_no_rename_and_stays_armed() {
 }
 
 #[test]
-fn a_dirty_draft_gets_no_rename_and_stays_armed() {
+fn deferred_while_the_draft_is_dirty() {
     let (db, agents, mock) = (
         db_with_session("lr-dirty", "fix login"),
         agents(),
@@ -167,7 +167,7 @@ fn a_dirty_draft_gets_no_rename_and_stays_armed() {
 }
 
 #[test]
-fn another_wake_holding_the_marker_blocks_the_rename_and_leaves_it_armed() {
+fn deferred_when_another_paste_is_in_flight() {
     let (db, agents, mock) = (
         db_with_session("lr-marker", "fix login"),
         agents(),
@@ -281,4 +281,103 @@ fn deliver_rename_pastes_nothing_when_a_guard_fails() {
         assert!(!delivered, "{case}");
         assert_eq!(mock.wake_calls(), 0, "{case}");
     }
+}
+
+#[test]
+fn rename_after_the_first_stop_with_an_empty_draft() {
+    let (db, agents, mock) = (
+        db_with_session("lr-first", "fix login"),
+        agents(),
+        MockDelivery::new(false),
+    );
+    agents.mark_live("lr-first", "pty-1");
+    agents.arm_launch_rename("lr-first", "pty-1");
+    agents.note_launch_stop("lr-first");
+
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-first"), 1);
+    assert_eq!(mock.last_note(), Some("/rename fix login".to_string()));
+    assert!(
+        is_armed(&agents, "lr-first"),
+        "armed until the submit settles"
+    );
+    mock.settle(true);
+
+    assert!(!is_armed(&agents, "lr-first"));
+}
+
+#[test]
+fn retried_at_the_next_stop() {
+    let (db, agents, mock) = (
+        db_with_session("lr-retry", "fix login"),
+        agents(),
+        MockDelivery::new(false),
+    );
+    armed_after_first_stop(&agents, "lr-retry", "pty-1");
+    mock.set_draft_clean(false);
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-retry"), 0);
+    assert_eq!(mock.wake_calls(), 0);
+
+    mock.set_draft_clean(true);
+    agents.note_launch_stop("lr-retry");
+
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-retry"), 1);
+    assert_eq!(mock.last_note(), Some("/rename fix login".to_string()));
+    mock.settle(true);
+}
+
+#[test]
+fn sent_at_most_once() {
+    let (db, agents, mock) = (
+        db_with_session("lr-once", "fix login"),
+        agents(),
+        MockDelivery::new(false),
+    );
+    armed_after_first_stop(&agents, "lr-once", "pty-1");
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-once"), 1);
+    mock.settle(true);
+
+    agents.note_launch_stop("lr-once");
+    agents.note_launch_stop("lr-once");
+
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-once"), 0);
+    assert_eq!(mock.wake_calls(), 1);
+}
+
+#[test]
+fn a_relaunch_of_the_same_session_re_arms() {
+    let (db, agents, mock) = (
+        db_with_session("lr-relaunch", "fix login"),
+        agents(),
+        MockDelivery::new(false),
+    );
+    armed_after_first_stop(&agents, "lr-relaunch", "pty-1");
+    assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-relaunch"), 1);
+    mock.settle(true);
+    assert!(!is_armed(&agents, "lr-relaunch"));
+
+    agents.mark_live("lr-relaunch", "pty-2");
+    agents.arm_launch_rename("lr-relaunch", "pty-2");
+
+    assert!(is_armed(&agents, "lr-relaunch"));
+    assert!(!agents.launch_rename_eligible("lr-relaunch"));
+    agents.note_launch_stop("lr-relaunch");
+    assert!(agents.launch_rename_eligible("lr-relaunch"));
+}
+
+#[test]
+fn untrusted_hooks_give_no_rename_walk_only() {
+    let (db, agents, mock) = (
+        db_with_session("lr-untrusted", "fix login"),
+        agents(),
+        MockDelivery::new(false),
+    );
+    agents.mark_live("lr-untrusted", "pty-1");
+    agents.arm_launch_rename("lr-untrusted", "pty-1");
+
+    for _ in 0..3 {
+        assert_eq!(drain_launch_rename(&db, &mock, &agents, "lr-untrusted"), 0);
+    }
+
+    assert_eq!(mock.wake_calls(), 0);
+    assert!(is_armed(&agents, "lr-untrusted"));
 }

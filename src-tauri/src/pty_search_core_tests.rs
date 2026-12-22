@@ -24,7 +24,7 @@ fn a_hit_returns_the_whole_logical_line() {
 }
 
 #[test]
-fn several_hits_in_one_row_count_once() {
+fn search_groups_by_row() {
     let lines = lines_of("error error error\r\nother\r\n", 80);
 
     let out = search_output_from_lines(&lines, "error", false, 20).unwrap();

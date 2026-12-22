@@ -184,7 +184,7 @@ fn target_branch_override_in_ship() {
 }
 
 #[test]
-fn the_executors_failure_text_comes_from_the_core() {
+fn the_executor_passes_the_core_s_failure_through() {
     let fx = fixture("main", Some("nergal/x"));
     fx.commit_change();
     git(

@@ -47,7 +47,7 @@ fn shared_with_sink() -> (BrowserAgentShared, Arc<RecordingSink>) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_dialog_the_page_raises_after_the_agent_answered_one_is_held_too() {
+async fn dialog_raised_in_response_to_an_answer_is_held() {
     let engine = engine_rig();
     raise_on_click(&engine, DialogKind::Confirm);
     engine.tool("browser_click", json!({"ref": "e2"})).await;
@@ -116,7 +116,7 @@ async fn answering_when_nothing_is_held_does_not_mark_the_agent_as_acting() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_dialog_held_while_the_tab_goes_live_is_reported_and_no_click_is_made() {
+async fn dialog_held_while_the_tab_is_prepared() {
     let raised = Arc::new(AtomicBool::new(false));
     let flag = raised.clone();
     let patched = patch_rig(|engine| {
@@ -216,6 +216,24 @@ fn closing_a_tab_forgets_its_dialog() {
 
     assert_eq!(shared.dialogs.info("bt-1"), None);
     assert_eq!(*sink.forgotten.lock().unwrap(), vec![id]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn held_dialog_is_released_with_its_page() {
+    let (shared, _sink) = shared_with_sink();
+    let now = shared.access.now();
+    for tab in ["bt-1", "bt-2", "bt-3"] {
+        shared.dialogs.hold(tab, DialogKind::Alert, "A", None, now);
+    }
+
+    shared.record_crash("bt-1");
+    shared.forget_tab("s1", "bt-2");
+    shared.clear_all();
+
+    for tab in ["bt-1", "bt-2", "bt-3"] {
+        assert_eq!(shared.dialogs.info(tab), None, "{tab}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

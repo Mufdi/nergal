@@ -13,7 +13,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("find in an aux shell", () => {
-  it("searches and scrolls the session id of the shell it was created for", async () => {
+  it("Works in an aux shell", async () => {
     const invoke = vi.fn((command: string) => Promise.resolve(command === "terminal_search" ? RESULT : "scrolled"));
     const controller = new FindController({
       sessionId: "shell:abc",

@@ -2,7 +2,7 @@ use super::focus::FocusEvent;
 use super::visibility::{Visibility, effective_visibility, focus_event_for_transition};
 
 #[test]
-fn effective_visibility_follows_desired_state_and_leases() {
+fn park_lease_follows_the_latest_desired_state() {
     assert_eq!(effective_visibility(true, 0), Visibility::Visible);
     assert_eq!(effective_visibility(false, 1), Visibility::Parked);
     assert_eq!(effective_visibility(false, 0), Visibility::Hidden);

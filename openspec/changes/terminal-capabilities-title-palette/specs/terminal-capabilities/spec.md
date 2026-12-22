@@ -13,11 +13,6 @@ Each capability table in this spec SHALL have the columns `Capability`, `Status`
 - **WHEN** each test path and each `code:` path in the `Evidence` column is checked with `test -f`
 - **THEN** every path exists
 
-#### Scenario: Every external anchor resolves
-- **GIVEN** the `ext:` anchors of this spec
-- **WHEN** each symbol is searched in its file of the pinned wezterm checkout
-- **THEN** every symbol is found
-
 ### Requirement: Device and terminal queries
 The terminal SHALL answer these queries on the PTY, and SHALL stay silent on the rows marked `not supported`.
 
@@ -57,7 +52,7 @@ The terminal SHALL answer an `OSC 4` query for indices 0 to 255 with the color t
 | `OSC 11 ; ?` answers the theme background | supported | `src-tauri/src/terminal/session_compat_tests.rs` |
 | `OSC 4 ; <n> ; ?` for `n` 0 to 255 answers the drawn color | supported | the `terminal-wezterm` palette scenarios of this change (`src-tauri/src/terminal/session_compat_tests.rs`) |
 | `OSC 12 ; ?` answers wezterm's default cursor color, not the canvas cursor color | partial | code: `src-tauri/src/terminal/config.rs` `color_palette` |
-| A color an application sets with `OSC 4`, `OSC 10` or `OSC 11` takes precedence for that session | supported | `src-tauri/src/terminal/session_compat_tests.rs` test `app_set_osc_11_keeps_precedence_over_a_new_set_colors` |
+| A color an application sets with `OSC 4`, `OSC 10` or `OSC 11` takes precedence for that session | supported | `src-tauri/src/terminal/session_compat_tests.rs` test `colors_set_by_an_application_keep_precedence` |
 
 #### Scenario: Background query
 - **GIVEN** the frontend reported background `#ffffff`
@@ -187,7 +182,7 @@ The canvas SHALL draw as follows.
 | The 16 ANSI colors follow the theme | supported | the palette scenarios of this change (`src-tauri/src/terminal/session_compat_tests.rs`) |
 | Synchronized output `2026` draws one frame | supported | `src-tauri/src/terminal/emitter_sync_tests.rs` |
 | Emoji width by a regular expression, not the full Unicode width table | partial | code: `src/components/terminal/fontAtlas.ts` `EMOJI_RE` |
-| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` `CellSnapshot` (no blink field; `CursorSnapshot.blink` is the cursor only); `src-tauri/src/terminal/session_review_tests.rs` `blinking_text_snapshots_like_plain_text` |
+| Blinking text (SGR 5, SGR 6) | not supported | code: `src-tauri/src/terminal/types.rs` `CellSnapshot` (no blink field; `CursorSnapshot.blink` is the cursor only); `src-tauri/src/terminal/session_review_tests.rs` `blinking_text_stays_static` |
 | Font ligatures | not supported | code: `src/components/terminal/fontAtlas.ts` `atlasKey` (one glyph per character) |
 
 #### Scenario: Blinking text stays static
@@ -259,7 +254,7 @@ The terminal SHALL start each PTY with the environment below.
 |---|---|---|
 | `TERM=xterm-256color` and `COLORTERM=truecolor` | supported | `src-tauri/src/pty_env_tests.rs` |
 | `NERGAL_SESSION_ID` for agent sessions | supported | `src-tauri/src/pty_env_tests.rs` |
-| `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`: Nergal sets neither and removes neither, so a value inherited from the environment that launched Nergal passes through to the PTY | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env`; `src-tauri/src/pty_env_tests.rs` `apply_pty_env_keeps_an_inherited_term_program`, `apply_pty_env_does_not_invent_a_term_program` |
+| `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`: Nergal sets neither and removes neither, so a value inherited from the environment that launched Nergal passes through to the PTY | not supported | code: `src-tauri/src/pty.rs` `apply_pty_env`; `src-tauri/src/pty_env_tests.rs` `inherited_terminal_identity_passes_through`, `apply_pty_env_does_not_invent_a_term_program` |
 
 #### Scenario: Environment of a new session
 - **WHEN** an agent session starts

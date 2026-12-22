@@ -27,7 +27,7 @@ fn live_session(ansi: &AnsiCell) -> (TerminalSession, Arc<Mutex<GridDiffer>>) {
 }
 
 #[test]
-fn a_theme_switch_re_emits_every_row_with_the_new_color() {
+fn theme_switch_re_emits_the_grid() {
     let ansi: AnsiCell = Arc::new(RwLock::new(None));
     set_ansi(&ansi, Some(palette_with_red([207, 34, 46])));
     let (mut s, differ) = live_session(&ansi);
@@ -48,7 +48,7 @@ fn a_theme_switch_re_emits_every_row_with_the_new_color() {
 }
 
 #[test]
-fn an_unchanged_palette_neither_reports_a_change_nor_re_emits() {
+fn unchanged_palette_does_not_re_emit() {
     let ansi: AnsiCell = Arc::new(RwLock::new(None));
     assert!(store_theme_palette(
         &ansi,

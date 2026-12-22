@@ -27,7 +27,7 @@ async fn act(sl: &SlEnv, args: Value) -> Value {
 }
 
 #[test]
-fn every_shortcut_id_has_exactly_one_row() {
+fn new_shortcut_without_a_row() {
     for id in shortcut_ids() {
         let rows = ACTIONS.iter().filter(|r| r.id == id).count();
         assert_eq!(
@@ -38,7 +38,7 @@ fn every_shortcut_id_has_exactly_one_row() {
 }
 
 #[test]
-fn the_table_holds_no_id_that_is_not_a_shortcut() {
+fn removed_shortcut_leaves_a_row() {
     let ids = shortcut_ids();
     for r in ACTIONS {
         assert!(
@@ -48,6 +48,50 @@ fn the_table_holds_no_id_that_is_not_a_shortcut() {
         );
     }
     assert_eq!(ACTIONS.len(), ids.len());
+}
+
+#[test]
+fn classification_table_is_complete() {
+    let ids = shortcut_ids();
+
+    for id in &ids {
+        assert_eq!(
+            ACTIONS.iter().filter(|r| r.id == id.as_str()).count(),
+            1,
+            "{id}"
+        );
+    }
+    for r in ACTIONS {
+        assert!(ids.iter().any(|id| id == r.id), "{}", r.id);
+    }
+}
+
+#[tokio::test]
+async fn palette_action_points_to_its_command() {
+    let sl = world(FREE);
+
+    let out = act(&sl, json!({"id": "command-palette"})).await;
+
+    assert_eq!(reason(&out), "not_agent_facing", "{out}");
+    assert!(
+        out["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("palette.set")
+    );
+}
+
+#[test]
+fn palette_only_action_is_classified_too() {
+    assert!(
+        shortcut_ids().contains(&"provider-status-claude".to_string()),
+        "the action has no key and lives only in the palette"
+    );
+
+    let r = row("provider-status-claude").expect("a key-less action has a row");
+
+    assert_ne!(r.class, ActionClass::Excluded);
+    assert_eq!(r.rule, ActionRule::Never);
 }
 
 #[test]
@@ -162,7 +206,7 @@ async fn ship_asks_with_free_mode_off_and_runs_without_a_dialog_in_free_mode() {
 }
 
 #[tokio::test]
-async fn close_tab_asks_unless_the_zone_is_the_panel() {
+async fn closing_a_session_tab_asks_unless_the_zone_is_the_panel() {
     let sl = world(ON);
     sl.fake()
         .script_frontend("layout.get", vec![Ok(json!({"active_session_id": "S1"}))]);
@@ -205,6 +249,16 @@ async fn excluded_frozen_and_unknown_ids_are_refused_in_the_backend() {
     );
     assert_eq!(reason(&frozen), "frozen", "{frozen}");
     assert_eq!(reason(&unknown), "unknown_action", "{unknown}");
+    assert!(sl.fake().calls_to("ui.action").is_empty());
+}
+
+#[tokio::test]
+async fn frozen_action() {
+    let sl = world(FREE);
+
+    let out = act(&sl, json!({"id": "open-clickup"})).await;
+
+    assert_eq!(reason(&out), "frozen", "{out}");
     assert!(sl.fake().calls_to("ui.action").is_empty());
 }
 

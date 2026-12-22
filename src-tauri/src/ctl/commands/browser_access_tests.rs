@@ -81,7 +81,7 @@ fn line<'a>(lines: &'a [DetailLine], label: &str) -> &'a DetailLine {
 }
 
 #[tokio::test]
-async fn an_agent_asks_and_the_user_allows() {
+async fn agent_asks_for_access_and_the_user_allows() {
     let rig = setup(ON);
     allow(&rig);
 
@@ -107,7 +107,7 @@ async fn an_agent_asks_and_the_user_allows() {
 }
 
 #[tokio::test]
-async fn the_user_denies_and_a_second_request_hits_the_cooldown() {
+async fn user_denies_the_request() {
     let rig = setup(ON);
     rig.env
         .host

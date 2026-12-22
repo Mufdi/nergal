@@ -32,7 +32,7 @@ fn env_with_free_disk(free: u64) -> (TestEnv, DaemonContext) {
 }
 
 #[tokio::test]
-async fn one_gib_free_returns_worktree_limit_and_builds_nothing() {
+async fn low_disk_space() {
     let (env, ctx) = env_with_free_disk(GIB);
 
     let err = create_worktree(

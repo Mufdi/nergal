@@ -84,7 +84,7 @@ async fn the_create_dialog_shows_an_env_shell_command_whole() {
 }
 
 #[tokio::test]
-async fn the_env_shell_arguments_show_the_command_whole() {
+async fn code_that_runs_is_never_cut() {
     let sl = world();
     let command = tail_marked(280);
 
@@ -100,13 +100,9 @@ async fn the_env_shell_arguments_show_the_command_whole() {
         .unwrap_or_default()
         .to_string();
     assert!(shown.contains(&command), "{shown}");
-}
 
-#[tokio::test]
-async fn an_env_shell_command_over_the_executing_max_is_refused_before_the_dialog() {
-    let sl = world();
-
-    let out = sl
+    let over = world();
+    let out = over
         .run(
             &session_caller("S1"),
             "workspace.set-env-shells",
@@ -115,7 +111,7 @@ async fn an_env_shell_command_over_the_executing_max_is_refused_before_the_dialo
         .await;
 
     assert_eq!(out["error"]["reason"], "invalid_args", "{out}");
-    assert!(sl.fake().confirm_prompts().is_empty());
+    assert!(over.fake().confirm_prompts().is_empty());
 }
 
 #[tokio::test]
@@ -136,7 +132,7 @@ async fn an_approve_prompt_override_past_the_maximum_is_refused_before_the_dialo
 }
 
 #[tokio::test]
-async fn a_busy_target_is_refused_before_any_dialog() {
+async fn a_busy_target_is_refused_before_the_dialog() {
     let sl = world();
     sl.session("S3", "W1", "busy");
     sl.make_live("S3", crate::agents::AgentId::claude_code());
@@ -188,7 +184,7 @@ async fn a_destructive_action_without_a_session_names_the_active_one_in_the_dial
 }
 
 #[tokio::test]
-async fn a_destructive_action_is_pinned_to_the_session_the_dialog_named() {
+async fn a_destructive_shortcut_is_pinned_to_the_session_the_dialog_named() {
     let sl = push_world();
 
     sl.run(
@@ -200,6 +196,12 @@ async fn a_destructive_action_is_pinned_to_the_session_the_dialog_named() {
 
     let sent = &sl.fake().calls_to("ui.action")[0].args;
     assert_eq!(sent["session_id"], "S3", "{sent}");
+    let lines = details_of(&sl.prompt_json(0));
+    assert_eq!(
+        detail(&lines, "Session"),
+        Some("feature-x (S3)"),
+        "{lines:?}"
+    );
 }
 
 #[tokio::test]
@@ -226,7 +228,7 @@ async fn a_destructive_action_with_a_session_names_that_session() {
 }
 
 #[tokio::test]
-async fn an_agent_cannot_move_focus_to_the_worktree_gate() {
+async fn focus_shortcut_of_the_gate_is_not_agent_facing() {
     let sl = world();
 
     let out = sl
@@ -253,7 +255,7 @@ async fn worktree_asks(extra: serde_json::Value) -> (bool, SlEnv) {
 }
 
 #[tokio::test]
-async fn create_worktree_asks_for_the_presets_that_escalate_for_that_agent() {
+async fn codex_accept_edits_asks_in_session_create_worktree() {
     for (agent, preset, asks) in [
         ("codex", "accept-edits", true),
         ("claude-code", "auto", true),
@@ -309,7 +311,7 @@ async fn create_worktree_shows_the_prompt_whole_and_refuses_one_past_the_maximum
 }
 
 #[tokio::test]
-async fn free_mode_turned_off_while_the_precheck_runs_still_asks() {
+async fn free_mode_turned_off_during_the_precheck() {
     let sl = SlEnv::new(FREE);
     sl.git_workspace("W1");
     sl.session("S1", "W1", "caller");

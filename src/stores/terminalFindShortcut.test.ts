@@ -53,10 +53,28 @@ beforeEach(() => {
 });
 
 describe("find and files bindings", () => {
-  it("gives ctrl+shift+f to terminal-find alone and moves Files to the leader", () => {
+  it("No collision", () => {
     expect(ownersOf("ctrl+shift+f")).toEqual(["terminal-find"]);
     expect(ownersOf("leader shift+f")).toEqual(["open-files"]);
     expect(ownersOf("leader f")).toEqual(["toggle-reading-mode"]);
+  });
+
+  it("Files panel via leader", () => {
+    expect(ownersOf("leader shift+f")).toEqual(["open-files"]);
+  });
+
+  it("Ctrl+Shift+F no longer opens Files", () => {
+    expect(ownersOf("ctrl+shift+f")).not.toContain("open-files");
+  });
+
+  it("Integration panel via leader", () => {
+    expect(ownersOf("leader l")).toEqual(["open-linear"]);
+    expect(ownersOf("leader c")).toEqual(["open-clickup"]);
+    expect(ownersOf("leader x")).toEqual(["open-crosssession"]);
+  });
+
+  it("Zen via leader 0", () => {
+    expect(ownersOf("leader 0")).toEqual(["expand-zen"]);
   });
 
   it("accepts leader shift+f for open-files in the keymap validator", () => {
@@ -65,21 +83,28 @@ describe("find and files bindings", () => {
 });
 
 describe("terminal-find handler", () => {
-  it("from the right panel moves the zone to the terminal and opens the center bar", () => {
+  it("Open the find bar from the terminal zone", () => {
+    press("terminal", { center: true });
+
+    expect(appStore.get(focusZoneAtom)).toBe("terminal");
+    expect(terminalMock.openTerminalFind).toHaveBeenCalledExactlyOnceWith("center");
+  });
+
+  it("Open the find bar from another zone", () => {
     press("panel", { center: true });
 
     expect(appStore.get(focusZoneAtom)).toBe("terminal");
     expect(terminalMock.openTerminalFind).toHaveBeenCalledExactlyOnceWith("center");
   });
 
-  it("from the quake zone opens the quake bar and leaves the zone", () => {
+  it("Open the find bar in the quake shell", () => {
     press("quake", { quake: true, center: true });
 
     expect(appStore.get(focusZoneAtom)).toBe("quake");
     expect(terminalMock.openTerminalFind).toHaveBeenCalledExactlyOnceWith("quake");
   });
 
-  it("with no terminal at all changes no zone and opens nothing", () => {
+  it("No terminal, no effect", () => {
     press("panel", {});
 
     expect(appStore.get(focusZoneAtom)).toBe("panel");

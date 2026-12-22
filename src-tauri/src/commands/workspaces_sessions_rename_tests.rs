@@ -61,7 +61,7 @@ fn renaming_a_claude_session_stores_the_name_disarms_the_entry_and_sends_nothing
 }
 
 #[test]
-fn renaming_a_live_idle_codex_session_pastes_the_rename_through_the_delivery_path() {
+fn manual_rename_of_a_live_codex_session_uses_paste_plus_a_separate_submit() {
     let (db, agents, mock) = (
         db_with_session("rn-codex", "codex"),
         agents(),
@@ -79,7 +79,7 @@ fn renaming_a_live_idle_codex_session_pastes_the_rename_through_the_delivery_pat
 }
 
 #[test]
-fn a_blocked_codex_rename_rearms_one_completed_entry_that_replaces_the_launch_one() {
+fn a_manual_codex_rename_that_cannot_be_delivered_becomes_pending() {
     let (db, agents, mock) = (
         db_with_session("rn-blocked", "codex"),
         agents(),

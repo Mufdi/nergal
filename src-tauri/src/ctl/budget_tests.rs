@@ -103,7 +103,7 @@ async fn over_mcp(
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_dialog_of_an_mcp_call_closes_before_the_client_gives_up() {
+async fn the_dialog_closes_before_the_client_gives_up() {
     let sl = world();
     sl.fake()
         .script_confirm(ConfirmStep::Outcome(ConfirmOutcome::TimedOut));
@@ -206,7 +206,7 @@ async fn the_cli_transport_keeps_the_full_dialog_timeout() {
 }
 
 #[test]
-fn claude_launch_never_sets_a_lower_mcp_tool_timeout_than_the_default() {
+fn claude_launch_never_lowers_a_timeout() {
     use crate::agents::AgentAdapter;
     let env = crate::agents::claude_code::ClaudeCodeAdapter::new().launch_env("s1");
 

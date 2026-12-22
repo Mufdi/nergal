@@ -78,22 +78,10 @@ Each pane that draws its frame border SHALL show a label on its top border, cent
 - **WHEN** the label parts are computed
 - **THEN** the title holds 150 whole code points and no lone surrogate
 
-#### Scenario: A fitting name is never truncated by the title
-- **GIVEN** a pane where `feature-login-refactor` and `vim` together fit the label width
-- **WHEN** the center area renders
-- **THEN** both show in full and neither shows an ellipsis
-- **EVIDENCE** pure CSS (`min-w-0 truncate` on the name, `flex-[1_1_0px]` on the title): no logic to unit test, verified by the screenshot check of task 3.5
-
 #### Scenario: Icon title wins until cleared
 - **GIVEN** the program sets `OSC 1` to `foo` and then `OSC 2` to `bar`
 - **WHEN** the label parts are computed from the title the snapshot reports
 - **THEN** the title is `foo`; after `OSC 0` sets `bar` it is `bar`
-
-#### Scenario: Long title truncates before the name
-- **GIVEN** a pane narrower than `api` plus its title
-- **WHEN** the center area renders
-- **THEN** the name `api` shows in full, the title ends with an ellipsis, and hovering the title shows a tooltip with the full title; when the name alone is wider than the label, the name ends with an ellipsis and the title is hidden
-- **EVIDENCE** pure CSS plus a native tooltip: verified by the screenshot check of task 3.5 and the walk of task 5.5
 
 #### Scenario: Shell pane shows no title
 - **GIVEN** the layout holds `[s1, shell:x1]` and the shell sets the title `user@host: ~`

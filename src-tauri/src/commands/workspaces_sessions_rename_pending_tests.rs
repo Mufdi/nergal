@@ -60,7 +60,7 @@ fn renaming_a_codex_session_that_is_not_live_marks_the_rename_pending() {
 }
 
 #[test]
-fn renaming_a_claude_session_that_is_not_live_does_not_mark_anything() {
+fn claude_code_sessions_never_set_the_flag() {
     let (db, agents, mock) = (
         db_with_session("rp-cc", "claude-code"),
         agents(),
@@ -73,7 +73,7 @@ fn renaming_a_claude_session_that_is_not_live_does_not_mark_anything() {
 }
 
 #[test]
-fn a_second_rename_while_pending_keeps_it_pending_with_the_latest_name() {
+fn a_later_manual_rename_while_pending_keeps_it_pending_with_the_latest_name() {
     let (db, agents, mock) = (
         db_with_session("rp-twice", "codex"),
         agents(),
@@ -127,7 +127,7 @@ fn a_delivered_rename_of_a_live_codex_session_leaves_nothing_pending() {
 }
 
 #[test]
-fn a_delivered_manual_rename_clears_a_flag_that_was_already_pending() {
+fn a_manual_rename_removes_the_pending_rename() {
     let (db, agents, mock) = (
         db_with_session("rp-clears", "codex"),
         agents(),
@@ -138,10 +138,12 @@ fn a_delivered_manual_rename_clears_a_flag_that_was_already_pending() {
         .set_codex_rename_pending("rp-clears", true)
         .unwrap();
     agents.mark_live("rp-clears", "pty-1");
+    agents.arm_launch_rename("rp-clears", "pty-1");
 
     rename_session_inner(&db, &mock, &agents, "rp-clears", "now").unwrap();
     mock.settle(true);
 
     assert!(!flag(&db, "rp-clears"));
+    assert!(!agents.launch_renames.contains_key("rp-clears"));
     clear_in_flight("rp-clears");
 }

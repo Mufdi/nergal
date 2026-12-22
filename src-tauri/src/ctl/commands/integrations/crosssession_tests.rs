@@ -162,6 +162,29 @@ async fn mcp_stays_scoped() {
 }
 
 #[tokio::test]
+async fn ctl_reads_what_mcp_does_not() {
+    let ig = world(ON, true, 4);
+    ig.seed_thread("T-BC", "B", "C");
+    let request = JsonRpcRequest {
+        id: Some(json!(1)),
+        method: "tools/call".into(),
+        params: json!({"name": "list_threads", "arguments": {}}),
+    };
+
+    let over_mcp = dispatch(&ig.gf.env.ctx, Some("A"), true, &request).await;
+    let over_ctl = ig
+        .run(&caller("A"), "crosssession.threads", json!({}))
+        .await;
+
+    let scoped = serde_json::to_string(&over_mcp).unwrap();
+    assert!(!scoped.contains("T-BC"), "{scoped}");
+    assert!(
+        over_ctl["result"].to_string().contains("T-BC"),
+        "{over_ctl}"
+    );
+}
+
+#[tokio::test]
 async fn mark_seen_leaves_the_agent_delivery_alone() {
     let ig = world(ON, true, 4);
     ig.seed_thread("T1", "A", "B");

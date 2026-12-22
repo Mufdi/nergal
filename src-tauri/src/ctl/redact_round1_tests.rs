@@ -104,7 +104,7 @@ fn harmless_words_ending_in_key_are_left_alone() {
 }
 
 #[test]
-fn the_dialog_masks_a_secret_inside_an_array_argument() {
+fn a_secret_inside_an_array_argument_is_masked() {
     let out = mask_for_dialog(
         "linear.comment",
         &json!({"items": [{"api_key": "sk-leak", "ok": 1}, [{"token": "t-leak"}]]}),
@@ -121,7 +121,7 @@ fn the_dialog_masks_a_secret_inside_an_array_argument() {
 }
 
 #[test]
-fn a_project_path_that_looks_like_a_secret_name_is_not_masked() {
+fn a_project_path_is_not_a_secret_name() {
     let tree = json!({
         "agent_overrides": {"/work/api-key-service": "codex"},
         "keymap_overrides": {"open-git": "ctrl+alt+y"},

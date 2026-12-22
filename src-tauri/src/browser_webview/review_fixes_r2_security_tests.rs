@@ -143,18 +143,56 @@ fn the_sink_emits_the_first_event_and_flushes_the_last_of_a_burst() {
     assert_eq!(urls, ["https://a.test/0", "https://a.test/19"]);
 }
 
+#[test]
+fn a_page_that_rewrites_its_title_in_a_loop_does_not_flood_the_ui() {
+    let rig = rig();
+    assert!(rig.open("s1", "bt-1").is_ok());
+    let sink = ChildEventSink::with_interval(rig.env.clone(), Duration::from_millis(100));
+    let final_title = "z".repeat(600);
+
+    for step in 0..1000 {
+        let title = if step == 999 {
+            final_title.clone()
+        } else {
+            format!("title {step}")
+        };
+        sink.on_page_event(titled("bt-1", &title));
+    }
+    std::thread::sleep(Duration::from_millis(400));
+
+    let events = rig.emitter.events_named("browser:page-event");
+    assert!(events.len() <= 2, "{} events", events.len());
+    let last_title = events.last().unwrap()["title"].as_str().unwrap();
+    assert_eq!(last_title.chars().count(), MAX_TITLE_CHARS);
+    assert!(last_title.chars().all(|c| c == 'z'));
+}
+
 fn dev() -> Url {
     Url::parse("http://localhost:1420").unwrap()
 }
 
 #[test]
-fn the_main_frame_refuses_data_and_blob_but_a_subframe_loads_them() {
+fn the_main_frame_refuses_data_and_blob_documents() {
+    let crash = Url::parse(&crash_page_url()).unwrap();
     for raw in ["data:text/html,fake-login", "blob:https://a.test/x"] {
         let target = Url::parse(raw).unwrap();
         assert!(
             !allow_navigation_in(&target, Some(&dev()), true, FrameKind::Main),
             "{raw} in the main frame"
         );
+    }
+    assert!(allow_navigation_in(
+        &crash,
+        Some(&dev()),
+        true,
+        FrameKind::Main
+    ));
+}
+
+#[test]
+fn a_subframe_loads_data_and_blob_documents() {
+    for raw in ["data:text/html,fake-login", "blob:https://a.test/x"] {
+        let target = Url::parse(raw).unwrap();
         assert!(
             allow_navigation_in(&target, Some(&dev()), true, FrameKind::Sub),
             "{raw} in a subframe"

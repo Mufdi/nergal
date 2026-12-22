@@ -80,7 +80,7 @@ describe("linkAtCell", () => {
   const first = "xx https://a.test/ab";
   const second = "cdefgh";
 
-  it("joins a wrapped chain into one URL with a span on each row", () => {
+  it("Wrapped URL joins both rows", () => {
     const grid = [rowOf(first, 20), rowOf(second, 20)];
     const match = linkAtCell(grid, [true, false], 1, 2);
     expect(match).toEqual({
@@ -93,7 +93,7 @@ describe("linkAtCell", () => {
     });
   });
 
-  it("keeps an unwrapped pair apart", () => {
+  it("Unwrapped neighbor rows are not joined", () => {
     const grid = [rowOf(first, 20), rowOf(second, 20)];
     expect(linkAtCell(grid, [false, false], 0, 5)?.text).toBe("https://a.test/ab");
     expect(linkAtCell(grid, [false, false], 1, 2)).toBeNull();
@@ -102,10 +102,49 @@ describe("linkAtCell", () => {
   it.each([
     ["wide cell with an empty continuation", "✅ https://a.test"],
     ["surrogate-pair cell", "🚀 https://a.test"],
-  ])("starts the span at column 3 after a %s", (_label, text) => {
+  ])("A link after an emoji lines up: starts the span at column 3 after a %s", (_label, text) => {
     const grid = [rowOf(text, 30)];
     const match = linkAtCell(grid, [false], 0, 8);
     expect(match?.spans).toEqual([{ row: 0, startCol: 3, endCol: 16 }]);
     expect(match?.text).toBe("https://a.test");
+  });
+});
+
+describe("path candidate scenarios", () => {
+  const oneRow = (text: string) => [rowOf(text, text.length + 4)];
+
+  it("Bracketed route path", () => {
+    const text = "app/[slug]/page.tsx:12";
+    const match = linkAtCell(oneRow(text), [false], 0, text.indexOf("page"));
+    expect(match?.text).toBe(text);
+    expect(match?.spans).toEqual([{ row: 0, startCol: 0, endCol: text.length - 1 }]);
+  });
+
+  it("Bare name with a line", () => {
+    const text = "main.rs:42";
+    const match = linkAtCell(oneRow(text), [false], 0, 2);
+    expect(match).toMatchObject({ kind: "path", text });
+    expect(match?.spans).toEqual([{ row: 0, startCol: 0, endCol: text.length - 1 }]);
+  });
+
+  it("Overlong candidate", () => {
+    const text = "a/".repeat(2500);
+    expect(text).toHaveLength(5000);
+    expect(detectLinks(text)).toEqual([]);
+    expect(linkAtCell(oneRow(text), [false], 0, 10)).toBeNull();
+  });
+
+  it("Trailing punctuation is not part of the path", () => {
+    for (const [text, expected] of [
+      ["src/foo.ts:42,", "src/foo.ts:42"],
+      ["(src/foo.ts)", "src/foo.ts"],
+      ["'src/foo.ts'", "src/foo.ts"],
+    ]) {
+      const col = text.indexOf("foo");
+      const match = linkAtCell(oneRow(text), [false], 0, col);
+      expect(match?.text).toBe(expected);
+      const start = text.indexOf(expected);
+      expect(match?.spans).toEqual([{ row: 0, startCol: start, endCol: start + expected.length - 1 }]);
+    }
   });
 });

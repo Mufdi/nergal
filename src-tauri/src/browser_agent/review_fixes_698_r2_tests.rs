@@ -193,7 +193,7 @@ async fn an_upload_over_the_session_budget_is_invalid_args_naming_the_limit() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_load_wait_returns_the_dialog_the_new_page_raises() {
+async fn a_dialog_raised_during_a_wait() {
     let engine = engine_rig();
     let shared = engine.fake.shared_arc();
     tokio::spawn(async move {

@@ -51,6 +51,26 @@ fn fixture(branches: &[&str]) -> Fixture {
 }
 
 #[test]
+fn same_second_opens_do_not_collide() {
+    let fx = fixture(&["nergal/a-1", "nergal/b-1"]);
+
+    let first = open_branch_session_core(&fx.db, "WORKSPACE1", "nergal/a-1", 1_700_000_000, vec![])
+        .unwrap()
+        .0;
+    let second =
+        open_branch_session_core(&fx.db, "WORKSPACE1", "nergal/b-1", 1_700_000_000, vec![])
+            .unwrap()
+            .0;
+
+    assert_ne!(first.id, second.id);
+    let db = fx.db.lock().unwrap();
+    let stored_first = db.find_session(&first.id).unwrap().unwrap();
+    let stored_second = db.find_session(&second.id).unwrap().unwrap();
+    assert_eq!(stored_first.worktree_branch.as_deref(), Some("nergal/a-1"));
+    assert_eq!(stored_second.worktree_branch.as_deref(), Some("nergal/b-1"));
+}
+
+#[test]
 fn two_opens_in_one_second_get_distinct_sessions() {
     let fx = fixture(&["nergal/a", "nergal/b"]);
 

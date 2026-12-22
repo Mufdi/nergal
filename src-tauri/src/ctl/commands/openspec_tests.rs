@@ -129,7 +129,7 @@ async fn traversal_in_the_change_name() {
 }
 
 #[tokio::test]
-async fn override_directory_points_into_nergals_config() {
+async fn override_directory_points_into_nergal_s_config() {
     let (gf, _repo) = setup(FREE);
     let config_file = gf.dirs.config_dir.join("config.json");
     std::fs::write(&config_file, "{}").unwrap();

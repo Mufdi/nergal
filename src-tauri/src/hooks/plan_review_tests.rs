@@ -139,7 +139,7 @@ fn reviewed_slot_lifecycle() {
 }
 
 #[test]
-fn browsing_a_plan_keeps_the_review_plan_after_the_hook() {
+fn loading_another_plan_keeps_the_review_plan() {
     let fx = fixture();
     let fifo = fx.fifo("plan-1.fifo");
     let other = fx.dir.path().join("plans").join("other.md");

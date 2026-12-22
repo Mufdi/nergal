@@ -21,6 +21,18 @@ fn a_handled_new_window_emits_no_event() {
 }
 
 #[test]
+fn link_that_opens_a_new_window() {
+    let rig = rig();
+    assert_eq!(rig.open("s1", "bt-1"), Ok(OpenOutcome::Created));
+
+    rig.host.fire_new_window("bt-1", POPUP);
+
+    let events = rig.emitter.events_named("browser:new-window");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["url"], POPUP);
+}
+
+#[test]
 fn an_unhandled_new_window_opens_a_nergal_tab() {
     let rig = rig();
     assert_eq!(rig.open("s1", "bt-1"), Ok(OpenOutcome::Created));

@@ -95,7 +95,7 @@ fn a_whole_text_argument_is_a_length_placeholder_in_the_dialog_body() {
 }
 
 #[test]
-fn settings_leaves_with_a_secret_name_are_masked() {
+fn a_config_field_with_a_secret_name_is_masked() {
     let tree = json!({
         "panel_glow": true,
         "webhook_secret": "s3cr3t",

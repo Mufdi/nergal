@@ -89,7 +89,7 @@ describe("pickCurrent", () => {
     expect(pickCurrent(matches, 0, 5)).toBe(0);
   });
 
-  it("picks the newest match at the live bottom when all matches are in history", () => {
+  it("Current match at the live bottom", () => {
     expect(pickCurrent(matches, 200, 5)).toBe(2);
   });
 });
@@ -106,7 +106,7 @@ describe("findTarget", () => {
 });
 
 describe("shouldFocusTextarea", () => {
-  it("lets a forced focus through a focused bar and blocks a plain one", () => {
+  it("Open from another zone keeps the input focus", () => {
     expect(shouldFocusTextarea({ ownsFocus: true, force: true })).toBe(true);
     expect(shouldFocusTextarea({ ownsFocus: true, force: false })).toBe(false);
     expect(shouldFocusTextarea({ ownsFocus: false, force: false })).toBe(true);

@@ -15,7 +15,7 @@ fn pending_issue(c: &Coverage) -> Option<&'static str> {
 }
 
 #[test]
-fn no_ledger_entry_is_pending_for_this_sub_issue() {
+fn no_pending_entry_for_this_sub_issue() {
     for (name, c) in TAURI_COMMANDS.iter().chain(SHORTCUT_ACTIONS.iter()) {
         assert_ne!(
             pending_issue(c),
@@ -26,7 +26,7 @@ fn no_ledger_entry_is_pending_for_this_sub_issue() {
 }
 
 #[test]
-fn session_and_workspace_commands_map_to_their_ctl_commands() {
+fn session_and_workspace_commands_are_covered() {
     let expected = [
         ("create_workspace", "workspace.create"),
         ("delete_session", "session.delete"),
@@ -94,7 +94,7 @@ fn the_cross_session_commands_are_resolved() {
 }
 
 #[test]
-fn every_pending_entry_names_another_sub_issue() {
+fn re_tag_keeps_a_reason() {
     for (name, c) in TAURI_COMMANDS.iter().chain(SHORTCUT_ACTIONS.iter()) {
         if let Some(issue) = pending_issue(c) {
             assert!(

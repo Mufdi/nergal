@@ -12,7 +12,7 @@ fn two_sessions() -> (Gf, std::path::PathBuf, std::path::PathBuf) {
 }
 
 #[test]
-fn default_to_the_callers_own_session() {
+fn default_to_the_caller_s_own_session() {
     let (gf, _, w1) = two_sessions();
 
     let resolved = resolve_session(&gf.env.ctx, &caller("S1"), &json!({})).unwrap();

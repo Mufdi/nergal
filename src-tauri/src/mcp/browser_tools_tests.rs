@@ -13,7 +13,7 @@ use crate::browser_agent::fake_host::{
 };
 use crate::browser_agent::hooks::BrowserAgentHooks;
 use crate::browser_agent::host::{BrowserAgentHost, HostError};
-use crate::browser_agent::stop::apply_tick;
+use crate::browser_agent::stop::{apply_tick, stop_all_active};
 use crate::browser_agent::tabs::{MirrorTab, Render};
 use crate::browser_webview::hooks::ChildHooks;
 use crate::browser_webview::host::HistoryAction;
@@ -103,7 +103,7 @@ async fn an_unidentified_caller_gets_the_existing_json_rpc_error() {
 }
 
 #[tokio::test]
-async fn a_disabled_mcp_server_returns_mcp_disabled() {
+async fn mcp_server_disabled() {
     let rig = rig_on();
 
     let response = rig
@@ -192,6 +192,26 @@ async fn tabs_open_without_a_url_and_close_or_switch_without_a_tab_id_are_invali
 }
 
 #[tokio::test]
+async fn open_needs_a_url() {
+    let rig = rig_on();
+
+    let reply = rig.tool("browser_tabs", json!({"action": "open"})).await;
+
+    assert_eq!(reply.reason(), "invalid_args");
+    assert!(navigates(&rig).is_empty(), "{:?}", rig.fake.log());
+}
+
+#[tokio::test]
+async fn no_tab_and_no_navigate() {
+    let rig = rig();
+    rig.fake.set_on("s1", true);
+
+    let reply = rig.tool("browser_click", json!({"ref": "e1"})).await;
+
+    assert_eq!(reply.reason(), "no_browser_tab");
+}
+
+#[tokio::test]
 async fn every_failure_is_an_error_result_with_reason_message_and_hint() {
     let rig = rig_on();
 
@@ -249,7 +269,7 @@ async fn no_approval_of_any_kind_while_on() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn navigate_waits_for_a_load_that_finishes_after_it_started() {
+async fn navigate_returns_the_loaded_page() {
     let rig = rig_on();
     rig.fake.set_load(Load::After(Duration::from_millis(300)));
     rig.fake.set_loaded_title("Fixture");
@@ -269,7 +289,7 @@ async fn navigate_waits_for_a_load_that_finishes_after_it_started() {
 }
 
 #[tokio::test]
-async fn history_back_forward_and_reload_drive_the_page_in_order() {
+async fn history_moves_the_page() {
     let rig = rig_on();
     rig.fake.script_history_urls(&[
         "http://localhost:8765/a",
@@ -393,7 +413,7 @@ async fn a_new_tab_from_navigate_becomes_the_target_of_the_next_tool() {
 }
 
 #[tokio::test]
-async fn switch_changes_the_target_and_never_the_tab_the_user_views() {
+async fn switch_changes_the_target_only() {
     let rig = rig_on();
     rig.fake
         .add_tab("s1", "bt-3", "http://localhost:3000/", "Three", false);
@@ -519,7 +539,7 @@ async fn a_frontend_reload_clears_the_mirror_and_no_webview_is_created() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_closed_browser_panel_gets_a_live_parked_page_and_a_lease_that_only_the_tick_releases() {
+async fn browser_panel_closed() {
     let rig = rig();
     rig.fake.set_on("s1", true);
 
@@ -615,7 +635,7 @@ async fn on_wayland_a_page_that_stops_answering_gets_the_minimized_hint_appended
 }
 
 #[tokio::test]
-async fn a_popup_opened_while_the_agent_acts_becomes_its_tab() {
+async fn popup_opened_by_the_agent_becomes_its_tab() {
     let rig = rig_on();
     let emitter = Arc::new(RecordingEmitter::default());
     let hooks = Arc::new(BrowserAgentHooks::new(
@@ -659,7 +679,7 @@ async fn a_popup_opened_while_the_agent_acts_becomes_its_tab() {
 }
 
 #[tokio::test]
-async fn a_popup_opened_by_the_user_takes_the_user_path() {
+async fn popup_opened_by_the_user_stays_the_user_s() {
     let rig = rig_on();
     let emitter = Arc::new(RecordingEmitter::default());
     let hooks = BrowserAgentHooks::new(rig.fake.shared_arc(), emitter.clone());
@@ -672,7 +692,7 @@ async fn a_popup_opened_by_the_user_takes_the_user_path() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_second_call_waits_for_the_first_and_returns_busy_after_five_seconds() {
+async fn busy_after_the_wait() {
     let rig = rig_on();
     rig.fake.set_load(Load::After(secs(8)));
 
@@ -695,7 +715,7 @@ async fn a_second_call_waits_for_the_first_and_returns_busy_after_five_seconds()
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_second_call_that_waits_runs_after_the_first_finishes() {
+async fn second_call_waits() {
     let rig = rig_on();
     rig.fake.set_load(Load::After(secs(2)));
     rig.fake.script(ScriptedCall::json(&snapshot_raw()));
@@ -719,7 +739,7 @@ async fn a_second_call_that_waits_runs_after_the_first_finishes() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_page_that_does_not_answer_returns_page_unresponsive_after_ten_seconds() {
+async fn page_does_not_answer() {
     let rig = rig_on();
     rig.fake.script(ScriptedCall::hangs());
 
@@ -759,6 +779,14 @@ async fn stop_with(how: impl Fn(&Rig)) {
 #[tokio::test(start_paused = true)]
 async fn stop_from_the_chip_ends_a_running_action() {
     stop_with(|rig| rig.fake.revoke("s1")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_from_another_application() {
+    stop_with(|rig| {
+        stop_all_active(&*rig.fake, tokio_now());
+    })
+    .await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -976,7 +1004,7 @@ async fn a_new_tab_is_the_acting_tab_before_its_load_is_awaited() {
 }
 
 #[tokio::test]
-async fn a_click_type_and_press_key_run_never_touches_focus() {
+async fn the_host_keeps_keyboard_focus() {
     let rig = rig_on();
 
     rig.tool("browser_click", json!({"ref": "e1"})).await;
@@ -1108,7 +1136,7 @@ fn no_eval_or_approval_tool_exists() {
 }
 
 #[tokio::test]
-async fn a_codex_auto_caller_reaches_ctl_with_browser_access_set_and_gets_the_dialog() {
+async fn agent_asks_through_the_ctl_tool() {
     let rig = rig();
     rig.env.seed_workspace("W1");
     rig.env.seed_session("s1", "W1", "api-fix");
@@ -1136,7 +1164,7 @@ async fn a_codex_auto_caller_reaches_ctl_with_browser_access_set_and_gets_the_di
 }
 
 #[test]
-fn tool_definitions_after_ctl_help_carry_the_browser_tools() {
+fn tools_list_carries_the_eighteen_tools() {
     let names: Vec<String> = super::tool_definitions()
         .iter()
         .map(|tool| tool["name"].as_str().unwrap_or_default().to_string())

@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn an_attribute_only_change_re_emits_only_its_row() {
+    fn attribute_only_change_re_emits_the_row() {
         let mut differ = GridDiffer::new();
         differ.compute_update("s1", &snapshot(vec![row("A", 3), row("b", 3)], 0));
         let mut next = snapshot(vec![row("A", 3), row("b", 3)], 0);
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn an_underline_color_change_re_emits_its_row() {
+    fn underline_color_change_re_emits_the_row() {
         let mut differ = GridDiffer::new();
         let mut first = snapshot(vec![row("A", 3)], 0);
         first.rows[0][0].underline = true;
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wrapped_flag_flip_alone_re_emits_its_row() {
+    fn flag_change_alone_re_sends_the_row() {
         let mut differ = GridDiffer::new();
         let mut snap = snapshot(vec![row("abc", 5), row("d", 5)], 0);
         snap.wrapped = vec![false, false];

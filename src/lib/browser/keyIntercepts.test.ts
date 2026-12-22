@@ -141,6 +141,17 @@ describe("buildIntercepts", () => {
   });
 });
 
+describe("Ctrl+Shift+0", () => {
+  it("Ctrl+Shift+0 reaches the page filter as the mode toggle", () => {
+    expect(browserChildKeyAction("ctrl+shift+0")).toBe("ToggleMode");
+    expect(kindOf(buildIntercepts(REGISTRY, {}), { ctrl: true, shift: true, code: "Digit0" })).toBe("action");
+  });
+
+  it("Ctrl+L from inside the page", () => {
+    expect(kindOf(buildIntercepts(REGISTRY, {}), { ctrl: true, code: "KeyL" })).toBe("move");
+  });
+});
+
 describe("browserChildKeyAction", () => {
   it("Browser chords map to browser actions", () => {
     expect(browserChildKeyAction("ctrl+w")).toBe("CloseTab");

@@ -23,7 +23,7 @@ fn skill_file(target: &SkillTarget) -> std::path::PathBuf {
 }
 
 #[test]
-fn enabling_writes_the_skill_with_frontmatter_and_the_marker_to_both_directories() {
+fn install_on_enable() {
     let tmp = tempfile::tempdir().unwrap();
     let t = targets(tmp.path());
 
@@ -79,7 +79,7 @@ fn a_stale_marked_file_is_rewritten() {
 }
 
 #[test]
-fn disabling_removes_the_file_and_the_empty_folder_it_leaves() {
+fn remove_on_disable() {
     let tmp = tempfile::tempdir().unwrap();
     let t = targets(tmp.path());
     sync_both(&t, true);
@@ -108,7 +108,7 @@ fn disabling_when_nothing_is_installed_is_unchanged() {
 }
 
 #[test]
-fn a_file_without_the_marker_is_kept_on_disable_and_on_enable() {
+fn a_file_the_user_wrote_is_kept() {
     let tmp = tempfile::tempdir().unwrap();
     let t = target(tmp.path(), "skills");
     std::fs::create_dir_all(t.dir.join("nergal")).unwrap();
@@ -146,7 +146,7 @@ fn removal_leaves_other_files_of_the_folder_alone() {
 }
 
 #[test]
-fn one_directory_failing_does_not_stop_the_other() {
+fn one_directory_fails() {
     let tmp = tempfile::tempdir().unwrap();
     let blocker = tmp.path().join("codex-skills");
     std::fs::write(&blocker, "a file where the directory should be").unwrap();
@@ -161,6 +161,24 @@ fn one_directory_failing_does_not_stop_the_other() {
         report.codex
     );
     assert!(skill_file(&t.claude).exists());
+}
+
+#[test]
+fn codex_gets_the_skill_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let t = resolve_targets(&home, None);
+
+    sync_both(&t, true);
+
+    assert_eq!(
+        std::fs::read_to_string(home.join(".agents/skills/nergal/SKILL.md")).unwrap(),
+        SKILL_TEXT
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join(".claude/skills/nergal/SKILL.md")).unwrap(),
+        SKILL_TEXT
+    );
 }
 
 #[test]
@@ -179,6 +197,23 @@ fn the_claude_directory_follows_the_config_dir_override() {
 }
 
 #[test]
+fn startup_removes_a_stale_skill() {
+    let tmp = tempfile::tempdir().unwrap();
+    let t = targets(tmp.path());
+    std::fs::create_dir_all(t.claude.dir.join("nergal")).unwrap();
+    std::fs::write(
+        skill_file(&t.claude),
+        format!("---\nname: nergal\n---\n{MARKER}\nold\n"),
+    )
+    .unwrap();
+
+    let report = sync_both(&t, false);
+
+    assert_eq!(report.claude, SkillOutcome::Removed);
+    assert!(!skill_file(&t.claude).exists());
+}
+
+#[test]
 fn startup_reconcile_installs_when_on_and_removes_a_stale_marked_file_when_off() {
     let tmp = tempfile::tempdir().unwrap();
     let t = targets(tmp.path());
@@ -192,7 +227,7 @@ fn startup_reconcile_installs_when_on_and_removes_a_stale_marked_file_when_off()
 }
 
 #[test]
-fn the_embedded_text_is_current() {
+fn skill_text_is_current() {
     assert!(SKILL_TEXT.starts_with("---\n"));
     assert!(SKILL_TEXT.contains(MARKER));
     assert!(SKILL_TEXT.contains("nergal ctl help --json"));

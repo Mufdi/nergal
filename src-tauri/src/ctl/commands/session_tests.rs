@@ -74,7 +74,7 @@ fn defer(env: &TestEnv, id: &str) {
 }
 
 #[tokio::test]
-async fn list_filters_by_workspace() {
+async fn filter_by_workspace() {
     let env = env();
     env.host
         .script_frontend("session.tabs", vec![tabs(&["T1"])]);
@@ -83,16 +83,16 @@ async fn list_filters_by_workspace() {
         .await
         .unwrap();
 
-    let ids: Vec<String> = items(&v)
+    let mut ids: Vec<String> = items(&v)
         .iter()
         .map(|s| s["id"].as_str().unwrap_or_default().to_string())
         .collect();
-    assert!(ids.contains(&"T1".to_string()));
-    assert!(!ids.contains(&"T2".to_string()));
+    ids.sort();
+    assert_eq!(ids, vec!["S1".to_string(), "T1".to_string()]);
 }
 
 #[tokio::test]
-async fn list_without_a_ready_webview_leaves_is_open_null_and_never_calls_it() {
+async fn listing_without_a_ready_webview() {
     let env = env();
     env.host.set_ready(false);
 
@@ -104,7 +104,7 @@ async fn list_without_a_ready_webview_leaves_is_open_null_and_never_calls_it() {
 }
 
 #[tokio::test]
-async fn list_when_the_webview_does_not_answer_leaves_is_open_null() {
+async fn listing_when_the_webview_does_not_answer() {
     for failure in [timeout(), Err(CtlError::new("frontend_error", "boom"))] {
         let env = env();
         env.host.script_frontend("session.tabs", vec![failure]);
@@ -191,16 +191,24 @@ async fn an_identified_caller_without_a_workspace_uses_its_own() {
 }
 
 #[tokio::test]
-async fn create_builds_queues_the_prompt_and_activates_once() {
+async fn create_and_tell_it_what_to_do() {
     let env = env();
     env.host
         .script_frontend("session.activate-new", vec![Ok(json!({}))]);
 
-    let v = create_worktree(&env.ctx, &session_caller(), &create_args(json!({})))
-        .await
-        .unwrap();
+    let v = create_worktree(
+        &env.ctx,
+        &session_caller(),
+        &create_args(json!({"branch_name": "parser-tests"})),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(env.host.build_calls()[0].prompt, "do it");
+    assert_eq!(
+        env.host.build_calls()[0].branch_name.as_deref(),
+        Some("parser-tests")
+    );
     let activations = env.host.calls_to("session.activate-new");
     assert_eq!(activations.len(), 1);
     assert_eq!(activations[0].args["kind"], "create");
@@ -209,7 +217,7 @@ async fn create_builds_queues_the_prompt_and_activates_once() {
 }
 
 #[tokio::test]
-async fn the_worktree_cap_returns_worktree_limit_without_building() {
+async fn worktree_cap_reached() {
     let env = env_with(Config {
         agent_control: ON,
         agent_spawned_worktrees: AgentWorktreesConfig {
@@ -229,7 +237,7 @@ async fn the_worktree_cap_returns_worktree_limit_without_building() {
 }
 
 #[tokio::test]
-async fn the_seventh_create_in_a_minute_is_rate_limited() {
+async fn spawn_rate_limit() {
     let env = env();
     env.host.script_frontend(
         "session.activate-new",
@@ -267,7 +275,7 @@ async fn the_executor_never_asks_for_confirmation() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn two_failed_activations_report_a_deferred_session() {
+async fn activation_fails_after_the_build() {
     let env = env();
     env.host
         .script_frontend("session.activate-new", vec![timeout(), timeout()]);
@@ -318,7 +326,7 @@ async fn opening_an_unknown_session_fails_without_a_frontend_call() {
 }
 
 #[tokio::test]
-async fn opening_an_inactive_session_calls_session_open_once() {
+async fn open_an_inactive_session() {
     let env = env();
     env.host
         .script_frontend("session.open", vec![Ok(json!({}))]);
@@ -331,7 +339,7 @@ async fn opening_an_inactive_session_calls_session_open_once() {
 }
 
 #[tokio::test]
-async fn opening_a_deferred_session_activates_it_as_new() {
+async fn open_a_session_whose_activation_is_deferred() {
     let env = env();
     env.seed_session("D1", "W1", "deferred");
     defer(&env, "D1");
@@ -348,7 +356,7 @@ async fn opening_a_deferred_session_activates_it_as_new() {
 }
 
 #[tokio::test]
-async fn a_deferred_session_stays_queued_while_the_webview_is_not_ready() {
+async fn deferred_session_opened_while_the_webview_is_not_ready() {
     let env = env();
     env.seed_session("D1", "W1", "deferred");
     defer(&env, "D1");
@@ -433,7 +441,7 @@ async fn a_not_ready_webview_takes_nothing_from_the_queue() {
 }
 
 #[tokio::test]
-async fn closing_a_session_without_a_tab_is_not_open() {
+async fn close_a_session_without_a_tab() {
     let env = env();
     env.host.script_frontend("session.tabs", vec![tabs(&[])]);
 

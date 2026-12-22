@@ -30,6 +30,15 @@ describe("captureFocus", () => {
     expect(find.focus).toHaveBeenCalledTimes(1);
   });
 
+  it("Toast keeps the focus where it was", () => {
+    const terminal = element("terminal");
+    const find = element("find");
+    captureFocus({ activeElement: terminal.el })();
+    captureFocus({ activeElement: find.el })();
+    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(find.focus).toHaveBeenCalledTimes(1);
+  });
+
   it("returns a no-op over the body or any other element", () => {
     const body = element("other");
     captureFocus({ activeElement: body.el })();

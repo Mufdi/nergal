@@ -173,7 +173,7 @@ fn the_kill_switch_leaves_every_legacy_key_unchanged_after_a_push() {
 }
 
 #[test]
-fn keypad_navigation_keys_with_num_lock_off_send_the_navigation_bytes_in_every_context() {
+fn keypad_navigation_key_with_num_lock_off() {
     let cases: [(&str, &str); 2] = [("Numpad1", "End"), ("Numpad8", "ArrowUp")];
     let wants: [&[u8]; 2] = [b"\x1b[F", b"\x1b[A"];
     let mut failures = Vec::new();
@@ -186,6 +186,7 @@ fn keypad_navigation_keys_with_num_lock_off_send_the_navigation_bytes_in_every_c
         }
     }
     assert_eq!(failures, Vec::<String>::new());
+    assert_eq!(press(b"\x1b[>9u", &ev("Numpad5", "Clear", "")), b"");
 }
 
 #[test]
@@ -198,7 +199,7 @@ fn flags_that_hold_neither_disambiguate_nor_all_keys_behave_like_flags_zero() {
 }
 
 #[test]
-fn flags_3_write_ctrl_enter_exactly_once() {
+fn flag_2_gives_presses_only() {
     assert_eq!(
         press(b"\x1b[>3u", &ev("Enter", "Enter", "c")),
         b"\x1b[13;5u"
@@ -206,7 +207,7 @@ fn flags_3_write_ctrl_enter_exactly_once() {
 }
 
 #[test]
-fn ctrl_backspace_deletes_a_word_again_after_the_push_is_popped() {
+fn flags_return_to_zero() {
     assert_eq!(
         press(b"\x1b[>5u\x1b[<u", &ev("Backspace", "Backspace", "c")),
         b"\x17"
@@ -214,7 +215,7 @@ fn ctrl_backspace_deletes_a_word_again_after_the_push_is_popped() {
 }
 
 #[test]
-fn keys_pressed_in_order_reach_the_sink_in_order_while_kitty_keys_are_active() {
+fn text_then_shift_enter_then_text() {
     let (mut s, sink) = session_with(b"\x1b[>5u", NergalTerminalConfig::new());
     for (code, key, mods) in [
         ("KeyH", "h", ""),
@@ -228,7 +229,7 @@ fn keys_pressed_in_order_reach_the_sink_in_order_while_kitty_keys_are_active() {
 }
 
 #[test]
-fn modify_other_keys_never_rewrites_text_once_the_agent_pushed_kitty_flags() {
+fn shift_space_and_shift_accented_text_under_both_modes() {
     let (mut s, sink) = session_with(b"\x1b[>4;2m\x1b[>5u", NergalTerminalConfig::new());
     s.key_down(&ev("Space", " ", "s")).unwrap();
     s.key_down(&ev("Semicolon", "É", "s")).unwrap();
@@ -290,7 +291,7 @@ fn mok_failures(column: usize) -> Vec<String> {
 }
 
 #[test]
-fn modify_other_keys_alone_still_encodes_chords_when_kitty_is_not_involved() {
+fn modifyotherkeys_without_kitty_is_untouched() {
     assert_eq!(mok_failures(0), Vec::<String>::new());
 }
 
@@ -300,28 +301,28 @@ fn while_kitty_keys_are_active_modify_other_keys_has_no_effect() {
 }
 
 #[test]
-fn a_pop_to_flags_zero_clears_modify_other_keys_without_the_agent_resetting_it() {
+fn popping_the_kitty_flags_also_ends_modifyotherkeys() {
     assert_eq!(mok_failures(2), Vec::<String>::new());
 }
 
 #[test]
-fn an_agent_that_resets_modify_other_keys_itself_leaves_legacy_keys_after_exit() {
+fn claude_code_exit_sequence() {
     assert_eq!(mok_failures(3), Vec::<String>::new());
 }
 
 #[test]
-fn a_full_reset_to_flags_zero_clears_modify_other_keys() {
+fn full_reset_clears_it_too() {
     assert_eq!(mok_failures(4), Vec::<String>::new());
 }
 
 #[test]
-fn entering_the_alternate_screen_is_not_a_pop_so_modify_other_keys_stays_set() {
+fn entering_the_alternate_screen_does_not_clear_it() {
     let got = press(b"\x1b[>4;2m\x1b[>5u\x1b[?1049h", &ev("Enter", "Enter", "c"));
     assert_eq!(got, b"\x1b[27;5;13~");
 }
 
 #[test]
-fn a_modify_other_keys_set_after_the_pop_survives_it() {
+fn a_later_set_survives_an_earlier_pop() {
     let got = press(b"\x1b[>5u\x1b[<u\x1b[>4;2m", &ev("KeyC", "c", "c"));
     assert_eq!(got, b"\x1b[27;5;99~");
 }
@@ -357,7 +358,7 @@ fn feed_byte_by_byte(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn the_shell_gets_legacy_keys_after_the_agent_exits_however_the_bytes_were_split() {
+fn shell_after_the_agent_exits_gets_legacy_keys_however_the_bytes_were_split() {
     let exit = b"\x1b[>4;2m\x1b[>5u\x1b[<u";
     assert_eq!(feed_whole(exit), SHELL_BYTES, "one write");
     assert_eq!(feed_byte_by_byte(exit), SHELL_BYTES, "byte by byte");
@@ -488,10 +489,13 @@ fn two_hundred_pushes_do_not_panic_and_the_newest_entry_wins() {
 }
 
 #[test]
-fn the_kill_switch_session_stays_silent_after_a_push_and_a_query() {
+fn session_does_not_answer_the_kitty_query() {
     let (mut s, sink) = session_with(b"", NergalTerminalConfig::new().with_kitty_keyboard(false));
     s.advance_bytes(b"\x1b[>5u\x1b[?u");
     assert_eq!(settle(&sink), b"");
+
+    s.key_down(&ev("Enter", "Enter", "c")).unwrap();
+    assert_eq!(settle(&sink), b"\r");
 }
 
 #[test]
@@ -499,4 +503,215 @@ fn the_kill_switch_env_value_disables_only_on_one() {
     assert!(kitty_keyboard_enabled(None));
     assert!(!kitty_keyboard_enabled(Some("1")));
     assert!(kitty_keyboard_enabled(Some("0")));
+}
+
+#[test]
+fn push_is_reported_by_the_query() {
+    assert_eq!(answer_to(b"\x1b[>5u\x1b[?u"), b"\x1b[?5u");
+}
+
+#[test]
+fn pop_restores_the_previous_flags() {
+    assert_eq!(answer_to(b"\x1b[>1u\x1b[>5u\x1b[<u\x1b[?u"), b"\x1b[?1u");
+}
+
+#[test]
+fn the_alternate_screen_has_its_own_stack() {
+    assert_eq!(
+        answer_to(b"\x1b[?1049h\x1b[>1u\x1b[?1049l\x1b[?u"),
+        b"\x1b[?0u"
+    );
+}
+
+#[test]
+fn backend_encodes_and_writes_to_pty() {
+    assert_eq!(press(b"", &ev("KeyC", "c", "c")), b"\x03");
+    assert_eq!(press(b"", &ev("Enter", "Enter", "c")), b"\r");
+}
+
+#[test]
+fn ctrl_backspace_encodes_distinctly_from_backspace() {
+    assert_eq!(
+        press(b"\x1b[>1u", &ev("Backspace", "Backspace", "c")),
+        b"\x1b[127;5u"
+    );
+    assert_eq!(
+        press(b"\x1b[>1u", &ev("Backspace", "Backspace", "")),
+        b"\x7f"
+    );
+}
+
+#[test]
+fn shifted_text_stays_text() {
+    assert_eq!(press(b"\x1b[>5u", &ev("KeyA", "A", "s")), b"A");
+    assert_eq!(press(b"\x1b[>5u", &ev("Space", " ", "s")), b" ");
+}
+
+#[test]
+fn ime_text_is_not_escaped() {
+    assert_eq!(press(b"\x1b[>9u", &ev("IME", "é", "")), "é".as_bytes());
+}
+
+#[test]
+fn plain_enter_tab_and_backspace_under_flags_5() {
+    assert_eq!(press(b"\x1b[>5u", &ev("Enter", "Enter", "")), b"\r");
+    assert_eq!(press(b"\x1b[>5u", &ev("Tab", "Tab", "")), b"\t");
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("Backspace", "Backspace", "")),
+        b"\x7f"
+    );
+}
+
+#[test]
+fn ctrl_enter_shift_enter_alt_enter_with_flags_5() {
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("Enter", "Enter", "c")),
+        b"\x1b[13;5u"
+    );
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("Enter", "Enter", "s")),
+        b"\x1b[13;2u"
+    );
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("Enter", "Enter", "a")),
+        b"\x1b[13;3u"
+    );
+}
+
+#[test]
+fn ctrl_numpadenter_matches_ctrl_enter_without_flag_8() {
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("NumpadEnter", "Enter", "c")),
+        b"\x1b[13;5u"
+    );
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("NumpadEnter", "Enter", "s")),
+        b"\x1b[13;2u"
+    );
+}
+
+#[test]
+fn alt_a_and_ctrl_c_with_flags_1() {
+    assert_eq!(press(b"\x1b[>1u", &ev("KeyA", "a", "a")), b"\x1b[97;3u");
+    assert_eq!(press(b"\x1b[>1u", &ev("KeyC", "c", "c")), b"\x1b[99;5u");
+}
+
+#[test]
+fn plain_delete_keeps_its_legacy_form() {
+    assert_eq!(press(b"\x1b[>1u", &ev("Delete", "Delete", "")), b"\x1b[3~");
+}
+
+#[test]
+fn escape_is_disambiguated() {
+    assert_eq!(press(b"\x1b[>1u", &ev("Escape", "Escape", "")), b"\x1b[27u");
+}
+
+#[test]
+fn escape_with_a_modifier_keeps_the_modifier() {
+    for (mods, want) in [
+        ("c", &b"\x1b[27;5u"[..]),
+        ("a", b"\x1b[27;3u"),
+        ("s", b"\x1b[27;2u"),
+    ] {
+        assert_eq!(press(b"\x1b[>1u", &ev("Escape", "Escape", mods)), want);
+    }
+}
+
+#[test]
+fn shift_tab_with_flags_1() {
+    assert_eq!(press(b"\x1b[>1u", &ev("Tab", "Tab", "s")), b"\x1b[9;2u");
+}
+
+#[test]
+fn arrows_and_function_keys_stay_legacy() {
+    assert_eq!(press(b"\x1b[>5u", &ev("ArrowUp", "ArrowUp", "")), b"\x1b[A");
+    assert_eq!(
+        press(b"\x1b[>5u", &ev("ArrowUp", "ArrowUp", "c")),
+        b"\x1b[1;5A"
+    );
+    assert_eq!(press(b"\x1b[>5u", &ev("F1", "F1", "")), b"\x1bOP");
+}
+
+#[test]
+fn f13_uses_the_kitty_code() {
+    assert_eq!(press(b"\x1b[>1u", &ev("F13", "F13", "")), b"\x1b[57376;1u");
+}
+
+#[test]
+fn report_all_keys_encodes_the_basic_keys() {
+    let cases: [(&str, &str, &[u8]); 5] = [
+        ("Enter", "Enter", b"\x1b[13;1u"),
+        ("Escape", "Escape", b"\x1b[27;1u"),
+        ("Tab", "Tab", b"\x1b[9;1u"),
+        ("Backspace", "Backspace", b"\x1b[127;1u"),
+        ("Space", " ", b"\x1b[32;1u"),
+    ];
+    for (code, key, want) in cases {
+        assert_eq!(press(b"\x1b[>9u", &ev(code, key, "")), want, "{code}");
+    }
+}
+
+#[test]
+fn keypad_with_flag_8() {
+    assert_eq!(
+        press(b"\x1b[>9u", &ev("Numpad1", "1", "")),
+        b"\x1b[57400;129u"
+    );
+    assert_eq!(
+        press(b"\x1b[>9u", &ev("NumpadEnter", "Enter", "")),
+        b"\x1b[57414;1u"
+    );
+}
+
+#[test]
+fn keypad_without_flag_8_is_text() {
+    assert_eq!(press(b"\x1b[>5u", &ev("Numpad1", "1", "")), b"1");
+}
+
+#[test]
+fn chords_under_both_modes() {
+    let setup = b"\x1b[>4;2m\x1b[>5u";
+    assert_eq!(press(setup, &ev("Enter", "Enter", "c")), b"\x1b[13;5u");
+    assert_eq!(press(setup, &ev("KeyC", "c", "c")), b"\x1b[99;5u");
+}
+
+#[test]
+fn agent_that_forgets_to_reset_modifyotherkeys() {
+    assert_eq!(
+        press(b"\x1b[>4;2m\x1b[>5u\x1b[<u", &ev("KeyC", "c", "c")),
+        b"\x03"
+    );
+}
+
+#[test]
+fn plain_shell_chords() {
+    let cases: [(&str, &str, &str, &[u8]); 6] = [
+        ("Enter", "Enter", "", b"\r"),
+        ("Enter", "Enter", "c", b"\r"),
+        ("Escape", "Escape", "", b"\x1b"),
+        ("Backspace", "Backspace", "c", b"\x17"),
+        ("KeyA", "a", "a", b"\x1ba"),
+        ("KeyC", "c", "c", b"\x03"),
+    ];
+    for (code, key, mods, want) in cases {
+        assert_eq!(press(b"", &ev(code, key, mods)), want, "{code} {mods}");
+    }
+}
+
+#[test]
+fn modifyotherkeys_still_works() {
+    assert_eq!(
+        press(b"\x1b[>4;2m", &ev("Enter", "Enter", "c")),
+        b"\x1b[27;5;13~"
+    );
+}
+
+#[test]
+fn a_lone_modifier_sends_nothing() {
+    assert_eq!(press(b"\x1b[>9u", &ev("ShiftLeft", "Shift", "s")), b"");
+}
+
+#[test]
+fn keypad_with_num_lock_off_uses_the_legacy_form() {
+    assert_eq!(press(b"\x1b[>9u", &ev("Numpad1", "End", "")), b"\x1b[F");
 }

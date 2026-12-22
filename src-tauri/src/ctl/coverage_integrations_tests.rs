@@ -58,7 +58,7 @@ fn the_closed_ledger_passes() {
 }
 
 #[test]
-fn the_pending_check_names_the_entry_it_refuses() {
+fn no_entry_is_pending_the_check_names_the_entry_it_refuses() {
     let rows = [
         ("covered_one", Coverage::Covered("settings.get")),
         ("waiting_one", Coverage::Pending("FRI-999")),

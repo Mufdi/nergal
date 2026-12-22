@@ -236,6 +236,15 @@ fn probe_then_da1_reply() -> Vec<u8> {
 }
 
 #[test]
+fn kitty_query_when_enabled() {
+    let (mut s, writer) = session_with_replies();
+
+    s.advance_bytes(&apc(PROBE_KEYS, "AAAA"));
+
+    assert_eq!(writer.wait_for(OK_31.len()), OK_31);
+}
+
+#[test]
 fn claude_codes_probe_and_da1_in_one_read_are_answered_in_that_order() {
     let (mut s, writer) = session_with_replies();
 

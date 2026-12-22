@@ -31,7 +31,7 @@ fn an_external_terminal_is_labeled_with_its_first_foreign_process() {
 }
 
 #[test]
-fn a_chain_of_only_nergal_processes_is_a_bare_external() {
+fn chain_without_a_foreign_process() {
     let proc = proc_with(&[(5000, "nergal"), (4999, "nergal")], Some(77));
 
     assert_eq!(external_label(5000, Some(77), &proc), "external (pid 5000)");
@@ -68,7 +68,7 @@ fn live_agents() -> AgentRuntimeState {
 }
 
 #[test]
-fn a_mismatching_hint_is_an_unverified_session_never_external() {
+fn mismatching_hint_is_not_an_external_terminal() {
     let agents = live_agents();
     let proc = proc_with(&[(5000, "nergal"), (300, "zsh"), (1, "systemd")], Some(77));
 
@@ -82,7 +82,7 @@ fn a_mismatching_hint_is_an_unverified_session_never_external() {
 }
 
 #[test]
-fn a_resolved_session_is_labeled_with_its_name() {
+fn agent_inside_a_nergal_session() {
     let agents = live_agents();
     let proc = proc_with(&[(5000, "nergal"), (300, "zsh")], Some(77));
 
@@ -96,11 +96,12 @@ fn a_resolved_session_is_labeled_with_its_name() {
     );
 
     assert_eq!(caller.kind(), CallerKind::Session);
+    assert_eq!(caller.key(), "S9");
     assert_eq!(caller.label, "api-fix");
 }
 
 #[test]
-fn an_unidentified_peer_is_external() {
+fn external_terminal_of_the_same_user() {
     let agents = live_agents();
     let proc = proc_with(&[(5000, "nergal"), (4242, "zsh")], Some(77));
 

@@ -23,7 +23,7 @@ function points(plan: UnderlinePlan): [number, number][] {
 }
 
 describe("cellPlan colors and alpha", () => {
-  it("dim is an alpha over the unchanged foreground color", () => {
+  it("Dim is an alpha, not a color", () => {
     const plan = cellPlan(cell({ fg: [200, 100, 50, 255], dim: true }), geometry(), THEME);
     expect(plan).toMatchObject({ drawGlyph: true, glyphColor: "rgb(200, 100, 50)", alpha: 0.5 });
   });
@@ -43,7 +43,7 @@ describe("cellPlan colors and alpha", () => {
     expect(plan).toMatchObject({ drawGlyph: true, glyphColor: "#0a0a0b", alpha: 0.5 });
   });
 
-  it("dim also dims the strike and the underline through the one plan alpha", () => {
+  it("Dim also dims the decorations", () => {
     const plan = cellPlan(cell({ dim: true, strike: true, underline: true }), geometry(), THEME);
     expect(plan.alpha).toBe(0.5);
     expect(plan.strike).not.toBeNull();
@@ -67,7 +67,7 @@ describe("cellPlan colors and alpha", () => {
 });
 
 describe("cellPlan visibility and defaults", () => {
-  it("a hidden cell plans no glyph, no underline and no strike", () => {
+  it("Hidden cell plans nothing over its background", () => {
     const plan = cellPlan(
       cell({ ch: "X", bg: [0, 0, 255, 255], underline: true, strike: true, hidden: true }),
       geometry(),
@@ -78,7 +78,7 @@ describe("cellPlan visibility and defaults", () => {
     expect(plan.strike).toBeNull();
   });
 
-  it("a cell without the new fields reads as defaults and underlines single only when underline is true", () => {
+  it("Missing fields read as defaults", () => {
     const plain = cellPlan(cell(), geometry(), THEME);
     expect(plain).toMatchObject({ drawGlyph: true, alpha: 1, underline: null, strike: null });
 
@@ -88,7 +88,7 @@ describe("cellPlan visibility and defaults", () => {
 });
 
 describe("underlinePlan geometry", () => {
-  it("single, double and dotted and dashed segments at 8 x 20", () => {
+  it("Underline geometry per style", () => {
     const g = geometry();
     expect(segments(underlinePlan("single", g))).toEqual([{ x: 0, y: 16, w: 8, h: 1 }]);
     expect(segments(underlinePlan("double", g))).toEqual([
@@ -100,10 +100,7 @@ describe("underlinePlan geometry", () => {
       { x: 0, y: 16, w: 3, h: 1 },
       { x: 4, y: 16, w: 3, h: 1 },
     ]);
-  });
-
-  it("curly is a five point wave whose first and last point share a y", () => {
-    expect(points(underlinePlan("curly", geometry()))).toEqual([
+    expect(points(underlinePlan("curly", g))).toEqual([
       [0, 17],
       [2, 16],
       [4, 17],
@@ -112,7 +109,7 @@ describe("underlinePlan geometry", () => {
     ]);
   });
 
-  it("dotted and dashed phase comes from the absolute x across 9 px neighbors", () => {
+  it("Dotted and dashed stay even across neighboring cells", () => {
     const first = geometry({ cellWidth: 9, origin: 0 });
     const second = geometry({ cellWidth: 9, origin: 9 });
     const xs = (plan: UnderlinePlan) => segments(plan).map((s) => s.x);
@@ -132,7 +129,7 @@ describe("underlinePlan geometry", () => {
     ]);
   });
 
-  it("double and curly stay inside a 15 px cell", () => {
+  it("Underline clamps in a small cell", () => {
     const small = geometry({ cellHeight: 15, baseline: 12 });
     expect(segments(underlinePlan("double", small)).map((s) => s.y)).toEqual([12, 14]);
     const ys = points(underlinePlan("curly", small)).map(([, y]) => y);
@@ -140,7 +137,7 @@ describe("underlinePlan geometry", () => {
     expect(Math.max(...ys)).toBeLessThanOrEqual(14);
   });
 
-  it("a wide cell draws one decoration across both columns with one curly period per column", () => {
+  it("Wide cell decorations", () => {
     const wide = geometry({ span: 2 });
     expect(segments(underlinePlan("single", wide))).toEqual([{ x: 0, y: 16, w: 16, h: 1 }]);
     expect(points(underlinePlan("curly", wide))).toEqual([
@@ -158,13 +155,13 @@ describe("underlinePlan geometry", () => {
 });
 
 describe("strikePlan", () => {
-  it("is one segment through floor(cellHeight / 2)", () => {
+  it("Strikethrough geometry", () => {
     expect(strikePlan(geometry())).toEqual({ x: 0, y: 10, w: 8, h: 1 });
   });
 });
 
 describe("cursorPlan", () => {
-  it("returns the rectangle of each shape at column 2, row 3 of an 8 x 20 cell", () => {
+  it("Cursor rectangles per shape", () => {
     const metrics = { cellWidth: 8, cellHeight: 20 };
     expect(cursorPlan("block", cell(), 2, 3, metrics).rect).toEqual({ x: 16, y: 60, w: 8, h: 20 });
     expect(cursorPlan("underline", cell(), 2, 3, metrics).rect).toEqual({ x: 16, y: 78, w: 8, h: 2 });

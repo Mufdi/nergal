@@ -20,6 +20,7 @@ vi.mock("@/components/terminal/paneRoom", () => ({ measurePaneCapacity: () => 3 
 import { appStore } from "@/stores/jotaiStore";
 import { ctlHandlers } from "@/lib/ctl/handlers";
 import { rightCollapsedAtom, sidebarCollapsedAtom } from "@/stores/layout";
+import { focusZoneAtom } from "@/stores/shortcuts";
 import { registerPanels, type PanelRef } from "@/components/layout/panelRequests";
 
 type Mirror = typeof sidebarCollapsedAtom;
@@ -54,7 +55,7 @@ describe("layout.set sidebar and right_panel", () => {
     vi.useRealTimers();
   });
 
-  it("opens the sidebar through the real control and reports it once the mirror agrees", async () => {
+  it("Sidebar opens", async () => {
     const sidebar = panel(sidebarCollapsedAtom, 100);
     const right = panel(rightCollapsedAtom, 100);
     unregister = registerPanels({ sidebar: sidebar.ref, right: right.ref });
@@ -64,18 +65,50 @@ describe("layout.set sidebar and right_panel", () => {
 
     expect(sidebar.calls).toEqual(["expand"]);
     expect(await pending).toMatchObject({ applied: true, sidebar: { collapsed: false } });
+    expect(await ctlHandlers["layout.get"]({})).toMatchObject({ sidebar: { collapsed: false } });
   });
 
-  it("collapses the right panel and reports its state", async () => {
+  it("Idempotent layout set", async () => {
     const sidebar = panel(sidebarCollapsedAtom, 100);
     const right = panel(rightCollapsedAtom, 100);
     unregister = registerPanels({ sidebar: sidebar.ref, right: right.ref });
+
+    const pending = ctlHandlers["layout.set"]({ sidebar: "collapsed" });
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(sidebar.calls).toEqual([]);
+    expect(await pending).toMatchObject({ applied: true, sidebar: { collapsed: true } });
+    expect(appStore.get(sidebarCollapsedAtom)).toBe(true);
+  });
+
+  it("Panel request uses the real control", async () => {
+    const sidebar = panel(sidebarCollapsedAtom, 100);
+    const right = panel(rightCollapsedAtom, 100);
+    unregister = registerPanels({ sidebar: sidebar.ref, right: right.ref });
+    appStore.set(focusZoneAtom, "terminal");
 
     const pending = ctlHandlers["layout.set"]({ right_panel: "collapsed" });
     await vi.advanceTimersByTimeAsync(200);
 
     expect(right.calls).toEqual(["collapse"]);
     expect(await pending).toMatchObject({ applied: true, right_panel: { collapsed: true } });
+    expect(appStore.get(focusZoneAtom)).toBe("terminal");
+    expect(await ctlHandlers["layout.get"]({})).toMatchObject({ right_panel: { collapsed: true } });
+  });
+
+  it("Two layout calls in a row", async () => {
+    appStore.set(sidebarCollapsedAtom, false);
+    const sidebar = panel(sidebarCollapsedAtom, 50);
+    const right = panel(rightCollapsedAtom, 50);
+    unregister = registerPanels({ sidebar: sidebar.ref, right: right.ref });
+
+    const first = ctlHandlers["layout.set"]({ sidebar: "collapsed" });
+    const second = ctlHandlers["layout.set"]({ sidebar: "collapsed" });
+    await vi.advanceTimersByTimeAsync(200);
+    await first;
+
+    expect(await second).toMatchObject({ applied: true, sidebar: { collapsed: true } });
+    expect(await ctlHandlers["layout.get"]({})).toMatchObject({ sidebar: { collapsed: true } });
   });
 
   it("reports applied false when the window does not follow within 500 ms", async () => {

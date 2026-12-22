@@ -17,7 +17,7 @@ fn allow(sl: &SlEnv) {
 }
 
 #[tokio::test]
-async fn approving_asks_runs_the_host_core_and_opens_the_session() {
+async fn approve_a_waiting_request() {
     let sl = world(ON);
     sl.pending_request_of(
         "R1",
@@ -97,7 +97,7 @@ async fn a_feature_switch_turned_off_while_pending_fails_the_approval() {
 }
 
 #[tokio::test]
-async fn with_agent_control_off_the_gate_stays_human_only() {
+async fn agent_control_off_keeps_the_gate_human() {
     let sl = world(OFF);
     sl.pending_request("R1", "A", "W1");
 
@@ -123,7 +123,7 @@ async fn with_agent_control_off_the_gate_stays_human_only() {
 }
 
 #[tokio::test]
-async fn a_requester_cannot_approve_its_own_request() {
+async fn a_requester_cannot_approve_itself() {
     let sl = world(FREE);
     sl.pending_request("R2", "A", "W1");
 
@@ -142,7 +142,7 @@ async fn a_requester_cannot_approve_its_own_request() {
 }
 
 #[tokio::test]
-async fn an_unknown_or_resolved_request_is_unknown_request() {
+async fn request_already_resolved() {
     let sl = world(FREE);
 
     let approve = sl
@@ -246,6 +246,25 @@ async fn a_confirmed_approval_does_not_hit_the_auto_cap_but_a_free_one_does() {
 async fn approving_at_the_worktree_cap_is_refused_before_anything_is_built() {
     let sl = world(FREE);
     sl.pending_request("R1", "A", "W1");
+    sl.fake().set_worktree_count(Some(99));
+
+    let out = sl
+        .run(
+            &session_caller("B"),
+            "worktree.approve",
+            json!({"request_id": "R1"}),
+        )
+        .await;
+
+    assert_eq!(reason(&out), "worktree_limit", "{out}");
+    assert!(sl.host.approved.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn approve_obeys_the_spawn_guard() {
+    let sl = world(ON);
+    sl.pending_request("R1", "A", "W1");
+    allow(&sl);
     sl.fake().set_worktree_count(Some(99));
 
     let out = sl

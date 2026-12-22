@@ -40,7 +40,7 @@ mod publish_pin {
     }
 
     #[tokio::test]
-    async fn push_refuses_a_commit_made_while_the_dialog_was_open() {
+    async fn a_commit_made_while_the_push_dialog_is_open() {
         refused_after_a_late_commit("git.push", json!({})).await;
     }
 
@@ -81,7 +81,7 @@ mod publish_pin {
     }
 
     #[tokio::test]
-    async fn a_root_session_refuses_a_branch_switch_while_the_dialog_was_open() {
+    async fn a_root_session_changes_branch_while_the_dialog_is_open() {
         let gf = Gf::new(ON);
         let repo = gf.workspace("W1");
         gf.session("S0", "W1");
@@ -161,7 +161,7 @@ mod stash_pin {
     }
 
     #[tokio::test]
-    async fn a_stash_pushed_while_the_dialog_was_open_is_not_dropped() {
+    async fn another_stash_arrives_while_the_drop_dialog_is_open() {
         let (gf, worktree) = setup();
         let dir = worktree.clone();
         during(&gf, move || {
@@ -230,7 +230,7 @@ mod clear_pin {
     }
 
     #[tokio::test]
-    async fn a_note_added_while_the_dialog_was_open_survives_a_plan_clear() {
+    async fn a_note_is_added_while_the_clear_dialog_is_open() {
         let gf = setup();
         note(&gf, "n1", true)();
         during(&gf, note(&gf, "n2", true));
@@ -410,7 +410,7 @@ mod resolved_path_pin {
     }
 
     #[tokio::test]
-    async fn file_write_refuses_a_symlink_repointed_while_the_dialog_was_open() {
+    async fn a_symlink_is_repointed_while_the_write_dialog_is_open() {
         let (gf, worktree) = setup();
         let dir = worktree.clone();
         during(&gf, move || repoint(&dir));

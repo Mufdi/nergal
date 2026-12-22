@@ -106,6 +106,16 @@ fn a_leased_tab_is_skipped_by_eviction_until_the_last_release() {
 }
 
 #[test]
+fn eviction_spares_the_agent_s_tabs() {
+    let registry = BrowserWebviewRegistry::new();
+    twelve_hidden(&registry);
+    registry.set_agent_pin("bt-1", true);
+    registry.add_lease("bt-2");
+
+    assert_eq!(registry.evict_candidate().as_deref(), Some("bt-3"));
+}
+
+#[test]
 fn the_agent_pin_toggles_and_protects_the_tab() {
     let registry = BrowserWebviewRegistry::new();
     twelve_hidden(&registry);

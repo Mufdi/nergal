@@ -31,7 +31,7 @@ fn why(sl: &SlEnv) -> String {
 }
 
 #[tokio::test]
-async fn a_text_that_starts_like_a_command_asks_even_for_an_ordinary_target() {
+async fn a_command_like_text_asks_even_for_an_ordinary_target() {
     for text in [
         "!rm -rf build",
         "/rename pwned",
@@ -184,7 +184,7 @@ async fn a_text_past_the_maximum_is_refused_before_any_dialog() {
 }
 
 #[tokio::test]
-async fn the_session_line_shows_the_id_next_to_the_name() {
+async fn session_lines_carry_the_id() {
     let sl = world(ON);
 
     send(&sl, "!ls").await;
@@ -194,7 +194,7 @@ async fn the_session_line_shows_the_id_next_to_the_name() {
 }
 
 #[tokio::test]
-async fn control_bytes_in_front_cannot_hide_the_command_prefix() {
+async fn control_bytes_cannot_hide_the_command_prefix() {
     for text in ["\u{1}!rm -rf build", "\u{1b}[!cmd", "\u{7f}\u{9b}/rename x"] {
         let sl = world(ON);
 

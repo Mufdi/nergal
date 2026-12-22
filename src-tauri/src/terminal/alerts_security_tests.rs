@@ -14,7 +14,7 @@ fn sanitize_drops_hidden_format_characters() {
 }
 
 #[test]
-fn unfinished_osc_99_chunks_are_capped_while_accumulating() {
+fn held_chunks_stay_bounded() {
     let relay = AlertRelay::new();
     let parser = RefCell::new(Parser::new());
     let chunk = format!("\x1b]99;i=1:d=0:p=title;{}\x1b\\", "t".repeat(500));

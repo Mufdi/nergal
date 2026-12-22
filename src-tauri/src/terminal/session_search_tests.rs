@@ -42,7 +42,7 @@ fn visible_index(s: &mut TerminalSession, needle: &str) -> Option<usize> {
 }
 
 #[test]
-fn scrollback_matches_come_oldest_first_and_the_first_is_above_the_viewport() {
+fn find_in_scrollback() {
     let mut s = session(80, 5);
     s.advance_bytes(lines(20).trim_end().as_bytes());
     let result = find_matches(&s.collect_logical_lines(), "line1", false);
@@ -60,7 +60,7 @@ fn scrollback_matches_come_oldest_first_and_the_first_is_above_the_viewport() {
 }
 
 #[test]
-fn matching_is_case_insensitive_unless_the_toggle_says_otherwise() {
+fn case_insensitive_by_default() {
     let text = "Error: boom\r\nerror again";
     assert_eq!(find_in(text, 40, 5, "ERROR", false).matches.len(), 2);
     assert_eq!(find_in(text, 40, 5, "ERROR", true).matches.len(), 0);
@@ -82,13 +82,13 @@ fn the_snapshot_keeps_the_raw_text_not_a_folded_copy() {
 }
 
 #[test]
-fn a_wrapped_match_is_split_into_one_segment_per_row() {
+fn match_across_a_wrapped_row() {
     let result = find_in("hello world", 10, 5, "world", false);
     assert_eq!(spans(&result), vec![vec![(0, 6, 9), (1, 0, 0)]]);
 }
 
 #[test]
-fn columns_follow_the_screen_not_the_character_index() {
+fn wide_characters_keep_column_positions() {
     let wide = find_in("ab中cd", 20, 5, "cd", false);
     assert_eq!(spans(&wide), vec![vec![(0, 4, 5)]]);
 
@@ -109,9 +109,8 @@ fn trailing_blanks_never_match() {
 }
 
 #[test]
-fn an_empty_query_and_a_query_over_256_chars_match_nothing() {
+fn overlong_query() {
     let text = "a".repeat(300);
-    assert!(find_in(&text, 400, 5, "", false).matches.is_empty());
     assert!(
         find_in(&text, 400, 5, &"a".repeat(257), false)
             .matches
@@ -122,6 +121,12 @@ fn an_empty_query_and_a_query_over_256_chars_match_nothing() {
             .matches
             .is_empty()
     );
+}
+
+#[test]
+fn empty_query() {
+    let text = "a".repeat(300);
+    assert!(find_in(&text, 400, 5, "", false).matches.is_empty());
 }
 
 #[test]
@@ -143,7 +148,7 @@ fn stable_rows_survive_new_output() {
 }
 
 #[test]
-fn an_alt_screen_search_reports_the_alt_screen() {
+fn alt_screen_is_searched() {
     let result = find_in("\x1b[?1049hmenu: save", 40, 5, "save", false);
     assert_eq!(result.matches.len(), 1);
     assert!(result.alt_screen);
@@ -172,7 +177,7 @@ fn locate(s: &TerminalSession, query: &str) -> (i64, u64) {
 }
 
 #[test]
-fn scrolling_to_a_row_places_it_at_visible_index_two() {
+fn scroll_to_a_match() {
     let mut s = history_session();
     s.grid_snapshot();
     let (row, epoch) = locate(&s, "row050");
@@ -183,7 +188,7 @@ fn scrolling_to_a_row_places_it_at_visible_index_two() {
 }
 
 #[test]
-fn output_written_after_the_last_snapshot_does_not_move_the_target() {
+fn scroll_survives_output_that_arrived_before_it() {
     let mut s = history_session();
     s.grid_snapshot();
     let (row, epoch) = locate(&s, "row050");
@@ -195,7 +200,7 @@ fn output_written_after_the_last_snapshot_does_not_move_the_target() {
 }
 
 #[test]
-fn the_oldest_row_clamps_to_the_top_of_the_viewport() {
+fn scroll_to_the_oldest_row() {
     let mut s = history_session();
     s.grid_snapshot();
     let (row, epoch) = locate(&s, "row000");
@@ -217,7 +222,7 @@ fn scrolling_with_less_history_than_rows_does_not_panic() {
 }
 
 #[test]
-fn a_row_that_left_the_ring_is_stale_and_the_offset_stays() {
+fn scroll_to_a_vanished_row() {
     let mut s = TerminalSession::with_config(
         20,
         5,
@@ -234,7 +239,7 @@ fn a_row_that_left_the_ring_is_stale_and_the_offset_stays() {
 }
 
 #[test]
-fn out_of_range_stable_rows_are_stale_without_panicking() {
+fn scroll_with_an_out_of_range_row() {
     let mut s = history_session();
     for row in [-1, i64::MIN, i64::MAX] {
         assert_eq!(
@@ -247,7 +252,7 @@ fn out_of_range_stable_rows_are_stale_without_panicking() {
 }
 
 #[test]
-fn the_alt_screen_cannot_scroll_to_a_row() {
+fn scroll_on_the_alt_screen() {
     let mut s = history_session();
     s.grid_snapshot();
     s.scroll_by(4);
@@ -259,7 +264,7 @@ fn the_alt_screen_cannot_scroll_to_a_row() {
 }
 
 #[test]
-fn a_column_change_stales_older_epochs_and_a_rows_only_resize_does_not() {
+fn scroll_after_a_column_resize() {
     let mut s = TerminalSession::new(80, 5, Box::new(std::io::sink()));
     s.advance_bytes(lines(30).as_bytes());
     s.grid_snapshot();
@@ -274,7 +279,7 @@ fn a_column_change_stales_older_epochs_and_a_rows_only_resize_does_not() {
 }
 
 #[test]
-fn scrolling_up_by_three_lowers_the_viewport_top_by_three() {
+fn viewport_top_follows_scrolling() {
     let mut s = history_session();
     let bottom = s.grid_snapshot().viewport_top;
     s.scroll_by(3);
@@ -282,7 +287,7 @@ fn scrolling_up_by_three_lowers_the_viewport_top_by_three() {
 }
 
 #[test]
-fn a_full_ring_raises_the_viewport_top_by_one_per_new_line() {
+fn viewport_top_follows_output() {
     let mut s = TerminalSession::with_config(
         20,
         5,
@@ -296,7 +301,7 @@ fn a_full_ring_raises_the_viewport_top_by_one_per_new_line() {
 }
 
 #[test]
-fn the_reflow_epoch_counts_column_changes_only() {
+fn reflow_epoch_follows_column_changes() {
     let mut s = session(80, 5);
     assert_eq!(s.grid_snapshot().reflow_epoch, 0);
 

@@ -41,7 +41,7 @@ function progress(over: Partial<TerminalProgressPayload>): TerminalProgressPaylo
 }
 
 describe("per-terminal progress routing", () => {
-  it("auxiliary shell progress never shows on the owner's pane header key", () => {
+  it("Auxiliary shell progress stays on its own quake tab", () => {
     const store = createStore();
     handleTerminalProgress(store, progress({ term_key: "S1::x1", state: "error", value: 10 }));
     expect(store.get(termProgressAtomFor(paneTerminalKey({ sessionId: "S1" } as never)))).toBeNull();
@@ -57,7 +57,7 @@ describe("per-terminal progress routing", () => {
     expect(store.get(termProgressAtomFor("S2::x1"))?.value).toBe(90);
   });
 
-  it("a free shell shows on its own pane but has no row", () => {
+  it("Free shell progress has no row", () => {
     const store = createStore();
     const key = freeShellKey("f1");
     handleTerminalProgress(store, progress({ term_key: key, session_id: null, value: 55 }));

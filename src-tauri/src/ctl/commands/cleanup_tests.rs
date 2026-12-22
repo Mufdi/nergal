@@ -42,7 +42,7 @@ async fn cleanup_after_allow() {
 }
 
 #[tokio::test]
-async fn cleanup_of_the_callers_own_session() {
+async fn cleanup_of_the_caller_s_own_session() {
     let (gf, _worktree) = setup();
 
     let out = gf

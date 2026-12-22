@@ -819,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_terminal_kitty_keyboard_key_is_ignored() {
+    fn legacy_config_key_is_ignored() {
         let mut json = serde_json::to_value(Config::default()).unwrap();
         json["terminal_kitty_keyboard"] = serde_json::Value::Bool(true);
         let cfg: Config = serde_json::from_value(json).unwrap();

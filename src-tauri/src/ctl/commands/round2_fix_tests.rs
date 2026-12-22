@@ -657,7 +657,7 @@ mod human_note_delete {
     }
 
     #[tokio::test]
-    async fn deleting_a_human_plan_note_asks_and_names_it() {
+    async fn deleting_a_human_note_asks() {
         let gf = setup(ON);
         gf.deny();
 

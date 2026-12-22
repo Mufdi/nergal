@@ -179,8 +179,8 @@ The find bar SHALL be a small bar anchored to the top right of the terminal it s
 #### Scenario: Type to search and highlight
 - **GIVEN** the find bar is open over a terminal showing `build ok` and `build failed`
 - **WHEN** the user types `build`
-- **THEN** the counter SHALL read `1 of 2`
-- **AND** both words SHALL be highlighted, the first in the current-match color
+- **THEN** the counter SHALL read `2 of 2`, the newest match at or above the last visible row being current
+- **AND** both words SHALL be highlighted, `build failed` in the current-match color
 
 #### Scenario: Next and previous wrap around
 - **GIVEN** the counter reads `2 of 2`

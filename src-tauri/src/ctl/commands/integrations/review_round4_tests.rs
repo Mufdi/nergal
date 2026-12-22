@@ -162,7 +162,7 @@ async fn a_comment_with_no_key_answers_no_linear_key_and_posts_nothing() {
 }
 
 #[tokio::test]
-async fn a_close_out_with_no_key_neither_unbinds_nor_marks_closed_out() {
+async fn a_close_out_with_no_key_writes_nothing() {
     let ig = linear_world(FREE);
     ig.bind_issue("S1", "i1");
     ig.fake.linear.fail_with("no active Linear workspace");
@@ -252,7 +252,7 @@ async fn sync_select_teams_and_send_issue_refresh_the_open_panel() {
 }
 
 #[tokio::test]
-async fn a_mirror_edited_after_the_dialog_does_not_change_the_text_sent() {
+async fn the_delivered_text_is_the_text_the_dialog_showed() {
     let (ig, wire) = prompt_world(ON);
     bypassed_session(&ig, "T-bypass");
     let ctx = ig.gf.env.ctx.clone();
@@ -304,7 +304,7 @@ async fn a_mirror_edited_after_the_dialog_does_not_change_the_first_prompt_of_a_
 }
 
 #[tokio::test]
-async fn a_comment_does_not_follow_a_workspace_switch_made_after_the_dialog() {
+async fn a_workspace_switch_after_the_dialog_is_refused() {
     let ig = linear_world(ON);
     switch_workspace_during_the_dialog(&ig);
 
@@ -349,7 +349,7 @@ async fn the_comment_and_close_out_dialogs_name_the_workspace() {
 }
 
 #[tokio::test]
-async fn reinject_into_another_session_waits_for_a_clean_idle_input() {
+async fn reinject_into_a_busy_session_waits() {
     let (ig, wire) = prompt_world(ON);
     *wire.reason.lock().unwrap() = Some(NotReady::Running);
 
@@ -394,7 +394,7 @@ async fn reinject_into_another_session_waits_for_a_clean_idle_input() {
 }
 
 #[tokio::test]
-async fn the_add_workspace_dialog_says_the_organization_is_known_only_after_allow() {
+async fn the_dialog_names_the_organization_only_after_allow() {
     let ig = linear_world(ON);
     ig.fake.linear.script_organization(ORG, "Example");
 
@@ -429,7 +429,7 @@ async fn the_add_workspace_dialog_says_the_organization_is_known_only_after_allo
 }
 
 #[test]
-fn args_dash_reads_the_json_object_from_stdin() {
+fn a_key_from_stdin() {
     let argv: Vec<String> = ["linear.add-workspace", "--args", "-"]
         .iter()
         .map(|part| part.to_string())
@@ -481,7 +481,7 @@ fn the_add_workspace_help_recommends_stdin_for_the_key() {
 }
 
 #[tokio::test]
-async fn select_teams_refuses_an_unknown_team_and_leaves_the_selection_alone() {
+async fn select_teams_validates_the_ids() {
     let ig = linear_world(ON);
     seed_active_workspace(&ig, ORG);
 

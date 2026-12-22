@@ -25,7 +25,7 @@ async fn send(sl: &SlEnv, caller: &crate::mcp::CallerInfo, id: &str, text: &str)
 }
 
 #[tokio::test]
-async fn an_idle_agent_gets_the_text_pasted_and_submitted() {
+async fn delivered_to_an_idle_agent() {
     let sl = world();
     target(&sl, "send-idle");
 
@@ -131,7 +131,7 @@ async fn an_unknown_session_is_refused() {
 }
 
 #[tokio::test]
-async fn a_session_cannot_send_to_itself() {
+async fn self_send_is_refused() {
     let sl = world();
     target(&sl, "send-self");
 
@@ -171,7 +171,7 @@ async fn text_of_exactly_16000_characters_is_accepted() {
 }
 
 #[tokio::test]
-async fn paste_markers_and_control_characters_are_stripped_before_delivery() {
+async fn paste_markers_are_stripped() {
     let sl = world();
     target(&sl, "send-strip");
 
@@ -191,7 +191,7 @@ async fn paste_markers_and_control_characters_are_stripped_before_delivery() {
 }
 
 #[tokio::test]
-async fn a_second_send_before_the_first_settles_is_not_ready_as_in_flight() {
+async fn two_sends_in_a_row() {
     let sl = world();
     target(&sl, "send-twice");
     sl.delivery.park_settle();
@@ -274,7 +274,7 @@ async fn a_submit_that_does_not_confirm_is_delivery_failed_and_releases_the_mark
 }
 
 #[tokio::test]
-async fn a_target_in_its_delete_grace_window_gets_nothing() {
+async fn send_to_a_session_being_deleted() {
     let sl = world();
     target(&sl, "send-pending");
     sl.fake().script_frontend(

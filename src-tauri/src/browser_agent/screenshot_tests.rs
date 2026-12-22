@@ -23,7 +23,7 @@ fn a_visible_area_at_ratio_one_keeps_its_size() {
 }
 
 #[test]
-fn a_visible_area_at_ratio_two_is_scaled_to_the_longest_side_limit() {
+fn screenshot_at_device_pixel_ratio_2() {
     let plan = plan_output(2000, 1400, 2.0, 700.0, false, None);
 
     assert_eq!((plan.out_w, plan.out_h), (1568, 1098));
@@ -31,7 +31,7 @@ fn a_visible_area_at_ratio_two_is_scaled_to_the_longest_side_limit() {
 }
 
 #[test]
-fn an_element_box_becomes_a_crop_of_its_own_size_at_ratio_one() {
+fn element_screenshot() {
     let plan = plan_output(1000, 700, 1.0, 700.0, false, element(120.0, 40.0));
 
     assert_eq!((plan.crop.w, plan.crop.h), (120, 40));
@@ -39,7 +39,7 @@ fn an_element_box_becomes_a_crop_of_its_own_size_at_ratio_one() {
 }
 
 #[test]
-fn an_element_box_is_multiplied_by_the_device_pixel_ratio() {
+fn element_screenshot_at_device_pixel_ratio_2() {
     let plan = plan_output(2000, 1400, 2.0, 700.0, false, element(120.0, 40.0));
 
     assert_eq!((plan.crop.w, plan.crop.h), (240, 80));
@@ -47,7 +47,7 @@ fn an_element_box_is_multiplied_by_the_device_pixel_ratio() {
 }
 
 #[test]
-fn a_tall_full_page_is_cut_at_eight_thousand_source_pixels() {
+fn full_page_screenshot_is_cut() {
     let plan = plan_output(1000, 700, 1.0, 12000.0, true, None);
 
     assert_eq!(plan.region, SnapshotRegion::FullDocument);
@@ -67,7 +67,7 @@ fn a_full_page_under_the_cut_is_whole() {
 }
 
 #[test]
-fn a_very_tall_document_plans_the_visible_area_only() {
+fn very_tall_page_falls_back_to_the_visible_area() {
     let plan = plan_output(1000, 700, 1.0, 40000.0, true, None);
 
     assert_eq!(plan.region, SnapshotRegion::Visible);
@@ -105,4 +105,10 @@ fn premultiplied_argb_converts_to_straight_rgba() {
     let out = argb32_to_rgba(&[opaque, clear, half].concat());
 
     assert_eq!(out, vec![30, 20, 10, 255, 0, 0, 0, 0, 255, 100, 50, 51]);
+}
+
+#[test]
+fn large_images_are_scaled_and_recompressed() {
+    assert_eq!(scale_to(3000, 2000, 1568), (1568, 1045));
+    assert_eq!(pick_format(4 * 1024 * 1024), ImageFormat::Jpeg);
 }

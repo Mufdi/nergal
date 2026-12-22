@@ -38,7 +38,7 @@ fn write_of(bytes: &[u8]) -> ClipboardWrite {
 }
 
 #[test]
-fn a_clipboard_write_yields_its_text_once() {
+fn text_is_copied() {
     let (mut s, _) = session();
     s.advance_bytes(b"\x1b]52;c;aGVsbG8=\x07");
 
@@ -47,7 +47,7 @@ fn a_clipboard_write_yields_its_text_once() {
 }
 
 #[test]
-fn an_empty_selection_field_writes_the_clipboard() {
+fn empty_selection_field_is_accepted() {
     assert_eq!(
         write_of(b"\x1b]52;;aGVsbG8=\x1b\\").text.as_deref(),
         Some("hello")
@@ -55,31 +55,59 @@ fn an_empty_selection_field_writes_the_clipboard() {
 }
 
 #[test]
-fn writes_that_must_not_touch_the_clipboard_yield_nothing() {
-    let cases: [(&str, &[u8]); 4] = [
-        ("primary selection", b"\x1b]52;p;aGVsbG8=\x07"),
-        ("clear form", b"\x1b]52;c\x07"),
-        ("empty write", b"\x1b]52;c;\x07"),
-        ("invalid base64", b"\x1b]52;c;!!!\x07"),
-    ];
-    for (name, bytes) in cases {
-        assert_eq!(write_of(bytes), ClipboardWrite::default(), "{name}");
-    }
+fn primary_selection_is_ignored() {
+    assert_eq!(
+        write_of(b"\x1b]52;p;aGVsbG8=\x07"),
+        ClipboardWrite::default()
+    );
 }
 
 #[test]
-fn a_payload_over_one_mebibyte_is_dropped_and_exactly_one_is_accepted() {
+fn clear_does_not_touch_the_clipboard() {
+    assert_eq!(write_of(b"\x1b]52;c\x07"), ClipboardWrite::default());
+}
+
+#[test]
+fn empty_write_does_not_touch_the_clipboard() {
+    assert_eq!(write_of(b"\x1b]52;c;\x07"), ClipboardWrite::default());
+}
+
+#[test]
+fn invalid_base64_does_not_touch_the_clipboard() {
+    assert_eq!(write_of(b"\x1b]52;c;!!!\x07"), ClipboardWrite::default());
+}
+
+#[test]
+fn oversized_payload_is_dropped() {
     let over = write_of(&osc52("c", &vec![b'a'; CAP + 1], "\x07"));
     assert_eq!(over.text, None);
     assert!(over.dropped);
+}
 
+#[test]
+fn payload_at_the_cap_is_accepted() {
     let at_cap = write_of(&osc52("c", &vec![b'a'; CAP], "\x07"));
     assert_eq!(at_cap.text.map(|t| t.len()), Some(CAP));
     assert!(!at_cap.dropped);
 }
 
 #[test]
-fn a_clipboard_query_is_never_answered() {
+fn query_gets_no_answer() {
+    let (mut s, w) = session();
+    s.advance_bytes(b"\x1b]52;c;?\x07");
+    s.advance_bytes(b"\x1b[5n");
+
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while w.0.lock().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    assert_eq!(s.take_clipboard_writes(), ClipboardWrite::default());
+    assert_eq!(w.0.lock().unwrap().as_slice(), b"\x1b[0n");
+}
+
+#[test]
+fn clipboard_read_gets_no_answer() {
     let (mut s, w) = session();
     s.advance_bytes(b"\x1b]52;c;?\x07");
     s.advance_bytes(b"\x1b[5n");
@@ -101,7 +129,7 @@ fn an_empty_write_does_not_replace_an_earlier_text_of_the_same_chunk() {
 }
 
 #[test]
-fn two_writes_in_one_chunk_keep_the_last() {
+fn last_write_in_a_chunk_wins() {
     let mut bytes = osc52("c", b"one", "\x07");
     bytes.extend(osc52("c", b"two", "\x07"));
     assert_eq!(write_of(&bytes).text.as_deref(), Some("two"));

@@ -25,7 +25,7 @@ async fn override_with(ig: &Ig, agent: Value) -> Value {
 }
 
 #[tokio::test]
-async fn an_override_decides_the_agent_of_a_project() {
+async fn override_a_project() {
     let ig = Ig::new(ON);
 
     let set = override_with(&ig, json!("codex")).await;
@@ -51,7 +51,7 @@ async fn an_unknown_agent_is_refused_and_changes_nothing() {
 }
 
 #[tokio::test]
-async fn null_removes_an_override() {
+async fn remove_an_override() {
     let ig = Ig::new(ON);
     override_with(&ig, json!("codex")).await;
 

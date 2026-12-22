@@ -21,7 +21,7 @@ fn with_default_agent(agent: Option<&str>) -> SlEnv {
 }
 
 #[tokio::test]
-async fn settings_set_refuses_a_default_agent_the_registry_does_not_know() {
+async fn default_agent_is_a_registered_agent() {
     let sl = with_default_agent(None);
 
     for bad in ["Claude-Code", "nope", ""] {

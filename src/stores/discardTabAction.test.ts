@@ -51,6 +51,22 @@ describe("discardTabAction", () => {
     expect(appStore.get(activeTabsAtom).map((t) => t.id)).toContain("note-1");
   });
 
+  it("Discard is reported", () => {
+    open("dirty-3", "file");
+    appStore.set(setDirtyAction, { tabId: "dirty-3", dirty: true });
+    open("note-2", "obsidiannote", { path: "notes/b.md" });
+    appStore.set(pinnedNotesMapAtom, { "discard-s1": ["notes/b.md"] });
+
+    const dirty = appStore.set(discardTabAction, { tabId: "dirty-3", discard: false });
+    const pinned = appStore.set(discardTabAction, { tabId: "note-2", discard: false });
+    const discarded = appStore.set(discardTabAction, { tabId: "dirty-3", discard: true });
+
+    expect(dirty).toBe("tab_dirty");
+    expect(pinned).toBe("tab_pinned");
+    expect(discarded).toBe("closed");
+    expect(appStore.get(activeTabsAtom).map((t) => t.id)).not.toContain("dirty-3");
+  });
+
   it("a clean tab closes and defaults to the active tab", () => {
     open("clean-1", "file");
 

@@ -78,13 +78,13 @@ fn failures(
 }
 
 #[test]
-fn a_shell_at_flags_zero_keeps_the_line_feed_hack_and_legacy_chords() {
+fn shift_enter_in_a_plain_shell() {
     let cases: [(Row, &[u8]); 4] = [(P1, b"\n"), (P2, b"\r"), (P3, b"\r"), (P4, b"\x17")];
     assert_eq!(failures(b"", false, true, &cases), Vec::<String>::new());
 }
 
 #[test]
-fn claude_code_at_flags_zero_keeps_both_hacks() {
+fn claude_code_before_it_pushes_flags() {
     let cases: [(Row, &[u8]); 4] = [
         (P1, b"\n"),
         (P2, b"\x1b[27;5;13~"),
@@ -95,7 +95,7 @@ fn claude_code_at_flags_zero_keeps_both_hacks() {
 }
 
 #[test]
-fn claude_code_at_flags_2_keeps_both_hacks_because_kitty_keys_are_not_active() {
+fn flags_without_disambiguate_behave_as_flags_0() {
     let cases: [(Row, &[u8]); 4] = [
         (P1, b"\n"),
         (P2, b"\x1b[27;5;13~"),
@@ -109,7 +109,7 @@ fn claude_code_at_flags_2_keeps_both_hacks_because_kitty_keys_are_not_active() {
 }
 
 #[test]
-fn claude_code_at_flags_5_gets_kitty_forms_and_neither_hack_fires() {
+fn claude_code_after_it_pushes_flags_5() {
     let cases: [(Row, &[u8]); 4] = [
         (P1, b"\x1b[13;2u"),
         (P2, b"\x1b[13;5u"),
@@ -137,19 +137,15 @@ fn a_shell_at_flags_5_gets_kitty_forms() {
 }
 
 #[test]
-fn with_the_kill_switch_a_push_changes_nothing_for_a_shell() {
-    let cases: [(Row, &[u8]); 2] = [(P2, b"\r"), (P1, b"\n")];
+fn kill_switch_keeps_ctrl_enter_as_before() {
+    let shell: [(Row, &[u8]); 2] = [(P2, b"\r"), (P1, b"\n")];
     assert_eq!(
-        failures(b"\x1b[>5u", false, false, &cases),
+        failures(b"\x1b[>5u", false, false, &shell),
         Vec::<String>::new()
     );
-}
-
-#[test]
-fn with_the_kill_switch_a_push_changes_nothing_for_claude_code() {
-    let cases: [(Row, &[u8]); 1] = [(P2, b"\x1b[27;5;13~")];
+    let claude_code: [(Row, &[u8]); 1] = [(P2, b"\x1b[27;5;13~")];
     assert_eq!(
-        failures(b"\x1b[>5u", true, false, &cases),
+        failures(b"\x1b[>5u", true, false, &claude_code),
         Vec::<String>::new()
     );
 }
@@ -177,7 +173,7 @@ fn wait_for_bytes(captured: &CapturedWriter, window: Duration) -> Vec<u8> {
 }
 
 #[test]
-fn an_app_session_built_with_the_default_config_answers_the_kitty_query() {
+fn session_answers_the_kitty_query_with_zero_flags() {
     let (writer, captured) = shared_sink();
     let mut session =
         build_terminal_session_with_config(80, 24, None, None, writer, NergalTerminalConfig::new());

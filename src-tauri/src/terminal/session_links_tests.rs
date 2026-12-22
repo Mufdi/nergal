@@ -17,21 +17,21 @@ fn chars(s: &mut TerminalSession, row: usize, upto: usize) -> Vec<String> {
 }
 
 #[test]
-fn a_wide_emoji_row_is_indexed_by_screen_column() {
+fn continuation_cell_follows_a_wide_character() {
     let mut s = session(20);
     s.advance_bytes("✅ https://a.test".as_bytes());
     assert_eq!(chars(&mut s, 0, 4), ["✅", "", " ", "h"]);
 }
 
 #[test]
-fn a_cjk_row_has_an_empty_continuation_after_each_character() {
+fn cjk_text_keeps_two_columns_per_character() {
     let mut s = session(20);
     s.advance_bytes("中文".as_bytes());
     assert_eq!(chars(&mut s, 0, 4), ["中", "", "文", ""]);
 }
 
 #[test]
-fn a_narrow_row_is_unchanged() {
+fn row_with_no_wide_characters_is_unchanged() {
     let mut s = session(20);
     s.advance_bytes(b"abc");
     assert_eq!(chars(&mut s, 0, 4), ["a", "b", "c", " "]);
@@ -58,7 +58,7 @@ fn image_runs_after_a_wide_character_keep_their_screen_column() {
 }
 
 #[test]
-fn a_wide_cell_inside_a_colored_link_gets_a_continuation_with_the_same_link_and_background() {
+fn continuation_inherits_the_attributes_of_its_wide_cell() {
     let mut s = session(20);
     s.advance_bytes(b"\x1b]8;;https://a.test\x07\x1b[41m\xe4\xb8\xad\x1b]8;;\x07\x1b[0m");
     let snap = s.grid_snapshot();
@@ -71,7 +71,7 @@ fn a_wide_cell_inside_a_colored_link_gets_a_continuation_with_the_same_link_and_
 }
 
 #[test]
-fn a_row_that_overflows_the_width_is_flagged_as_wrapped() {
+fn wrapped_row_is_flagged() {
     let mut s = session(10);
     s.advance_bytes(b"abcdefghijklmno");
     let wrapped = s.grid_snapshot().wrapped;

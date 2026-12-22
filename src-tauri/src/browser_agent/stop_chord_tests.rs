@@ -37,7 +37,7 @@ async fn the_chord_is_registered_when_the_first_session_enters_active() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_chord_handler_stops_every_active_session() {
+async fn the_chord_stops_every_active_session() {
     let fake = FakeBrowserAgentHost::new();
     for session in ["s1", "s2", "s3"] {
         fake.set_on(session, true);
@@ -56,7 +56,7 @@ async fn the_chord_handler_stops_every_active_session() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_chord_is_released_and_idle_emitted_three_seconds_after_the_last_action() {
+async fn chord_released_when_idle() {
     let fake = FakeBrowserAgentHost::new();
     fake.set_on("s1", true);
     drop(fake.access().begin("s1", Some("bt-1")));

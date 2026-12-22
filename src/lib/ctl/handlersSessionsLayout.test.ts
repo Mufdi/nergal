@@ -23,7 +23,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { ctlHandlers } from "@/lib/ctl/handlers";
 import { sidebarCollapsedAtom } from "@/stores/layout";
 import { focusZoneAtom } from "@/stores/shortcuts";
-import { activePanelViewAtom } from "@/stores/rightPanel";
+import { activePanelViewAtom, tabStateMapAtom } from "@/stores/rightPanel";
 import {
   activeSessionIdAtom,
   paneLayoutAtom,
@@ -130,7 +130,7 @@ describe("internal workspace and session handlers", () => {
 });
 
 describe("layout handlers", () => {
-  it("layout.get reports panes, the focused one, the open view and the sidebar", async () => {
+  it("Layout snapshot", async () => {
     appStore.set(paneLayoutAtom, {
       panes: [
         { id: "pane-0", sessionId: "A", size: 50 },
@@ -153,7 +153,7 @@ describe("layout handlers", () => {
     expect(layout.focus_zone).toBe("terminal");
   });
 
-  it("panel.open opens the view without toggling it and without moving the focus", async () => {
+  it("Panel open does not toggle", async () => {
     await call("panel.open", { view: "git" });
     await call("panel.open", { view: "git" });
 
@@ -166,7 +166,7 @@ describe("layout handlers", () => {
     expect(await refusal("panel.open", { view })).toBe("unknown_view");
   });
 
-  it("tab.close on a dirty tab reports tab_dirty and closes it with discard", async () => {
+  it("Dirty tab is protected", async () => {
     await call("tab.open", { type: "file", path: "/repo/w1/docs/design.md" });
     const listed = (await call("tab.list")) as { tabs: { id: string }[] };
     const id = listed.tabs[0].id;
@@ -180,7 +180,7 @@ describe("layout handlers", () => {
     expect(((await call("tab.list")) as { tabs: unknown[] }).tabs).toHaveLength(0);
   });
 
-  it("tab.open then tab.close then tab.reopen brings the tab back", async () => {
+  it("Open and reopen a tab", async () => {
     await call("tab.open", { type: "file", path: "/repo/w1/docs/design.md" });
     await call("tab.close", {});
 
@@ -215,27 +215,54 @@ describe("layout handlers", () => {
 });
 
 describe("ui.action", () => {
-  it("runs the action of the active session and reports it ran", async () => {
-    const result = await call("ui.action", { id: "open-git", session_id: "A" });
+  it("Open the Git view by id", async () => {
+    const result = await call("ui.action", { id: "open-git" });
 
     expect(result).toMatchObject({ id: "open-git", ran: true });
     expect(appStore.get(activePanelViewAtom)).toBe("git");
   });
 
-  it("refuses another session with not_active and leaves the active one alone", async () => {
-    const name = await refusal("ui.action", { id: "open-diff", session_id: "B" });
+  it("Target the active session", async () => {
+    await call("ui.action", { id: "open-diff", session_id: "A" });
 
-    expect(name).toBe("not_active");
+    expect(appStore.get(activePanelViewAtom)).toBe("diff");
     expect(appStore.get(activeSessionIdAtom)).toBe("A");
   });
 
-  it("restores the previous focus zone after a zone-pinned action", async () => {
+  it("Zone makes a tab action deterministic", async () => {
+    const tab = (id: string) => ({ id, type: "plan" as const, label: id, pinned: false, dirty: false, category: "document" as const });
+    appStore.set(tabStateMapAtom, { A: { tabs: [tab("t1"), tab("t2")], activeTabId: "t1", previewTabId: null } });
+    appStore.set(focusZoneAtom, "terminal");
+
+    await call("ui.action", { id: "next-tab", zone: "panel" });
+
+    expect(appStore.get(tabStateMapAtom).A.activeTabId).toBe("t2");
+  });
+
+  it("A tab cycle outside the panel is refused", async () => {
+    expect(await refusal("ui.action", { id: "next-tab" })).toBe("zone_required");
+
+    expect(appStore.get(activeSessionIdAtom)).toBe("A");
+  });
+
+  it("Other session is refused", async () => {
+    const error = await call("ui.action", { id: "open-diff", session_id: "B" }).then(
+      () => null,
+      (err: Error) => err,
+    );
+
+    expect(error?.name).toBe("not_active");
+    expect(error?.message).toContain("session.open");
+    expect(appStore.get(activeSessionIdAtom)).toBe("A");
+  });
+
+  it("Focus zone is restored", async () => {
     await call("ui.action", { id: "next-tab", zone: "panel" });
 
     expect(appStore.get(focusZoneAtom)).toBe("terminal");
   });
 
-  it("an action with nothing to do returns effect false with a reason", async () => {
+  it("Action with no effect", async () => {
     const result = (await call("ui.action", { id: "toggle-ports" })) as { ran: boolean; effect: boolean; reason?: string };
 
     expect(result.ran).toBe(true);

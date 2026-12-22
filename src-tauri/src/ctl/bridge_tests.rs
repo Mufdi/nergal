@@ -44,7 +44,7 @@ fn prompt() -> ConfirmPrompt {
 }
 
 #[tokio::test]
-async fn a_call_without_a_ready_webview_fails_and_emits_nothing() {
+async fn webview_not_ready() {
     let bridge = CtlBridge::default();
     let (log, emit) = emitter();
 
@@ -63,7 +63,7 @@ async fn a_call_without_a_ready_webview_fails_and_emits_nothing() {
 }
 
 #[tokio::test]
-async fn the_frontend_answer_resolves_the_call() {
+async fn frontend_answers() {
     let bridge = Arc::new(CtlBridge::default());
     bridge.set_ready("boot-1".into());
     let (log, emit) = emitter();
@@ -129,7 +129,7 @@ async fn a_frontend_error_reply_becomes_a_ctl_error() {
 }
 
 #[tokio::test]
-async fn a_frontend_that_never_answers_times_out_and_a_late_reply_is_ignored() {
+async fn frontend_never_answers() {
     let bridge = CtlBridge::default();
     bridge.set_ready("boot-1".into());
     let (log, emit) = emitter();
@@ -160,7 +160,7 @@ fn a_reply_for_an_unknown_id_is_ignored() {
 }
 
 #[tokio::test]
-async fn reset_clears_readiness_and_ends_a_waiting_call_and_a_waiting_confirm_at_once() {
+async fn reload_drains_waiting_calls() {
     let bridge = Arc::new(CtlBridge::default());
     bridge.set_ready("boot-1".into());
     let (log, emit) = emitter();
@@ -170,14 +170,31 @@ async fn reset_clears_readiness_and_ends_a_waiting_call_and_a_waiting_confirm_at
             bridge
                 .call(
                     &*emit,
-                    "theme.list",
-                    json!({}),
+                    "theme.set",
+                    json!({"id": "v1-light"}),
                     Duration::from_secs(60),
                     CallOrigin::Normal,
                 )
                 .await
         })
     };
+    emitted_id(&log, "ctl:request").await;
+
+    bridge.reset();
+
+    let outcome = tokio::time::timeout(Duration::from_secs(2), call)
+        .await
+        .expect("the call must not wait for its 60 seconds")
+        .unwrap();
+    assert_eq!(outcome.unwrap_err().reason, "frontend_unavailable");
+    assert!(!bridge.frontend_ready());
+}
+
+#[tokio::test]
+async fn reload_drops_pending_confirmations() {
+    let bridge = Arc::new(CtlBridge::default());
+    bridge.set_ready("boot-1".into());
+    let (log, emit) = emitter();
     let confirm = {
         let (bridge, emit) = (bridge.clone(), emit.clone());
         tokio::spawn(async move {
@@ -187,17 +204,15 @@ async fn reset_clears_readiness_and_ends_a_waiting_call_and_a_waiting_confirm_at
                 .await
         })
     };
-    emitted_id(&log, "ctl:request").await;
     emitted_id(&log, "ctl:confirm").await;
 
     bridge.reset();
 
-    assert_eq!(
-        call.await.unwrap().unwrap_err().reason,
-        "frontend_unavailable"
-    );
-    assert_eq!(confirm.await.unwrap(), ConfirmOutcome::Unavailable);
-    assert!(!bridge.frontend_ready());
+    let outcome = tokio::time::timeout(Duration::from_secs(2), confirm)
+        .await
+        .expect("the confirmation must not wait for its 60 seconds")
+        .unwrap();
+    assert_eq!(outcome, ConfirmOutcome::Unavailable);
 }
 
 #[tokio::test]

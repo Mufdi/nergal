@@ -202,6 +202,43 @@ fn set_state_before_open_arrives() {
 }
 
 #[test]
+fn window_resize_moves_the_child() {
+    let rig = rig();
+    assert_eq!(rig.open("s1", "bt-1"), Ok(OpenOutcome::Created));
+    assert_eq!(set_state(&rig.env, state("bt-1", SLOT, true, 1)), Ok(()));
+    let shrunk = Rect {
+        x: 400,
+        y: 80,
+        w: 380,
+        h: 700,
+    };
+
+    assert_eq!(set_state(&rig.env, state("bt-1", shrunk, true, 2)), Ok(()));
+
+    assert_eq!(
+        rig.host.applies().last().cloned(),
+        Some((LABEL.to_string(), Visibility::Visible, shrunk))
+    );
+}
+
+#[test]
+fn pages_keep_state_across_session_switches() {
+    let rig = rig();
+    assert_eq!(rig.open("s1", "bt-1"), Ok(OpenOutcome::Created));
+    assert_eq!(set_state(&rig.env, state("bt-1", SLOT, true, 1)), Ok(()));
+
+    assert_eq!(set_state(&rig.env, state("bt-1", SLOT, false, 2)), Ok(()));
+    assert_eq!(set_state(&rig.env, state("bt-1", SLOT, true, 3)), Ok(()));
+
+    assert!(rig.host.closes().is_empty());
+    assert_eq!(rig.host.creates().len(), 1);
+    assert_eq!(
+        rig.host.applies().last().cloned(),
+        Some((LABEL.to_string(), Visibility::Visible, SLOT))
+    );
+}
+
+#[test]
 fn open_twice() {
     let rig = rig();
 
@@ -228,7 +265,7 @@ fn every_host_call_runs_with_the_registry_lock_free() {
 }
 
 #[test]
-fn back_and_forward_navigate_history() {
+fn back_forward_navigate_history() {
     let rig = rig();
     assert_eq!(rig.open("s1", "bt-1"), Ok(OpenOutcome::Created));
 

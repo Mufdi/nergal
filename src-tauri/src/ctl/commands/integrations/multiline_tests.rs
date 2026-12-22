@@ -81,3 +81,28 @@ async fn the_comment_dialog_carries_one_block_line_and_leaves_the_other_details_
         "the issue stays a plain detail line before the block"
     );
 }
+
+#[tokio::test]
+async fn tag_characters_are_shown() {
+    let ig = Ig::new(ON);
+    ig.seed_team_with_states("t1", &[("s1", "Done")]);
+    ig.seed_issue("t1", "i1", "FRI-1");
+    ig.gf.workspace("W1");
+    ig.gf.session("S1", "W1");
+    ig.gf.deny();
+
+    ig.run(
+        &caller("S1"),
+        "linear.comment",
+        json!({"issue": "FRI-1", "text": "a\u{E0041}b\u{2060}c"}),
+    )
+    .await;
+
+    let prompts = ig.gf.host().confirm_prompts();
+    assert_eq!(prompts.len(), 1);
+    let block = prompts[0].details.iter().find(|line| line.block).unwrap();
+    assert!(block.value.contains("\\u{e0041}"), "{}", block.value);
+    assert!(block.value.contains("\\u{2060}"), "{}", block.value);
+    assert!(!block.value.contains('\u{E0041}'));
+    assert!(!block.value.contains('\u{2060}'));
+}

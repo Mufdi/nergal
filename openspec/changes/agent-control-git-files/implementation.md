@@ -239,7 +239,7 @@ Edit `ctl/coverage.rs` rows:
 - Phase 5 (`plan.approve`): [it approves a plan the user never saw] → destructive; the `PlanReview` precheck puts the session name, the plan file name and its first heading in the dialog `details`, and the registry `when` text names the release of the review gate. A call with nothing pending never asks.
 - Phase 6 (host trait): [a new `CtlHost` method forces edits to three implementations] → three small edits; the compiler lists them.
 - Phase 7 (refresh): [the event arrives before the DB write is visible] → emit after the effect returns, never before; the refresh reads through the same commands the panel uses.
-- Phase 8 (ledger): [a row is classified `Covered` with a name that does not exist] → `covered_entries_point_to_real_registry_commands` fails the build.
+- Phase 8 (ledger): [a row is classified `Covered` with a name that does not exist] → `covered_entry_points_to_a_real_command` fails the build.
 
 ## Verification
 

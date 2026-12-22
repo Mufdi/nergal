@@ -110,7 +110,7 @@ async fn rebinding_browser_agent_stop_asks() {
 }
 
 #[tokio::test]
-async fn an_out_of_range_setting_is_refused_before_the_dialog() {
+async fn an_invalid_value_shows_no_dialog() {
     let ig = Ig::new(ON);
 
     let out = ig
@@ -149,7 +149,7 @@ async fn a_refused_setting_does_not_consume_the_destructive_cooldown() {
 }
 
 #[tokio::test]
-async fn resolve_never_reports_an_agent_that_cannot_start() {
+async fn a_malformed_default_agent_resolves_to_the_launcher_s_agent() {
     let ig = Ig::new(ON);
     let mut cfg = read_config(&ig.gf.env.config_path);
     cfg.default_agent = Some("Claude-Code".into());
@@ -167,7 +167,7 @@ async fn resolve_never_reports_an_agent_that_cannot_start() {
 }
 
 #[tokio::test]
-async fn a_relative_override_path_is_refused_and_changes_nothing() {
+async fn a_relative_project_path_is_refused() {
     let ig = Ig::new(ON);
 
     let out = ig
@@ -195,7 +195,7 @@ async fn checked() -> Ig {
 }
 
 #[tokio::test]
-async fn a_download_refuses_an_asset_replaced_during_the_dialog() {
+async fn a_replaced_asset_is_not_downloaded() {
     let ig = checked().await;
     let app = ig.fake.app.clone();
     ig.gf.script(ConfirmStep::Do(
@@ -220,7 +220,7 @@ async fn a_download_refuses_an_asset_replaced_during_the_dialog() {
 }
 
 #[test]
-fn only_the_tail_of_a_large_log_is_read() {
+fn diagnostics_read_only_the_tail_of_a_large_log() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("nergal.log");
     let lines: Vec<String> = (0..4_000)
@@ -268,4 +268,35 @@ async fn diagnostics_of_a_huge_log_stay_bounded() {
         "{} bytes",
         text.len()
     );
+}
+
+async fn ask_then_allow(ig: &Ig, command: &str, args: Value) {
+    ig.gf.host().script_frontend(command, vec![Ok(json!({}))]);
+    ig.gf.deny();
+
+    let denied = ig.run(&caller("S1"), command, args.clone()).await;
+
+    assert_eq!(reason(&denied), "confirmation_denied", "{denied}");
+    assert_eq!(ig.gf.prompts(), 1);
+    assert!(ig.gf.host().calls_to(command).is_empty());
+
+    ig.gf.allow();
+    let allowed = ig.run(&caller("S1"), command, args).await;
+
+    assert_eq!(allowed["ok"], true, "{allowed}");
+    assert_eq!(ig.gf.host().calls_to(command).len(), 1);
+}
+
+#[tokio::test]
+async fn reset_all_asks() {
+    let ig = Ig::new(ON);
+
+    ask_then_allow(&ig, "keymap.reset-all", json!({})).await;
+}
+
+#[tokio::test]
+async fn delete_asks() {
+    let ig = Ig::new(ON);
+
+    ask_then_allow(&ig, "theme.custom-delete", json!({"id": "c1"})).await;
 }

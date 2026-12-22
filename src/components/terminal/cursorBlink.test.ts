@@ -43,7 +43,7 @@ function setup(initialShouldRun = true) {
 }
 
 describe("createCursorBlink", () => {
-  it("toggles the phase at 530 ms boundaries", () => {
+  it("Blink phases", () => {
     const t = setup();
     t.blink.reconcile(true);
     const phases: boolean[] = [];
@@ -55,10 +55,10 @@ describe("createCursorBlink", () => {
   });
 
   it.each([
-    ["the pane has no input focus", "focus"],
-    ["reduced motion matches", "reduced-motion"],
-    ["the cursor is not visible", "cursor-hidden"],
-  ])("creates no interval and stays visible when %s", (_name, _id) => {
+    ["Unfocused pane does not blink", "focus"],
+    ["Reduced motion does not blink", "reduced-motion"],
+    ["Hidden cursor does not run the timer", "cursor-hidden"],
+  ])("%s: creates no interval and stays visible", (_name, _id) => {
     const t = setup(false);
     t.blink.reconcile(true);
     t.advanceTo(530);
@@ -66,7 +66,7 @@ describe("createCursorBlink", () => {
     expect(t.blink.visible()).toBe(true);
   });
 
-  it("restarts the interval on activity and shows the cursor", () => {
+  it("Activity restarts the interval", () => {
     const t = setup();
     t.blink.reconcile(true);
     t.advanceTo(500);
@@ -77,7 +77,7 @@ describe("createCursorBlink", () => {
     expect([before, t.blink.visible()]).toEqual([true, false]);
   });
 
-  it("activity on a stopped scheduler creates no interval and does not repaint", () => {
+  it("Activity on a stopped scheduler does nothing", () => {
     const t = setup();
     t.blink.activity();
     expect(t.setIntervalSpy).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("createCursorBlink", () => {
     expect(t.activeIntervals()).toBe(0);
   });
 
-  it("a tick that finds the pane gone stops the timer, shows the cursor and repaints once", () => {
+  it("A pane that is no longer on screen stops the timer", () => {
     const t = setup();
     t.blink.reconcile(true);
     t.advanceTo(530);
@@ -112,7 +112,7 @@ describe("createCursorBlink", () => {
     expect(t.repaint).toHaveBeenCalledTimes(1);
   });
 
-  it("re-showing a pane resumes the blink on reconcile with no focus event", () => {
+  it("Re-showing a pane resumes the blink without a focus event", () => {
     const t = setup(false);
     t.blink.reconcile(true);
     expect(t.activeIntervals()).toBe(0);

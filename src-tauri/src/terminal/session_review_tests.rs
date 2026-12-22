@@ -34,6 +34,21 @@ fn session(cols: u16, rows: u16) -> (TerminalSession, Captured) {
 }
 
 #[test]
+fn terminal_version() {
+    let (mut s, w) = session(20, 3);
+    s.advance_bytes(b"\x1b[>q");
+    let expected = format!("\x1bP>|nergal {}\x1b\\", env!("CARGO_PKG_VERSION"));
+    assert_eq!(w.drain(), expected);
+}
+
+#[test]
+fn mode_2026_query() {
+    let (mut s, w) = session(20, 3);
+    s.advance_bytes(b"\x1b[?2026$p");
+    assert_eq!(w.drain(), "\x1b[?2026;2$y");
+}
+
+#[test]
 fn fresh_session_reports_no_title() {
     let (mut s, _w) = session(20, 3);
     assert_eq!(s.grid_snapshot().title, None);
@@ -72,7 +87,7 @@ fn window_title_report_alone_writes_nothing() {
 }
 
 #[test]
-fn blinking_text_snapshots_like_plain_text() {
+fn blinking_text_stays_static() {
     let (mut s, _w) = session(20, 3);
     s.advance_bytes(b"\x1b[5mx\x1b[0m y");
     let grid = s.grid_snapshot();
@@ -103,4 +118,62 @@ fn scrollback_retains_ten_thousand_rows_beyond_the_screen() {
     }
     s.advance_bytes(&out);
     assert_eq!(s.terminal.screen().scrollback_rows(), 10_024);
+}
+
+fn capabilities_rows() -> Vec<(String, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let spec = [
+        "openspec/specs/terminal-capabilities/spec.md",
+        "openspec/changes/terminal-capabilities-title-palette/specs/terminal-capabilities/spec.md",
+    ]
+    .iter()
+    .map(|rel| root.join(rel))
+    .find(|path| path.exists())
+    .expect("the terminal-capabilities spec");
+    let cells = regex::Regex::new(r"(?:[^|\\]|\\.)+").unwrap();
+    std::fs::read_to_string(spec)
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with("| ") && !line.starts_with("|---"))
+        .filter_map(|line| {
+            let parts: Vec<String> = cells
+                .find_iter(line)
+                .map(|m| m.as_str().trim().to_string())
+                .collect();
+            (parts.len() >= 3 && parts[1] != "Status").then(|| (parts[1].clone(), parts[2].clone()))
+        })
+        .collect()
+}
+
+#[test]
+fn every_row_has_a_valid_status() {
+    let rows = capabilities_rows();
+
+    assert!(rows.len() > 40, "{} rows parsed", rows.len());
+    for (status, evidence) in rows {
+        assert!(
+            ["supported", "partial", "not supported"].contains(&status.as_str()),
+            "{status:?} in a row citing {evidence:?}"
+        );
+    }
+}
+
+#[test]
+fn every_cited_file_exists() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let path = regex::Regex::new(r"`((?:src-tauri|src)/[^`\s]+\.(?:rs|ts|tsx|css))`").unwrap();
+    let mut cited = 0;
+
+    for (_, evidence) in capabilities_rows() {
+        for hit in path.captures_iter(&evidence) {
+            cited += 1;
+            assert!(
+                root.join(&hit[1]).exists(),
+                "{} is cited but missing",
+                &hit[1]
+            );
+        }
+    }
+
+    assert!(cited > 30, "{cited} paths parsed");
 }

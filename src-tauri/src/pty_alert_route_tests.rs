@@ -30,11 +30,33 @@ fn a_claude_code_main_terminal_still_emits_bell_and_progress() {
 }
 
 #[test]
-fn a_claude_code_main_terminal_drops_its_toast() {
+fn claude_code_terminal_toast_does_not_duplicate_a_hook_notification() {
     let claude = AgentId::claude_code();
     assert_eq!(
         alert_route("S1", Some("S1"), Some(&claude), &notify()),
         AlertRoute::Drop
+    );
+}
+
+#[test]
+fn osc_9_from_a_claude_code_agent_terminal() {
+    let claude = AgentId::claude_code();
+    let alert = OutAlert::Notify {
+        title: None,
+        body: "Build done".into(),
+    };
+    assert_eq!(
+        alert_route("S1", Some("S1"), Some(&claude), &alert),
+        AlertRoute::Drop
+    );
+}
+
+#[test]
+fn codex_terminal_toasts_are_kept() {
+    let codex = AgentId::codex();
+    assert_eq!(
+        alert_route("S1", Some("S1"), Some(&codex), &notify()),
+        AlertRoute::Alert
     );
 }
 

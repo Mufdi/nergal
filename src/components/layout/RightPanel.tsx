@@ -524,7 +524,7 @@ function DocumentContent({ tab }: { tab: Tab }) {
 /// the iframe lives inside the FloatingPanel chrome; the dock slot shows a
 /// placeholder card with a "Return to dock" affordance so the tab is never
 /// visually empty.
-function BrowserDockSlot() {
+export function BrowserDockSlot() {
   const mode = useAtomValue(browserModeForSessionAtom);
   const sessionId = useAtomValue(activeSessionIdAtom);
   const setMode = useSetAtom(browserSetModeAction);

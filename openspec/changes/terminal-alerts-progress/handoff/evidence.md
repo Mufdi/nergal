@@ -35,7 +35,7 @@ Deviations and notes:
 
 ## Security review fixes
 - Security nit 2 (impersonation): red `always prefixes the session name`, `strips hidden and bidi characters`, `falls back to Terminal` (`programNotificationTitle.test.ts`) and `sanitize_drops_hidden_format_characters` (U+202E and others survived); green after the prefix helper and `is_hidden_format`.
-- Security nit 4 (OSC 99 growth): red `unfinished_osc_99_chunks_are_capped_while_accumulating` and `control_characters_in_a_chunk_do_not_eat_the_visible_budget` (the held buffer grew to 25 000+ characters); green after `append_capped` sanitizes and cuts each chunk.
+- Security nit 4 (OSC 99 growth): red `held_chunks_stay_bounded` and `control_characters_in_a_chunk_do_not_eat_the_visible_budget` (the held buffer grew to 25 000+ characters); green after `append_capped` sanitizes and cuts each chunk.
 - Locked-file ruling needed: the two edited assertions in `src/stores/terminalAlertsListener.test.ts` change that file hash in `handoff/.red-tests`.
 
 ## Lock ruling (orchestrator, security review)

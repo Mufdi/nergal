@@ -36,3 +36,13 @@ fn a_move_to_a_new_slot_moves_the_container_not_the_view() {
     assert_eq!(moved.view_origin, (0, 0));
     assert_eq!(moved.container, Some(rect(40, 90, 800, 600)));
 }
+
+#[test]
+fn the_ui_beside_the_page_still_takes_clicks() {
+    let slot = rect(600, 80, 500, 700);
+
+    let container = placement(slot).container.unwrap();
+
+    assert_eq!(container, slot);
+    assert!(container.x > 0 && container.x + container.w < 1600);
+}

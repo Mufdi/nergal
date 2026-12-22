@@ -26,12 +26,13 @@ describe("openTabAction for an existing file tab", () => {
     store.set(activeSessionIdAtom, "s1");
   });
 
-  it("moves the one tab to the new line and activates it", () => {
+  it("Already open file moves to the new line", () => {
     openFile(store, { path: "src/a.ts", sessionId: "s1", line: 10 });
     openFile(store, { path: "src/a.ts", sessionId: "s1", line: 42 });
     const state = store.get(activeTabStateAtom);
     expect(state.tabs).toHaveLength(1);
     expect(state.tabs[0].data?.line).toBe(42);
+    expect(state.tabs[0].data?.sessionId).toBe("s1");
     expect(state.activeTabId).toBe("file:src/a.ts");
   });
 

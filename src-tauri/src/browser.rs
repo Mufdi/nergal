@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_disallowed_schemes() {
+    fn reject_disallowed_schemes() {
         for url in [
             "file:///etc/passwd",
             "javascript:alert(1)",

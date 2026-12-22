@@ -24,7 +24,7 @@ fn gf_with(control: AgentControlConfig, change: impl FnOnce(&mut Config)) -> Gf 
 }
 
 #[tokio::test]
-async fn soft_worktree_cap_accepts_zero_and_refuses_201() {
+async fn soft_worktree_cap_of_zero_is_valid_and_201_is_refused() {
     let gf = Gf::new(FREE);
 
     let zero = set(&gf, "agent_spawned_worktrees.soft_worktree_cap", json!(0)).await;
@@ -158,7 +158,7 @@ async fn turning_the_summary_backend_on_asks() {
 }
 
 #[tokio::test]
-async fn keymap_overrides_is_redirected_to_its_command() {
+async fn keymap_is_redirected_to_its_command() {
     let gf = Gf::new(FREE);
     let before = read_config(&gf.env.config_path).keymap_overrides;
 
@@ -170,7 +170,7 @@ async fn keymap_overrides_is_redirected_to_its_command() {
 }
 
 #[tokio::test]
-async fn an_unregistered_default_agent_is_invalid_args_through_the_existing_check() {
+async fn unknown_agent_id() {
     let gf = Gf::new(FREE);
     let before = read_config(&gf.env.config_path).default_agent;
 
@@ -316,4 +316,60 @@ fn every_settable_path_exists_in_the_default_config() {
             .try_fold(&defaults, |node, part| node.get(part));
         assert!(found.is_some(), "{} is not a config path", key.path);
     }
+}
+
+#[tokio::test]
+async fn default_agent_is_validated() {
+    let gf = Gf::new(ON);
+    let before = read_config(&gf.env.config_path).default_agent;
+
+    let out = set(&gf, "default_agent", json!("nope")).await;
+
+    assert_eq!(reason(&out), "invalid_args", "{out}");
+    assert_eq!(gf.prompts(), 0);
+    assert_eq!(read_config(&gf.env.config_path).default_agent, before);
+}
+
+fn default_leaf_paths(prefix: &str, value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) if !map.is_empty() => {
+            for (key, child) in map {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                default_leaf_paths(&path, child, out);
+            }
+        }
+        _ => out.push(prefix.to_string()),
+    }
+}
+
+#[test]
+fn every_default_leaf_is_classified() {
+    let defaults = serde_json::to_value(Config::default()).unwrap();
+    let mut leaves = Vec::new();
+    default_leaf_paths("", &defaults, &mut leaves);
+
+    for leaf in &leaves {
+        let settable = SETTABLE.iter().any(|key| {
+            key.path == leaf
+                || leaf
+                    .strip_prefix(key.path)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        });
+        let refused = NOT_SETTABLE.iter().any(|(blocked, reason)| {
+            !reason.trim().is_empty()
+                && (leaf == blocked
+                    || leaf
+                        .strip_prefix(blocked)
+                        .is_some_and(|rest| rest.starts_with('.')))
+        });
+        assert!(
+            settable || refused,
+            "{leaf} is neither settable nor on the not-settable list"
+        );
+    }
+    assert!(leaves.len() > 20);
 }

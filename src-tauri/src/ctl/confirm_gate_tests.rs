@@ -22,7 +22,7 @@ fn a_second_switch_dialog_is_refused_while_one_is_pending() {
 }
 
 #[test]
-fn a_denied_switch_dialog_starts_a_60_second_cooldown() {
+fn cooldown_after_a_denied_switch_dialog() {
     for outcome in [
         ConfirmOutcome::Deny,
         ConfirmOutcome::TimedOut,

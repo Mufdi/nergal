@@ -24,7 +24,7 @@ function ansiTokens(selector: string): Map<number, string> {
 }
 
 describe("custom theme palette", () => {
-  it("resolves to the base theme data-theme whose ANSI tokens are the v1-light palette", () => {
+  it("Custom theme inherits the base palette", () => {
     const custom: CustomTheme = {
       id: "custom-1",
       label: "Mine",

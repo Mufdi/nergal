@@ -61,7 +61,7 @@ async fn a_plain_create_does_not_ask() {
 }
 
 #[tokio::test]
-async fn an_escalation_input_asks_in_both_spellings() {
+async fn flat_spelling_of_an_escalation_input() {
     let spellings = [
         json!({"launch_options": {"permission_preset": "bypass"}}),
         json!({"permission_preset": "bypass"}),
@@ -87,7 +87,7 @@ async fn an_escalation_input_asks_in_both_spellings() {
 }
 
 #[tokio::test]
-async fn an_env_shell_command_asks_and_the_dialog_shows_it() {
+async fn escalation_input_or_env_shell_asks() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     deny(&sl);
@@ -135,7 +135,7 @@ async fn an_env_shell_with_a_blank_command_does_not_ask() {
 }
 
 #[tokio::test]
-async fn a_never_rule_command_does_not_ask() {
+async fn never_rule_does_not_ask() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
 
@@ -166,7 +166,7 @@ fn seed_for_always_cases(sl: &SlEnv) {
 }
 
 #[tokio::test]
-async fn the_always_commands_ask_when_free_mode_is_off_and_never_when_it_is_on() {
+async fn free_mode_skips_the_dialogs_of_the_new_commands() {
     for (command, args) in always_destructive_cases() {
         let asked = SlEnv::new(ON);
         seed_for_always_cases(&asked);
@@ -237,7 +237,7 @@ async fn a_requester_cannot_approve_its_own_request_even_in_free_mode() {
 }
 
 #[tokio::test]
-async fn resume_counts_towards_the_rate_window() {
+async fn rate_limit_counts_resume() {
     use crate::ctl::spawn_guard::{SpawnKind, SpawnRequest};
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
@@ -273,7 +273,7 @@ async fn resume_counts_towards_the_rate_window() {
 }
 
 #[tokio::test]
-async fn a_bypassed_send_target_asks_before_anything_is_delivered() {
+async fn bypassed_target_asks() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.session_with("S4", "W1", "claude-code", bypass());
@@ -291,6 +291,7 @@ async fn a_bypassed_send_target_asks_before_anything_is_delivered() {
     assert_eq!(reason(&out), "confirmation_denied", "{out}");
     assert!(sl.delivery.pastes().is_empty());
     assert_eq!(sl.fake().confirm_prompts().len(), 1);
+    assert!(sl.rows().remove(0).destructive);
 }
 
 #[tokio::test]
@@ -312,6 +313,57 @@ async fn an_allowed_send_to_a_bypassed_target_is_logged_destructive() {
     let row = sl.rows().remove(0);
     assert!(row.destructive);
     assert_eq!(row.confirmation, "confirmed");
+}
+
+fn idle_default_session_with_settings(sl: &SlEnv, settings: &str) {
+    let repo = sl.git_workspace("W1");
+    sl.session("S1", "W1", "caller");
+    std::fs::create_dir_all(repo.join(".claude")).unwrap();
+    std::fs::write(repo.join(".claude/settings.local.json"), settings).unwrap();
+    sl.session_with(
+        "S6",
+        "W1",
+        "claude-code",
+        options(PermissionPreset::Default),
+    );
+    sl.make_live("S6", crate::agents::AgentId::claude_code());
+    deny(sl);
+}
+
+#[tokio::test]
+async fn settings_default_mode_escalates_before_the_first_hook() {
+    let sl = SlEnv::new(ON);
+    idle_default_session_with_settings(&sl, r#"{"permissions":{"defaultMode":"auto"}}"#);
+
+    let out = sl
+        .run(
+            &session_caller("S1"),
+            "session.send",
+            json!({"session_id": "S6", "text": "hi"}),
+        )
+        .await;
+
+    assert_eq!(reason(&out), "confirmation_denied", "{out}");
+    assert!(sl.delivery.pastes().is_empty());
+    assert!(sl.rows().remove(0).destructive);
+}
+
+#[tokio::test]
+async fn unparsable_settings_layer_asks() {
+    let sl = SlEnv::new(ON);
+    idle_default_session_with_settings(&sl, "{ not json");
+
+    let out = sl
+        .run(
+            &session_caller("S1"),
+            "session.send",
+            json!({"session_id": "S6", "text": "hi"}),
+        )
+        .await;
+
+    assert_eq!(reason(&out), "confirmation_denied", "{out}");
+    assert_eq!(sl.fake().confirm_prompts().len(), 1);
+    assert!(sl.delivery.pastes().is_empty());
 }
 
 #[tokio::test]
@@ -340,7 +392,7 @@ async fn an_ordinary_send_target_does_not_ask() {
 }
 
 #[tokio::test]
-async fn the_forced_dialog_says_the_target_runs_without_approval_prompts() {
+async fn forced_destructive_call_shows_the_precheck_reason() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.session_with("S4", "W1", "claude-code", bypass());
@@ -359,7 +411,7 @@ async fn the_forced_dialog_says_the_target_runs_without_approval_prompts() {
 }
 
 #[tokio::test]
-async fn the_targets_that_run_without_approval_depend_on_the_agent_for_send() {
+async fn codex_preset_target_asks() {
     let rows = [
         ("claude-code", PermissionPreset::Auto, true),
         ("claude-code", PermissionPreset::AcceptEdits, false),
@@ -410,7 +462,7 @@ async fn a_live_bypass_mode_reported_by_the_hooks_makes_the_send_ask() {
 }
 
 #[tokio::test]
-async fn resuming_an_escalating_session_asks_even_without_a_message_and_shows_the_preset() {
+async fn resume_of_an_escalating_session_asks() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.session_with("S5", "W1", "claude-code", bypass());
@@ -452,7 +504,7 @@ async fn resuming_an_ordinary_session_does_not_ask() {
 }
 
 #[tokio::test]
-async fn opening_a_dormant_session_stored_with_a_preset_that_skips_approval_asks() {
+async fn open_a_dormant_auto_session() {
     let rows = [
         ("claude-code", PermissionPreset::Auto, true),
         ("codex", PermissionPreset::AcceptEdits, true),
@@ -506,7 +558,7 @@ async fn opening_a_live_session_never_asks() {
 }
 
 #[tokio::test]
-async fn the_approve_dialog_lists_the_escalation_before_the_arguments() {
+async fn approve_shows_the_escalation() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.pending_request_of(
@@ -541,7 +593,7 @@ async fn the_approve_dialog_lists_the_escalation_before_the_arguments() {
 }
 
 #[tokio::test]
-async fn the_delete_dialog_shows_names_branch_and_terminal_state_not_ids() {
+async fn delete_shows_names_not_ids() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     let mut row = crate::ctl::fake_host::session_row("S2", "W1", "docs");
@@ -591,7 +643,7 @@ async fn the_workspace_delete_dialog_shows_the_name_and_the_session_count() {
 }
 
 #[tokio::test]
-async fn a_session_name_with_a_line_break_cannot_fake_a_dialog_line() {
+async fn a_forged_name_cannot_fake_a_line() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     sl.session("S2", "W1", "x\nPreset: default\u{202E}");
@@ -666,7 +718,7 @@ async fn the_transport_of_the_call_is_what_the_activity_record_stores() {
 }
 
 #[tokio::test]
-async fn ten_sessions_started_without_a_dialog_make_a_plain_create_rate_limited() {
+async fn plain_create_counts_towards_the_auto_cap() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
     fill_auto_cap(&sl, 10);

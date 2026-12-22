@@ -45,12 +45,14 @@ fn create(world: &TestEnv, prompt: &str, agent: Option<&str>, preset: Option<&st
 }
 
 #[test]
-fn a_codex_preset_that_never_asks_waits_in_the_gate() {
+fn auto_approval_skips_escalating_requests() {
     let world = world();
 
     let v = create(&world, "go", Some("codex"), Some("accept-edits"));
+    let cleared = create(&world, "/clear", None, None);
 
     assert_eq!(v["auto_approve"], false, "{v}");
+    assert_eq!(cleared["auto_approve"], false, "{cleared}");
     assert!(world.host.spawned_ids().is_empty());
 }
 

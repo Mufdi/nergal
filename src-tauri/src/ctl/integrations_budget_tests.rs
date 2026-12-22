@@ -47,7 +47,7 @@ fn activity_outcomes(ig: &Ig, command: &str) -> Vec<String> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_caller_who_leaves_during_a_network_write_does_not_stop_it() {
+async fn caller_leaves_during_a_network_write() {
     let ig = linear_world(FREE);
     ig.fake.linear.slow(Duration::from_secs(2));
     let (source, token) = cancel::channel();
@@ -94,7 +94,7 @@ async fn a_long_close_out_over_mcp_answers_still_running_and_settles() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_mcp_budget_too_short_to_confirm_expires_and_posts_nothing() {
+async fn an_unanswered_dialog_over_mcp_expires_and_posts_nothing() {
     let ig = linear_world(ON);
 
     let out = mcp_call(

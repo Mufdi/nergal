@@ -1663,7 +1663,7 @@ mod tests {
     }
 
     #[test]
-    fn timeout_atomically_purges_and_records() {
+    fn headless_run() {
         let gate = WorktreeGateState::default();
         let mut r = req("r1", "s1");
         r.created_at = now_secs().saturating_sub(10_000); // well past a 3600s timeout

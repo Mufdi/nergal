@@ -101,7 +101,7 @@ async fn the_config_is_unchanged_until_the_user_allows() {
 }
 
 #[tokio::test]
-async fn a_denied_call_writes_nothing_and_is_logged() {
+async fn user_denies_a_destructive_call() {
     let env = TestEnv::new(ON);
     confirm_script(&env, ConfirmOutcome::Deny);
     let before = read_config(&env.config_path).claude_binary;
@@ -118,7 +118,7 @@ async fn a_denied_call_writes_nothing_and_is_logged() {
 }
 
 #[tokio::test]
-async fn a_timed_out_dialog_refuses_and_closes_the_dialog() {
+async fn timeout_refuses_and_closes_the_dialog() {
     let env = TestEnv::new(ON);
     confirm_script(&env, ConfirmOutcome::TimedOut);
 
@@ -130,7 +130,7 @@ async fn a_timed_out_dialog_refuses_and_closes_the_dialog() {
 }
 
 #[tokio::test]
-async fn an_unavailable_webview_fails_closed() {
+async fn webview_unavailable_fails_closed() {
     let env = TestEnv::new(ON);
     env.host.set_ready(false);
     let before = read_config(&env.config_path).claude_binary;
@@ -143,7 +143,7 @@ async fn an_unavailable_webview_fails_closed() {
 }
 
 #[tokio::test]
-async fn a_caller_who_gives_up_while_the_dialog_is_open_cancels_it() {
+async fn cancel_closes_the_dialog() {
     let env = TestEnv::new(ON);
     env.host.script_confirm(ConfirmStep::Block);
     let (source, token) = cancel::channel();
@@ -162,6 +162,32 @@ async fn a_caller_who_gives_up_while_the_dialog_is_open_cancels_it() {
     assert_eq!(read_config(&env.config_path).claude_binary, before);
     assert_eq!(env.host.emitted("ctl:confirm-cancel").len(), 1);
     assert_eq!(last_row(&env).outcome, "cancelled");
+}
+
+#[tokio::test]
+async fn caller_gives_up_while_the_dialog_is_open() {
+    let env = TestEnv::new(ON);
+    env.host.script_confirm(ConfirmStep::Block);
+    let (source, token) = cancel::channel();
+    let before = read_config(&env.config_path).claude_binary;
+
+    let caller = external();
+    let params = json!({"command": "settings.set", "args": set_binary("/opt/x")});
+    let call = execute(&env.ctx, &caller, &params, token);
+    let (out, ()) = tokio::join!(call, async {
+        env.host.wait_for_confirm().await;
+        source.cancel();
+    });
+    env.host.release_confirm(ConfirmOutcome::Allow);
+
+    assert_eq!(out["ok"], false);
+    assert_eq!(env.host.emitted("ctl:confirm-cancel").len(), 1);
+    assert_eq!(read_config(&env.config_path).claude_binary, before);
+    let row = last_row(&env);
+    assert_eq!(
+        (row.confirmation.as_str(), row.outcome.as_str()),
+        ("cancelled", "cancelled")
+    );
 }
 
 #[tokio::test]
@@ -233,7 +259,7 @@ async fn a_denied_switch_dialog_leaves_the_switch_off() {
 }
 
 #[tokio::test]
-async fn turning_the_switch_off_needs_no_dialog() {
+async fn turning_off_needs_no_dialog() {
     let env = TestEnv::new(ON);
 
     let out = run(
@@ -247,6 +273,7 @@ async fn turning_the_switch_off_needs_no_dialog() {
     assert_eq!(out["ok"], true, "{out}");
     assert!(env.host.confirm_prompts().is_empty());
     assert!(!env.control().enabled);
+    assert!(!env.control().free_mode);
 }
 
 #[tokio::test]
@@ -322,7 +349,7 @@ async fn the_default_config_refuses_commands() {
 }
 
 #[tokio::test]
-async fn a_dialog_that_ends_cancelled_arms_the_cooldown() {
+async fn cooldown_after_the_caller_gives_up() {
     let env = TestEnv::new(OFF);
     confirm_script(&env, ConfirmOutcome::Cancelled);
 
@@ -346,7 +373,7 @@ async fn a_dialog_that_ends_cancelled_arms_the_cooldown() {
 }
 
 #[tokio::test]
-async fn an_escalation_input_asks_exactly_once_and_builds_once() {
+async fn one_dialog_for_an_escalation_input() {
     let env = TestEnv::new(ON);
     env.seed_workspace("W1");
     env.host
@@ -367,7 +394,7 @@ async fn an_escalation_input_asks_exactly_once_and_builds_once() {
 }
 
 #[tokio::test]
-async fn the_cap_is_checked_before_any_dialog() {
+async fn limit_is_checked_before_the_dialog() {
     let env = TestEnv::with_config(crate::config::Config {
         agent_control: ON,
         agent_spawned_worktrees: crate::config::AgentWorktreesConfig {
@@ -392,7 +419,7 @@ async fn the_cap_is_checked_before_any_dialog() {
 }
 
 #[tokio::test]
-async fn a_switch_flipped_off_before_the_write_is_an_invalid_state() {
+async fn dialog_confirmed_free_mode_only() {
     let env = TestEnv::new(ON);
     let flipped = env.config_path.clone();
     env.host.script_confirm(ConfirmStep::Do(
@@ -437,7 +464,7 @@ async fn a_switch_turned_off_while_a_destructive_dialog_is_open_blocks_the_write
 }
 
 #[tokio::test]
-async fn a_switch_turned_off_while_an_escalation_dialog_is_open_never_builds() {
+async fn switch_turned_off_while_the_dialog_is_open() {
     let env = TestEnv::new(ON);
     env.seed_workspace("W1");
     let flipped = env.config_path.clone();
@@ -501,7 +528,7 @@ async fn create_without_a_ready_webview_fails_before_any_build() {
 }
 
 #[tokio::test]
-async fn internal_frontend_commands_are_not_callable() {
+async fn internal_command_is_not_callable() {
     let env = TestEnv::new(ON);
 
     for command in ["session.activate-new", "session.tabs"] {
@@ -535,4 +562,52 @@ async fn permits_are_released_after_every_outcome() {
     );
 
     assert!(probe.is_ok(), "the denied call must not leak its slot");
+}
+
+#[tokio::test]
+async fn status_works_while_off() {
+    let env = TestEnv::new(OFF);
+
+    let out = run(&env, &external(), "agent-control.status", json!({})).await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["result"], json!({"enabled": false, "free_mode": false}));
+}
+
+#[tokio::test]
+async fn escalation_input_asks_first() {
+    let env = TestEnv::new(ON);
+    env.seed_workspace("W1");
+    env.host
+        .script_frontend("session.activate-new", vec![Ok(json!({}))]);
+    let host = env.host.clone();
+    let builds_before_allow = Arc::new(Mutex::new(usize::MAX));
+    let slot = builds_before_allow.clone();
+    env.host.script_confirm(ConfirmStep::Do(
+        Box::new(move || *slot.lock().unwrap() = host.build_calls().len()),
+        ConfirmOutcome::Allow,
+    ));
+
+    let out = run(
+        &env,
+        &external(),
+        "session.create-worktree",
+        json!({
+            "workspace_id": "W1",
+            "prompt": "go",
+            "launch_options": {"permission_preset": "bypass"}
+        }),
+    )
+    .await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    let prompts = env.host.confirm_prompts();
+    assert_eq!(prompts.len(), 1);
+    assert!(
+        serde_json::to_string(&prompts[0])
+            .unwrap()
+            .contains("bypass")
+    );
+    assert_eq!(*builds_before_allow.lock().unwrap(), 0);
+    assert_eq!(env.host.build_calls().len(), 1);
 }

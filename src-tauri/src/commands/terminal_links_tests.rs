@@ -65,17 +65,57 @@ fn a_non_digit_suffix_is_part_of_the_name_and_an_empty_suffix_is_dropped() {
 }
 
 #[test]
-fn tokens_that_name_nothing_inside_the_base_resolve_to_none() {
+fn missing_file_is_not_a_link() {
+    let base = tempfile::tempdir().unwrap();
+    touch(base.path(), "src/foo.ts");
+    assert_eq!(
+        resolve_terminal_path_in(base.path(), None, "src/gone.ts:3"),
+        None
+    );
+}
+
+#[test]
+fn path_outside_the_workspace_is_not_a_link() {
     let base = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
-    touch(base.path(), "dir/inner.ts");
     touch(outside.path(), "secret.ts");
     let outside_abs = outside
         .path()
         .join("secret.ts")
         .to_string_lossy()
         .into_owned();
-    for token in ["missing.ts", "dir", "../x", outside_abs.as_str(), "", ":42"] {
+    assert_eq!(
+        resolve_terminal_path_in(base.path(), None, &outside_abs),
+        None
+    );
+}
+
+#[test]
+fn parent_traversal_is_not_a_link() {
+    let base = tempfile::tempdir().unwrap();
+    touch(base.path(), "dir/inner.ts");
+    assert_eq!(
+        resolve_terminal_path_in(base.path(), None, "../secret.txt"),
+        None
+    );
+    assert_eq!(
+        resolve_terminal_path_in(base.path(), None, "dir/../../x"),
+        None
+    );
+}
+
+#[test]
+fn directory_is_not_a_link() {
+    let base = tempfile::tempdir().unwrap();
+    touch(base.path(), "src/inner.ts");
+    assert_eq!(resolve_terminal_path_in(base.path(), None, "src"), None);
+    assert_eq!(resolve_terminal_path_in(base.path(), None, "src/"), None);
+}
+
+#[test]
+fn tokens_with_no_name_resolve_to_none() {
+    let base = tempfile::tempdir().unwrap();
+    for token in ["", ":42"] {
         assert_eq!(
             resolve_terminal_path_in(base.path(), None, token),
             None,

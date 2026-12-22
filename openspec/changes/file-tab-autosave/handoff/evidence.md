@@ -149,3 +149,27 @@ test result: ok. 5038 passed; 0 failed; 6 ignored
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | REQUIRED | risk_tier critical — run the security reviewer and gate 4 (insecure-defaults) |
 | 2. Red locks | PASS | 16 locked file(s), 0 edited by a later change |
+
+## Ruling after the verify round
+
+The refusal of links into git and agent configuration also blocked links that existed before (`GEMINI.md` to `AGENTS.md`). New rule: the tab remembers the file its path led to when it last read it, and only a change of that file towards a protected one is refused.
+
+- New command `file_save_target(sessionId, path)`: answers the absolute path that a save would write (string). The store calls it right before each read that fills the tab (load, refresh, `Load disk version`).
+- `save_file_if_unchanged` gets one more argument, `target: string | null`. Core: `save_if_unchanged(root, path, content, expected, loaded_target: Option<&Path>)`; `None` stands for the path itself without links. The exemption per kind goes away.
+- `commands::files::save_target(root: &Path, path: &str) -> Result<PathBuf, String>` is the core of the new command.
+- The locked Rust tests are unlocked for the new argument and the new rule only.
+
+## Fix round 2
+
+- `save_target` and the command `file_save_target` (registered, coverage row). `save_file_if_unchanged` takes `target`. A protected resolved target is refused only when it differs from the loaded one (`refuse_change_to_protected`); the exemption per kind is gone.
+- The store asks for the target before each read that fills a tab, and keeps it only with the text of that read. A refresh that finds the same text keeps the earlier target.
+
+Verification (tsc, `pnpm test`, `cargo fmt --check`, clippy then cargo test at the same time, then `pnpm build`):
+
+```
+TSC_EXIT=0 TEST_EXIT=0 FMT_EXIT=0 CARGO_EXIT=0 BUILD_EXIT=0
+ Test Files  340 passed (340)
+      Tests  2971 passed (2971)
+test result: ok. 5043 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 135.14s
+✓ built in 8.86s
+```

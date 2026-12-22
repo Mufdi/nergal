@@ -2,7 +2,7 @@
 
 ### Requirement: The editor save stays inside the session root
 
-`save_file_if_unchanged` SHALL confine its path to the session root like the other session filesystem commands. It SHALL follow a symlink, also a dangling one, only when the end of the chain is inside the root, and SHALL return an error without a write otherwise. It SHALL refuse a link that leads to a file below `.git` or to an agent configuration file (the names and folders that `file.write` refuses), unless the requested path is itself such a file. While a save runs, the new text SHALL NOT wait on disk under a name that `git add -A` would stage.
+`save_file_if_unchanged` SHALL confine its path to the session root like the other session filesystem commands. It SHALL follow a symlink, also a dangling one, only when the end of the chain is inside the root, and SHALL return an error without a write otherwise. When the path leads to another file than it did when the tab last read it, and that file is below `.git` or is an agent configuration file (the names and folders that `file.write` refuses), it SHALL return an error without a write. While a save runs, the new text SHALL NOT wait on disk under a name that `git add -A` would stage.
 
 #### Scenario: A path outside the root is refused
 
@@ -25,6 +25,6 @@
 
 #### Scenario: A protected file opened as itself is saved
 
-- **GIVEN** `CLAUDE.md` is a symlink to `AGENTS.md`, and `.git/info/exclude` holds `x`
-- **WHEN** `save_file_if_unchanged` is called for `CLAUDE.md` and for `.git/info/exclude` with their current text
-- **THEN** both files SHALL hold the new text
+- **GIVEN** `CLAUDE.md` and `GEMINI.md` were symlinks to `AGENTS.md` when their tabs read them, and `.git/info/exclude` holds `x`
+- **WHEN** `save_file_if_unchanged` is called for `CLAUDE.md`, `GEMINI.md` or `.git/info/exclude` with the current text
+- **THEN** `AGENTS.md` or `.git/info/exclude` SHALL hold the new text

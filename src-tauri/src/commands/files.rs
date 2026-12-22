@@ -536,12 +536,32 @@ pub(crate) async fn save_file_if_unchanged(
     path: String,
     content: String,
     expected: Option<String>,
+    target: Option<String>,
     db: State<'_, SharedDb>,
 ) -> Result<SaveOutcome, String> {
     let db = db.inner().clone();
     tokio::task::spawn_blocking(move || {
         let root = resolve_session_root(&db, &session_id)?;
-        save_if_unchanged(&root, &path, &content, expected.as_deref())
+        let loaded = target.as_deref().map(std::path::Path::new);
+        save_if_unchanged(&root, &path, &content, expected.as_deref(), loaded)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn file_save_target(
+    session_id: String,
+    path: String,
+    db: State<'_, SharedDb>,
+) -> Result<String, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let root = resolve_session_root(&db, &session_id)?;
+        save_target(&root, &path)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "the path is not valid UTF-8".to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -554,13 +574,15 @@ pub(crate) fn save_if_unchanged(
     path: &str,
     content: &str,
     expected: Option<&str>,
+    loaded_target: Option<&std::path::Path>,
 ) -> Result<SaveOutcome, String> {
-    let Some(target) = resolve_save_target(root, path)? else {
+    let Some((base, target)) = resolve_save_target(root, path)? else {
         return match expected {
             Some(_) => Ok(SaveOutcome::Missing),
             None => Err("the folder of the file no longer exists".into()),
         };
     };
+    refuse_change_to_protected(&base, std::path::Path::new(path), &target, loaded_target)?;
     // Before the temporary file, so a conflict is reported in a folder that takes no new file.
     let like = match check_disk(&target, expected)? {
         DiskCheck::Stop(outcome) => return Ok(outcome),
@@ -662,12 +684,21 @@ fn check_before_publish(
     Ok(None)
 }
 
-/// The file a save writes: links are followed, also dangling ones, and the end of the chain has to
-/// be inside the root. `None` when its folder does not exist.
+pub(crate) fn save_target(
+    root: &std::path::Path,
+    path: &str,
+) -> Result<std::path::PathBuf, String> {
+    resolve_save_target(root, path)?
+        .map(|(_, target)| target)
+        .ok_or_else(|| "the folder of the file no longer exists".into())
+}
+
+/// The resolved root and the file a save writes: links are followed, also dangling ones, and the end
+/// of the chain has to be inside the root. `None` when its folder does not exist.
 fn resolve_save_target(
     root: &std::path::Path,
     path: &str,
-) -> Result<Option<std::path::PathBuf>, String> {
+) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, String> {
     const LINK_LIMIT: usize = 40;
 
     let mut cursor = crate::fs_guard::resolve_within_base(root, path)?;
@@ -688,38 +719,46 @@ fn resolve_save_target(
         match std::fs::read_link(&candidate) {
             Ok(link) => cursor = folder.join(link),
             Err(_) => {
-                let Ok(below) = candidate.strip_prefix(&base) else {
+                if !candidate.starts_with(&base) {
                     return Err("path escapes the session directory".into());
-                };
-                refuse_link_to_protected(&base, std::path::Path::new(path), below)?;
-                return Ok(Some(candidate));
+                }
+                return Ok(Some((base, candidate)));
             }
         }
     }
     Err("too many symbolic links".into())
 }
 
-/// A link put in place after the tab loaded must not carry its text into git or into the
-/// configuration of an agent. A file of one of these kinds that is requested as itself is saved.
-fn refuse_link_to_protected(
+/// A link put in place after the tab read the file must not carry its text into git or into the
+/// configuration of an agent. `loaded` is the file that read came from; without it, the requested
+/// path taken as free of links.
+fn refuse_change_to_protected(
     base: &std::path::Path,
     requested: &std::path::Path,
     target: &std::path::Path,
+    loaded: Option<&std::path::Path>,
 ) -> Result<(), String> {
     use crate::ctl::confine::{is_agent_config, is_git_internal};
 
-    // As the caller spelled it below the root: resolving it would follow the very links in question.
-    let spelled = if requested.is_absolute() {
-        requested
-            .ancestors()
-            .find(|a| dunce::canonicalize(a).is_ok_and(|folder| folder == base))
-            .and_then(|root| requested.strip_prefix(root).ok())
-            .unwrap_or(std::path::Path::new(""))
-    } else {
-        requested
+    // Only below the root: a worktree root may itself sit under `.claude`.
+    let below = target.strip_prefix(base).unwrap_or(target);
+    if !is_git_internal(below) && !is_agent_config(below) {
+        return Ok(());
+    }
+    let unlinked = || {
+        // As the caller spelled it below the root: resolving it would follow the links in question.
+        let spelled = if requested.is_absolute() {
+            requested
+                .ancestors()
+                .find(|a| dunce::canonicalize(a).is_ok_and(|folder| folder == base))
+                .and_then(|root| requested.strip_prefix(root).ok())
+                .unwrap_or(std::path::Path::new(""))
+        } else {
+            requested
+        };
+        base.join(spelled)
     };
-    let added = |protected: fn(&std::path::Path) -> bool| protected(target) && !protected(spelled);
-    if added(is_git_internal) || added(is_agent_config) {
+    if loaded.map_or_else(|| unlinked() != target, |loaded| loaded != target) {
         return Err("the file is now a link to a protected file".into());
     }
     Ok(())

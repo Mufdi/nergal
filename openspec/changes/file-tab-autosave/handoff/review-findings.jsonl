@@ -12,3 +12,19 @@
 {"type": "finding", "id": "SEC1-5", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T18:48:29", "severity": "nit", "title": "`src-tauri/src/atomic_write.rs:102` — A replaced file loses its access control list but keeps the mode bits. On a file with such a list the group bits show the mask, so the owning group can gain read "}
 {"type": "finding", "id": "SEC1-6", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T18:48:29", "severity": "nit", "title": "`src-tauri/src/recovery.rs:218` — A damaged index reads as empty and the next write replaces it. The copies it listed, possibly of a `.env`, are then never announced and never deleted, so the 30-day l"}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-22T18:48:29", "verdict": "FAIL", "findings": 6}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "ADV1-4", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "ADV1-5", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "ADV1-6", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "SEC1-2", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "SEC1-3", "verdict": "fixed", "note": "", "commit": "579fac97", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "accepted", "note": "sileo gives no dismiss callback", "commit": "", "at": "2026-12-22T19:03:41"}
+{"type": "verdict", "id": "SEC1-4", "verdict": "accepted", "note": "umask mode of a new file, ACL and a damaged index: recorded in evidence", "commit": "", "at": "2026-12-22T19:03:42"}
+{"type": "verdict", "id": "SEC1-5", "verdict": "accepted", "note": "umask mode of a new file, ACL and a damaged index: recorded in evidence", "commit": "", "at": "2026-12-22T19:03:42"}
+{"type": "verdict", "id": "SEC1-6", "verdict": "accepted", "note": "umask mode of a new file, ACL and a damaged index: recorded in evidence", "commit": "", "at": "2026-12-22T19:03:42"}
+{"type": "finding", "id": "VER2-1", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "severity": "important", "title": "[Important] `src-tauri/src/commands/files.rs:721-724` — A file that is opened through a link which was always there, from an ordinary path to agent configuration, can no longer be saved by autosave, C", "plan_covered": false}
+{"type": "finding", "id": "VER2-2", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "severity": "nit", "title": "[Nit] `src/stores/rightPanel.ts:247-257` — `Discard` can leave the discarded text in the file, and neither the dialog nor the delta spec says so. Scenario: a save on a slow network mount takes 3 s; th"}
+{"type": "finding", "id": "VER2-3", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "severity": "nit", "title": "[Nit] `src-tauri/src/commands/files.rs:721-722` — The exemption is per kind, not per file, so a link swapped in from one agent configuration file to another is still followed. Scenario: the user edits"}
+{"type": "run", "reviewer": "verify", "round": 2, "model": "sonnet", "at": "2026-12-22T19:06:23", "verdict": "FAIL", "findings": 3}

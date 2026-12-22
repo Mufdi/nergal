@@ -77,7 +77,13 @@ let exitRunning = false;
 
 const keyOf = (owner: string, tabId: string) => JSON.stringify([owner, tabId]);
 const isLive = (entry: Entry) => entries.get(entry.key) === entry;
-const readFile = (sessionId: string, path: string) => invoke<string>("read_file_content", { sessionId, path });
+
+async function readFile(sessionId: string, path: string): Promise<{ raw: string; target: string | null }> {
+  // Before the read, so that a link swapped in between counts as a change at save time.
+  const target = await invoke<string>("file_save_target", { sessionId, path }).catch(() => null);
+  const raw = await invoke<string>("read_file_content", { sessionId, path });
+  return { raw, target };
+}
 
 function clearTimer(entry: Entry): void {
   if (entry.timer === null) return;
@@ -110,7 +116,7 @@ function save(entry: Entry, write: SaveWrite | null = nextWrite(entry.record)): 
   clearTimer(entry);
   if (!write) return;
   entry.revision += 1;
-  const { sessionId, path } = entry.record;
+  const { sessionId, path, target } = entry.record;
   const ended = (outcome: SaveOutcome) => {
     entry.running = null;
     if (!isLive(entry)) return;
@@ -118,7 +124,7 @@ function save(entry: Entry, write: SaveWrite | null = nextWrite(entry.record)): 
     // A failed save waits for the next change, Ctrl+S or hide; a pending timer means the user is still typing.
     if (entry.record.error === null && entry.timer === null) save(entry);
   };
-  entry.running = invoke<SaveOutcome>("save_file_if_unchanged", { sessionId, path, ...write }).then(
+  entry.running = invoke<SaveOutcome>("save_file_if_unchanged", { sessionId, path, target, ...write }).then(
     ended,
     (err: unknown) => ended({ status: "failed", error: String(err) }),
   );
@@ -142,9 +148,9 @@ function refresh(entry: Entry): void {
   const revision = ++entry.revision;
   const { sessionId, path } = entry.record;
   readFile(sessionId, path)
-    .then((raw) => {
+    .then(({ raw, target }) => {
       if (!isLive(entry) || entry.revision !== revision || isPending(entry.record)) return;
-      if (raw !== entry.record.disk) commit(entry, loadRecord(sessionId, path, raw));
+      if (raw !== entry.record.disk) commit(entry, loadRecord(sessionId, path, raw, target));
     })
     .catch((err: unknown) => console.warn("[autosave] refresh failed:", err));
 }
@@ -155,8 +161,8 @@ function loadDisk(entry: Entry): void {
   const { sessionId, path } = entry.record;
   const stillWanted = () => isLive(entry) && !entry.record.saving && entry.record.conflict !== null;
   readFile(sessionId, path).then(
-    (raw) => {
-      if (stillWanted()) commit(entry, loadRecord(sessionId, path, raw));
+    ({ raw, target }) => {
+      if (stillWanted()) commit(entry, loadRecord(sessionId, path, raw, target));
     },
     (err: unknown) => {
       if (stillWanted() && entry.revision === revision) commit(entry, { ...entry.record, loadDiskError: String(err) });
@@ -181,12 +187,12 @@ export function attachFile(target: FileTarget, listener: (state: FileViewState) 
   } else {
     if (held) drop(held);
     readFile(target.sessionId, target.path).then(
-      (raw) => {
+      (read) => {
         if (detached) return;
         const fresh: Entry = {
           key,
           target,
-          record: loadRecord(target.sessionId, target.path, raw),
+          record: loadRecord(target.sessionId, target.path, read.raw, read.target),
           revision: 0,
           running: null,
           timer: null,

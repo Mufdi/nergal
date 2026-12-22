@@ -421,6 +421,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::NotAgentFacing("autosave of the window editor; agents use file.write"),
     ),
     (
+        "file_save_target",
+        Coverage::NotAgentFacing("the window notes which file its editor tab was read from"),
+    ),
+    (
         "write_recovery_copy",
         Coverage::NotAgentFacing("the window keeps the unsaved text of its editor tabs"),
     ),

@@ -15,6 +15,8 @@ export interface SaveWrite {
 export interface FileRecord {
   sessionId: string;
   path: string;
+  /// File a save would write when the text was read; `null`: not known.
+  target: string | null;
   /// Editor text, always with "\n" endings.
   text: string;
   /// Disk reference as read or written, because the backend compares it byte for byte.
@@ -42,11 +44,12 @@ function dominantEnding(raw: string): string {
   return cr > lf && cr > crlf ? "\r" : "\n";
 }
 
-export function loadRecord(sessionId: string, path: string, raw: string): FileRecord {
+export function loadRecord(sessionId: string, path: string, raw: string, target: string | null): FileRecord {
   const text = normalize(raw);
   return {
     sessionId,
     path,
+    target,
     text,
     disk: raw,
     base: text,

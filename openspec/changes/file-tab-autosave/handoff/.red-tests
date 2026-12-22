@@ -10,7 +10,8 @@ b512fca46e005db6d1f6387c7932e0d7786e8dc3  src/components/editor/codeEditorDirtyR
 6369bf024d9078a05f77a3491d3c4ea127c83d99  src/test/autosaveMocks.ts
 2fe82a6e2ba3bacb42f28c7152f0b6c0a95cec72  src/test/autosaveWorld.ts
 99e144d1cdcc869ff76d1e9ab9f1c50b9e3c8537  src/test/fakeFileBackend.ts
-a5cdb3b08ae7b6a4aafa51bef17ba08cc3ce8ee5  src-tauri/src/commands/files_autosave_tests.rs
 a4ae67a300133d7a0b7eaea32bef55d091f3b41d  src-tauri/src/recovery_tests.rs
 b87c1ee5aa92e48d144a02d8422b48f95c43ab9e  src/components/editor/autosaveReviewFixes.test.ts
-161e7f0c1cc964706c0810cc251b3fe3c47e0a91  src-tauri/src/commands/files_autosave_links_tests.rs
+dad7132c2e858277b77b97767501663c1888f6d4  src-tauri/src/commands/files_autosave_tests.rs
+00c6dd002b0031267b8c2a426fa4240ba9c27ee7  src-tauri/src/commands/files_autosave_links_tests.rs
+967f26c10bda7023e66f7c4a6a3794a3ec9c7201  src/components/editor/autosaveSaveTarget.test.ts

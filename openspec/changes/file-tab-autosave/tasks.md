@@ -50,7 +50,7 @@
 - [x] 7.4 Limit the wait of a user close to 2 s
 - [x] 7.5 Give a failed load its own notice
 - [x] 7.6 Announce at the next launch a copy that the exit retried
-- [x] 7.7 Refuse a link into git or agent configuration
+- [x] 7.7 Refuse a path that came to lead into git or agent configuration after the tab read it
 - [x] 7.8 Keep the text of a running save out of git's view
 
 ## 8. Verification

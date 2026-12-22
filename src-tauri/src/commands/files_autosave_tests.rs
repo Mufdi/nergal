@@ -15,7 +15,7 @@ fn base_with(content: &[u8]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn save(root: &Path, content: &str, expected: Option<&str>) -> Result<SaveOutcome, String> {
-    save_if_unchanged(root, "foo.ts", content, expected)
+    save_if_unchanged(root, "foo.ts", content, expected, None)
 }
 
 fn bytes(path: &Path) -> Option<Vec<u8>> {
@@ -101,7 +101,7 @@ fn a_deleted_file_is_not_created_again_by_itself() {
     for (case, path) in [("file_gone", "foo.ts"), ("folder_gone", "gone/foo.ts")] {
         let (_dir, base) = base();
 
-        let outcome = save_if_unchanged(&base, path, "A EDITX", Some("A"));
+        let outcome = save_if_unchanged(&base, path, "A EDITX", Some("A"), None);
 
         assert_eq!(outcome, Ok(SaveOutcome::Missing), "{case}");
         assert!(names(&base).is_empty(), "{case}: {:?}", names(&base));
@@ -133,7 +133,7 @@ fn a_deleted_file_that_came_back() {
 fn keep_mine_fails_when_the_folder_of_the_deleted_file_is_gone() {
     let (_dir, base) = base();
 
-    let result = save_if_unchanged(&base, "gone/foo.ts", "A EDITX", None);
+    let result = save_if_unchanged(&base, "gone/foo.ts", "A EDITX", None, None);
 
     assert!(result.is_err(), "{result:?}");
     assert!(names(&base).is_empty(), "{:?}", names(&base));
@@ -175,7 +175,7 @@ fn a_path_outside_the_root_is_refused() {
 
     for path in paths {
         for expected in [Some("A"), None] {
-            let result = save_if_unchanged(&root, &path, "A EDITX", expected);
+            let result = save_if_unchanged(&root, &path, "A EDITX", expected, None);
 
             assert!(result.is_err(), "{path} {expected:?}: {result:?}");
             assert_eq!(bytes(&outside), Some(b"A".to_vec()), "{path}");
@@ -257,7 +257,7 @@ mod unix {
         std::fs::write(folder.join("foo.ts"), "A").unwrap();
         set_mode(&folder, 0o555);
 
-        let result = save_if_unchanged(&base, "sealed/foo.ts", "A EDITX", Some("A"));
+        let result = save_if_unchanged(&base, "sealed/foo.ts", "A EDITX", Some("A"), None);
 
         set_mode(&folder, 0o755);
         assert!(result.is_err(), "{result:?}");

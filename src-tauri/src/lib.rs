@@ -691,6 +691,7 @@ pub fn run() {
             commands::read_file_content,
             commands::write_file_content,
             commands::save_file_if_unchanged,
+            commands::file_save_target,
             recovery::write_recovery_copy,
             recovery::take_recovery_notices,
             recovery::open_recovery_folder,

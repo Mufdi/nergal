@@ -81,18 +81,6 @@ fn link(root: &Path, target: &str, shape: Shape) -> String {
     "tool.sh".to_string()
 }
 
-/// A linked folder keeps the file name, so a file protected by its name alone is still requested
-/// as itself through one.
-fn applies(target: &str, shape: Shape) -> bool {
-    let folder = Path::new(target).parent().unwrap();
-    shape != Shape::Folder
-        || folder.components().any(|part| {
-            [".git", ".claude", ".codex", ".agents"]
-                .iter()
-                .any(|name| part.as_os_str() == *name)
-        })
-}
-
 fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
     let mut found = BTreeMap::new();
     let mut folders = vec![root.to_path_buf()];
@@ -114,39 +102,145 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
     found
 }
 
-#[test]
-fn a_link_into_git_or_agent_configuration_is_refused() {
-    let mut failures = Vec::new();
+fn save_case(
+    root: &Path,
+    requested: &str,
+    expected: Option<&str>,
+    loaded: Option<&Path>,
+    case: &str,
+    failures: &mut Vec<String>,
+) {
+    let before = tree(root);
 
-    for target in PROTECTED {
-        for shape in SHAPES.into_iter().filter(|shape| applies(target, *shape)) {
-            for live in [true, false] {
-                for expected in [Some("H"), None] {
-                    let (_dir, root) = base();
-                    put(&root, target, live.then_some("H"));
-                    let requested = link(&root, target, shape);
-                    let before = tree(&root);
+    let result = save_if_unchanged(root, requested, "PLANTED", expected, loaded);
 
-                    let result = save_if_unchanged(&root, &requested, "PLANTED", expected);
-
-                    let case = format!("{target} {shape:?} live={live} expected={expected:?}");
-                    if result.is_ok() {
-                        failures.push(format!("{case}: not refused, {result:?}"));
-                    }
-                    if tree(&root) != before {
-                        failures.push(format!("{case}: the tree changed"));
-                    }
-                }
-            }
-        }
+    if result.is_ok() {
+        failures.push(format!("{case}: not refused, {result:?}"));
     }
+    if tree(root) != before {
+        failures.push(format!("{case}: the tree changed"));
+    }
+}
 
+fn report(failures: Vec<String>) {
     assert!(
         failures.is_empty(),
         "{} failures:\n{}",
         failures.len(),
         failures.join("\n")
     );
+}
+
+fn loaded_target(root: &Path, requested: &str) -> PathBuf {
+    let loaded = save_target(root, requested);
+    assert!(loaded.is_ok(), "{requested}: {loaded:?}");
+    loaded.unwrap_or_default()
+}
+
+#[test]
+fn a_plain_file_replaced_by_a_link_into_git_or_agent_configuration_is_refused() {
+    let mut failures = Vec::new();
+
+    for target in PROTECTED {
+        let nested = target.contains('/');
+        for shape in SHAPES
+            .into_iter()
+            .filter(|shape| nested || *shape != Shape::Folder)
+        {
+            for live in [true, false] {
+                for expected in [Some("H"), None] {
+                    for remembered in [true, false] {
+                        let (_dir, root) = base();
+                        put(&root, target, live.then_some("H"));
+                        let requested = link(&root, target, shape);
+                        let plain = root.join(&requested);
+                        let loaded = remembered.then_some(plain.as_path());
+
+                        let case = format!(
+                            "{target} {shape:?} live={live} expected={expected:?} remembered={remembered}"
+                        );
+                        save_case(&root, &requested, expected, loaded, &case, &mut failures);
+                    }
+                }
+            }
+        }
+    }
+
+    report(failures);
+}
+
+#[test]
+fn a_change_from_one_protected_file_to_another_is_refused() {
+    let cases = [
+        ("AGENTS.md", "AGENTS.md"),
+        ("CLAUDE.md", "AGENTS.md"),
+        ("CLAUDE.md", "CLAUDE.md"),
+    ];
+    let mut failures = Vec::new();
+
+    for (requested, loaded) in cases {
+        for live in [true, false] {
+            let (_dir, root) = base();
+            put(&root, ".codex/config.toml", live.then_some("H"));
+            symlink(".codex/config.toml", root.join(requested)).unwrap();
+
+            let case = format!("{requested} loaded={loaded} live={live}");
+            let loaded = root.join(loaded);
+            save_case(
+                &root,
+                requested,
+                Some("H"),
+                Some(&loaded),
+                &case,
+                &mut failures,
+            );
+        }
+    }
+
+    report(failures);
+}
+
+#[test]
+fn a_link_that_was_there_when_the_tab_read_it_is_saved() {
+    let cases = [
+        ("CLAUDE.md", "AGENTS.md", "AGENTS.md", "CLAUDE.md"),
+        ("GEMINI.md", "AGENTS.md", "AGENTS.md", "GEMINI.md"),
+        (
+            ".windsurf/skills/x/SKILL.md",
+            "../../../.claude/skills/x/SKILL.md",
+            ".claude/skills/x/SKILL.md",
+            ".windsurf/skills/x/SKILL.md",
+        ),
+        (
+            ".windsurf/skills",
+            "../.claude/skills",
+            ".claude/skills/x/SKILL.md",
+            ".windsurf/skills/x/SKILL.md",
+        ),
+    ];
+
+    for (link_at, points_to, real, requested) in cases {
+        let (_dir, root) = base();
+        put(&root, real, Some("x"));
+        put(&root, link_at, None);
+        symlink(points_to, root.join(link_at)).unwrap();
+        let loaded = loaded_target(&root, requested);
+        assert_eq!(loaded, root.join(real), "{link_at}");
+
+        let outcome = save_if_unchanged(&root, requested, "new", Some("x"), Some(&loaded));
+
+        assert_eq!(outcome, Ok(SaveOutcome::Written), "{link_at}");
+        assert_eq!(
+            std::fs::read(root.join(real)).ok(),
+            Some(b"new".to_vec()),
+            "{link_at}"
+        );
+        assert_eq!(
+            std::fs::read_link(root.join(link_at)).ok(),
+            Some(PathBuf::from(points_to)),
+            "{link_at}"
+        );
+    }
 }
 
 #[test]
@@ -162,7 +256,8 @@ fn a_protected_file_opened_as_itself_is_saved() {
                     target.to_string()
                 };
 
-                let outcome = save_if_unchanged(&root, &requested, "new", live.then_some("x"));
+                let outcome =
+                    save_if_unchanged(&root, &requested, "new", live.then_some("x"), None);
 
                 let case = format!("{target} absolute={absolute} live={live}");
                 assert_eq!(outcome, Ok(SaveOutcome::Written), "{case}");
@@ -174,22 +269,84 @@ fn a_protected_file_opened_as_itself_is_saved() {
             }
         }
     }
+}
 
-    let (_dir, root) = base();
-    put(&root, "AGENTS.md", Some("x"));
-    symlink("AGENTS.md", root.join("CLAUDE.md")).unwrap();
+#[test]
+fn a_session_root_reached_through_a_link_is_not_a_change_of_file() {
+    let (_dir, top) = base();
+    put(&top, "real/AGENTS.md", Some("x"));
+    symlink("real", top.join("project")).unwrap();
 
-    let outcome = save_if_unchanged(&root, "CLAUDE.md", "new", Some("x"));
+    let outcome = save_if_unchanged(&top.join("project"), "AGENTS.md", "new", Some("x"), None);
 
     assert_eq!(outcome, Ok(SaveOutcome::Written));
     assert_eq!(
-        std::fs::read(root.join("AGENTS.md")).ok(),
+        std::fs::read(top.join("real/AGENTS.md")).ok(),
+        Some(b"new".to_vec())
+    );
+}
+
+#[test]
+fn an_ordinary_link_that_changed_to_another_source_file_is_saved() {
+    let (_dir, root) = base();
+    put(&root, "src/real.ts", Some("A"));
+    put(&root, "src/other.ts", Some("A"));
+    symlink("src/real.ts", root.join("tool.sh")).unwrap();
+    let loaded = loaded_target(&root, "tool.sh");
+    std::fs::remove_file(root.join("tool.sh")).unwrap();
+    symlink("src/other.ts", root.join("tool.sh")).unwrap();
+
+    let outcome = save_if_unchanged(&root, "tool.sh", "new", Some("A"), Some(&loaded));
+
+    assert_eq!(outcome, Ok(SaveOutcome::Written));
+    assert_eq!(
+        std::fs::read(root.join("src/other.ts")).ok(),
         Some(b"new".to_vec())
     );
     assert_eq!(
-        std::fs::read_link(root.join("CLAUDE.md")).ok(),
-        Some(PathBuf::from("AGENTS.md"))
+        std::fs::read(root.join("src/real.ts")).ok(),
+        Some(b"A".to_vec())
     );
+}
+
+#[test]
+fn the_save_target_is_the_file_a_save_would_write() {
+    let (_dir, top) = base();
+    let root = top.join("project");
+    put(&root, "src/real.ts", Some("A"));
+    put(&top, "outside.ts", Some("A"));
+    symlink("src/real.ts", root.join("link.ts")).unwrap();
+    symlink("hop.ts", root.join("chain.ts")).unwrap();
+    symlink("src/real.ts", root.join("hop.ts")).unwrap();
+    symlink("src/later.ts", root.join("dangling.ts")).unwrap();
+    symlink("../outside.ts", root.join("escape.ts")).unwrap();
+    let before = tree(&top);
+
+    let cases = [
+        ("plain file", "src/real.ts", Some("src/real.ts")),
+        ("link", "link.ts", Some("src/real.ts")),
+        ("chain", "chain.ts", Some("src/real.ts")),
+        ("dangling link inside", "dangling.ts", Some("src/later.ts")),
+        ("deleted file", "src/gone.ts", Some("src/gone.ts")),
+        ("path outside", "../outside.ts", None),
+        ("link to outside", "escape.ts", None),
+    ];
+    let mut failures = Vec::new();
+    for (case, requested, expected) in cases {
+        let answer = save_target(&root, requested);
+        let right = match expected {
+            Some(path) => answer == Ok(root.join(path)),
+            None => answer.is_err(),
+        };
+        if !right {
+            failures.push(format!("{case}: {answer:?}"));
+        }
+    }
+    if tree(&top) != before {
+        failures.push("the tree changed".to_string());
+    }
+
+    report(failures);
 }
 
 #[test]
@@ -207,7 +364,7 @@ fn an_ordinary_link_between_two_source_files_is_saved() {
                 put(&root, target, Some("A"));
                 let requested = link(&root, target, shape);
 
-                let outcome = save_if_unchanged(&root, &requested, "new", Some("A"));
+                let outcome = save_if_unchanged(&root, &requested, "new", Some("A"), None);
 
                 let case = format!("{place} {target} {shape:?}");
                 assert_eq!(outcome, Ok(SaveOutcome::Written), "{case}");

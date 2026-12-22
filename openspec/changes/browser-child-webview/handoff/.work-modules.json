@@ -31,6 +31,26 @@
       "date": "2026-12-15",
       "findings": "B0 repair 527706b7: coverage ledger rows (13 NotAgentFacing), profiles under dirs::data_dir()/nergal/browser-profiles (protected), shortcut shadows (Alt+Arrow keep zone focus, Ctrl+Shift+R page reload while focused, BracketRight mapping), tauri test dev-dep, phase-2 seams folded in; re-triaged L->XL, user chose a 3-way split: FRI-693 core+registry+seams (groups 2-4, gate 1.2 first), FRI-694 GTK layout/focus/keys (4.7 + phase D), FRI-695 frontend+panel (groups 5-6); user accepted NotAgentFacing rows and the Ctrl+Shift+R shadow",
       "iprev": "REVISE at cap (3 rounds), last findings applied"
+    },
+    {
+      "ts": "2026-12-21T22:12:00",
+      "type": "harness-issue",
+      "note": "Relaunching the installed Nergal with setsid or gtk-launch from the agent's shell left it in the terminal's cgroup: ctl calls showed as unattributed and a restored Codex session's MCP calls were unidentified; relaunch through systemd-run --user."
+    },
+    {
+      "ts": "2026-12-21T22:00:00",
+      "type": "harness-issue",
+      "note": "openspec validate refuses a MODIFIED requirement that drops a scenario; replacing a requirement's behavior needs REMOVED (Reason, Migration) plus ADDED."
+    },
+    {
+      "ts": "2026-12-21T22:03:00",
+      "type": "harness-issue",
+      "note": "A hook rewrote a Bash call after the auto-mode review and the call got no verdict; it had to be resent verbatim."
+    },
+    {
+      "ts": "2026-12-21T21:58:00",
+      "type": "harness-issue",
+      "note": "A scripted spec edit located a header with index() after inserting the same text in a RENAMED line and truncated the spec; restored from git. Edit spec sections by reading them first."
     }
   ]
 }

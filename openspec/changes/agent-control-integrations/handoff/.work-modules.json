@@ -188,6 +188,21 @@
       "ts": "2026-12-21T20:45:00",
       "type": "harness-issue",
       "note": "A GUI agent sat in a sleep loop waiting for the Nergal window and could not read the lead's messages until the lead launched Nergal itself."
+    },
+    {
+      "ts": "2026-12-21T21:05:00",
+      "type": "harness-issue",
+      "note": "xdotool ctrl+Return sent with no dialog on screen toggles the terminal fullscreen; GUI steps must screenshot the dialog before pressing it."
+    },
+    {
+      "ts": "2026-12-21T21:40:00",
+      "type": "harness-issue",
+      "note": "After the user ran dpkg -i Nergal was not running and the first ctl call failed with app_not_running; check pgrep before driving the app after an install."
+    },
+    {
+      "ts": "2026-12-21T21:30:00",
+      "type": "harness-issue",
+      "note": "The external Claude Code session is unidentified for the nergal MCP browser tools, so browser walk rows need an agent session inside Nergal."
     }
   ]
 }

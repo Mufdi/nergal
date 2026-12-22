@@ -325,7 +325,7 @@ The tools SHALL act on the target tab of the calling session. The target tab SHA
 - **THEN** the call SHALL return `browser_unavailable` with the hint "The Nergal window is minimized or hidden; restore it."
 
 ### Requirement: Page snapshot with element refs and text
-`browser_snapshot` SHALL return `{ok, untrusted: true, tab_id, url, origin, title, nodes, text, truncated}`. `url` and `origin` SHALL come from the URL the backend tracks for the tab, not from page script output. `nodes` SHALL list the visible interactive elements in document order, including open shadow roots, each with `ref`, `role`, `name`, and when present `value`, `href`, `checked`, `disabled` and `input_type`. `text` SHALL hold the visible text of the page in reading order when the `text` argument is not `false`. Refs SHALL be `e1`, `e2`, and so on, SHALL stay the same for the same element across snapshots of one document, and SHALL be new after a navigation. The snapshot SHALL hold at most 300 nodes, names cut at 80 characters and `text` cut at 6000 characters, and the serialized result SHALL stay under 64 KiB. When a limit cut anything, `truncated` SHALL be `true`.
+`browser_snapshot` SHALL return `{ok, untrusted: true, tab_id, url, origin, title, nodes, text, truncated}`. `url` and `origin` SHALL come from the URL the backend tracks for the tab, not from page script output. `nodes` SHALL list the visible interactive elements in document order, including open shadow roots; an element marked draggable counts as interactive even without a role and SHALL be listed with role `listitem` when it is a list item and `generic` otherwise. Each node SHALL carry `ref`, `role`, `name`, and when present `value`, `href`, `checked`, `disabled` and `input_type`. `text` SHALL hold the visible text of the page in reading order when the `text` argument is not `false`. Refs SHALL be `e1`, `e2`, and so on, SHALL stay the same for the same element across snapshots of one document, and SHALL be new after a navigation. The snapshot SHALL hold at most 300 nodes, names cut at 80 characters and `text` cut at 6000 characters, and the serialized result SHALL stay under 64 KiB. When a limit cut anything, `truncated` SHALL be `true`.
 
 #### Scenario: Form page snapshot
 - **GIVEN** a page with a text input labeled "Name", a select labeled "Role" and a button "Submit"
@@ -336,6 +336,11 @@ The tools SHALL act on the target tab of the calling session. The target tab SHA
 - **GIVEN** a page whose body text is "Order 4411 shipped" and the call has no arguments
 - **WHEN** the agent calls `browser_snapshot` and then `browser_snapshot` with `{"text":false}`
 - **THEN** the first `text` SHALL contain "Order 4411 shipped" and the second result SHALL hold no `text`
+
+#### Scenario: Draggable items get refs
+- **GIVEN** a list of three items marked draggable with the texts "First", "Second" and "Third" and no role, and a plain paragraph
+- **WHEN** the agent calls `browser_snapshot`
+- **THEN** `nodes` SHALL hold three nodes with role `listitem` and names "First", "Second" and "Third", each with a distinct `ref`, and no node for the paragraph
 
 #### Scenario: Refs are stable within a document
 - **WHEN** the agent calls `browser_snapshot` twice without navigation and the DOM does not change
@@ -865,6 +870,12 @@ The system SHALL run at most one browser action per session at a time. A second 
 - **WHEN** phase 1 reloads the page
 - **THEN** the call SHALL return `page_unresponsive` with the message "the page crashed"
 - **AND** a crash signal that reaches the app up to 250 ms after the engine reported the failed call SHALL still count
+
+#### Scenario: A crash counts whatever error the engine reports
+- **GIVEN** `browser_evaluate` is running and the web process of the tab terminates
+- **WHEN** the engine fails the call with "Unsupported result type" and the crash signal arrives 100 ms later
+- **THEN** the call SHALL return `page_unresponsive` with the message "the page crashed", not `script_error`
+- **AND** the same failed call with no crash signal within 250 ms SHALL return `script_error` with the engine's message
 
 #### Scenario: A click is not repeated after a navigation
 - **GIVEN** `browser_click` ran its script on a submit button and the page began navigating

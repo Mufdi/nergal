@@ -3,6 +3,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/tauri", () => ({
+  invoke: vi.fn(async () => undefined),
+  listen: () => Promise.resolve(() => {}),
+  generateId: (prefix = "id") => `${prefix}-test`,
+}));
+
 import { OpenInEditorMenu } from "@/components/layout/OpenInEditorMenu";
 import { OVERLAY_SELECTORS } from "@/lib/browser/overlayBlock";
 

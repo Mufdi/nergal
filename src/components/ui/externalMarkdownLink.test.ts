@@ -45,6 +45,13 @@ describe("ExternalMarkdownLink", () => {
     expect(click.defaultPrevented).toBe(true);
   });
 
+  it("opens a mailto link with the system handler", () => {
+    const click = clickLink("mailto:a@example.com");
+
+    expect(openShell.mock.calls).toEqual([["mailto:a@example.com"]]);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
   it.each(["javascript:alert(1)", "file:///etc/hosts"])("neither opens nor navigates to %s", (href) => {
     const click = clickLink(href);
 

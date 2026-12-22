@@ -12,6 +12,7 @@ import { invoke } from "@/lib/tauri";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
+import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 
 interface ToolbarState {
   position: { top: number; left: number };
@@ -109,9 +110,9 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
             );
           }
           return (
-            <a href={href} className="text-accent underline" {...props}>
+            <ExternalMarkdownLink {...props} href={href} className="text-accent underline">
               {children}
-            </a>
+            </ExternalMarkdownLink>
           );
         },
         blockquote: ({ node, ...props }: ComponentPropsWithoutRef<"blockquote"> & { node?: unknown }) => (

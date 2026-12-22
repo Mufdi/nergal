@@ -23,7 +23,7 @@ import { softCloseSessionAction } from "@/stores/sessionTabs";
 import { moveSessionToTabAction, openSessionAction } from "@/stores/sessionPlacement";
 import { openPlacement } from "@/lib/sessionOpenIntent";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
-import * as terminalService from "@/components/terminal/terminalService";
+import { focusTerminalZone } from "@/lib/focusTerminalZone";
 import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SessionMenu, useSessionMenu } from "@/components/session/SessionMenu";
 import type { Session } from "@/stores/workspace";
@@ -387,17 +387,12 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
     setActiveSessionId(id);
   }
 
-  function focusTerminalAfterMenu() {
-    setFocusZone("terminal");
-    requestAnimationFrame(() => terminalService.focusActive());
-  }
-
   function openBeside(id: string) {
     return openSession({ sessionId: id, placement: "beside", capacity: measurePaneCapacity() });
   }
 
   function handleOpenBeside(id: string) {
-    if (openBeside(id) !== "no-room") focusTerminalAfterMenu();
+    if (openBeside(id) !== "no-room") focusTerminalZone();
   }
 
   /// Active-task chip click: open only the floating detail (mounted at the
@@ -531,7 +526,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               onOpenBeside={() => openBeside(tabId)}
               onMoveToTab={() => moveSessionToTab(tabId)}
               onCloseTab={() => softCloseSession(tabId)}
-              onClosed={focusTerminalAfterMenu}
+              onClosed={focusTerminalZone}
             >
             <ContextMenuTrigger render={tabButton}>
               {/* Status indicator */}

@@ -9,6 +9,7 @@ import { MARKDOWN_CONTAINER_CLASS, markdownWidthClass } from "./readingWidth";
 import { ReadingTable } from "./ReadingTable";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 
 interface MarkdownViewProps {
   content: string;
@@ -173,9 +174,9 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
                 );
               }
               return (
-                <a href={href} className="text-accent underline" {...props}>
+                <ExternalMarkdownLink {...props} href={href} className="text-accent underline">
                   {children}
-                </a>
+                </ExternalMarkdownLink>
               );
             },
             blockquote: (props: ComponentPropsWithoutRef<"blockquote">) => (

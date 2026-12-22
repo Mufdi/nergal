@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 describe("external links", () => {
-  // The Tauri webview silently ignores target="_blank"; links must go through plugin-shell `open`.
+  // Only the shell plugin's injected script handles target="_blank"; an explicit `open` does not depend on it.
   it("no component relies on target=\"_blank\"", () => {
     const modules = import.meta.glob("/src/**/*.tsx", {
       eager: true,

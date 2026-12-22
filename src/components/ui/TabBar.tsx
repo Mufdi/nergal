@@ -32,6 +32,8 @@ import { LinearIcon } from "@/components/icons/LinearIcon";
 import { activeSessionPinnedNotesAtom } from "@/stores/pinnedNotes";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/dropdown-menu";
+import { focusTerminalZone } from "@/lib/focusTerminalZone";
+import { focusZoneAtom } from "@/stores/shortcuts";
 import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
 
@@ -64,8 +66,28 @@ export function TabBar() {
   // cycle target, so they get no virtual tab. Active when activeTabId === null.
   const viewPanel = useAtomValue(activePanelViewAtom);
   const setActivePanelView = useSetAtom(activePanelViewAtom);
+  const setFocusZone = useSetAtom(focusZoneAtom);
   const showVirtual = viewPanel !== null && PANEL_CATEGORY_MAP[viewPanel] === "tool";
   const ViewIcon = viewPanel ? TAB_ICONS[viewPanel] : null;
+
+  function pickFromOverflow(id: string) {
+    pickedTabRef.current = true;
+    setFocusZone("panel");
+    setActiveTabId(id);
+  }
+
+  function settleOverflowFocus() {
+    if (closedOutsideRef.current) return;
+    if (!pickedTabRef.current) {
+      focusTerminalZone();
+      return;
+    }
+    const panel = overflowTriggerRef.current?.closest<HTMLElement>('[data-focus-zone="panel"]');
+    // A tab that focused its own content on mount keeps that focus.
+    if (panel && (!panel.contains(document.activeElement) || document.activeElement === overflowTriggerRef.current)) {
+      panel.focus();
+    }
+  }
 
   function closeViewPanel() {
     // Fall back to the last document tab if the view was the active content;
@@ -81,6 +103,9 @@ export function TabBar() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
+  const overflowTriggerRef = useRef<HTMLButtonElement>(null);
+  const pickedTabRef = useRef(false);
+  const closedOutsideRef = useRef(false);
   const dragIdRef = useRef<string | null>(null);
   const dropSideRef = useRef<"left" | "right">("left");
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -189,20 +214,29 @@ export function TabBar() {
       </div>
 
       {overflowing && (
-        <MenuRoot>
+        <MenuRoot
+          onOpenChange={(open, details) => {
+            if (open) pickedTabRef.current = false;
+            closedOutsideRef.current = !open && details.reason === "outside-press";
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) settleOverflowFocus();
+          }}
+        >
           <MenuTrigger
+            ref={overflowTriggerRef}
             className="flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
             aria-label="Show all tabs"
           >
             <MoreHorizontal size={14} />
           </MenuTrigger>
-          <MenuContent align="end" className="w-48">
+          <MenuContent align="end" className="w-48" finalFocus={false}>
             {tabs.map((tab) => {
               const Icon = TAB_ICONS[tab.type];
               return (
                 <MenuItem
                   key={tab.id}
-                  onClick={() => setActiveTabId(tab.id)}
+                  onClick={() => pickFromOverflow(tab.id)}
                   className={cn(
                     "px-3 py-1.5 text-xs",
                     activeTab?.id === tab.id

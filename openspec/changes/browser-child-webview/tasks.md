@@ -106,5 +106,5 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 ## 11. Walk fix: the page's own dialogs answer the mouse (design Revision 8)
 
 - [x] 11.1 Test (Red): "An alert closes with a click", against a pure placement rule in `browser_webview/` (no display): for a slot rectangle at (300, 150) the web view sits at (0, 0) of its container and the container's allocation is the slot rectangle; the same for the parked rectangle at y = -10000 and for a move to a new slot.
-- [ ] 11.2 `layout_linux.rs`: `create_on_main` puts the web view at (0, 0) and stores the rectangle; `wrap_host` answers `get-child-position` for each child container from the stored rectangle; `place` updates it and queues a resize instead of moving the web view; pass-through stays on (design Revision 8).
+- [x] 11.2 `layout_linux.rs`: `create_on_main` puts the web view at (0, 0) and stores the rectangle; `wrap_host` answers `get-child-position` for each child container from the stored rectangle; `place` updates it and queues a resize instead of moving the web view; pass-through stays on (design Revision 8).
 - [ ] 11.3 Re-check on the installed app: "An alert closes with a click", "Confirm and prompt answer the mouse" and "The UI beside the page still takes clicks", docked and floating; a parked tab comes back at its size.

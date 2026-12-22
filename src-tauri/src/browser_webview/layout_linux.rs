@@ -44,6 +44,7 @@ const PARKED_ORIGIN: (i32, i32) = (0, -10_000);
 struct ChildView {
     tab_id: String,
     fixed: gtk::Fixed,
+    slot: Rc<Cell<Rect>>,
     widget: webkit2gtk::WebView,
     events: Arc<dyn ChildEvents>,
 }
@@ -163,6 +164,7 @@ fn wrap_host(app: &AppHandle, widget: gtk::Widget) -> Result<()> {
     overlay.add(&widget);
     vbox.pack_start(&overlay, true, true, 0);
     overlay.show_all();
+    overlay.connect_get_child_position(child_allocation);
     attach_host_click(app, &widget);
     attach_edge_resize(&widget);
     HOST.with(|host| *host.borrow_mut() = Some(HostParts { overlay, widget }));
@@ -399,7 +401,8 @@ impl GtkHost {
         let as_widget: gtk::Widget = widget.clone().upcast();
         let fixed = gtk::Fixed::new();
         as_widget.set_size_request(rect.w, rect.h);
-        fixed.put(&as_widget, rect.x, rect.y);
+        let (view_x, view_y) = bounds::placement(rect).view_origin;
+        fixed.put(&as_widget, view_x, view_y);
         parts.overlay.add_overlay(&fixed);
         parts.overlay.set_overlay_pass_through(&fixed, true);
         if show {
@@ -419,6 +422,7 @@ impl GtkHost {
                 ChildView {
                     tab_id: spec.tab_id.clone(),
                     fixed,
+                    slot: Rc::new(Cell::new(rect)),
                     widget: widget.clone(),
                     events,
                 },
@@ -615,8 +619,28 @@ impl GtkHost {
 fn place(view: &ChildView, rect: Rect) {
     let widget: &gtk::Widget = view.widget.upcast_ref();
     widget.set_size_request(rect.w, rect.h);
-    view.fixed.move_(widget, rect.x, rect.y);
+    view.slot.set(rect);
+    view.fixed.queue_resize();
     view.fixed.show();
+}
+
+/// GTK may allocate synchronously from a widget call made while `VIEWS` is borrowed, so a busy
+/// map leaves that one allocation to the overlay's default instead of panicking.
+fn child_allocation(_: &gtk::Overlay, child: &gtk::Widget) -> Option<gdk::Rectangle> {
+    let slot = VIEWS.with(|views| {
+        let views = views.try_borrow().ok()?;
+        views
+            .values()
+            .find(|view| view.fixed.upcast_ref::<gtk::Widget>() == child)
+            .map(|view| view.slot.get())
+    })?;
+    let container = bounds::placement(slot).container?;
+    Some(gdk::Rectangle::new(
+        container.x,
+        container.y,
+        container.w,
+        container.h,
+    ))
 }
 
 fn hide(view: &ChildView, parts: &HostParts) {

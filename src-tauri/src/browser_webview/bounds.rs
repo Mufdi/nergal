@@ -42,9 +42,12 @@ pub struct Placement {
     pub container: Option<Rect>,
 }
 
+/// GDK 3 hit-tests the subwindows of a view inside a pass-through window at a point shifted by
+/// the view's offset in that window, so the page's own dialogs lost every click (design
+/// Revision 8). The view sits at the origin of a container that gets the slot rectangle.
 pub fn placement(rect: Rect) -> Placement {
     Placement {
-        view_origin: (rect.x, rect.y),
-        container: None,
+        view_origin: (0, 0),
+        container: Some(rect),
     }
 }

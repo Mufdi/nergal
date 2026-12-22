@@ -1,12 +1,14 @@
 import { atom, type Getter, type Setter } from "jotai";
 import { activeSessionIdAtom } from "./workspace";
-import { closedTabsStackAtom, CLOSED_TABS_MAX } from "./shortcuts";
+import { closedTabsStackAtom, CLOSED_TABS_MAX, isAgentInitiated } from "./shortcuts";
 import { pushBounded } from "@/lib/boundedRecord";
 import { sessionScopedMapAtom } from "./sessionScope";
 import { NO_SESSION_PANEL_KEY } from "./panelCollapse";
 // Safe cycle with pinnedNotes.ts: both sides only touch the imported atoms inside callbacks.
 import { pinnedNotesMapAtom } from "./pinnedNotes";
 import { toastsAtom } from "./toast";
+import { discardFile, hasUnsavedFile, saveFile } from "./fileAutosave";
+import { confirm } from "@/lib/confirm";
 
 export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession" | "agentactivity";
 
@@ -196,8 +198,13 @@ export const openTabAction = atom(
 
 export type DiscardOutcome = "closed" | "tab_dirty" | "tab_pinned" | "no_tab";
 
-function closeTab(get: Getter, set: Setter, tabId: string | undefined, discard: boolean): DiscardOutcome {
-  const sessionId = get(activeSessionIdAtom);
+function closeTab(
+  get: Getter,
+  set: Setter,
+  tabId: string | undefined,
+  discard: boolean,
+  sessionId = get(activeSessionIdAtom),
+): DiscardOutcome {
   if (!sessionId) return "no_tab";
   const state = get(tabStateMapAtom)[sessionId] ?? defaultTabState;
   const id = tabId ?? state.activeTabId;
@@ -213,7 +220,8 @@ function closeTab(get: Getter, set: Setter, tabId: string | undefined, discard: 
 
   const index = state.tabs.findIndex((t) => t.id === tab.id);
   const next = state.tabs.filter((t) => t.id !== tab.id);
-  set(closedTabsStackAtom, (stack) => pushBounded(stack, tab, CLOSED_TABS_MAX));
+  if (tab.dirty) discardFile(sessionId, tab.id);
+  set(closedTabsStackAtom, (stack) => pushBounded(stack, { ...tab, dirty: false }, CLOSED_TABS_MAX));
   const activeTabId =
     state.activeTabId === tab.id ? (next[Math.min(index, next.length - 1)]?.id ?? null) : state.activeTabId;
   const previewTabId = state.previewTabId === tab.id ? null : state.previewTabId;
@@ -221,7 +229,34 @@ function closeTab(get: Getter, set: Setter, tabId: string | undefined, discard: 
   return "closed";
 }
 
+// One dialog at a time: a repeated close request must not queue another one.
+let askingDiscard = false;
+
+async function closeFileTab(get: Getter, set: Setter, sessionId: string, tabId: string): Promise<void> {
+  await saveFile(sessionId, tabId);
+  if (!hasUnsavedFile(sessionId, tabId)) {
+    closeTab(get, set, tabId, false, sessionId);
+    return;
+  }
+  if (askingDiscard || !get(tabStateMapAtom)[sessionId]?.tabs.some((t) => t.id === tabId)) return;
+  askingDiscard = true;
+  const discard = await confirm({
+    title: "Discard unsaved changes?",
+    confirmLabel: "Discard",
+    cancelLabel: "Cancel",
+    kind: "warning",
+    destructive: true,
+  });
+  askingDiscard = false;
+  if (discard) closeTab(get, set, tabId, true, sessionId);
+}
+
 export const closeTabAction = atom(null, (get, set, tabId: string) => {
+  const sessionId = get(activeSessionIdAtom);
+  if (!isAgentInitiated() && sessionId && hasUnsavedFile(sessionId, tabId)) {
+    void closeFileTab(get, set, sessionId, tabId);
+    return;
+  }
   if (closeTab(get, set, tabId, false) === "tab_pinned") {
     set(toastsAtom, {
       message: "Note is pinned to the session",

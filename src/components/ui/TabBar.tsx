@@ -312,20 +312,20 @@ function TabItem({
           <Pin size={10} className="shrink-0 text-primary" aria-label="Pinned as context" />
         )}
         <div className="ml-auto shrink-0">
-          {tab.dirty ? (
-            <span className="block size-1 rounded-full bg-foreground" />
-          ) : (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose();
-              }}
-              className="flex size-4 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-secondary"
-              aria-label={`Close ${tab.label}`}
-            >
-              <X size={10} />
-            </button>
-          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            className={cn(
+              "group/close flex size-4 items-center justify-center rounded hover:bg-secondary",
+              !tab.dirty && "opacity-0 transition-opacity group-hover:opacity-100",
+            )}
+            aria-label={`Close ${tab.label}`}
+          >
+            {tab.dirty && <span className="block size-1 rounded-full bg-foreground group-hover/close:hidden" />}
+            <X size={10} className={cn(tab.dirty && "hidden group-hover/close:block")} />
+          </button>
         </div>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="text-[10px]">{tooltipText}</TooltipContent>

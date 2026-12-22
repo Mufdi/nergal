@@ -1,0 +1,14 @@
+8bdfa5afdf15c058b0d72d0949d0402f60304fec  src/components/editor/autosaveClosing.test.ts
+116a3f9e2f2fe79deb1443ec278c98b106420f63  src/components/editor/autosaveConflicts.test.ts
+e26f578d41ac82aff37a7be83a5d9f67406caaee  src/components/editor/autosaveExit.test.ts
+29469998ce2ae4c09b96d1d7146612ef0600b803  src/components/editor/autosaveOrdering.test.ts
+7f9840cb07b3ebd47d854aa515235b9d417243a9  src/components/editor/autosaveRefresh.test.ts
+ed1022fbcae189aaa0e3ebab298aa546698b6db9  src/components/editor/autosaveSave.test.ts
+f66b4aefa03e5a58790b3609debb8f0968c77f2e  src/components/editor/codeEditorDirty.test.ts
+b512fca46e005db6d1f6387c7932e0d7786e8dc3  src/components/editor/codeEditorDirtyRemount.test.ts
+42f0973fc8d10c724ec4145ba33bc116bb8aefeb  src/components/editor/codeEditorDirtySessionSwap.test.ts
+6369bf024d9078a05f77a3491d3c4ea127c83d99  src/test/autosaveMocks.ts
+2fe82a6e2ba3bacb42f28c7152f0b6c0a95cec72  src/test/autosaveWorld.ts
+99e144d1cdcc869ff76d1e9ab9f1c50b9e3c8537  src/test/fakeFileBackend.ts
+a5cdb3b08ae7b6a4aafa51bef17ba08cc3ce8ee5  src-tauri/src/commands/files_autosave_tests.rs
+a4ae67a300133d7a0b7eaea32bef55d091f3b41d  src-tauri/src/recovery_tests.rs

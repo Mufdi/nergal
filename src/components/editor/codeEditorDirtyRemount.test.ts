@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const FILE = Array.from({ length: 40 }, (_, i) => `const line${i + 1} = ${i + 1};`).join("\n");
 
+const invoke = vi.hoisted(() => vi.fn());
+
 vi.mock("@/lib/tauri", () => ({
-  invoke: vi.fn(async (cmd: string) => (cmd === "read_file_content" ? FILE : undefined)),
+  invoke,
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
@@ -25,6 +27,11 @@ let host: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+  invoke.mockReset();
+  invoke.mockImplementation(async (cmd: string) => {
+    if (cmd === "read_file_content") return FILE;
+    return cmd === "save_file_if_unchanged" ? { status: "written" } : undefined;
+  });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -64,16 +71,22 @@ function typeEdit(): void {
   act(() => v.dispatch({ changes: { from: v.state.doc.line(6).to, insert: " EDITX" } }));
 }
 
+const savedSessions = () =>
+  invoke.mock.calls
+    .filter(([cmd, args]) => cmd === "save_file_if_unchanged" && args.content.includes(" EDITX"))
+    .map(([, args]) => args.sessionId);
+
 describe("the unsaved marker follows the editor that holds the edit", () => {
-  it("clears the tab of its own session when the editor unmounts after a session switch", async () => {
+  it("saves and clears the tab of its own session when the editor unmounts after a session switch", async () => {
     await mountEditor();
     typeEdit();
     expect(dirtyOf("s1")).toBe(true);
 
     appStore.set(activeSessionIdAtom, "s2");
-    act(() => root.unmount());
+    await act(async () => root.unmount());
     root = createRoot(host);
 
+    expect(savedSessions()).toEqual(["s1"]);
     expect(dirtyOf("s1")).toBe(false);
     expect(dirtyOf("s2")).toBe(false);
   });

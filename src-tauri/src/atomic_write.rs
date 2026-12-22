@@ -65,6 +65,62 @@ pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     Ok(())
 }
 
+/// Writes a file that did not exist and syncs it. The name is created exclusively, so a taken
+/// name or a planted link is never truncated or followed. `like` hands the owner and the
+/// permissions of the file that the new one is going to replace; without it `mode` applies,
+/// narrowed by the umask. A failure leaves no file.
+pub(crate) fn create_synced(
+    path: &Path,
+    content: &[u8],
+    mode: u32,
+    like: Option<&std::fs::Metadata>,
+) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        options.mode(like.map_or(mode, |meta| meta.mode() & 0o777));
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+
+    let mut file = options.open(path)?;
+    let mut fill = || {
+        file.write_all(content)?;
+        if let Some(meta) = like {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{MetadataExt, fchown};
+                // Only root can give a file away, and a group the user left cannot be restored:
+                // neither is a reason to refuse the save.
+                let _ = fchown(&file, Some(meta.uid()), None);
+                let _ = fchown(&file, None, Some(meta.gid()));
+            }
+            file.set_permissions(meta.permissions())?;
+        }
+        file.sync_all()
+    };
+    let filled = fill();
+    if filled.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    filled
+}
+
+/// Makes a rename or a new name in `dir` survive a crash.
+#[cfg(unix)]
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn sync_dir(_dir: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

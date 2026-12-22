@@ -30,6 +30,7 @@ import { buildToolUseEntry, handbackReport, notificationAttentionMessage, should
 import { toastsAtom } from "./toast";
 import { captureFocus } from "./focusRestore";
 import { clipboardNotice, type ClipboardLastShown, type ClipboardOutcome } from "./terminalClipboard";
+import { noteFileModified } from "./fileAutosave";
 import { KITTY_CAPPED_DESCRIPTION, KITTY_CAPPED_TITLE, kittyCappedNotice } from "./kittyCapped";
 import { localhostPortsAtom } from "./browser";
 import { providerStatusAtom, type ProviderStatus } from "./statusFeed";
@@ -324,6 +325,7 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
         tool: payload.tool,
         timestamp: Date.now(),
       };
+      noteFileModified(payload.path);
       set(fileMapAtom, (prev) => {
         const existing = prev[sid] ?? [];
         const filtered = existing.filter((f) => f.path !== payload.path);

@@ -3,14 +3,19 @@ import { focusZoneAtom, runAgentInitiated, shortcutRegistryAtom, type FocusZone 
 import { localhostPortsAtom } from "@/stores/browser";
 import { activeSessionIdAtom, paneCountAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
+import { activeTabAtom } from "@/stores/rightPanel";
 import { refuse } from "./refuse";
 
 const ZONES: readonly FocusZone[] = ["terminal", "panel", "sidebar"];
 const SWITCHES_SESSION_OUTSIDE_PANEL = new Set(["next-tab", "prev-tab"]);
 const CLOSES_FOCUSED_PANE = new Set(["close-session", "close-pane"]);
 
-function noEffectReason(id: string): string | null {
+function noEffectReason(id: string, zone: unknown): string | null {
   switch (id) {
+    case "close-tab":
+      return (zone ?? appStore.get(focusZoneAtom)) === "panel" && appStore.get(activeTabAtom)?.dirty
+        ? "tab_dirty"
+        : null;
     case "toggle-ports":
       return appStore.get(localhostPortsAtom).length === 0 ? "no dev server port is open" : null;
     case "close-pane":
@@ -42,7 +47,7 @@ export function runUiAction(args: Record<string, unknown>): unknown {
       `${id} would close the focused shell pane, not what the dialog named; focus a session pane with pane.focus first`,
     );
   }
-  const reason = noEffectReason(id);
+  const reason = noEffectReason(id, args.zone);
   const previousZone = appStore.get(focusZoneAtom);
   const zone = ZONES.find((z) => z === args.zone);
   if (zone) appStore.set(focusZoneAtom, zone);

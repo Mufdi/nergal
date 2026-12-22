@@ -11,6 +11,7 @@ import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { configAtom } from "./config";
 import { chordContinuation, formatKeyParts } from "@/lib/keymap";
+import { copyFilesBeforePrune } from "@/lib/fileWork";
 
 const SOFT_CLOSE_TTL_MS = 5_000;
 
@@ -214,7 +215,7 @@ export const undoSessionCloseAction = atom(null, (get, set, sessionId?: string) 
 /// Permanently destroy a soft-closed session: kills the PTY, removes the
 /// terminal container, drops the pending entry, and reclaims every
 /// session-keyed store map. Called by the finalize timer; idempotent.
-export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: string) => {
+export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: string, copied?: boolean) => {
   clearTimerFor(sessionId);
   const pending = get(pendingSessionClosesAtom);
   const entry = pending.find((p) => p.sessionId === sessionId);
@@ -227,6 +228,17 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
   if (reopened) {
     sileo.dismiss(entry.toastId);
     set(pendingSessionClosesAtom, pending.filter((p) => p.sessionId !== sessionId));
+    return;
+  }
+
+  const copying = copied ? null : copyFilesBeforePrune([sessionId]);
+  if (copying) {
+    void copying.then(() => {
+      // An undo and a new close during the copy own a new grace window.
+      if (appStore.get(pendingSessionClosesAtom).includes(entry)) {
+        appStore.set(finalizeSessionCloseAction, sessionId, true);
+      }
+    });
     return;
   }
 

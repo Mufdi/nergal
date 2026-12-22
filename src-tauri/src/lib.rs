@@ -28,6 +28,7 @@ pub mod platform;
 mod platform_proc;
 mod platform_spawn;
 mod pty;
+mod recovery;
 pub mod scratchpad;
 mod search;
 pub mod setup;
@@ -689,6 +690,10 @@ pub fn run() {
             commands::search_files,
             commands::read_file_content,
             commands::write_file_content,
+            commands::save_file_if_unchanged,
+            recovery::write_recovery_copy,
+            recovery::take_recovery_notices,
+            recovery::open_recovery_folder,
             commands::list_available_agents,
             commands::refresh_agents,
             commands::resolve_default_agent,

@@ -205,6 +205,10 @@ export function openPanel(type: Tab["type"], options: { focus?: boolean } = {}):
 
 let agentInitiated = false;
 
+export function isAgentInitiated(): boolean {
+  return agentInitiated;
+}
+
 export function setTerminalFullscreen(next: boolean): void {
   store().set(terminalFullscreenAtom, next);
   void getCurrentWindow().setFullscreen(next).catch(() => {});

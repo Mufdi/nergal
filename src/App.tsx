@@ -32,6 +32,8 @@ import { hasPendingDeletes } from "./stores/pendingDeletes";
 import { hasPendingLayoutSave, startLayoutPersistence } from "./stores/layoutPersistence";
 import { flushBeforeExit } from "./lib/flushBeforeExit";
 import { listenBeforeRestart } from "./lib/restartListener";
+import { hasPendingFileWork } from "./stores/fileAutosave";
+import { announceRecoveredFiles } from "./stores/fileRecovery";
 import { applyTheme, extractPaletteFromComputedStyle } from "./lib/themes";
 import type { ThemePalette } from "./lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,6 +44,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 // Fire the launch update-check once per process — StrictMode double-mounts
 // effects in dev, and we don't want two GitHub round-trips / two toasts.
 let updateCheckDone = false;
+let recoveryAnnounced = false;
 
 let themeSyncTimer: number | null = null;
 function debouncedSyncPaletteToAgents(palette: ThemePalette): void {
@@ -136,7 +139,7 @@ export function App() {
           if (!raceSettled) event.preventDefault();
           return;
         }
-        if (!hasPendingDeletes() && !hasPendingLayoutSave()) return;
+        if (!hasPendingDeletes() && !hasPendingLayoutSave() && !hasPendingFileWork()) return;
         flushStarted = true;
         event.preventDefault();
         await flushBeforeExit();
@@ -229,6 +232,12 @@ export function App() {
       unlisten?.();
     };
   }, [setConfig, setToasts, store]);
+
+  useEffect(() => {
+    if (recoveryAnnounced) return;
+    recoveryAnnounced = true;
+    void announceRecoveredFiles();
+  }, []);
 
   // Surface a published release as a toast on launch so users on an older
   // build discover it without opening Settings. Reuses the updater check;

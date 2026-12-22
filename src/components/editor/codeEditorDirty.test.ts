@@ -8,12 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const FILE = Array.from({ length: 40 }, (_, i) => `const line${i + 1} = ${i + 1};`).join("\n");
 
 vi.mock("@/lib/tauri", () => ({
-  invoke: vi.fn(async (cmd: string) => (cmd === "read_file_content" ? FILE : undefined)),
+  invoke: vi.fn(async (cmd: string) => {
+    if (cmd === "read_file_content") return FILE;
+    return cmd === "save_file_if_unchanged" ? { status: "written" } : undefined;
+  }),
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
 
-import { CodeEditor } from "@/components/editor/CodeEditor";
 import { FileTabEditor } from "@/components/editor/FileTabEditor";
 import { appStore } from "@/stores/jotaiStore";
 import { activeTabStateAtom, openTabAction, tabStateMapAtom } from "@/stores/rightPanel";
@@ -62,30 +64,42 @@ async function save(): Promise<void> {
   });
 }
 
+const TAB = "file:src/foo.ts";
+
+async function mountFileTab(gotoLine: number | null): Promise<void> {
+  appStore.set(activeSessionIdAtom, "s1");
+  appStore.set(tabStateMapAtom, {});
+  appStore.set(openTabAction, {
+    tab: { id: TAB, type: "file", label: "foo.ts", data: { path: "src/foo.ts", sessionId: "s1", line: gotoLine } },
+  });
+  await act(async () => {
+    root.render(
+      createElement(Provider, { store: appStore },
+        createElement(FileTabEditor, { tabId: TAB, filePath: "src/foo.ts", sessionId: "s1", gotoLine })),
+    );
+  });
+}
+
+const dirty = () => appStore.get(activeTabStateAtom).tabs[0].dirty;
+
 describe("An edit typed in the file view counts as unsaved", () => {
   it("reports dirty after a typed edit and clean after a save", async () => {
-    const onDirtyChange = vi.fn();
-    await act(async () => {
-      root.render(createElement(CodeEditor, { filePath: "src/foo.ts", sessionId: "s1", gotoLine: 10, onDirtyChange }));
-    });
+    await mountFileTab(10);
 
     typeOnLine6(" EDITX");
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(dirty()).toBe(true);
 
     await save();
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(dirty()).toBe(false);
   });
 
   it("reports clean again when the edit is undone back to the saved text", async () => {
-    const onDirtyChange = vi.fn();
-    await act(async () => {
-      root.render(createElement(CodeEditor, { filePath: "src/foo.ts", sessionId: "s1", gotoLine: null, onDirtyChange }));
-    });
+    await mountFileTab(null);
 
     typeOnLine6(" EDITX");
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(dirty()).toBe(true);
     eraseFromLine6(" EDITX");
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(dirty()).toBe(false);
   });
 });
 

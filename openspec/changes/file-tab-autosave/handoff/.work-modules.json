@@ -1,0 +1,29 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "autosave": "File tabs autosave every change (user, 2026-12-22). Replaces keeping unsaved edits and asking on a normal close.",
+    "agent_close_dirty_tab": "Refuse with tab_dirty and no dialog; only tab.close discard=true drops the edits, as today.",
+    "unsaveable_text_on_exit": "Quit, restart or session close with text in conflict or with a failed save writes a recovery copy in Nergal's own folder outside the repo and does not hold the exit. A toast says where: at the next launch, or at once after a session close."
+  },
+  "events": [
+    {
+      "ts": "2026-12-22",
+      "type": "validated",
+      "note": "iprev APPROVED round 5 (autosave design); both lows fixed, plan-gate PASS"
+    }
+  ],
+  "risk_tier": "critical",
+  "spec_target": "tab-system",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-712",
+    "pending": []
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {},
+  "events": [
+    {
+      "ts": "2026-12-22",
+      "type": "validated",
+      "note": "iprev APPROVED round 2; the open low fixed and plan-gate PASS"
+    }
+  ],
+  "risk_tier": "medium",
+  "spec_target": "codex-adapter",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-705",
+    "pending": []
+  }
+}

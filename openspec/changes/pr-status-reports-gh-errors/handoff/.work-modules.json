@@ -1,0 +1,27 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "ci_badge_invariant": "The CI badge shows checks only when the backend confirms it read them for the session and PR number on screen. Late or foreign responses are ignored. A failed read keeps the last checks of that same PR."
+  },
+  "events": [
+    {
+      "ts": "2026-12-22",
+      "type": "iprev-cap",
+      "note": "Round 5 left one medium (badge must need an OPEN PR) and one low; both fixed after the round, not re-reviewed. The user confirms before B2."
+    }
+  ],
+  "risk_tier": "critical",
+  "spec_target": "nergal-mcp-server, agent-control, git-panel-v2",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-719",
+    "pending": []
+  }
+}

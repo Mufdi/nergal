@@ -20,6 +20,7 @@ import {
   STASH_CACHE_TTL_MS,
   SESSION_GIT_TTL_MS,
   transitionAfterCleanupAction,
+  cleanupMergedSession,
   gitChipModeAtom,
   type ChipMode,
   type PrChecks,
@@ -291,10 +292,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
       return;
     }
     try {
-      const res = await invoke<{ deleted: boolean; warnings: string[]; archived_plans_path: string | null }>(
-        "cleanup_merged_session",
-        { sessionId },
-      );
+      const res = await cleanupMergedSession(sessionId);
       await transitionAfterCleanup({
         deletedSessionId: sessionId,
         workspaceId,

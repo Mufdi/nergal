@@ -20,7 +20,6 @@ Implement a session-scoped tab bar in the right panel with preview/pinned behavi
 Core requirements implemented. Known deviations:
 - **Preview tabs**: Mechanism exists (previewTabId, pinTabAction) but UI lacks italic styling and single-click trigger is not enforced in TabBar.
 - **Pinned tabs**: pinTabAction exists but no double-click handler in TabBar. Auto-pin on edit not wired.
-- **Unsaved confirmation dialog**: closeTabAction blocks closure but no modal dialog shown — tab just stays open.
 - **Status bar git metadata**: Shows branch name but not from tabs context.
 
 ## Requirements

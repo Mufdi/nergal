@@ -42,8 +42,19 @@
 - [x] 6.5 Write the copies at exit and before every session prune (closed tab, deleted session, deleted workspace)
 - [x] 6.6 Show the toast after a session close and at the next launch
 
-## 7. Verification
+## 7. Review fixes
 
-- [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
-- [x] 7.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 7.3 Walk on the rendered app: type and pause, change tab and session at once, change the file from a shell under an edit and use both buttons, make the file read-only, close and quit right after typing, quit during a conflict and find the copy
+- [x] 7.1 Test (Red): "Saves pending text before the cleanup", "Leaves one copy of a tab in conflict", "Asks after at most 2 s, keeps the tab on Cancel and closes it on Discard", "Says that the load failed, keeps text and conflict"
+- [x] 7.2 Test (Red): "A link into git or agent configuration is refused", "A protected file opened as itself is saved", and the existing "A path outside the root is refused", "A dangling symlink that ends outside the root is refused"
+- [x] 7.3 Save, copy and prune the tabs of a session that the merge cleanup removes
+- [x] 7.4 Limit the wait of a user close to 2 s
+- [x] 7.5 Give a failed load its own notice
+- [x] 7.6 Announce at the next launch a copy that the exit retried
+- [x] 7.7 Refuse a link into git or agent configuration
+- [x] 7.8 Keep the text of a running save out of git's view
+
+## 8. Verification
+
+- [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo fmt --check`
+- [x] 8.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
+- [ ] 8.3 Walk on the rendered app: type and pause, change tab and session at once, change the file from a shell under an edit and use both buttons, make the file read-only, close and quit right after typing, quit during a conflict and find the copy

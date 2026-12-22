@@ -72,6 +72,8 @@ interface Entry {
 const entries = new Map<string, Entry>();
 const copiesInFlight = new Set<Promise<void>>();
 let exiting: Promise<void> | null = null;
+/// From the exit flush until the app is gone or the restart is known to have failed.
+let exitRunning = false;
 
 const keyOf = (owner: string, tabId: string) => JSON.stringify([owner, tabId]);
 const isLive = (entry: Entry) => entries.get(entry.key) === entry;
@@ -157,7 +159,7 @@ function loadDisk(entry: Entry): void {
       if (stillWanted()) commit(entry, loadRecord(sessionId, path, raw));
     },
     (err: unknown) => {
-      if (stillWanted() && entry.revision === revision) commit(entry, { ...entry.record, error: String(err) });
+      if (stillWanted() && entry.revision === revision) commit(entry, { ...entry.record, loadDiskError: String(err) });
     },
   );
 }
@@ -259,7 +261,7 @@ export function hasUnsavedFile(owner: string, tabId: string): boolean {
 
 export async function saveFile(owner: string, tabId: string): Promise<void> {
   const entry = entries.get(keyOf(owner, tabId));
-  if (entry) await drain(entry);
+  if (entry) await settle([entry]);
 }
 
 export function discardFile(owner: string, tabId: string): void {
@@ -295,10 +297,12 @@ async function copyForPrune(targets: Entry[]): Promise<void> {
       .filter((entry) => isLive(entry) && needsCopy(entry))
       .map(async (entry) => {
         const item = itemOf(entry.record);
+        // A toast would die with the app; an unannounced copy is shown by the next launch.
+        const announced = !exitRunning;
         try {
-          await writeRecoveryCopy(item, true);
+          await writeRecoveryCopy(item, announced);
           dropFailedCopy(entry.key);
-          saved.push(item.path);
+          if (announced) saved.push(item.path);
         } catch (err) {
           console.error("[recovery] copy failed:", err);
           lost.push([entry.key, item]);
@@ -339,7 +343,13 @@ async function copyForExit(): Promise<void> {
   }
 }
 
+function saveSession(sessionId: string): Promise<void> | null {
+  const targets = [...entries.values()].filter((e) => e.target.owner === sessionId && isPending(e.record));
+  return targets.length === 0 ? null : settle(targets);
+}
+
 function flushForExit(): Promise<void> | null {
+  exitRunning = true;
   if (!hasPendingFileWork()) return null;
   exiting = copyForExit()
     .catch((err: unknown) => console.error("[recovery] exit flush failed:", err))
@@ -350,10 +360,11 @@ function flushForExit(): Promise<void> | null {
 }
 
 function clearExitMarks(): void {
+  exitRunning = false;
   for (const entry of entries.values()) entry.exitCopy = null;
 }
 
-registerFileWork({ flushForExit, copyBeforePrune, clearExitMarks });
+registerFileWork({ flushForExit, copyBeforePrune, saveSession, clearExitMarks });
 
 onSessionPruned((sessionId) => {
   for (const entry of [...entries.values()]) {

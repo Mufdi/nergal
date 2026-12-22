@@ -53,7 +53,7 @@ An editable file tab SHALL write its text to disk 1 second after the last change
 
 ### Requirement: Autosave never overwrites another version
 
-A save SHALL compare the file on disk with the disk reference of the tab in the same backend operation that writes, and SHALL write only when they are equal. When they differ, or the file no longer exists, the save SHALL write nothing and the tab SHALL enter conflict: it SHALL keep the user's text, stay marked unsaved, stop saving by itself, and show a notice above the text. The notice SHALL read `This file changed on disk. Autosave is paused.` with the buttons `Keep mine` and `Load disk version`, or `This file was deleted. Autosave is paused.` with the button `Keep mine`. `Keep mine` SHALL write the user's text over the version the notice reported; a newer version SHALL raise the conflict again. `Keep mine` on a deleted file SHALL create the file; when a file is there again, the conflict SHALL return as a changed file, and when its folder is gone the save SHALL fail with an error. `Load disk version` SHALL replace the text of the tab with the file. Either one SHALL end the conflict. Ctrl+S during a conflict SHALL NOT write. The text and the conflict SHALL survive hiding the tab.
+A save SHALL compare the file on disk with the disk reference of the tab in the same backend operation that writes, and SHALL write only when they are equal. When they differ, or the file no longer exists, the save SHALL write nothing and the tab SHALL enter conflict: it SHALL keep the user's text, stay marked unsaved, stop saving by itself, and show a notice above the text. The notice SHALL read `This file changed on disk. Autosave is paused.` with the buttons `Keep mine` and `Load disk version`, or `This file was deleted. Autosave is paused.` with the button `Keep mine`. `Keep mine` SHALL write the user's text over the version the notice reported; a newer version SHALL raise the conflict again. `Keep mine` on a deleted file SHALL create the file; when a file is there again, the conflict SHALL return as a changed file, and when its folder is gone the save SHALL fail with an error. `Load disk version` SHALL replace the text of the tab with the file. Either one SHALL end the conflict. When the disk version cannot be read, the text and the conflict SHALL stay and a notice SHALL read `Could not load the disk version: ` followed by the error. Ctrl+S during a conflict SHALL NOT write. The text and the conflict SHALL survive hiding the tab.
 
 #### Scenario: An agent changed the file under the edit
 
@@ -97,9 +97,15 @@ A save SHALL compare the file on disk with the disk reference of the tab in the 
 - **WHEN** the user chooses `Keep mine`
 - **THEN** the file SHALL still hold `C`, and the notice SHALL read `This file changed on disk. Autosave is paused.`
 
+#### Scenario: Says that the load failed, keeps text and conflict
+
+- **GIVEN** the tab shows the changed notice and holds `A EDITX`, and the file cannot be read
+- **WHEN** the user chooses `Load disk version`
+- **THEN** a notice SHALL start with `Could not load the disk version: `, the tab SHALL still show `A EDITX` and the changed notice, and no notice SHALL start with `Not saved: `
+
 ### Requirement: Text that cannot be saved goes to a recovery copy
 
-When the app quits or restarts, or a session is permanently closed (its tab was closed, or the session or its workspace was deleted), each file tab whose text could not be saved (a conflict, a failed save, or a save that did not end within 2 seconds of the exit) SHALL be written to a recovery copy in the app's own data folder, outside every repository, readable only by the user. A copy SHALL NOT replace an earlier copy. The exit SHALL NOT wait for an answer from the user. After a session close, a toast SHALL read `Unsaved text recovered` with the file name and a button `Show copy`. After a quit or a restart, the next launch SHALL show the same toast once for the copies of that exit; with more than one copy it SHALL give the count. `Show copy` SHALL open the recovery folder in the system file manager, for one copy or more, and SHALL NOT open the copy itself. Text the user discarded SHALL NOT get a copy, and one exit SHALL make one copy of each unsaved text, also when the delete of its session is pending. A recovery toast SHALL also count the files of the same toast when it is still showing. At launch, copies announced more than 30 days ago SHALL be deleted. When a copy cannot be written outside an exit, the close or delete SHALL still complete, and an error toast SHALL read `Could not save a recovery copy` with the file name and a button `Copy text` that puts the text on the clipboard. With more than one such file, one toast SHALL give the count, and `Copy text` SHALL copy every text, each under a line with its file path. Both recovery toasts SHALL stay until the user acts on them or dismisses them, and no other toast SHALL replace them. At exit, a copy that cannot be written SHALL NOT hold the exit or stop the other copies. When a restart does not happen after all, the tabs SHALL keep their text and their notices.
+When the app quits or restarts, or a session is permanently closed (its tab was closed, or the session or its workspace was deleted, also by the cleanup after a merge), each file tab whose text could not be saved (a conflict, a failed save, or a save that did not end within 2 seconds of the exit) SHALL be written to a recovery copy in the app's own data folder, outside every repository, readable only by the user. A copy SHALL NOT replace an earlier copy. The exit SHALL NOT wait for an answer from the user. After a session close, a toast SHALL read `Unsaved text recovered` with the file name and a button `Show copy`. After a quit or a restart, the next launch SHALL show the same toast once for the copies of that exit; with more than one copy it SHALL give the count. `Show copy` SHALL open the recovery folder in the system file manager, for one copy or more, and SHALL NOT open the copy itself. Text the user discarded SHALL NOT get a copy, and one exit SHALL make one copy of each unsaved text, also when the delete of its session is pending. A recovery toast SHALL also count the files of the same toast when it is still showing. At launch, copies announced more than 30 days ago SHALL be deleted. When a copy cannot be written outside an exit, the close or delete SHALL still complete, and an error toast SHALL read `Could not save a recovery copy` with the file name and a button `Copy text` that puts the text on the clipboard. With more than one such file, one toast SHALL give the count, and `Copy text` SHALL copy every text, each under a line with its file path. Both recovery toasts SHALL stay until the user acts on them or dismisses them, and no other toast SHALL replace them. At exit, a copy that cannot be written SHALL NOT hold the exit or stop the other copies. When a restart does not happen after all, the tabs SHALL keep their text and their notices.
 
 #### Scenario: Quitting with a conflict leaves a copy
 
@@ -169,6 +175,19 @@ When the app quits or restarts, or a session is permanently closed (its tab was 
 - **WHEN** the user quits the app
 - **THEN** no recovery copy SHALL exist
 
+#### Scenario: Saves pending text before the cleanup
+
+- **GIVEN** the user typed ` EDITX` 100 ms ago in a tab of a session whose pull request was merged
+- **WHEN** the user cleans the session up, from the Git panel or from the PR viewer
+- **THEN** the file SHALL hold ` EDITX` before the worktree is removed
+
+#### Scenario: Leaves one copy of a tab in conflict
+
+- **GIVEN** the tab `foo.ts` of a merged session is in conflict with the text `A EDITX`
+- **WHEN** the session is cleaned up
+- **THEN** one recovery copy SHALL hold `A EDITX`, and the toast SHALL name `foo.ts`
+- **AND** when the cleanup is refused, no copy SHALL exist and the tab SHALL keep its text and its notice
+
 ### Requirement: A failed save keeps the text
 
 A failed write SHALL leave the previous content of the file whole. When the disk refuses a save, the editor SHALL stay on screen with the user's text, the tab SHALL stay marked unsaved, and a notice above the text SHALL read `Not saved: ` followed by the error. The next change, Ctrl+S or hide SHALL try again. A save that succeeds SHALL remove the notice.
@@ -201,7 +220,7 @@ A file tab without unsaved changes SHALL read the file each time it shows. While
 ## MODIFIED Requirements
 
 ### Requirement: Unsaved changes indicator
-Tabs with unsaved modifications SHALL display a dot in the place of the close icon. The dot SHALL be a labelled close button and SHALL turn into the close icon under the pointer. A user close of a file tab SHALL save its pending text first. When that save succeeds the tab SHALL close without a question. When it fails or finds a conflict, the tab SHALL stay open and a dialog SHALL ask `Discard unsaved changes?` with the buttons `Discard` and `Cancel`. `Discard` SHALL close the tab and drop its text. `Cancel` SHALL keep both. The dialog SHALL act only on the session and the tab it opened for, and a repeated close request SHALL NOT open a second one. An agent close of a tab with unsaved changes SHALL be refused with the reason `tab_dirty`, without a dialog, unless it carries an explicit discard. An agent close of a tab without unsaved changes SHALL work as before.
+Tabs with unsaved modifications SHALL display a dot in the place of the close icon. The dot SHALL be a labelled close button and SHALL turn into the close icon under the pointer. A user close of a file tab SHALL save its pending text first. When that save succeeds the tab SHALL close without a question. When it fails, finds a conflict or does not end within 2 seconds, the tab SHALL stay open and a dialog SHALL ask `Discard unsaved changes?` with the buttons `Discard` and `Cancel`. `Discard` SHALL close the tab and drop its text. `Cancel` SHALL keep both. The dialog SHALL act only on the session and the tab it opened for, and a repeated close request SHALL NOT open a second one. An agent close of a tab with unsaved changes SHALL be refused with the reason `tab_dirty`, without a dialog, unless it carries an explicit discard. An agent close of a tab without unsaved changes SHALL work as before.
 
 #### Scenario: Plan with edits shows dot
 - **WHEN** user modifies a plan in the editor
@@ -232,3 +251,9 @@ Tabs with unsaved modifications SHALL display a dot in the place of the close ic
 - **GIVEN** the tab `a.ts` has no unsaved changes and the tab `b.ts` has them
 - **WHEN** an agent runs the `close-tab` action on `a.ts`, and `tab.close` with `discard=true` on `b.ts`
 - **THEN** both tabs SHALL close, and the file `b.ts` SHALL NOT receive the discarded text
+
+#### Scenario: Asks after at most 2 s, keeps the tab on Cancel and closes it on Discard
+
+- **GIVEN** the save of the tab `foo.ts` never returns
+- **WHEN** the user closes the tab and 2 seconds pass
+- **THEN** the dialog SHALL open, `Cancel` SHALL keep the tab with its text, and `Discard` SHALL close it

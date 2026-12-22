@@ -9,7 +9,9 @@ import {
 import { removeSessionsFromPanesAction } from "./panes";
 import { toastsAtom } from "./toast";
 import { invoke } from "@/lib/tauri";
-import { sessionScopedMapAtom } from "./sessionScope";
+import { pruneSessionStateAction, sessionScopedMapAtom } from "./sessionScope";
+import { pruneConflictSessionAction } from "./conflict";
+import { copyFilesBeforePrune, saveSessionFiles } from "@/lib/fileWork";
 import type { LocalBranchRow } from "@/lib/localBranches";
 
 export interface GitInfo {
@@ -309,6 +311,18 @@ export const prFilesCacheAtom = atom<Record<string, PrFileInfo[]>>({});
 /// passing refs through ZenMode. Keyed by the PR key, not sessionId — plain atom.
 export const selectedPrFileAtom = atom<Record<string, string | null>>({});
 
+export interface CleanupResult {
+  deleted: boolean;
+  warnings: string[];
+  archived_plans_path: string | null;
+}
+
+/// The cleanup removes the worktree, so this is the last moment a pending save can reach its file.
+export async function cleanupMergedSession(sessionId: string): Promise<CleanupResult> {
+  await saveSessionFiles(sessionId);
+  return invoke<CleanupResult>("cleanup_merged_session", { sessionId });
+}
+
 export interface TransitionAfterCleanupParams {
   deletedSessionId: string;
   workspaceId: string;
@@ -379,6 +393,10 @@ export const transitionAfterCleanupAction = atom(
         type: "success",
       });
     }
+
+    await copyFilesBeforePrune([deletedSessionId]);
+    set(pruneSessionStateAction, deletedSessionId);
+    set(pruneConflictSessionAction, deletedSessionId);
   },
 );
 

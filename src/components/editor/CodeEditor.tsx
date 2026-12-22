@@ -231,6 +231,11 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
           </span>
         </div>
       )}
+      {record?.loadDiskError && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-destructive">
+          Could not load the disk version: {record.loadDiskError}
+        </div>
+      )}
       {record?.error && (
         <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-destructive">
           Not saved: {record.error}

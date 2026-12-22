@@ -100,3 +100,52 @@ tsc 0
 vitest: 338 files, 2951 passed
 scenario-trace: 35/35
 ```
+
+## Fix round 1
+
+Review findings ADV1-1, ADV1-2, ADV1-4, ADV1-6, ORCH-1, SEC1-1, SEC1-2, SEC1-3. Accepted without a fix: ADV1-3, SEC1-4, SEC1-5, SEC1-6.
+
+- Merge cleanup: `cleanupMergedSession` (`src/stores/git.ts`) saves the session's pending files (2 s limit) before `cleanup_merged_session`, for the Git panel and the PR viewer. `transitionAfterCleanupAction` waits for the recovery copy and then prunes the session state, also on `session.removed`.
+- A tab close waits at most 2 s for the save, then asks. Requests for the same tab while it waits are ignored.
+- A failed `Load disk version` has its own field (`loadDiskError`) and notice.
+- From the start of an exit flush until `clearExitMarks`, a copy made by the prune path is unannounced and raises no toast.
+- A link from the requested path to a file below `.git` or to agent configuration is refused (`is_git_internal`, `is_agent_config` in `ctl/confine.rs`). The exemption is per kind: a path requested as agent configuration does not open a link into `.git`, and the reverse.
+- On Linux the new text is written to an unnamed file and named with `linkat` only to publish it; elsewhere, or where unsupported, the named temporary file stays.
+- The exclusive create runs only when the hard link failed as unsupported.
+
+`strace -f -e trace=openat,linkat,rename,renameat2,fsync,unlink` of the lib test binary (temporary folder written as `<tmp>`):
+
+```
+replacing save
+openat(AT_FDCWD, "<tmp>", O_WRONLY|O_CLOEXEC|O_TMPFILE, 0664) = 3
+fsync(3) = 0
+openat(AT_FDCWD, "<tmp>/foo.ts", O_RDONLY|O_CLOEXEC) = 4
+openat(AT_FDCWD, "<tmp>/foo.ts", O_WRONLY|O_CLOEXEC) = 4
+linkat(AT_FDCWD, "/proc/self/fd/3", AT_FDCWD, "<tmp>/.nergal-save-<uuid>.tmp", AT_SYMLINK_FOLLOW) = 0
+rename("<tmp>/.nergal-save-<uuid>.tmp", "<tmp>/foo.ts") = 0
+unlink("<tmp>/.nergal-save-<uuid>.tmp") = -1 ENOENT
+
+new file
+openat(AT_FDCWD, "<tmp>", O_WRONLY|O_CLOEXEC|O_TMPFILE, 0666) = 3
+fsync(3) = 0
+linkat(AT_FDCWD, "/proc/self/fd/3", AT_FDCWD, "<tmp>/foo.ts", AT_SYMLINK_FOLLOW) = 0
+```
+
+Verification (tsc, `pnpm test`, `cargo fmt --check`, clippy then cargo test at the same time, then `pnpm build`):
+
+```
+TSC_EXIT=0 TEST_EXIT=0 FMT_EXIT=0 CARGO_EXIT=0 BUILD_EXIT=0
+Test Files  339 passed (339)
+     Tests  2962 passed (2962)
+test result: ok. 5038 passed; 0 failed; 6 ignored
+```
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | WARN | 0 suppression/skip line(s); deleted tests: src-tauri/src/agents/codex/update_plan_flag_tests.rs  — justify each in evidence.md |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 16 locked file(s), 0 edited by a later change |

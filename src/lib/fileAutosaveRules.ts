@@ -25,6 +25,7 @@ export interface FileRecord {
   saving: boolean;
   conflict: FileConflict | null;
   error: string | null;
+  loadDiskError: string | null;
 }
 
 const LINE_ENDING = /\r\n?|\n/;
@@ -53,6 +54,7 @@ export function loadRecord(sessionId: string, path: string, raw: string): FileRe
     saving: false,
     conflict: null,
     error: null,
+    loadDiskError: null,
   };
 }
 
@@ -87,7 +89,7 @@ export function keepMineWrite(record: FileRecord): SaveWrite | null {
 }
 
 export function startSave(record: FileRecord): FileRecord {
-  return { ...record, saving: true };
+  return { ...record, saving: true, loadDiskError: null };
 }
 
 export function endSave(record: FileRecord, write: SaveWrite, outcome: SaveOutcome): FileRecord {

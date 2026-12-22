@@ -4,6 +4,7 @@ export interface FileWork {
   /// `null` when there is nothing to do, so that callers keep their synchronous timing.
   flushForExit: () => Promise<void> | null;
   copyBeforePrune: (sessionIds: string[]) => Promise<void> | null;
+  saveSession: (sessionId: string) => Promise<void> | null;
   clearExitMarks: () => void;
 }
 
@@ -19,6 +20,10 @@ export function flushFilesForExit(): Promise<void> | null {
 
 export function copyFilesBeforePrune(sessionIds: string[]): Promise<void> | null {
   return registered?.copyBeforePrune(sessionIds) ?? null;
+}
+
+export function saveSessionFiles(sessionId: string): Promise<void> | null {
+  return registered?.saveSession(sessionId) ?? null;
 }
 
 export function clearFileExitMarks(): void {

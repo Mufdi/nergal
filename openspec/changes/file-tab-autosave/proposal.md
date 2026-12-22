@@ -31,6 +31,7 @@ An edit in a file tab is lost when the user shows another tab, another panel or 
 ## Capabilities
 
 - `tab-system` (modified): autosave, conflicts, the unsaved indicator and the close dialog.
+- `session-fs-access` (modified): the editor save is confined to the session root.
 
 ## Risk
 

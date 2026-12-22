@@ -171,7 +171,7 @@ export const openTabAction = atom(
       if (existingById) {
         const nextLine = partial.data?.line;
         if (partial.type === "file" && typeof nextLine === "number" && !existingById.dirty) {
-          // Only `line`: `sessionId` keys the editor's unsaved-edit stash, so replacing it would drop edits.
+          // Only `line`: a different `sessionId` makes the autosave store drop the text it holds for this tab.
           const tabs = state.tabs.map((t) =>
             t.id === existingById.id ? { ...t, data: { ...t.data, line: nextLine } } : t,
           );
@@ -231,9 +231,15 @@ function closeTab(
 
 // One dialog at a time: a repeated close request must not queue another one.
 let askingDiscard = false;
+// A save that hangs delays the question, and every request made meanwhile would ask it again.
+const closingFileTabs = new Set<string>();
 
 async function closeFileTab(get: Getter, set: Setter, sessionId: string, tabId: string): Promise<void> {
+  const closing = JSON.stringify([sessionId, tabId]);
+  if (closingFileTabs.has(closing)) return;
+  closingFileTabs.add(closing);
   await saveFile(sessionId, tabId);
+  closingFileTabs.delete(closing);
   if (!hasUnsavedFile(sessionId, tabId)) {
     closeTab(get, set, tabId, false, sessionId);
     return;

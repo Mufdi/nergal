@@ -588,7 +588,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "get_pr_status",
-            "description": "Read-only: the PR + CI checks rollup for a session's branch (open/closed/merged state, checks passing/failing/pending counts) — the same `gh`-backed read the ship-flow PR panel uses. Scoped to the session identity your client asserted at connect: omit session_id to use your own; a session_id that doesn't match your asserted identity is rejected (a cooperative check on a same-user local socket, not a cryptographic boundary). Rollup only (no individual check-run detail in v1).",
+            "description": "Read-only: the PR + CI checks rollup for a session's branch (open/closed/merged state, checks passing/failing/pending counts) — the same `gh`-backed read the ship-flow PR panel uses. Scoped to the session identity your client asserted at connect: omit session_id to use your own; a session_id that doesn't match your asserted identity is rejected (a cooperative check on a same-user local socket, not a cryptographic boundary). Rollup only (no individual check-run detail in v1). has_pr is false only when gh reports no pull request for the branch or no GitHub remote; any other failure of the PR read is an error. A failed checks read leaves checks null.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "session_id": { "type": "string", "description": "Defaults to your own asserted session; a different session's id is rejected (cooperative same-user check, not cryptographically enforced)." } },

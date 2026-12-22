@@ -1466,24 +1466,40 @@ pub struct PrInfo {
     pub url: String,
 }
 
+/// `gh` exits 1 with these when the answer is "no PR" rather than a failure.
+const NO_PR_ANSWERS: [&str; 3] = [
+    "no pull requests found",
+    "no git remotes found",
+    "none of the git remotes configured for this repository point to a known GitHub host",
+];
+
 /// Check if a PR exists for a branch via `gh pr view`.
 pub fn pr_status(gh: &GhBin, cwd: &Path, branch: &str) -> Result<Option<PrInfo>> {
-    let output = gh.run(
-        &["pr", "view", branch, "--json", "number,title,state,url"],
-        cwd,
-    );
+    // The causes go into the message: callers flatten the error with `to_string()`.
+    let output = gh
+        .run(
+            &["pr", "view", branch, "--json", "number,title,state,url"],
+            cwd,
+        )
+        .map_err(|e| anyhow::anyhow!("gh pr view failed to run: {e}"))?;
 
-    let Ok(output) = output else { return Ok(None) };
     if output.timed_out {
         anyhow::bail!("gh pr view timed out");
     }
     if !output.success {
-        return Ok(None);
+        if NO_PR_ANSWERS.iter().any(|a| output.stderr.contains(a)) {
+            return Ok(None);
+        }
+        anyhow::bail!("gh pr view failed: {}", output.stderr.trim());
     }
 
-    let val: serde_json::Value = serde_json::from_str(&output.stdout).unwrap_or_default();
+    let val: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|e| anyhow::anyhow!("gh pr view returned an unreadable answer: {e}"))?;
 
     let number = val.get("number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    if number == 0 {
+        anyhow::bail!("gh pr view returned no pull request number");
+    }
     let title = val
         .get("title")
         .and_then(|v| v.as_str())
@@ -1499,10 +1515,6 @@ pub fn pr_status(gh: &GhBin, cwd: &Path, branch: &str) -> Result<Option<PrInfo>>
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-
-    if number == 0 {
-        return Ok(None);
-    }
 
     Ok(Some(PrInfo {
         number,
@@ -1543,12 +1555,19 @@ pub fn create_pr(
         .trim()
         .to_string();
 
-    if let Some(info) = pr_status(gh, cwd, branch)? {
+    // The PR exists by now, so a failed read must not report the creation as failed.
+    if let Ok(Some(info)) = pr_status(gh, cwd, branch) {
         return Ok(info);
     }
 
+    let number = url
+        .rsplit('/')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+
     Ok(PrInfo {
-        number: 0,
+        number,
         title: title.to_string(),
         state: "OPEN".into(),
         url,
@@ -1687,65 +1706,50 @@ pub fn pr_preview_data(cwd: &Path, base: &str, head: &str) -> Result<PrPreviewDa
 /// CI checks aggregate from `gh pr checks`.
 #[derive(Clone, serde::Serialize)]
 pub struct PrChecks {
+    pub pr_number: u32,
     pub passing: u32,
     pub failing: u32,
     pub pending: u32,
     pub total: u32,
 }
 
-/// Query CI checks for a PR via `gh pr checks <n> --json state,conclusion`.
+/// Query CI checks for a PR via `gh pr checks <n> --json state,bucket`.
 pub fn pr_checks(gh: &GhBin, cwd: &Path, pr_number: u32) -> Result<PrChecks> {
     let pr_arg = pr_number.to_string();
     let output = gh
-        .run(
-            &["pr", "checks", &pr_arg, "--json", "state,conclusion"],
-            cwd,
-        )
-        .context("failed to execute gh pr checks")?;
+        .run(&["pr", "checks", &pr_arg, "--json", "state,bucket"], cwd)
+        .map_err(|e| anyhow::anyhow!("gh pr checks failed to run: {e}"))?;
     if output.timed_out {
         anyhow::bail!("gh pr checks timed out");
     }
 
-    // gh exits non-zero when any check is failing; the JSON is still valid on stdout.
-    let val: serde_json::Value = match serde_json::from_str(&output.stdout) {
-        Ok(v) => v,
-        Err(_) => {
-            return Ok(PrChecks {
-                passing: 0,
-                failing: 0,
-                pending: 0,
-                total: 0,
-            });
+    // gh exits non-zero when a check fails or is pending; the JSON on stdout is still valid.
+    let rows: Vec<serde_json::Value> = match serde_json::from_str(&output.stdout) {
+        Ok(rows) => rows,
+        Err(_) if output.stderr.contains("no checks reported on the") => Vec::new(),
+        Err(e) if output.stderr.trim().is_empty() => {
+            anyhow::bail!("gh pr checks returned an unreadable answer: {e}")
         }
+        Err(_) => anyhow::bail!("gh pr checks failed: {}", output.stderr.trim()),
     };
 
-    let arr = val.as_array().cloned().unwrap_or_default();
     let mut passing = 0u32;
     let mut failing = 0u32;
     let mut pending = 0u32;
-    for item in &arr {
-        let state = item.get("state").and_then(|v| v.as_str()).unwrap_or("");
-        let conclusion = item
-            .get("conclusion")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        match state {
-            "COMPLETED" => match conclusion {
-                "SUCCESS" | "NEUTRAL" | "SKIPPED" => passing += 1,
-                "" => pending += 1,
-                _ => failing += 1,
-            },
-            "IN_PROGRESS" | "QUEUED" | "PENDING" | "WAITING" => pending += 1,
-            "" => pending += 1,
-            _ => failing += 1,
+    for row in &rows {
+        match row.get("bucket").and_then(|v| v.as_str()) {
+            Some("pass" | "skipping") => passing += 1,
+            Some("fail" | "cancel") => failing += 1,
+            _ => pending += 1,
         }
     }
 
     Ok(PrChecks {
+        pr_number,
         passing,
         failing,
         pending,
-        total: arr.len() as u32,
+        total: rows.len() as u32,
     })
 }
 

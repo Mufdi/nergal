@@ -927,7 +927,7 @@ mod chain_tests;
 mod held_tests;
 
 #[cfg(test)]
-// The locked test file's inline case table trips this lint.
+// The inline case table trips this lint.
 #[allow(clippy::type_complexity)]
 #[path = "platform_proc_env_priority_tests.rs"]
 mod env_priority_tests;

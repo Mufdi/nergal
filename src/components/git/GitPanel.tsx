@@ -29,7 +29,8 @@ import { shouldRefreshPr } from "@/stores/prSignal";
 import { triggerMergeAtom, expandGitZen } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
 import { selectedConflictFileMapAtom } from "@/stores/conflict";
-import { useSetAtom, useAtomValue } from "jotai";
+import { useSetAtom, useAtomValue, useAtom } from "jotai";
+import { isSessionClosed } from "@/stores/sessionScope";
 import {
   GitBranch,
   ExternalLink,
@@ -69,11 +70,10 @@ export function GitPanel({ sessionId }: GitPanelProps) {
   const refreshConflicts = useSetAtom(refreshConflictedFilesAtom);
   const conflictedFiles = useAtomValue(activeConflictedFilesAtom);
   const transitionAfterCleanup = useSetAtom(transitionAfterCleanupAction);
-  const setPrChecksMap = useSetAtom(prChecksMapAtom);
+  const [prChecksMap, setPrChecksMap] = useAtom(prChecksMapAtom);
   const triggerMergeSignal = useAtomValue(triggerMergeAtom);
   const addToast = useSetAtom(toastsAtom);
   const setSelectedConflictMap = useSetAtom(selectedConflictFileMapAtom);
-  const [ciChecks, setCiChecks] = useState<PrChecks | null>(null);
   const [completing, setCompleting] = useState(false);
   const sessionToWorkspace = useAtomValue(sessionToWorkspaceMapAtom);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -125,6 +125,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
   const prInfo: PrInfo | null = prInfoMap[sessionId]?.data ?? null;
   const prInfoNumber = prInfo?.number;
   const prInfoState = prInfo?.state;
+  const ciChecks = prInfo?.state === "OPEN" ? prChecksMap[sessionId]?.[prInfo.number] : undefined;
   const pendingMerge = pendingMergeMap[sessionId]?.pending ?? false;
   const prCount = workspaceId
     ? (prsCacheMap[workspaceId]?.data.filter((p) => p.state === "OPEN").length ?? 0)
@@ -252,12 +253,15 @@ export function GitPanel({ sessionId }: GitPanelProps) {
 
   useEffect(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    if (prInfoNumber === undefined || prInfoState !== "OPEN") { setCiChecks(null); return; }
+    if (prInfoNumber === undefined || prInfoState !== "OPEN") return;
     const tick = () => {
       invoke<PrChecks | null>("poll_pr_checks", { sessionId })
         .then((result) => {
-          setCiChecks(result);
-          setPrChecksMap((prev) => ({ ...prev, [sessionId]: result }));
+          if (!result || isSessionClosed(sessionId)) return;
+          setPrChecksMap((prev) => ({
+            ...prev,
+            [sessionId]: { ...prev[sessionId], [result.pr_number]: result },
+          }));
         })
         .catch(() => {});
     };

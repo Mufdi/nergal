@@ -1,20 +1,26 @@
 {
   "tier": "S",
   "ceremony": "quick-fix",
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
     "rounds": 5,
     "verdict": "REVISE"
   },
   "interview_answers": {
-    "ci_badge_invariant": "The CI badge shows checks only when the backend confirms it read them for the session and PR number on screen. Late or foreign responses are ignored. A failed read keeps the last checks of that same PR."
+    "ci_badge_invariant": "The CI badge shows checks only when the backend confirms it read them for the session and PR number on screen. Late or foreign responses are ignored. A failed read keeps the last checks of that same PR.",
+    "build_after_iprev_cap": "Build it as is: round 5's medium and low were fixed afterwards without another review (user, 2026-12-22)."
   },
   "events": [
     {
       "ts": "2026-12-22",
       "type": "iprev-cap",
       "note": "Round 5 left one medium (badge must need an OPEN PR) and one low; both fixed after the round, not re-reviewed. The user confirms before B2."
+    },
+    {
+      "ts": "2026-12-22",
+      "type": "validated",
+      "note": "The user confirmed the build after the review cap (5 rounds, last verdict REVISE, both findings fixed and not re-reviewed)"
     }
   ],
   "risk_tier": "critical",

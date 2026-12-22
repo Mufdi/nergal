@@ -1,0 +1,5 @@
+e102382e9a60e4792a94f0835c5017bbc7cbc514  src-tauri/src/ctl/commands/pr_gh_error_tests.rs
+bebfa4d834581767f1875601641751e8847c1348  src/components/git/gitPanelCiBadge.test.ts
+2cc44dae0e4754e905f2d521cd771858a423fe88  src/stores/prStatusGhFailure.test.ts
+fa1c06e44514cfcc02e06a36b1e400e3fb9af129  src/stores/prSignal.test.ts
+7bf205e4b448e4ecd12741f380cbba5b9eff591c  src/stores/prInfoRefresh.test.ts

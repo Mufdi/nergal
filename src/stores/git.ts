@@ -21,6 +21,7 @@ export interface GitInfo {
 }
 
 export interface PrChecks {
+  pr_number: number;
   passing: number;
   failing: number;
   pending: number;
@@ -79,13 +80,9 @@ export const refreshConflictedFilesAtom = atom(null, async (_get, set, sessionId
   }
 });
 
-export const prChecksMapAtom = sessionScopedMapAtom<PrChecks | null>();
-
-export const activePrChecksAtom = atom<PrChecks | null>((get) => {
-  const id = get(activeSessionIdAtom);
-  if (!id) return null;
-  return get(prChecksMapAtom)[id] ?? null;
-});
+/// Keyed by session, then by the PR number the backend read, so a late or foreign
+/// response never shows under another session or PR.
+export const prChecksMapAtom = sessionScopedMapAtom<Record<number, PrChecks>>();
 
 /// The six chips of the GitPanel. Each chip owns its full layout; chips are
 /// reached via `Shift+←/→` and persist per-session.

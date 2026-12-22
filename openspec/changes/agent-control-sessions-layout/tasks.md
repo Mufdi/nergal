@@ -128,7 +128,7 @@
 - [x] 19.3 `env -C <worktree> openspec validate agent-control-sessions-layout` passes.
 - [x] 19.4 Comment audit: `git diff -U0 <base> | grep -nE '^\+\s*(#|//|/\*|\*|\{/\*)'`; every added comment states a WHY.
 - [x] 19.5 Path and voseo sweep over new files: no real machine paths (home directory or scratchpad), no voseo.
-- [ ] 19.6 Manual walk (real UI), reduced to what needs a human eye:
+- [x] 19.6 Manual walk (real UI), reduced to what needs a human eye:
   - Run `nergal ctl session.create` with `workspace` and `prompt` from an external terminal with free mode off. The dialog appears only if an escalation input is set; the session opens in the sidebar.
   - Run `nergal ctl session.delete` on a worktree session. The dialog appears; after Allow, the sidebar shows the Undo toast, and Undo restores the row.
   - Run `nergal ctl session.send` to a busy session, then to an idle one. The first answers `not_ready`; the second pastes and submits.

@@ -92,7 +92,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 12.4 Screenshot check: Agent activity view vs spec (rows show time, caller, command, args summary and a result chip; newest first; the region loader `ProgressBar` while loading, per the loading-indicator pattern).
 - [x] 12.5 Add the key-less palette action `open-agent-activity` ("Open Agent Activity") to `src/stores/shortcuts.ts`.
 - [x] 12.6 Add the "Agent control" group to `McpSection.tsx`: "Agent control" and "Free mode" switches through `agent_control_set` (optimistic + rollback), "Free mode" disabled while off, a confirm before turning free mode on, an "Open agent activity" button.
-- [ ] 12.7 Screenshot check: Settings → MCP Agent control group vs spec ("Free mode is locked while agent control is off"; "Switch follows a ctl change" is covered by 10.1 and walk step B).
+- [x] 12.7 Screenshot check: Settings → MCP Agent control group vs spec ("Free mode is locked while agent control is off"; "Switch follows a ctl change" is covered by 10.1 and walk step B).
 
 ## 13. Coverage ledger and docs
 
@@ -159,7 +159,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 
 - [x] 23.1 Test (Red): "The dialog shows over the fullscreen terminal", against the fullscreen terminal class constant: its layer is below the dialog layer read from `ui/dialog.tsx` and above the quake overlay layer.
 - [x] 23.2 `Workspace.tsx` takes the fullscreen class from the new constant module, with the layer at `z-[48]`.
-- [ ] 23.3 Re-check on the installed app: with fullscreen on, an agent dialog shows over the terminal, Escape denies it, and fullscreen stays on.
+- [x] 23.3 Re-check on the installed app: with fullscreen on, an agent dialog shows over the terminal, Escape denies it, and fullscreen stays on.
 
 ## 22. Verification
 
@@ -167,7 +167,7 @@ Read implementation.md first: it holds the verified facts, the file plan and the
 - [x] 22.2 `npx tsc --noEmit`
 - [x] 22.3 `pnpm test`
 - [x] 22.4 Comment audit on the diff (WHY-only) and the repo path check (no machine paths in added lines).
-- [ ] 22.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
+- [x] 22.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), from a session terminal and from an external terminal:
   - A: with defaults, `nergal ctl settings.get --json` exits 4 with `agent_control_disabled`, and Agent activity shows the refused row with the label `external: <shell> (pid N)` from an external terminal.
   - B: `nergal ctl agent-control.set enabled=true` shows the dialog; Enter alone does nothing (the dialog stays open); Escape denies; Ctrl+Enter pressed in the first 700 ms does nothing and after that allows, like "Allow", which turns the Settings switch on without reopening Settings and shows the "Agent control enabled" toast; a second `agent-control.set enabled=true` from another terminal while the dialog is open returns `confirmation_pending`.
   - C: `nergal ctl theme.set id=v1-light` switches the theme live; the toast "View" opens Agent activity with the row first.

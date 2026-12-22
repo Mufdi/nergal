@@ -120,7 +120,7 @@ Every Red task below runs against a core that takes plain dependencies (`&Shared
 - [x] 17.2 `npx tsc --noEmit`
 - [x] 17.3 `pnpm test`
 - [x] 17.4 Comment audit on the diff (added lines starting with a comment marker are WHY-only) and the repo path check from the global git-local-path-check hook (no real home or temp-session paths in added lines; the protected-root list in confine.rs and its tests use tilde forms or temp dirs).
-- [ ] 17.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), with agent control on and free mode off, from a Claude Code session terminal and, for row F, a Codex session:
+- [x] 17.5 Manual walk in the installed app (`pnpm tauri build --bundles deb`, then `dpkg -i`), with agent control on and free mode off, from a Claude Code session terminal and, for row F, a Codex session:
   - A: `nergal ctl git.stage all=true` then `git.commit message="walk"` in a scratch session: the Git panel of that session shows the file leave "staged" with no click.
   - B: `nergal ctl git.push` shows the dialog with the session name and branch before the arguments; Deny exits 4 and nothing is pushed; `nergal ctl git.stash.drop index=0` shows the dialog.
   - C: with a plan review open in a session, `nergal ctl plan.reject feedback="walk"` from another session: the plan panel moves to the submitted state and the agent revises, and the revised session sees the label "Feedback from agent session ... via nergal ctl" (and "external terminal" when run from a plain terminal); then, with a second review open, `nergal ctl plan.approve` shows the plan file name, first heading and fingerprint in the dialog.

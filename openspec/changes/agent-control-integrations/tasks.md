@@ -96,7 +96,7 @@ Delivery is three sub-issues of size L or smaller (the change is XL): A = groups
 
 - [x] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test && rtk proxy cargo fmt --check && cd .. && npx tsc --noEmit && pnpm test` pass.
 - [x] 10.2 `openspec validate agent-control-integrations` passes (without `--strict`).
-- [ ] 10.3 Walk (installed deb, agent control on, free mode off), a few rows only:
+- [x] 10.3 Walk (installed deb, agent control on, free mode off), a few rows only:
   - `nergal ctl keymap.set action=open-files keys="leader g"` from a terminal prints `keymap_collision` naming `focus-worktree-gate`; Settings keymap shows no change.
   - `nergal ctl linear.comment issue=<real issue> text="walk check"` shows one dialog with the full text; Allow posts one comment, Deny posts none.
   - `nergal ctl summary.set-api-key api_key=<test value>` shows `***` in the dialog and in the Agent activity row.

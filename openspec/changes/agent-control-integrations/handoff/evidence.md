@@ -262,3 +262,9 @@ VER9-1: `RestartReady::arm` returns `None` once a restart is under way, and `Tau
 ## Walk fix L1 and lock upkeep (2026-12-21)
 - 15.1: `linear.issue` help row says the comments are the ones posted from Nergal (the Linear poller never upserts comments; only `writeback.rs` and `closure.rs` do).
 - Lock upkeep: `restart_tests.rs` gained `a_second_restart_while_one_is_pending_keeps_the_first_wait` in the VER9-1 fix (recorded above) without a re-lock; re-locked to its current hash, no assertion changed since.
+
+## Close checks 2026-12-21 (Claude, installed deb12)
+
+- 10.3 `theme.custom-create base_id=v1-dark primary=#22d3ee` with Settings -> Appearance open: the new theme appeared in the picker at once, without reopening Settings (deleted after with `theme.custom-delete`).
+- 10.3 `browser.kill-port` on a real `python3 -m http.server` port: the dialog showed Process, Project, PID and Port; after Allow the call returned `stopped: "process"` and the port was free.
+- The keymap, Linear comment and summary key rows were covered earlier (user L1, K1; tests).

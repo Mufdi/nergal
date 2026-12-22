@@ -72,3 +72,8 @@ Ruling: walk nit, external label (2026-12-17). The Claude checklist showed `Feed
 Red f2d733c6 (failed by assertion first), build on top. Checks: tsc clean; pnpm test 300 files, 2659 passed; cargo clippy --all-targets -D warnings clean (known pulldown-cmark manifest warning only); cargo test --lib 4830 passed, 0 failed, 6 ignored; --test and --doc ok; rtk proxy cargo fmt --check clean; openspec validate valid. `work gates f2d733c6 agent-control-git-files`: 6a, 6b, 6c, 6d PASS; 2 PASS (locks unchanged).
 
 Task 16.1 (2026-12-21): checked in the code (project Tooltip, render-prop, side top, no native title); not rendered, because it needs a plan with an agent annotation; the walk sees it if one shows up.
+
+## Close checks 2026-12-21 (Claude, installed deb12)
+
+- 17.5 row C PASS: with a plan review open in a Claude Code session, `plan.approve` showed Plan file (the plan file name), Plan heading (`# Plan walk check`) and an 8-character Plan fingerprint; Escape denied it; `plan.reject` then released the review.
+- Rows A, B, D, E, F were covered by the user walks and the earlier checklists (mapping-close-1221 in the work folder).

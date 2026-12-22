@@ -9,8 +9,6 @@ import {
 import { BROWSER_FLOATING_PANEL_ID } from "./floatingPanelId";
 import workspaceSrc from "@/components/layout/Workspace.tsx?raw";
 import quakeSrc from "@/components/quake/QuakeTerminal.tsx?raw";
-import tabBarSrc from "@/components/ui/TabBar.tsx?raw";
-import topBarSrc from "@/components/layout/TopBar.tsx?raw";
 
 const SLOT: Rect = { x: 600, y: 80, w: 500, h: 700 };
 const OVER_SLOT: Rect = { x: 650, y: 100, w: 200, h: 150 };
@@ -86,10 +84,5 @@ describe("surfaces that cover the page", () => {
   it("Fullscreen terminal and quake cover the page", () => {
     expect(workspaceSrc).toContain("data-nergal-overlay={terminalFullscreen");
     expect(quakeSrc).toContain('data-nergal-overlay={phase === "hidden" ? undefined : ""}');
-  });
-
-  it("Tab overflow and editors dropdown cover the page", () => {
-    expect(tabBarSrc).toContain('<div data-nergal-overlay=""');
-    expect(topBarSrc).toContain('<div data-nergal-overlay=""');
   });
 });

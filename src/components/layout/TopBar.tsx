@@ -70,8 +70,6 @@ import {
   GitBranch,
   MessagesSquare,
   Globe,
-  ChevronDown,
-  ExternalLink,
   ChevronDown as MinimizeIcon,
   Maximize2,
   Minimize2,
@@ -96,52 +94,11 @@ import {
 } from "@/components/ui/tooltip";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
-
-// Editor logos
-import zedLogo from "@/assets/editors/zed.svg";
-import vscodeLogo from "@/assets/editors/vscode.svg";
-import cursorLogo from "@/assets/editors/cursor.svg";
-import webstormLogo from "@/assets/editors/webstorm.svg";
-import phpstormLogo from "@/assets/editors/phpstorm.svg";
-import pycharmLogo from "@/assets/editors/pycharm.svg";
-import neovimLogo from "@/assets/editors/neovim.svg";
-import vimLogo from "@/assets/editors/vim.svg";
-import sublimeLogo from "@/assets/editors/sublime.png";
-import windsurfLogo from "@/assets/editors/windsurf.svg";
-import antigravityLogo from "@/assets/editors/antigravity.png";
-
-const EDITOR_LOGO_MAP: Record<string, string> = {
-  zed: zedLogo,
-  code: vscodeLogo,
-  cursor: cursorLogo,
-  webstorm: webstormLogo,
-  phpstorm: phpstormLogo,
-  pycharm: pycharmLogo,
-  nvim: neovimLogo,
-  vim: vimLogo,
-  subl: sublimeLogo,
-  windsurf: windsurfLogo,
-  antigravity: antigravityLogo,
-};
+import { EditorIcon, OpenInEditorMenu, type EditorInfo } from "@/components/layout/OpenInEditorMenu";
 
 interface TopBarProps {
   onOpenSettings: () => void;
   rightPanelVisible?: boolean;
-}
-
-interface EditorInfo {
-  id: string;
-  name: string;
-  command: string;
-  available: boolean;
-}
-
-function EditorIcon({ editorId, size = 14 }: { editorId: string; size?: number }) {
-  const logo = EDITOR_LOGO_MAP[editorId];
-  if (logo) {
-    return <img src={logo} alt="" width={size} height={size} className="shrink-0" />;
-  }
-  return <ExternalLink size={size} className="shrink-0" />;
 }
 
 function TabMenuShell({
@@ -334,7 +291,6 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   const isWorktreeSession = activeSession?.worktree_path != null;
 
   const [editors, setEditors] = useState<EditorInfo[]>([]);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
@@ -425,7 +381,6 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
     }
 
     invoke("open_in_editor", { sessionId, editorId, filePath, specChangeName, specArtifactPath }).catch(() => {});
-    setDropdownOpen(false);
   }
 
   function handleSelectTab(id: string) {
@@ -756,7 +711,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
       <div className="flex items-center gap-0.5 shrink-0">
         {/* Editor: logo + "Open in" + chevron */}
         {preferred && sessionId && (
-          <div className="relative flex items-center mr-1.5">
+          <div className="flex items-center mr-1.5">
             <button
               onClick={() => openEditor(preferred.id)}
               className="flex h-6 items-center gap-1.5 rounded-l border border-border/40 bg-transparent px-2 text-[11px] text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
@@ -766,35 +721,8 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               <span>Open in</span>
             </button>
             {available.length > 1 ? (
-              <button
-                onClick={() => setDropdownOpen(!dropdownOpen)}
-                className="flex h-6 items-center rounded-r border border-l-0 border-border/40 bg-transparent px-1 text-muted-foreground/40 hover:text-foreground hover:bg-secondary/60 transition-colors"
-                aria-label="Choose editor"
-              >
-                <ChevronDown size={10} />
-              </button>
+              <OpenInEditorMenu editors={available} preferredId={preferred.id} onSelect={openEditor} />
             ) : null}
-            {dropdownOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setDropdownOpen(false)} />
-                <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-44 rounded border border-border bg-card py-1 shadow-lg">
-                  {available.map((editor) => (
-                    <button
-                      key={editor.id}
-                      onClick={() => openEditor(editor.id)}
-                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-[11px] transition-colors ${
-                        editor.id === preferred.id
-                          ? "text-foreground bg-secondary/50"
-                          : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
-                      }`}
-                    >
-                      <EditorIcon editorId={editor.id} size={14} />
-                      {editor.name}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
           </div>
         )}
 

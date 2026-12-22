@@ -31,6 +31,8 @@ import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
 import { activeSessionPinnedNotesAtom } from "@/stores/pinnedNotes";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import type { ComponentType } from "react";
 
 const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; className?: string }>> = {
@@ -79,7 +81,6 @@ export function TabBar() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const dragIdRef = useRef<string | null>(null);
   const dropSideRef = useRef<"left" | "right">("left");
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -188,45 +189,34 @@ export function TabBar() {
       </div>
 
       {overflowing && (
-        <div className="relative shrink-0">
-          <button
-            onClick={() => setDropdownOpen((v) => !v)}
-            className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+        <MenuRoot>
+          <MenuTrigger
+            className="flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
             aria-label="Show all tabs"
           >
             <MoreHorizontal size={14} />
-          </button>
-          {dropdownOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setDropdownOpen(false)}
-              />
-              <div data-nergal-overlay="" className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-border bg-card py-1 shadow-lg">
-                {tabs.map((tab) => {
-                  const Icon = TAB_ICONS[tab.type];
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => {
-                        setActiveTabId(tab.id);
-                        setDropdownOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                        activeTab?.id === tab.id
-                          ? "bg-secondary text-foreground"
-                          : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon size={12} />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
+          </MenuTrigger>
+          <MenuContent align="end" className="w-48">
+            {tabs.map((tab) => {
+              const Icon = TAB_ICONS[tab.type];
+              return (
+                <MenuItem
+                  key={tab.id}
+                  onClick={() => setActiveTabId(tab.id)}
+                  className={cn(
+                    "px-3 py-1.5 text-xs",
+                    activeTab?.id === tab.id
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground data-highlighted:bg-secondary/50",
+                  )}
+                >
+                  <Icon size={12} />
+                  <span className="truncate">{tab.label}</span>
+                </MenuItem>
+              );
+            })}
+          </MenuContent>
+        </MenuRoot>
       )}
     </div>
     </TooltipProvider>

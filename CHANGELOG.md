@@ -1,16 +1,61 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 — 2026-12-22
+
+**Linux is the supported platform; macOS and Windows builds remain experimental.** Those bundles build and pass CI, but they were never validated on a real machine, ship unsigned, and won't receive fixes. Some features below are Linux-only. Development now focuses on Linux, Claude Code and Codex.
 
 ### Breaking
 
-* Changed toasts: a toast without an id no longer replaces the previous one, and titles show as written, without automatic capitals
+* Changed `Ctrl+Shift+F` to find in the terminal (the Files panel moved to `leader Shift+F`), and `Ctrl+Enter` on a sidebar session to open it beside the current one
+* Changed right and middle click to reach the terminal program when it uses the mouse, as Claude Code does; `Shift`+right-click or `Shift+F10` opens the context menu
+* Changed desktop notifications to fire by default only when an agent waits for you or goes idle; a new setting offers All or None
+* Changed file tabs to save by themselves, shortly after each change and when hidden or closed
+* Changed toasts: several can show at once, each with its action and a close button always visible; `F6`, `Tab` and `Escape` reach them from the keyboard
+* Changed Claude Code sessions to resume their own conversation instead of the latest one in the folder, and to start with its agents view off (Settings › Agents)
+* Removed the Enable Kitty keyboard setting; `NERGAL_DISABLE_KITTY_KEYBOARD=1` turns the protocol off
+
+### Added
+
+* Added split panes: open sessions side by side with `Ctrl+click` or `Ctrl+Enter`, move with `Alt+←/→`, and add a plain shell with `Alt+}`; the layout comes back at startup and each agent resumes
+* Added `nergal ctl`, a command interface that lets agents and your own shell drive Nergal: sessions, layout, settings, git, files, Linear, Obsidian and more. Agent control is off by default, destructive commands ask first, and every call is logged
+* Added a real browser in place of the embedded frame, so pages that refuse to be framed now load, with a profile per workspace
+* Added browser tools for agents (read, click, type, screenshot, run JavaScript), off by default and allowed per session, with a visible indicator and a Stop control
+* Added find in terminal, `Ctrl+click` on URLs and file paths, triple-click line selection, and clipboard writes from programs
+* Added terminal images (kitty, sixel, iTerm2), the kitty keyboard protocol, progress bars, and the missing text styles and cursor shapes
+* Added a reading mode (`leader f`) that narrows the terminal or the markdown panel to a centered column
+* Added live session status reported by Claude Code, and background agents, subagents, cache hits and response effort to the Activities drawer and status bar
+* Added fuller Codex support: sessions resume their own thread, with context usage, rate limits, plan steps, AI summaries and a toast for new releases
+* Added a dialog that installs or updates the Claude Code and Codex hooks when they are missing, only after you confirm
+* Added a Branches view to the git panel that lists local session branches with unpushed work, and `M` to merge a pull request
+* Added Linear issues as right-panel tabs (`T`), issue notes from your Obsidian vault (`V`), and a state filter with foldable groups
+* Added keyboard hints across the sidebar and panels, and `Ctrl+{` to focus the right panel
 
 ### Changed
 
-* Changed every toast to show its action and a close button without hover, with keyboard access through `F6`, `Tab` and `Escape`
+* Changed Codex to launch without its update dialog, which held the session and its first prompt
+* Changed the cross-session panel to one conversation per pair of sessions; threads close after an hour of silence instead of after a message limit
+* Changed deleting a worktree session to also delete its branch when every commit is already on a remote or merged
+* Changed terminal colors to follow the active theme
+* Changed Linear states to follow your workflow's own order
 * Changed Undo toasts to stay until the session or workspace is destroyed or restored
-* Changed recovery toasts to fixed titles, with the file list below; closing one resets the list
+* Updated the dependencies, including Tauri 2.12 and a SQLite version with a security fix
+* Hardened the optional MCP server: on Linux, each call is tied to the session whose process made it
+
+### Fixed
+
+* Fixed file tab edits being lost when switching tab, panel or session before saving
+* Fixed `Ctrl+Enter` not reaching Claude Code as send-now, and `leader .` failing while `Ctrl` was held
+* Fixed freezes on push, commit, ship and closing a quake terminal tab
+* Fixed approving or rejecting a plan failing silently when the decision could not be delivered
+* Fixed long launch prompts going through the typed command line, and multi-line pastes sending stray markers
+* Fixed terminal programs getting wrong colors, a zero pixel size and no focus events, and missing Nerd Font icons
+* Fixed a scrolled terminal sliding while new output arrived
+* Fixed PR status reading "no pull request" when `gh` failed, and the CI badge never showing results
+* Fixed external links opening inside the app instead of the system browser
+* Fixed menus not closing with `Esc` or losing the keyboard focus, and unreadable autocomplete popups in the editor
+* Fixed a session reopened during its undo window being destroyed anyway
+* Fixed deleting a worktree session failing on files owned by root (for example from Docker)
+* Fixed sessions inheriting the identity of the Claude Code shell Nergal was started from
 
 ## v0.5.0 — 2026-10-04
 

@@ -1,0 +1,82 @@
+Read `plan.md` first. Red tasks belong to the test-writer; groups 1-9 implementation to Builder P; group 10 to Builder M.
+
+## 1. Dependency and facade
+
+- [ ] 1.1 Test (Red): write `src/test/fakeToast.ts`, records on `globalThis` (plan, Builder coordination)
+- [ ] 1.2 Test (Red): "The same id replaces the toast in place", "Dismissing by id closes only that toast", "A toast raised before the region exists still shows"
+- [ ] 1.3 Remove `sileo`; check `@base-ui/react` is 1.10.0 and the lockfile has no `sileo` or `motion`
+- [ ] 1.4 Rewrite `src/stores/toast.ts` and add the history function in `src/stores/notifications.ts`
+
+## 2. Toast region
+
+- [ ] 2.1 Test (Red): "A toast shows title, description, action and close button", "A title is shown as written"
+- [ ] 2.2 Test (Red): "The action button acts once and closes", "The close button closes without the action"
+- [ ] 2.3 Add `src/components/ui/toaster.tsx` and the keyframes in `globals.css`; remove the `sileo` styles
+- [ ] 2.4 Mount it in `Workspace.tsx`; move `BrowserToolbar.tsx` to the facade
+
+## 3. Duration and limit
+
+- [ ] 3.1 Test (Red): "A toast without a duration closes after 6 seconds", "An until-closed toast stays", "Pointer over the region pauses the countdown"
+- [ ] 3.2 Test (Red): "A burst keeps the newest three", "Toasts that need the user are never pushed out"
+- [ ] 3.3 Test (Red): "Keyboard focus stops the countdown without a focus ring", "An unfocused window pauses the countdown"
+- [ ] 3.4 `setRegionFocused` in the facade and the focus report in the region
+- [ ] 3.5 Provider default 6000 ms, library limit off, transient cap of 3 in the facade
+
+## 4. Position and dialog checks
+
+- [ ] 4.1 Test (Red): "The region moves left while a page is visible", "A toast is not a dialog"
+- [ ] 4.2 Position classes and the root role override
+
+## 5. Undo toasts
+
+- [ ] 5.1 Test (Red): "The Undo toast lives as long as the delete", "Hover does not keep an Undo alive", "Closing an Undo toast keeps the pending action"
+- [ ] 5.2 Test (Red): "The countdown is hidden from assistive technology", "Delete toasts are recorded and Copied is not"
+- [ ] 5.3 Move `pendingDeletes.ts` and `sessionTabs.ts` to the facade; dismiss at the destroy; fix `CountdownLabel`
+
+## 6. Keyboard and focus
+
+- [ ] 6.1 Test (Red): "Toasts never take the focus", "Tab and Escape work inside the region"
+- [ ] 6.2 Test (Red): "F6 from the terminal reaches the toasts", "F6 without a toast goes to the terminal"
+- [ ] 6.3 Test (Red): "Keys on a toast button do not reach the panel", "Tab reaches every toast, newest first", "F6 is ignored while a dialog is open"
+- [ ] 6.4 Test (Red): "F6 reaches the toasts in a zen view", "F6 with a modifier never moves the focus", "A pointer press on a toast does not take the focus"
+- [ ] 6.5 Test (Red): "Leaving returns the keyboard when the focus started on nothing", "Leaving returns the keyboard when the previous element is gone", "Tab past the last button leaves the region"
+- [ ] 6.6 Test (Red): "A pointer press on the region outside a toast does not take the focus", "A replacement keeps the focus on its toast"
+- [ ] 6.7 Test (Red), `:focus-visible` stubbed not to match: "An earlier pointer press does not decide where a closed toast returns the focus", "Closing the focused toast after starting on nothing goes to the terminal"
+- [ ] 6.8 Add `src/lib/toastKeyGuard.ts` (`installToastKeyGuard`, `leaveToastRegion`, `noteToastClosing`, `settleToastFocus`), install it in `main.tsx`, mark the zen views, export `hasActiveTerminal()` from `terminalService.ts`, call the close capture from the facade, prevent `mousedown` on the whole region
+- [ ] 6.9 `data-native-tab` on the region, newest-first DOM order, F6 case in `passThrough.ts`, focus rings with `:focus`
+
+## 7. Recovery toasts: close and count
+
+- [ ] 7.1 Test (Red): "Closing the recovery toast resets its count", "Closing the failed-copy toast keeps the text for the exit"
+- [ ] 7.2 Change `fileRecovery.ts` (fixed titles, `onClose`, `offered` set)
+
+## 8. Recovery toasts: existing contract with the new texts
+
+Existing autosave tests cover these. The test-writer owns those files and their helpers: shared fake, new toast shape and new titles, before the build.
+
+- [ ] 8.1 Test (Red): "Quitting with a conflict leaves a copy", "Restarting with a failed save leaves a copy", "Closing the session leaves a copy"
+- [ ] 8.2 Test (Red): "Quitting during a pending session delete", "A stuck save does not cost the copy", "A recovery copy that fails offers the text"
+- [ ] 8.3 Test (Red): "Recovery toasts are not replaced", "A failed restart keeps the tabs", "Show copy opens the folder"
+- [ ] 8.4 Test (Red): "An old copy the user never saw is kept", "No copy without unsaved text", "Saves pending text before the cleanup"
+- [ ] 8.5 Test (Red): "Leaves one copy of a tab in conflict"
+
+## 9. Cleanup and docs
+
+- [ ] 9.1 Remove `literalTitle` from `agentActivity.ts` and `codexUpdateNotice.ts`
+- [ ] 9.2 Update `index.html` comment, `docs/design.md`, `docs/patterns.md` §16, `docs/shortcuts.md`, `CHANGELOG.md`
+- [ ] 9.3 Before archive, pure rename of the library's name in seven specs under `openspec/specs/` (obsidian-deep-link, obsidian-quick-capture, obsidian-templates, obsidian-vault-config, obsidian-vault-search, post-session-runner, webview-content-security-policy): read `openspec instructions specs`, edit, run `openspec validate --specs`
+
+## 10. Test migration (Builder M)
+
+- [ ] 10.1 Replace every other `vi.mock("sileo"` with the shared fake (autosave files belong to the test-writer)
+- [ ] 10.2 Update assertions to the `Toast` shape (`message`, `description`, `action`) and remove `literalTitle` expectations
+
+## 11. Verification
+
+- [ ] 11.1 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
+- [ ] 11.2 `rg -i "sileo" src index.html package.json pnpm-lock.yaml docs openspec/specs` returns nothing
+- [ ] 11.3 Walk, toasts: success, error, info, action, long description, 6 at once; light and dark theme; entry animation and reduced motion
+- [ ] 11.4 Walk, keyboard: F6 from terminal and quake shell, Tab through two toasts, Enter and Space with the git panel and Linear panel as the active zone, Escape with zen mode and a floating panel open, F6 with a dialog open, click on a toast body then type and wait for the countdown, F6 in the three zen views, Shift+F6 from a panel, leave with nothing focused before and with a free shell pane focused, with 8 persistent toasts drag the scrollbar, press its track, use the wheel, press a gap and the padding, then type (the keys stay where they were), press a toast and later close another one reached by F6 from a panel, focus return after keyboard and mouse close, ring visible, countdown after F6
+- [ ] 11.5 Walk, Undo and recovery: close, delete session, remove workspace, quit inside the grace time, `Show copy`
+- [ ] 11.6 Walk, browser page visible: toast bottom-left, page stays visible; toast while a dialog is open, press it and note whether the dialog closes; give the page the keyboard, raise a plain toast and note whether it waits (if it does not, correct the spec before archive)
+- [ ] 11.7 Walk, Base UI regression: every dropdown menu (sidebar session menu, editors, TopBar), every select, every dialog (settings, ship, merge, rename branch, Linear and ClickUp dialogs, confirm), tabs, tooltips and scroll areas; open, keyboard navigate, Escape, click outside, focus return

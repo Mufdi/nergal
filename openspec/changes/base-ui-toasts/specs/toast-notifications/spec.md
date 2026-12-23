@@ -1,0 +1,276 @@
+## ADDED Requirements
+
+### Requirement: Every part of a toast is visible
+
+A toast SHALL show its title, its description, its action button and a close button labelled `Close notification` without hover or focus. The title SHALL show as written. Toasts SHALL list vertically, newest at the bottom. Each toast SHALL use the theme popover and border colors and an icon colored by type (success, error, info). The entry animation SHALL be at most 200 ms, and SHALL NOT play when the user prefers reduced motion.
+
+#### Scenario: A toast shows title, description, action and close button
+
+- **GIVEN** no toast is showing
+- **WHEN** a toast is raised with title `Update available`, description `Nergal v9.9.9 is out.` and action `Open About`
+- **THEN** the title, the description, a button `Open About` and a button named `Close notification` are shown, and both buttons are exposed to assistive technology
+
+#### Scenario: A title is shown as written
+
+- **GIVEN** no toast is showing
+- **WHEN** toasts with the titles `git init failed` and `agent-control.set` are raised
+- **THEN** the shown texts are exactly `git init failed` and `agent-control.set`
+
+#### Scenario: The action button acts once and closes
+
+- **GIVEN** a toast with action `Open About`
+- **WHEN** the user presses `Open About`
+- **THEN** the action runs exactly 1 time and the toast is gone
+
+#### Scenario: The close button closes without the action
+
+- **GIVEN** a toast with action `Open About`
+- **WHEN** the user presses `Close notification`
+- **THEN** the action runs 0 times and the toast is gone
+
+### Requirement: A toast closes on its own duration
+
+A toast without a stated duration SHALL close after 6000 ms. A toast declared "until closed" SHALL stay until the user or the app closes it. A countdown SHALL pause while the pointer is in the toast region, and continue with the remaining time. A countdown SHALL stop while focus is inside the region, also when the engine shows no focus ring, and SHALL start again with its full duration when focus leaves. Countdowns SHALL pause while Nergal's own interface does not have the focus, also while a native browser page holds it, and continue when the focus returns. The app SHALL be able to close one toast by its id.
+
+#### Scenario: A toast without a duration closes after 6 seconds
+
+- **GIVEN** a `Copied` toast raised at 0 ms
+- **WHEN** 5999 ms pass, and then 1 ms more
+- **THEN** the toast shows at 5999 ms and is gone at 6000 ms
+
+#### Scenario: An until-closed toast stays
+
+- **GIVEN** an until-closed toast `Unsaved text recovered`
+- **WHEN** 600000 ms pass
+- **THEN** the toast still shows
+
+#### Scenario: Pointer over the region pauses the countdown
+
+- **GIVEN** a toast with 6000 ms, and the pointer enters the region at 5000 ms
+- **WHEN** 10000 ms pass, the pointer leaves, and 1000 ms more pass
+- **THEN** the toast shows until the pointer leaves and is gone 1000 ms after that
+
+#### Scenario: Keyboard focus stops the countdown without a focus ring
+
+- **GIVEN** a toast with 6000 ms, an engine where no element matches the focus-ring selector, and focus moves into the region at 5000 ms
+- **WHEN** 10000 ms pass, focus leaves, and 5999 ms and then 1 ms more pass
+- **THEN** the toast shows while focus is inside and 5999 ms after it leaves, and is gone at 6000 ms after it leaves
+
+#### Scenario: An unfocused window pauses the countdown
+
+- **GIVEN** a toast with 6000 ms, and Nergal's interface loses the focus at 1000 ms
+- **WHEN** 60000 ms pass, the focus returns, and 5000 ms more pass
+- **THEN** the toast shows until the focus returns and is gone 5000 ms after that
+
+### Requirement: A toast with an id is replaced in place
+
+Raising a toast with the id of a showing toast SHALL replace it: one toast remains, with only the new title, description, action and duration.
+
+#### Scenario: The same id replaces the toast in place
+
+- **GIVEN** a toast with id `x`, title `First`, description `d1` and action `Undo`
+- **WHEN** a toast with id `x` and title `Second`, without description or action, is raised
+- **THEN** exactly 1 toast shows, with title `Second`, no `d1` and no `Undo` button
+
+#### Scenario: Dismissing by id closes only that toast
+
+- **GIVEN** the toasts `A` with id `a` and `B` with id `b`
+- **WHEN** the app dismisses id `a`
+- **THEN** only `B` shows
+
+#### Scenario: A toast raised before the region exists still shows
+
+- **GIVEN** the toast region is not yet on screen
+- **WHEN** a toast `Early` is raised and the region then appears
+- **THEN** `Early` shows exactly 1 time
+
+### Requirement: The limit never removes a toast that needs the user
+
+A toast is transient when it has no action and is not until-closed. At most 3 transient toasts SHALL show; a new one closes the oldest. A toast that is not transient SHALL NOT be closed or disabled by this limit, and SHALL NOT count toward it. When the toasts exceed the window height, the region SHALL scroll.
+
+#### Scenario: A burst keeps the newest three
+
+- **GIVEN** no toast is showing
+- **WHEN** the plain toasts `T1`, `T2`, `T3`, `T4` and `T5` are raised in that order
+- **THEN** exactly `T3`, `T4` and `T5` show
+
+#### Scenario: Toasts that need the user are never pushed out
+
+- **GIVEN** a toast `A` with an action and an until-closed toast `P`
+- **WHEN** the plain toasts `T1` to `T5` are raised
+- **THEN** exactly `A`, `P`, `T3`, `T4` and `T5` show, and the action of `A` can be pressed
+
+### Requirement: The region stays clear of the browser page and is not a dialog
+
+The region SHALL sit at the bottom-right, and at the bottom-left while a browser page is visible. A toast SHALL NOT count as an open dialog, for keyboard handling or for hiding the browser page.
+
+#### Scenario: The region moves left while a page is visible
+
+- **GIVEN** a toast is showing and no browser page is visible
+- **WHEN** 1 browser page becomes visible, and later 0
+- **THEN** the region is bottom-right, then bottom-left, then bottom-right, with the same toast
+
+#### Scenario: A toast is not a dialog
+
+- **GIVEN** no dialog is open
+- **WHEN** a toast with an action is showing
+- **THEN** the dialog-open check answers `false` and the page overlay scan finds 0 overlays
+
+### Requirement: An Undo toast lasts exactly as long as its action
+
+The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL have no countdown of their own. The app SHALL close them when it destroys the session or workspace, or when the user undoes. Closing one with its close button SHALL NOT cancel or speed up the pending action.
+
+#### Scenario: The Undo toast lives as long as the delete
+
+- **GIVEN** session `alpha` is deleted at 0 ms
+- **WHEN** 6999 ms pass, and then 1 ms more
+- **THEN** `Session deleted` with `Undo` shows at 6999 ms, and at 7000 ms it is gone and the session is deleted 1 time
+
+#### Scenario: Hover does not keep an Undo alive
+
+- **GIVEN** session `alpha` is closed at 0 ms and the pointer rests on its toast
+- **WHEN** 5000 ms pass
+- **THEN** the session is destroyed and no `Undo` button shows
+
+#### Scenario: Closing an Undo toast keeps the pending action
+
+- **GIVEN** session `alpha` is deleted at 0 ms
+- **WHEN** the user presses `Close notification` at 1000 ms and 6000 ms more pass
+- **THEN** the session is deleted exactly 1 time at 7000 ms
+
+### Requirement: The countdown is not announced each second
+
+The ticking number SHALL be hidden from assistive technology. The accessible text SHALL state the whole grace time once and SHALL NOT change while it counts.
+
+#### Scenario: The countdown is hidden from assistive technology
+
+- **GIVEN** session `alpha` is closed at 0 ms
+- **WHEN** 2000 ms pass, and then 2000 ms more
+- **THEN** the visible text reads `"alpha" — undo within 3s` and then `"alpha" — undo within 1s`, and the accessible text stays `"alpha" — undo within 5 seconds`
+
+### Requirement: Toasts never take the keyboard focus
+
+Raising, replacing or removing a toast SHALL NOT move keyboard focus, also when an agent caused it, unless focus is already inside a toast that closes.
+
+#### Scenario: Toasts never take the focus
+
+- **GIVEN** the keyboard focus is in the terminal
+- **WHEN** an agent action raises a toast with an action, and it is then replaced and dismissed
+- **THEN** the focus stays in the terminal at each step
+
+### Requirement: The keyboard reaches the toasts
+
+While a toast exists and no modal dialog is open, F6 without modifiers SHALL move focus to the toast region and SHALL NOT be sent to the terminal. The full views of zen mode are not modal dialogs, so F6 works in them. Forward Tab from the region SHALL reach every button of every showing toast, newest toast first. The newest toast SHALL be visible when the toasts exceed the window height. Escape on a focused toast SHALL close it. With no toast, or with a modifier, F6 SHALL go to the terminal. F6 with a modifier SHALL NOT move the focus from any place. While a modal dialog is open, F6 SHALL do nothing to the toasts. F6 pressed inside a native browser page SHALL NOT reach the toasts.
+
+A key pressed while focus is inside the region SHALL act only on the toasts, whichever zone was active before. No panel, chip, dialog or global shortcut SHALL react to it.
+
+#### Scenario: F6 from the terminal reaches the toasts
+
+- **GIVEN** the focus is in the terminal and 1 toast shows
+- **WHEN** the user presses F6, and then F6 again
+- **THEN** the terminal receives 0 bytes, the focus moves to the toast region, and then returns to the terminal
+
+#### Scenario: F6 without a toast goes to the terminal
+
+- **GIVEN** the focus is in the terminal
+- **WHEN** the user presses F6 with 0 toasts, or Shift+F6 with 1 toast
+- **THEN** the terminal receives the key and the focus does not move
+
+#### Scenario: Tab and Escape work inside the region
+
+- **GIVEN** the focus is on the toast region with 1 toast that has an action
+- **WHEN** the user presses Tab until the action button has focus, and then Escape
+- **THEN** the Tab key is not sent to the terminal and not swallowed, and Escape closes the toast without running the action
+
+#### Scenario: Keys on a toast button do not reach the panel
+
+- **GIVEN** the right panel is the active zone with a key handler for Enter, Space, Escape and `j`, and focus is on the `Undo` button of a toast
+- **WHEN** the user presses `j`, then Enter, and on a second identical toast Space
+- **THEN** each `Undo` action runs exactly 1 time and the panel handler runs 0 times
+- **AND** when Escape is pressed on a third toast, that toast closes and the panel handler runs 0 times
+
+#### Scenario: Tab reaches every toast, newest first
+
+- **GIVEN** the toast `Older` with action `Undo` and then the toast `Newer` with action `Copy text`, and focus on the region
+- **WHEN** the user presses Tab through the region
+- **THEN** focus visits `Newer` and its two buttons, then `Older` and its two buttons, and `Older` comes after `Newer` in the reading order
+
+#### Scenario: F6 is ignored while a dialog is open
+
+- **GIVEN** a modal dialog is open with focus inside it, and 1 toast shows
+- **WHEN** the user presses F6
+- **THEN** the focus stays in the dialog
+
+#### Scenario: F6 reaches the toasts in a zen view
+
+- **GIVEN** the git, conflicts or pull request full view of zen mode is open, and 1 toast shows
+- **WHEN** the user presses F6 in each view
+- **THEN** the focus moves to the toast region in all 3 views
+
+#### Scenario: F6 with a modifier never moves the focus
+
+- **GIVEN** the focus is on a row of the right panel and 1 toast shows
+- **WHEN** the user presses Shift+F6, Ctrl+F6 and Alt+F6
+- **THEN** the focus stays on the row each time
+
+### Requirement: The region holds the keyboard only on request and always gives it back
+
+The toast region holds the keyboard only after F6 or Tab inside it, and every way out of it gives the keyboard back. A pointer press anywhere in the region (a toast, a gap, the padding or the scrollbar) SHALL NOT move the focus, so it stops no countdown and blocks no shortcut. The ways out are F6, Shift+Tab from the region or its first toast, Tab from the last button, Escape on the region, and the close of the focused toast (Escape, a button or the app) with no other toast taking the focus. Each SHALL move the focus to the element that had it before the region took it, whatever an earlier pointer press touched, when that element still exists and can take focus. Otherwise the focus SHALL go to the terminal when the focused pane has a terminal on screen, and else to nothing. A toast replaced under the same id SHALL keep the focus on itself when the focused button goes away.
+
+#### Scenario: A pointer press on a toast does not take the focus
+
+- **GIVEN** the focus is in the terminal and a toast with 6000 ms shows
+- **WHEN** the user presses the pointer on its title at 1000 ms, and the pointer leaves at once
+- **THEN** the focus stays in the terminal, the next key reaches the terminal, and the toast is gone at 6000 ms
+
+#### Scenario: A pointer press on the region outside a toast does not take the focus
+
+- **GIVEN** the focus is in the terminal and 8 persistent toasts show
+- **WHEN** the user presses the pointer on a gap between toasts, on the region padding and on its scrollbar track
+- **THEN** the focus stays in the terminal after each press
+
+#### Scenario: An earlier pointer press does not decide where a closed toast returns the focus
+
+- **GIVEN** the user pressed the pointer on a toast with the focus in the terminal, then focused a panel row, pressed F6 and moved to a toast with no visible focus ring
+- **WHEN** the user presses Escape and no other toast takes the focus
+- **THEN** the focus is on the panel row
+
+#### Scenario: Closing the focused toast after starting on nothing goes to the terminal
+
+- **GIVEN** nothing has the focus, a terminal is on screen, and the user pressed F6 and moved to the only toast with no visible focus ring
+- **WHEN** the toast closes by Escape, its close button, or the app
+- **THEN** the focus is in the terminal after each of the 3 ways
+
+#### Scenario: A replacement keeps the focus on its toast
+
+- **GIVEN** the focus is on the action button of a toast
+- **WHEN** a toast without an action replaces it under the same id
+- **THEN** the focus is on that toast
+
+#### Scenario: Leaving returns the keyboard when the focus started on nothing
+
+- **GIVEN** nothing has the focus, a terminal is on screen, and 1 toast shows
+- **WHEN** the user presses F6, and then F6, Shift+Tab or Escape on the region
+- **THEN** the focus is in the terminal after each of the 3 ways
+
+#### Scenario: Leaving returns the keyboard when the previous element is gone
+
+- **GIVEN** the user pressed F6 from a panel row, the row was then removed, and no terminal is on screen
+- **WHEN** the user presses F6
+- **THEN** nothing inside the toast region has the focus, and the next key reaches the app shortcuts
+
+#### Scenario: Tab past the last button leaves the region
+
+- **GIVEN** the user pressed F6 from the terminal, and 1 toast has an action
+- **WHEN** the user presses Tab on the last button of the toast
+- **THEN** the focus is in the terminal
+
+### Requirement: Toasts reach the notification history
+
+Every toast SHALL add one history entry with its title and plain-text description, unless it opts out.
+
+#### Scenario: Delete toasts are recorded and Copied is not
+
+- **GIVEN** an empty history
+- **WHEN** session `alpha` is deleted and then a `Copied` toast that opts out is raised
+- **THEN** the history holds exactly 1 entry, `Session deleted` with description `alpha`

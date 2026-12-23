@@ -1,0 +1,24 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "critical",
+  "spec_target": "toast-notifications, tab-system",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-721",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "CONVERGE"
+  },
+  "interview_answers": {
+    "library": "Base UI Toast replaces Sileo in the v0.6.0 release (user, 2026-12-22)",
+    "dependencies": "sileo and motion leave the dependencies (user, 2026-12-22)",
+    "testing": "Every necessary test is made (user, 2026-12-22)",
+    "consistency": "Nothing is left inconsistent (user, 2026-12-22)"
+  },
+  "events": []
+}

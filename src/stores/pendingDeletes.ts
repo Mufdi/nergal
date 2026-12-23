@@ -9,7 +9,7 @@ import {
   type Workspace,
 } from "./workspace";
 import { appStore } from "./jotaiStore";
-import { CountdownLabel } from "./sessionTabs";
+import { CountdownLabel, endPendingClosesAction } from "./sessionTabs";
 import { reopenPaneAction, removeSessionsFromPanesAction } from "./panes";
 import { paneIndexOf, sessionPaneCount, type PaneLayout } from "@/lib/paneLayout";
 import * as terminalService from "@/components/terminal/terminalService";
@@ -186,6 +186,9 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   const wasActive = get(activeSessionIdAtom) === session.id;
   const paneSlot = paneSlotOf(get(paneLayoutAtom), session.id);
   const wsId = ws.id;
+  // A pending close would offer an Undo for a session this delete removes, and destroy its terminal
+  // while the delete can still be undone.
+  set(endPendingClosesAction, [session.id]);
 
   set(workspacesAtom, (prev) =>
     prev.map((w) => ({ ...w, sessions: w.sessions.filter((s) => s.id !== session.id) })),
@@ -297,6 +300,8 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
   const activeInWs = activeId !== null && sessionIds.has(activeId);
   const layoutBefore = get(paneLayoutAtom);
   const paneSlots = [...sessionIds].flatMap((id) => paneSlotOf(layoutBefore, id) ?? []);
+
+  set(endPendingClosesAction, [...sessionIds]);
 
   set(workspacesAtom, (prev) => prev.filter((w) => w.id !== workspace.id));
   set(sessionTabIdsAtom, (prev) => prev.filter((id) => !sessionIds.has(id)));

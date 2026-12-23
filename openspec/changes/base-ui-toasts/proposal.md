@@ -16,7 +16,7 @@ The toast library shows the action button only on hover and offers no close butt
 
 ## Non-goals
 
-- No new toast texts, promise toasts, swipe gestures tuning or rebindable F6.
+- No new toast texts, promise toasts, new gestures or rebindable F6.
 - F6 inside a native browser page does nothing.
 - No change to desktop notifications or to the notification history popover.
 - No change to the worktree and session-resume request cards.
@@ -46,6 +46,11 @@ Planner additions:
 - At most 3 transient toasts show (no action, finite duration). Reason: toasts no longer share one slot.
 - Every toast reaches the notification history unless it opts out. Delete toasts and the agent-access error start to appear there.
 - Closing the failed-copy toast resets its list, never the saved texts. Reason: dropping them loses data.
+
+Code review round 1 (orchestrator, 2026-12-22):
+
+- A drag never closes a toast: the library's swipe is off. Reason: it dropped an Undo or `Copy text` by accident.
+- Deleting a session ends its pending close. Reason: toasts no longer share a slot, so its Undo stayed and restored nothing.
 
 Review round 1 (orchestrator):
 

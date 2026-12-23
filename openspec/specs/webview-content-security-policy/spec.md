@@ -25,7 +25,7 @@ The shipped `index.html` (the HTML Tauri scans at build time) SHALL contain **no
 
 - **GIVEN** the CSP grants `style-src 'self' 'unsafe-inline'` and libraries (CodeMirror) inject their stylesheets at runtime without a nonce
 - **WHEN** `index.html` carries no inline `<style>`/`<script>` element (so Tauri injects no nonce-source)
-- **THEN** `'unsafe-inline'` stays effective and the injected stylesheets apply — toasts render as styled cards and the code editors are fully styled and editable
+- **THEN** `'unsafe-inline'` stays effective and the injected stylesheets apply — the code editors are fully styled and editable
 
 #### Scenario: in-app browser iframe still loads
 

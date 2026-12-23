@@ -30,7 +30,7 @@ A toast SHALL show its title, its description, its action button and a close but
 
 ### Requirement: A toast closes on its own duration
 
-A toast without a stated duration SHALL close after 6000 ms. A toast declared "until closed" SHALL stay until the user or the app closes it. A countdown SHALL pause while the pointer is in the toast region, and continue with the remaining time. A countdown SHALL stop while focus is inside the region, also when the engine shows no focus ring, and SHALL start again with its full duration when focus leaves. Countdowns SHALL pause while Nergal's own interface does not have the focus, also while a native browser page holds it, and continue when the focus returns. The app SHALL be able to close one toast by its id.
+A toast without a stated duration SHALL close after 6000 ms. A toast declared "until closed" SHALL stay until the user or the app closes it. A countdown SHALL pause while the pointer is in the toast region, and continue with the remaining time. A countdown SHALL stop while focus is inside the region, also when the engine shows no focus ring, and SHALL start again with its full duration when focus leaves. Countdowns SHALL pause while Nergal's own interface does not have the focus, also while a native browser page holds it, and continue when the focus returns. The app SHALL be able to close one toast by its id. Dragging the pointer across a toast SHALL NOT close it.
 
 #### Scenario: A toast without a duration closes after 6 seconds
 
@@ -43,6 +43,12 @@ A toast without a stated duration SHALL close after 6000 ms. A toast declared "u
 - **GIVEN** an until-closed toast `Unsaved text recovered`
 - **WHEN** 600000 ms pass
 - **THEN** the toast still shows
+
+#### Scenario: A drag across a toast does not close it
+
+- **GIVEN** an until-closed toast with an action
+- **WHEN** the user presses the pointer on its text and drags 60 px to the right, and later 60 px down
+- **THEN** the toast still shows and the action ran 0 times
 
 #### Scenario: Pointer over the region pauses the countdown
 
@@ -86,7 +92,7 @@ Raising a toast with the id of a showing toast SHALL replace it: one toast remai
 
 ### Requirement: The limit never removes a toast that needs the user
 
-A toast is transient when it has no action and is not until-closed. At most 3 transient toasts SHALL show; a new one closes the oldest. A toast that is not transient SHALL NOT be closed or disabled by this limit, and SHALL NOT count toward it. When the toasts exceed the window height, the region SHALL scroll.
+A toast is transient when it has no action and is not until-closed. At most 3 transient toasts SHALL show; a new one closes the oldest. A toast that is not transient SHALL NOT be closed or disabled by this limit, and SHALL NOT count toward it. When the toasts exceed the window height, the region SHALL scroll. A long description SHALL scroll inside its toast, so the title and the buttons stay in view. A repeated notice about the same pinned note of the same session SHALL replace the earlier one, so a note that keeps changing never fills the region.
 
 #### Scenario: A burst keeps the newest three
 
@@ -99,6 +105,12 @@ A toast is transient when it has no action and is not until-closed. At most 3 tr
 - **GIVEN** a toast `A` with an action and an until-closed toast `P`
 - **WHEN** the plain toasts `T1` to `T5` are raised
 - **THEN** exactly `A`, `P`, `T3`, `T4` and `T5` show, and the action of `A` can be pressed
+
+#### Scenario: A note that keeps changing shows one toast
+
+- **GIVEN** the toast `Could not save a recovery copy` shows, and session `s1` has the pinned notes `a.md` and `b.md`
+- **WHEN** `a.md` changes 40 times and `b.md` changes 1 time
+- **THEN** exactly 3 toasts show: the recovery toast and one `Pinned note updated` for each note
 
 ### Requirement: The region stays clear of the browser page and is not a dialog
 
@@ -118,7 +130,7 @@ The region SHALL sit at the bottom-right, and at the bottom-left while a browser
 
 ### Requirement: An Undo toast lasts exactly as long as its action
 
-The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL have no countdown of their own. The app SHALL close them when it destroys the session or workspace, or when the user undoes. Closing one with its close button SHALL NOT cancel or speed up the pending action.
+The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL have no countdown of their own. The app SHALL close them when it destroys the session or workspace, or when the user undoes. Closing one with its close button SHALL NOT cancel or speed up the pending action. Deleting a session or workspace SHALL end the pending close of each affected session, so only the toast of the delete offers an Undo.
 
 #### Scenario: The Undo toast lives as long as the delete
 
@@ -137,6 +149,12 @@ The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL hav
 - **GIVEN** session `alpha` is deleted at 0 ms
 - **WHEN** the user presses `Close notification` at 1000 ms and 6000 ms more pass
 - **THEN** the session is deleted exactly 1 time at 7000 ms
+
+#### Scenario: Deleting a closed session leaves one Undo
+
+- **GIVEN** the tab of session `alpha` is closed at 0 ms
+- **WHEN** `alpha`, or its workspace, is deleted at 1000 ms, 6000 ms pass, and the user presses `Undo` on the delete toast
+- **THEN** `Session closed` is gone from 1000 ms on, the terminal of `alpha` is destroyed 0 times, and `alpha` is back in its workspace
 
 ### Requirement: The countdown is not announced each second
 
@@ -160,7 +178,7 @@ Raising, replacing or removing a toast SHALL NOT move keyboard focus, also when 
 
 ### Requirement: The keyboard reaches the toasts
 
-While a toast exists and no modal dialog is open, F6 without modifiers SHALL move focus to the toast region and SHALL NOT be sent to the terminal. The full views of zen mode are not modal dialogs, so F6 works in them. Forward Tab from the region SHALL reach every button of every showing toast, newest toast first. The newest toast SHALL be visible when the toasts exceed the window height. Escape on a focused toast SHALL close it. With no toast, or with a modifier, F6 SHALL go to the terminal. F6 with a modifier SHALL NOT move the focus from any place. While a modal dialog is open, F6 SHALL do nothing to the toasts. F6 pressed inside a native browser page SHALL NOT reach the toasts.
+While a toast exists and no modal dialog is open, F6 without modifiers SHALL move focus to the toast region and SHALL NOT be sent to the terminal. The full views of zen mode are not modal dialogs, so F6 works in them. Forward Tab from the region SHALL reach every button of every showing toast, newest toast first. The newest toast SHALL be visible when the toasts exceed the window height. Escape on a focused toast SHALL close it. With no toast, or with a modifier, F6 SHALL go to the terminal. F6 with a modifier SHALL NOT move the focus from any place. While a modal dialog or the command palette is open, or when the last toast is already leaving, F6 SHALL do nothing to the toasts. F6 pressed inside a native browser page SHALL NOT reach the toasts.
 
 A key pressed while focus is inside the region SHALL act only on the toasts, whichever zone was active before. No panel, chip, dialog or global shortcut SHALL react to it.
 
@@ -200,6 +218,18 @@ A key pressed while focus is inside the region SHALL act only on the toasts, whi
 - **GIVEN** a modal dialog is open with focus inside it, and 1 toast shows
 - **WHEN** the user presses F6
 - **THEN** the focus stays in the dialog
+
+#### Scenario: F6 is ignored while the command palette is open
+
+- **GIVEN** the command palette is open with focus in its search field, and 1 toast shows
+- **WHEN** the user presses F6
+- **THEN** the focus stays in the search field
+
+#### Scenario: F6 while the last toast is leaving does nothing
+
+- **GIVEN** the focus is on a panel row and the last toast has closed but its exit animation still runs
+- **WHEN** the user presses F6, the animation ends, and the user presses `j`
+- **THEN** the focus stays on the row each time and the panel receives `j`
 
 #### Scenario: F6 reaches the toasts in a zen view
 

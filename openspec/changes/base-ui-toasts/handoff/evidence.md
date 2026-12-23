@@ -37,3 +37,10 @@ Branch head before the change: tsc clean, vitest 2987/2987, cargo 5045 passed, 6
 Deviation: the facade does not import the guard. The guard registers through `bindToastFocus`, which avoids an import cycle with the terminal and the stores.
 
 To check in review and walk: the test harness turns off library animations, so the exit phase is not covered by tests (same id raised while the old toast is leaving, focus during the exit). The library's swipe to dismiss is on by default.
+
+## Review round 1 (2026-12-22)
+
+- Adversarial: FAIL, 3 Important and 5 nits. Fixed: Undo of a closed tab after its session is deleted, F6 during the exit animation, dismissal by a drag, the stale list after `Copy text`, F6 with the command palette open, two docs. The worktree request card over the toasts existed before and is out of scope (noted on FRI-715).
+- Security: FAIL, 1 Important and 1 nit, gate 4 PASS. Fixed: one toast per pinned note and session, description height limit.
+- Ruling: the first version of `pinnedNoteToasts.test.ts` expected note names with `.md`; the app always showed them without it, so the test was corrected and locked again.
+- The F6 check does not use the shared overlay marker, because the quake terminal, the fullscreen terminal and floating panels carry it too.

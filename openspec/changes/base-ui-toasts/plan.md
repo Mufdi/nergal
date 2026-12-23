@@ -42,7 +42,7 @@ Library anchors are relative to the package root of `@base-ui/react@1.10.0` (rea
 - The library pauses all timers on window blur and resumes on window focus: `toast/viewport/ToastViewport.mjs:79`. Whether WebKitGTK fires that blur when a native page takes focus is not provable from source. Walk it.
 - An update with its own `timeout` reschedules the timer, and `timeout: 0` clears it: `toast/store.mjs:210`.
 - Today: one facade plus four direct users. `src/stores/toast.ts:38`, `src/stores/sessionTabs.ts:135`, `src/stores/pendingDeletes.ts:139`, `src/components/browser/BrowserToolbar.tsx:348`, region at `src/components/layout/Workspace.tsx:469`.
-- Default duration today is 6000 ms: `node_modules/sileo/dist/index.mjs:23` and `:761`.
+- The default duration before this change was 6000 ms (Sileo 0.1.5, removed by this change).
 - `motion` is not a direct dependency; `package.json:61` lists only `sileo`.
 - Position helper: `src/lib/browser/toasterPosition.ts:5`.
 - `finalizeSessionCloseAction` does not dismiss on its normal path: `src/stores/sessionTabs.ts:245`. It dismisses only for a reopened session (`:229`). It may wait for file copies first, and Undo works during that wait.

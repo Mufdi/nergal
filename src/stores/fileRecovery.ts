@@ -13,6 +13,7 @@ let recovered: string[] = [];
 const failed = new Map<string, RecoveryItem>();
 /// The ones the error toast lists. Closing it empties this and never `failed`.
 const offered = new Set<string>();
+let failedToastOpen = false;
 
 function listPaths(paths: string[]): string {
   return paths.length === 1 ? paths[0] : `${paths.length} files: ${paths.join(", ")}`;
@@ -84,14 +85,24 @@ function offeredCopies(): [string, RecoveryItem][] {
 function showFailed(): void {
   const paths = offeredCopies().map(([, item]) => item.path);
   if (paths.length === 0) return;
+  failedToastOpen = true;
   appStore.set(toastsAtom, {
     id: "recovery-failed",
     message: "Could not save a recovery copy",
     description: listPaths(paths),
     type: "error",
     duration: null,
-    onClose: () => offered.clear(),
-    action: { label: "Copy text", onClick: () => void copyFailedText() },
+    onClose: () => {
+      failedToastOpen = false;
+      offered.clear();
+    },
+    action: {
+      label: "Copy text",
+      onClick: () => {
+        failedToastOpen = false;
+        void copyFailedText();
+      },
+    },
   });
 }
 
@@ -107,6 +118,8 @@ async function copyFailedText(): Promise<void> {
     for (const [key, item] of items) {
       if (failed.get(key) === item) dropFailedCopy(key);
     }
+    // Open again only if a copy failed during the write: its list still names the copied files.
+    if (failedToastOpen) showFailed();
     appStore.set(toastsAtom, { message: "Copied", type: "success", skipHistory: true });
   } catch (err) {
     console.error("[recovery] copy to clipboard failed:", err);

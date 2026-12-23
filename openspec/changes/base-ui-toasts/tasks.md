@@ -71,6 +71,16 @@ Existing autosave tests cover these. The test-writer owns those files and their 
 - [x] 10.1 Replace every other `vi.mock("sileo"` with the shared fake (autosave files belong to the test-writer)
 - [x] 10.2 Update assertions to the `Toast` shape (`message`, `description`, `action`) and remove `literalTitle` expectations
 
+## 12. Code review round 1
+
+- [x] 12.1 Test (Red): "Deleting a closed session leaves one Undo", "A copy that fails while Copy text runs stays listed"
+- [x] 12.2 Test (Red): "A drag across a toast does not close it", "F6 while the last toast is leaving does nothing", "F6 is ignored while the command palette is open"
+- [x] 12.3 End the pending close from both delete actions; re-raise the failed-copy toast with what is left after a copy
+- [x] 12.4 Swipe off in the region; F6 check in the guard for no toasts and for the palette
+- [x] 12.6 Test (Red): "A note that keeps changing shows one toast"
+- [x] 12.7 One toast id per session and note in `src/stores/obsidian.ts`; description height limit with its own scroll
+- [x] 12.5 Docs: `Undo (…)` chord inside the region in `docs/shortcuts.md`, place of the toast section in `docs/patterns.md`, the toast clause of `openspec/specs/webview-content-security-policy/spec.md`
+
 ## 11. Verification
 
 - [x] 11.1 `npx tsc --noEmit`, `pnpm test`, `pnpm build`

@@ -172,6 +172,21 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   finalizeTimers.set(sessionId, handle);
 });
 
+/// Ends the grace window of these closes without destroying or restoring anything.
+export const endPendingClosesAction = atom(null, (get, set, sessionIds: string[]) => {
+  const pending = get(pendingSessionClosesAtom);
+  const ended = pending.filter((p) => sessionIds.includes(p.sessionId));
+  if (ended.length === 0) return;
+  for (const p of ended) {
+    clearTimerFor(p.sessionId);
+    dismissToast(p.toastId);
+  }
+  set(
+    pendingSessionClosesAtom,
+    pending.filter((p) => !ended.includes(p)),
+  );
+});
+
 /// Restore a soft-closed session: re-inserts it into the tab bar at its
 /// original index, re-activates it if it was active at close-time, cancels
 /// the finalize timer, and dismisses the undo toast. Without an arg, pops
@@ -223,8 +238,7 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
   const reopened =
     get(sessionTabIdsAtom).includes(sessionId) || paneIndexOf(get(paneLayoutAtom), sessionId) >= 0;
   if (reopened) {
-    dismissToast(entry.toastId);
-    set(pendingSessionClosesAtom, pending.filter((p) => p.sessionId !== sessionId));
+    set(endPendingClosesAction, [sessionId]);
     return;
   }
 
@@ -261,14 +275,9 @@ function dropReopenedCloses(): void {
   const reopened = pending.filter(
     (p) => tabs.includes(p.sessionId) || paneIndexOf(layout, p.sessionId) >= 0,
   );
-  if (reopened.length === 0) return;
-  for (const p of reopened) {
-    clearTimerFor(p.sessionId);
-    dismissToast(p.toastId);
-  }
   appStore.set(
-    pendingSessionClosesAtom,
-    pending.filter((p) => !reopened.includes(p)),
+    endPendingClosesAction,
+    reopened.map((p) => p.sessionId),
   );
 }
 

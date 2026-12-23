@@ -6,8 +6,9 @@ import { bindToastFocus, dismissToast, hasToasts, isToastOpen } from "@/stores/t
 const REGION = "[data-toast-region]";
 const TOAST = "[data-toast-id]";
 const OPEN_TOAST = `${TOAST}:not([inert])`;
-// The full views of zen mode are dialogs without a focus trap, so F6 works in them.
-const MODAL_DIALOG = '[data-slot="dialog-content"], [role="dialog"]:not([data-zen-view])';
+// The full views of zen mode are dialogs without a focus trap, so F6 works in them. The command
+// palette is modal without the dialog role.
+const F6_BLOCKERS = '[data-slot="dialog-content"], [role="dialog"]:not([data-zen-view]), [data-command-palette]';
 const NATIVE_KEYS = new Set([
   "Tab", "Enter", "NumpadEnter", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
   "PageUp", "PageDown", "Home", "End",
@@ -86,7 +87,8 @@ function onKeyCapture(event: KeyboardEvent): void {
 /// which skips a prevented event.
 function onKeyBubble(event: KeyboardEvent): void {
   if (event.code !== "F6" || regionOf(event.target)) return;
-  if (isModified(event) || document.querySelector(MODAL_DIALOG)) event.preventDefault();
+  // The library keeps listening while the last toast animates out.
+  if (!hasToasts() || isModified(event) || document.querySelector(F6_BLOCKERS)) event.preventDefault();
 }
 
 function onFocusIn(event: FocusEvent): void {

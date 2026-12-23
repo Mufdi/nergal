@@ -718,14 +718,6 @@ goes. Mark an overlay for that scan:
 Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
 `src/components/browser/useBrowserChildViews.ts` (the scan and the state push).
 
----
-
-## Maintenance
-
-When you add an interaction pattern used in 2+ places, document it here with:
-the canonical implementation path, the behavior contract (what MUST hold),
-and any pending extraction decision. Visual tokens stay in `design.md`.
-
 ## 17. Toasts
 
 Raise through `toastsAtom` (`src/stores/toast.ts`); the write returns the id
@@ -742,8 +734,8 @@ history unless it sets `skipHistory`; a description that is not a string needs
 - **Focus**: raising a toast never moves it. A pointer press anywhere in the
   region keeps the focus where it was.
 - **Keyboard**: `F6` enters the region while a toast exists and no modal dialog
-  is open (zen full views count as non-modal). `Tab` walks newest first, `Esc`
-  closes the focused toast. `F6`, `Shift+Tab` from the first toast, `Tab` past
+  or command palette is open (zen full views count as non-modal). `Tab` walks
+  newest first, `Esc` closes the focused toast. `F6`, `Shift+Tab` from the first toast, `Tab` past
   the last button, `Esc` on the region and closing the focused toast give the
   keyboard back to where it was, else to the focused terminal.
 - **Keys never leave the region**: `src/lib/toastKeyGuard.ts` stops every
@@ -751,3 +743,11 @@ history unless it sets `skipHistory`; a description that is not a string needs
 
 A new app-level `keydown` listener must be registered at runtime (effects), not
 at import time, or it would run before the guard.
+
+---
+
+## Maintenance
+
+When you add an interaction pattern used in 2+ places, document it here with:
+the canonical implementation path, the behavior contract (what MUST hold),
+and any pending extraction decision. Visual tokens stay in `design.md`.

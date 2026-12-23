@@ -62,6 +62,8 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
             <Toast.Root
               key={toast.id}
               toast={toast}
+              // A drag to select a path would otherwise dismiss the toast and its action.
+              swipeDirection={[]}
               data-toast-id={toast.id}
               // The library's dialog role would make every dialog check count a toast.
               role="group"
@@ -75,7 +77,11 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
               <Icon className={cn("mt-px size-3.5 shrink-0", className)} />
               <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <Toast.Title className="text-xs font-medium" />
-                <Toast.Description className="mt-0.5 text-[11px] text-muted-foreground" />
+                {/* tabIndex keeps the scroller out of the Tab order in engines that would focus it. */}
+                <Toast.Description
+                  tabIndex={-1}
+                  className="mt-0.5 max-h-[8lh] overflow-y-auto text-[11px] text-muted-foreground"
+                />
                 <Toast.Action
                   data-toast-action
                   className={cn(

@@ -60,3 +60,7 @@ b723a1a04338d2efdd5c5047ee0ace2b51b8ed0a  src/test/autosaveWorld.ts
 2b069124e27f00e7ee48af8ef5fa7a291a267c3a  src/test/fakeFileBackend.ts
 424be3d5a6c9fc72fc2ddc61aa870a4341d23fb9  src/test/fakeToast.ts
 665e446db1ede0ae605ed2ad7c910db1d6c98344  src/test/toastHarness.ts
+098520da16254c4df2bcc615732dbca9a96e16b4  src/stores/undoToastsReview.test.ts
+ea7f296df783aff761d801222bef2cdee6d9afe1  src/stores/recoveryToastsReview.test.ts
+b8adc8d64aa958af1c9d2cac6713f0692acdedb4  src/lib/toastKeyGuardReview.test.ts
+e4f811b33b82b01228b1aae90015bf5dd8c60694  src/stores/pinnedNoteToasts.test.ts

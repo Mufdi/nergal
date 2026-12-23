@@ -85,6 +85,12 @@ When the app quits or restarts, or a session is permanently closed (its tab was 
 - **THEN** one recovery copy SHALL hold `A EDITX`, and the toast SHALL name `foo.ts`
 - **AND** when the cleanup is refused, no copy SHALL exist and the tab SHALL keep its text and its notice
 
+#### Scenario: A copy that fails while Copy text runs stays listed
+
+- **GIVEN** the error toast lists `/p/a.ts`, and the user pressed `Copy text` but the clipboard has not answered
+- **WHEN** the copy of `/p/b.ts` fails, and the clipboard then answers
+- **THEN** the toast SHALL list only `/p/b.ts`, and `Copy text` SHALL put only the text of `b.ts` on the clipboard
+
 #### Scenario: Closing the recovery toast resets its count
 
 - **GIVEN** the toast lists `/p/a.ts`, and the user presses its close button

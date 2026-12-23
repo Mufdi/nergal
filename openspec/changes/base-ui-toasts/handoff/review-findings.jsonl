@@ -33,3 +33,14 @@
 {"type": "finding", "id": "FE1-5", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T22:45:54", "severity": "nit", "title": "`src/components/ui/toaster.tsx:37`: the focus ring and info icon use `ring` / `primary`, which in `v12-mono-vampire` is 1.74:1 on the popover (needs 3:1). The error icon is below 3:1 in v12 (2.69), v1"}
 {"type": "finding", "id": "FE1-6", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T22:45:54", "severity": "nit", "title": "`src/components/ui/toaster.tsx:9`: `text-green-500` on a white popover is 2.22:1. Only the hidden v1-light theme and custom themes based on it show it. Fix: `text-green-600`."}
 {"type": "run", "reviewer": "frontend", "round": 1, "model": "sonnet", "at": "2026-12-22T22:45:54", "verdict": "PASS", "findings": 6}
+{"type": "verdict", "id": "VER1-1", "verdict": "fixed", "note": "", "commit": "0f171db8", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "VER1-4", "verdict": "fixed", "note": "", "commit": "0f171db8", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "VER1-5", "verdict": "fixed", "note": "", "commit": "0f171db8", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "VER1-2", "verdict": "accepted", "note": "", "commit": "", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "VER1-3", "verdict": "accepted", "note": "", "commit": "", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-1", "verdict": "fixed", "note": "", "commit": "db8d79a9", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-2", "verdict": "fixed", "note": "", "commit": "db8d79a9", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-3", "verdict": "fixed", "note": "", "commit": "db8d79a9", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-4", "verdict": "fixed", "note": "", "commit": "db8d79a9", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-5", "verdict": "accepted", "note": "", "commit": "", "at": "2026-12-22T22:57:29"}
+{"type": "verdict", "id": "FE1-6", "verdict": "accepted", "note": "", "commit": "", "at": "2026-12-22T22:57:29"}

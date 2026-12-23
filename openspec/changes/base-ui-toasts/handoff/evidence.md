@@ -54,3 +54,9 @@ To check in review and walk: the test harness turns off library animations, so t
 
 - Walk on an isolated profile: 44 PASS, 1 FAIL accepted, 3 BLOCKED (zen PR view, desktop notification, single instance and link: checked on the installed build), 3 N/A. The accepted one: a press on a toast under an open dialog lands on the dialog backdrop and closes the dialog. The layering is the same as before the change (plan, "Region rendered in place"); noted on FRI-715.
 - Frontend review: FAIL, 3 Important and 3 nits. Fixed: contrast of the description and close button, keyboard scroll of a long description, `Error: ` for assistive technology, 24 px close target. Accepted: two color tokens of single themes.
+
+## Re-check of the final build (2026-12-22, commit db8d79a9)
+
+- PASS: contrast of the description 8.1:1 in v1-dark and about 7.8:1 in the light theme, keyboard scroll of a long description, one Undo after close and delete, F6 and focus return, start and quit.
+- A second launch does not bring the first window to the front. Same result with the installed build from before this change (A/B with the same script): the window manager's focus-stealing prevention, already documented in the code. Not a regression.
+- Open until the installed build is checked: reduced motion (11.3), zen PR view (11.4), the Linear, ship and merge dialogs (11.7), desktop notification, `nergal://` link.

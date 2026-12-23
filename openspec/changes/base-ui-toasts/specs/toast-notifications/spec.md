@@ -150,7 +150,7 @@ The ticking number SHALL be hidden from assistive technology. The accessible tex
 
 ### Requirement: Toasts never take the keyboard focus
 
-Raising, replacing or removing a toast SHALL NOT move keyboard focus, also when an agent caused it, unless focus is already inside a toast that closes.
+Raising, replacing or removing a toast SHALL NOT move keyboard focus, also when an agent caused it, with two exceptions: the focused toast closes, or a replacement removes the focused action button.
 
 #### Scenario: Toasts never take the focus
 
@@ -215,7 +215,7 @@ A key pressed while focus is inside the region SHALL act only on the toasts, whi
 
 ### Requirement: The region holds the keyboard only on request and always gives it back
 
-The toast region holds the keyboard only after F6 or Tab inside it, and every way out of it gives the keyboard back. A pointer press anywhere in the region (a toast, a gap, the padding or the scrollbar) SHALL NOT move the focus, so it stops no countdown and blocks no shortcut. The ways out are F6, Shift+Tab from the region or its first toast, Tab from the last button, Escape on the region, and the close of the focused toast (Escape, a button or the app) with no other toast taking the focus. Each SHALL move the focus to the element that had it before the region took it, whatever an earlier pointer press touched, when that element still exists and can take focus. Otherwise the focus SHALL go to the terminal when the focused pane has a terminal on screen, and else to nothing. A toast replaced under the same id SHALL keep the focus on itself when the focused button goes away.
+The toast region holds the keyboard only after F6 or Tab inside it, and every way out of it gives the keyboard back. A pointer press anywhere in the region (a toast, a gap, the padding or the scrollbar) SHALL NOT move the focus, so it stops no countdown and blocks no shortcut. The ways out are F6, Shift+Tab from the region or its first toast, Tab from the last button, Escape on the region, and the close of the focused toast (Escape, a button or the app) with no other toast taking the focus. Each SHALL move the focus to the element that had it before the region took it, whatever an earlier pointer press touched, when that element still exists and can take focus. Otherwise the focus SHALL go to the terminal when the focused pane has a terminal on screen, and else to nothing. When a replacement under the same id removes the focused action button, the focus SHALL move to that toast; otherwise the focus SHALL stay on the same control.
 
 #### Scenario: A pointer press on a toast does not take the focus
 
@@ -246,6 +246,12 @@ The toast region holds the keyboard only after F6 or Tab inside it, and every wa
 - **GIVEN** the focus is on the action button of a toast
 - **WHEN** a toast without an action replaces it under the same id
 - **THEN** the focus is on that toast
+
+#### Scenario: A replacement that keeps the action keeps the focus on the button
+
+- **GIVEN** the toast `Agent: tabs.open` with action `View` shows, and the focus is on `View`, or on its close button
+- **WHEN** the toast `Agent: tabs.close` with action `View` replaces it under the same id
+- **THEN** the title is `Agent: tabs.close` and the focus is on the same button as before, in both cases
 
 #### Scenario: Leaving returns the keyboard when the focus started on nothing
 

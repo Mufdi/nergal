@@ -22,7 +22,7 @@ Library anchors are relative to the package root of `@base-ui/react@1.10.0` (rea
 
 - `Toast`: `id?`, `message`, `description?` (React node), `type`, `action?`, `duration?` (`null` = until closed), `onClose?`, `skipHistory?`, `historyDescription?` (history text when `description` is not a string).
 - `toastsAtom` write returns the id. The facade assigns `toast-<n>` when the caller gives none.
-- Raising a live id while the focus is inside that toast first focuses the toast root (`[data-toast-id]`), so removing its action button cannot drop the focus. The facade's own `timeout` updates skip this.
+- Raising a live id focuses the toast root (`[data-toast-id]`) first only when the focus is on its action button and the new toast has no action. In every other case the focus is not touched: root, close button and a kept action button stay mounted, so they are never keyed by content.
 - Also exported: `dismissToast(id)`, `hasToasts()`, `setToasterReady(ready)`, `setRegionFocused(focused)`, `toastManager`.
 - The facade keeps each live toast's duration and always passes an explicit `timeout`: its duration, or 6000, or 0 when until closed or when the region has focus (also for a toast added then).
 - `onClose` runs once when a toast closes by any route except its action button and except replacement by the same id.
@@ -37,7 +37,7 @@ Library anchors are relative to the package root of `@base-ui/react@1.10.0` (rea
 - The dialog-open selector also matches the three zen views, which have no focus trap: `src/lib/dialogOpen.ts:3`, `src/components/zen/ZenMode.tsx:155`, `:166`, `:199`. The confirm dialog uses the dialog component, `VaultSearchModal` and `VaultNoteFinder` use `role="dialog"`: `src/components/ui/ConfirmHost.tsx:85`, `src/components/search/VaultSearchModal.tsx:215`, `src/components/obsidian/VaultNoteFinder.tsx:189`.
 - `focusTerminalZone` sets the zone and focuses the active terminal in the next frame: `src/lib/focusTerminalZone.ts:5`. `focusActive` focuses `activeEntry("center")`, the entry of the focused pane, a free shell pane included (`src/components/terminal/terminalService.ts:449`, `:454`, `:959`, `src/lib/paneLayout.ts:68`). Export `hasActiveTerminal()` as `activeEntry("center") !== undefined`. Do not use `hasTerminal(activeSessionId)` (`terminalService.ts:985`): the session id skips shell panes (`paneLayout.ts:64`).
 - The library records its return target only on F6, skips a `body` target by blurring, and does nothing for a detached one: `toast/viewport/ToastViewport.mjs:72`, `toast/store.mjs:11`.
-- When the focused toast closes and it does not match `:focus-visible`, the library returns to the origin recorded at the last `pointerdown` in the region, even if the toast was reached later with F6 (`toast/store.mjs:330`, `:396`, `toast/viewport/ToastViewport.mjs:166`). jsdom is treated as matching (`utils/popups/element.mjs:63`), so tests of the close path stub `Element.prototype.matches` to answer false for `:focus-visible`.
+- When the focused toast closes and it does not match `:focus-visible`, the library returns to the origin recorded at the last `pointerdown` in the region, even if the toast was reached later with F6 (`toast/store.mjs:330`, `:396`, `toast/viewport/ToastViewport.mjs:166`). The library answers "matching" without asking the element when its user agent flag names jsdom or HappyDOM (`utils/popups/element.mjs:63`), a flag computed once at import. So a test that needs "no visible ring" does both: set `navigator.userAgent` to a WebKit string inside `vi.hoisted` (before the library is imported), and stub `Element.prototype.matches` to answer false for `:focus-visible` (happy-dom matches it on any focused element). Checked with a throwaway test on the installed versions. "An earlier pointer press does not decide where a closed toast returns the focus" must fail when `settleToastFocus()` does nothing.
 - The library focus guard sends focus from the region to the first toast in store order, newest first, and the end guard leaves the region: `toast/viewport/ToastViewport.mjs:99`, `toast/store.mjs:159`.
 - The library pauses all timers on window blur and resumes on window focus: `toast/viewport/ToastViewport.mjs:79`. Whether WebKitGTK fires that blur when a native page takes focus is not provable from source. Walk it.
 - An update with its own `timeout` reschedules the timer, and `timeout: 0` clears it: `toast/store.mjs:210`.
@@ -93,7 +93,7 @@ flowchart LR
 8. `passThrough.ts`: the F6 case.
 9. `index.html` comment; `docs/design.md` §7.3 and the dependency table; `docs/patterns.md` §16; `docs/shortcuts.md` (F6); `CHANGELOG.md`.
 
-Risks: the WebKitGTK scroll check ran in an offscreen view, not in the app; the walk repeats it. the Base UI bump changes menus and dialogs (walk every one). A toast pressed while a dialog is open may close the dialog; compare with v0.5.0 before calling it a regression. Every press in the region is prevented, scrollbar included; the walk checks drag, track press, wheel and focus with 8 toasts.
+Risks: the WebKitGTK scroll check ran in an offscreen view, not in the app, so the walk repeats it with 8 toasts (drag, track press, wheel, focus). The Base UI bump changes menus and dialogs; walk every one. A toast pressed while a dialog is open may close the dialog; compare with v0.5.0 before calling it a regression.
 
 ## Builder coordination
 

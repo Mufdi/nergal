@@ -18,7 +18,7 @@ Read `plan.md` first. Red tasks belong to the test-writer; groups 1-9 implementa
 
 - [ ] 3.1 Test (Red): "A toast without a duration closes after 6 seconds", "An until-closed toast stays", "Pointer over the region pauses the countdown"
 - [ ] 3.2 Test (Red): "A burst keeps the newest three", "Toasts that need the user are never pushed out"
-- [ ] 3.3 Test (Red): "Keyboard focus stops the countdown without a focus ring", "An unfocused window pauses the countdown"
+- [ ] 3.3 Test (Red), first one with the stubs of 6.7: "Keyboard focus stops the countdown without a focus ring", "An unfocused window pauses the countdown"
 - [ ] 3.4 `setRegionFocused` in the facade and the focus report in the region
 - [ ] 3.5 Provider default 6000 ms, library limit off, transient cap of 3 in the facade
 
@@ -40,8 +40,8 @@ Read `plan.md` first. Red tasks belong to the test-writer; groups 1-9 implementa
 - [ ] 6.3 Test (Red): "Keys on a toast button do not reach the panel", "Tab reaches every toast, newest first", "F6 is ignored while a dialog is open"
 - [ ] 6.4 Test (Red): "F6 reaches the toasts in a zen view", "F6 with a modifier never moves the focus", "A pointer press on a toast does not take the focus"
 - [ ] 6.5 Test (Red): "Leaving returns the keyboard when the focus started on nothing", "Leaving returns the keyboard when the previous element is gone", "Tab past the last button leaves the region"
-- [ ] 6.6 Test (Red): "A pointer press on the region outside a toast does not take the focus", "A replacement keeps the focus on its toast"
-- [ ] 6.7 Test (Red), `:focus-visible` stubbed not to match: "An earlier pointer press does not decide where a closed toast returns the focus", "Closing the focused toast after starting on nothing goes to the terminal"
+- [ ] 6.6 Test (Red): "A pointer press on the region outside a toast does not take the focus", "A replacement keeps the focus on its toast", "A replacement that keeps the action keeps the focus on the button"
+- [ ] 6.7 Test (Red), no visible focus ring (user agent and `matches` stubs, see plan): "An earlier pointer press does not decide where a closed toast returns the focus", "Closing the focused toast after starting on nothing goes to the terminal"
 - [ ] 6.8 Add `src/lib/toastKeyGuard.ts` (`installToastKeyGuard`, `leaveToastRegion`, `noteToastClosing`, `settleToastFocus`), install it in `main.tsx`, mark the zen views, export `hasActiveTerminal()` from `terminalService.ts`, call the close capture from the facade, prevent `mousedown` on the whole region
 - [ ] 6.9 `data-native-tab` on the region, newest-first DOM order, F6 case in `passThrough.ts`, focus rings with `:focus`
 

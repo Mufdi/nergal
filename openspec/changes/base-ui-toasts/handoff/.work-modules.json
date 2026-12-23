@@ -8,11 +8,11 @@
     "id": "FRI-721",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 3,
-    "verdict": "CONVERGE"
+    "rounds": 5,
+    "verdict": "APPROVED"
   },
   "interview_answers": {
     "library": "Base UI Toast replaces Sileo in the v0.6.0 release (user, 2026-12-22)",
@@ -20,5 +20,11 @@
     "testing": "Every necessary test is made (user, 2026-12-22)",
     "consistency": "Nothing is left inconsistent (user, 2026-12-22)"
   },
-  "events": []
+  "events": [
+    {
+      "ts": "2026-12-22T21:16:40-03:00",
+      "type": "validated",
+      "note": "iprev APPROVED round 5"
+    }
+  ]
 }

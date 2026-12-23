@@ -130,7 +130,7 @@ The region SHALL sit at the bottom-right, and at the bottom-left while a browser
 
 ### Requirement: An Undo toast lasts exactly as long as its action
 
-The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL have no countdown of their own. The app SHALL close them when it destroys the session or workspace, or when the user undoes. Closing one with its close button SHALL NOT cancel or speed up the pending action. Deleting a session or workspace SHALL end the pending close of each affected session, so only the toast of the delete offers an Undo.
+The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL have no countdown of their own. The app SHALL close them when it destroys the session or workspace, or when the user undoes. Closing one with its close button SHALL NOT cancel or speed up the pending action. Deleting a session or workspace, or cleaning a session up after its merge, SHALL end the pending close of each affected session, so no toast offers to undo the close of a session that is gone.
 
 #### Scenario: The Undo toast lives as long as the delete
 
@@ -155,6 +155,12 @@ The toasts `Session closed`, `Session deleted` and `Workspace removed` SHALL hav
 - **GIVEN** the tab of session `alpha` is closed at 0 ms
 - **WHEN** `alpha`, or its workspace, is deleted at 1000 ms, 6000 ms pass, and the user presses `Undo` on the delete toast
 - **THEN** `Session closed` is gone from 1000 ms on, the terminal of `alpha` is destroyed 0 times, and `alpha` is back in its workspace
+
+#### Scenario: Cleaning up a closed session ends its close
+
+- **GIVEN** the tab of session `alpha` is closed at 0 ms
+- **WHEN** `alpha` is cleaned up after its merge at 1000 ms, and 5000 ms pass
+- **THEN** no toast offers an `Undo` from 1000 ms on, the terminal of `alpha` is destroyed exactly 1 time, and `alpha` is in no tab
 
 ### Requirement: The countdown is not announced each second
 

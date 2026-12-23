@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const invokeMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
 vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
+vi.mock("@/components/terminal/terminalService", () => ({ destroy: vi.fn() }));
 
 import type { PaneLayout } from "@/lib/paneLayout";
 import { appStore } from "./jotaiStore";

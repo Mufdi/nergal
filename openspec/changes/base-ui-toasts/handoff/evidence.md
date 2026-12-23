@@ -44,3 +44,8 @@ To check in review and walk: the test harness turns off library animations, so t
 - Security: FAIL, 1 Important and 1 nit, gate 4 PASS. Fixed: one toast per pinned note and session, description height limit.
 - Ruling: the first version of `pinnedNoteToasts.test.ts` expected note names with `.md`; the app always showed them without it, so the test was corrected and locked again.
 - The F6 check does not use the shared overlay marker, because the quake terminal, the fullscreen terminal and floating panels carry it too.
+
+## Verify round (2026-12-22)
+
+- PASS, 5 nits. Fixed: the merge cleanup ends a pending close and destroys the terminal (before, the terminal of an open tab was never destroyed on that path); swipe comment; docs separator. Accepted: Undo of a delete keeps the terminal of a closed session alive (lossless by spec); a long description does not scroll by keyboard (the full text is in the history).
+- Ruling: `gitCleanupPanes.test.ts` got a mock of the terminal service, because the cleanup now calls it. No assertion changed.

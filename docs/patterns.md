@@ -718,6 +718,8 @@ goes. Mark an overlay for that scan:
 Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
 `src/components/browser/useBrowserChildViews.ts` (the scan and the state push).
 
+---
+
 ## 17. Toasts
 
 Raise through `toastsAtom` (`src/stores/toast.ts`); the write returns the id

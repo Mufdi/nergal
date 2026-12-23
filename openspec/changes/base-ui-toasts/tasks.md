@@ -81,6 +81,9 @@ Existing autosave tests cover these. The test-writer owns those files and their 
 - [x] 12.7 One toast id per session and note in `src/stores/obsidian.ts`; description height limit with its own scroll
 - [x] 12.5 Docs: `Undo (…)` chord inside the region in `docs/shortcuts.md`, place of the toast section in `docs/patterns.md`, the toast clause of `openspec/specs/webview-content-security-policy/spec.md`
 
+- [x] 12.8 Test (Red): "Cleaning up a closed session ends its close"
+- [x] 12.9 End the pending close and destroy the terminal in the merge cleanup; reword the swipe comment; separator before the toast section of `docs/patterns.md`
+
 ## 11. Verification
 
 - [x] 11.1 `npx tsc --noEmit`, `pnpm test`, `pnpm build`

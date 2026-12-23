@@ -30,7 +30,6 @@ b358fd4ee3e8755815538c608c323426090ad9bf  src/lib/ctl/shellPaneGuard.test.ts
 5890fd3b08892a668f070bc7a3dc4ddd450664a0  src/stores/agentActivity.test.ts
 e73822cadb6f3776b2c133b5072d2b236744633e  src/stores/discardTabAction.test.ts
 8a3f54e7632c0f37c1e489e492e5300c56bd73b7  src/stores/focusPanelDrawer.test.ts
-a6a1baff2f0f3c844c40d729e4160fe024296999  src/stores/gitCleanupPanes.test.ts
 998256536aafdb21572db04f24454cd28c45d360  src/stores/openPanel.test.ts
 8e6beb0838e9b96b19e95072df9ee91bd84bea38  src/stores/paneShortcuts.test.ts
 8db56aec3827d7c97d5136223ca5f7ac47c53e3a  src/stores/panes.test.ts
@@ -64,3 +63,5 @@ b723a1a04338d2efdd5c5047ee0ace2b51b8ed0a  src/test/autosaveWorld.ts
 ea7f296df783aff761d801222bef2cdee6d9afe1  src/stores/recoveryToastsReview.test.ts
 b8adc8d64aa958af1c9d2cac6713f0692acdedb4  src/lib/toastKeyGuardReview.test.ts
 e4f811b33b82b01228b1aae90015bf5dd8c60694  src/stores/pinnedNoteToasts.test.ts
+c80279869c59d9078f8293c7d5bc0b07047d9e57  src/stores/cleanupPendingClose.test.ts
+ce336ca5959872677a2274e45dded266033e2955  src/stores/gitCleanupPanes.test.ts

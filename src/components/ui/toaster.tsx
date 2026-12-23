@@ -62,7 +62,7 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
             <Toast.Root
               key={toast.id}
               toast={toast}
-              // A drag to select a path would otherwise dismiss the toast and its action.
+              // A drag would otherwise dismiss the toast and its action.
               swipeDirection={[]}
               data-toast-id={toast.id}
               // The library's dialog role would make every dialog check count a toast.

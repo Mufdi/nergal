@@ -1,14 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import type { PaneLayout } from "@/lib/paneLayout";
 import { appStore } from "./jotaiStore";
@@ -26,6 +19,7 @@ import {
 } from "./panes";
 import { PANES_PANEL_KEY, rightPanelCollapsedMapAtom } from "./panelCollapse";
 import { activeSessionIdAtom, paneLayoutAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(ids: (string | null)[], focusedIndex = 0, sizes?: number[]): PaneLayout {
   return {
@@ -43,7 +37,7 @@ const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.session
 const focusedIndex = () => appStore.get(paneLayoutAtom).focusedIndex;
 
 beforeEach(() => {
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(rightPanelCollapsedMapAtom, {});
 });
@@ -111,9 +105,10 @@ describe("openInNewPaneAction", () => {
     const result = appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
     expect(result).toBe("no-room");
     expect(sessionsOf()).toEqual(["s1", "s2"]);
-    expect(sileoMock.info).toHaveBeenCalledWith(
+    expect(fakeToast.raised).toContainEqual(
       expect.objectContaining({
-        title: "No room for another pane",
+        type: "info",
+        message: "No room for another pane",
         description: "Each pane needs at least 60 columns. Close a pane or widen the window.",
       }),
     );

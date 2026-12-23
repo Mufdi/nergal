@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { launch, type World } from "@/test/autosaveMocks";
-import { fake, type Toast } from "@/test/fakeFileBackend";
+import { fake } from "@/test/fakeFileBackend";
+import { fakeToast, pressToastAction, type RaisedToast } from "@/test/fakeToast";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const CHANGED = "This file changed on disk. Autosave is paused.";
@@ -16,7 +17,7 @@ afterEach(async () => {
   await w.dispose();
 });
 
-const titled = (title: string): Toast[] => fake.toasts.filter((t) => t.title === title);
+const titled = (title: string): RaisedToast[] => fakeToast.raised.filter((t) => t.message === title);
 const focusedEditor = () => document.activeElement?.closest(".cm-editor") ?? null;
 
 function seedCopy(path: string): void {
@@ -74,25 +75,29 @@ describe("The discard dialog names the file", () => {
   });
 });
 
-describe("Recovery toast titles carry the file", () => {
-  it.each([
-    { paths: ["foo.ts"], title: "Unsaved text recovered: foo.ts" },
-    { paths: ["foo.ts", "bar.ts"], title: "Unsaved text recovered: 2 files" },
-  ])("$title", async ({ paths, title }) => {
+describe("Recovery toasts have a fixed title and name the files below it", () => {
+  const cases = [
+    { paths: ["foo.ts"], description: /^\/work\/proj\/foo\.ts$/ },
+    { paths: ["foo.ts", "bar.ts"], description: /^2 files: .*foo\.ts.*bar\.ts/ },
+  ];
+
+  it.each(cases)("recovered: $paths", async ({ paths, description }) => {
     for (const path of paths) seedCopy(path);
 
     await w.mountApp();
 
-    expect(w.lastToast("recovery-saved")?.title).toBe(title);
+    expect(w.lastToast("recovery-saved")?.message).toBe("Unsaved text recovered");
+    expect(w.lastToast("recovery-saved")?.description).toMatch(description);
   });
 
   it.each([
-    { paths: ["foo.ts"], title: "Could not save a recovery copy: foo.ts" },
-    { paths: ["foo.ts", "bar.ts"], title: "Could not save a recovery copy: 2 files" },
-  ])("$title", async ({ paths, title }) => {
+    { paths: ["foo.ts"], description: /^foo\.ts$/ },
+    { paths: ["foo.ts", "bar.ts"], description: /^2 files: .*foo\.ts.*bar\.ts/ },
+  ])("failed: $paths", async ({ paths, description }) => {
     await failCopiesOf(paths);
 
-    expect(w.lastToast("recovery-failed")?.title).toBe(title);
+    expect(w.lastToast("recovery-failed")?.message).toBe("Could not save a recovery copy");
+    expect(w.lastToast("recovery-failed")?.description).toMatch(description);
   });
 });
 
@@ -101,7 +106,7 @@ describe("Copy text reports its result", () => {
     await failCopiesOf(["foo.ts"]);
     expect(titled("Copied")).toEqual([]);
 
-    await w.run(() => w.lastToast("recovery-failed")?.button?.onClick());
+    await w.run(() => pressToastAction("recovery-failed"));
 
     expect(fake.clipboard).toEqual(["A EDITX"]);
     expect(titled("Copied")).toHaveLength(1);
@@ -110,16 +115,16 @@ describe("Copy text reports its result", () => {
 
   it("offers the text again, without Copied, when the clipboard write fails", async () => {
     await failCopiesOf(["foo.ts"]);
-    const offered = () => fake.toasts.filter((t) => t.id === "recovery-failed").length;
+    const offered = () => fakeToast.raised.filter((t) => t.id === "recovery-failed").length;
     const before = offered();
     const write = fake.hold("terminal_clipboard_write");
 
-    await w.run(() => w.lastToast("recovery-failed")?.button?.onClick());
+    await w.run(() => pressToastAction("recovery-failed"));
     expect(write.started).toBe(true);
     await w.run(() => write.release("clipboard unavailable"));
 
     expect(titled("Copied")).toEqual([]);
     expect(offered()).toBe(before + 1);
-    expect(w.lastToast("recovery-failed")?.button?.title).toBe("Copy text");
+    expect(w.lastToast("recovery-failed")?.action?.label).toBe("Copy text");
   });
 });

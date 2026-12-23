@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const invokeMock = vi.hoisted(() => vi.fn());
 const terminalMock = vi.hoisted(() => ({
   focusActive: vi.fn(),
@@ -22,7 +15,7 @@ vi.mock("@/lib/tauri", () => ({
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => terminalMock);
 vi.mock("@/components/terminal/paneRoom", () => ({
   measurePaneCapacity: () => capacityMock.value,
@@ -37,6 +30,7 @@ import { conflictsZenOpenAtom } from "./conflict";
 import { zenModeAtom, prZenAtom, type PrZenTarget } from "./zenMode";
 import { activePanelViewAtom, expandRightPanelAtom } from "./rightPanel";
 import { toggleRightPanelAtom } from "./shortcuts";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -80,7 +74,7 @@ const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.session
 const focusedIndex = () => appStore.get(paneLayoutAtom).focusedIndex;
 
 beforeEach(() => {
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   Object.values(terminalMock).forEach((fn) => "mockClear" in fn && fn.mockClear());
   invokeMock.mockReset();
   capacityMock.value = 3;
@@ -243,8 +237,8 @@ describe("leader i", () => {
     press("open-tab-in-pane");
 
     expect(sessionsOf()).toEqual(["s1", "s2"]);
-    expect(sileoMock.info).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "No other open tab to show in a new pane" }),
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "info", message: "No other open tab to show in a new pane" }),
     );
   });
 });

@@ -1,18 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import { appStore } from "./jotaiStore";
 import { approveWorktreeRequest, type WorktreeRequestView } from "./worktreeGate";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function resumeRequest(): WorktreeRequestView {
   return {
@@ -42,13 +36,13 @@ function approvesWith(agentId: string) {
 }
 
 function successDescription(): string {
-  const calls = sileoMock.success.mock.calls as unknown as Array<[{ description?: string }]>;
-  return calls[0][0].description ?? "";
+  const toast = fakeToast.raised.find((raised) => raised.type === "success");
+  return (toast?.description as string | undefined) ?? "";
 }
 
 beforeEach(() => {
   invokeMock.mockReset();
-  sileoMock.success.mockClear();
+  resetFakeToast();
 });
 
 describe("approveWorktreeRequest toast for a resumed session", () => {
@@ -57,7 +51,7 @@ describe("approveWorktreeRequest toast for a resumed session", () => {
 
     await approveWorktreeRequest(appStore, resumeRequest());
 
-    expect(sileoMock.success).toHaveBeenCalledTimes(1);
+    expect(fakeToast.raised.filter((toast) => toast.type === "success" && !toast.action)).toHaveLength(1);
     expect(successDescription()).toBe(
       "Session revived — the relayed message is delivered once its agent is ready.",
     );

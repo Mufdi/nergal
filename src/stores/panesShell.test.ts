@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 const listeners = vi.hoisted(() => ({ byEvent: {} as Record<string, ((payload: string) => void)[]> }));
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const terminalMock = vi.hoisted(() => ({
   focusActive: vi.fn(),
   hasTerminal: vi.fn(() => true),
@@ -27,7 +20,7 @@ vi.mock("@/lib/tauri", () => ({
   },
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => terminalMock);
 vi.mock("@/components/terminal/paneRoom", () => ({
   measurePaneCapacity: () => capacityMock.value,
@@ -39,6 +32,7 @@ import { closePaneAction } from "./panes";
 import { setShellDisposer } from "./shellPanes";
 import { focusZoneAtom, shortcutRegistryAtom } from "./shortcuts";
 import { paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(specs: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -87,7 +81,7 @@ const disposer = vi.fn();
 const killCalls = () => invokeMock.mock.calls.filter(([cmd]) => cmd === "kill_aux_shell");
 
 beforeEach(() => {
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   Object.values(terminalMock).forEach((fn) => "mockClear" in fn && fn.mockClear());
   disposer.mockClear();
   invokeMock.mockReset();
@@ -126,8 +120,8 @@ describe("Alt+} opens a shell pane", () => {
     expect(sessionsOf()).toEqual(["s1", "s2"]);
     expect(shellsOf()).toEqual([null, null]);
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "spawn_aux_shell")).toHaveLength(0);
-    expect(sileoMock.info).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "No room for another pane" }),
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "info", message: "No room for another pane" }),
     );
   });
 });

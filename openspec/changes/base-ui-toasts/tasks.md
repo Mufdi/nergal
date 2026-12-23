@@ -2,63 +2,63 @@ Read `plan.md` first. Red tasks belong to the test-writer; groups 1-9 implementa
 
 ## 1. Dependency and facade
 
-- [ ] 1.1 Test (Red): write `src/test/fakeToast.ts`, records on `globalThis` (plan, Builder coordination)
-- [ ] 1.2 Test (Red): "The same id replaces the toast in place", "Dismissing by id closes only that toast", "A toast raised before the region exists still shows"
+- [x] 1.1 Test (Red): write `src/test/fakeToast.ts`, records on `globalThis` (plan, Builder coordination)
+- [x] 1.2 Test (Red): "The same id replaces the toast in place", "Dismissing by id closes only that toast", "A toast raised before the region exists still shows"
 - [ ] 1.3 Remove `sileo`; check `@base-ui/react` is 1.10.0 and the lockfile has no `sileo` or `motion`
 - [ ] 1.4 Rewrite `src/stores/toast.ts` and add the history function in `src/stores/notifications.ts`
 
 ## 2. Toast region
 
-- [ ] 2.1 Test (Red): "A toast shows title, description, action and close button", "A title is shown as written"
-- [ ] 2.2 Test (Red): "The action button acts once and closes", "The close button closes without the action"
+- [x] 2.1 Test (Red): "A toast shows title, description, action and close button", "A title is shown as written"
+- [x] 2.2 Test (Red): "The action button acts once and closes", "The close button closes without the action"
 - [ ] 2.3 Add `src/components/ui/toaster.tsx` and the keyframes in `globals.css`; remove the `sileo` styles
 - [ ] 2.4 Mount it in `Workspace.tsx`; move `BrowserToolbar.tsx` to the facade
 
 ## 3. Duration and limit
 
-- [ ] 3.1 Test (Red): "A toast without a duration closes after 6 seconds", "An until-closed toast stays", "Pointer over the region pauses the countdown"
-- [ ] 3.2 Test (Red): "A burst keeps the newest three", "Toasts that need the user are never pushed out"
-- [ ] 3.3 Test (Red), first one with the stubs of 6.7: "Keyboard focus stops the countdown without a focus ring", "An unfocused window pauses the countdown"
+- [x] 3.1 Test (Red): "A toast without a duration closes after 6 seconds", "An until-closed toast stays", "Pointer over the region pauses the countdown"
+- [x] 3.2 Test (Red): "A burst keeps the newest three", "Toasts that need the user are never pushed out"
+- [x] 3.3 Test (Red), first one with the stubs of 6.7: "Keyboard focus stops the countdown without a focus ring", "An unfocused window pauses the countdown"
 - [ ] 3.4 `setRegionFocused` in the facade and the focus report in the region
 - [ ] 3.5 Provider default 6000 ms, library limit off, transient cap of 3 in the facade
 
 ## 4. Position and dialog checks
 
-- [ ] 4.1 Test (Red): "The region moves left while a page is visible", "A toast is not a dialog"
+- [x] 4.1 Test (Red): "The region moves left while a page is visible", "A toast is not a dialog"
 - [ ] 4.2 Position classes and the root role override
 
 ## 5. Undo toasts
 
-- [ ] 5.1 Test (Red): "The Undo toast lives as long as the delete", "Hover does not keep an Undo alive", "Closing an Undo toast keeps the pending action"
-- [ ] 5.2 Test (Red): "The countdown is hidden from assistive technology", "Delete toasts are recorded and Copied is not"
+- [x] 5.1 Test (Red): "The Undo toast lives as long as the delete", "Hover does not keep an Undo alive", "Closing an Undo toast keeps the pending action"
+- [x] 5.2 Test (Red): "The countdown is hidden from assistive technology", "Delete toasts are recorded and Copied is not"
 - [ ] 5.3 Move `pendingDeletes.ts` and `sessionTabs.ts` to the facade; dismiss at the destroy; fix `CountdownLabel`
 
 ## 6. Keyboard and focus
 
-- [ ] 6.1 Test (Red): "Toasts never take the focus", "Tab and Escape work inside the region"
-- [ ] 6.2 Test (Red): "F6 from the terminal reaches the toasts", "F6 without a toast goes to the terminal"
-- [ ] 6.3 Test (Red): "Keys on a toast button do not reach the panel", "Tab reaches every toast, newest first", "F6 is ignored while a dialog is open"
-- [ ] 6.4 Test (Red): "F6 reaches the toasts in a zen view", "F6 with a modifier never moves the focus", "A pointer press on a toast does not take the focus"
-- [ ] 6.5 Test (Red): "Leaving returns the keyboard when the focus started on nothing", "Leaving returns the keyboard when the previous element is gone", "Tab past the last button leaves the region"
-- [ ] 6.6 Test (Red): "A pointer press on the region outside a toast does not take the focus", "A replacement keeps the focus on its toast", "A replacement that keeps the action keeps the focus on the button"
-- [ ] 6.7 Test (Red), no visible focus ring (user agent and `matches` stubs, see plan): "An earlier pointer press does not decide where a closed toast returns the focus", "Closing the focused toast after starting on nothing goes to the terminal"
+- [x] 6.1 Test (Red): "Toasts never take the focus", "Tab and Escape work inside the region"
+- [x] 6.2 Test (Red): "F6 from the terminal reaches the toasts", "F6 without a toast goes to the terminal"
+- [x] 6.3 Test (Red): "Keys on a toast button do not reach the panel", "Tab reaches every toast, newest first", "F6 is ignored while a dialog is open"
+- [x] 6.4 Test (Red): "F6 reaches the toasts in a zen view", "F6 with a modifier never moves the focus", "A pointer press on a toast does not take the focus"
+- [x] 6.5 Test (Red): "Leaving returns the keyboard when the focus started on nothing", "Leaving returns the keyboard when the previous element is gone", "Tab past the last button leaves the region"
+- [x] 6.6 Test (Red): "A pointer press on the region outside a toast does not take the focus", "A replacement keeps the focus on its toast", "A replacement that keeps the action keeps the focus on the button"
+- [x] 6.7 Test (Red), no visible focus ring (user agent and `matches` stubs, see plan): "An earlier pointer press does not decide where a closed toast returns the focus", "Closing the focused toast after starting on nothing goes to the terminal"
 - [ ] 6.8 Add `src/lib/toastKeyGuard.ts` (`installToastKeyGuard`, `leaveToastRegion`, `noteToastClosing`, `settleToastFocus`), install it in `main.tsx`, mark the zen views, export `hasActiveTerminal()` from `terminalService.ts`, call the close capture from the facade, prevent `mousedown` on the whole region
 - [ ] 6.9 `data-native-tab` on the region, newest-first DOM order, F6 case in `passThrough.ts`, focus rings with `:focus`
 
 ## 7. Recovery toasts: close and count
 
-- [ ] 7.1 Test (Red): "Closing the recovery toast resets its count", "Closing the failed-copy toast keeps the text for the exit"
+- [x] 7.1 Test (Red): "Closing the recovery toast resets its count", "Closing the failed-copy toast keeps the text for the exit"
 - [ ] 7.2 Change `fileRecovery.ts` (fixed titles, `onClose`, `offered` set)
 
 ## 8. Recovery toasts: existing contract with the new texts
 
 Existing autosave tests cover these. The test-writer owns those files and their helpers: shared fake, new toast shape and new titles, before the build.
 
-- [ ] 8.1 Test (Red): "Quitting with a conflict leaves a copy", "Restarting with a failed save leaves a copy", "Closing the session leaves a copy"
-- [ ] 8.2 Test (Red): "Quitting during a pending session delete", "A stuck save does not cost the copy", "A recovery copy that fails offers the text"
-- [ ] 8.3 Test (Red): "Recovery toasts are not replaced", "A failed restart keeps the tabs", "Show copy opens the folder"
-- [ ] 8.4 Test (Red): "An old copy the user never saw is kept", "No copy without unsaved text", "Saves pending text before the cleanup"
-- [ ] 8.5 Test (Red): "Leaves one copy of a tab in conflict"
+- [x] 8.1 Test (Red): "Quitting with a conflict leaves a copy", "Restarting with a failed save leaves a copy", "Closing the session leaves a copy"
+- [x] 8.2 Test (Red): "Quitting during a pending session delete", "A stuck save does not cost the copy", "A recovery copy that fails offers the text"
+- [x] 8.3 Test (Red): "Recovery toasts are not replaced", "A failed restart keeps the tabs", "Show copy opens the folder"
+- [x] 8.4 Test (Red): "An old copy the user never saw is kept", "No copy without unsaved text", "Saves pending text before the cleanup"
+- [x] 8.5 Test (Red): "Leaves one copy of a tab in conflict"
 
 ## 9. Cleanup and docs
 
@@ -68,8 +68,8 @@ Existing autosave tests cover these. The test-writer owns those files and their 
 
 ## 10. Test migration (Builder M)
 
-- [ ] 10.1 Replace every other `vi.mock("sileo"` with the shared fake (autosave files belong to the test-writer)
-- [ ] 10.2 Update assertions to the `Toast` shape (`message`, `description`, `action`) and remove `literalTitle` expectations
+- [x] 10.1 Replace every other `vi.mock("sileo"` with the shared fake (autosave files belong to the test-writer)
+- [x] 10.2 Update assertions to the `Toast` shape (`message`, `description`, `action`) and remove `literalTitle` expectations
 
 ## 11. Verification
 

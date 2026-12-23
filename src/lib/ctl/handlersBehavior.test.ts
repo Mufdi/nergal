@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { invokeMock, sileoAction } = vi.hoisted(() => ({ invokeMock: vi.fn(), sileoAction: vi.fn(() => "toast-1") }));
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 
 vi.mock("@/lib/tauri", () => ({
   invoke: invokeMock,
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({
-  sileo: { action: sileoAction, dismiss: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ hasTerminal: () => false }));
 vi.mock("@/components/terminal/paneRoom", () => ({ measurePaneCapacity: () => 3 }));
 
@@ -27,6 +25,7 @@ import {
   type Session,
   type Workspace,
 } from "@/stores/workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function makeSession(id: string, status: Session["status"] = "idle"): Session {
   return {
@@ -47,7 +46,7 @@ const workspace = (sessions: Session[]) =>
 
 beforeEach(() => {
   invokeMock.mockReset();
-  sileoAction.mockClear();
+  resetFakeToast();
   appStore.set(paneLayoutAtom, { panes: [{ id: "pane-0", sessionId: null, size: 100 }], focusedIndex: 0, nextPaneId: 1 });
   appStore.set(freshSessionsAtom, new Set());
   appStore.set(activeSessionIdAtom, null);
@@ -95,17 +94,17 @@ describe("session.close", () => {
 
     expect(result).toEqual({ session_id: "S", closed: true });
     expect(appStore.get(sessionTabIdsAtom)).toEqual([]);
-    expect(sileoAction).toHaveBeenCalledTimes(1);
-    const toast = sileoAction.mock.calls[0] as unknown as [{ title: string; button: { title: string } }];
-    expect(toast[0].title).toBe("Session closed");
-    expect(toast[0].button.title).toMatch(/^Undo/);
+    const actions = fakeToast.raised.filter((toast) => toast.action);
+    expect(actions).toHaveLength(1);
+    expect(actions[0].message).toBe("Session closed");
+    expect(actions[0].action?.label).toMatch(/^Undo/);
   });
 
   it("a session without a tab answers not_open and changes nothing", async () => {
     appStore.set(workspacesAtom, [workspace([makeSession("S")])]);
 
     await expect(ctlHandlers["session.close"]({ session_id: "S" })).rejects.toMatchObject({ name: "not_open" });
-    expect(sileoAction).not.toHaveBeenCalled();
+    expect(fakeToast.raised.filter((toast) => toast.action)).toHaveLength(0);
   });
 });
 

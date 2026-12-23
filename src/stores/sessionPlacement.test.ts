@@ -1,14 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import type { PaneLayout } from "@/lib/paneLayout";
 import { appStore } from "./jotaiStore";
@@ -21,6 +14,7 @@ import {
   type Session,
   type Workspace,
 } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -51,7 +45,7 @@ const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.session
 const focusedIndex = () => appStore.get(paneLayoutAtom).focusedIndex;
 
 beforeEach(() => {
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(sessionTabIdsAtom, []);
   appStore.set(workspacesAtom, [workspace([])]);
@@ -103,7 +97,7 @@ describe("addAndPlaceSessionAction", () => {
     expect(sessionsOf()).toEqual(["s1", "s9"]);
     expect(focusedIndex()).toBe(1);
     expect(appStore.get(freshSessionsAtom).has("s9")).toBe(true);
-    expect(sileoMock.info).not.toHaveBeenCalled();
+    expect(fakeToast.raised.filter((toast) => toast.type === "info" && !toast.action)).toHaveLength(0);
   });
 
   it("Ctrl+Enter creation without room falls back to the focused pane with one toast", () => {
@@ -111,10 +105,11 @@ describe("addAndPlaceSessionAction", () => {
     appStore.set(addAndPlaceSessionAction, { session: makeSession("s9"), placement: "beside", capacity: 2 });
     expect(sessionsOf()).toEqual(["s1", "s9"]);
     expect(focusedIndex()).toBe(1);
-    expect(sileoMock.info).toHaveBeenCalledTimes(1);
-    expect(sileoMock.info).toHaveBeenCalledWith(
+    expect(fakeToast.raised.filter((toast) => toast.type === "info" && !toast.action)).toHaveLength(1);
+    expect(fakeToast.raised).toContainEqual(
       expect.objectContaining({
-        title: "No room for another pane",
+        type: "info",
+        message: "No room for another pane",
         description: "Opened in the focused pane. Each pane needs at least 60 columns.",
       }),
     );

@@ -1,4 +1,5 @@
-import { atom } from "jotai";
+import { atom, type Setter } from "jotai";
+import type { ReactNode } from "react";
 
 export interface NotificationEntry {
   id: string;
@@ -30,6 +31,26 @@ export const pushNotificationAction = atom(
     set(notificationHistoryAtom, [next, ...get(notificationHistoryAtom)].slice(0, MAX_HISTORY));
   },
 );
+
+interface RecordableToast {
+  message: string;
+  description?: ReactNode;
+  /// History text for a description that is not a plain string, such as a live countdown.
+  historyDescription?: string;
+  type: NotificationEntry["type"];
+  skipHistory?: boolean;
+}
+
+/// Shared by the toast facade and its test fake, so a test sees the history the app would write.
+export function recordToast(set: Setter, toast: RecordableToast): void {
+  if (toast.skipHistory) return;
+  set(pushNotificationAction, {
+    message: toast.message,
+    description:
+      toast.historyDescription ?? (typeof toast.description === "string" ? toast.description : undefined),
+    type: toast.type,
+  });
+}
 
 export const clearNotificationsAtom = atom(null, (_get, set) => {
   set(notificationHistoryAtom, []);

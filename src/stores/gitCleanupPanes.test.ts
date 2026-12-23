@@ -1,15 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import type { PaneLayout } from "@/lib/paneLayout";
 import { appStore } from "./jotaiStore";
@@ -21,6 +14,7 @@ import {
   type Session,
   type Workspace,
 } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -62,11 +56,12 @@ function workspaceWith(sessions: Session[]): Workspace {
 }
 
 const sessionsOf = () => appStore.get(paneLayoutAtom).panes.map((p) => p.sessionId);
-const successCall = () => sileoMock.success.mock.calls[0]?.[0] as { title: string; description: string };
+const successCall = () =>
+  fakeToast.raised.find((toast) => toast.type === "success") as { message: string; description: string };
 
 beforeEach(() => {
   invokeMock.mockReset();
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(sessionTabIdsAtom, []);
 });
@@ -101,7 +96,7 @@ describe("cleanup after a delete with two panes", () => {
 
     expect(sessionsOf()).toEqual(["gc-s1", "gc-s2"]);
     expect(appStore.get(paneLayoutAtom).focusedIndex).toBe(0);
-    expect(successCall().title).toBe("Session cleaned up");
+    expect(successCall().message).toBe("Session cleaned up");
     expect(successCall().description.startsWith("Session removed.")).toBe(true);
   });
 

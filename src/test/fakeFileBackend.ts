@@ -16,14 +16,6 @@ export interface Copy {
   announcedAt: number | null;
 }
 
-export interface Toast {
-  id?: string;
-  title?: string;
-  description?: string;
-  duration?: number | null;
-  button?: { title: string; onClick: () => void };
-}
-
 export interface Gate {
   started: boolean;
   release: (error?: string) => void;
@@ -50,8 +42,6 @@ function createFake() {
     calls: [] as Call[],
     writes: [] as Write[],
     copies: [] as Copy[],
-    toasts: [] as Toast[],
-    dismissed: [] as string[],
     clipboard: [] as string[],
     opened: [] as unknown[],
     listeners: new Map<string, Set<(payload: unknown) => void>>(),
@@ -67,7 +57,7 @@ function createFake() {
       saving.clear();
       fake.disk.clear();
       fake.readOnly.clear();
-      for (const list of [fake.calls, fake.writes, fake.copies, fake.toasts, fake.dismissed, fake.clipboard, fake.opened]) {
+      for (const list of [fake.calls, fake.writes, fake.copies, fake.clipboard, fake.opened]) {
         list.length = 0;
       }
       fake.listeners.clear();
@@ -134,22 +124,7 @@ function createFake() {
       }
     },
 
-    sileo: {
-      action: (opts: Toast) => show(opts),
-      success: (opts: Toast) => show(opts),
-      error: (opts: Toast) => show(opts),
-      info: (opts: Toast) => show(opts),
-      warning: (opts: Toast) => show(opts),
-      dismiss: (id: string) => {
-        fake.dismissed.push(id);
-      },
-    },
   };
-
-  function show(opts: Toast): string {
-    fake.toasts.push(opts);
-    return opts.id ?? `toast-${fake.toasts.length}`;
-  }
 
   function write(key: string, content: string): void {
     fake.writes.push({ key, before: fake.disk.get(key) ?? null, content });

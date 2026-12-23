@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { launch, type World } from "@/test/autosaveMocks";
 import { fake } from "@/test/fakeFileBackend";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 import { act, cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "jotai";
@@ -124,17 +125,18 @@ async function tabStateOf(sessionId: string): Promise<unknown> {
   return w.store.get(tabStateMapAtom)[sessionId];
 }
 
-const recoveredToasts = () => fake.toasts.filter((t) => t.id === "recovery-saved");
+const recoveredToasts = () => fakeToast.raised.filter((t) => t.id === "recovery-saved");
 
 async function expectOneCopyAndPrunedTabs(): Promise<void> {
   await w.tick(10_000);
   expect(fake.copies.map((c) => c.content)).toEqual(["A EDITX"]);
+  expect(w.lastToast("recovery-saved")?.message).toBe("Unsaved text recovered");
   expect(w.lastToast("recovery-saved")?.description).toContain("foo.ts");
   expect(await tabStateOf("s1")).toBeUndefined();
 }
 
 describe("Cleaning up a merged session keeps unsaved text", () => {
-  it.each(entryPoints)("saves pending text before the cleanup from $from", async ({ cleanup }) => {
+  it.each(entryPoints)("Saves pending text before the cleanup from $from", async ({ cleanup }) => {
     const atCleanup = onCleanup();
     await backendRemovesS1();
     await w.open("s1", "foo.ts", "A");
@@ -145,7 +147,7 @@ describe("Cleaning up a merged session keeps unsaved text", () => {
     expect(atCleanup).toEqual(["A EDITX"]);
   });
 
-  it.each(entryPoints)("leaves one copy of a tab in conflict, cleaned from $from", async ({ cleanup }) => {
+  it.each(entryPoints)("Leaves one copy of a tab in conflict, cleaned from $from", async ({ cleanup }) => {
     onCleanup();
     await backendRemovesS1();
     await w.conflict("s1", "foo.ts");
@@ -167,7 +169,7 @@ describe("Cleaning up a merged session keeps unsaved text", () => {
     await expectOneCopyAndPrunedTabs();
   });
 
-  it.each(entryPoints)("copies nothing when the backend refuses the cleanup from $from", async ({ cleanup }) => {
+  it.each(entryPoints)("Leaves one copy of a tab in conflict: none when the backend refuses the cleanup from $from", async ({ cleanup }) => {
     const atCleanup = onCleanup("the worktree has uncommitted changes");
     await w.conflict("s1", "foo.ts");
 
@@ -210,7 +212,7 @@ describe("Closing a tab whose save never returns", () => {
     await w.answer(true);
     expect(w.isOpen("s1", "foo.ts")).toBe(false);
 
-    const toasts = fake.toasts.length;
+    const toasts = fakeToast.raised.length;
     gate.release();
     await w.tick(10_000);
 
@@ -218,7 +220,7 @@ describe("Closing a tab whose save never returns", () => {
     expect(w.dialog()).toBeNull();
     expect(fake.called("save_file_if_unchanged")).toHaveLength(1);
     expect(fake.copies).toEqual([]);
-    expect(fake.toasts).toHaveLength(toasts);
+    expect(fakeToast.raised).toHaveLength(toasts);
   });
 
   it("shows one dialog for two close requests", async () => {
@@ -274,7 +276,7 @@ describe("A recovery copy retried at exit", () => {
     expect(end.copies.map((c) => [c.content, c.announcedAt])).toEqual([["A EDITX", null]]);
 
     await w.dispose();
-    fake.toasts.length = 0;
+    resetFakeToast();
     w = await launch();
     await w.mountApp();
 

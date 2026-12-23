@@ -1,6 +1,7 @@
-import { beforeAll, vi } from "vitest";
+import { beforeAll, beforeEach, vi } from "vitest";
 import { createElement } from "react";
 import { fake } from "./fakeFileBackend";
+import { resetFakeToast } from "./fakeToast";
 
 vi.mock("@/lib/tauri", async () => {
   const { fake: backend } = await import("./fakeFileBackend");
@@ -24,10 +25,7 @@ vi.mock("@tauri-apps/api/event", async () => {
   };
 });
 
-vi.mock("sileo", async () => {
-  const { fake: backend } = await import("./fakeFileBackend");
-  return { sileo: backend.sileo, Toaster: () => null };
-});
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 vi.mock("@tauri-apps/api/window", async () => {
   const { fake: backend } = await import("./fakeFileBackend");
@@ -69,6 +67,8 @@ vi.mock("@/components/terminal/terminalService", () => ({ destroy: () => {} }));
 vi.mock("@/components/layout/Workspace", () => ({ Workspace: () => createElement("div") }));
 vi.mock("@/components/worktree/WorktreeGate", () => ({ WorktreeGate: () => null }));
 vi.mock("@/components/setup/HooksSetupDialog", () => ({ HooksSetupDialog: () => null }));
+
+beforeEach(resetFakeToast);
 
 // The first import of the app tree takes longer than the default hook timeout on a loaded machine.
 beforeAll(async () => {

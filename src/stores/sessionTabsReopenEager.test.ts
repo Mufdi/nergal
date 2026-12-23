@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn((_opts?: unknown) => `toast-${Math.random()}`),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const destroyMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: destroyMock }));
 
 import type { PaneLayout } from "@/lib/paneLayout";
@@ -23,6 +16,7 @@ import {
   undoSessionCloseAction,
 } from "./sessionTabs";
 import { paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 const TTL_MS = 5_000;
 const CAPACITY = 4;
@@ -46,7 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   destroyMock.mockClear();
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(configAtom, { ...appStore.get(configAtom), keymap_overrides: {} });
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(sessionTabIdsAtom, []);
@@ -72,7 +66,7 @@ describe("eager drop of a pending close when the session reappears", () => {
     appStore.set(sessionTabIdsAtom, (prev) => [...prev, "s2"]);
 
     expect(pendingIds()).not.toContain("s2");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith(toastId);
+    expect(fakeToast.dismissed).toContain(toastId);
     vi.advanceTimersByTime(10_000);
     expect(destroyMock).not.toHaveBeenCalledWith("s2");
   });
@@ -83,7 +77,7 @@ describe("eager drop of a pending close when the session reappears", () => {
     appStore.set(paneLayoutAtom, layout(["s1", "s2"], 1));
 
     expect(pendingIds()).not.toContain("s2");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith(toastId);
+    expect(fakeToast.dismissed).toContain(toastId);
     vi.advanceTimersByTime(10_000);
     expect(destroyMock).not.toHaveBeenCalledWith("s2");
   });
@@ -105,7 +99,7 @@ describe("eager drop through the real open paths", () => {
     appStore.set(openSessionAction, { sessionId: "s2", placement: "focused", capacity: CAPACITY });
 
     expect(pendingIds()).not.toContain("s2");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith(toastId);
+    expect(fakeToast.dismissed).toContain(toastId);
     vi.advanceTimersByTime(10_000);
     expect(destroyMock).not.toHaveBeenCalledWith("s2");
   });
@@ -118,7 +112,7 @@ describe("eager drop through the real open paths", () => {
 
     expect(sessionsOf()).toContain("s2");
     expect(pendingIds()).not.toContain("s2");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith(toastId);
+    expect(fakeToast.dismissed).toContain(toastId);
     vi.advanceTimersByTime(10_000);
     expect(destroyMock).not.toHaveBeenCalledWith("s2");
   });
@@ -153,7 +147,7 @@ describe("closing a session again while its first close is still pending", () =>
     appStore.set(softCloseSessionAction, "s1");
 
     expect(pendingIds().filter((id) => id === "s1")).toHaveLength(1);
-    expect(sileoMock.dismiss).toHaveBeenCalledWith(firstToast);
+    expect(fakeToast.dismissed).toContain(firstToast);
 
     vi.advanceTimersByTime(3_000);
     expect(destroyMock).not.toHaveBeenCalled();
@@ -166,9 +160,8 @@ describe("closing a session again while its first close is still pending", () =>
 
 describe("undo toast label", () => {
   const undoTitle = () => {
-    const calls = sileoMock.action.mock.calls;
-    const opts = calls[calls.length - 1][0] as { button: { title: string } };
-    return opts.button.title;
+    const actions = fakeToast.raised.filter((toast) => toast.action);
+    return actions[actions.length - 1]?.action?.label;
   };
 
   it("shows the default reopen-tab shortcut", () => {

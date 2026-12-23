@@ -8,8 +8,8 @@
          external self-hosted stylesheet), NOT inline here. An inline style
          element makes Tauri stamp a nonce into the served CSP style-src,
          which per spec voids the unsafe-inline the CSP intentionally grants,
-         silently blocking every runtime-injected stylesheet (Sileo toasts,
-         CodeMirror StyleModule). Keeping this file free of inline style
+         silently blocking every runtime-injected stylesheet (CodeMirror
+         StyleModule). Keeping this file free of inline style
          elements preserves effective unsafe-inline for library styles. -->
   </head>
   <body>

@@ -27,7 +27,6 @@ import {
   browserWebviewSupportedAtom,
   localhostPortsAtom,
 } from "@/stores/browser";
-import { sileo } from "sileo";
 import { invoke } from "@/lib/tauri";
 import { agentAccessFailureNotice, type AgentAccessAction } from "@/lib/agentAccessFailure";
 import { indicatorView } from "@/lib/browser/agentIndicator";
@@ -39,6 +38,7 @@ import {
   stopAgentAction,
 } from "@/stores/browserAgent";
 import { appStore } from "@/stores/jotaiStore";
+import { toastsAtom } from "@/stores/toast";
 import { Switch } from "@/components/ui/switch";
 import { normalizeUrlInput } from "@/lib/browser/urlInput";
 import { visiblePorts } from "@/lib/browser/portsList";
@@ -345,7 +345,8 @@ export function BrowserToolbar({ sessionId, inputRef }: Props) {
 }
 
 function reportAgentFailure(action: AgentAccessAction, error: unknown): void {
-  sileo.error({ ...agentAccessFailureNotice(action, error), fill: "#171717" });
+  const { title, description } = agentAccessFailureNotice(action, error);
+  appStore.set(toastsAtom, { message: title, description, type: "error" });
 }
 
 /// Returns the port number iff the URL is a localhost (or 127.0.0.1) URL,

@@ -10,10 +10,6 @@
 @import "@fontsource/space-mono/400.css";
 @import "@fontsource/space-mono/700.css";
 @import "@fontsource/unifrakturcook/700.css";
-/* Bundle Sileo's stylesheet into the external `'self'` CSS instead of relying
-   on its runtime __insertCSS injection, which the webview CSP blocks (no
-   nonce). Keeps toasts styled independently of the `'unsafe-inline'` grant. */
-@import "sileo/styles.css";
 
 /* Ioskeley Mono Term — self-hosted (OFL-1.1, see assets/fonts/IoskeleyMono-OFL.txt).
    Free Berkeley Mono lookalike built from Iosevka; the Term cut fixes box-drawing
@@ -77,12 +73,6 @@
   --sidebar-accent-foreground: #ededef;
   --sidebar-border: rgba(255, 255, 255, 0.06);
   --sidebar-ring: #f97316;
-
-  --sileo-state-success: oklch(0.65 0.2 145);
-  --sileo-state-error: oklch(0.6 0.24 25);
-  --sileo-state-warning: oklch(0.75 0.18 60);
-  --sileo-state-info: oklch(0.7 0.15 50);
-  --sileo-state-action: oklch(0.7 0.18 50);
 
   /* Terminal surfaces — track the active theme so the canvas matches the rest
      of the workspace. Tooltips stay dark across all themes for legibility
@@ -1272,4 +1262,30 @@ body {
 }
 [data-panel][data-pane-fullscreen="shown"] {
   flex-grow: 1 !important;
+}
+
+/* Keyframes, not transitions: two-frame transitions do not animate in WebKitGTK. No translate, which
+   would open a scrollbar in the toast list for the length of the animation. */
+@media (prefers-reduced-motion: no-preference) {
+  .nergal-toast {
+    animation: nergal-toast-in 160ms ease-out;
+  }
+
+  .nergal-toast[data-ending-style] {
+    animation: nergal-toast-out 120ms ease-in forwards;
+  }
+}
+
+@keyframes nergal-toast-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes nergal-toast-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }

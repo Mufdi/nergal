@@ -140,7 +140,6 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
         entry.outcome === "refused"
           ? {
               id: AGENT_TOAST_ID,
-              literalTitle: true,
               message: `Agent refused: ${entry.command}`,
               description: `${entry.caller_label}${entry.error_reason ? ` (${entry.error_reason})` : ""}`,
               type: "info",
@@ -148,7 +147,6 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
             }
           : {
               id: AGENT_TOAST_ID,
-              literalTitle: true,
               message: `Agent: ${entry.command}`,
               description: entry.caller_label,
               type: entry.outcome === "error" ? "error" : "info",
@@ -162,7 +160,6 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
     await listen<SwitchChangedEvent>("ctl:switch-changed", (event) => {
       store.set(toastsAtom, {
         id: AGENT_TOAST_ID,
-        literalTitle: true,
         message: switchChangedMessage(event),
         description: `by ${event.caller_label}`,
         type: "info",
@@ -175,7 +172,6 @@ export async function setupAgentActivityListeners(store: Store): Promise<Unliste
     await listen<CtlNotice>("ctl:notice", (notice) => {
       store.set(toastsAtom, {
         id: AGENT_TOAST_ID,
-        literalTitle: true,
         message: "An agent denied a worktree request that is not its own",
         description: `${notice.caller_label} denied request ${notice.request_id} of session ${notice.requester}`,
         type: "info",

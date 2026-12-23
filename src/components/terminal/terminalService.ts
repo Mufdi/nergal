@@ -946,6 +946,10 @@ export function dropShellEntry(sessionId: string, shellId: string): void {
   if (activeIds.get("quake") === key) activeIds.set("quake", null);
 }
 
+export function hasActiveTerminal(): boolean {
+  return activeEntry("center") !== undefined;
+}
+
 export function fitActive(region: Region): void {
   const entry = activeEntry(region);
   if (!entry) return;

@@ -7,7 +7,7 @@ import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
 import { StatusBar } from "./StatusBar";
-import { Toaster } from "sileo";
+import { Toaster } from "@/components/ui/toaster";
 import { TERMINAL_FULLSCREEN_CLASS } from "./terminalFullscreenClass";
 import { TerminalManager } from "@/components/terminal/TerminalManager";
 import { QuakeTerminal } from "@/components/quake/QuakeTerminal";

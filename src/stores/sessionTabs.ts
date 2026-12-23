@@ -1,11 +1,10 @@
 import { atom } from "jotai";
 import { createElement, useEffect, useState } from "react";
-import { sileo } from "sileo";
 import { activeSessionIdAtom, paneLayoutAtom, sessionTabIdsAtom, workspacesAtom } from "./workspace";
 import { paneIndexOf, sessionPaneCount } from "@/lib/paneLayout";
 import { removeSessionsFromPanesAction, reopenPaneAction } from "./panes";
 import { appStore } from "./jotaiStore";
-import { pushNotificationAction } from "./notifications";
+import { dismissToast, toastsAtom } from "./toast";
 import * as terminalService from "@/components/terminal/terminalService";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
@@ -17,29 +16,33 @@ const SOFT_CLOSE_TTL_MS = 5_000;
 
 export const REOPEN_TAB_DEFAULT_KEYS = "ctrl+shift+t";
 
-/// Live countdown shown inside the soft-close toast. Keeps its own interval
-/// so the parent toast doesn't need to re-render — the React element
-/// captured by sileo as `description` mounts once and ticks itself. Cleans
-/// up the interval on unmount (toast dismiss / undo / TTL expire). Built
-/// with `createElement` because this file is .ts (not .tsx) — moving it to
-/// .tsx would force a cascade of import-path updates for one tiny widget.
+/// Live countdown of an Undo toast. It ticks itself so the toast is not replaced each second.
+/// Built with `createElement` because moving this file to .tsx would force import-path updates.
 export function CountdownLabel({ sessionName, deadline }: { sessionName: string; deadline: number }) {
   const [now, setNow] = useState(() => Date.now());
+  // Said once: the ticking number is hidden so a screen reader does not announce every second.
+  const [total] = useState(() => Math.ceil((deadline - Date.now()) / 1000));
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, []);
   const remainingMs = Math.max(0, deadline - now);
   const seconds = Math.ceil(remainingMs / 1000);
+  const lead = `"${sessionName}" — undo within `;
   return createElement(
     "span",
     null,
-    `"${sessionName}" — undo within `,
     createElement(
       "span",
-      { style: { fontVariantNumeric: "tabular-nums", fontWeight: 600 } },
-      `${seconds}s`,
+      { "aria-hidden": true },
+      lead,
+      createElement(
+        "span",
+        { style: { fontVariantNumeric: "tabular-nums", fontWeight: 600 } },
+        `${seconds}s`,
+      ),
     ),
+    createElement("span", { className: "sr-only" }, `${lead}${total} seconds`),
   );
 }
 
@@ -132,24 +135,18 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
   const sessionName = findSessionName(sessionId);
   const deadline = Date.now() + SOFT_CLOSE_TTL_MS;
   const undoKeys = get(configAtom).keymap_overrides?.["reopen-tab"] || REOPEN_TAB_DEFAULT_KEYS;
-  const toastId = sileo.action({
-    title: "Session closed",
+  const replaced = get(pendingSessionClosesAtom).find((p) => p.sessionId === sessionId);
+  if (replaced) dismissToast(replaced.toastId);
+  const toastId = set(toastsAtom, {
+    message: "Session closed",
     description: createElement(CountdownLabel, { sessionName, deadline }),
-    duration: SOFT_CLOSE_TTL_MS,
-    fill: "#171717",
-    button: {
-      title: `Undo (${keysLabel(undoKeys)})`,
+    historyDescription: sessionName,
+    type: "info",
+    duration: null,
+    action: {
+      label: `Undo (${keysLabel(undoKeys)})`,
       onClick: () => appStore.set(undoSessionCloseAction, sessionId),
     },
-  });
-
-  // The sileo toast carries the live countdown + Undo, so it can't route
-  // through toastsAtom — mirror a static entry into the notification history
-  // separately so a closed session is re-findable there.
-  set(pushNotificationAction, {
-    message: "Session closed",
-    description: sessionName,
-    type: "info",
   });
 
   set(pendingSessionClosesAtom, (prev) => [
@@ -189,7 +186,7 @@ export const undoSessionCloseAction = atom(null, (get, set, sessionId?: string) 
   if (!target) return;
 
   clearTimerFor(target.sessionId);
-  sileo.dismiss(target.toastId);
+  dismissToast(target.toastId);
 
   set(sessionTabIdsAtom, (prev) => {
     if (prev.includes(target.sessionId)) return prev;
@@ -226,7 +223,7 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
   const reopened =
     get(sessionTabIdsAtom).includes(sessionId) || paneIndexOf(get(paneLayoutAtom), sessionId) >= 0;
   if (reopened) {
-    sileo.dismiss(entry.toastId);
+    dismissToast(entry.toastId);
     set(pendingSessionClosesAtom, pending.filter((p) => p.sessionId !== sessionId));
     return;
   }
@@ -242,6 +239,7 @@ export const finalizeSessionCloseAction = atom(null, (get, set, sessionId: strin
     return;
   }
 
+  dismissToast(entry.toastId);
   terminalService.destroy(sessionId);
   set(pruneSessionStateAction, sessionId);
   set(pruneConflictSessionAction, sessionId);
@@ -266,7 +264,7 @@ function dropReopenedCloses(): void {
   if (reopened.length === 0) return;
   for (const p of reopened) {
     clearTimerFor(p.sessionId);
-    sileo.dismiss(p.toastId);
+    dismissToast(p.toastId);
   }
   appStore.set(
     pendingSessionClosesAtom,

@@ -6,7 +6,7 @@ TBD - created by archiving change obsidian-bridge. Update Purpose after archive.
 ### Requirement: Vault search modal
 The system SHALL provide a modal UI dedicated to vault-scoped search, opened by the global shortcut `Ctrl+Alt+V`. The modal MUST: (a) show a single search input with the scope chip locked to "Vault", (b) render results as a list of cards with title, one-line snippet, and an action row, (c) support keyboard navigation (↑/↓ to move selection, Enter to invoke the default action, Esc to close).
 
-The modal SHALL be gated by `obsidianEnabledAtom`. When invoked without a vault, the shortcut handler SHALL surface a Sileo toast pointing at Settings instead of opening the modal.
+The modal SHALL be gated by `obsidianEnabledAtom`. When invoked without a vault, the shortcut handler SHALL surface a toast pointing at Settings instead of opening the modal.
 
 #### Scenario: Open and run query
 
@@ -20,7 +20,7 @@ The modal SHALL be gated by `obsidianEnabledAtom`. When invoked without a vault,
 
 - **WHEN** `Ctrl+Alt+V` is pressed and `vault_root` is null
 - **THEN** the modal SHALL NOT open
-- **AND** a Sileo toast SHALL surface "Configure Settings → Obsidian Integration"
+- **AND** a toast SHALL surface "Configure Settings → Obsidian Integration"
 
 #### Scenario: Empty query state
 
@@ -50,7 +50,7 @@ Each hit in the modal SHALL expose three actions:
 #### Scenario: Send to agent with no active session
 
 - **WHEN** the user invokes "Send to agent" with no active session
-- **THEN** the action SHALL no-op with a Sileo toast "Open a session first"
+- **THEN** the action SHALL no-op with a toast "Open a session first"
 
 ### Requirement: `@@` mention picker in text inputs
 In every multi-line text input that the user uses to compose context (scratchpad editor, plan annotation comment input, message-to-agent overlay), typing the literal token `@@` SHALL open an inline floating picker anchored to the caret. The picker SHALL query the search engine with `scopes: [Vault], titles_only: true, max_results: 8, text: <chars typed after @@>`. The picker SHALL update on every keystroke with a 50 ms debounce.

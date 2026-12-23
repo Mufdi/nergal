@@ -152,7 +152,7 @@ export function GitFullView() {
 
   if (conflictsZen && sessionId) {
     return (
-      <div className="fixed inset-0 z-40 flex overflow-hidden" role="dialog" aria-label="Conflict resolution full view">
+      <div className="fixed inset-0 z-40 flex overflow-hidden" role="dialog" data-zen-view aria-label="Conflict resolution full view">
         <div className="absolute inset-0 bg-background/60 nergal-blur-md" onClick={closeAll} />
         <div className="relative z-10 flex min-w-0 flex-1 flex-col m-3 overflow-hidden rounded-lg bg-card/95 border-2 border-border">
           <ConflictsPanel sessionId={sessionId} inZen onToggleZen={closeAll} />
@@ -163,7 +163,7 @@ export function GitFullView() {
 
   if (prZen) {
     return (
-      <div className="fixed inset-0 z-40 flex overflow-hidden" role="dialog" aria-label={`PR #${prZen.prNumber} full view`}>
+      <div className="fixed inset-0 z-40 flex overflow-hidden" role="dialog" data-zen-view aria-label={`PR #${prZen.prNumber} full view`}>
         <div className="absolute inset-0 bg-background/60 nergal-blur-md" onClick={closeAll} />
 
         {/* Viewer */}
@@ -197,6 +197,7 @@ export function GitFullView() {
     <div
       className="fixed inset-0 z-40 flex overflow-hidden"
       role="dialog"
+      data-zen-view
       aria-label="Git full diff review"
     >
       {/* Blur backdrop */}

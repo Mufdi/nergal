@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const destroyMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: destroyMock }));
 
 import type { PaneLayout } from "@/lib/paneLayout";
@@ -21,6 +14,7 @@ import {
   undoSessionCloseAction,
 } from "./sessionTabs";
 import { activeSessionIdAtom, paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 const TTL_MS = 5_000;
 const probeAtom = sessionScopedMapAtom<string>();
@@ -39,7 +33,7 @@ const pendingIds = () => appStore.get(pendingSessionClosesAtom).map((p) => p.ses
 beforeEach(() => {
   vi.useFakeTimers();
   destroyMock.mockClear();
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(sessionTabIdsAtom, []);
   appStore.set(pendingSessionClosesAtom, []);
@@ -69,7 +63,7 @@ describe("finalize of a soft close whose session was reopened", () => {
     expect(appStore.get(sessionTabIdsAtom)).toContain("s2");
     expect(pendingIds()).not.toContain("s2");
     expect(appStore.get(probeAtom).s2).toBe("keep");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith("toast-id");
+    expect(fakeToast.dismissed).toContain(fakeToast.raised[0].id);
   });
 
   it("keeps a session reopened only in a pane", () => {
@@ -120,7 +114,7 @@ describe("undo of a soft close whose session was already reopened", () => {
 
     expect(sessionsOf()).toEqual(["s1", "s2"]);
     expect(pendingIds()).not.toContain("s2");
-    expect(sileoMock.dismiss).toHaveBeenCalledWith("toast-id");
+    expect(fakeToast.dismissed).toContain(fakeToast.raised[0].id);
 
     vi.advanceTimersByTime(TTL_MS + 1);
     expect(destroyMock).not.toHaveBeenCalledWith("s2");

@@ -7,7 +7,7 @@ edition = "2024"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# Without `unstable` tauri attaches a resize handler that aborts the app once the host is
+# `unstable` keeps tauri's undecorated resize handler off the main webview, whose host is
 # wrapped for browser pages (docs/architecture.md, "Tauri upgrades: browser pages").
 tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-shell = "2"
@@ -25,7 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive"] }
 tauri-plugin-dialog = "2.7"
-rusqlite = { version = "0.34", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"

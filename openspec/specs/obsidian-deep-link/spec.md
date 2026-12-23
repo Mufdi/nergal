@@ -21,7 +21,7 @@ The system SHALL expose this outbound navigation as: (a) a context-menu entry "O
 - **WHEN** the file panel row is at `/tmp/somefile.md` and the vault is `/home/user/Obsidian`
 - **AND** the user invokes "Open in Obsidian"
 - **THEN** the helper SHALL return an error
-- **AND** a Sileo toast SHALL surface "File is outside the configured vault"
+- **AND** a toast SHALL surface "File is outside the configured vault"
 
 #### Scenario: Shortcut with no focused file
 
@@ -54,7 +54,7 @@ The frontend router SHALL handle the following actions, dispatched on incoming `
 - `nergal://open-file?workspace=<workspace id>&path=<relative path>&line=<optional integer>` — switches to the workspace, opens the file in the right panel, scrolls to the line if provided.
 - `nergal://open-workspace?path=<abs path>` — opens or creates the workspace at the given path.
 
-Unknown actions SHALL produce a Sileo toast "Unknown nergal:// action: …" and SHALL NOT crash the router.
+Unknown actions SHALL produce a toast "Unknown nergal:// action: …" and SHALL NOT crash the router.
 
 #### Scenario: New session action with prompt
 
@@ -73,6 +73,6 @@ Unknown actions SHALL produce a Sileo toast "Unknown nergal:// action: …" and 
 #### Scenario: Unknown action
 
 - **WHEN** `nergal://teleport?destination=mars` is received
-- **THEN** the router SHALL emit a Sileo toast "Unknown nergal:// action: teleport"
+- **THEN** the router SHALL emit a toast "Unknown nergal:// action: teleport"
 - **AND** SHALL NOT throw
 

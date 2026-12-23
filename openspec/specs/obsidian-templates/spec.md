@@ -66,7 +66,7 @@ If no session is active, the command SHALL be visible but disabled (greyed out, 
 
 - **WHEN** the user invokes a template command with no active session
 - **THEN** the command SHALL no-op
-- **AND** a Sileo toast SHALL surface "Select an active session to send a template"
+- **AND** a toast SHALL surface "Select an active session to send a template"
 
 #### Scenario: Templates path unset
 

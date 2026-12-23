@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: vi.fn() }));
 
 import { appStore } from "./jotaiStore";
@@ -21,6 +14,7 @@ import {
   type Session,
   type Workspace,
 } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 const GRACE_AND_SLACK_MS = 7_000;
 const REFUSAL = "The last repo-root session of a workspace cannot be deleted";
@@ -56,7 +50,7 @@ describe("a delete the backend refuses", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     invokeMock.mockReset();
-    Object.values(sileoMock).forEach((fn) => fn.mockClear());
+    resetFakeToast();
     appStore.set(workspacesAtom, [workspace([a, b, c])]);
     appStore.set(sessionTabIdsAtom, ["pd-a", "pd-b", "pd-c"]);
     appStore.set(activeSessionIdAtom, "pd-b");
@@ -79,9 +73,9 @@ describe("a delete the backend refuses", () => {
     expect(ids).toEqual(["pd-a", "pd-b", "pd-c"]);
     expect(appStore.get(sessionTabIdsAtom)).toEqual(["pd-a", "pd-b", "pd-c"]);
     expect(appStore.get(activeSessionIdAtom)).toBe("pd-b");
-    expect(sileoMock.error).toHaveBeenCalledTimes(1);
-    expect(sileoMock.error).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Could not delete session", description: REFUSAL }),
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(1);
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "error", message: "Could not delete session", description: REFUSAL }),
     );
   });
 
@@ -97,6 +91,6 @@ describe("a delete the backend refuses", () => {
     expect(ids).toEqual(["pd-a", "pd-b", "pd-c"]);
     expect(appStore.get(sessionTabIdsAtom)).toEqual(["pd-a", "pd-b", "pd-c"]);
     expect(appStore.get(activeSessionIdAtom)).toBe("pd-b");
-    expect(sileoMock.error).toHaveBeenCalledTimes(1);
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(1);
   });
 });

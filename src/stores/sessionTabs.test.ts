@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: vi.fn() }));
 
 import type { PaneLayout } from "@/lib/paneLayout";
@@ -19,6 +12,7 @@ import {
   undoSessionCloseAction,
 } from "./sessionTabs";
 import { activeSessionIdAtom, paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { resetFakeToast } from "@/test/fakeToast";
 
 function layout(ids: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -46,7 +40,7 @@ const focusedIndex = () => appStore.get(paneLayoutAtom).focusedIndex;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   appStore.set(paneLayoutAtom, layout([null]));
   appStore.set(sessionTabIdsAtom, []);
   appStore.set(pendingSessionClosesAtom, []);

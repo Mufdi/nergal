@@ -180,6 +180,7 @@ export function CommandPalette() {
   return (
     <div
       data-nergal-overlay=""
+      data-command-palette=""
       className="fixed inset-0 z-50 flex justify-center pt-[20vh]"
       onClick={() => {
         setOpen(false);

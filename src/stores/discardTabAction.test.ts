@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn(), listen: () => Promise.resolve(() => {}) }));
-vi.mock("sileo", () => ({
-  sileo: { action: vi.fn(), dismiss: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import { appStore } from "./jotaiStore";
 import { activeSessionIdAtom } from "./workspace";

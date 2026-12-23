@@ -168,9 +168,12 @@ export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]
   // never automatic, so a running agent isn't surprised mid-turn.
   unlisteners.push(
     await listen<PinnedNoteChangedPayload>("vault:pinned-note-changed", (payload) => {
-      // Route through toastsAtom (not sileo directly) so it also lands in the
+      // Route through toastsAtom so it also lands in the
       // notification history — an action toast the user may want to re-find.
       store.set(toastsAtom, {
+        // Replaced on each change: an agent rewriting a note must not stack toasts over the ones
+        // that hold unsaved text.
+        id: `pinned-note:${payload.session_id}:${payload.path}`,
         message: "Pinned note updated",
         description: `${noteName(payload.path)} changed in Obsidian.`,
         type: "info",

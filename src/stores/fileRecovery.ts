@@ -9,14 +9,14 @@ export interface RecoveryItem {
 }
 
 let recovered: string[] = [];
+/// Every text the exit still has to save.
 const failed = new Map<string, RecoveryItem>();
+/// The ones the error toast lists. Closing it empties this and never `failed`.
+const offered = new Set<string>();
+let failedToastOpen = false;
 
-function fileName(path: string): string {
-  return path.split(/[/\\]/).pop() ?? path;
-}
-
-function summarize(paths: string[]): string {
-  return paths.length === 1 ? fileName(paths[0]) : `${paths.length} files`;
+function listPaths(paths: string[]): string {
+  return paths.length === 1 ? paths[0] : `${paths.length} files: ${paths.join(", ")}`;
 }
 
 export function announceRecovered(paths: string[]): void {
@@ -24,11 +24,13 @@ export function announceRecovered(paths: string[]): void {
   recovered = [...recovered, ...paths];
   appStore.set(toastsAtom, {
     id: "recovery-saved",
-    message: `Unsaved text recovered: ${summarize(recovered)}`,
-    description: recovered.join(", "),
+    message: "Unsaved text recovered",
+    description: listPaths(recovered),
     type: "info",
     duration: null,
-    literalTitle: true,
+    onClose: () => {
+      recovered = [];
+    },
     action: {
       label: "Show copy",
       onClick: () => {
@@ -64,30 +66,48 @@ export function failedCopies(): [string, RecoveryItem][] {
 
 export function dropFailedCopy(key: string): void {
   failed.delete(key);
+  offered.delete(key);
 }
 
 export function addFailedCopies(items: [string, RecoveryItem][]): void {
   if (items.length === 0) return;
-  for (const [key, item] of items) failed.set(key, item);
+  for (const [key, item] of items) {
+    failed.set(key, item);
+    offered.add(key);
+  }
   showFailed();
 }
 
+function offeredCopies(): [string, RecoveryItem][] {
+  return failedCopies().filter(([key]) => offered.has(key));
+}
+
 function showFailed(): void {
-  if (failed.size === 0) return;
-  const paths = [...failed.values()].map((item) => item.path);
+  const paths = offeredCopies().map(([, item]) => item.path);
+  if (paths.length === 0) return;
+  failedToastOpen = true;
   appStore.set(toastsAtom, {
     id: "recovery-failed",
-    message: `Could not save a recovery copy: ${summarize(paths)}`,
-    description: paths.join(", "),
+    message: "Could not save a recovery copy",
+    description: listPaths(paths),
     type: "error",
     duration: null,
-    literalTitle: true,
-    action: { label: "Copy text", onClick: () => void copyFailedText() },
+    onClose: () => {
+      failedToastOpen = false;
+      offered.clear();
+    },
+    action: {
+      label: "Copy text",
+      onClick: () => {
+        failedToastOpen = false;
+        void copyFailedText();
+      },
+    },
   });
 }
 
 async function copyFailedText(): Promise<void> {
-  const items = failedCopies();
+  const items = offeredCopies();
   if (items.length === 0) return;
   const text =
     items.length === 1
@@ -96,8 +116,10 @@ async function copyFailedText(): Promise<void> {
   try {
     await invoke("terminal_clipboard_write", { text });
     for (const [key, item] of items) {
-      if (failed.get(key) === item) failed.delete(key);
+      if (failed.get(key) === item) dropFailedCopy(key);
     }
+    // Open again only if a copy failed during the write: its list still names the copied files.
+    if (failedToastOpen) showFailed();
     appStore.set(toastsAtom, { message: "Copied", type: "success", skipHistory: true });
   } catch (err) {
     console.error("[recovery] copy to clipboard failed:", err);

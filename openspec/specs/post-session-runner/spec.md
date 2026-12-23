@@ -81,7 +81,7 @@ The helper SHALL NOT wait for the child. It SHALL return immediately after spawn
 - **AND** SHALL NOT be killed by the parent's exit
 
 ### Requirement: Recovery on next launch
-On Nergal startup, after `reconcile_worktrees` runs, the system SHALL list pending markers and count those older than 10 minutes. If any are present, the system SHALL spawn the runner detached and emit a Sileo toast to the frontend "Caught up on N pending session snapshots" once the recovery completes.
+On Nergal startup, after `reconcile_worktrees` runs, the system SHALL list pending markers and count those older than 10 minutes. If any are present, the system SHALL spawn the runner detached and emit a toast to the frontend "Caught up on N pending session snapshots" once the recovery completes.
 
 If the recovery run fails (logged in `~/.config/nergal/logs/post-session.log`), the system SHALL emit a louder toast pointing at the log path.
 
@@ -101,7 +101,7 @@ If the recovery run fails (logged in `~/.config/nergal/logs/post-session.log`), 
 ### Requirement: Runner failure surfaces to user
 The runner SHALL log every step to `~/.config/nergal/logs/post-session.log` (rotative: 5 MB max, 3 generations retained). Failures (filesystem errors, panic, invalid markers) SHALL be logged with stack traces.
 
-When Nergal next launches, the system SHALL inspect the tail of the log. If the most recent run ended with `ERROR`, the system SHALL surface a non-dismissive Sileo toast "Last session snapshot failed — see <log path>".
+When Nergal next launches, the system SHALL inspect the tail of the log. If the most recent run ended with `ERROR`, the system SHALL surface a non-dismissive toast "Last session snapshot failed — see <log path>".
 
 #### Scenario: Successful runner is silent
 

@@ -5,7 +5,7 @@ vi.mock("@/lib/tauri", () => ({
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: { action: vi.fn(), dismiss: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import { notificationHandlers } from "@/lib/ctl/notificationHandlers";
 import { appStore } from "@/stores/jotaiStore";

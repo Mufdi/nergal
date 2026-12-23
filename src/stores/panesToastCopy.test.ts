@@ -1,14 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: vi.fn() }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/lib/paneLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/paneLayout")>()),
   MIN_PANE_COLS: 72,
@@ -18,9 +11,10 @@ import { appStore } from "./jotaiStore";
 import { openInNewPaneAction } from "./panes";
 import { PANES_PANEL_KEY, rightPanelCollapsedMapAtom } from "./panelCollapse";
 import { paneLayoutAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 beforeEach(() => {
-  sileoMock.info.mockClear();
+  resetFakeToast();
   appStore.set(rightPanelCollapsedMapAtom, {});
   appStore.set(paneLayoutAtom, {
     panes: [
@@ -35,15 +29,16 @@ beforeEach(() => {
 describe("no-room toast", () => {
   it("states the minimum from MIN_PANE_COLS", () => {
     appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
-    expect(sileoMock.info).toHaveBeenCalledWith(
-      expect.objectContaining({ description: expect.stringContaining("72 columns") }),
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "info", description: expect.stringContaining("72 columns") }),
     );
   });
 
   it("offers closing a pane or widening the window when the right panel is hidden", () => {
     appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
-    expect(sileoMock.info).toHaveBeenCalledWith(
+    expect(fakeToast.raised).toContainEqual(
       expect.objectContaining({
+        type: "info",
         description: "Each pane needs at least 72 columns. Close a pane or widen the window.",
       }),
     );
@@ -52,8 +47,9 @@ describe("no-room toast", () => {
   it("uses the same copy when the right panel is open", () => {
     appStore.set(rightPanelCollapsedMapAtom, { [PANES_PANEL_KEY]: false });
     appStore.set(openInNewPaneAction, { sessionId: "s3", capacity: 2 });
-    expect(sileoMock.info).toHaveBeenCalledWith(
+    expect(fakeToast.raised).toContainEqual(
       expect.objectContaining({
+        type: "info",
         description: "Each pane needs at least 72 columns. Close a pane or widen the window.",
       }),
     );

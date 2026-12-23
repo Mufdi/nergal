@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: vi.fn() }));
 
 import { appStore } from "./jotaiStore";
@@ -21,6 +14,7 @@ import {
   type Session,
   type Workspace,
 } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 const GRACE_AND_SLACK_MS = 7_000;
 const REFUSAL = "could not remove worktree dir /repo/.worktrees/nergal/s1: docker failed";
@@ -59,7 +53,7 @@ describe("a delete_workspace the backend refuses", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     invokeMock.mockReset();
-    Object.values(sileoMock).forEach((fn) => fn.mockClear());
+    resetFakeToast();
     appStore.set(workspacesAtom, [first, target, neighbor]);
     appStore.set(sessionTabIdsAtom, ["pw-other", "pw-s1", "pw-s2"]);
     appStore.set(activeSessionIdAtom, "pw-s1");
@@ -82,9 +76,9 @@ describe("a delete_workspace the backend refuses", () => {
     expect(workspaces.map((w) => w.id)).toEqual(["pw-first", "pw-target", "pw-neighbor"]);
     expect(workspaces[1].sessions.map((s) => s.id)).toEqual(["pw-s1", "pw-s2"]);
     expect(appStore.get(sessionTabIdsAtom)).toEqual(["pw-other", "pw-s1", "pw-s2"]);
-    expect(sileoMock.error).toHaveBeenCalledTimes(1);
-    expect(sileoMock.error).toHaveBeenCalledWith(
-      expect.objectContaining({ description: REFUSAL }),
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(1);
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "error", description: REFUSAL }),
     );
   });
 
@@ -101,7 +95,7 @@ describe("a delete_workspace the backend refuses", () => {
     const workspaces = appStore.get(workspacesAtom);
     expect(workspaces[1].sessions.map((s) => s.id)).toEqual(["pw-s2"]);
     expect(appStore.get(sessionTabIdsAtom)).toEqual(["pw-other", "pw-s2"]);
-    expect(sileoMock.error).toHaveBeenCalledTimes(1);
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(1);
   });
 
   it("reinserts the workspace at its original index when reloading also fails", async () => {
@@ -115,9 +109,9 @@ describe("a delete_workspace the backend refuses", () => {
     const workspaces = appStore.get(workspacesAtom);
     expect(workspaces.map((w) => w.id)).toEqual(["pw-first", "pw-target", "pw-neighbor"]);
     expect(appStore.get(sessionTabIdsAtom)).toEqual(["pw-other", "pw-s1", "pw-s2"]);
-    expect(sileoMock.error).toHaveBeenCalledTimes(1);
-    expect(sileoMock.error).toHaveBeenCalledWith(
-      expect.objectContaining({ description: REFUSAL }),
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(1);
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "error", description: REFUSAL }),
     );
   });
 
@@ -130,6 +124,6 @@ describe("a delete_workspace the backend refuses", () => {
     await deleteTargetAndRunPastGrace();
 
     expect(appStore.get(workspacesAtom).map((w) => w.id)).toEqual(["pw-first", "pw-neighbor"]);
-    expect(sileoMock.error).not.toHaveBeenCalled();
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(0);
   });
 });

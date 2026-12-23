@@ -1,6 +1,5 @@
 import { atom } from "jotai";
 import { createElement } from "react";
-import { sileo } from "sileo";
 import {
   workspacesAtom,
   activeSessionIdAtom,
@@ -10,14 +9,14 @@ import {
   type Workspace,
 } from "./workspace";
 import { appStore } from "./jotaiStore";
-import { CountdownLabel } from "./sessionTabs";
+import { CountdownLabel, endPendingClosesAction } from "./sessionTabs";
 import { reopenPaneAction, removeSessionsFromPanesAction } from "./panes";
 import { paneIndexOf, sessionPaneCount, type PaneLayout } from "@/lib/paneLayout";
 import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
-import { toastsAtom } from "./toast";
+import { dismissToast, toastsAtom } from "./toast";
 import { copyFilesBeforePrune } from "@/lib/fileWork";
 import { confirm as swalConfirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
@@ -136,7 +135,7 @@ export function noticeToast(notice: CleanupNotice): {
 }
 
 function tooLateToast(): void {
-  sileo.error({ title: "Too late", description: "Already deleted.", fill: "#171717" });
+  appStore.set(toastsAtom, { message: "Too late", description: "Already deleted.", type: "error" });
 }
 
 interface PaneSlot {
@@ -187,6 +186,9 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   const wasActive = get(activeSessionIdAtom) === session.id;
   const paneSlot = paneSlotOf(get(paneLayoutAtom), session.id);
   const wsId = ws.id;
+  // A pending close would offer an Undo for a session this delete removes, and destroy its terminal
+  // while the delete can still be undone.
+  set(endPendingClosesAction, [session.id]);
 
   set(workspacesAtom, (prev) =>
     prev.map((w) => ({ ...w, sessions: w.sessions.filter((s) => s.id !== session.id) })),
@@ -196,15 +198,15 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
   if (wasActive && !closedPane) set(activeSessionIdAtom, null);
 
   const deadline = Date.now() + DELETE_GRACE_MS;
-  const toastId = sileo.action({
-    title: "Session deleted",
+  const toastId = set(toastsAtom, {
+    message: "Session deleted",
     description: createElement(CountdownLabel, { sessionName: session.name, deadline }),
-    duration: DELETE_GRACE_MS,
-    fill: "#171717",
-    button: {
-      title: "Undo",
+    historyDescription: session.name,
+    type: "info",
+    duration: null,
+    action: {
+      label: "Undo",
       onClick: () => {
-        sileo.dismiss(toastId);
         if (!cancelTimer(session.id)) {
           tooLateToast();
           return;
@@ -227,7 +229,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
 
   const finalize = async () => {
     pending.delete(session.id);
-    sileo.dismiss(toastId);
+    dismissToast(toastId);
     const copying = copyFilesBeforePrune([session.id]);
     if (copying) await copying;
     terminalService.destroy(session.id);
@@ -299,21 +301,23 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
   const layoutBefore = get(paneLayoutAtom);
   const paneSlots = [...sessionIds].flatMap((id) => paneSlotOf(layoutBefore, id) ?? []);
 
+  set(endPendingClosesAction, [...sessionIds]);
+
   set(workspacesAtom, (prev) => prev.filter((w) => w.id !== workspace.id));
   set(sessionTabIdsAtom, (prev) => prev.filter((id) => !sessionIds.has(id)));
   const closedPane = set(removeSessionsFromPanesAction, [...sessionIds]);
   if (activeInWs && !closedPane) set(activeSessionIdAtom, null);
 
   const deadline = Date.now() + DELETE_GRACE_MS;
-  const toastId = sileo.action({
-    title: "Workspace removed",
+  const toastId = set(toastsAtom, {
+    message: "Workspace removed",
     description: createElement(CountdownLabel, { sessionName: workspace.name, deadline }),
-    duration: DELETE_GRACE_MS,
-    fill: "#171717",
-    button: {
-      title: "Undo",
+    historyDescription: workspace.name,
+    type: "info",
+    duration: null,
+    action: {
+      label: "Undo",
       onClick: () => {
-        sileo.dismiss(toastId);
         if (!cancelTimer(workspace.id)) {
           tooLateToast();
           return;
@@ -335,7 +339,7 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
 
   const finalize = async () => {
     pending.delete(workspace.id);
-    sileo.dismiss(toastId);
+    dismissToast(toastId);
     const copying = copyFilesBeforePrune([...sessionIds]);
     if (copying) await copying;
     for (const id of sessionIds) {

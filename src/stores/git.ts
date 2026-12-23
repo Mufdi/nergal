@@ -7,7 +7,9 @@ import {
   type Workspace,
 } from "./workspace";
 import { removeSessionsFromPanesAction } from "./panes";
+import { endPendingClosesAction } from "./sessionTabs";
 import { toastsAtom } from "./toast";
+import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
 import { pruneSessionStateAction, sessionScopedMapAtom } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
@@ -342,6 +344,7 @@ export const transitionAfterCleanupAction = atom(
   async (get, set, params: TransitionAfterCleanupParams) => {
     const { deletedSessionId, workspaceId, warnings, archivedPlansPath, keepFocus } = params;
 
+    set(endPendingClosesAction, [deletedSessionId]);
     set(sessionTabIdsAtom, (prev) => prev.filter((id) => id !== deletedSessionId));
     const hadMultiplePanes = get(sessionPaneCountAtom) >= 2;
     set(removeSessionsFromPanesAction, [deletedSessionId]);
@@ -395,6 +398,7 @@ export const transitionAfterCleanupAction = atom(
     }
 
     await copyFilesBeforePrune([deletedSessionId]);
+    terminalService.destroy(deletedSessionId);
     set(pruneSessionStateAction, deletedSessionId);
     set(pruneConflictSessionAction, deletedSessionId);
   },

@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const terminalMock = vi.hoisted(() => ({
   focusActive: vi.fn(),
   hasTerminal: vi.fn(() => true),
@@ -22,7 +15,7 @@ vi.mock("@/lib/tauri", () => ({
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => terminalMock);
 vi.mock("@/components/terminal/paneRoom", () => ({ measurePaneCapacity: () => 3 }));
 
@@ -32,6 +25,7 @@ import { appStore } from "./jotaiStore";
 import { setShellDisposer } from "./shellPanes";
 import { focusZoneAtom, shortcutRegistryAtom, type FocusZone } from "./shortcuts";
 import { paneLayoutAtom, sessionTabIdsAtom } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function layout(specs: (string | null)[], focusedIndex = 0): PaneLayout {
   return {
@@ -80,7 +74,7 @@ const shellsOf = () => current().panes.map((p) => p.shellId ?? null);
 const disposer = vi.fn();
 
 beforeEach(() => {
-  Object.values(sileoMock).forEach((fn) => fn.mockClear());
+  resetFakeToast();
   Object.values(terminalMock).forEach((fn) => "mockClear" in fn && fn.mockClear());
   disposer.mockClear();
   invokeMock.mockReset();
@@ -134,7 +128,7 @@ describe("close shortcuts on a focused shell pane", () => {
   function expectShellClosed() {
     expect(sessionsOf()).toEqual(["s1"]);
     expect(shellsOf()).toEqual([null]);
-    expect(sileoMock.action).not.toHaveBeenCalled();
+    expect(fakeToast.raised.filter((toast) => toast.action)).toHaveLength(0);
     expect(disposer).toHaveBeenCalledTimes(1);
     expect(invokeMock).toHaveBeenCalledWith("kill_aux_shell", { sessionId: "free", shellId: "x1" });
     expect(terminalMock.focusActive).toHaveBeenCalled();
@@ -165,7 +159,7 @@ describe("close shortcuts on a focused shell pane", () => {
 
     press("close-tab");
 
-    expect(sileoMock.action).toHaveBeenCalledTimes(1);
+    expect(fakeToast.raised.filter((toast) => toast.action)).toHaveLength(1);
     expect(shellsOf()).toContain("x1");
     expect(disposer).not.toHaveBeenCalled();
   });

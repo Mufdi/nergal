@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({ invoke: invokeMock }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: vi.fn() }));
 
 import { appStore } from "./jotaiStore";
@@ -21,6 +14,7 @@ import {
   type Session,
   type Workspace,
 } from "./workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 const GRACE_AND_SLACK_MS = 7_000;
 const RESTORE = "deleted; restore with git branch nergal/x abc1234";
@@ -60,7 +54,7 @@ describe("a successful session delete that returns notices", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     invokeMock.mockReset();
-    Object.values(sileoMock).forEach((fn) => fn.mockClear());
+    resetFakeToast();
     appStore.set(workspacesAtom, [workspace]);
     appStore.set(sessionTabIdsAtom, ["pdn-a"]);
     appStore.set(activeSessionIdAtom, "pdn-a");
@@ -79,10 +73,10 @@ describe("a successful session delete that returns notices", () => {
     appStore.set(deleteSessionWithGraceAction, target);
     await vi.advanceTimersByTimeAsync(GRACE_AND_SLACK_MS);
 
-    expect(sileoMock.info).toHaveBeenCalledTimes(1);
-    expect(sileoMock.info).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Branch deleted", description: RESTORE }),
+    expect(fakeToast.raised.filter((toast) => toast.type === "info" && !toast.action)).toHaveLength(1);
+    expect(fakeToast.raised).toContainEqual(
+      expect.objectContaining({ type: "info", message: "Branch deleted", description: RESTORE }),
     );
-    expect(sileoMock.error).not.toHaveBeenCalled();
+    expect(fakeToast.raised.filter((toast) => toast.type === "error" && !toast.action)).toHaveLength(0);
   });
 });

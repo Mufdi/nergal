@@ -10,7 +10,7 @@ The system SHALL treat `vault_root` as the master switch for every Obsidian-touc
 
 - **WHEN** the user opens a workspace whose `obsidian_config` row has `vault_root = NULL` and no global TOML overrides it
 - **THEN** the "Open in Obsidian" buttons SHALL NOT appear in file panel, OpenSpec viewer, or plan panel
-- **AND** the keyboard shortcuts `ctrl+alt+q`, `ctrl+alt+v`, `ctrl+shift+v` SHALL surface a Sileo toast "Configure Settings → Obsidian Integration" instead of triggering the action
+- **AND** the keyboard shortcuts `ctrl+alt+q`, `ctrl+alt+v`, `ctrl+shift+v` SHALL surface a toast "Configure Settings → Obsidian Integration" instead of triggering the action
 - **AND** the wikilink remark plugin SHALL no-op (no AST rewrites)
 
 #### Scenario: Workspace with vault_root set

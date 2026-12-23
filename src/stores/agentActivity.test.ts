@@ -6,7 +6,6 @@ const { listeners, toasts } = vi.hoisted(() => ({
     id?: string;
     message: string;
     description?: string;
-    literalTitle?: boolean;
     action?: { label: string; onClick: () => void };
   }>,
 }));
@@ -84,7 +83,7 @@ describe("agent activity listeners", () => {
     listeners.get("ctl:activity")?.(entry(2, { command: "keymap.reset-all" }));
     listeners.get("ctl:activity")?.(entry(3, { outcome: "refused", error_reason: "not_settable", caller_label: "title-check" }));
 
-    expect(toasts.map((t) => t.literalTitle)).toEqual([true, true]);
+    expect(toasts.map((t) => t.message)).toEqual(["Agent: keymap.reset-all", "Agent refused: theme.set"]);
   });
 
   it("a switch change toasts the switch that changed", () => {

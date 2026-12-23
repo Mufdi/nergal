@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+* Changed toasts: a toast without an id no longer replaces the previous one, and titles show as written, without automatic capitals
+
+### Changed
+
+* Changed every toast to show its action and a close button without hover, with keyboard access through `F6`, `Tab` and `Escape`
+* Changed Undo toasts to stay until the session or workspace is destroyed or restored
+* Changed recovery toasts to fixed titles, with the file list below; closing one resets the list
+
 ## v0.5.0 — 2026-10-04
 
 **macOS and Windows builds are experimental and won't be updated.** This release attaches macOS (Apple Silicon, `.dmg`) and Windows (`.msi` / `-setup.exe`) bundles for the first time. They build and pass CI, but they were never validated on a real machine, ship unsigned (Gatekeeper / SmartScreen will warn), and won't receive fixes: Nergal's development stays focused on Linux and Claude Code.

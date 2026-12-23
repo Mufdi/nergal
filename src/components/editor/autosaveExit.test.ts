@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { launch, type World } from "@/test/autosaveMocks";
 import { fake } from "@/test/fakeFileBackend";
+import { fakeToast, pressToastAction, resetFakeToast } from "@/test/fakeToast";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const CHANGED = "This file changed on disk. Autosave is paused.";
@@ -19,15 +20,15 @@ afterEach(async () => {
 
 async function nextLaunch(): Promise<void> {
   await w.dispose();
-  fake.toasts.length = 0;
+  resetFakeToast();
   w = await launch();
   await w.mountApp();
 }
 
-const recoveredToasts = () => fake.toasts.filter((t) => t.id === "recovery-saved");
+const recoveredToasts = () => fakeToast.raised.filter((t) => t.id === "recovery-saved");
 const toastText = (id: string) => {
   const toast = w.lastToast(id);
-  return `${toast?.title ?? ""}\n${toast?.description ?? ""}`;
+  return `${toast?.message ?? ""}\n${toast?.description ?? ""}`;
 };
 const copyTexts = () => fake.copies.map((c) => c.content).sort();
 
@@ -95,7 +96,7 @@ describe("The app saves or copies pending text before it ends", () => {
     await nextLaunch();
 
     expect(recoveredToasts()).toHaveLength(1);
-    expect(toastText("recovery-saved")).toContain("Unsaved text recovered");
+    expect(w.lastToast("recovery-saved")?.message).toBe("Unsaved text recovered");
     expect(toastText("recovery-saved")).toContain("foo.ts");
     expect(w.lastToast("recovery-saved")?.duration).toBeNull();
     expect(fake.copies).toHaveLength(1);
@@ -210,7 +211,7 @@ describe("A closed session leaves a copy of unsaved text", () => {
     await w.tick(1000);
 
     expect(copyTexts()).toEqual(["A EDITX"]);
-    expect(toastText("recovery-saved")).toContain("Unsaved text recovered");
+    expect(w.lastToast("recovery-saved")?.message).toBe("Unsaved text recovered");
     expect(toastText("recovery-saved")).toContain("foo.ts");
     expect(fake.copies[0].announcedAt).not.toBeNull();
   });
@@ -239,7 +240,8 @@ describe("A closed session leaves a copy of unsaved text", () => {
     await w.tick(5000);
 
     expect(fake.copies).toHaveLength(2);
-    expect(toastText("recovery-saved")).toContain("2");
+    expect(w.lastToast("recovery-saved")?.message).toBe("Unsaved text recovered");
+    expect(w.lastToast("recovery-saved")?.description).toMatch(/^2 files: .*a\.ts.*b\.ts/);
   });
 
   it("A recovery copy that fails offers the text", async () => {
@@ -251,10 +253,10 @@ describe("A closed session leaves a copy of unsaved text", () => {
     await w.tick(7000);
 
     expect(fake.called("delete_session")).toHaveLength(1);
-    expect(toastText("recovery-failed")).toContain("Could not save a recovery copy");
+    expect(w.lastToast("recovery-failed")?.message).toBe("Could not save a recovery copy");
     expect(toastText("recovery-failed")).toContain("foo.ts");
-    expect(w.lastToast("recovery-failed")?.button?.title).toBe("Copy text");
-    await w.run(() => w.lastToast("recovery-failed")?.button?.onClick());
+    expect(w.lastToast("recovery-failed")?.action?.label).toBe("Copy text");
+    await w.run(() => pressToastAction("recovery-failed"));
     expect(fake.clipboard).toEqual(["A EDITX"]);
   });
 
@@ -269,11 +271,13 @@ describe("A closed session leaves a copy of unsaved text", () => {
     await w.tick(7000);
     await w.tick(10_000);
 
-    expect(fake.toasts.some((t) => t.title === "Branch deleted")).toBe(true);
-    expect(toastText("recovery-failed")).toContain("2");
+    expect(fakeToast.raised.some((t) => t.message === "Branch deleted")).toBe(true);
+    expect(w.lastToast("recovery-failed")?.message).toBe("Could not save a recovery copy");
+    expect(w.lastToast("recovery-failed")?.description).toMatch(/^2 files: /);
+    expect(fakeToast.live.map((t) => t.id)).toContain("recovery-failed");
     expect(w.lastToast("recovery-failed")?.duration).toBeNull();
-    expect(fake.dismissed).not.toContain("recovery-failed");
-    await w.run(() => w.lastToast("recovery-failed")?.button?.onClick());
+    expect(fakeToast.dismissed).not.toContain("recovery-failed");
+    await w.run(() => pressToastAction("recovery-failed"));
     expect(fake.clipboard).toHaveLength(1);
     expect(fake.clipboard[0]).toMatch(/a\.ts[^\n]*\nTA/);
     expect(fake.clipboard[0]).toMatch(/b\.ts[^\n]*\nTB/);
@@ -282,15 +286,15 @@ describe("A closed session leaves a copy of unsaved text", () => {
 
 describe("Recovered copies are announced at launch", () => {
   it.each([
-    { copies: ["page.html"], shown: "page.html" },
-    { copies: ["page.html", "other.ts"], shown: "2" },
+    { copies: ["page.html"], shown: "/work/proj/page.html" },
+    { copies: ["page.html", "other.ts"], shown: "2 files: " },
   ])("Show copy opens the folder: toast shows $shown", async ({ copies, shown }) => {
     for (const path of copies) seedCopy(path, null);
     await w.mountApp();
     expect(toastText("recovery-saved")).toContain(shown);
-    expect(w.lastToast("recovery-saved")?.button?.title).toBe("Show copy");
+    expect(w.lastToast("recovery-saved")?.action?.label).toBe("Show copy");
 
-    await w.run(() => w.lastToast("recovery-saved")?.button?.onClick());
+    await w.run(() => pressToastAction("recovery-saved"));
 
     expect(fake.called("open_recovery_folder")).toHaveLength(1);
     expect(fake.opened).toEqual([]);

@@ -112,6 +112,18 @@ reports the chord through the GTK key filter; the chrome goes through
 with one browser tab the chords cycle the right-panel tabs as before, and a
 click on another panel tab leaves the browser from any tab count.
 
+### Toasts: `F6`
+
+While at least one toast shows, bare `F6` moves the keyboard to the toast
+region instead of reaching the terminal; with no toast, or with a modifier, the
+terminal gets it. It is not a registry entry: a user binding on `F6` wins
+outside the region. `F6` inside a native browser page does nothing, and so does
+`F6` while a modal dialog or the command palette is open.
+
+While the focus is on a toast only the toast keys work (see
+`docs/patterns.md` §17). No shortcut runs there, the chord in an `Undo (…)`
+label included: use it from outside the region, or press the button.
+
 ## Mode-independent exceptions
 
 Four chord groups stay fixed regardless of `keyboard_ownership` — they aren't

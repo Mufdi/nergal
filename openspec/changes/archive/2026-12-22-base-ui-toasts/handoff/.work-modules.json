@@ -1,0 +1,55 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "critical",
+  "spec_target": "toast-notifications, tab-system",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-721",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "library": "Base UI Toast replaces Sileo in the v0.6.0 release (user, 2026-12-22)",
+    "dependencies": "sileo and motion leave the dependencies (user, 2026-12-22)",
+    "testing": "Every necessary test is made (user, 2026-12-22)",
+    "consistency": "Nothing is left inconsistent (user, 2026-12-22)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-22T21:16:40-03:00",
+      "type": "validated",
+      "note": "iprev APPROVED round 5"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-22T23:27:20",
+      "iprev_rounds": 5,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 2,
+        "medium": 3,
+        "low": 1
+      },
+      "iprev_final_verdict": "APPROVED",
+      "important_findings": {
+        "adversarial": 3,
+        "security": 1,
+        "verify": 0,
+        "frontend": 3
+      },
+      "plan_covered_no": 4,
+      "walk_rounds": 4,
+      "walk_defects": 0,
+      "red_conflicts": 2,
+      "gate_failures": 0,
+      "mutation_survivors": 0,
+      "notes": "adversarial full input (4th of the trial). plan_covered_no counts adversarial and security. red_conflicts are the two test rulings in evidence.md. One walk press on a toast under a dialog accepted. No mutation run."
+    }
+  ]
+}

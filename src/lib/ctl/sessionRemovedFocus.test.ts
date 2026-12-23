@@ -1,23 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 vi.mock("@/lib/tauri", () => ({
   invoke: invokeMock,
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 
 import { ctlHandlers } from "@/lib/ctl/handlers";
 import { appStore } from "@/stores/jotaiStore";
 import { activeSessionIdAtom, type Session, type Workspace } from "@/stores/workspace";
+import { fakeToast, resetFakeToast } from "@/test/fakeToast";
 
 function session(id: string, updatedAt: number): Session {
   return {
@@ -42,13 +36,14 @@ const remaining: Workspace = {
   is_git: true,
 };
 
-const successCall = () => sileoMock.success.mock.calls[0]?.[0] as { description: string };
+const successCall = () =>
+  fakeToast.raised.find((toast) => toast.type === "success") as { description: string };
 
 describe("session.removed", () => {
   beforeEach(() => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue([remaining]);
-    Object.values(sileoMock).forEach((fn) => fn.mockClear());
+    resetFakeToast();
   });
 
   it("does not move the focus when the removed session was not the focused one", async () => {

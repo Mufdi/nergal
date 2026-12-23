@@ -641,6 +641,7 @@ the uppercase section-caps used for dividers elsewhere.
 | `transition-transform` | default | Chevron rotation |
 | Dialog open/close | 100 ms | `fade + zoom-95` |
 | Tooltip open/close | 150 ms (base-ui default) | `fade + zoom-95` |
+| `nergal-toast-in` / `-out` | 160 / 120 ms 1× | Toast entry and exit, `fade + scale` |
 | `session-thinking` | 1.6 s ∞ | Opacity pulse |
 | `session-working` | 0.8 s ∞ | Orbital ring |
 | `session-attention` | 1.2 s ∞ | Ripple |
@@ -738,12 +739,24 @@ next time the relevant component is added or revised. Don't add ad-hoc fixes.
 Surface should use the popover pattern (§3.9): `rounded-md border border-border
 bg-card shadow-lg`. Item active state: `bg-secondary text-foreground`.
 
-### 7.3 No shared `Toast` system
+### 7.3 Toasts (settled)
 
-Currently using `sileo` (`Toaster` + `toastsAtom`) — it works but isn't part
-of the documented system. Either codify `sileo` as the official toast pattern
-in this file (with surface tokens listed) or migrate to a custom wrapper. Pick
-one before adding the next toast use-case.
+One facade (`stores/toast.ts`, `toastsAtom`) and one region
+(`ui/toaster.tsx`), built on the `@base-ui/react` Toast parts. Nothing else
+imports the library. Behaviour and keyboard rules live in
+[`patterns.md`](./patterns.md) §17.
+
+| Part | Style |
+|------|-------|
+| Region | fixed `bottom-3`, `w-88`, `right-3` (`left-3` while a browser page is visible), `z-50`, scrolls past the window height |
+| Toast | `bg-popover`, `border-border`, `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
+| Icon | `size-3.5`: success `text-green-500`, error `text-destructive`, info `text-primary` |
+| Title / description | `text-xs font-medium` as written / `text-[11px] text-popover-foreground/75`, both wrap anywhere; a description scrolls past 8 lines |
+| Action, close | always visible; bordered `text-[11px]` button and an `XIcon` button (24 px hit area, `text-popover-foreground/75`); error toasts also say `Error:` to screen readers |
+| Focus ring | `focus:ring-2 focus:ring-inset focus:ring-ring` |
+
+**Motion**: `nergal-toast-in` 160 ms and `nergal-toast-out` 120 ms keyframes
+(opacity + scale), both off under `prefers-reduced-motion`.
 
 ### 7.4 Empty-state size inconsistency
 
@@ -809,13 +822,12 @@ Component primitives and their role in the system:
 
 | Library | Used for | File |
 |---------|----------|------|
-| `@base-ui/react` | All headless interactive primitives | dialog/tabs/tooltip/scroll-area/separator/input/button/badge |
+| `@base-ui/react` | All headless interactive primitives | dialog/tabs/tooltip/scroll-area/separator/input/button/badge/toast |
 | `tailwindcss@4` + `tw-animate-css` | Styling, animations | `globals.css` |
 | `class-variance-authority` | Variant systems for Button/Badge/Tabs | inside each `ui/*.tsx` |
 | `react-resizable-panels` | Workspace 3-panel layout | `ui/resizable.tsx` |
 | `lucide-react` | All iconography | inline imports |
 | `@fontsource-variable/geist` | Typeface | `globals.css` |
-| `sileo` | Toasts (see §7.3) | `Workspace.tsx` |
 | `web-highlighter` | Plan annotations | `plan/AnnotatableMarkdownView.tsx` |
 
 When adding a new primitive type, prefer `@base-ui/react` first — every

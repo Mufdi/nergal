@@ -24,7 +24,8 @@ import {
 } from "@/stores/rightPanel";
 import { softCloseSessionAction, undoSessionCloseAction } from "@/stores/sessionTabs";
 import { activeSessionIdAtom, sessionTabIdsAtom, workspacesAtom, type Session, type Workspace } from "@/stores/workspace";
-import { fake, type Toast } from "./fakeFileBackend";
+import { fake } from "./fakeFileBackend";
+import { fakeToast, type RaisedToast } from "./fakeToast";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -249,7 +250,7 @@ export function createWorld() {
       await act(async () => fake.emit("app:before-restart", null));
       await tick(6000);
     },
-    lastToast: (id: string): Toast | undefined => fake.toasts.filter((t) => t.id === id).pop(),
+    lastToast: (id: string): RaisedToast | undefined => fakeToast.raised.filter((t) => t.id === id).pop(),
     async dispose(): Promise<void> {
       for (const { root, host } of roots.splice(0)) {
         await act(async () => root.unmount());

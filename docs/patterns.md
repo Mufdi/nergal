@@ -64,6 +64,9 @@ chords call the browser atom actions; the rest are replayed as a `keydown` on
 `document.body`, so the dispatcher's `elementOf(e.target)` guards must hold for
 any target. See `docs/shortcuts.md` for the `Ctrl+Shift+R` shadow.
 
+**Toasts**: bare `F6` moves the keyboard to the toast region while a toast
+exists (§17). It is not a registry entry.
+
 **Palette-only** entries (`keys: ""`, e.g. provider-status) have no keyboard
 binding at all — reachable only from the command palette. The keymap editor
 shows them as a fifth group alongside the four layers above.
@@ -714,6 +717,36 @@ goes. Mark an overlay for that scan:
 
 Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
 `src/components/browser/useBrowserChildViews.ts` (the scan and the state push).
+
+---
+
+## 17. Toasts
+
+Raise through `toastsAtom` (`src/stores/toast.ts`); the write returns the id
+and `dismissToast(id)` closes it. Every toast is recorded in the notification
+history unless it sets `skipHistory`; a description that is not a string needs
+`historyDescription`.
+
+- **Lifetime**: 6 s by default, `duration: null` until closed. A toast that
+  tracks an app action (Undo) is until-closed, and the app dismisses it.
+- **Limit**: at most 3 toasts without an action and with a finite duration. The
+  others are never pushed out.
+- **Replacement**: only a toast with the same `id` is replaced, in place.
+- **`onClose`** runs on every close except the action button and a replacement.
+- **Focus**: raising a toast never moves it. A pointer press anywhere in the
+  region keeps the focus where it was.
+- **Keyboard**: `F6` enters the region while a toast exists and no modal dialog
+  or command palette is open (zen full views count as non-modal). `Tab` walks
+  newest first, `Esc` closes the focused toast. `F6`, `Shift+Tab` from the first toast, `Tab` past
+  the last button, `Esc` on the region and closing the focused toast give the
+  keyboard back to where it was, else to the focused terminal.
+- **Long descriptions**: with the focus on a toast or its buttons, `↑/↓` and
+  `PageUp/PageDown` scroll that toast's description when it does not fit.
+- **Keys never leave the region**: `src/lib/toastKeyGuard.ts` stops every
+  `keydown` from a toast at window capture, so panel handlers need no check.
+
+A new app-level `keydown` listener must be registered at runtime (effects), not
+at import time, or it would run before the guard.
 
 ---
 

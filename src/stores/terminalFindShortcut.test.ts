@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const sileoMock = vi.hoisted(() => ({
-  action: vi.fn(() => "toast-id"),
-  dismiss: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-}));
 const invokeMock = vi.hoisted(() => vi.fn());
 const terminalMock = vi.hoisted(() => ({
   focusActive: vi.fn(),
@@ -23,7 +16,7 @@ vi.mock("@/lib/tauri", () => ({
   listen: () => Promise.resolve(() => {}),
   generateId: (prefix = "id") => `${prefix}-test`,
 }));
-vi.mock("sileo", () => ({ sileo: sileoMock }));
+vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 vi.mock("@/components/terminal/terminalService", () => terminalMock);
 vi.mock("@/components/terminal/paneRoom", () => ({
   measurePaneCapacity: () => 3,

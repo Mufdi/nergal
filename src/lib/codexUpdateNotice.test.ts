@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { sileo, Toaster } from "sileo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -11,14 +8,10 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 import { announceCodexUpdate } from "@/lib/codexUpdateNotice";
-import { appStore } from "@/stores/jotaiStore";
-import { toastsAtom, type Toast } from "@/stores/toast";
+import type { Toast } from "@/stores/toast";
+import { loadToastApp, settle, titles, unmountToasts, type ToastInput } from "@/test/toastHarness";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const emit = (toast: Toast) => appStore.set(toastsAtom, toast);
-
-const nergalUpdate: Toast = {
+const nergalUpdate: ToastInput = {
   message: "Update available",
   description: "Nergal v9.9.9 is out.",
   type: "info",
@@ -44,10 +37,10 @@ describe("announceCodexUpdate", () => {
           type: "info",
           message: "Codex update available",
           description: 'Codex v0.180.0 is out. Run "codex update" in a terminal.',
-          literalTitle: true,
         },
       ],
     ]);
+    expect(Object.keys(notify.mock.calls[0][0])).not.toContain("literalTitle");
   });
 
   it.each([
@@ -64,40 +57,30 @@ describe("announceCodexUpdate", () => {
 });
 
 describe("Both update toasts stay visible", () => {
-  let host: HTMLElement;
-  let root: Root;
-
-  const visibleTitles = () =>
-    Array.from(host.ownerDocument.querySelectorAll("[data-sileo-toast]"))
-      .filter((toast) => toast.getAttribute("data-exiting") !== "true")
-      .map((toast) => toast.querySelector('[data-layer="current"] [data-sileo-title]')?.textContent)
-      .sort();
-
-  beforeEach(async () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
     invoke.mockResolvedValue("0.180.0");
-    host = document.body.appendChild(document.createElement("div"));
-    root = createRoot(host);
-    await act(async () => root.render(createElement(Toaster)));
   });
 
   afterEach(async () => {
-    await act(async () => {
-      sileo.clear();
-      root.unmount();
-    });
-    host.remove();
+    await unmountToasts();
+    vi.useRealTimers();
   });
 
   it.each([
     ["Nergal answers first", true],
     ["Codex answers first", false],
   ])("when %s", async (_name, nergalFirst) => {
-    await act(async () => {
-      if (nergalFirst) emit(nergalUpdate);
-      await announceCodexUpdate(emit);
-      if (!nergalFirst) emit(nergalUpdate);
-    });
+    const app = await loadToastApp();
+    await app.show();
+    const raised: Promise<string>[] = [];
 
-    expect(visibleTitles()).toEqual(["Codex update available", "Update available"]);
+    if (nergalFirst) await app.raise(nergalUpdate);
+    await announceCodexUpdate((toast) => raised.push(app.raise(toast)));
+    await Promise.all(raised);
+    if (!nergalFirst) await app.raise(nergalUpdate);
+    await settle();
+
+    expect([...titles()].sort()).toEqual(["Codex update available", "Update available"]);
   });
 });

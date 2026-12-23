@@ -5,6 +5,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
 import { applyCachedTheme } from "@/lib/themes";
+import { installToastKeyGuard } from "@/lib/toastKeyGuard";
 import "./styles/globals.css";
 
 // data-theme drives both CSS tokens and the `dark:` Tailwind variant.
@@ -16,6 +17,7 @@ document.documentElement.classList.remove("dark");
 // authoritative value still arrives via configAtom in App.tsx and will
 // re-apply if it diverges from the cache.
 applyCachedTheme();
+installToastKeyGuard();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

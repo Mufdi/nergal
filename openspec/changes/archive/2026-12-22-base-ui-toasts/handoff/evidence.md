@@ -59,4 +59,16 @@ To check in review and walk: the test harness turns off library animations, so t
 
 - PASS: contrast of the description 8.1:1 in v1-dark and about 7.8:1 in the light theme, keyboard scroll of a long description, one Undo after close and delete, F6 and focus return, start and quit.
 - A second launch does not bring the first window to the front. Same result with the installed build from before this change (A/B with the same script): the window manager's focus-stealing prevention, already documented in the code. Not a regression.
-- Open until the installed build is checked: reduced motion (11.3), zen PR view (11.4), the Linear, ship and merge dialogs (11.7), desktop notification, `nergal://` link.
+
+## Check of the installed build (2026-12-22, same binary as the final build)
+
+| Item | Result | Seen |
+|---|---|---|
+| Reduced motion (11.3), isolated profile | PASS | with GTK animations off the toast enters and leaves in one frame; control with animations on: about 10 frames in and 8 out |
+| F6 in the zen PR view (11.4) | PASS | ring on the toast, F6 again gives the focus back, the view stays open |
+| F6, Tab, Tab, then Enter or Space with the Linear panel active (11.4) | PASS | View ran, the panel did not act |
+| Escape on a toast with the floating issue detail open (11.4) | PASS | the first Escape leaves the toast, the second closes the detail |
+| Ship, rename branch, Linear send and Linear close out dialogs (11.7) | PASS | open, Escape closes without action, focus back |
+| Linear duplicate picker (11.7) | PASS | rendered in a temporary test, because opening it in the app needs a real state change: Escape closes without a call and returns the focus, arrow and Enter pick the candidate |
+| Desktop notification, isolated profile | PASS | terminal notification from the quake shell reached the desktop bus |
+| `nergal://` link and single instance | PASS | the running window received the link and showed its toast; one process |

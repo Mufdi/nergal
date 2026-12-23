@@ -2,7 +2,7 @@
 
 ### Requirement: Every part of a toast is visible
 
-A toast SHALL show its title, its description, its action button and a close button labelled `Close notification` without hover or focus. The title SHALL show as written. Toasts SHALL list vertically, newest at the bottom. Each toast SHALL use the theme popover and border colors and an icon colored by type (success, error, info). The entry animation SHALL be at most 200 ms, and SHALL NOT play when the user prefers reduced motion.
+A toast SHALL show its title, its description, its action button and a close button labelled `Close notification` without hover or focus. The title SHALL show as written. An error toast SHALL also say `Error` to assistive technology, because its icon is the only visible sign. Toasts SHALL list vertically, newest at the bottom. Each toast SHALL use the theme popover and border colors and an icon colored by type (success, error, info). The entry animation SHALL be at most 200 ms, and SHALL NOT play when the user prefers reduced motion.
 
 #### Scenario: A toast shows title, description, action and close button
 
@@ -15,6 +15,12 @@ A toast SHALL show its title, its description, its action button and a close but
 - **GIVEN** no toast is showing
 - **WHEN** toasts with the titles `git init failed` and `agent-control.set` are raised
 - **THEN** the shown texts are exactly `git init failed` and `agent-control.set`
+
+#### Scenario: An error toast says so to assistive technology
+
+- **GIVEN** no toast is showing
+- **WHEN** an error toast and then an info toast are raised, both with the title `Agent: tab.focus`
+- **THEN** the text exposed by the first starts with `Error: ` and the text exposed by the second does not, and both titles are exactly `Agent: tab.focus`
 
 #### Scenario: The action button acts once and closes
 
@@ -186,7 +192,7 @@ Raising, replacing or removing a toast SHALL NOT move keyboard focus, also when 
 
 While a toast exists and no modal dialog is open, F6 without modifiers SHALL move focus to the toast region and SHALL NOT be sent to the terminal. The full views of zen mode are not modal dialogs, so F6 works in them. Forward Tab from the region SHALL reach every button of every showing toast, newest toast first. The newest toast SHALL be visible when the toasts exceed the window height. Escape on a focused toast SHALL close it. With no toast, or with a modifier, F6 SHALL go to the terminal. F6 with a modifier SHALL NOT move the focus from any place. While a modal dialog or the command palette is open, or when the last toast is already leaving, F6 SHALL do nothing to the toasts. F6 pressed inside a native browser page SHALL NOT reach the toasts.
 
-A key pressed while focus is inside the region SHALL act only on the toasts, whichever zone was active before. No panel, chip, dialog or global shortcut SHALL react to it.
+While focus is on a toast whose description is longer than its visible part, the up and down arrows, Page Up and Page Down SHALL scroll that description. A key pressed while focus is inside the region SHALL act only on the toasts, whichever zone was active before. No panel, chip, dialog or global shortcut SHALL react to it.
 
 #### Scenario: F6 from the terminal reaches the toasts
 
@@ -205,6 +211,12 @@ A key pressed while focus is inside the region SHALL act only on the toasts, whi
 - **GIVEN** the focus is on the toast region with 1 toast that has an action
 - **WHEN** the user presses Tab until the action button has focus, and then Escape
 - **THEN** the Tab key is not sent to the terminal and not swallowed, and Escape closes the toast without running the action
+
+#### Scenario: The arrows scroll a long description
+
+- **GIVEN** the focus is on a toast, or on its close button, whose description is 400 px tall with 120 px visible
+- **WHEN** the user presses the down arrow, then Page Down, then the up arrow
+- **THEN** the description moves down, further down, and then up, and with a description that fits, the keys move nothing in it and keep their default
 
 #### Scenario: Keys on a toast button do not reach the panel
 

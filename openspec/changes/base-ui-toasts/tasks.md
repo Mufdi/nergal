@@ -84,6 +84,9 @@ Existing autosave tests cover these. The test-writer owns those files and their 
 - [x] 12.8 Test (Red): "Cleaning up a closed session ends its close"
 - [x] 12.9 End the pending close and destroy the terminal in the merge cleanup; reword the swipe comment; separator before the toast section of `docs/patterns.md`
 
+- [x] 12.10 Test (Red): "An error toast says so to assistive technology", "The arrows scroll a long description"
+- [x] 12.11 Screen-reader prefix for error toasts; description scroll keys in the guard; description and close color with at least 4.5:1 in every theme; close button of 24 px without a layout change; `docs/design.md` and `docs/patterns.md`
+
 ## 11. Verification
 
 - [x] 11.1 `npx tsc --noEmit`, `pnpm test`, `pnpm build`

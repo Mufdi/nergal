@@ -65,3 +65,4 @@ b8adc8d64aa958af1c9d2cac6713f0692acdedb4  src/lib/toastKeyGuardReview.test.ts
 e4f811b33b82b01228b1aae90015bf5dd8c60694  src/stores/pinnedNoteToasts.test.ts
 c80279869c59d9078f8293c7d5bc0b07047d9e57  src/stores/cleanupPendingClose.test.ts
 ce336ca5959872677a2274e45dded266033e2955  src/stores/gitCleanupPanes.test.ts
+8c44f1701f279473cea085cb9491c058661675e1  src/components/ui/toasterFrontReview.test.ts

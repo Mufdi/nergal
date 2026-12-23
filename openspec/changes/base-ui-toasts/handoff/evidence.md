@@ -49,3 +49,8 @@ To check in review and walk: the test harness turns off library animations, so t
 
 - PASS, 5 nits. Fixed: the merge cleanup ends a pending close and destroys the terminal (before, the terminal of an open tab was never destroyed on that path); swipe comment; docs separator. Accepted: Undo of a delete keeps the terminal of a closed session alive (lossless by spec); a long description does not scroll by keyboard (the full text is in the history).
 - Ruling: `gitCleanupPanes.test.ts` got a mock of the terminal service, because the cleanup now calls it. No assertion changed.
+
+## Walk and frontend review (2026-12-22)
+
+- Walk on an isolated profile: 44 PASS, 1 FAIL accepted, 3 BLOCKED (zen PR view, desktop notification, single instance and link: checked on the installed build), 3 N/A. The accepted one: a press on a toast under an open dialog lands on the dialog backdrop and closes the dialog. The layering is the same as before the change (plan, "Region rendered in place"); noted on FRI-715.
+- Frontend review: FAIL, 3 Important and 3 nits. Fixed: contrast of the description and close button, keyboard scroll of a long description, `Error: ` for assistive technology, 24 px close target. Accepted: two color tokens of single themes.

@@ -14,6 +14,8 @@ const NATIVE_KEYS = new Set([
   "PageUp", "PageDown", "Home", "End",
 ]);
 
+const ARROW_SCROLL_PX = 32;
+
 let returnTarget: HTMLElement | null = null;
 let closingFocused = false;
 
@@ -58,6 +60,24 @@ function leavesRegion(event: KeyboardEvent, region: Element, target: Element): b
   return target === buttons[buttons.length - 1];
 }
 
+/// The focus sits on the toast or a button, never on the scroller, so the native keys would scroll
+/// the whole list instead.
+function scrollDescription(event: KeyboardEvent, target: Element): boolean {
+  if (isModified(event)) return false;
+  const description = target.closest(TOAST)?.querySelector<HTMLElement>("[data-toast-description]");
+  if (!description || description.scrollHeight <= description.clientHeight) return false;
+  const steps: Record<string, number> = {
+    ArrowUp: -ARROW_SCROLL_PX,
+    ArrowDown: ARROW_SCROLL_PX,
+    PageUp: -description.clientHeight,
+    PageDown: description.clientHeight,
+  };
+  const step = steps[event.code];
+  if (step === undefined) return false;
+  description.scrollTop += step;
+  return true;
+}
+
 function onKeyCapture(event: KeyboardEvent): void {
   const region = regionOf(event.target);
   if (!region) {
@@ -72,6 +92,10 @@ function onKeyCapture(event: KeyboardEvent): void {
     const id = target.closest<HTMLElement>(TOAST)?.dataset.toastId;
     if (id) dismissToast(id);
     else leaveToastRegion();
+    return;
+  }
+  if (scrollDescription(event, target)) {
+    event.preventDefault();
     return;
   }
   if (leavesRegion(event, region, target)) {

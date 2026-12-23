@@ -76,11 +76,14 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
             >
               <Icon className={cn("mt-px size-3.5 shrink-0", className)} />
               <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {/* The type icon is hidden from assistive technology and titles stay as written. */}
+                {toast.type === "error" && <span className="sr-only">Error: </span>}
                 <Toast.Title className="text-xs font-medium" />
                 {/* tabIndex keeps the scroller out of the Tab order in engines that would focus it. */}
                 <Toast.Description
                   tabIndex={-1}
-                  className="mt-0.5 max-h-[8lh] overflow-y-auto text-[11px] text-muted-foreground"
+                  data-toast-description
+                  className="mt-0.5 max-h-[8lh] overflow-y-auto text-[11px] text-popover-foreground/75"
                 />
                 <Toast.Action
                   data-toast-action
@@ -94,7 +97,7 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
                 aria-label="Close notification"
                 aria-hidden={false}
                 className={cn(
-                  "shrink-0 rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "-m-[3px] shrink-0 rounded-md p-[5px] text-popover-foreground/75 hover:bg-muted hover:text-foreground",
                   FOCUS_RING,
                 )}
               >

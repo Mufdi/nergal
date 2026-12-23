@@ -740,6 +740,8 @@ history unless it sets `skipHistory`; a description that is not a string needs
   newest first, `Esc` closes the focused toast. `F6`, `Shift+Tab` from the first toast, `Tab` past
   the last button, `Esc` on the region and closing the focused toast give the
   keyboard back to where it was, else to the focused terminal.
+- **Long descriptions**: with the focus on a toast or its buttons, `↑/↓` and
+  `PageUp/PageDown` scroll that toast's description when it does not fit.
 - **Keys never leave the region**: `src/lib/toastKeyGuard.ts` stops every
   `keydown` from a toast at window capture, so panel handlers need no check.
 

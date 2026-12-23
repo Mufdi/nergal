@@ -751,8 +751,8 @@ imports the library. Behaviour and keyboard rules live in
 | Region | fixed `bottom-3`, `w-88`, `right-3` (`left-3` while a browser page is visible), `z-50`, scrolls past the window height |
 | Toast | `bg-popover`, `border-border`, `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
 | Icon | `size-3.5`: success `text-green-500`, error `text-destructive`, info `text-primary` |
-| Title / description | `text-xs font-medium` as written / `text-[11px] text-muted-foreground`, both wrap anywhere; a description scrolls past 8 lines |
-| Action, close | always visible; bordered `text-[11px]` button and an `XIcon` button |
+| Title / description | `text-xs font-medium` as written / `text-[11px] text-popover-foreground/75`, both wrap anywhere; a description scrolls past 8 lines |
+| Action, close | always visible; bordered `text-[11px]` button and an `XIcon` button (24 px hit area, `text-popover-foreground/75`); error toasts also say `Error:` to screen readers |
 | Focus ring | `focus:ring-2 focus:ring-inset focus:ring-ring` |
 
 **Motion**: `nergal-toast-in` 160 ms and `nergal-toast-out` 120 ms keyframes

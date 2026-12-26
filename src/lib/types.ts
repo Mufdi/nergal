@@ -319,11 +319,8 @@ export type SessionPlansResponse =
 export interface ObsidianConfig {
   vault_root: string | null;
   vault_name: string | null;
-  session_log_path: string | null;
   quick_capture_path: string | null;
-  moc_path: string | null;
   templates_path: string | null;
-  backlinks_enabled: boolean;
   render_wikilinks: boolean;
   /** Vault-relative folder that scopes vault search + the @@ picker. Null/empty = whole vault. */
   search_subdir: string | null;

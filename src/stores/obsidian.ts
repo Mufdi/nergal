@@ -29,22 +29,11 @@ export interface ObsidianConfigChangedPayload {
   config: ResolvedObsidianConfig;
 }
 
-/// Startup outcome of the post-session bg runner (see post_session.rs).
-export interface PostSessionStartupPayload {
-  recovered: number;
-  last_run_failed: boolean;
-  bg_unavailable: boolean;
-  log_path: string;
-}
-
 export const obsidianDefaultConfig: ResolvedObsidianConfig = {
   vault_root: null,
   vault_name: null,
-  session_log_path: null,
   quick_capture_path: null,
-  moc_path: null,
   templates_path: null,
-  backlinks_enabled: false,
   render_wikilinks: true,
   search_subdir: null,
   default_pinned_note_paths: [],
@@ -72,11 +61,8 @@ export const obsidianDraftDirtyAtom = atom((get) => {
   return (
     draft.vault_root !== resolved.vault_root ||
     draft.vault_name !== resolved.vault_name ||
-    draft.session_log_path !== resolved.session_log_path ||
     draft.quick_capture_path !== resolved.quick_capture_path ||
-    draft.moc_path !== resolved.moc_path ||
     draft.templates_path !== resolved.templates_path ||
-    draft.backlinks_enabled !== resolved.backlinks_enabled ||
     draft.render_wikilinks !== resolved.render_wikilinks ||
     draft.search_subdir !== resolved.search_subdir ||
     JSON.stringify(draft.default_pinned_note_paths ?? []) !==
@@ -87,15 +73,6 @@ export const obsidianDraftDirtyAtom = atom((get) => {
 export const resetObsidianDraftAtom = atom(null, (get, set) => {
   set(obsidianDraftAtom, get(obsidianSettingsResolvedAtom) ?? obsidianDefaultConfig);
 });
-
-export interface BootstrapPromptState {
-  workspaceId: string;
-  workspaceName: string;
-  expectedPath: string;
-  inheritedVault?: boolean;
-}
-
-export const bootstrapPromptAtom = atom<BootstrapPromptState | null>(null);
 
 export const loadObsidianConfigAtom = atom(null, async (get, set) => {
   const ws = get(activeWorkspaceAtom);
@@ -197,28 +174,6 @@ export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]
           },
         },
       });
-    }),
-  );
-
-  unlisteners.push(
-    await listen<PostSessionStartupPayload>("post-session:startup", (payload) => {
-      // Recovery of orphaned markers runs silently — the count is internal
-      // plumbing (often stale sessions) with nothing actionable for the user.
-      // Only surface the two states that warrant action.
-      if (payload.last_run_failed) {
-        store.set(toastsAtom, {
-          message: "Last session snapshot failed",
-          description: `See ${payload.log_path}`,
-          type: "error",
-        });
-      }
-      if (payload.bg_unavailable) {
-        store.set(toastsAtom, {
-          message: "Background snapshots disabled",
-          description: "This host blocks detached processing; snapshots run inline on close.",
-          type: "error",
-        });
-      }
     }),
   );
 

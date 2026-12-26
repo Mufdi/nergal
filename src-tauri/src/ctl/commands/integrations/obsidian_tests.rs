@@ -91,24 +91,22 @@ async fn changing_the_vault_root_asks() {
 #[tokio::test]
 async fn the_dialog_details_list_the_path_fields() {
     let (ig, vault) = world();
-    let moc = vault.join("MOCs");
-    std::fs::create_dir_all(&moc).unwrap();
+    let templates = vault.join("Templates");
+    std::fs::create_dir_all(&templates).unwrap();
     ig.gf.deny();
 
-    config_set(&ig, json!({"moc_path": text(&moc)})).await;
+    config_set(&ig, json!({"templates_path": text(&templates)})).await;
 
     let shown = dialog_text(&ig);
     for field in [
         "vault_root",
-        "session_log_path",
         "quick_capture_path",
-        "moc_path",
         "templates_path",
         "search_subdir",
     ] {
         assert!(shown.contains(field), "the dialog lacks `{field}`: {shown}");
     }
-    assert!(shown.contains(&text(&moc)), "{shown}");
+    assert!(shown.contains(&text(&templates)), "{shown}");
 }
 
 #[tokio::test]
@@ -137,23 +135,23 @@ async fn config_set_merges() {
 }
 
 #[tokio::test]
-async fn a_session_log_path_outside_the_vault_is_refused() {
+async fn a_quick_capture_path_outside_the_vault_is_refused() {
     let (ig, vault) = world();
     let repo_file = ig.gf.root().join("repo-W1").join("CLAUDE.md");
     let before = stored(&ig, "W1").unwrap();
 
-    let out = config_set(&ig, json!({"session_log_path": text(&repo_file)})).await;
+    let out = config_set(&ig, json!({"quick_capture_path": text(&repo_file)})).await;
 
     assert_eq!(reason(&out), "path_denied", "{out}");
     assert!(
         out["error"]["message"]
             .to_string()
-            .contains("session_log_path")
+            .contains("quick_capture_path")
     );
     assert_eq!(ig.gf.prompts(), 0);
     assert_eq!(
-        stored(&ig, "W1").unwrap().session_log_path,
-        before.session_log_path
+        stored(&ig, "W1").unwrap().quick_capture_path,
+        before.quick_capture_path
     );
     assert!(vault.exists());
 }
@@ -165,30 +163,23 @@ async fn a_dot_dot_escape_is_refused() {
     let escaping = format!("{}/../repo-W1", text(&vault));
     assert!(repo.exists());
 
-    let out = config_set(&ig, json!({"moc_path": escaping})).await;
+    let out = config_set(&ig, json!({"templates_path": escaping})).await;
 
     assert_eq!(reason(&out), "path_denied", "{out}");
     assert_eq!(ig.gf.prompts(), 0);
-    assert_eq!(stored(&ig, "W1").unwrap().moc_path, None);
+    assert_eq!(stored(&ig, "W1").unwrap().templates_path, None);
 }
 
 #[tokio::test]
 async fn folder_fields_accept_folders() {
     let (ig, vault) = world_with(FREE);
-    let mocs = vault.join("MOCs");
     let templates = vault.join("Templates");
-    std::fs::create_dir_all(&mocs).unwrap();
     std::fs::create_dir_all(&templates).unwrap();
 
-    let out = config_set(
-        &ig,
-        json!({"moc_path": text(&mocs), "templates_path": text(&templates)}),
-    )
-    .await;
+    let out = config_set(&ig, json!({"templates_path": text(&templates)})).await;
 
     assert_eq!(out["ok"], true, "{out}");
     let after = stored(&ig, "W1").unwrap();
-    assert_eq!(after.moc_path.as_deref(), Some(text(&mocs).as_str()));
     assert_eq!(
         after.templates_path.as_deref(),
         Some(text(&templates).as_str())
@@ -215,21 +206,24 @@ async fn a_stored_value_outside_the_vault_does_not_block_an_unrelated_change() {
     let (ig, _vault) = world_with(FREE);
     let outside = ig.gf.root().join("elsewhere");
     std::fs::create_dir_all(&outside).unwrap();
-    store(&ig, |config| config.moc_path = Some(text(&outside)));
+    store(&ig, |config| config.templates_path = Some(text(&outside)));
 
     let out = config_set(&ig, json!({"render_wikilinks": false})).await;
 
     assert_eq!(out["ok"], true, "{out}");
     let after = stored(&ig, "W1").unwrap();
     assert!(!after.render_wikilinks);
-    assert_eq!(after.moc_path.as_deref(), Some(text(&outside).as_str()));
+    assert_eq!(
+        after.templates_path.as_deref(),
+        Some(text(&outside).as_str())
+    );
 }
 
 #[tokio::test]
 async fn the_vault_root_changes_during_the_dialog() {
     let (ig, vault) = world();
-    let mocs = vault.join("MOCs");
-    std::fs::create_dir_all(&mocs).unwrap();
+    let templates = vault.join("Templates");
+    std::fs::create_dir_all(&templates).unwrap();
     let moved = ig.gf.root().join("moved-vault");
     std::fs::create_dir_all(&moved).unwrap();
     let ctx = ig.gf.env.ctx.clone();
@@ -246,11 +240,11 @@ async fn the_vault_root_changes_during_the_dialog() {
         ConfirmOutcome::Allow,
     ));
 
-    let out = config_set(&ig, json!({"moc_path": text(&mocs)})).await;
+    let out = config_set(&ig, json!({"templates_path": text(&templates)})).await;
 
     assert_eq!(reason(&out), "path_denied", "{out}");
     let after = stored(&ig, "W1").unwrap();
-    assert_eq!(after.moc_path, None);
+    assert_eq!(after.templates_path, None);
     assert_eq!(after.vault_root.as_deref(), Some(text(&moved).as_str()));
 }
 
@@ -301,12 +295,14 @@ async fn unknown_config_field_rejected() {
 async fn each_path_field_is_checked_by_its_type() {
     let (ig, vault) = world_with(FREE);
     let cases = [
-        ("session_log_path", json!(text(&vault.join("log.txt")))),
         (
             "quick_capture_path",
             json!(text(&vault.join("capture.txt"))),
         ),
-        ("moc_path", json!(text(&vault.join(".obsidian/mocs")))),
+        (
+            "templates_path",
+            json!(text(&vault.join(".obsidian/templates"))),
+        ),
         ("templates_path", json!(text(&vault.join(".git/templates")))),
         ("search_subdir", json!("/absolute/folder")),
         ("search_subdir", json!(".obsidian/plugins")),
@@ -327,8 +323,8 @@ async fn each_path_field_is_checked_by_its_type() {
         );
     }
     let after = stored(&ig, "W1").unwrap();
-    assert_eq!(after.session_log_path, None);
-    assert_eq!(after.moc_path, None);
+    assert_eq!(after.quick_capture_path, None);
+    assert_eq!(after.templates_path, None);
     assert!(after.default_pinned_note_paths.is_empty());
 }
 
@@ -336,11 +332,15 @@ async fn each_path_field_is_checked_by_its_type() {
 async fn a_note_path_without_an_extension_is_normalized_to_md() {
     let (ig, vault) = world_with(FREE);
 
-    let out = config_set(&ig, json!({"session_log_path": text(&vault.join("Logs"))})).await;
+    let out = config_set(
+        &ig,
+        json!({"quick_capture_path": text(&vault.join("Logs"))}),
+    )
+    .await;
 
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(
-        stored(&ig, "W1").unwrap().session_log_path.as_deref(),
+        stored(&ig, "W1").unwrap().quick_capture_path.as_deref(),
         Some(text(&vault.join("Logs.md")).as_str())
     );
 }
@@ -348,23 +348,26 @@ async fn a_note_path_without_an_extension_is_normalized_to_md() {
 #[tokio::test]
 async fn shadowed_by_override_is_reported() {
     let (ig, vault) = world_with(FREE);
-    let mocs = vault.join("MOCs");
-    std::fs::create_dir_all(&mocs).unwrap();
+    let templates = vault.join("Templates");
+    std::fs::create_dir_all(&templates).unwrap();
     std::fs::write(
         ig.fake.paths.obsidian_override(),
-        format!("moc_path = \"{}\"\n", text(&vault.join("Pinned-by-file"))),
+        format!(
+            "templates_path = \"{}\"\n",
+            text(&vault.join("Pinned-by-file"))
+        ),
     )
     .unwrap();
 
     let out = config_set(
         &ig,
-        json!({"moc_path": text(&mocs), "render_wikilinks": false}),
+        json!({"templates_path": text(&templates), "render_wikilinks": false}),
     )
     .await;
 
     assert_eq!(out["ok"], true, "{out}");
     let shadowed = out["result"]["shadowed_by_override"].to_string();
-    assert!(shadowed.contains("moc_path"), "{out}");
+    assert!(shadowed.contains("templates_path"), "{out}");
     assert!(!shadowed.contains("render_wikilinks"), "{out}");
 }
 

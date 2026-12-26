@@ -8,8 +8,6 @@ use crate::commands::workspaces_sessions::{
     notices_after_removal, rows_to_delete_on_partial,
 };
 use crate::db::{Database, SharedDb};
-use crate::obsidian::config::ResolvedObsidianConfig;
-use crate::obsidian::moc::{BacklinkUpdater, MocBuilder, MocInputs};
 use crate::worktree::loss::{WorktreeRisk, worktree_risks};
 use crate::worktree::{DropPolicy, branch_checked_out_outside, droppable_tip};
 
@@ -34,13 +32,11 @@ struct Target {
     worktree: Option<PathBuf>,
     branch: Option<String>,
     merge_target: Option<String>,
-    moc: Option<MocInputs>,
 }
 
 pub(crate) struct Gathered {
     workspace_id: String,
     repo_path: PathBuf,
-    obsidian: Option<ResolvedObsidianConfig>,
     sessions: Vec<Target>,
 }
 
@@ -54,13 +50,7 @@ pub(crate) struct Removed {
     notices: Vec<CleanupNotice>,
 }
 
-/// `obsidian_overrides` is a parameter so tests never read the machine's override file and write
-/// notes into a real vault.
-pub(crate) fn gather(
-    db: &SharedDb,
-    workspace_id: &str,
-    obsidian_overrides: &Path,
-) -> Result<Gathered, DeleteError> {
+pub(crate) fn gather(db: &SharedDb, workspace_id: &str) -> Result<Gathered, DeleteError> {
     let db = db.lock().map_err(|e| e.to_string())?;
     // An unlisted workspace gathers nothing and still loses its rows, orphaning its worktrees.
     if db
@@ -79,28 +69,16 @@ pub(crate) fn gather(
     let mut gathered = Gathered {
         workspace_id: workspace_id.to_string(),
         repo_path: PathBuf::new(),
-        obsidian: None,
         sessions: Vec::new(),
     };
     let Some(workspace) = workspace else {
         return Ok(gathered);
     };
     gathered.repo_path = workspace.repo_path;
-    gathered.obsidian = crate::obsidian::config::resolve_with(
-        workspace_id,
-        |w| db.get_obsidian_config(w),
-        obsidian_overrides,
-    )
-    .ok();
-    // The notes are gathered here because the rows and worktrees are gone later.
     gathered.sessions = workspace
         .sessions
         .into_iter()
         .map(|session| Target {
-            moc: gathered
-                .obsidian
-                .as_ref()
-                .and_then(|cfg| MocBuilder::gather(&session.id, cfg, &db).ok().flatten()),
             id: session.id,
             name: session.name,
             worktree: session.worktree_path,
@@ -121,14 +99,6 @@ fn risk_reason(risk: WorktreeRisk) -> &'static str {
 }
 
 pub(crate) fn remove(gathered: Gathered, accepted: &[String], record: &Path) -> Removed {
-    if let Some(cfg) = &gathered.obsidian {
-        for inputs in gathered.sessions.iter().filter_map(|s| s.moc.as_ref()) {
-            if let Ok(Some(moc_path)) = inputs.render_and_write(cfg) {
-                let _ = BacklinkUpdater::propagate(&moc_path, cfg);
-            }
-        }
-    }
-
     let reclaimer = crate::worktree::DockerReclaimer::new();
     let mut removed = Removed {
         workspace_id: gathered.workspace_id,
@@ -284,8 +254,7 @@ pub(crate) async fn delete_workspace(
     let db = db.inner().clone();
     let agents = agents.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
-        let gathered = gather(&db, &workspace_id, &overrides)?;
+        let gathered = gather(&db, &workspace_id)?;
         let removed = remove(
             gathered,
             &accepted_loss_session_ids,
@@ -394,3 +363,7 @@ mod round1_tests;
 #[cfg(test)]
 #[path = "workspace_delete_archive_tests.rs"]
 mod archive_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_notes_tests.rs"]
+mod notes_tests;

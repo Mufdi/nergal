@@ -152,7 +152,7 @@ fn record(fx: &Fixture) -> PathBuf {
 }
 
 fn gathered(fx: &Fixture) -> Gathered {
-    gather(&fx.db, "W", &fx.root.join("no-obsidian.toml")).unwrap()
+    gather(&fx.db, "W").unwrap()
 }
 
 fn finished(fx: &Fixture, removed: Removed) -> Result<Vec<CleanupNotice>, DeleteError> {

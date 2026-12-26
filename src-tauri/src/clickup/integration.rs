@@ -11,9 +11,8 @@ use super::mirror;
 use crate::models::Session;
 use crate::tracker_shared::context_budget::head_tail_truncate;
 
-/// The vault-note block already claims 64KB (half the 128KB session-log cap);
-/// the ClickUp block takes half the remaining headroom so the combined
-/// injection stays under it.
+/// The vault-note block already claims 64KB; the ClickUp block takes half that so
+/// the combined injection stays bounded.
 const CONTEXT_BUDGET_BYTES: usize = 32 * 1024;
 
 /// Most-recent comments kept per task before any budget pressure.

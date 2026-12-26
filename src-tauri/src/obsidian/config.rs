@@ -7,11 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct ObsidianConfig {
     pub vault_root: Option<String>,
     pub vault_name: Option<String>,
-    pub session_log_path: Option<String>,
     pub quick_capture_path: Option<String>,
-    pub moc_path: Option<String>,
     pub templates_path: Option<String>,
-    pub backlinks_enabled: bool,
     pub render_wikilinks: bool,
     /// Vault-relative folder scoping vault search + the `@@` picker; None/empty = whole vault.
     pub search_subdir: Option<String>,
@@ -24,7 +21,6 @@ pub struct ObsidianConfig {
 impl ObsidianConfig {
     pub fn defaults() -> Self {
         Self {
-            backlinks_enabled: false,
             render_wikilinks: true,
             ..Default::default()
         }
@@ -145,16 +141,10 @@ fn expand_field(field: &mut Option<String>) {
 pub fn normalize_file_channels(cfg: &mut ObsidianConfig) {
     expand_field(&mut cfg.vault_root);
     expand_field(&mut cfg.quick_capture_path);
-    expand_field(&mut cfg.session_log_path);
-    expand_field(&mut cfg.moc_path);
     expand_field(&mut cfg.templates_path);
     if let Some(p) = cfg.quick_capture_path.as_deref() {
         let n = normalize_md_path(p);
         cfg.quick_capture_path = if n.is_empty() { None } else { Some(n) };
-    }
-    if let Some(p) = cfg.session_log_path.as_deref() {
-        let n = normalize_md_path(p);
-        cfg.session_log_path = if n.is_empty() { None } else { Some(n) };
     }
     // Vault-relative: no ~ expansion. Trim surrounding slashes/whitespace so the
     // later vault_root.join() stays inside the vault; empty collapses to None.
@@ -181,20 +171,11 @@ pub fn apply_toml_override(mut cfg: ObsidianConfig, toml_path: &Path) -> Obsidia
     if let Some(v) = parsed.vault_name {
         cfg.vault_name = Some(v);
     }
-    if let Some(v) = parsed.session_log_path {
-        cfg.session_log_path = Some(v);
-    }
     if let Some(v) = parsed.quick_capture_path {
         cfg.quick_capture_path = Some(v);
     }
-    if let Some(v) = parsed.moc_path {
-        cfg.moc_path = Some(v);
-    }
     if let Some(v) = parsed.templates_path {
         cfg.templates_path = Some(v);
-    }
-    if let Some(v) = parsed.backlinks_enabled {
-        cfg.backlinks_enabled = v;
     }
     if let Some(v) = parsed.render_wikilinks {
         cfg.render_wikilinks = v;
@@ -241,11 +222,8 @@ pub fn override_fields(toml_path: &Path) -> Vec<&'static str> {
     [
         ("vault_root", parsed.vault_root.is_some()),
         ("vault_name", parsed.vault_name.is_some()),
-        ("session_log_path", parsed.session_log_path.is_some()),
         ("quick_capture_path", parsed.quick_capture_path.is_some()),
-        ("moc_path", parsed.moc_path.is_some()),
         ("templates_path", parsed.templates_path.is_some()),
-        ("backlinks_enabled", parsed.backlinks_enabled.is_some()),
         ("render_wikilinks", parsed.render_wikilinks.is_some()),
         ("search_subdir", parsed.search_subdir.is_some()),
     ]
@@ -262,11 +240,8 @@ pub fn override_fields(toml_path: &Path) -> Vec<&'static str> {
 struct TomlOverride {
     vault_root: Option<String>,
     vault_name: Option<String>,
-    session_log_path: Option<String>,
     quick_capture_path: Option<String>,
-    moc_path: Option<String>,
     templates_path: Option<String>,
-    backlinks_enabled: Option<bool>,
     render_wikilinks: Option<bool>,
     search_subdir: Option<String>,
 }
@@ -278,7 +253,6 @@ mod tests {
     #[test]
     fn defaults_match_schema() {
         let d = ObsidianConfig::defaults();
-        assert!(!d.backlinks_enabled);
         assert!(d.render_wikilinks);
         assert!(d.vault_root.is_none());
     }
@@ -287,14 +261,14 @@ mod tests {
     fn toml_override_replaces_only_present_fields() {
         let base = ObsidianConfig {
             vault_root: Some("/from/db".into()),
-            session_log_path: Some("/db/log.md".into()),
+            quick_capture_path: Some("/db/inbox.md".into()),
             ..ObsidianConfig::defaults()
         };
         let tmp = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(tmp.path(), r#"vault_root = "/from/toml""#).unwrap();
         let merged = apply_toml_override(base, tmp.path());
         assert_eq!(merged.vault_root.as_deref(), Some("/from/toml"));
-        assert_eq!(merged.session_log_path.as_deref(), Some("/db/log.md"));
+        assert_eq!(merged.quick_capture_path.as_deref(), Some("/db/inbox.md"));
     }
 
     #[test]
@@ -339,15 +313,11 @@ mod tests {
     fn normalize_file_channels_only_touches_file_paths() {
         let mut cfg = ObsidianConfig {
             quick_capture_path: Some("/vault/Inbox".into()),
-            session_log_path: Some("/vault/log".into()),
-            moc_path: Some("/vault/MOCs".into()),
             templates_path: Some("/vault/Templates".into()),
             ..ObsidianConfig::defaults()
         };
         normalize_file_channels(&mut cfg);
         assert_eq!(cfg.quick_capture_path.as_deref(), Some("/vault/Inbox.md"));
-        assert_eq!(cfg.session_log_path.as_deref(), Some("/vault/log.md"));
-        assert_eq!(cfg.moc_path.as_deref(), Some("/vault/MOCs"));
         assert_eq!(cfg.templates_path.as_deref(), Some("/vault/Templates"));
     }
 
@@ -469,5 +439,22 @@ mod tests {
         std::fs::write(tmp.path(), "this is not = valid toml [[[").unwrap();
         let merged = apply_toml_override(base, tmp.path());
         assert_eq!(merged.vault_root.as_deref(), Some("/from/db"));
+    }
+
+    #[test]
+    fn an_old_override_file_still_loads() {
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            tmp.path(),
+            "vault_root = \"/srv/notes\"\n\
+             session_log_path = \"/srv/notes/log.md\"\n\
+             moc_path = \"/srv/notes/MOCs\"\n\
+             backlinks_enabled = true\n",
+        )
+        .unwrap();
+
+        let resolved = resolve_with("W1", |_| Ok(None), tmp.path()).unwrap();
+
+        assert_eq!(resolved.vault_root.as_deref(), Some("/srv/notes"));
     }
 }

@@ -90,13 +90,6 @@ fn main() {
             }
         }
 
-        Some(Commands::PostSession) => {
-            if let Err(e) = nergal::obsidian::post_session::run() {
-                eprintln!("nergal post-session: {e:#}");
-                std::process::exit(1);
-            }
-        }
-
         Some(Commands::Ctl { argv }) => {
             std::process::exit(nergal::ctl::client::run(argv));
         }
@@ -113,3 +106,7 @@ fn main() {
 #[cfg(test)]
 #[path = "main_cli_tests.rs"]
 mod main_cli_tests;
+
+#[cfg(test)]
+#[path = "main_retired_subcommand_tests.rs"]
+mod retired_subcommand_tests;

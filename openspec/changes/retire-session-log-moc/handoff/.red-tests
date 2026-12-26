@@ -1,0 +1,16 @@
+0e94f522dad5ad0f96f0782a6baa026f990be473  src-tauri/src/commands/pr_branch_tests.rs
+1749d78e9fc8eceee510b0efbbc163ce9586ab61  src-tauri/src/commands/workspace_delete_archive_tests.rs
+77a9bb9e71e01f6a7af7b7707550cb61ca9ad30f  src-tauri/src/commands/workspace_delete_review_tests.rs
+b593d8fcf29bfa90054b5fe614ed70f717e58730  src-tauri/src/commands/workspace_delete_tests.rs
+1f012a0784a3ffb6d2737059b45bcdb370e2c4e1  src-tauri/src/ctl/commands/integrations/obsidian_tests.rs
+d8979144cc18b06dba7466a9f2aa93558686fb9c  src-tauri/src/ctl/commands/integrations/review_round2_tests.rs
+9c25a59a229133f034bdfb1ab3b970f2a8942e87  src-tauri/src/commands/obsidian_inherit_tests.rs
+79ee5ac31679d13b70b8edd19ea17c4784f0faad  src-tauri/src/commands/workspace_delete_notes_tests.rs
+93e608102c50523710d87fac424e853b7d46b1a9  src-tauri/src/ctl/commands/integrations/obsidian_retired_tests.rs
+6283f51562682762a0581eece80cdfc402caf823  src-tauri/src/ctl/commands/workspace_vault_tests.rs
+ddee7c827709c267b3e1b5805bcffc9c27e10d78  src-tauri/src/db/obsidian_columns_tests.rs
+f85ae0fd187cba0705c1a5a7804c6411af3db738  src-tauri/src/hooks/server_release_caches_tests.rs
+23d5cb89e4e3101b8d873f03446f5a936ab2ba7e  src-tauri/src/main_retired_subcommand_tests.rs
+075c375faa02f7a64fd41d904c9f719dd8e680a0  src-tauri/src/pty_compose_stop_tests.rs
+b8bc543c99345390a594cc78d9151540c5794cd4  src/components/layout/addWorkspaceNoDialog.test.tsx
+4abaa61b9a013201beb56d88850019585cbd1aac  src/components/settings/obsidianSettingsSection.test.tsx

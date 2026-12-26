@@ -26,6 +26,7 @@ const WITHHELD_REACH_CHARS: usize = 128;
 const PER_CONVERSATION: usize = 3;
 /// A longer line holds pasted files or images, and masking it could outlast the time limit.
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PATH_BYTES: usize = 4096;
 pub(crate) const DEFAULT_RESULTS: usize = 20;
 pub(crate) const MAX_RESULTS: usize = 50;
 const OWN_COMMAND: &str = "search.global";
@@ -594,6 +595,10 @@ impl Scan<'_> {
         let Some(cwd) = cwd else {
             return self.projects.is_none();
         };
+        // No real path is longer, and resolving a crafted one would outlast the time limit.
+        if cwd.len() > MAX_PATH_BYTES {
+            return false;
+        }
         if let Some(&known) = self.folders.get(cwd) {
             return known;
         }

@@ -38,6 +38,7 @@ async fn a_scheme_in_backticks_does_not_end_the_header() {
         "Authorization: `ApiKey` V then deploy",
         "**Authorization:** `Bearer` V then deploy",
         "- `Authorization`: `Basic` `V` then deploy",
+        "curl -H \"Authorization: `echo Bearer` V\" h then deploy",
     ])
     .await;
 }

@@ -300,7 +300,8 @@ fn header_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
                 let next = skip_markup(ends.text, ends.unquoted(inside.end));
                 spans.push(value(rules, ends, next));
             }
-            inside.start + scheme.map_or(0, |s| s.end())..inside.end
+            let start = inside.start + scheme.map_or(0, |s| s.end());
+            stretched(ends, start..inside.end, quote)
         } else if let Some(scheme) = rules.scheme.find(ends.rest(from)) {
             stretched(ends, value(rules, ends, from + scheme.end()), quote)
         } else {

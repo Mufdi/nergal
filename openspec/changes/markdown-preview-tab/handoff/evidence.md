@@ -49,4 +49,13 @@ Valid, with one warning (`--strict` fails on it): the text of "Open file or URL 
 
 ## Open
 
-Walk tasks 12.4 to 12.8.
+Walk tasks 13.4 to 13.8.
+
+## Frontend review fixes (I1, N1 to N4, N6, N7)
+
+- vitest, 3 shards: 1235 + 1175 + 1038 = 3448 passed, 0 failed; `tsc --noEmit` clean; no Rust changed. scenario-trace 54/60 (the same 6).
+- Both markdown views draw a block from `pre`; inline code is `text-foreground` on `bg-secondary`; table headers use `bg-secondary`, quotes `text-secondary-foreground`. N5 is not built (separate issue).
+- Preview has no focus ring of its own. With `panel_focus_pulse` on, the panel border is coloured only during the pulse, so afterwards nothing shows that Preview holds the focus.
+- Annotations saved on a document with a bare fence or an indented block keep their anchor, by reading: it is the parent tag of the text (`code`) and its index among those tags, which do not change, and a text search is the fallback. No test covers it.
+- `text-text` is also not a token (body text inherits its colour); left as it is. The dead classes `bg-surface`, `bg-surface-raised` and `text-text-muted` appeared only in the two markdown views.
+

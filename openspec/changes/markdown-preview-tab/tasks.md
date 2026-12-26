@@ -63,13 +63,19 @@
 - [x] 11.5 Test (Red): "A .markdown file has markdown highlighting", "A line open that leaves Preview focuses the editor", "An agent line open does not take the focus"
 - [x] 11.6 Fix each case of 11.4 and 11.5
 
-## 12. Verification
+## 12. Blocks in markdown views
 
-- [x] 12.1 `npx tsc --noEmit` and `pnpm test`
-- [x] 12.2 `cargo test --lib ctl`, `cargo test --lib obsidian`, `cargo test --lib config_misc` and `cargo clippy -- -D warnings`, through the batch wrapper
-- [x] 12.3 `rtk proxy cargo fmt --check`
-- [ ] 12.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
-- [ ] 12.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
-- [ ] 12.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
-- [ ] 12.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
-- [ ] 12.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work
+- [x] 12.1 Test (Red): "A code block keeps its lines", "Inline code stays inline", "A code block without a language can be annotated"
+- [x] 12.2 Test (Red): "Deep headings are styled", "A list with a task item keeps its bullets"
+- [x] 12.3 Draw blocks from `pre`, style h4 to h6, merge list class names, use real color tokens
+
+## 13. Verification
+
+- [x] 13.1 `npx tsc --noEmit` and `pnpm test`
+- [x] 13.2 `cargo test --lib ctl`, `cargo test --lib obsidian`, `cargo test --lib config_misc` and `cargo clippy -- -D warnings`, through the batch wrapper
+- [x] 13.3 `rtk proxy cargo fmt --check`
+- [ ] 13.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
+- [ ] 13.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
+- [ ] 13.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
+- [ ] 13.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
+- [ ] 13.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work

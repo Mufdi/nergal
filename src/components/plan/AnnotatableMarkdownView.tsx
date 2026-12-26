@@ -6,6 +6,8 @@ import { toastsAtom } from "@/stores/toast";
 import { readingMarkdownAtom } from "@/stores/readingMode";
 import { MARKDOWN_CONTAINER_CLASS, markdownWidthClass } from "./readingWidth";
 import { ReadingTable } from "./ReadingTable";
+import { CodeBlock, MarkdownCode } from "./markdownElements";
+import { cn } from "@/lib/utils";
 import { PlanAnnotationToolbar } from "./PlanAnnotationToolbar";
 import { createHighlighter, createTextRange, resolvePinpointTarget, HighlightEvent, type Highlighter, type HighlightSource, type DomMeta } from "@/lib/highlighter";
 import { invoke } from "@/lib/tauri";
@@ -65,34 +67,41 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
             <h3 className="mb-1 mt-2 text-sm font-semibold text-text" {...props} />
           </div>
         ),
+        h4: ({ node, ...props }: ComponentPropsWithoutRef<"h4"> & { node?: unknown }) => (
+          <div data-annotatable="heading" className="annotatable-el">
+            <h4 className="mb-1 mt-2 text-xs font-semibold text-foreground" {...props} />
+          </div>
+        ),
+        h5: ({ node, ...props }: ComponentPropsWithoutRef<"h5"> & { node?: unknown }) => (
+          <div data-annotatable="heading" className="annotatable-el">
+            <h5 className="mb-1 mt-2 text-xs font-semibold text-foreground" {...props} />
+          </div>
+        ),
+        h6: ({ node, ...props }: ComponentPropsWithoutRef<"h6"> & { node?: unknown }) => (
+          <div data-annotatable="heading" className="annotatable-el">
+            <h6 className="mb-1 mt-2 text-xs font-semibold text-secondary-foreground" {...props} />
+          </div>
+        ),
         p: ({ node, ...props }: ComponentPropsWithoutRef<"p"> & { node?: unknown }) => (
           <div data-annotatable="paragraph" className="annotatable-el">
             <p className="mb-2 leading-relaxed text-text" {...props} />
           </div>
         ),
-        li: ({ node, ...props }: ComponentPropsWithoutRef<"li"> & { node?: unknown }) => (
-          <li data-annotatable="list-item" className="annotatable-el mb-0.5 text-text" {...props} />
+        li: ({ node, className, ...props }: ComponentPropsWithoutRef<"li"> & { node?: unknown }) => (
+          <li data-annotatable="list-item" className={cn("annotatable-el", "mb-0.5 text-text [&.task-list-item]:list-none", className)} {...props} />
         ),
-        ul: ({ node, ...props }: ComponentPropsWithoutRef<"ul"> & { node?: unknown }) => (
-          <ul data-annotatable="list" className="annotatable-el mb-2 ml-4 list-disc text-text" {...props} />
+        ul: ({ node, className, ...props }: ComponentPropsWithoutRef<"ul"> & { node?: unknown }) => (
+          <ul data-annotatable="list" className={cn("annotatable-el mb-2 ml-4 list-disc text-text", className)} {...props} />
         ),
-        ol: ({ node, ...props }: ComponentPropsWithoutRef<"ol"> & { node?: unknown }) => (
-          <ol data-annotatable="list" className="annotatable-el mb-2 ml-4 list-decimal text-text" {...props} />
+        ol: ({ node, className, ...props }: ComponentPropsWithoutRef<"ol"> & { node?: unknown }) => (
+          <ol data-annotatable="list" className={cn("annotatable-el mb-2 ml-4 list-decimal text-text", className)} {...props} />
         ),
-        code: ({ className, children, node, ...props }: ComponentPropsWithoutRef<"code"> & { node?: unknown }) => {
-          const isBlock = className?.startsWith("language-");
-          if (isBlock) {
-            return (
-              <div data-annotatable="code-block" className="annotatable-el">
-                <pre className="my-2 overflow-x-auto bg-surface p-3 font-mono text-xs text-text">
-                  <code className={className} {...props}>{children}</code>
-                </pre>
-              </div>
-            );
-          }
-          return <code className="bg-surface-raised px-1 py-0.5 font-mono text-xs text-accent" {...props}>{children}</code>;
-        },
-        pre: ({ node: _n, children }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <div>{children}</div>,
+        code: MarkdownCode,
+        pre: ({ children }: ComponentPropsWithoutRef<"pre">) => (
+          <div data-annotatable="code-block" className="annotatable-el">
+            <CodeBlock>{children}</CodeBlock>
+          </div>
+        ),
         a: ({ node: _n, href, children, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
           if (isObsidianHref(href)) {
             return (
@@ -117,14 +126,14 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
         },
         blockquote: ({ node, ...props }: ComponentPropsWithoutRef<"blockquote"> & { node?: unknown }) => (
           <div data-annotatable="blockquote" className="annotatable-el">
-            <blockquote className="my-2 border-l-2 border-accent pl-3 text-text-muted" {...props} />
+            <blockquote className="my-2 border-l-2 border-accent pl-3 text-secondary-foreground" {...props} />
           </div>
         ),
         table: ({ node, ...props }: ComponentPropsWithoutRef<"table"> & { node?: unknown }) => (
           <ReadingTable {...props} />
         ),
         th: ({ node, ...props }: ComponentPropsWithoutRef<"th"> & { node?: unknown }) => (
-          <th className="border border-border bg-surface-raised px-2 py-1 text-left font-medium [overflow-wrap:anywhere]" {...props} />
+          <th className="border border-border bg-secondary px-2 py-1 text-left font-medium [overflow-wrap:anywhere]" {...props} />
         ),
         td: ({ node, ...props }: ComponentPropsWithoutRef<"td"> & { node?: unknown }) => (
           <td data-annotatable="table-cell" className="annotatable-el border border-border px-2 py-1 [overflow-wrap:anywhere]" {...props} />
@@ -622,7 +631,7 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
       <div className={MARKDOWN_CONTAINER_CLASS}>
         <div
           ref={containerRef}
-          className={`annotatable-plan prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text ${annotationMode ? "annotation-mode-active" : ""}`}
+          className={`annotatable-plan prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text [overflow-wrap:anywhere] ${annotationMode ? "annotation-mode-active" : ""}`}
         >
           <PlanMarkdown content={content} />
         </div>

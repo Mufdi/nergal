@@ -220,6 +220,8 @@ Files / History / Stashes / PRs / Conflicts / Branches). Other instances:
 `src/components/clickup/ClickUpPanel.tsx` (`VIEW_ORDER`: My tasks / Status /
 List / Assignee — `Shift+←/→` cycles, handler at `:175`).
 
+Exception: the Source / Preview strip of a markdown file tab (`src/components/editor/MarkdownPreview.tsx`) toggles with `leader shift+m` only, because in Source the editor uses `Shift+←/→` to select text.
+
 Behavior contract:
 
 - `Shift+←/→` cycles chips, wrapping at both ends.

@@ -159,6 +159,40 @@ Preview SHALL show a leading frontmatter block as a YAML code block, whatever th
 - **WHEN** the user clicks the placeholder `[image: CI — click to load]`
 - **THEN** the image `CI` shows and nothing opens
 
+### Requirement: Markdown blocks
+
+A code block SHALL keep its line breaks, with or without a language, and inline code SHALL stay inline. A list that holds a task item SHALL keep its bullets on the other items, and headings of every level SHALL look like headings.
+
+#### Scenario: A code block keeps its lines
+
+- **GIVEN** the lines `src/`, `  components/` and `    editor/` in a bare fence, in an indented block and in a `text` fence
+- **WHEN** the text is shown in Preview or in the view with annotations
+- **THEN** one block holds the three lines with their breaks and indentation
+
+#### Scenario: Inline code stays inline
+
+- **GIVEN** the text ``run `pnpm test` now``
+- **WHEN** the text is shown
+- **THEN** `pnpm test` stays inside its paragraph and no block exists
+
+#### Scenario: A code block without a language can be annotated
+
+- **GIVEN** a bare fence in the view with annotations, in annotation mode
+- **WHEN** the user clicks the code
+- **THEN** the block is highlighted and the annotation toolbar shows
+
+#### Scenario: Deep headings are styled
+
+- **GIVEN** `#### Four`, `##### Five` and `###### Six`
+- **WHEN** the text is shown
+- **THEN** each one is a bold heading
+
+#### Scenario: A list with a task item keeps its bullets
+
+- **GIVEN** the list `- plain` and `- [ ] task`
+- **WHEN** the text is shown
+- **THEN** the plain item has a bullet and the task item shows its checkbox instead
+
 ### Requirement: Preview limits and failures
 
 A text longer than 262,144 characters SHALL NOT be rendered. A text SHALL NOT be rendered either when its render cost is over 2,500,000,000: for each run of lines without a blank line, outside fenced code blocks, the square of the number of characters from the first `[` of the run to its end, summed. The preview then shows a notice that names the reason. When a text cannot be rendered, the preview SHALL show `This file could not be previewed.` and the rest of the app SHALL keep working.

@@ -241,7 +241,7 @@ fn encode_png(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
             picture.as_raw(),
             picture.width(),
             picture.height(),
-            image::ColorType::Rgba8,
+            image::ExtendedColorType::Rgba8,
         )
         .map_err(|err| format!("encoding the PNG failed: {err}"))?;
     Ok(bytes)
@@ -255,7 +255,7 @@ fn encode_jpeg(picture: &image::RgbaImage) -> Result<Vec<u8>, String> {
             rgb.as_raw(),
             rgb.width(),
             rgb.height(),
-            image::ColorType::Rgb8,
+            image::ExtendedColorType::Rgb8,
         )
         .map_err(|err| format!("encoding the JPEG failed: {err}"))?;
     Ok(bytes)

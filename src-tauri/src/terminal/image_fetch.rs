@@ -210,7 +210,7 @@ fn animated_gif_payload(bytes: &[u8]) -> Option<Vec<u8>> {
     if frame_size.checked_mul(2)? > MAX_DECODED_BYTES {
         return None;
     }
-    let mut limits = image::io::Limits::default();
+    let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODER_WORK_BYTES);
     decoder.set_limits(limits).ok()?;
 
@@ -313,14 +313,14 @@ fn decode_to_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), ImageFetchError> 
     }
 }
 
-fn decode_with<'a>(
-    mut decoder: impl image::ImageDecoder<'a>,
+fn decode_with(
+    mut decoder: impl image::ImageDecoder,
 ) -> Result<(u32, u32, Vec<u8>), ImageFetchError> {
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) * 4 > MAX_DECODED_BYTES {
         return Err(ImageFetchError::UnsupportedFormat);
     }
-    let mut limits = image::io::Limits::default();
+    let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODER_WORK_BYTES);
     decoder
         .set_limits(limits)

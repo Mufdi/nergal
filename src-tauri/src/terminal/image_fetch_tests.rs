@@ -106,7 +106,7 @@ fn webp_64x48() -> Vec<u8> {
     let pixels: Vec<u8> = TIFF_RGB.iter().copied().cycle().take(64 * 48 * 3).collect();
     let mut out = Vec::new();
     image::codecs::webp::WebPEncoder::new_lossless(&mut out)
-        .encode(&pixels, 64, 48, image::ColorType::Rgb8)
+        .encode(&pixels, 64, 48, image::ExtendedColorType::Rgb8)
         .expect("webp encodes");
     out
 }
@@ -115,7 +115,9 @@ fn jpeg_64x48() -> Vec<u8> {
     let img = image::RgbImage::from_pixel(64, 48, image::Rgb(TIFF_RGB));
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(img)
-        .write_to(&mut out, image::ImageOutputFormat::Jpeg(90))
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out, 90,
+        ))
         .expect("jpeg encodes");
     out.into_inner()
 }
@@ -124,7 +126,7 @@ fn gif_64x48() -> Vec<u8> {
     let img = image::RgbaImage::from_pixel(64, 48, image::Rgba([200, 100, 50, 255]));
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(img)
-        .write_to(&mut out, image::ImageOutputFormat::Gif)
+        .write_to(&mut out, image::ImageFormat::Gif)
         .expect("gif encodes");
     out.into_inner()
 }

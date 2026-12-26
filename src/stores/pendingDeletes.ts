@@ -107,12 +107,6 @@ export async function flushPendingDeletes(): Promise<void> {
   ]);
 }
 
-function reportCleanupErrors(errors: string[] | undefined): void {
-  for (const description of errors ?? []) {
-    appStore.set(toastsAtom, { message: "Worktree left on disk", description, type: "error" });
-  }
-}
-
 type CleanupNoticeKind = "worktree_left" | "branch_kept" | "branch_deleted";
 
 interface CleanupNotice {
@@ -132,6 +126,31 @@ export function noticeToast(notice: CleanupNotice): {
   type: "error" | "info";
 } {
   return { ...NOTICE_TITLES[notice.kind], description: notice.message };
+}
+
+const PLURAL_TITLES: Record<CleanupNoticeKind, string> = {
+  worktree_left: "Worktrees left on disk",
+  branch_kept: "Branches kept",
+  branch_deleted: "Branches deleted",
+};
+
+/// One toast per kind: the toast store drops the oldest beyond 3, and a restore command is in one of them.
+function reportWorkspaceNotices(notices: CleanupNotice[]): void {
+  for (const kind of Object.keys(NOTICE_TITLES) as CleanupNoticeKind[]) {
+    const messages = notices.filter((n) => n.kind === kind).map((n) => n.message);
+    if (messages.length === 0) continue;
+    const toast = noticeToast({ kind, message: messages.join("\n") });
+    if (messages.length > 1) toast.message = PLURAL_TITLES[kind];
+    appStore.set(toastsAtom, toast);
+  }
+}
+
+function deleteFailure(e: unknown): { message: string; notices: CleanupNotice[] } {
+  if (e !== null && typeof e === "object" && "message" in e) {
+    const { message, notices } = e as { message: unknown; notices?: CleanupNotice[] };
+    return { message: String(message), notices: notices ?? [] };
+  }
+  return { message: String(e), notices: [] };
 }
 
 function tooLateToast(): void {
@@ -290,7 +309,12 @@ export async function confirmAndDeleteSession(
 
 /// Workspace counterpart: hides the workspace (and its session tabs) for
 /// the grace window before invoking the destructive delete_workspace.
-export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: Workspace) => {
+export const deleteWorkspaceWithGraceAction = atom(null, (
+  get,
+  set,
+  workspace: Workspace,
+  acceptedLossSessionIds: string[] = [],
+) => {
   const workspaces = get(workspacesAtom);
   const wsIndex = workspaces.findIndex((w) => w.id === workspace.id);
   if (wsIndex === -1) return;
@@ -348,10 +372,11 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
       appStore.set(pruneConflictSessionAction, id);
     }
     try {
-      const errors = await invoke<string[]>("delete_workspace", {
+      const notices = await invoke<CleanupNotice[]>("delete_workspace", {
         workspaceId: workspace.id,
+        acceptedLossSessionIds,
       });
-      reportCleanupErrors(errors);
+      reportWorkspaceNotices(notices ?? []);
     } catch (e) {
       const restored = await invoke<Workspace[]>("get_workspaces").catch(() => undefined);
       let cameBack = sessionIds;
@@ -376,9 +401,13 @@ export const deleteWorkspaceWithGraceAction = atom(null, (get, set, workspace: W
         paneSlots.filter((slot) => cameBack.has(slot.sessionId)),
         activeInWs && activeId && cameBack.has(activeId) ? activeId : null,
       );
+      const { message, notices } = deleteFailure(e);
+      reportWorkspaceNotices(notices.filter((n) => n.kind !== "worktree_left"));
+      // Inside the error toast so a partial delete raises at most 3 toasts.
+      const left = notices.filter((n) => n.kind === "worktree_left").map((n) => n.message);
       appStore.set(toastsAtom, {
         message: "Could not delete workspace",
-        description: e instanceof Error ? e.message : String(e),
+        description: [message, ...left].join("\n"),
         type: "error",
       });
     }

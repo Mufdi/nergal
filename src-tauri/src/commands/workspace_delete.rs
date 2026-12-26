@@ -1,0 +1,292 @@
+use std::path::{Path, PathBuf};
+
+use tauri::State;
+
+use crate::agents::state::AgentRuntimeState;
+use crate::commands::workspaces_sessions::{
+    AppCleanupEffects, CleanupEffects, CleanupNotice, deleted_branches_record,
+    notices_after_removal, rows_to_delete_on_partial,
+};
+use crate::db::{Database, SharedDb};
+use crate::obsidian::config::ResolvedObsidianConfig;
+use crate::obsidian::moc::{BacklinkUpdater, MocBuilder, MocInputs};
+use crate::worktree::loss::{WorktreeRisk, worktree_risk};
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct DeleteError {
+    pub message: String,
+    pub notices: Vec<CleanupNotice>,
+}
+
+impl From<String> for DeleteError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            notices: Vec::new(),
+        }
+    }
+}
+
+struct Target {
+    id: String,
+    name: String,
+    worktree: Option<PathBuf>,
+    branch: Option<String>,
+    merge_target: Option<String>,
+    moc: Option<MocInputs>,
+}
+
+pub(crate) struct Gathered {
+    workspace_id: String,
+    repo_path: PathBuf,
+    obsidian: Option<ResolvedObsidianConfig>,
+    sessions: Vec<Target>,
+}
+
+pub(crate) struct Removed {
+    workspace_id: String,
+    seen: Vec<String>,
+    /// (session id, has a worktree, kept)
+    outcomes: Vec<(String, bool, bool)>,
+    /// (session name, why it was kept)
+    kept: Vec<(String, String)>,
+    notices: Vec<CleanupNotice>,
+}
+
+/// `obsidian_overrides` is a parameter so tests never read the machine's override file and write
+/// notes into a real vault.
+pub(crate) fn gather(
+    db: &SharedDb,
+    workspace_id: &str,
+    obsidian_overrides: &Path,
+) -> Result<Gathered, DeleteError> {
+    let db = db.lock().map_err(|e| e.to_string())?;
+    let workspace = db
+        .get_workspaces()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|w| w.id == workspace_id);
+    let mut gathered = Gathered {
+        workspace_id: workspace_id.to_string(),
+        repo_path: PathBuf::new(),
+        obsidian: None,
+        sessions: Vec::new(),
+    };
+    let Some(workspace) = workspace else {
+        return Ok(gathered);
+    };
+    gathered.repo_path = workspace.repo_path;
+    gathered.obsidian = crate::obsidian::config::resolve_with(
+        workspace_id,
+        |w| db.get_obsidian_config(w),
+        obsidian_overrides,
+    )
+    .ok();
+    // The notes are gathered here because the rows and worktrees are gone later.
+    gathered.sessions = workspace
+        .sessions
+        .into_iter()
+        .map(|session| Target {
+            moc: gathered
+                .obsidian
+                .as_ref()
+                .and_then(|cfg| MocBuilder::gather(&session.id, cfg, &db).ok().flatten()),
+            id: session.id,
+            name: session.name,
+            worktree: session.worktree_path,
+            branch: session.worktree_branch,
+            merge_target: session.merge_target,
+        })
+        .collect();
+    Ok(gathered)
+}
+
+fn risk_reason(risk: WorktreeRisk) -> Option<&'static str> {
+    match risk {
+        WorktreeRisk::Safe => None,
+        WorktreeRisk::Uncommitted => Some("uncommitted changes"),
+        WorktreeRisk::DetachedCommits => Some("commits on no branch"),
+        WorktreeRisk::Submodule => Some("work in a submodule"),
+        WorktreeRisk::Unreadable => Some("could not check its worktree"),
+    }
+}
+
+pub(crate) fn remove(gathered: Gathered, accepted: &[String], record: &Path) -> Removed {
+    if let Some(cfg) = &gathered.obsidian {
+        for inputs in gathered.sessions.iter().filter_map(|s| s.moc.as_ref()) {
+            if let Ok(Some(moc_path)) = inputs.render_and_write(cfg) {
+                let _ = BacklinkUpdater::propagate(&moc_path, cfg);
+            }
+        }
+    }
+
+    let reclaimer = crate::worktree::DockerReclaimer::new();
+    let mut removed = Removed {
+        workspace_id: gathered.workspace_id,
+        seen: Vec::new(),
+        outcomes: Vec::new(),
+        kept: Vec::new(),
+        notices: Vec::new(),
+    };
+    let mut removals = Vec::new();
+    for session in &gathered.sessions {
+        removed.seen.push(session.id.clone());
+        let mut kept = None;
+        if let Some(worktree) = &session.worktree {
+            // Checked right before the removal: work can appear after the user confirmed.
+            if !accepted.contains(&session.id) {
+                kept = risk_reason(worktree_risk(worktree)).map(str::to_string);
+            }
+            if kept.is_none() {
+                let mut removal = crate::worktree::remove_worktree_reclaiming(
+                    &gathered.repo_path,
+                    worktree,
+                    &reclaimer,
+                );
+                if removal.is_err() && matches!(worktree.try_exists(), Ok(false)) {
+                    removal = Ok(());
+                }
+                match removal {
+                    Err(e) if crate::worktree::is_reclaim_failure(&e) => {
+                        tracing::warn!(worktree = %worktree.display(), error = %e, "worktree reclaim failed; session kept");
+                        kept = Some(e.to_string());
+                    }
+                    removal => removals.push((session, removal)),
+                }
+            }
+        }
+        removed.outcomes.push((
+            session.id.clone(),
+            session.worktree.is_some(),
+            kept.is_some(),
+        ));
+        if let Some(reason) = kept {
+            removed.kept.push((session.name.clone(), reason));
+        }
+    }
+
+    // After all removals: a branch still checked out in another session's worktree reads as in use.
+    for (session, removal) in removals {
+        if let Err(e) = &removal {
+            tracing::warn!(session_id = %session.id, error = %e, "worktree cleanup failed");
+        }
+        match notices_after_removal(
+            removal,
+            &gathered.repo_path,
+            session.branch.as_deref(),
+            session.merge_target.as_deref(),
+            record,
+        ) {
+            Ok(notices) => removed.notices.extend(notices),
+            Err(e) => removed.kept.push((session.name.clone(), e)),
+        }
+    }
+    removed
+}
+
+pub(crate) fn finish(
+    db: &SharedDb,
+    agents: &AgentRuntimeState,
+    effects: &dyn CleanupEffects,
+    mut removed: Removed,
+) -> Result<Vec<CleanupNotice>, DeleteError> {
+    let notices = std::mem::take(&mut removed.notices);
+    let result = db
+        .lock()
+        .map_err(|e| e.to_string())
+        .and_then(|db| delete_rows(&db, agents, effects, removed));
+    match result {
+        Ok(()) => Ok(notices),
+        Err(message) => Err(DeleteError { message, notices }),
+    }
+}
+
+fn delete_rows(
+    db: &Database,
+    agents: &AgentRuntimeState,
+    effects: &dyn CleanupEffects,
+    mut removed: Removed,
+) -> Result<(), String> {
+    let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
+    let current = workspaces.iter().find(|w| w.id == removed.workspace_id);
+    for session in current.iter().flat_map(|w| &w.sessions) {
+        if !removed.seen.contains(&session.id) {
+            removed.kept.push((
+                session.name.clone(),
+                "created during the deletion".to_string(),
+            ));
+        }
+    }
+
+    let mut live_changed = false;
+    let mut thread_ids = Vec::new();
+    let mut result = Ok(());
+    if removed.kept.is_empty() {
+        let deletion = db
+            .delete_workspace(&removed.workspace_id)
+            .map_err(|e| e.to_string())?;
+        for id in &deletion.session_ids {
+            live_changed |= agents.forget_session(id);
+        }
+        thread_ids = deletion.thread_ids;
+    } else {
+        for id in rows_to_delete_on_partial(&removed.outcomes) {
+            match db.delete_session(&id) {
+                Ok(ids) => {
+                    live_changed |= agents.forget_session(&id);
+                    thread_ids.extend(ids);
+                }
+                Err(e) => {
+                    result = Err(e.to_string());
+                    break;
+                }
+            }
+        }
+    }
+    if live_changed {
+        effects.session_forgotten();
+    }
+    effects.threads_deleted(&thread_ids);
+    result?;
+    if removed.kept.is_empty() {
+        return Ok(());
+    }
+    let details: Vec<String> = removed
+        .kept
+        .iter()
+        .map(|(name, reason)| format!("{name}: {reason}"))
+        .collect();
+    Err(format!(
+        "Workspace kept: {} session(s) could not be cleaned up. {}",
+        removed.kept.len(),
+        details.join(" | ")
+    ))
+}
+
+#[tauri::command]
+pub(crate) async fn delete_workspace(
+    app: tauri::AppHandle,
+    db: State<'_, SharedDb>,
+    agents: State<'_, AgentRuntimeState>,
+    workspace_id: String,
+    accepted_loss_session_ids: Vec<String>,
+) -> Result<Vec<CleanupNotice>, DeleteError> {
+    let db = db.inner().clone();
+    let agents = agents.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
+        let gathered = gather(&db, &workspace_id, &overrides)?;
+        let removed = remove(
+            gathered,
+            &accepted_loss_session_ids,
+            &deleted_branches_record(),
+        );
+        finish(&db, &agents, &AppCleanupEffects(app), removed)
+    })
+    .await
+    .map_err(|e| DeleteError::from(e.to_string()))?
+}
+
+#[cfg(test)]
+#[path = "workspace_delete_tests.rs"]
+mod tests;

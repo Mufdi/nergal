@@ -1,28 +1,28 @@
 ## 1. Branches follow the session rule
 
-- [ ] 1.1 Test (Red): "Workspace delete keeps a branch with local-only commits", "Workspace delete records the branch it deletes", "Workspace delete uses the merge target of each session"
-- [ ] 1.2 Move workspace delete to a testable core that returns the notices of session delete, and apply the session branch rule after all removals (plan step 3)
-- [ ] 1.3 Test (Red): "Workspace delete with a worktree folder deleted by hand"
-- [ ] 1.4 Treat a missing worktree folder as removed
-- [ ] 1.5 Test (Red): "A database error still reports the deleted branches" (a trigger that refuses the row deletion)
-- [ ] 1.6 Return an error that carries the notices, for every failure after the first removal
+- [x] 1.1 Test (Red): "Workspace delete keeps a branch with local-only commits", "Workspace delete records the branch it deletes", "Workspace delete uses the merge target of each session"
+- [x] 1.2 Move workspace delete to a testable core that returns the notices of session delete, and apply the session branch rule after all removals (plan step 3)
+- [x] 1.3 Test (Red): "Workspace delete with a worktree folder deleted by hand"
+- [x] 1.4 Treat a missing worktree folder as removed
+- [x] 1.5 Test (Red): "A database error still reports the deleted branches" (a trigger that refuses the row deletion)
+- [x] 1.6 Return an error that carries the notices, for every failure after the first removal
 
 ## 2. Only accepted work is lost
 
-- [ ] 2.1 Test (Red): "Accepted uncommitted changes go with the worktree", "Changes made after the dialog keep the worktree"
-- [ ] 2.2 Test (Red): "Commits on no branch keep an unaccepted worktree", "A half-deleted worktree does not count as clean"
-- [ ] 2.3 Test (Red): "Git settings do not hide changes", "Unpublished submodule commits keep the worktree" (also as unit cases: untracked files hidden by the submodule's own settings, and changes in a gitlink without `.gitmodules`)
-- [ ] 2.4 Test (Red): "Files in an unreadable submodule folder keep the worktree", "Empty and published submodules are not at risk" (also as unit cases: a broken `.git` in a nested submodule, and unpublished commits only in a nested one)
-- [ ] 2.5 Add the risk check of one worktree, with the walk through its submodules (plan D6 and step 1)
-- [ ] 2.6 Check each worktree just before its removal, and keep it with its session, branch and workspace when it is at risk and not accepted
-- [ ] 2.7 Test (Red): "A session created during the deletion is kept"
-- [ ] 2.8 Read the session list again before deleting the rows, and keep the workspace when it holds a new session
+- [x] 2.1 Test (Red): "Accepted uncommitted changes go with the worktree", "Changes made after the dialog keep the worktree"
+- [x] 2.2 Test (Red): "Commits on no branch keep an unaccepted worktree", "A half-deleted worktree does not count as clean"
+- [x] 2.3 Test (Red): "Git settings do not hide changes", "Unpublished submodule commits keep the worktree" (also as unit cases: untracked files hidden by the submodule's own settings, and changes in a gitlink without `.gitmodules`)
+- [x] 2.4 Test (Red): "Files in an unreadable submodule folder keep the worktree", "Empty and published submodules are not at risk" (also as unit cases: a broken `.git` in a nested submodule, and unpublished commits only in a nested one)
+- [x] 2.5 Add the risk check of one worktree, with the walk through its submodules (plan D6 and step 1)
+- [x] 2.6 Check each worktree just before its removal, and keep it with its session, branch and workspace when it is at risk and not accepted
+- [x] 2.7 Test (Red): "A session created during the deletion is kept"
+- [x] 2.8 Read the session list again before deleting the rows, and keep the workspace when it holds a new session
 
 ## 3. Notices reach the user
 
-- [ ] 3.1 Test (Red): "Many branch notices make two toasts", "Branch notices survive a partial delete", "A partial delete shows every notice" (the last one with the real toast store)
-- [ ] 3.2 Group the notices by kind, read them from the result and from the rejection, put the folders left on disk into the error of a partial delete, and raise that error last
-- [ ] 3.3 Send the accepted session ids with the delete command, an empty list by default
+- [x] 3.1 Test (Red): "Many branch notices make two toasts", "Branch notices survive a partial delete", "A partial delete shows every notice" (the last one with the real toast store)
+- [x] 3.2 Group the notices by kind, read them from the result and from the rejection, put the folders left on disk into the error of a partial delete, and raise that error last
+- [x] 3.3 Send the accepted session ids with the delete command, an empty list by default
 
 ## 4. The dialog names the loss
 

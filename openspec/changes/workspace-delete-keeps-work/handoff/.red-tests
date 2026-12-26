@@ -1,0 +1,3 @@
+df82fd8b02dea8319d9f1ffa24e8a02f0efac25d  src-tauri/src/commands/workspace_delete_tests.rs
+1c502f9d3a4e56372074c481455d99992752ee78  src/stores/workspaceDeleteNotices.test.ts
+c496ed21d69ed1e35c0754974730aa184baf9c87  src/stores/workspaceDeletePartialToasts.test.ts

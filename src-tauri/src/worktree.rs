@@ -1058,6 +1058,7 @@ pub fn is_reclaim_failure(err: &anyhow::Error) -> bool {
 }
 
 pub mod local_branches;
+pub mod loss;
 
 #[cfg(target_os = "linux")]
 mod reclaim;

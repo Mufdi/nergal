@@ -7,6 +7,7 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { obsidianTemplatesAtom, type ObsidianTemplate } from "@/stores/obsidianTemplates";
 import { toastsAtom } from "@/stores/toast";
+import { markFeatureUsed } from "@/stores/onboarding";
 import { invoke } from "@/lib/tauri";
 import { Search } from "lucide-react";
 
@@ -71,8 +72,7 @@ export function CommandPalette() {
           // highlighted row and the fired action desync across categories.
           const action = orderedActions[selectedIndex];
           if (action) {
-            setOpen(false);
-            action.handler();
+            runAction(action);
             return;
           }
           const template = filteredTemplates[selectedIndex - orderedActions.length];
@@ -172,9 +172,9 @@ export function CommandPalette() {
 
   let flatIndex = 0;
 
-  function handleSelect(action: ShortcutAction) {
+  function runAction(action: ShortcutAction) {
     setOpen(false);
-    action.handler();
+    if (action.handler() !== false) markFeatureUsed(action.id);
   }
 
   return (
@@ -228,7 +228,7 @@ export function CommandPalette() {
                     <button
                       key={action.id}
                       data-palette-selected={isSelected ? "true" : undefined}
-                      onClick={() => handleSelect(action)}
+                      onClick={() => runAction(action)}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`flex w-full items-center justify-between px-3 py-1.5 text-left transition-colors ${
                         isSelected ? "bg-secondary text-foreground" : "text-foreground/80 hover:bg-secondary/50"

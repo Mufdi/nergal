@@ -21,6 +21,12 @@ Settings SHALL have a section `Getting started` with one item per feature, in th
 - **WHEN** the section renders
 - **THEN** the Free mode item shows exactly: `Free mode lets agents run commands that normally ask you first. Examples: write files, delete branches, merge pull requests, approve plans and change settings. Turning on agent control or free mode itself still asks.`
 
+#### Scenario: Items name every setting they need
+
+- **GIVEN** the default settings
+- **WHEN** the section renders
+- **THEN** Worktree sessions and Cross-session each tell the user to expose the session directory and to turn on their own switch
+
 ### Requirement: Shortcuts are shown from known keys only
 
 An item with a shortcut SHALL show the effective binding, on screen and in the line for the agent. A registry default SHALL show as its key. A changed binding SHALL show only when it is made of `Ctrl`, `Shift`, `Alt` and one known key; otherwise it SHALL show `unbound`, because the app does not bind it as written. Letter case SHALL NOT matter. A two-step shortcut SHALL show the leader by the same rule, and SHALL show only `unbound` when the leader is `unbound`.
@@ -78,6 +84,12 @@ An item SHALL become done when the user's gesture reaches its feature (keyboard,
 - **GIVEN** an active session and Linear without an API key
 - **WHEN** the user runs `Open Linear Panel` from the command palette
 - **THEN** the Linear notice shows and the count is `0 of 20 done`
+
+#### Scenario: Opening a tab beside the current one marks Split panes
+
+- **GIVEN** the session tabs `s1` (shown) and `s2`
+- **WHEN** the user opens `s2` beside `s1` from the top bar
+- **THEN** Split panes is done
 
 #### Scenario: Only the leader press marks the leader key
 
@@ -162,6 +174,12 @@ Agent control and Free mode SHALL become done when the section sees their switch
 - **WHEN** the user clicks "Try it" on Leader key and presses B as soon as the leader is pending
 - **THEN** the leader becomes pending only after the Settings dialog is gone, and the Browser panel opens
 
+#### Scenario: Escape after Try on the leader key leaves the keyboard in the terminal
+
+- **GIVEN** an active session whose terminal had the keyboard, and Settings open on `Getting started`
+- **WHEN** the user clicks "Try it" on Leader key and then presses Escape
+- **THEN** no leader is pending and the terminal of the session has the keyboard
+
 ### Requirement: Getting started opens after the setup wizard and on request
 
 When the setup wizard closes and Getting started was never offered, Settings SHALL open on it. It SHALL be offered once. The command palette SHALL have `Open Getting Started`.
@@ -186,7 +204,7 @@ When the setup wizard closes and Getting started was never offered, Settings SHA
 
 ### Requirement: The user's agent can teach Nergal
 
-The section SHALL have the button `Ask my agent to teach me`. It SHALL install a guide skill `nergal-guide`, marked as managed by Nergal, for Claude Code and Codex. It SHALL then put one line, without sending it, in the active session's prompt, close Settings, leave any Zen view and give the keyboard to that session's terminal, so that the user sees the line. A failed install SHALL paste nothing and show an error. The line SHALL name the skill file of the session's agent, the shortcuts and the done items. Installing SHALL NOT depend on agent control, and SHALL NOT replace a file that Nergal does not manage. The guide SHALL forbid turning on agent control or free mode. Without an active session the button SHALL be disabled.
+The section SHALL have the button `Ask my agent to teach me`. It SHALL install a guide skill `nergal-guide`, marked as managed by Nergal, for Claude Code and Codex. It SHALL then put one line, without sending it, in the active session's prompt, close Settings, leave any Zen view and give the keyboard to that session's terminal, so that the user sees the line. Repeated clicks SHALL paste one line. A failed install SHALL paste nothing and show an error. The line SHALL name the skill file of the session's agent, the shortcuts and the done items. Installing SHALL NOT depend on agent control, and SHALL NOT replace a file that Nergal does not manage. The guide SHALL forbid turning on agent control or free mode. Without an active session the button SHALL be disabled.
 
 #### Scenario: Asking the agent fills the prompt and does not send
 
@@ -195,6 +213,19 @@ The section SHALL have the button `Ask my agent to teach me`. It SHALL install a
 - **THEN** one paste goes to that session with no newline, starting `Read /h/.claude/skills/nergal-guide/SKILL.md and follow it to teach me Nergal. My shortcuts: Command palette=Ctrl+K; Leader key=Ctrl+Space; ` and ending ` Already done: Git.`
 - **AND** it contains `Quake terminal=Ctrl+}` and no `unbound`
 - **AND** nothing else is written to the terminal and Settings closes
+
+#### Scenario: A double click asks once
+
+- **GIVEN** an active session
+- **WHEN** the user double-clicks `Ask my agent to teach me`
+- **THEN** one paste goes to the session
+
+#### Scenario: A failed paste says what is missing
+
+- **GIVEN** an active session whose terminal ended, and the skill installs
+- **WHEN** the user clicks the button
+- **THEN** an error says that the skill is installed and that the request was not written
+- **AND** Settings stays open and a second click tries again
 
 #### Scenario: A Codex session gets the Codex skill path
 

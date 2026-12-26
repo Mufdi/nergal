@@ -38,6 +38,7 @@ import {
   restoreLastClosedScratchTab,
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
+import { markFeatureUsed } from "@/stores/onboarding";
 import { linearVaultDetailAtom, linearVaultDetailModeAtom, linearVaultTabEditingAtom } from "@/stores/linear";
 import { vaultDetailOwnsSave } from "@/stores/linearVaultDetailKeys";
 import { portsPopoverOpenAtom } from "@/stores/browser";
@@ -131,7 +132,7 @@ export function useKeyboardShortcuts() {
             e.preventDefault();
             e.stopPropagation();
             cancelLeaderPending();
-            resolution.action.handler();
+            if (resolution.action.handler() !== false) markFeatureUsed(resolution.action.id);
             releaseBrowserPageFocus();
             return;
         }
@@ -181,6 +182,7 @@ export function useKeyboardShortcuts() {
         e.preventDefault();
         e.stopPropagation();
         togglePalette(appStore);
+        markFeatureUsed("command-palette");
         return;
       }
 
@@ -295,14 +297,14 @@ export function useKeyboardShortcuts() {
       ) {
         e.preventDefault();
         e.stopPropagation();
-        toggleQuake();
+        if (toggleQuake()) markFeatureUsed("toggle-quake");
         return;
       }
 
       if (!overrides["open-shell-pane"] && isOpenShellPaneKey(e)) {
         e.preventDefault();
         e.stopPropagation();
-        openShellPane();
+        if (openShellPane()) markFeatureUsed("open-shell-pane");
         return;
       }
 
@@ -338,6 +340,7 @@ export function useKeyboardShortcuts() {
               return;
             }
             startLeaderPending();
+            markFeatureUsed("leader");
             return;
           }
           if (inEditor && action.id === "save-file") return;
@@ -375,7 +378,7 @@ export function useKeyboardShortcuts() {
           }
           e.preventDefault();
           e.stopPropagation();
-          action.handler();
+          if (action.handler() !== false) markFeatureUsed(action.id);
           return;
         }
       }

@@ -207,3 +207,7 @@ mod browser_access_tests;
 #[cfg(test)]
 #[path = "settings_complete_tests.rs"]
 mod settings_complete_tests;
+
+#[cfg(test)]
+#[path = "onboarding_tests.rs"]
+mod onboarding_tests;

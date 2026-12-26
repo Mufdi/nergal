@@ -28,6 +28,7 @@ import { ContextMenuRoot, ContextMenuTrigger } from "@/components/ui/dropdown-me
 import { SessionMenu, useSessionMenu } from "@/components/session/SessionMenu";
 import type { Session } from "@/stores/workspace";
 import { triggerShipAtom } from "@/stores/ship";
+import { markFeatureUsed } from "@/stores/onboarding";
 import { activeGitInfoAtom, refreshGitInfoAtom, conflictedFilesMapAtom, refreshConflictedFilesAtom, activeConflictedFilesAtom } from "@/stores/git";
 import { selectedConflictFileMapAtom } from "@/stores/conflict";
 import { gitChipModeAtom } from "@/stores/git";
@@ -340,6 +341,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   }
 
   function handleOpenPanel(type: TabType) {
+    if (sessionId) markFeatureUsed(`panel:${type}`);
     if (activeTab?.type === type && rightPanelVisible) {
       setToggleRight((n) => n + 1);
       return;
@@ -392,7 +394,9 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
   }
 
   function handleOpenBeside(id: string) {
-    if (openBeside(id) !== "no-room") focusTerminalZone();
+    if (openBeside(id) === "no-room") return;
+    markFeatureUsed("open-tab-in-pane");
+    focusTerminalZone();
   }
 
   /// Active-task chip click: open only the floating detail (mounted at the
@@ -790,7 +794,10 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                   render={
                     <div
                       role="button"
-                      onClick={() => setTriggerShip({ tick: Date.now(), sessionId, inlineMessage: null })}
+                      onClick={() => {
+                        setTriggerShip({ tick: Date.now(), sessionId, inlineMessage: null });
+                        markFeatureUsed("ship-session");
+                      }}
                       className="flex size-7 items-center justify-center rounded text-green-500/80 hover:bg-green-500/10 hover:text-green-400 transition-colors cursor-pointer"
                       aria-label="Ship"
                     />
@@ -840,7 +847,9 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               render={
                 <div
                   role="button"
-                  onClick={() => toggleQuake()}
+                  onClick={() => {
+                    if (toggleQuake()) markFeatureUsed("toggle-quake");
+                  }}
                   className={`flex size-7 items-center justify-center rounded transition-colors cursor-pointer ${
                     quakeOpen
                       ? "text-foreground bg-card"
@@ -862,7 +871,9 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               render={
                 <div
                   role="button"
-                  onClick={() => openShellPane()}
+                  onClick={() => {
+                    if (openShellPane()) markFeatureUsed("open-shell-pane");
+                  }}
                   className="flex size-7 items-center justify-center rounded transition-colors cursor-pointer text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                   aria-label="Shell Pane"
                 />

@@ -19,7 +19,7 @@ pub(super) fn no_args() -> Value {
 const PLACEMENT: [&str; 2] = ["focused", "side"];
 const DIRECTIONS: [&str; 2] = ["next", "prev"];
 
-pub const SETTINGS_SECTIONS: [&str; 11] = [
+pub const SETTINGS_SECTIONS: [&str; 12] = [
     "paths",
     "agents",
     "editor",
@@ -31,6 +31,7 @@ pub const SETTINGS_SECTIONS: [&str; 11] = [
     "obsidian",
     "linear",
     "about",
+    "getting-started",
 ];
 
 pub const PANEL_VIEWS: [&str; 9] = [

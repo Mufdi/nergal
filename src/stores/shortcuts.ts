@@ -30,6 +30,7 @@ import { gitChipModeAtom } from "./git";
 import { triggerShipAtom } from "./ship";
 import { toastsAtom } from "./toast";
 import { toggleReadingMode } from "./readingMode";
+import { markFeatureUsed, openGettingStarted } from "./onboarding";
 import { focusWorktreeGateAtom, worktreeRequestsAtom } from "./worktreeGate";
 import { softCloseSessionAction, undoSessionCloseAction, hasPendingSessionCloseAtom, REOPEN_TAB_DEFAULT_KEYS } from "./sessionTabs";
 import { invoke as invokeCmd } from "@/lib/tauri";
@@ -65,7 +66,7 @@ export interface ShortcutAction {
   keys: string;
   category: "navigation" | "session" | "panel" | "action";
   keywords: string[];
-  handler: () => void;
+  handler: () => unknown;
   /// Absent = global (fires in every focus zone/ownership mode). "app" =
   /// yielded to the agent CLI when `keyboard_ownership` is "agent" and the
   /// terminal zone holds focus (Phase 3 dispatcher gate).
@@ -225,8 +226,10 @@ export function runAgentInitiated<T>(run: () => T): T {
   }
 }
 
-function togglePanel(type: Tab["type"], _label: string) {
+/// False without a session, so the caller does not count the gesture as a use of the panel.
+function togglePanel(type: Tab["type"], _label: string): boolean {
   const s = store();
+  const reached = s.get(activeSessionIdAtom) !== null;
   const currentView = s.get(activePanelViewAtom);
   const currentActiveTab = s.get(activeTabAtom);
 
@@ -245,10 +248,11 @@ function togglePanel(type: Tab["type"], _label: string) {
     } else {
       s.set(toggleRightPanelAtom, (p: number) => p + 1);
     }
-    return;
+    return reached;
   }
 
   openPanel(type, { focus: !agentInitiated });
+  return reached;
 }
 
 function getVisibleZones(): FocusZone[] {
@@ -332,7 +336,24 @@ function openTerminalFind() {
   terminalService.openTerminalFind(target);
 }
 
-export function toggleQuake() {
+export function showQuake(): boolean {
+  const s = store();
+  const sid = s.get(activeSessionIdAtom);
+  if (!sid) return false;
+  if (s.get(quakeOpenMapAtom)[sid] ?? false) {
+    focusZone("quake");
+    return true;
+  }
+  if ((s.get(quakeShellsAtom)[sid] ?? []).length === 0) {
+    addAdHocShell(sid);
+  }
+  s.set(quakeOpenMapAtom, (prev) => ({ ...prev, [sid]: true }));
+  // Mount happens on the atom flip; focus after the host exists.
+  requestAnimationFrame(() => focusZone("quake"));
+  return true;
+}
+
+export function toggleQuake(): boolean {
   const s = store();
   const sid = s.get(activeSessionIdAtom);
   if (!sid) {
@@ -341,22 +362,14 @@ export function toggleQuake() {
       description: "No active session — shells belong to a session.",
       type: "info",
     });
-    return;
+    return false;
   }
-  const open = s.get(quakeOpenMapAtom)[sid] ?? false;
-  if (!open) {
-    if ((s.get(quakeShellsAtom)[sid] ?? []).length === 0) {
-      addAdHocShell(sid);
-    }
-    s.set(quakeOpenMapAtom, (prev) => ({ ...prev, [sid]: true }));
-    // Mount happens on the atom flip; focus after the host exists.
-    requestAnimationFrame(() => focusZone("quake"));
-  } else if (s.get(focusZoneAtom) !== "quake") {
-    focusZone("quake");
-  } else {
+  if ((s.get(quakeOpenMapAtom)[sid] ?? false) && s.get(focusZoneAtom) === "quake") {
     s.set(quakeOpenMapAtom, (prev) => ({ ...prev, [sid]: false }));
     focusZone("terminal");
+    return true;
   }
+  return showQuake();
 }
 
 function navigateItems(direction: "up" | "down") {
@@ -470,16 +483,20 @@ function openNextTabInPane() {
   const tab = nextTabForPane(s.get(sessionTabIdsAtom), s.get(paneLayoutAtom));
   if (!tab) {
     s.set(toastsAtom, { message: "No other open tab to show in a new pane", type: "info" });
-    return;
+    return false;
   }
   const result = s.set(openInNewPaneAction, { sessionId: tab, capacity: measurePaneCapacity() });
-  if (result !== "no-room") focusZone("terminal");
+  if (result === "no-room") return false;
+  focusZone("terminal");
+  return true;
 }
 
-export function openShellPane() {
+export function openShellPane(): boolean {
   const s = store();
   const result = s.set(openShellPaneAction, { shellId: crypto.randomUUID(), capacity: measurePaneCapacity() });
-  if (result !== "no-room") focusZone("terminal");
+  if (result === "no-room") return false;
+  focusZone("terminal");
+  return true;
 }
 
 function closeFocusedShellPane(): boolean {
@@ -604,7 +621,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   // No-op: the dispatcher's leader state machine (Phase 3) owns activation
   // and continuation resolution. The entry exists so the leader key is
   // visible/rebindable in the palette and Settings → Keymap.
-  { id: "leader", label: "Leader key", keys: "ctrl+space", category: "navigation", keywords: ["leader", "chord", "which-key", "prefix"], handler: () => {} },
+  { id: "leader", label: "Leader key", keys: "ctrl+space", category: "navigation", keywords: ["leader", "chord", "which-key", "prefix"], handler: () => false },
   { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "ctrl+b", category: "navigation", keywords: ["sidebar", "left", "panel"], scope: "app", handler: () => store().set(toggleSidebarAtom, (p: number) => p + 1) },
   // Leader alias for the sidebar: in agent mode with terminal focus Ctrl+B
   // yields to the PTY (scope app), so this chord keeps the sidebar reachable
@@ -696,7 +713,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "No active session — open one to resolve the target vault.",
         type: "info",
       });
-      return;
+      return false;
     }
     if (!s.get(obsidianEnabledAtom)) {
       s.set(toastsAtom, {
@@ -704,9 +721,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: `Set vault_root for ${ws.name} in Settings → Obsidian Integration.`,
         type: "info",
       });
-      return;
+      return false;
     }
-    togglePanel("obsidiannote", "Obsidian");
+    return togglePanel("obsidiannote", "Obsidian");
   }},
   // ctrl+shift+u is reserved by IBus (Linux unicode input) — never bind it.
   { id: "open-clickup", label: "Open ClickUp Panel", keys: "leader c", category: "panel", group: "surfaces", keywords: ["clickup", "tasks", "issues", "tracker", "panel"], handler: () => {
@@ -720,9 +737,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "No token configured — set it in Settings → ClickUp.",
         type: "info",
       });
-      return;
+      return false;
     }
-    togglePanel("clickup", "ClickUp");
+    return togglePanel("clickup", "ClickUp");
   }},
   { id: "browser-focus-url", label: "Focus Browser URL Bar", keys: "ctrl+l", category: "panel", keywords: ["browser", "url", "focus", "address"], scope: "app", handler: () => {
     document.dispatchEvent(new CustomEvent("nergal:browser-focus-url"));
@@ -739,9 +756,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "No API key configured — set it in Settings → Linear.",
         type: "info",
       });
-      return;
+      return false;
     }
-    togglePanel("linear", "Linear");
+    return togglePanel("linear", "Linear");
   }},
   { id: "open-crosssession", label: "Open Cross-session Panel", keys: "leader x", category: "panel", group: "surfaces", keywords: ["cross", "session", "messages", "agent", "panel", "threads"], handler: () => {
     const s = store();
@@ -751,9 +768,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "Disabled — enable it in Settings → MCP.",
         type: "info",
       });
-      return;
+      return false;
     }
-    togglePanel("crosssession", "Cross-session");
+    return togglePanel("crosssession", "Cross-session");
   }},
   { id: "open-agent-activity", label: "Open Agent Activity", keys: "leader shift+a", category: "panel", group: "surfaces", keywords: ["agent", "activity", "ctl", "log", "control"], handler: () => togglePanel("agentactivity", "Agent activity") },
   { id: "toggle-scratchpad", label: "Toggle Scratchpad", keys: "leader s", category: "panel", group: "surfaces", keywords: ["scratchpad", "notes", "scratch", "buffer"], handler: () => store().set(scratchpadOpenAtom, (prev: boolean) => !prev) },
@@ -766,7 +783,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "Open a session — captures route to that workspace's vault.",
         type: "info",
       });
-      return;
+      return false;
     }
     if (!s.get(obsidianEnabledAtom)) {
       s.set(toastsAtom, {
@@ -774,7 +791,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: `Set vault_root for ${ws.name} in Settings → Obsidian Integration.`,
         type: "info",
       });
-      return;
+      return false;
     }
     s.set(quickCaptureOpenAtom, (prev: boolean) => !prev);
   }},
@@ -790,7 +807,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: "No active session — open one to resolve the target vault.",
         type: "info",
       });
-      return;
+      return false;
     }
     if (!s.get(obsidianEnabledAtom)) {
       s.set(toastsAtom, {
@@ -798,7 +815,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         description: `Set vault_root for ${ws.name} in Settings → Obsidian Integration.`,
         type: "info",
       });
-      return;
+      return false;
     }
     s.set(searchScopeAtom, { kind: "vault" });
     s.set(searchModalOpenAtom, true);
@@ -919,14 +936,15 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   // and the GitPanel textarea already binds Ctrl+Enter locally for that flow.
   { id: "ship-session", label: "Ship (commit + push + PR)", keys: "ctrl+shift+enter", category: "action", keywords: ["ship", "pr", "push", "commit", "deploy", "yeet"], handler: () => {
     const s = store();
+    const byAgent = isAgentInitiated();
     const sid = s.get(activeSessionIdAtom);
     if (!sid) {
       s.set(toastsAtom, { message: "Ship", description: "No active session", type: "info" });
-      return;
+      return false;
     }
     if (!(s.get(activeWorkspaceAtom)?.is_git ?? true)) {
       s.set(toastsAtom, { message: "Ship", description: "Not a git workspace — use \"Init git\" in the Git panel first.", type: "info" });
-      return;
+      return false;
     }
     // Pre-check before opening the modal: don't make the user open and
     // dismiss an empty Ship dialog when there's nothing to do. Open the
@@ -948,7 +966,10 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
         return;
       }
       s.set(triggerShipAtom, { tick: Date.now(), sessionId: sid, inlineMessage: null });
+      if (!byAgent) markFeatureUsed("ship-session");
     });
+    // Marked above, once the dialog is known to open.
+    return false;
   }},
   { id: "rename-branch", label: "Rename Branch", keys: "leader r", category: "action", group: "git", keywords: ["branch", "rename", "git"], handler: () => {
     store().set(renameBranchSignalAtom, (p: number) => p + 1);
@@ -1011,6 +1032,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     s.set(settingsFocusOnOpenAtom, !agentInitiated);
     s.set(settingsOpenAtom, (prev: boolean) => !prev);
   } },
+  { id: "open-getting-started", label: "Open Getting Started", keys: "", category: "navigation", keywords: ["getting", "started", "onboarding", "help", "learn", "tour", "teach"], handler: () => openGettingStarted(!agentInitiated) },
   // Palette-only (keys: "") — StatusBar owns the popover as local state, so
   // these dispatch the same nergal:* CustomEvent pattern as the other
   // registry entries that forward to component-local handlers. One entry per

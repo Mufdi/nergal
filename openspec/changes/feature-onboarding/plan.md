@@ -45,7 +45,7 @@
 |---|---|---|---|---|---|
 | Command palette | Find and run any action. Open it and type part of a name. | `command-palette` | same | open palette | no |
 | Leader key | Reach most features in two presses. Press it, wait to see the menu, press a letter. | `leader` | leader press | start leader | no |
-| Worktree sessions | Run an agent on its own branch and folder. Ask your agent for one and approve the request, or start one from a Linear issue. | none | hand only | `mcp` | no |
+| Worktree sessions | Run an agent on its own branch and folder. In Settings, MCP, expose the session directory and turn on agent-spawned worktree sessions, then ask your agent for one; or start one from a Linear issue. | none | hand only | `mcp` | no |
 | Split panes | See sessions or a shell side by side. | `open-tab-in-pane` | `open-tab-in-pane`, `open-shell-pane` | new shell pane | yes |
 | Quake terminal | A drop-down shell for quick commands. | `toggle-quake` | same | show quake | yes |
 | Scratchpad | Keep notes that are not part of the repository. | `toggle-scratchpad` | same | show and focus it | no |
@@ -78,6 +78,7 @@
 10. Try runs, never a toggle: palette sets open and armed; leader `startLeaderPending`; scratchpad sets open and bumps the focus signal; quake uses a new `showQuake()` in `shortcuts.ts` (open if closed, then focus) that `toggleQuake` reuses; panels `openPanel(type)`; shell pane `openShellPane()`. Panel, quake and pane targets first leave terminal fullscreen and any Zen view that `isZenCovering` reports.
 11. Ask: install, then paste. The line: `Read <path> and follow it to teach me Nergal. My shortcuts: <Title>=<keys>; … . Already done: <titles|none>.` Keys render as `Ctrl+K`, `Ctrl+Space B` or `unbound`. Remove every control character and U+2028/U+2029 from the whole line, as the last step. Codex sessions (`agent_id` `codex`) take the Codex path, all others the Claude Code path. A `null` path or a rejected call shows an error toast and keeps Settings open. After the paste, `closeThen` leaves Zen as in step 10, runs `focusPaneByKeyAction(sessionId)`, sets the terminal zone and calls `focusActive` with `force`.
 12. `HooksSetupDialog`: call `offerOnboarding()` where it closes.
+13. Review fixes. Try on Leader key focuses the session terminal before `startLeaderPending`, because the leader takes no focus. Ask ignores a call while one runs (a ref) and tells a failed paste from a failed install. `handleOpenBeside` in `TopBar.tsx` marks `open-tab-in-pane`. The item texts and the guide name both MCP switches.
 
 Edge: the wizard's focus return can land after Settings opens. The walk checks it. Each "Try it" on Split panes adds a shell pane until there is no room.
 

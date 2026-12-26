@@ -61,3 +61,7 @@ Adversarial: 3 Important and 4 nits, all fixed. New scenarios and tests: `src/co
 | Rust `guide` tests (only the guide text changed after the full run of 5048) | passed |
 | `scenario-trace.py` | 60/60 |
 | `work-gates.sh 9f069475 feature-onboarding` | PASS, 6b WARN as above |
+
+## Shift+Tab in Settings
+
+The walk on the final build found that Shift+Tab stayed on a "Try it" button. WebKitGTK names that key differently (`ISO_Left_Tab`), and the focus order of Settings compared the name; it now compares the physical key, as the project convention asks. The Ship dialog had the same line and the same fix. `settingsBackTab.test.tsx` covers Settings.

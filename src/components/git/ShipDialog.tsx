@@ -514,7 +514,7 @@ export function ShipDialog() {
     if (!state.open) return;
     const FOCUSABLE = 'input:not([disabled]):not([aria-disabled="true"]), textarea:not([disabled]):not([aria-disabled="true"]), button:not([disabled]):not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"]):not([disabled]):not([aria-disabled="true"])';
     function handleTab(e: KeyboardEvent) {
-      if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.code !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
       const dialogRoot = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
       if (!dialogRoot) return;
       const target = e.target as HTMLElement | null;

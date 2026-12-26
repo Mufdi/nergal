@@ -137,6 +137,30 @@ The user SHALL pick any number of notes and at most one issue. A second issue SH
 - **WHEN** the user types `fri-12` in "Linear issue" and presses `Enter`
 - **THEN** the chip shows `FRI-12` and no session is created
 
+#### Scenario: The identifier of the picked issue keeps the pick
+
+- **GIVEN** the chip `FRI-12` shows, and `FRI-120` to `FRI-129` exist
+- **WHEN** the user types `fri-12` in "Linear issue" and presses `Enter`
+- **THEN** the chip still shows `FRI-12`, the search is empty and no session is created
+
+#### Scenario: A composing Enter does not pick
+
+- **GIVEN** the text `fri` shows results in "Linear issue"
+- **WHEN** an input method sends `Enter` to finish its composition
+- **THEN** no chip shows and no session is created
+
+#### Scenario: A search with text opens its list again on focus
+
+- **GIVEN** `fri-12` shows results in "Linear issue", and the user moves the focus to "Notes to pin"
+- **WHEN** the user focuses "Linear issue" again
+- **THEN** the results of `fri-12` show and `Enter` picks `FRI-12`
+
+#### Scenario: The add-shell button keeps the keyboard
+
+- **GIVEN** the empty search "Notes to pin" has the focus
+- **WHEN** the user presses `Shift+Tab` to "Add environment shell" and then `Enter`
+- **THEN** one new shell row shows with the focus and no session is created
+
 #### Scenario: Removing a pick with the keyboard does not create the session
 
 - **GIVEN** the chip "Alpha" shows

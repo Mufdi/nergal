@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useAtomValue } from "jotai";
 import { Check, Plus, X } from "lucide-react";
 import { KeyHints } from "@/components/ui/KeyHints";
 import { openPlacement, type SessionPlacement } from "@/lib/sessionOpenIntent";
@@ -12,6 +13,10 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import type { AvailableAgent } from "@/lib/types";
 import type { EnvShellDef, LaunchOptions, PermissionPreset } from "@/stores/workspace";
 import { invoke } from "@/lib/tauri";
+import type { ResolvedObsidianConfig } from "@/lib/types";
+import { SessionContextRows, type ContextRow } from "@/components/session/SessionContextRows";
+import { linearConfiguredAtom } from "@/stores/linear";
+import { NO_PICKS, type SessionContextPicks } from "@/stores/sessionContext";
 import claudeLogo from "@/assets/agents/claude.svg";
 import codexLogo from "@/assets/agents/codex.png";
 import opencodeLogo from "@/assets/agents/opencode.svg";
@@ -32,6 +37,7 @@ interface Props {
     launchOptions: LaunchOptions | null,
     envShells: EnvShellDef[],
     placement: SessionPlacement,
+    picks: SessionContextPicks,
   ) => void;
 }
 
@@ -70,8 +76,14 @@ export function AgentPickerModal({
 }: Props) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   // -1 = agent row focused; 0..rows-1 = option rows; rows.length = the
-  // startup-command row (its input takes real DOM focus).
-  const [optIdx, setOptIdx] = useState(-1);
+  // startup-command row (its input takes real DOM focus). A context row is
+  // kept by name: one that appears late must not move the current row.
+  const [cursor, setOptIdx] = useState<number | ContextRow>(-1);
+  const [picks, setPicks] = useState<SessionContextPicks>(NO_PICKS);
+  const [hasVault, setHasVault] = useState(false);
+  const linearConfigured = useAtomValue(linearConfiguredAtom);
+  const addShellRef = useRef<HTMLButtonElement>(null);
+  const contextRefs = useRef<Partial<Record<ContextRow, HTMLDivElement | null>>>({});
   const [preset, setPreset] = useState<PermissionPreset>("default");
   const [allowSkip, setAllowSkip] = useState(false);
   const [startupCmd, setStartupCmd] = useState("");
@@ -106,6 +118,15 @@ export function AgentPickerModal({
   const suggRowIdx = hasSuggestions ? startupRowIdx + 1 : -99;
   const envRowStart = startupRowIdx + 1 + (hasSuggestions ? 1 : 0);
   const addRowIdx = envRowStart + envShells.length;
+  const contextRows: ContextRow[] = [
+    ...(hasVault ? (["notes"] as const) : []),
+    ...(linearConfigured ? (["issue"] as const) : []),
+  ];
+  const indexOfRow = (row: number | ContextRow) =>
+    typeof row === "number" ? row : addRowIdx + 1 + contextRows.indexOf(row);
+  const rowAt = (idx: number) => (idx > addRowIdx ? contextRows[idx - addRowIdx - 1] : idx);
+  const optIdx = indexOfRow(cursor);
+  const lastRowIdx = addRowIdx + contextRows.length;
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +139,7 @@ export function AgentPickerModal({
     setEnvShells([]);
     setCwdValid({});
     setCwdBlocked(false);
+    setPicks(NO_PICKS);
     requestAnimationFrame(() => listRef.current?.focus());
   }, [open, preselectedId, agents]);
 
@@ -130,6 +152,20 @@ export function AgentPickerModal({
     invoke<EnvShellDef[]>("get_workspace_env_shell_suggestions", { workspaceId })
       .then((defs) => {
         if (!cancelled) setSuggestions(defs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, workspaceId]);
+
+  useEffect(() => {
+    setHasVault(false);
+    if (!open || !workspaceId) return;
+    let cancelled = false;
+    invoke<ResolvedObsidianConfig>("get_obsidian_config", { workspaceId })
+      .then((config) => {
+        if (!cancelled) setHasVault(!!config?.vault_root);
       })
       .catch(() => {});
     return () => {
@@ -185,13 +221,19 @@ export function AgentPickerModal({
   // container so its keydown handler drives navigation.
   useEffect(() => {
     if (!open) return;
-    if (optIdx === startupRowIdx) startupInputRef.current?.focus();
+    if (typeof cursor === "string") {
+      const row = contextRefs.current[cursor];
+      // A focused remove button already holds the row.
+      if (!row?.contains(document.activeElement)) row?.querySelector("input")?.focus();
+    } else if (optIdx === startupRowIdx) startupInputRef.current?.focus();
     else if (optIdx === suggRowIdx)
       sugRefs.current.find((el) => el && !el.disabled)?.focus();
     else if (optIdx >= envRowStart && optIdx < addRowIdx)
       envCmdRefs.current[optIdx - envRowStart]?.focus();
-    else listRef.current?.focus();
-  }, [optIdx, startupRowIdx, suggRowIdx, envRowStart, addRowIdx, open]);
+    else if (optIdx !== addRowIdx || document.activeElement !== addShellRef.current) {
+      listRef.current?.focus();
+    }
+  }, [cursor, optIdx, startupRowIdx, suggRowIdx, envRowStart, addRowIdx, open]);
 
   function switchAgent(idx: number) {
     setSelectedIdx(idx);
@@ -242,7 +284,7 @@ export function AgentPickerModal({
         cwd: sh.cwd?.trim() || null,
       }))
       .filter((sh) => sh.command);
-    onPick(a.id, launchOptions, shells, placement);
+    onPick(a.id, launchOptions, shells, placement, picks);
     onOpenChange(false);
   }
 
@@ -270,11 +312,11 @@ export function AgentPickerModal({
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation();
-      setOptIdx((i) => Math.min(i + 1, addRowIdx));
+      setOptIdx((row) => rowAt(Math.min(indexOfRow(row) + 1, lastRowIdx)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
-      setOptIdx((i) => Math.max(i - 1, -1));
+      setOptIdx((row) => rowAt(Math.max(indexOfRow(row) - 1, -1)));
     } else if (e.key === " " && optIdx >= 0 && optIdx < startupRowIdx) {
       e.preventDefault();
       e.stopPropagation();
@@ -662,7 +704,7 @@ export function AgentPickerModal({
                     onFocus={() => setOptIdx(envRowStart + i)}
                     onClick={() => {
                       setEnvShells((prev) => prev.filter((_, idx) => idx !== i));
-                      setOptIdx((prev) => Math.min(prev, addRowIdx - 1));
+                      setOptIdx((prev) => (typeof prev === "number" ? Math.min(prev, addRowIdx - 1) : prev));
                     }}
                     onKeyDown={(e) => {
                       if (commitBesideOnCtrlEnter(e)) return;
@@ -674,7 +716,7 @@ export function AgentPickerModal({
                         e.preventDefault();
                         e.stopPropagation();
                         setEnvShells((prev) => prev.filter((_, idx) => idx !== i));
-                        setOptIdx((prev) => Math.min(prev, addRowIdx - 1));
+                        setOptIdx((prev) => (typeof prev === "number" ? Math.min(prev, addRowIdx - 1) : prev));
                       }
                     }}
                     className="shrink-0 rounded text-muted-foreground/60 transition-colors outline-none hover:text-foreground focus:ring-1 focus:ring-orange-500/60 focus:text-foreground"
@@ -684,7 +726,13 @@ export function AgentPickerModal({
                 </div>
               ))}
               <button
-                onClick={() => setEnvShells((prev) => [...prev, { label: "", command: "" }])}
+                ref={addShellRef}
+                onFocus={() => setOptIdx(addRowIdx)}
+                onClick={() => {
+                  setEnvShells((prev) => [...prev, { label: "", command: "" }]);
+                  // The old add-row index is the new shell row.
+                  setOptIdx(addRowIdx);
+                }}
                 className={`flex items-center gap-1.5 px-2.5 py-1 pb-1.5 text-left text-[10px] transition-colors hover:text-foreground ${
                   optIdx === addRowIdx ? "bg-secondary text-foreground" : "text-muted-foreground/70"
                 }`}
@@ -698,6 +746,18 @@ export function AgentPickerModal({
                 </span>
               )}
             </div>
+          )}
+
+          {agents.length > 0 && contextRows.length > 0 && (
+            <SessionContextRows
+              rows={contextRows}
+              current={typeof cursor === "string" ? cursor : null}
+              rowRefs={contextRefs}
+              onRowFocus={setOptIdx}
+              workspaceId={workspaceId ?? null}
+              picks={picks}
+              onChange={setPicks}
+            />
           )}
         </div>
         <KeyHints

@@ -407,11 +407,11 @@ export function Sidebar({ collapsed }: SidebarProps) {
           workspaceId={controller.agentPicker.workspaceId}
           repoPath={workspaces.find((w) => w.id === controller.agentPicker?.workspaceId)?.repo_path ?? null}
           preselectedId={controller.agentPicker.defaultId}
-          onPick={(agentId, launchOptions, envShells, placement) => {
+          onPick={(agentId, launchOptions, envShells, placement, picks) => {
             const picker = controller.agentPicker;
             if (!picker) return;
             controller.setAgentPicker(null);
-            void controller.spawnSession(picker.workspaceId, picker.sessionName, agentId, launchOptions, envShells, placement);
+            void controller.spawnSession(picker.workspaceId, picker.sessionName, agentId, launchOptions, envShells, placement, picks);
           }}
         />
       )}

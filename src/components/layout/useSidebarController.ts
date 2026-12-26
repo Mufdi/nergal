@@ -30,6 +30,7 @@ import {
   type EnvShellDef,
 } from "@/stores/workspace";
 import { spawnEnvShells } from "@/stores/quake";
+import { attachSessionContext, NO_PICKS, type SessionContextPicks } from "@/stores/sessionContext";
 import { openTabAction } from "@/stores/rightPanel";
 import { appStore } from "@/stores/jotaiStore";
 import { consumeCounterSignal, consumeJumpSignal } from "@/stores/shortcutSignals";
@@ -253,15 +254,18 @@ export function useSidebarController(collapsed: boolean) {
     launchOptions: LaunchOptions | null,
     envShells: EnvShellDef[] = [],
     placement: SessionPlacement = "focused",
+    picks: SessionContextPicks = NO_PICKS,
   ) {
     try {
-      const session = await invoke<Session>("create_session", {
+      const created = await invoke<Session>("create_session", {
         workspaceId,
         name: sessionName,
         agentId,
         launchOptions,
         envShells,
       });
+      // Before placement: opening the session spawns the agent, which reads both at launch.
+      const session = await attachSessionContext(created, picks);
 
       // Auto-run on creation (the re-open path pre-fills instead). Seeding
       // here, before activation, lets TerminalManager's prefill pass skip

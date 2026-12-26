@@ -1283,19 +1283,23 @@ pub fn run() {
             crate::agents::clear_stale_spawn_context();
             crate::agents::clear_stale_launch_prompts();
 
+            let hook_app = app_handle.clone();
+            crate::obsidian::pinned_notes_watcher::install_refresh_hook(move |_| {
+                crate::commands::rebuild_pinned_watcher(
+                    &hook_app.state::<crate::db::SharedDb>(),
+                    &hook_app
+                        .state::<crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState>(),
+                    &hook_app,
+                );
+            });
+
             // Seed the pinned-notes hot-reload watcher from pins persisted
             // across the last run, so re-launching restores the watch set.
-            {
-                let pin_state =
-                    app.state::<crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState>();
-                let db_state = app.state::<crate::db::SharedDb>();
-                let pins = db_state.lock().ok().and_then(|g| g.all_pinned_notes().ok());
-                if let Some(pins) = pins
-                    && let Err(e) = pin_state.rebuild(&pins, app_handle.clone())
-                {
-                    tracing::warn!("initial pinned-notes watcher seed failed: {e}");
-                }
-            }
+            crate::commands::rebuild_pinned_watcher(
+                &app.state::<crate::db::SharedDb>(),
+                &app.state::<crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState>(),
+                &app_handle,
+            );
 
             // Surface the startup recovery outcome once the frontend has mounted
             // its obsidian listeners. The short delay covers the cold-start race

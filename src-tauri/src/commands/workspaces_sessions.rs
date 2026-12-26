@@ -280,6 +280,7 @@ pub fn create_session_core(
             default_pinned_notes,
         );
         guard.create_session(&session).map_err(|e| e.to_string())?;
+        drop(guard);
         session
     } else {
         drop(guard);
@@ -329,6 +330,7 @@ pub fn create_session_core(
     // hook never races the cache.
     agents.register_session(&session.id, agent);
     extend_plan_watcher_for_session(agents, plan_watcher, &session, &repo_path);
+    crate::obsidian::pinned_notes_watcher::session_stored(&session);
     Ok(session)
 }
 
@@ -1451,6 +1453,10 @@ pub(crate) struct CleanupPreview {
     pub commits_not_in_target: u32,
     pub dirty: bool,
 }
+
+#[cfg(test)]
+#[path = "workspaces_sessions_pins_tests.rs"]
+mod pins_tests;
 
 #[cfg(test)]
 #[path = "workspaces_sessions_core_tests.rs"]

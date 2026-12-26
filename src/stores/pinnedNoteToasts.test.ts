@@ -14,6 +14,7 @@ vi.mock("@/stores/toast", () => import("@/test/fakeToast"));
 import { fakeToast, pressToastAction, resetFakeToast } from "@/test/fakeToast";
 import { appStore } from "./jotaiStore";
 import { setupObsidianListeners } from "./obsidian";
+import { liveSessionIdsAtom } from "./sessionColors";
 import { toastsAtom } from "./toast";
 
 const changed = (session_id: string, path: string) =>
@@ -26,6 +27,7 @@ beforeEach(async () => {
   resetFakeToast();
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(undefined);
+  appStore.set(liveSessionIdsAtom, new Set(["s1", "s2"]));
   await setupObsidianListeners(appStore);
 });
 
@@ -47,8 +49,8 @@ describe("The limit never removes a toast that needs the user", () => {
       "Pinned note updated",
     ]);
     expect(noteToasts().map((toast) => toast.description)).toEqual([
-      "a changed in Obsidian.",
-      "b changed in Obsidian.",
+      'a changed in Obsidian. Session "s1".',
+      'b changed in Obsidian. Session "s1".',
     ]);
 
     changed("s2", "/vault/a.md");

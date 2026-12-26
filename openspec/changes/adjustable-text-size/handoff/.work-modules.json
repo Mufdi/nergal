@@ -1,1 +1,51 @@
-{"tier": "M", "ceremony": "standard", "risk_tier": "low", "spec_target": "text-size, keyboard-shortcuts", "tracker": {"system": "linear", "id": "FRI-756", "pending": []}, "validation": "validated", "planning_only": false, "iprev": {"rounds": 2, "verdict": "CONVERGE, lead ruling applied"}, "interview_answers": {"chords": "Ctrl +, Ctrl -, Ctrl 0 act on the focused panel; terminal (sessions, extra shells, quake) and right panel sizes are independent", "settings": "Both sizes are in Settings > Appearance, saved, and survive a restart", "shadow": "Shadowing Ctrl+- in the terminal is accepted; Ctrl+Shift+- keeps reaching the agent as undo, and leader . then Ctrl+- still sends Ctrl+-"}, "events": [{"ts": "2026-12-26", "type": "validated", "note": "round 2 repeated full-view-focus-behind; the lead fixed the invariant from the user's decision: a hidden surface is never resized"}]}
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "low",
+  "spec_target": "text-size, keyboard-shortcuts",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-756",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "CONVERGE, lead ruling applied"
+  },
+  "interview_answers": {
+    "chords": "Ctrl +, Ctrl -, Ctrl 0 act on the focused panel; terminal (sessions, extra shells, quake) and right panel sizes are independent",
+    "settings": "Both sizes are in Settings > Appearance, saved, and survive a restart",
+    "shadow": "Shadowing Ctrl+- in the terminal is accepted; Ctrl+Shift+- keeps reaching the agent as undo, and leader . then Ctrl+- still sends Ctrl+-"
+  },
+  "events": [
+    {
+      "ts": "2026-12-26",
+      "type": "validated",
+      "note": "round 2 repeated full-view-focus-behind; the lead fixed the invariant from the user's decision: a hidden surface is never resized"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:16-03:00",
+      "iprev_rounds": 2,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 1,
+        "medium": 4,
+        "low": 2
+      },
+      "iprev_final_verdict": "CONVERGE",
+      "important_findings": {
+        "adversarial": 3
+      },
+      "plan_covered_no": 3,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
+    }
+  ]
+}

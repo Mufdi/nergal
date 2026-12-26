@@ -31,6 +31,28 @@
       "ts": "2026-12-26T08:34:42-03:00",
       "type": "validated",
       "note": "lead ruling on F12-F17"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:20-03:00",
+      "iprev_rounds": 2,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 2,
+        "medium": 6,
+        "low": 3
+      },
+      "iprev_final_verdict": "CONVERGE",
+      "important_findings": {
+        "adversarial": 3
+      },
+      "plan_covered_no": 3,
+      "walk_rounds": 2,
+      "walk_defects": 1,
+      "red_conflicts": 1,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
     }
   ]
 }

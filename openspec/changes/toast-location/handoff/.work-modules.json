@@ -25,6 +25,28 @@
       "ts": "2026-12-26T08:24:20-03:00",
       "type": "validated",
       "note": "iprev APPROVED in round 2; its three lows fixed by the lead"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:24-03:00",
+      "iprev_rounds": 2,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 0,
+        "medium": 1,
+        "low": 5
+      },
+      "iprev_final_verdict": "APPROVED",
+      "important_findings": {
+        "adversarial": 1
+      },
+      "plan_covered_no": 1,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
     }
   ]
 }

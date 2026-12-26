@@ -24,6 +24,30 @@
       "ts": "2026-12-26T09:21:21-03:00",
       "type": "validated",
       "note": "iprev round 4 APPROVED; lows F16 and F17 fixed in the artifacts"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:27-03:00",
+      "iprev_rounds": 4,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 1,
+        "medium": 3,
+        "low": 3
+      },
+      "iprev_final_verdict": "APPROVED",
+      "important_findings": {
+        "adversarial": 4,
+        "security": 2,
+        "verify": 1
+      },
+      "plan_covered_no": 5,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
     }
   ]
 }

@@ -1,1 +1,56 @@
-{"tier":"M","ceremony":"standard","risk_tier":"critical","spec_target":"pr-branch-session","tracker":{"system":"linear","id":"FRI-762","pending":[]},"validation":"validated","planning_only":false,"iprev":{"rounds":5,"verdict":"REVISE"},"interview_answers":{"button":"With no owner session, the PR viewer shows next to Apply with Agent a button that opens a worktree session on the PR branch (Open session on branch).","fetch_and_open":"The button creates the worktree on that branch, fetching it from the remote first when it is not local; the session opens and becomes active.","enabled_without_reload":"When it ends, Apply with Agent is enabled for that PR without reloading the panel.","already_checked_out":"A branch already checked out gets no second worktree: go to that session, or explain the conflict when no session owns it, main checkout included."},"events":[{"type":"iprev-cap","note":"Round 5 left one critical by rubric and one medium, both applied as the reviewer proposed. No sixth round. User away, reported at the end."},{"type":"validated"}]}
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "pr-branch-session",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-762",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "button": "With no owner session, the PR viewer shows next to Apply with Agent a button that opens a worktree session on the PR branch (Open session on branch).",
+    "fetch_and_open": "The button creates the worktree on that branch, fetching it from the remote first when it is not local; the session opens and becomes active.",
+    "enabled_without_reload": "When it ends, Apply with Agent is enabled for that PR without reloading the panel.",
+    "already_checked_out": "A branch already checked out gets no second worktree: go to that session, or explain the conflict when no session owns it, main checkout included."
+  },
+  "events": [
+    {
+      "type": "iprev-cap",
+      "note": "Round 5 left one critical by rubric and one medium, both applied as the reviewer proposed. No sixth round. User away, reported at the end."
+    },
+    {
+      "type": "validated"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:21-03:00",
+      "iprev_rounds": 5,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 2,
+        "medium": 4,
+        "low": 3
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "adversarial": 2,
+        "security": 2,
+        "frontend": 1
+      },
+      "plan_covered_no": 4,
+      "walk_rounds": 2,
+      "walk_defects": 1,
+      "red_conflicts": 1,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
+    }
+  ]
+}

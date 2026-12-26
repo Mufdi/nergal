@@ -25,6 +25,28 @@
       "ts": "2026-12-26T06:38:02-03:00",
       "type": "validated",
       "note": "openspec validate and plan gate PASS; lead rulings"
+    },
+    {
+      "type": "yield",
+      "at": "2026-12-26T12:50:23-03:00",
+      "iprev_rounds": 2,
+      "iprev_round1": {
+        "critical": 0,
+        "high": 1,
+        "medium": 1,
+        "low": 4
+      },
+      "iprev_final_verdict": "REVISE",
+      "important_findings": {
+        "adversarial": 0
+      },
+      "plan_covered_no": 0,
+      "walk_rounds": 1,
+      "walk_defects": 0,
+      "red_conflicts": 0,
+      "gate_failures": null,
+      "mutation_survivors": null,
+      "notes": "gate_failures and mutation_survivors were not counted; walks covered the whole batch on one build"
     }
   ]
 }

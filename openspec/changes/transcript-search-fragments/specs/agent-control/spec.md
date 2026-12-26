@@ -51,7 +51,7 @@ Transcript text SHALL reach the caller only when `scopes` names `sessionTranscri
 
 In every scenario about transcripts, "searches" means `search.global` with `scopes` `[{"kind":"sessionTranscripts"}]`. Each JSON line is one line of a conversation in the caller's project and inside the window. Every line also holds a `uuid`, a `timestamp` and a `cwd`.
 
-The unit of a match is the message. A message is the user text of one record, the assistant text of one record, or one command. The `text` blocks of a record are joined with a space. A message SHALL give at most one result, however often it holds the query.
+The unit of a match is the message. A message is the user text of one record, the assistant text of one record, or one command. The `text` blocks that the allow list keeps are joined with a space. A message SHALL give at most one result, however often it holds the query.
 
 The answer SHALL be `{"hits": [...], "transcripts": {"results": [...], "total", "searched", "eligible", "truncated", "window_days", "note"}}`. `hits` holds the other scopes. `note` is present only when the window is 0. Each result SHALL be `{"session_id", "name", "transcript_id", "project", "date", "role", "fragment", "withheld"}`. `session_id` and `name` are null when Nergal no longer links the conversation to a session. `project` is a folder name. `role` is `user`, `assistant` or `command`.
 
@@ -116,7 +116,7 @@ A transcript search SHALL build matches and fragments only from the three entrie
 
 A marker that is absent or `false` SHALL exclude nothing.
 
-In `user` and `assistant` text, `system-reminder` and `pasted_content` sections SHALL be removed. Their opening and closing tags may carry attributes. A section ends at the closing tag with the same attributes, or at the end of the text. A text that then starts with a `<name` tag SHALL be left out.
+These rules SHALL apply to each `text` block on its own, before the join. A string content counts as one block. `system-reminder` and `pasted_content` sections SHALL be removed. Their opening and closing tags may carry attributes. A section ends at the closing tag with the same attributes, or at the end of the block. A block that then starts with a `<name` tag SHALL be left out, and the other blocks stay.
 
 #### Scenario: Typed user text and assistant text are searched
 
@@ -200,6 +200,13 @@ In `user` and `assistant` text, `system-reminder` and `pasted_content` sections 
 - **THEN** the first answer holds no result
 - **AND** the second holds one fragment with `omega before` and `omega after` and no `zeta`
 
+#### Scenario: A tagged block leaves the typed block in
+
+- **GIVEN** two user records, each with the `text` blocks `<ide_opened_file>zeta-ide</ide_opened_file>` and `omega typed`, the first record in this order and the second in the reverse order
+- **WHEN** an agent searches for `zeta`, and then for `omega`
+- **THEN** the first answer holds no result
+- **AND** the second has `total` 2, and both fragments are `omega typed`
+
 #### Scenario: An unknown block type gives no result
 
 - **GIVEN** the line `{"type":"assistant","message":{"content":[{"type":"future_block","text":"zeta-block"}]}}`
@@ -216,24 +223,26 @@ In `user` and `assistant` text, `system-reminder` and `pasted_content` sections 
 
 The search SHALL mask the whole text of a message, turn each run of white space into one space, and then match. It SHALL match only against masked text, so a search for a masked value finds nothing.
 
-**Mask.** It SHALL replace each of these with `***`:
+**Mask.** Every rule below SHALL find its parts in the original text of the message. No rule SHALL hide text from another rule, or from a later match of the same rule. Parts that overlap or touch SHALL count as one part, and each part SHALL become one `***`. The parts are:
 
-- The value of an `Authorization` header, keeping its scheme, and a `Bearer` value.
+- The value of an `Authorization` header, and a `Bearer` value. A known scheme stays. Without a known scheme, the first two words of the value are masked.
 - The value after a secret name and `=` or `:`.
 - The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
-- The value after `-u` or `--user`, when it holds a `:`.
+- The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su`, counts as `-u`.
 - The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
 - A key with a known provider prefix, a signed token (JWT), and a run of 32 or more characters that mixes upper case, lower case and digits.
-- A private key block, up to its end line or the end of the text.
+- A private key block. It starts at `-----BEGIN` with `PRIVATE KEY` in the same marker. It ends with its `-----END` marker or, without one, at the end of the message.
 
-A secret name ends in a secret word, with or without a separator before it, or continues after the word with digits, `_`, `.` or `-`. The secret words are `password`, `passwd`, `passphrase`, `pass`, `pwd`, `secret`, `token`, `key`, `credential` and `credentials`, in any case. A value runs to its closing quote or, without quotes, to the next space. A line break after a backslash counts as a space.
+A secret name ends in a secret word, with or without a separator before it, or continues after the word with digits, `_`, `.` or `-`. The secret words are `password`, `passwd`, `passphrase`, `pass`, `pwd`, `secret`, `token`, `key`, `credential` and `credentials`, in any case. The known schemes are `Bearer`, `Basic`, `Token`, `Digest`, `Negotiate` and `NTLM`, in any case.
+
+A value runs to its closing quote or, without quotes, to the next space. A quote may be written as `\"`. A quote that never closes runs to the end of the message. A value that starts with a known scheme and a space also covers the next word. A value that is itself a flag with a secret name is not masked, but the value of that flag is. A space here is any white space, also a line break, with or without a backslash before it.
 
 The known provider prefixes are `lin_api_`, `lin_oauth_`, `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.` and `xsmtpsib-`.
 
 **Detector.** A second filter with its own rules SHALL inspect the whole masked message. It finds:
 
 - a known provider prefix that follows no letter or digit;
-- a private key line, with everything up to its end line or the end of the text;
+- a private key begin marker, with everything up to its end marker or the end of the message;
 - a run of 20 or more characters with letters, digits and an entropy of 3.5 bits per character or more, within 40 characters of a secret word (`password`, `api key`, `secret`, `token`, `credential`, `authorization`);
 - without any word, such a run of 32 or more characters with an entropy of 4.0 or more.
 
@@ -248,15 +257,15 @@ A run holds letters, digits and `_ - + =`. The reported credential SHALL be the 
 
 The first occurrence that gives a result SHALL be the one of the message. A message without one SHALL give nothing and SHALL NOT count in `total`.
 
-**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment. Known open forms are a short password in a sentence, `-p value` or `-pvalue`, a password as a plain argument, and a URL password with an unencoded `/`, `?` or `#`. The command text of `search.global` SHALL state this limit.
+**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment. Known open forms are a short password in a sentence, `-p value` or `-pvalue`, `-U` and `--proxy-user`, a password as a plain argument, flags written as a JSON list, a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`. The command text of `search.global` SHALL state this limit.
 
 In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9r4t1y6u3i8` joined to `o5p0a7s2d9f4g1h6j3k8`.
 
 #### Scenario: Assignments, headers and addresses are masked
 
-- **GIVEN** V is `abc123` joined to `def456`, and the messages `export API_KEY=V then deploy`, `password="two words here" then deploy`, `{"token": "V"} then deploy`, `Authorization: Basic V then deploy`, `Bearer V then deploy` and `https://bob:V@host/x then deploy`
+- **GIVEN** V is `abc123` joined to `def456`, and the messages `export API_KEY=V then deploy`, `password="two words here" then deploy`, `{"token": "V"} then deploy`, `{\"token\": \"two words here\"} then deploy`, `Authorization: Basic V then deploy`, `Authorization: ApiKey V then deploy`, `Bearer V then deploy` and `https://bob:V@host/x then deploy`
 - **WHEN** an agent searches for `deploy`, and then for `abc123`, `two words` and `bob`
-- **THEN** the fragments are `export API_KEY=*** then deploy`, `password="***" then deploy`, `{"token": "***"} then deploy`, `Authorization: Basic *** then deploy`, `Bearer *** then deploy` and `https://***@host/x then deploy`
+- **THEN** the fragments are `export API_KEY=*** then deploy`, `password="***" then deploy`, `{"token": "***"} then deploy`, `{\"token\": \"***\"} then deploy`, `Authorization: Basic *** then deploy`, `Authorization: *** then deploy`, `Bearer *** then deploy` and `https://***@host/x then deploy`
 - **AND** the other three searches, and one for `API_KEY=***`, return no result
 
 #### Scenario: Names and flags of commands are masked
@@ -278,6 +287,50 @@ In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9
 - **GIVEN** for each format of the three scenarios above, a message where `deploy` comes first and the credential starts 230 characters later
 - **WHEN** an agent searches for `deploy`
 - **THEN** no fragment holds any 6 characters in a row of a secret value
+
+#### Scenario: Forms of a user and password flag are masked
+
+- **GIVEN** V is `abc123` joined to `def456`, and the messages `tool --user=bob:V then deploy`, `tool -ubob:V then deploy` and `tool -su bob:V then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `abc123`
+- **THEN** the fragments are `tool --user=*** then deploy`, `tool -u*** then deploy` and `tool -su *** then deploy`
+- **AND** the second search returns no result
+
+In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: its begin line, two lines that each repeat `Ab1/Cd2+` 8 times, and its end line.
+
+#### Scenario: A private key after a name and a line break is masked whole
+
+- **GIVEN** a message made of `here is the key:`, a line break, P, a line break and `then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `Ab1/`
+- **THEN** the fragment is `here is the key: *** then deploy`
+- **AND** the second search returns no result
+
+#### Scenario: An unquoted private key assignment is masked whole
+
+- **GIVEN** the message `export PRIVATE_KEY=P then deploy`, and the message `omega PRIVATE_KEY=P zeta` where P has no end line
+- **WHEN** an agent searches for `deploy`, for `omega`, for `Ab1/` and for `zeta`
+- **THEN** the first two fragments are `export PRIVATE_KEY=*** then deploy` and `omega PRIVATE_KEY=***`
+- **AND** the other two searches return no result
+
+#### Scenario: A secret name before a Bearer value masks both words
+
+- **GIVEN** V is `abc123` joined to `def456`, and the messages `X-Api-Key: Bearer V then deploy` and `token: Bearer V then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `abc123`
+- **THEN** the fragments are `X-Api-Key: *** then deploy` and `token: *** then deploy`
+- **AND** the second search returns no result
+
+#### Scenario: A secret marker does not hide the next one
+
+- **GIVEN** V is `abc123` joined to `def456`, and the messages `tool --with-token --password V then deploy` and `token: password: V then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `abc123`
+- **THEN** the fragments are `tool --with-token --password *** then deploy` and `token: *** *** then deploy`
+- **AND** the second search returns no result
+
+#### Scenario: Two rules that overlap give one mask
+
+- **GIVEN** V is `abc123` joined to `def456`, and the message `open https://token:V@host/x then deploy`, where the address rule finds `token:V` and the name rule finds `V@host/x`
+- **WHEN** an agent searches for `deploy`, and then for `abc123`
+- **THEN** the fragment is `open https://*** then deploy`
+- **AND** the second search returns no result
 
 #### Scenario: The detector withholds what the mask missed
 

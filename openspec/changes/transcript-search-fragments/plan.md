@@ -7,7 +7,8 @@
 - **`search.global` keeps the transcripts, not a new tool.** Rejected: transcript search inside `search_sessions`, which works with agent control off.
 - **Waive `~/.claude` only for a transcripts folder under `~/.claude/projects`.** `plan.load` waives one folder the same way (`openspec/specs/agent-control/spec.md:2438`).
 - **An allow list, then two filters.** Rejected: a list of excluded parts, because a new record type would leak by default.
-- **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn mask_shapes(text)`, which `mask_text` then calls. Its behaviour does not change. The transcript mask calls it and adds only the missing shapes. Rejected: new shapes inside the shared list, which would change the diagnostics text.
+- **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn mask_shapes(text)`, which `mask_text` then calls. Its behaviour does not change. The transcript mask has its own rules for every shape of the spec, and calls the shared one after them as an extra pass. Rejected: new shapes inside the shared list, which would change the diagnostics text.
+- **The own rules find spans on the original text, and one step replaces their union.** Rejected: a chain of replacements. Each step can eat the marker of a later rule and leave its secret, in any order.
 - **The address mask is one expression of its own.** Rejected: `strip_userinfo` of `browser_agent/redact.rs`. It deletes the user info instead of marking it, and ends the authority only at `/`. The other rules of that file hide whole arguments by name and do not apply to text.
 - **The detector reads the whole masked message, only for a message that matches.** Rejected: a window around the fragment. The window can cut a credential, and the rest is then too short to report. A guess at it would give a row.
 - **A withheld row needs a match of whole words.** Rejected: a row for every match near a finding. Text that is withheld could then be guessed one character at a time, also through `total`.
@@ -54,13 +55,18 @@ Transcript search:
 ## Steps
 
 1. `ctl/redact.rs`: extract `mask_shapes`.
-2. New `search/transcript_mask.rs`: `mask_shapes` first, then the rules of the spec that it lacks. The own name rule runs after it, so it also covers the rest of a value that the shared rule cut at a comma. Its unquoted form never starts at a quote. Mask before white space is collapsed: the private key and backslash rules need the line breaks.
-3. New `search/transcript_detector.rs`: `inspect(text) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It widens each finding to whole words. It fails when an expression does not compile. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
+2. New `search/transcript_mask.rs`, in this order:
+   - Each own rule returns spans of the original text. A rule with a marker (name, flag, header, address) finds only the marker by expression, then computes the span of the value. The search for the next marker continues after the marker, not after the value.
+   - Sort the spans, merge those that overlap or touch, and write `***` for each.
+   - Run `mask_shapes` on the result. Every own secret is gone by then, so it cannot destroy a marker that is still needed.
+   - Collapse white space last. The result is the only text that later steps see.
+   - An own expression that does not compile is an error of the search, never a dropped rule.
+3. New `search/transcript_detector.rs`: `inspect(text) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It widens each finding to whole words. It reads text without line breaks, so its private key rule looks for the markers and not for lines. Its prefix and private key rules find nothing after a correct mask; they catch a gap in the mask. It fails when an expression does not compile. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
 4. New `search/transcripts.rs`:
    - List the `.jsonl` files inside the window, without `subagents` folders, links or denied paths. Require each canonical path inside the canonical root. With a window of 0, keep the files of live sessions. Sort by change time, newest first.
    - Read line by line. Check `expired()` for each line and each file. The caller passes it, so a test controls time. Also pass the detector as a value.
    - Deserialize only the fields of the allow list. A boolean marker excludes when it is `true`; a marker of another type drops the line. `toolUseResult` excludes by presence. Skip a `uuid` already seen. Apply the project folders.
-   - Mask the whole text, collapse white space and match. For a message with a match, run the detector once. Then walk the occurrences by the rules of the spec, and cut the first one that gives a result.
+   - Apply the section and tag rules to each block, join the rest, then mask. Match, detector ranges, occurrences and the cut all use offsets of the masked text of step 2, never of the original. Match with an escaped expression, not on a lowercased copy: lower case can change the length of the text. For a message with a match, run the detector once. Then walk the occurrences by the rules of the spec, and cut the first one that gives a result.
    - Keep the last 3 results per file and count all. Sort by the `timestamp` string.
    - Join `session_id` and `name` by the internal conversation id or the marker path.
 5. `ctl/commands/git_files/search.rs`: note the start time before the read. Take `transcripts_dir` out of the context before the engine runs. For the transcript scope, call the new function inside the same read, after the engine. Remove the `<home>/.claude` root from its denied list only when the canonical folder is inside the canonical `<home>/.claude/projects`. Use `effective_window` of `session-search-window` with the ctl configuration. Take the project folders from the caller session: repository path and worktree paths of its workspace.

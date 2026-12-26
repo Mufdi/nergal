@@ -143,8 +143,8 @@ importers:
         specifier: ^1.5.0
         version: 1.5.0
       web-highlighter:
-        specifier: ^0.7.4
-        version: 0.7.4
+        specifier: ^0.8.0
+        version: 0.8.0
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.3.5
@@ -1998,8 +1998,9 @@ packages:
   w3c-keyname@2.2.8:
     resolution: {integrity: sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==}
 
-  web-highlighter@0.7.4:
-    resolution: {integrity: sha512-07mWw6ib+Abcr/fuKEWYPy1Y0MsCOz6yUUVw9xMpyt5UzyXWtSlcwzy2YqnccCP/LjtM9MZHQSo3dbGJII8h6w==}
+  web-highlighter@0.8.0:
+    resolution: {integrity: sha512-rnj0Dvi5mjeWfcI4jTgcrci7D7c4lxeqepcYZq2KcobpjGZAGPDwRooi0j+LOpHZGUZEx/nH5eqn4V4ufE4dxg==}
+    engines: {node: 22.15.1}
 
   whatwg-mimetype@3.0.0:
     resolution: {integrity: sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q==}
@@ -4004,7 +4005,7 @@ snapshots:
 
   w3c-keyname@2.2.8: {}
 
-  web-highlighter@0.7.4: {}
+  web-highlighter@0.8.0: {}
 
   whatwg-mimetype@3.0.0: {}
 

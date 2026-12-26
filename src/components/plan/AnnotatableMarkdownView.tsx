@@ -297,8 +297,8 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
     if (!highlighter || !annotationsEnabled) return;
     if (!annotationMode) return;
 
-    const stop = highlighter.run();
-    return () => stop?.();
+    highlighter.run();
+    return () => highlighter.stop();
   }, [annotationMode, annotationsEnabled]);
 
   useEffect(() => {

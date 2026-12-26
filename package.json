@@ -61,7 +61,7 @@
     "simple-icons": "^16.41.0",
     "tailwind-merge": "^3.7.3",
     "tw-animate-css": "^1.5.0",
-    "web-highlighter": "^0.7.4"
+    "web-highlighter": "^0.8.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

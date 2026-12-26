@@ -45,4 +45,4 @@
 
 - [x] 8.1 Test (Red): "An open dialog shows in front of the request card", "The request card works again after the dialog closes"
 - [x] 8.2 Give the toasts and the card their own levels and put the card behind an open dialog
-- [ ] 8.3 Walk: with a request showing, open Settings and the command palette over it. The card stays visible behind; after closing, click and keys work. A toast shows in front of the dialog
+- [x] 8.3 Walk: with a request showing, open Settings and the command palette over it. The card stays visible behind; after closing, click and keys work. A toast shows in front of the dialog

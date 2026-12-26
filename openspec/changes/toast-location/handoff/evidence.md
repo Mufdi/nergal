@@ -77,3 +77,4 @@ Final gates (6b is the deleted `besideDock.test.ts`, ruled above):
 - The user chose to keep the card visible behind an open dialog. The container lost its level, so the toasts (60) and the card (59, or 49 while a dialog, the vault search or the command palette is open) sort on their own against the dialog (50).
 - Tests: `requestCardLevel.test.tsx`, red before the change. The locked stack tests pass unchanged.
 - `plan-gate` reports one anchor to `besideDock.ts`: this change deleted that file.
+- Walk of the built app: 8.3 passes, by mouse and keyboard. The opening of the confirm dialog was seen in stills only, and the top corner on the right side only.

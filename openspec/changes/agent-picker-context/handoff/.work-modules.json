@@ -1,0 +1,27 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "session-launch-options",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-765",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {},
+  "events": [
+    {
+      "type": "iprev-cap",
+      "note": "3 findings fixed by ruling after the cap"
+    },
+    {
+      "type": "validated"
+    }
+  ]
+}

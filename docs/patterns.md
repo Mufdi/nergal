@@ -722,8 +722,11 @@ goes. Mark an overlay for that scan:
   carry the marker or the page will draw over it.
 - Tooltips are not scanned. Tooltips inside the browser panel use `side="top"`
   so they do not flicker the page.
-- Toasts cannot appear over the page: `Toaster` moves to `bottom-left` while a
-  page is visible (`browserChildVisibleAtom`, `toasterPosition`). Browser
+- Toasts and the agent request card share one stack (`NoticeStack`), in the
+  corner `notice_corner` (default `bottom-right`), or `notice_corner_browser`
+  (default `bottom-left`) while a page is visible (`browserChildVisibleAtom`,
+  `toasterPosition`). Nothing moves them away from a page docked on the chosen
+  side, and the page covers them there. Browser
   notices (fallback, blocked download) use the inline notice row of the toolbar,
   never a toast.
 

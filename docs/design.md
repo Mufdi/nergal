@@ -748,7 +748,8 @@ imports the library. Behaviour and keyboard rules live in
 
 | Part | Style |
 |------|-------|
-| Region | fixed `bottom-3`, `w-88`, `right-3` (`left-3` while a browser page is visible), `z-50`, scrolls past the window height |
+| Stack | fixed at the `notice_corner` setting (`notice_corner_browser` while a browser page is visible): `bottom-3` or `top-11`, `left-3` or `right-3`, `z-[60]` (above dialogs, below tooltips and the which-key hint at `z-[70]`), at most the window height minus 56 px; the request card sits at the window edge |
+| Region | `w-88`, scrolls when the stack is full |
 | Toast | `bg-popover`, `border-border`, `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
 | Icon | `size-3.5`: success `text-green-500`, error `text-destructive`, info `text-primary` |
 | Title / description | `text-xs font-medium` as written / `text-[11px] text-popover-foreground/75`, both wrap anywhere; a description scrolls past 8 lines |

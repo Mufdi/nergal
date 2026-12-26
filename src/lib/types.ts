@@ -82,6 +82,8 @@ export interface Config {
   terminal_font_size?: number;
   panel_text_scale?: number;
   notification_level?: "all" | "waiting" | "none";
+  notice_corner?: string;
+  notice_corner_browser?: string;
   /// Backend-owned; toggled via agent_control_set and never written back by Save.
   agent_control?: AgentControlConfig;
 }

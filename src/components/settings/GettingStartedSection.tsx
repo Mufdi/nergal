@@ -138,6 +138,10 @@ export function GettingStartedSection({ closeThen }: Props) {
     const section = setupSectionFor(item);
     if (section !== null) {
       requestSection(section);
+      // The pressed button is gone with its section, and the focus with it.
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('[data-section-id][data-active="true"]')?.focus(),
+      );
       return;
     }
     const target = item.try;

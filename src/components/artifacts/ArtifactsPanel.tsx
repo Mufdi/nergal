@@ -274,7 +274,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
                 {entry.title}
               </TooltipContent>
             </Tooltip>
-            {entry.url && <OpenButton url={entry.url} onOpened={keepKeyboard} />}
+            {entry.url && <OpenButton title={entry.title} url={entry.url} onOpened={keepKeyboard} />}
           </li>
         ))}
       </ul>
@@ -294,7 +294,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
             <TooltipContent side="bottom">Back</TooltipContent>
           </Tooltip>
           <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{entry.title}</span>
-          {entry.url && <OpenButton url={entry.url} onOpened={keepKeyboard} />}
+          {entry.url && <OpenButton title={entry.title} url={entry.url} onOpened={keepKeyboard} />}
         </div>
         <p className="shrink-0 border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
           Scripts, fonts, media and remote content are off. Open the link for the live page.
@@ -328,13 +328,13 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
     <TooltipProvider delay={0}>
       <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col bg-card text-foreground outline-none">
         {renderBody()}
-        {isClaude && <PanelHintFooter hints={preview ? PREVIEW_HINTS : LIST_HINTS} />}
+        {isClaude && (preview !== null || entries.length > 0) && <PanelHintFooter hints={preview ? PREVIEW_HINTS : LIST_HINTS} />}
       </div>
     </TooltipProvider>
   );
 }
 
-function OpenButton({ url, onOpened }: { url: string; onOpened: () => void }) {
+function OpenButton({ title, url, onOpened }: { title: string; url: string; onOpened: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -342,7 +342,7 @@ function OpenButton({ url, onOpened }: { url: string; onOpened: () => void }) {
           <button
             type="button"
             tabIndex={-1}
-            aria-label="Open"
+            aria-label={`Open ${title} in browser`}
             onClick={() => {
               openLink(url);
               // A button that keeps the focus would open this link again on Enter.

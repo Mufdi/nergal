@@ -8,6 +8,7 @@ export type PrViewerKeyAction =
   | "toggle-collapse"
   | "annotate"
   | "merge"
+  | "open-session"
   | "file-prev"
   | "file-next";
 
@@ -20,7 +21,7 @@ export function prViewerKeyAction(
     shiftKey: boolean;
     repeat: boolean;
   },
-  ctx: { pickerOpen: boolean; hunkCount: number; fileCount: number; canMerge: boolean },
+  ctx: { pickerOpen: boolean; hunkCount: number; fileCount: number; canMerge: boolean; canOpenSession?: boolean },
 ): PrViewerKeyAction | null {
   const mods = e.ctrlKey || e.metaKey || e.altKey;
   if (ctx.pickerOpen) {
@@ -38,6 +39,7 @@ export function prViewerKeyAction(
   }
   if (mods) return null;
   if (e.code === "KeyM") return ctx.canMerge && !e.repeat ? "merge" : null;
+  if (e.code === "KeyO") return ctx.canOpenSession && !e.shiftKey && !e.repeat ? "open-session" : null;
   if (ctx.hunkCount === 0) return null;
   if (e.code === "KeyA") return "annotate";
   if (e.code === "KeyJ" || e.code === "ArrowDown") return "hunk-next";

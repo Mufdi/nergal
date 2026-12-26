@@ -154,7 +154,7 @@ describe("open and keyboard", () => {
     const world = await createArtifactsWorld({
       list: () => listing("c1", artifact("A", { url: "https://claude.ai/code/artifact/x1" }), artifact("B", { url: null })),
     });
-    const buttons = screen.getAllByRole("button", { name: "Open" });
+    const buttons = screen.getAllByRole("button", { name: /^Open Title/ });
     expect(buttons).toHaveLength(1);
     expect(world.row("Title A").parentElement!.contains(buttons[0])).toBe(true);
 
@@ -165,7 +165,7 @@ describe("open and keyboard", () => {
 
   it("Enter previews after the mouse opened a link", async () => {
     const world = await createArtifactsWorld({ list: two });
-    const button = screen.getAllByRole("button", { name: "Open" })[0];
+    const button = screen.getAllByRole("button", { name: /^Open Title/ })[0];
     button.focus();
     await world.click(button);
 

@@ -44,7 +44,7 @@ export function NoticeCornerFields({
         </div>
       ))}
       <p className="text-xs text-muted-foreground">
-        The first corner shows at once and is kept only after Save. A browser page covers anything drawn over it.
+        The first corner previews at once and is kept after Save. A browser page hides notices drawn over it, so pick a corner away from it.
       </p>
     </div>
   );

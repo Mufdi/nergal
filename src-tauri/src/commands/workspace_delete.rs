@@ -265,9 +265,10 @@ fn delete_rows(
         .iter()
         .map(|(name, reason)| format!("{name}: {reason}"))
         .collect();
+    let count = removed.kept.len();
+    let noun = if count == 1 { "session" } else { "sessions" };
     Err(format!(
-        "Workspace kept: {} session(s) could not be cleaned up. {}",
-        removed.kept.len(),
+        "Workspace kept: {count} {noun} could not be cleaned up. {}",
         details.join(" | ")
     ))
 }

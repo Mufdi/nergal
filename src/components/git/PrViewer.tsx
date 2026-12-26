@@ -295,6 +295,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const applyingRef = useRef(false);
   const mergeConfirmOpenRef = useRef(false);
   const requestMergeRef = useRef<() => Promise<void>>(async () => {});
+  const openSessionRef = useRef<() => Promise<void>>(async () => {});
 
   const annotationsMap = useAtomValue(prAnnotationsMapAtom);
   const setAnnotationsMap = useSetAtom(prAnnotationsMapAtom);
@@ -760,6 +761,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     performMergeRef.current();
   }
   requestMergeRef.current = requestMergeConfirm;
+  openSessionRef.current = openSessionOnBranch;
 
   // Keyboard handling at window level, gated by `isActive` and Zen state.
   // State-based gating (no DOM focus dependency): exactly one PrViewer
@@ -785,6 +787,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         canMerge: stateRef.current === "OPEN"
           && !mergingRef.current
           && !appStore.get(prDraftMapAtom)[prKey],
+        canOpenSession: !owningSessionId && !appStore.get(prOpenBusyMapAtom)[prKey],
       });
       if (!action) return;
       e.preventDefault();
@@ -821,6 +824,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           return;
         case "merge":
           void requestMergeRef.current();
+          return;
+        case "open-session":
+          void openSessionRef.current();
           return;
         case "file-prev":
         case "file-next": {
@@ -1277,6 +1283,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         {visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>file</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
+        {!owningSessionId && <Hint keys="o">open session</Hint>}
         {state === "OPEN" && <Hint keys="m">merge</Hint>}
       </HintBar>
 
@@ -1341,6 +1348,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
               }
             >
               <GitBranch size={10} /> {opening ? "Opening…" : "Open session on branch"}
+              <Kbd keys="o" />
             </TooltipTrigger>
             <TooltipContent side="top" className="max-w-xs text-[10px]">
               Open a session on {headRefName}, in a new worktree if none has it

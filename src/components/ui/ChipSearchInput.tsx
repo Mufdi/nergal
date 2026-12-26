@@ -70,7 +70,9 @@ export function ChipSearchInput({
     if (!showList) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       const delta = e.key === "ArrowDown" ? 1 : -1;
-      setActiveIdx(Math.max(0, Math.min(active + delta, results.length - 1)));
+      const next = Math.max(0, Math.min(active + delta, results.length - 1));
+      setActiveIdx(next);
+      document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Escape") {
       setOpen(false);
     } else {

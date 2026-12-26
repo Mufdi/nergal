@@ -76,3 +76,7 @@ The probe page of SEC1-1 used 15 GB and the system stopped its process, so the f
 ## Dark tiles in a page without a background
 
 The walk saw black areas in the preview of a plain page. A small WebKitGTK window with the same two frames reproduced it: 3 of 11 runs (2 of 3 in the first series). A background in the outer frame or in the page did not cure it (1 of 3 runs each). With its own layer for the frame: 0 of 19 runs. No automated test: the test DOM does not paint. The walk on the final build repeats it.
+
+## Relock after the frontend review
+
+`ArtifactsPanel.test.tsx`: two queries changed from the name "Open" to `/^Open Title/`. Ruling: every entry had a button with the same accessible name, so a screen reader could not tell them apart. The name now carries the title of the artifact; no behaviour assertion changed.

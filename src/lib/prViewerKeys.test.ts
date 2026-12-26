@@ -9,7 +9,7 @@ type Ev = {
   shiftKey: boolean;
   repeat: boolean;
 };
-type Ctx = { pickerOpen: boolean; hunkCount: number; fileCount: number; canMerge: boolean };
+type Ctx = { pickerOpen: boolean; hunkCount: number; fileCount: number; canMerge: boolean; canOpenSession?: boolean };
 
 function ev(code: string, o: Partial<Ev> = {}): Ev {
   return { code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...o };
@@ -39,6 +39,28 @@ describe("merge key", () => {
 
   it("is null while the file picker is open", () => {
     expect(prViewerKeyAction(ev("KeyM"), ctx({ pickerOpen: true }))).toBeNull();
+  });
+});
+
+describe("open session key", () => {
+  it("maps O when the branch has no session, even with no hunks", () => {
+    expect(prViewerKeyAction(ev("KeyO"), ctx({ canOpenSession: true, hunkCount: 0 }))).toBe("open-session");
+  });
+
+  it("is null when the button is not usable", () => {
+    expect(prViewerKeyAction(ev("KeyO"), ctx({ canOpenSession: false }))).toBeNull();
+  });
+
+  it("is null on a held key", () => {
+    expect(prViewerKeyAction(ev("KeyO", { repeat: true }), ctx({ canOpenSession: true }))).toBeNull();
+  });
+
+  it.each(["ctrlKey", "altKey", "metaKey", "shiftKey"] as const)("is null with %s", (mod) => {
+    expect(prViewerKeyAction(ev("KeyO", { [mod]: true }), ctx({ canOpenSession: true }))).toBeNull();
+  });
+
+  it("is null while the file picker is open", () => {
+    expect(prViewerKeyAction(ev("KeyO"), ctx({ canOpenSession: true, pickerOpen: true }))).toBeNull();
   });
 });
 

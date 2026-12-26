@@ -3507,7 +3507,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-[180px_1fr] gap-5 h-[460px]">
+        <div className="grid min-h-0 flex-1 grid-cols-[180px_1fr] grid-rows-[minmax(0,1fr)] gap-5">
           <nav
             ref={navRef}
             data-settings-rail

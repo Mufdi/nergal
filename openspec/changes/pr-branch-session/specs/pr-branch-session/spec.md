@@ -2,7 +2,17 @@
 
 ### Requirement: The PR viewer offers a session on the pull request branch
 
-A session owns the branch when it is on it and its folder exists. The PR viewer SHALL show "Open session on branch" next to "Apply with Agent" when no session of the workspace owns the pull request branch, and SHALL NOT show it otherwise. Among several owners the active one SHALL win, then the most recently updated.
+A session owns the branch when it is on it and its folder exists. The PR viewer SHALL show "Open session on branch" next to "Apply with Agent" when no session of the workspace owns the pull request branch, and SHALL NOT show it otherwise. While the button can be used, `O` SHALL do the same as clicking it; a held `O`, or `O` with a modifier, SHALL do nothing. Among several owners the active one SHALL win, then the most recently updated.
+
+#### Scenario: The O key opens the session
+- **GIVEN** the PR viewer of PR #12 with the button "Open session on branch"
+- **WHEN** the user presses `O` twice while the first request is running
+- **THEN** one session is requested for PR #12
+
+#### Scenario: The O key does nothing on an owned branch
+- **GIVEN** a session of the workspace is on the branch of PR #12
+- **WHEN** the user presses `O`
+- **THEN** no session is requested
 
 #### Scenario: The button shows when no session has the branch
 

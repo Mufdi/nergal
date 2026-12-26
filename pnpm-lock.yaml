@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  browserslist: ^4.28.7
-  baseline-browser-mapping: ^2.11.0
-  '@babel/core': ^7.29.6
-
 importers:
 
   .:

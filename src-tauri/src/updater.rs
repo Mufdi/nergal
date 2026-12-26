@@ -161,7 +161,7 @@ pub(crate) fn release_tag_url(version: &str) -> String {
 pub async fn get_current_release_notes() -> Result<Option<CurrentReleaseInfo>, String> {
     let current = env!("CARGO_PKG_VERSION");
     let url = release_tag_url(current);
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -199,7 +199,7 @@ pub struct CurrentReleaseInfo {
 
 #[tauri::command]
 pub async fn check_app_update() -> Result<UpdateCheckResult, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -345,7 +345,7 @@ pub async fn download_app_update(
     if staged_download_complete(&target, expected_size).await {
         return Ok(target.to_string_lossy().into_owned());
     }
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(120))
         .build()

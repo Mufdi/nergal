@@ -332,7 +332,9 @@ impl AgentAdapter for OpenCodeAdapter {
             // Best-effort: the live-switch endpoint isn't documented as
             // accepting an argument. Failure (timeout, 4xx, connection
             // refused) falls back to next-spawn via tui.json.
-            let _ = reqwest::Client::new()
+            let _ = crate::http_client::builder()
+                .build()
+                .unwrap_or_default()
                 .post(&url)
                 .json(&body)
                 .timeout(std::time::Duration::from_millis(1500))

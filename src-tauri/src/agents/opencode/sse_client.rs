@@ -60,7 +60,7 @@ impl SseClient {
             // SSE streams are long-lived; an overall request timeout would
             // close the body mid-stream and surface as `error decoding
             // response body`. Bound only the connect phase.
-            let client = reqwest::Client::builder()
+            let client = crate::http_client::builder()
                 .connect_timeout(Duration::from_secs(5))
                 .build()
                 .expect("reqwest client builder");

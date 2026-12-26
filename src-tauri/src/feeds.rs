@@ -77,7 +77,7 @@ async fn fetch_status(
 /// is two tiny structs every 5 minutes; the frontend toasts only on
 /// transitions it observes.
 pub async fn run_status_feed(app: AppHandle) {
-    let client = match reqwest::Client::builder()
+    let client = match crate::http_client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .user_agent("nergal-status-feed")
         .build()
@@ -226,7 +226,7 @@ pub(crate) fn provider_summary_endpoint(provider: &str) -> Option<&'static str> 
 pub async fn get_provider_status_detail(provider: String) -> Result<ProviderStatusDetail, String> {
     let endpoint = provider_summary_endpoint(&provider)
         .ok_or_else(|| format!("unknown provider: {provider}"))?;
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .user_agent("nergal-status-feed")
         .build()

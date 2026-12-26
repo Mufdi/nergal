@@ -13,6 +13,7 @@ mod db;
 mod feeds;
 mod fs_guard;
 pub mod hooks;
+mod http_client;
 mod launcher_env;
 pub mod linear;
 pub mod mcp;

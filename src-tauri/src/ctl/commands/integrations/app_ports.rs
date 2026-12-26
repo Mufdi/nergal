@@ -182,7 +182,7 @@ struct ReqwestHttp;
 
 impl ReqwestHttp {
     fn client(timeout: Duration) -> Result<reqwest::Client, String> {
-        reqwest::Client::builder()
+        crate::http_client::builder()
             .user_agent(crate::updater::USER_AGENT)
             .timeout(timeout)
             .build()

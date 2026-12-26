@@ -1254,7 +1254,7 @@ pub fn linear_read_projects(
 // ── Poller lifecycle ──
 
 pub(crate) fn build_client(key: String) -> LinearClient {
-    let http = reqwest::Client::builder()
+    let http = crate::http_client::builder()
         .timeout(Duration::from_secs(30))
         .build()
         .unwrap_or_default();

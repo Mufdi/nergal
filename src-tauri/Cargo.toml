@@ -77,7 +77,8 @@ which = "6"
 # from `opencode serve`. eventsource-stream parses framed SSE; reqwest
 # provides the underlying HTTP/streaming client; futures-util gives us
 # StreamExt::next on the response body.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "query", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"
 

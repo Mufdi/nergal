@@ -42,7 +42,9 @@ impl Summarizer for ApiKeyBackend {
             "temperature": 0.2,
         });
 
-        let resp = reqwest::Client::new()
+        let resp = crate::http_client::builder()
+            .build()
+            .unwrap_or_default()
             .post(self.endpoint())
             .bearer_auth(&self.key)
             .json(&body)

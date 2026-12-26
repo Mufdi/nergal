@@ -56,7 +56,7 @@ impl ClickUpClient {
             // The header error would echo the invalid value — redact.
             .map_err(|_| anyhow!("token contains characters invalid in a header (redacted)"))?;
         auth.set_sensitive(true);
-        let http = reqwest::Client::builder()
+        let http = crate::http_client::builder()
             .timeout(REQUEST_TIMEOUT)
             .user_agent("nergal-clickup-sync")
             .build()

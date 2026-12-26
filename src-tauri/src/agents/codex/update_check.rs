@@ -65,7 +65,7 @@ struct Release {
 }
 
 async fn fetch_latest_tag() -> Result<String, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::http_client::builder()
         .user_agent(crate::updater::USER_AGENT)
         .timeout(Duration::from_secs(15))
         .build()

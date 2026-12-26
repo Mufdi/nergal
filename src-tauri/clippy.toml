@@ -1,3 +1,5 @@
 disallowed-methods = [
     { path = "wezterm_term::Terminal::advance_bytes", reason = "PTY bytes go through TerminalSession's parser and KittyGate" },
+    { path = "reqwest::Client::new", reason = "panics without a crypto provider; use http_client::builder()" },
+    { path = "reqwest::Client::builder", reason = "panics without a crypto provider; use http_client::builder()" },
 ]

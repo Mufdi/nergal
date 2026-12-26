@@ -1,0 +1,5 @@
+953ee866d5efc4989504c50b29f9fe0c130132d2  src/components/spec/SpecPanel.tabs.test.tsx
+8aa4ee1bc4d8420030274eb9161ab95431ff8f8b  src/test/specTabsWorld.tsx
+3154dadeb1adebc07a079ba719c134a546adad21  src/test/specTabsBackend.ts
+21bd759085063b7b8df3c0b3dcaf6708454faf9f  src-tauri/src/commands/openspec_tabs_tests.rs
+2504c9d6501211df2cb211eaae9340895d75c24f  src/components/spec/SpecPanel.review.test.tsx

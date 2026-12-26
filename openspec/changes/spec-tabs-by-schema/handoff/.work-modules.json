@@ -1,0 +1,30 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "spec-annotations",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-766",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {},
+  "events": [
+    {
+      "ts": "2026-12-26T06:38:02-03:00",
+      "type": "iprev-cap",
+      "note": "round 2 REVISE at the cap; 5 findings applied per lead rulings, not re-evaluated"
+    },
+    {
+      "ts": "2026-12-26T06:38:02-03:00",
+      "type": "validated",
+      "note": "openspec validate and plan gate PASS; lead rulings"
+    }
+  ]
+}

@@ -19,10 +19,96 @@ pub struct OpenSpecChange {
     pub status: String,
     pub created: String,
     pub artifacts: Vec<String>,
+    pub tabs: Vec<String>,
     pub specs: Vec<SpecEntry>,
 }
 
-fn scan_change_dir(dir: &std::path::Path, status: &str) -> Option<OpenSpecChange> {
+const SPECS_TAB: &str = "specs";
+
+fn yaml_scalar(value: &str) -> &str {
+    let value = value.trim();
+    for quote in ['"', '\''] {
+        if let Some(rest) = value.strip_prefix(quote) {
+            return rest.split(quote).next().unwrap_or(rest);
+        }
+    }
+    value.split(" #").next().unwrap_or(value).trim_end()
+}
+
+/// Tab keys that the schema definition declares, in its order. Empty means the default order.
+fn declared_tabs(openspec_dir: &std::path::Path, change_yaml: &str) -> Vec<String> {
+    let Some(schema) = change_yaml
+        .lines()
+        .find_map(|l| l.strip_prefix("schema:"))
+        .map(yaml_scalar)
+    else {
+        return Vec::new();
+    };
+    // The name comes from a repository file and becomes part of a path.
+    let safe = !schema.is_empty()
+        && schema
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    // Its definition puts specs second; these changes keep the default order.
+    if !safe || schema == "spec-driven-impl" {
+        return Vec::new();
+    }
+    let definition = openspec_dir
+        .join("schemas")
+        .join(schema)
+        .join("schema.yaml");
+    let Ok(definition) = std::fs::read_to_string(definition) else {
+        return Vec::new();
+    };
+
+    let generates: Vec<(usize, &str)> = definition
+        .lines()
+        // A top-level description block may quote a `generates:` line of its own.
+        .skip_while(|line| !line.starts_with("artifacts:"))
+        .filter_map(|line| {
+            let key = line.trim_start();
+            let key = key.strip_prefix("- ").unwrap_or(key).trim_start();
+            let value = key.strip_prefix("generates:")?;
+            Some((line.len() - key.len(), yaml_scalar(value)))
+        })
+        .collect();
+    // Deeper occurrences are text inside an `instruction:` block.
+    let indent = generates.iter().map(|(indent, _)| *indent).min();
+
+    generates
+        .into_iter()
+        .filter(|(i, _)| Some(*i) == indent)
+        .filter_map(|(_, value)| {
+            if value.starts_with("specs/") {
+                Some(SPECS_TAB.to_string())
+            } else {
+                value.strip_suffix(".md").map(str::to_string)
+            }
+        })
+        .collect()
+}
+
+/// The files decide which tabs exist; the schema only orders them.
+fn order_tabs(declared: Vec<String>, artifacts: &[String], has_specs: bool) -> Vec<String> {
+    let mut available = artifacts.to_vec();
+    if has_specs {
+        available.push(SPECS_TAB.to_string());
+    }
+    let mut tabs: Vec<String> = Vec::with_capacity(available.len());
+    let declared = declared.into_iter().filter(|key| available.contains(key));
+    for key in declared.chain(available.iter().cloned()) {
+        if !tabs.contains(&key) {
+            tabs.push(key);
+        }
+    }
+    tabs
+}
+
+fn scan_change_dir(
+    dir: &std::path::Path,
+    status: &str,
+    openspec_dir: &std::path::Path,
+) -> Option<OpenSpecChange> {
     if !dir.is_dir() {
         return None;
     }
@@ -35,20 +121,12 @@ fn scan_change_dir(dir: &std::path::Path, status: &str) -> Option<OpenSpecChange
         return None;
     }
 
-    let created = if dir.join(".openspec.yaml").exists() {
-        {
-            std::fs::read_to_string(dir.join(".openspec.yaml"))
-                .ok()
-                .and_then(|s| {
-                    s.lines()
-                        .find(|l| l.starts_with("created:"))
-                        .map(|l| l.trim_start_matches("created:").trim().to_string())
-                })
-                .unwrap_or_default()
-        }
-    } else {
-        Default::default()
-    };
+    let change_yaml = std::fs::read_to_string(dir.join(".openspec.yaml")).unwrap_or_default();
+    let created = change_yaml
+        .lines()
+        .find(|l| l.starts_with("created:"))
+        .map(|l| l.trim_start_matches("created:").trim().to_string())
+        .unwrap_or_default();
 
     // Scan all .md files in the change directory as artifacts
     let mut artifacts = Vec::new();
@@ -100,11 +178,18 @@ fn scan_change_dir(dir: &std::path::Path, status: &str) -> Option<OpenSpecChange
     }
     specs.sort_by(|a, b| a.name.cmp(&b.name));
 
+    let tabs = order_tabs(
+        declared_tabs(openspec_dir, &change_yaml),
+        &artifacts,
+        !specs.is_empty(),
+    );
+
     Some(OpenSpecChange {
         name,
         status: status.to_string(),
         created,
         artifacts,
+        tabs,
         specs,
     })
 }
@@ -142,7 +227,7 @@ pub(crate) fn openspec_list_core(
             if path.file_name().map(|n| n == "archive").unwrap_or(false) {
                 continue;
             }
-            if let Some(change) = scan_change_dir(&path, "active") {
+            if let Some(change) = scan_change_dir(&path, "active", &openspec_dir) {
                 changes.push(change);
             }
         }
@@ -155,7 +240,7 @@ pub(crate) fn openspec_list_core(
     {
         for entry in entries {
             let Ok(entry) = entry else { continue };
-            if let Some(change) = scan_change_dir(&entry.path(), "archived") {
+            if let Some(change) = scan_change_dir(&entry.path(), "archived", &openspec_dir) {
                 changes.push(change);
             }
         }
@@ -188,6 +273,7 @@ pub(crate) fn openspec_list_core(
                 status: "master".to_string(),
                 created: String::new(),
                 artifacts: Vec::new(),
+                tabs: vec![SPECS_TAB.to_string()],
                 specs: master_specs,
             });
         }
@@ -432,8 +518,29 @@ pub fn watch_openspec_for_session(
 }
 
 #[cfg(test)]
+#[path = "openspec_tabs_tests.rs"]
+mod tabs_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schema_comments_and_top_level_text_do_not_change_the_tab_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("schemas/lean");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("schema.yaml"),
+            "name: lean\ndescription: |\n  generates: tasks.md\nartifacts:\n  - id: plan\n    generates: plan.md # the plan\n  - id: specs\n    generates: \"specs/**/*.md\" # behaviour\n  - id: tasks\n    generates: tasks.md\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            declared_tabs(tmp.path(), "schema: lean # the short one\n"),
+            ["plan", "specs", "tasks"]
+        );
+    }
     use std::fs;
 
     fn write_file(path: &std::path::Path, content: &str) {

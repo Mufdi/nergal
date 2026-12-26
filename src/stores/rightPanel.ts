@@ -342,6 +342,18 @@ export const setTabPathAction = atom(null, (get, set, params: { tabId: string; p
   });
 });
 
+export const setTabSubTabAction = atom(null, (get, set, params: { tabId: string; subTab: string }) => {
+  const sessionId = get(activeSessionIdAtom);
+  if (!sessionId) return;
+  set(tabStateMapAtom, (prev) => {
+    const state = prev[sessionId] ?? defaultTabState;
+    const tabs = state.tabs.map((t) =>
+      t.id === params.tabId ? { ...t, data: { ...t.data, subTab: params.subTab } } : t,
+    );
+    return { ...prev, [sessionId]: { ...state, tabs } };
+  });
+});
+
 /// Skips stack entries whose tab is already open in the session, so a second
 /// reopen never duplicates a tab.
 export const reopenTabAction = atom(null, (get, set): Tab | null => {

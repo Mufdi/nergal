@@ -495,6 +495,19 @@ static SECRET_SHAPES: std::sync::LazyLock<Vec<(regex::Regex, &'static str)>> =
             .collect()
     });
 
+/// Where each shared shape finds a value: after the first group, or at the whole match.
+pub(crate) fn shape_value_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    SECRET_SHAPES
+        .iter()
+        .flat_map(|(shape, _)| shape.captures_iter(text))
+        .filter_map(|found| {
+            let all = found.get(0)?;
+            let start = found.get(1).map_or(all.start(), |name| name.end());
+            Some(start..all.end())
+        })
+        .collect()
+}
+
 fn tilde_home(text: &str, home: &std::path::Path) -> String {
     let home = home.to_string_lossy();
     let home = home.trim_end_matches('/');

@@ -9,8 +9,11 @@
 //! PATH the engine falls back to a pure-Rust `walkdir` scan so it stays
 //! self-contained. ripgrep is the optimization, not the dependency.
 
+mod transcript_detector;
 pub(crate) mod transcript_mask;
 pub(crate) mod transcripts;
+
+pub(crate) use transcript_detector::inspect as inspect_transcript;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};

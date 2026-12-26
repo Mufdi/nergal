@@ -760,13 +760,14 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
     ),
     read(
         "search.global",
-        "Search workspaces, notes and transcripts",
+        "Search files, notes and transcripts. A match inside a word longer than 240 characters gives no result. A credential in a form that neither filter knows can still appear in a fragment.",
         || {
             object(
                 json!({
                     "text": text("What to look for"),
                     "scopes": {
                         "type": "array",
+                        "description": "Where to search. Transcript text comes only with the kind `sessionTranscripts`, as `transcripts`: masked fragments of what the user and the agent wrote and of the commands the agent ran, newest first, 20 by default and 50 at most, in the caller's project and inside the history window",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -782,6 +783,8 @@ pub static GIT_FILES_REGISTRY: &[CommandSpec] = &[
                     "max_results": number("Result cap", 1, 200),
                     "active_workspace_id": text("Workspace whose OpenSpec directory is searched"),
                     "vault_subdir": text("Folder inside the Obsidian vault"),
+                    "days_back": number("Transcripts only: look further back than the history window", 1, 365),
+                    "all_projects": {"type": "boolean", "description": "Transcripts only: search every project, not only the caller's"},
                 }),
                 &["text"],
             )

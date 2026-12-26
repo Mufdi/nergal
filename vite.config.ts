@@ -10,7 +10,7 @@ export default defineConfig({
   clearScreen: false,
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   optimizeDeps: {
@@ -35,6 +35,11 @@ export default defineConfig({
     // re-introducing fragile manual chunks. For real startup wins, lazy-load
     // heavy views (codemirror) with dynamic import() — safe, unlike manualChunks.
     chunkSizeWarningLimit: 2600,
+    // Vite raises its default floor on every major. The system webview is not
+    // ours to update (macOS in particular), so the floor stays explicit.
+    target: ["chrome107", "edge107", "firefox104", "safari16"],
+    // With a Chrome floor below 111, Lightning CSS rewrites every oklch() colour.
+    cssTarget: "safari16",
   },
   server: {
     port: 1420,

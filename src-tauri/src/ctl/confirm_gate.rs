@@ -18,10 +18,27 @@ pub enum ConfirmKind {
 #[derive(Default)]
 struct Inner {
     switch_pending: bool,
-    cooldown_until: Option<Instant>,
+    switch_cooldown: Option<Cooldown>,
     destructive_per_caller: HashMap<String, u32>,
-    destructive_cooldown: HashMap<String, Instant>,
+    destructive_cooldown: HashMap<String, Cooldown>,
     total: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Cooldown {
+    until: Instant,
+    ending: &'static str,
+}
+
+impl Cooldown {
+    fn refusal(self, dialog: &str, now: Instant) -> CtlError {
+        let left = self.until.saturating_duration_since(now);
+        let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+        CtlError::new(
+            "confirmation_cooldown",
+            format!("{dialog} {}; retry in {secs} s", self.ending),
+        )
+    }
 }
 
 /// Bounds the dialogs agents can raise: a flood of them would exhaust the
@@ -79,21 +96,17 @@ impl ConfirmGate {
                 if inner.switch_pending {
                     return Err(pending());
                 }
-                if inner.cooldown_until.is_some_and(|until| now < until) {
-                    return Err(CtlError::new(
-                        "confirmation_cooldown",
-                        "a recent request to turn a switch on was not allowed; wait before asking again",
-                    ));
+                if let Some(cooldown) = inner.switch_cooldown.filter(|c| now < c.until) {
+                    return Err(cooldown.refusal("the last dialog to turn a switch on", now));
                 }
                 inner.switch_pending = true;
             }
             ConfirmKind::Destructive => {
-                inner.destructive_cooldown.retain(|_, until| now < *until);
-                if inner.destructive_cooldown.contains_key(caller_key) {
-                    return Err(CtlError::new(
-                        "confirmation_cooldown",
-                        "a recent sensitive call from this caller was not allowed; wait before asking again",
-                    ));
+                inner.destructive_cooldown.retain(|_, c| now < c.until);
+                if let Some(cooldown) = inner.destructive_cooldown.get(caller_key) {
+                    return Err(
+                        cooldown.refusal("the last confirmation dialog of this caller", now)
+                    );
                 }
                 if inner
                     .destructive_per_caller
@@ -121,19 +134,25 @@ impl ConfirmGate {
 impl ConfirmPermit {
     /// `Unavailable` means nothing was shown, so it starts no cooldown.
     pub fn finish(self, outcome: ConfirmOutcome, now: Instant) {
-        if !matches!(
-            outcome,
-            ConfirmOutcome::Deny | ConfirmOutcome::TimedOut | ConfirmOutcome::Cancelled
-        ) {
-            return;
-        }
+        let ending = match outcome {
+            ConfirmOutcome::Deny => "was denied",
+            ConfirmOutcome::TimedOut => "was not answered",
+            ConfirmOutcome::Cancelled => "was closed because the command stopped waiting",
+            ConfirmOutcome::Allow | ConfirmOutcome::Unavailable => return,
+        };
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         match self.kind {
-            ConfirmKind::Switch => inner.cooldown_until = Some(now + SWITCH_COOLDOWN),
+            ConfirmKind::Switch => {
+                inner.switch_cooldown = Some(Cooldown {
+                    until: now + SWITCH_COOLDOWN,
+                    ending,
+                });
+            }
             ConfirmKind::Destructive => {
+                let until = now + self.destructive_cooldown;
                 inner
                     .destructive_cooldown
-                    .insert(self.caller_key.clone(), now + self.destructive_cooldown);
+                    .insert(self.caller_key.clone(), Cooldown { until, ending });
             }
         }
     }
@@ -164,3 +183,7 @@ mod tests;
 #[cfg(test)]
 #[path = "confirm_gate_destructive_cooldown_tests.rs"]
 mod destructive_cooldown_tests;
+
+#[cfg(test)]
+#[path = "confirm_gate_reason_tests.rs"]
+mod reason_tests;

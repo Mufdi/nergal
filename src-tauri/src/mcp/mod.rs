@@ -274,6 +274,7 @@ fn ctl_tool_result(id: Option<Value>, envelope: Value) -> JsonRpcResponse {
 }
 
 const CTL_CALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+const NOTICE_WRITE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub(crate) struct CtlRoute {
     pub transport: crate::ctl::Transport,
@@ -1255,27 +1256,43 @@ async fn run_ctl_call<S>(
     peer_note: Option<String>,
 ) -> Option<Value>
 where
-    S: tokio::io::AsyncRead + Unpin,
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let (source, token) = crate::ctl::cancel::channel();
-    let call = crate::ctl::execute_over(
+    // Opt-in and CLI only: an older CLI and the MCP shim read exactly one frame per request.
+    let asked = route.transport == crate::ctl::Transport::Cli
+        && route.params.get("notices") == Some(&Value::Bool(true));
+    let (sender, mut notices) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let call = crate::ctl::execute_notifying(
         ctx,
         caller,
         &route.params,
         token,
         peer_note,
         route.transport,
+        asked.then_some(sender),
     );
     tokio::pin!(call);
     let mut probe = [0u8; 1];
-    tokio::select! {
-        value = &mut call => Some(value),
-        _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => {
-            source.cancel();
-            let _ = (&mut call).await;
-            None
+    loop {
+        tokio::select! {
+            biased;
+            Some(notice) = notices.recv() => {
+                let frame = notice.to_string();
+                // The call is not polled during this write, so a client that stops reading
+                // would hold the dialog and its permit for good.
+                let write = transport::write_frame(stream, frame.as_bytes());
+                if !matches!(tokio::time::timeout(NOTICE_WRITE_LIMIT, write).await, Ok(Ok(()))) {
+                    break;
+                }
+            }
+            value = &mut call => return Some(value),
+            _ = tokio::io::AsyncReadExt::read(stream, &mut probe) => break,
         }
     }
+    source.cancel();
+    let _ = (&mut call).await;
+    None
 }
 
 /// The one place a browser call's caller is built, for the connection path and `dispatch` alike.
@@ -1344,6 +1361,14 @@ mod ctl_dispatch_tests;
 #[cfg(test)]
 #[path = "ctl_cancel_tests.rs"]
 mod ctl_cancel_tests;
+
+#[cfg(test)]
+#[path = "ctl_notice_tests.rs"]
+mod ctl_notice_tests;
+
+#[cfg(test)]
+#[path = "ctl_notice_blocked_tests.rs"]
+mod ctl_notice_blocked_tests;
 
 #[cfg(test)]
 #[path = "review_round1_tests.rs"]

@@ -1,0 +1,7 @@
+efe8eb36b48604246a5d3111abf8946f79fc1679  src-tauri/src/ctl/client_notice_tests.rs
+1316d032b9452d2e9b16289debc7b85211b36baa  src-tauri/src/mcp/ctl_notice_tests.rs
+81088f4ce79812cbb371aeeef713b9bbe1e13479  src-tauri/src/ctl/confirm_gate_reason_tests.rs
+2822b86c1777f70d17a64b06d7ae383aba9cb6d3  src-tauri/src/ctl/registry_focus_help_tests.rs
+8406e795b69cc591893aa905959b87f92a7892f1  src/lib/ctl/focusNote.test.ts
+96f6e878d316b67d2f834ec6be88dd07e9ed396b  src-tauri/src/ctl/client_error_frame_tests.rs
+f390df4efbfa8c12796ec2d2ecac024f1f330a80  src-tauri/src/mcp/ctl_notice_blocked_tests.rs

@@ -1,0 +1,30 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "markdown-file-preview",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-786",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "toggle": "Source / Preview toggle in the tab of a .md file; opens in Source; mode remembered per tab while the tab lives, not saved to disk",
+    "preview": "renders the current buffer, unsaved edits included, with the existing MarkdownView and reading width, remote images gated",
+    "editor": "stays mounted while Preview shows; undo, cursor, scroll and autosave behave as if the toggle did not exist",
+    "status": "defaults of the lead, reversible, pending user review"
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T17:40:00-03:00",
+      "type": "validated",
+      "note": "iprev approved in round 3; F7 (low) fixed"
+    }
+  ]
+}

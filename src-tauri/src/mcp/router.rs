@@ -24,7 +24,7 @@ pub fn dedup_key(from: &str, to: &str, body: &str) -> String {
     h.update(to.as_bytes());
     h.update([0u8]);
     h.update(normalize_body(body).as_bytes());
-    format!("{:x}", h.finalize())
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The reach level at which `sender` joined the thread: 0 for the originator,
@@ -71,6 +71,14 @@ mod tests {
         let a = dedup_key("A", "B", "ship  the\tfix");
         let b = dedup_key("A", "B", " ship the fix ");
         assert_eq!(a, b, "whitespace-only differences dedupe");
+    }
+
+    #[test]
+    fn dedup_key_keeps_the_text_already_stored_in_the_database() {
+        assert_eq!(
+            dedup_key("S1", "S2", "hello world"),
+            "3001ca28790b04c587ac1093144d0ca2b2a9767f1fa024fb72aaa65f053eb08d"
+        );
     }
 
     #[test]

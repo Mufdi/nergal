@@ -41,7 +41,7 @@ arboard = "3"
 # Scratchpad: UUID-keyed file identity, content hashing for own-write
 # tracking, regex filter for watcher.
 uuid = { version = "1", features = ["v4"] }
-sha2 = "0.10"
+sha2 = "0.11"
 regex = "1"
 
 # live-preview-browser change: URL parsing + scheme validation for the

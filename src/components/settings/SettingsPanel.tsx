@@ -3394,7 +3394,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
     }
     function handleTab(e: KeyboardEvent) {
       if (appStore.get(keymapCaptureActiveAtom)) return;
-      if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.code !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
 

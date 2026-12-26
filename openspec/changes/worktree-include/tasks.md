@@ -74,4 +74,4 @@ One Builder does all groups, in order. The Builder needs cargo.
 - [x] 9.2 `cargo clippy -- -D warnings`, the full Rust suite with `GIT_CONFIG_GLOBAL=/dev/null`, `cargo fmt --check`
 - [x] 9.3 `npx tsc --noEmit` and the vitest suite
 - [ ] 9.4 CI: `macos-cross-check` and `windows-check` are green
-- [ ] 9.5 Walk with an isolated profile and a throwaway repository: a new session has the listed `.env`, and a listed link raises the notice
+- [x] 9.5 Walk with an isolated profile and a throwaway repository: a new session has the listed `.env`, and a listed link raises the notice

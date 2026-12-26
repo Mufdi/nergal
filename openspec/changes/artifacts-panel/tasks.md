@@ -52,4 +52,4 @@ Read `plan.md` first.
 
 - [x] 8.1 Full check of `AGENTS.md`: `clippy -- -D warnings`, `cargo test` (with `GIT_CONFIG_GLOBAL=/dev/null`), `cargo fmt --check`, `npx tsc --noEmit`; also `npx vitest run`
 - [ ] 8.2 Built app (the CSP applies only there): the styles of a preview show; the page fills the preview area without border or margin; a page without its own background is readable with a dark theme; its script does not run; clicks on a link, a shadow-root link and a `#` link change nothing; after a click in the page and a mouse leave, `Escape` returns to the list
-- [ ] 8.3 Built app: publish one artifact in a session; it appears after the turn ends; "Open" reaches the external browser
+- [x] 8.3 Built app: publish one artifact in a session; it appears after the turn ends; "Open" reaches the external browser

@@ -80,6 +80,8 @@ export interface Config {
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;
   notification_level?: "all" | "waiting" | "none";
+  notice_corner?: string;
+  notice_corner_browser?: string;
   /// Backend-owned; toggled via agent_control_set and never written back by Save.
   agent_control?: AgentControlConfig;
 }

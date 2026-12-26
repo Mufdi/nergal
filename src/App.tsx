@@ -1,7 +1,7 @@
 import { useEffect, Component, type ReactNode } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { Workspace } from "./components/layout/Workspace";
-import { WorktreeGate } from "./components/worktree/WorktreeGate";
+import { NoticeStack } from "./components/notices/NoticeStack";
 import { HooksSetupDialog } from "./components/setup/HooksSetupDialog";
 import { setupAgentListeners } from "./stores/agent";
 import { setupHookListeners } from "./stores/hooks";
@@ -323,7 +323,7 @@ export function App() {
   return (
     <ErrorBoundary>
       <Workspace />
-      <WorktreeGate />
+      <NoticeStack />
       <HooksSetupDialog />
     </ErrorBoundary>
   );

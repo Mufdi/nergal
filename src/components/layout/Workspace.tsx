@@ -1,5 +1,3 @@
-import { toasterPosition } from "@/lib/browser/toasterPosition";
-import { browserChildVisibleAtom } from "@/stores/browser";
 import { useState, useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { settingsOpenAtom } from "@/stores/config";
@@ -7,7 +5,6 @@ import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
 import { StatusBar } from "./StatusBar";
-import { Toaster } from "@/components/ui/toaster";
 import { TERMINAL_FULLSCREEN_CLASS } from "./terminalFullscreenClass";
 import { TerminalManager } from "@/components/terminal/TerminalManager";
 import { QuakeTerminal } from "@/components/quake/QuakeTerminal";
@@ -64,7 +61,6 @@ export function Workspace() {
 
   const [settingsOpen, setSettingsOpen] = useAtom(settingsOpenAtom);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const browserChildVisible = useAtomValue(browserChildVisibleAtom);
   const rightCollapsedMap = useAtomValue(rightPanelCollapsedMapAtom);
   const setRightCollapsedMap = useSetAtom(rightPanelCollapsedMapAtom);
   const expandSignal = useAtomValue(expandRightPanelAtom);
@@ -466,7 +462,6 @@ export function Workspace() {
       <WhichKeyPopover />
 
       <ZenMode />
-      <Toaster position={toasterPosition(browserChildVisible)} />
       <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
       <CommandPalette />
       <ShipDialog />

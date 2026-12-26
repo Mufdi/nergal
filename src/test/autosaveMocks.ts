@@ -65,7 +65,7 @@ vi.mock("@tauri-apps/plugin-shell", async () => {
 
 vi.mock("@/components/terminal/terminalService", () => ({ destroy: () => {} }));
 vi.mock("@/components/layout/Workspace", () => ({ Workspace: () => createElement("div") }));
-vi.mock("@/components/worktree/WorktreeGate", () => ({ WorktreeGate: () => null }));
+vi.mock("@/components/notices/NoticeStack", () => ({ NoticeStack: () => null }));
 vi.mock("@/components/setup/HooksSetupDialog", () => ({ HooksSetupDialog: () => null }));
 
 beforeEach(resetFakeToast);

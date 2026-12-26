@@ -92,11 +92,15 @@ const fn turning_off_is_safe(setting: SettableKey, safe: &'static [&'static str]
 use Route::{Plain, SideEffect};
 use SettableKind::{Bool, Enum, Int, IntOrNull, String, StringList, StringOrNull};
 
+const CORNERS: &[&str] = &["top-left", "top-right", "bottom-left", "bottom-right"];
+
 pub static SETTABLE: &[SettableKey] = &[
     key("preferred_editor", String, false, Plain),
     key("sidebar_dot_grid", Bool, false, Plain),
     key("panel_focus_pulse", Bool, false, Plain),
     key("panel_glow", Bool, false, Plain),
+    key("notice_corner", Enum(CORNERS), false, Plain),
+    key("notice_corner_browser", Enum(CORNERS), false, Plain),
     key("default_agent", StringOrNull, false, Plain),
     key(
         "keyboard_ownership",

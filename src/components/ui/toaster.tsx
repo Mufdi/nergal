@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Toast } from "@base-ui/react/toast";
 import { CircleCheck, CircleX, Info, XIcon } from "lucide-react";
 import type { ToasterPosition } from "@/lib/browser/toasterPosition";
@@ -13,7 +13,7 @@ const ICONS: Record<string, { Icon: typeof Info; className: string }> = {
 
 const FOCUS_RING = "outline-none focus:ring-2 focus:ring-inset focus:ring-ring";
 
-export function Toaster({ position }: { position: ToasterPosition }) {
+export function Toaster({ position, children }: { position: ToasterPosition; children?: ReactNode }) {
   // Must be the effect of the provider's parent: the provider subscribes in its own effect, which
   // runs after those of its children and before this one.
   useEffect(() => {
@@ -22,12 +22,24 @@ export function Toaster({ position }: { position: ToasterPosition }) {
   }, []);
   return (
     <Toast.Provider toastManager={toastManager} timeout={6000} limit={Infinity}>
-      <ToastRegion position={position} />
+      {/* No gap: the region stays mounted when empty. The classes alone change with the corner, so
+          a move never remounts the card and loses its draft. */}
+      <div
+        className={cn(
+          "pointer-events-none fixed z-[60] flex max-h-[calc(100vh-3.5rem)]",
+          // A top stack starts below the top bar, which holds the window buttons.
+          position.startsWith("top") ? "top-11 flex-col-reverse" : "bottom-3 flex-col",
+          position.endsWith("left") ? "left-3 items-start" : "right-3 items-end",
+        )}
+      >
+        <ToastRegion />
+        {children}
+      </div>
     </Toast.Provider>
   );
 }
 
-function ToastRegion({ position }: { position: ToasterPosition }) {
+function ToastRegion() {
   const { toasts } = Toast.useToastManager();
   const region = useRef<HTMLDivElement>(null);
 
@@ -41,10 +53,7 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
       ref={region}
       data-toast-region
       data-native-tab
-      className={cn(
-        "fixed bottom-3 z-50 flex max-h-[calc(100vh-1.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col",
-        position === "bottom-left" ? "left-3" : "right-3",
-      )}
+      className="pointer-events-auto flex min-h-0 w-88 max-w-[calc(100vw-1.5rem)] flex-col"
       // A press that took the focus would stop the countdowns and swallow every shortcut.
       onMouseDown={(event) => event.preventDefault()}
       onFocus={() => setRegionFocused(true)}

@@ -5,6 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
+fn default_notice_corner() -> String {
+    "bottom-right".into()
+}
+
+fn default_notice_corner_browser() -> String {
+    "bottom-left".into()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -259,6 +267,11 @@ pub struct Config {
     pub claude_keep_sessions_in_terminal: bool,
     #[serde(default)]
     pub notification_level: NotificationLevel,
+    // Strings, not an enum: a typo in one corner must not make the whole config unreadable.
+    #[serde(default = "default_notice_corner")]
+    pub notice_corner: String,
+    #[serde(default = "default_notice_corner_browser")]
+    pub notice_corner_browser: String,
     /// Backend-owned: written only by `agent_control_set` and `agent-control.set`.
     #[serde(default)]
     pub agent_control: AgentControlConfig,
@@ -559,6 +572,8 @@ impl Default for Config {
             reading_mode_full_width_tables: true,
             claude_keep_sessions_in_terminal: true,
             notification_level: NotificationLevel::default(),
+            notice_corner: default_notice_corner(),
+            notice_corner_browser: default_notice_corner_browser(),
             agent_control: AgentControlConfig::default(),
         }
     }

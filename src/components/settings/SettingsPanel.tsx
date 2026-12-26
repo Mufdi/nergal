@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
+import { NoticeCornerFields } from "@/components/settings/NoticeCornerFields";
 import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell } from "lucide-react";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
@@ -2162,9 +2163,13 @@ function NotificationsSection({
           Desktop notifications are sent only while Nergal is not focused. Linear and ClickUp assignment notices appear only with "All". "Agent waits or a program notifies" also lets a program running in any shell notify. Applies immediately.
         </p>
       </div>
+
+      <NoticeCornerFields config={config} setConfig={setConfig} />
     </div>
   );
 }
+
+export { NotificationsSection };
 
 type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about";
 
@@ -2220,7 +2225,7 @@ const SECTION_KEYWORDS: Record<SectionId, string> = {
   agents: "agent codex gemini opencode default cli detect binary background agents view tab keep terminal session",
   editor: "editor ide vscode open external",
   appearance: "theme color colour appearance dark light palette custom accent reading table",
-  notifications: "notification desktop alert notify level",
+  notifications: "notification desktop alert notify level corner toast position",
   keymap: "keyboard shortcut keybinding keymap leader ownership override reset",
   mcp: "mcp server cross-session summary worktree messaging",
   scratchpad: "scratchpad notes temp draft",

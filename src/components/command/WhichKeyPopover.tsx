@@ -47,7 +47,7 @@ export function WhichKeyPopover() {
 
   if (pending.mode === "raw") {
     return (
-      <div className="fixed inset-x-0 bottom-8 z-[60] flex justify-center">
+      <div className="fixed inset-x-0 bottom-8 z-[70] flex justify-center">
         <div
           data-nergal-overlay=""
           className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[11px] text-foreground shadow-2xl"
@@ -78,7 +78,7 @@ export function WhichKeyPopover() {
   ];
 
   return (
-    <div className="fixed inset-x-0 bottom-8 z-[60] flex justify-center">
+    <div className="fixed inset-x-0 bottom-8 z-[70] flex justify-center">
       <div
         data-nergal-overlay=""
         className="max-w-[90vw] rounded-lg border border-border p-2 shadow-2xl"

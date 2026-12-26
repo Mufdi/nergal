@@ -393,6 +393,8 @@ pub fn run() {
     #[cfg(not(windows))]
     tracing_subscriber::fmt().with_env_filter(env_filter).init();
 
+    platform_proc::raise_open_file_limit();
+
     // Rename any legacy `cluihud` machine-local state to `nergal` before config
     // and DB load read the new paths. Idempotent + non-destructive (see module).
     migrate_legacy::run();

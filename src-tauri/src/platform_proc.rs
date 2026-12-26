@@ -58,6 +58,77 @@ pub fn process_cwd(pid: u32) -> Option<String> {
     sys.process(spid)?.cwd().map(|p| p.display().to_string())
 }
 
+/// The shells and agents started from here inherit this limit, and the user manager's soft
+/// default is 1024.
+#[cfg(unix)]
+pub(crate) fn raise_open_file_limit() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls only read or write the struct passed to them.
+    let raised = unsafe {
+        libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && {
+            limit.rlim_cur = limit.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0
+        }
+    };
+    if !raised {
+        tracing::warn!(
+            "open file limit not raised: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn raise_open_file_limit() {}
+
+#[cfg(all(test, target_os = "linux"))]
+mod open_file_limit_tests {
+    const MARKER: &str = "NERGAL_TEST_LOW_NOFILE";
+
+    fn limits() -> libc::rlimit {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        assert_eq!(
+            unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) },
+            0
+        );
+        limit
+    }
+
+    // Runs again in a child process, so lowering the limit cannot starve the other tests.
+    #[test]
+    fn the_soft_open_file_limit_is_raised_to_the_hard_one() {
+        if std::env::var_os(MARKER).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "platform_proc::open_file_limit_tests::the_soft_open_file_limit_is_raised_to_the_hard_one",
+                ])
+                .env(MARKER, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}"
+            );
+            return;
+        }
+        let mut low = limits();
+        low.rlim_cur = 256;
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &low) }, 0);
+
+        super::raise_open_file_limit();
+
+        assert_eq!(limits().rlim_cur, limits().rlim_max);
+    }
+}
+
 // ── Process tree ─────────────────────────────────────────────────────────────
 
 /// BFS descendant set of `root` — **excludes** `root` itself and any pid ≤ 1.
@@ -68,7 +139,11 @@ pub fn descendants(root: u32) -> Vec<u32> {
         return Vec::new();
     };
     // Parent info is always populated; no UpdateKind fields needed.
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, false, ProcessRefreshKind::nothing());
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        false,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
 
     let procs: Vec<(u32, u32)> = sys
         .processes()
@@ -505,7 +580,9 @@ pub fn ancestor_env(keys: &[&str], max_depth: usize) -> Option<String> {
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         false,
-        ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+        ProcessRefreshKind::nothing()
+            .with_environ(UpdateKind::Always)
+            .without_tasks(),
     );
 
     let mut pid = Pid::from_u32(std::process::id());

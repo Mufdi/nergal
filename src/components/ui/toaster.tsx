@@ -83,7 +83,7 @@ function ToastRegion({ position }: { position: ToasterPosition }) {
                 <Toast.Description
                   tabIndex={-1}
                   data-toast-description
-                  className="mt-0.5 max-h-[8lh] overflow-y-auto text-[11px] text-popover-foreground/75"
+                  className="mt-0.5 max-h-[8lh] overflow-y-auto whitespace-pre-line text-[11px] text-popover-foreground/75"
                 />
                 <Toast.Action
                   data-toast-action

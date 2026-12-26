@@ -97,6 +97,11 @@ export function ConfirmHost() {
           data-nergal-overlay=""
           data-native-tab=""
           className="max-w-sm"
+          // Bare letters are verbs of panels behind the dialog. Bubble phase, so a button
+          // still gets Space.
+          onKeyDown={(e) => {
+            if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) e.stopPropagation();
+          }}
           onKeyDownCapture={(e) => {
             // Capture phase: a footer button that Base UI focused would otherwise
             // activate natively on Enter, bypassing confirmKeyAction and the lock.
@@ -106,6 +111,8 @@ export function ConfirmHost() {
             if (!enter) return;
             e.preventDefault();
             e.stopPropagation();
+            // A key held since before the dialog showed would confirm it when the lock ends.
+            if (e.repeat) return;
             if (confirmKeyAction(opts, e.ctrlKey, confirmLocked(opts, shownAt, Date.now())) === "confirm") {
               resolveConfirm(true);
             }

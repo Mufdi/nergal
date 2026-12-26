@@ -505,6 +505,13 @@ bails inside the session context menu (`[role="menu"]`) and while a dialog is op
 confirmation (`confirm()` for one conversation, a picker dialog with an "All
 conversations" option for several).
 
+**Sidebar `D` belongs to the row under the mouse.** With the focus outside a text
+field, a `D` over a workspace or session row is consumed whether or not the row can
+be deleted, and a held `D` does nothing, so it never reaches another panel's `D`
+(stash drop, branch delete, worktree deny). A pending leader chord keeps the key.
+An open confirmation dialog stops bare keys from reaching the panels behind it.
+Canonical: `sidebarRowKeys.ts` and `ConfirmHost.tsx`.
+
 **Where surface-override handlers live (the §1.1 "surface override" level):** the
 canonical home is a **component-local window handler** in the surface itself —
 ClickUp detail, ConflictsPanel, PlanPanel/SpecPanel all do this, so the keys

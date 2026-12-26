@@ -72,7 +72,12 @@ export const internalHandlers: CtlHandlers = {
       if (isPendingDelete(String(args.workspace_id))) throw refuse("pending_delete", "the workspace is already being deleted");
       throw refuse("not_in_window", "the window does not list that workspace; reload the window");
     }
-    appStore.set(deleteWorkspaceWithGraceAction, workspace);
+    const accepted = args.accepted_loss_session_ids;
+    appStore.set(
+      deleteWorkspaceWithGraceAction,
+      workspace,
+      Array.isArray(accepted) ? accepted.filter((id): id is string => typeof id === "string") : [],
+    );
     return { scheduled: true, finalizes_in_ms: DELETE_FINALIZES_IN_MS };
   },
 

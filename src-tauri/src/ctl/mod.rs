@@ -789,7 +789,7 @@ async fn dispatch(
         "workspace.list" => workspace::list(ctx),
         "workspace.get" => workspace::get(ctx, args),
         "workspace.create" => workspace::create(ctx, args).await,
-        "workspace.delete" => workspace::delete(ctx, args).await,
+        "workspace.delete" => workspace::delete(ctx, args, pin.filter(|_| confirmed)).await,
         "workspace.reorder" => workspace::reorder(ctx, args).await,
         "workspace.set-openspec-dir" => workspace::set_openspec_dir(ctx, args).await,
         "workspace.set-plans-dir" => workspace::set_plans_dir(ctx, args),

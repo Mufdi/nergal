@@ -1,0 +1,13 @@
+8356468bc148c542c941f380b04f36ff927b0448  src-tauri/src/commands/workspace_delete_tests.rs
+1c502f9d3a4e56372074c481455d99992752ee78  src/stores/workspaceDeleteNotices.test.ts
+c496ed21d69ed1e35c0754974730aa184baf9c87  src/stores/workspaceDeletePartialToasts.test.ts
+589fc39ad22de6a2657787810b7a3e5f8e670381  src-tauri/src/commands/workspace_delete_preview_tests.rs
+4cff98c8b49d8a8cc146fef1cd988947d151f41b  src-tauri/src/ctl/commands/workspace_delete_loss_tests.rs
+5c668c904696f4481c1f266bb92b77ea72606e99  src/components/layout/workspaceDeleteDialog.test.tsx
+5d69cae5f437ec06b31b5175c74951eca398e49c  src/components/layout/sidebarDeleteKey.test.tsx
+5da232b4f5578498c1edd922e9eea13ba4176009  src/lib/ctl/workspaceDeleteAccepted.test.ts
+7492504e77d6ffbcf85a859baf4949db0f04fcec  src/test/workspaceDeleteHarness.tsx
+3d18d9d90f0927a8ce3a7d071ab2f0156666c7fb  src-tauri/src/commands/workspace_delete_review_tests.rs
+2f9cf8990398063687a9c1eacb96241589e487a8  src-tauri/src/ctl/commands/workspace_delete_review_tests.rs
+05543a5e48b31d7d3230da1b91f0086419ea89db  src/components/layout/workspaceDeleteReview.test.tsx
+c0197fb1e8241682e7eb89637ba6e6f05851cfea  src/stores/workspaceDeleteUndoWindow.test.ts

@@ -118,14 +118,22 @@ pub async fn plan_delete(
     Ok(workspace)
 }
 
-pub async fn delete(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
+/// `accepted` holds the sessions the user saw at risk in the dialog and allowed.
+pub async fn delete(
+    ctx: &DaemonContext,
+    args: &Value,
+    accepted: Option<&Value>,
+) -> Result<Value, CtlError> {
     let workspace_id = required_str(args, "workspace_id")?;
     plan_delete(ctx, workspace_id).await?;
     ctx.ctl
         .host
         .frontend_call(
             "ui.workspace-delete",
-            json!({"workspace_id": workspace_id}),
+            json!({
+                "workspace_id": workspace_id,
+                "accepted_loss_session_ids": accepted.cloned().unwrap_or_else(|| json!([])),
+            }),
             FRONTEND_WAIT,
         )
         .await
@@ -239,3 +247,11 @@ pub async fn init_git(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlErr
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_loss_tests.rs"]
+mod delete_loss_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_review_tests.rs"]
+mod delete_round1_tests;

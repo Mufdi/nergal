@@ -416,169 +416,6 @@ pub fn emit_threads_deleted(delivery: &dyn crate::mcp::delivery::SessionDelivery
 }
 
 #[tauri::command]
-pub async fn delete_workspace(
-    app: tauri::AppHandle,
-    db: State<'_, SharedDb>,
-    agents: State<'_, AgentRuntimeState>,
-    workspace_id: String,
-) -> Result<Vec<String>, String> {
-    struct SessionCleanup {
-        id: String,
-        name: String,
-        moc_inputs: Option<crate::obsidian::moc::MocInputs>,
-        worktree_path: Option<PathBuf>,
-        worktree_branch: Option<String>,
-    }
-
-    // Gather everything under one guard (moc inputs per-session + worktree
-    // paths), then drop before the file I/O / worktree removal below.
-    let (repo_path, cfg, sessions) = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-
-        // Get workspace data for worktree cleanup before deletion
-        let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
-        let Some(ws) = workspaces.iter().find(|w| w.id == workspace_id) else {
-            // Nothing to snapshot/clean up — still under this guard, so no
-            // need to re-acquire for the delete.
-            return db
-                .delete_workspace(&workspace_id)
-                .map(|_| Vec::new())
-                .map_err(|e| e.to_string());
-        };
-
-        // Snapshot each session synchronously before its worktree + the
-        // workspace row disappear (the detached runner runs too late).
-        let cfg =
-            crate::obsidian::config::resolve(&workspace_id, |w| db.get_obsidian_config(w)).ok();
-        let want_moc = cfg
-            .as_ref()
-            .is_some_and(|c| c.moc_path.as_deref().filter(|p| !p.is_empty()).is_some());
-
-        let sessions: Vec<SessionCleanup> = ws
-            .sessions
-            .iter()
-            .map(|session| {
-                let moc_inputs = if want_moc {
-                    cfg.as_ref().and_then(|cfg| {
-                        crate::obsidian::moc::MocBuilder::gather(&session.id, cfg, &db)
-                            .ok()
-                            .flatten()
-                    })
-                } else {
-                    None
-                };
-                SessionCleanup {
-                    id: session.id.clone(),
-                    name: session.name.clone(),
-                    moc_inputs,
-                    worktree_path: session.worktree_path.clone(),
-                    worktree_branch: session.worktree_branch.clone(),
-                }
-            })
-            .collect();
-
-        (ws.repo_path.clone(), cfg, sessions)
-    };
-
-    if let Some(cfg) = &cfg {
-        for s in &sessions {
-            if let Some(inputs) = &s.moc_inputs
-                && let Ok(Some(moc_path)) = inputs.render_and_write(cfg)
-            {
-                let _ = crate::obsidian::moc::BacklinkUpdater::propagate(&moc_path, cfg);
-            }
-        }
-    }
-    let (cleanup_errors, kept, removed_ids) = tauri::async_runtime::spawn_blocking(move || {
-        let reclaimer = crate::worktree::DockerReclaimer::new();
-        let mut cleanup_errors = Vec::new();
-        let mut kept: Vec<(String, String)> = Vec::new();
-        let mut outcomes: Vec<(String, bool, bool)> = Vec::new();
-        for s in &sessions {
-            let mut reclaim_failed = false;
-            if let Some(wt) = &s.worktree_path
-                && let Err(e) =
-                    crate::worktree::remove_worktree_reclaiming(&repo_path, wt, &reclaimer)
-            {
-                tracing::warn!(worktree = %wt.display(), error = %e, "worktree cleanup failed");
-                if crate::worktree::is_reclaim_failure(&e) {
-                    kept.push((s.name.clone(), e.to_string()));
-                    reclaim_failed = true;
-                } else {
-                    cleanup_errors.push(e.to_string());
-                }
-            }
-            outcomes.push((s.id.clone(), s.worktree_path.is_some(), reclaim_failed));
-        }
-        let removed_ids: Vec<String> = if kept.is_empty() {
-            outcomes.iter().map(|(id, _, _)| id.clone()).collect()
-        } else {
-            rows_to_delete_on_partial(&outcomes)
-        };
-        // Branch deletion needs its worktree gone, else git refuses; a workspace
-        // nuke must not leave orphan `nergal/*` branches (parity with
-        // cleanup_merged_session).
-        for s in &sessions {
-            if let Some(branch) = &s.worktree_branch
-                && removed_ids.contains(&s.id)
-            {
-                let _ = crate::worktree::delete_branch(&repo_path, branch);
-            }
-        }
-        (cleanup_errors, kept, removed_ids)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let app_handle = app.clone();
-    let bridge = crate::mcp::delivery::AppBridge::new(app);
-    if kept.is_empty() {
-        let deletion = db
-            .delete_workspace(&workspace_id)
-            .map_err(|e| e.to_string())?;
-        let mut live_changed = false;
-        for id in &deletion.session_ids {
-            live_changed |= agents.forget_session(id);
-        }
-        if live_changed {
-            crate::pty::emit_liveness(&app_handle);
-        }
-        emit_threads_deleted(&bridge, &deletion.thread_ids);
-        return Ok(cleanup_errors);
-    }
-    let mut thread_ids: Vec<String> = Vec::new();
-    let mut delete_result: Result<(), String> = Ok(());
-    let mut live_changed = false;
-    for id in &removed_ids {
-        match db.delete_session(id) {
-            Ok(ids) => {
-                live_changed |= agents.forget_session(id);
-                thread_ids.extend(ids);
-            }
-            Err(e) => {
-                delete_result = Err(e.to_string());
-                break;
-            }
-        }
-    }
-    if live_changed {
-        crate::pty::emit_liveness(&app_handle);
-    }
-    emit_threads_deleted(&bridge, &thread_ids);
-    delete_result?;
-    let details: Vec<String> = kept
-        .iter()
-        .map(|(name, message)| format!("{name}: {message}"))
-        .collect();
-    Err(format!(
-        "Workspace kept: {} session(s) could not be cleaned up. {}",
-        kept.len(),
-        details.join(" | ")
-    ))
-}
-
-#[tauri::command]
 pub fn reorder_workspaces(ordered_ids: Vec<String>, db: State<'_, SharedDb>) -> Result<(), String> {
     let db = db.lock().map_err(|e| e.to_string())?;
     db.set_workspace_order(&ordered_ids)
@@ -723,6 +560,18 @@ pub(crate) fn kept_message(branch: &str, reason: &KeptReason) -> String {
     }
 }
 
+/// A branch name can hold shell syntax and an agent can choose it, and the user pastes the
+/// restore command into a shell.
+fn shell_word(text: &str) -> std::borrow::Cow<'_, str> {
+    if text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
+    {
+        return text.into();
+    }
+    format!("'{}'", text.replace('\'', r"'\''")).into()
+}
+
 /// The branch is only touched after the directory removal succeeded, so a
 /// failed or refused removal can never cost the user unmerged commits.
 pub(crate) fn notices_after_removal(
@@ -762,7 +611,8 @@ pub(crate) fn notices_after_removal(
         BranchOutcome::Deleted { sha } => CleanupNotice {
             kind: "branch_deleted",
             message: format!(
-                "Branch {branch} deleted. To restore it run: git branch {branch} {sha}"
+                "Branch {branch} deleted. To restore it run: git branch {} {sha}",
+                shell_word(branch)
             ),
         },
     };

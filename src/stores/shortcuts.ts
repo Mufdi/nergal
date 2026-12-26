@@ -30,6 +30,7 @@ import { conflictsZenOpenAtom, selectedConflictFileMapAtom } from "./conflict";
 import { gitChipModeAtom } from "./git";
 import { applyTextSize } from "./textSize";
 import { triggerShipAtom } from "./ship";
+import { toggleMarkdownPreview } from "@/lib/markdownPreview";
 import { toastsAtom } from "./toast";
 import { toggleReadingMode } from "./readingMode";
 import { markFeatureUsed, openGettingStarted } from "./onboarding";
@@ -659,6 +660,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   { id: "browser-agent-stop", label: "Stop Browser Agent", keys: "leader k", category: "panel", group: "surfaces", keywords: ["browser", "agent", "stop", "revoke", "access", "kill"], handler: () => { void store().set(stopIndicatedAgentsAction).catch(() => {}); } },
   { id: "toggle-notifications", label: "Toggle Notification History", keys: "leader h", category: "navigation", group: "surfaces", keywords: ["notifications", "history", "toasts", "alerts", "log", "bell"], handler: () => store().set(notificationHistoryOpenAtom, (p) => !p) },
   { id: "toggle-reading-mode", label: "Toggle Reading Mode", keys: "leader f", category: "navigation", group: "surfaces", keywords: ["reading", "read", "focus", "width", "narrow", "column", "zen"], handler: () => toggleReadingMode(store(), store().get(focusZoneAtom)) },
+  { id: "toggle-markdown-preview", label: "Toggle Markdown Preview", keys: "leader shift+m", category: "panel", group: "surfaces", keywords: ["markdown", "preview", "source", "render"], handler: () => toggleMarkdownPreview() },
   { id: "nav-up", label: "Navigate Up", keys: "alt+arrowup", category: "navigation", keywords: ["navigate", "up", "item"], scope: "app", handler: () => navigateItems("up") },
   { id: "nav-down", label: "Navigate Down", keys: "alt+arrowdown", category: "navigation", keywords: ["navigate", "down", "item"], scope: "app", handler: () => navigateItems("down") },
 

@@ -157,7 +157,6 @@ pub(crate) fn injection_tier_core(
 #[cfg(test)]
 mod config_merge_tests {
     use super::merge_config_over;
-    use crate::commands::obsidian::is_allowed_scheme;
     use crate::config::{Config, SummaryBackend, SummaryConfig};
 
     #[test]
@@ -210,22 +209,6 @@ mod config_merge_tests {
     #[test]
     fn non_object_payload_is_rejected() {
         assert!(merge_config_over(Config::default(), &serde_json::json!("nope")).is_err());
-    }
-
-    // Security boundary (Decision 7): the scheme allowlist is the sole guard
-    // because Rust app.opener().open_url() bypasses the plugin ACL scope check.
-    #[test]
-    fn is_allowed_scheme_permits_obsidian_and_nergal() {
-        assert!(is_allowed_scheme("obsidian://open?vault=MyVault"));
-        assert!(is_allowed_scheme("nergal://session/abc123"));
-    }
-
-    #[test]
-    fn is_allowed_scheme_rejects_other_schemes() {
-        assert!(!is_allowed_scheme("https://evil.example.com"));
-        assert!(!is_allowed_scheme("file:///etc/passwd"));
-        assert!(!is_allowed_scheme("javascript:alert(1)"));
-        assert!(!is_allowed_scheme(""));
     }
 }
 

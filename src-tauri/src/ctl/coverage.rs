@@ -899,6 +899,7 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     ("toggle-ports", Coverage::Covered("ui.action")),
     ("toggle-notifications", Coverage::Covered("ui.action")),
     ("toggle-reading-mode", Coverage::Covered("ui.action")),
+    ("toggle-markdown-preview", Coverage::Covered("ui.action")),
     (
         "nav-up",
         Coverage::NotAgentFacing("focus or navigation inside the window"),

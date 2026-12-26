@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::db::SharedDb;
+use crate::obsidian::paths::url_encode;
 
 #[tauri::command]
 pub fn get_obsidian_config(
@@ -55,19 +56,65 @@ pub fn obsidian_enabled(db: State<'_, SharedDb>, workspace_id: String) -> Result
     Ok(resolved.vault_root.is_some())
 }
 
-/// Reject any URI that doesn't match our allowlist BEFORE calling the opener —
-/// the Rust `app.opener().open_url()` call bypasses the plugin's ACL scope
-/// check, so this prefix gate is the sole security boundary (Decision 6/7).
-pub fn is_allowed_scheme(uri: &str) -> bool {
-    uri.starts_with("obsidian://") || uri.starts_with("nergal://")
+const REFUSED_ADDRESS: &str = "refusing to open this address";
+
+/// Returns the address to dispatch: an Obsidian open of a note, built again from the decoded
+/// values. `app.opener().open_url()` bypasses the plugin's ACL scope, so this is the sole boundary,
+/// and forwarding the input would let Obsidian parse it differently than the check did.
+pub fn vetted_obsidian_uri(uri: &str) -> Result<String, String> {
+    let refused = || REFUSED_ADDRESS.to_string();
+    let url = url::Url::parse(uri).map_err(|_| refused())?;
+    if url.scheme() != "obsidian"
+        || url.host_str() != Some("open")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || !url.path().is_empty()
+    {
+        return Err(refused());
+    }
+
+    let mut vault = None;
+    let mut file = None;
+    // Obsidian reads `+` literally, form decoding would turn it into a space.
+    let query = url.query().unwrap_or_default().replace('+', "%2B");
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        let slot = match key.as_ref() {
+            "vault" => &mut vault,
+            "file" => &mut file,
+            _ => return Err(refused()),
+        };
+        if slot.replace(value.into_owned()).is_some() {
+            return Err(refused());
+        }
+    }
+
+    let mut vetted = format!(
+        "obsidian://open?vault={}",
+        url_encode(&vault.ok_or_else(refused)?)
+    );
+    if let Some(file) = file {
+        vetted.push_str("&file=");
+        vetted.push_str(&url_encode(&file));
+    }
+    if let Some(fragment) = url.fragment().filter(|f| !f.is_empty()) {
+        let decoded = decode_component(fragment);
+        // A block reference is only one with its caret literal.
+        let (marker, text) = match decoded.strip_prefix('^') {
+            Some(block) => ("#^", block),
+            None => ("#", decoded.as_str()),
+        };
+        vetted.push_str(marker);
+        vetted.push_str(&url_encode(text));
+    }
+    Ok(vetted)
 }
 
-/// Returns the address to dispatch, or the reason to refuse it.
-pub fn vetted_obsidian_uri(uri: &str) -> Result<String, String> {
-    if !is_allowed_scheme(uri) {
-        return Err(format!("refusing to open unknown scheme: {uri}"));
-    }
-    Ok(uri.to_string())
+fn decode_component(component: &str) -> String {
+    let pair = format!("v={}", component.replace('&', "%26").replace('+', "%2B"));
+    url::form_urlencoded::parse(pair.as_bytes())
+        .map(|(_, value)| value.into_owned())
+        .collect()
 }
 
 #[tauri::command]

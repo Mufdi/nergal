@@ -1,3 +1,4 @@
+import { showSourceForLineOpen } from "@/lib/markdownPreview";
 import { appStore } from "@/stores/jotaiStore";
 import { activeTabStateAtom, openTabAction, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
 import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
@@ -61,10 +62,12 @@ export function openFileTab(params: { resolved: ResolvedPath; sessionId: string;
         ...prev,
         [dirty.stateKey]: { ...prev[dirty.stateKey], activeTabId: dirty.tab.id },
       }));
+      showSourceForLineOpen({ tabId: dirty.tab.id, path: resolved.rel, sessionId: dirty.stateKey }, line);
       appStore.set(activeSessionIdAtom, dirty.stateKey);
       return;
     }
     appStore.set(openTabAction, { tab: { id: dirty.tab.id, type: "file", label: dirty.tab.label, data: dirty.tab.data } });
+    showSourceForLineOpen({ tabId: dirty.tab.id, path: resolved.rel }, line);
     return;
   }
   const tabs = appStore.get(activeTabStateAtom).tabs;
@@ -73,6 +76,7 @@ export function openFileTab(params: { resolved: ResolvedPath; sessionId: string;
     appStore.set(openTabAction, {
       tab: { id: match.id, type: "file", label: match.label, data: { path: match.data?.path, sessionId, line } },
     });
+    showSourceForLineOpen({ tabId: match.id, path: resolved.rel }, line);
     return;
   }
   // Tabs live under the active session while a split pane can belong to another one: a same-id tab

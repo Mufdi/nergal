@@ -3,6 +3,7 @@ import { focusZoneAtom, runAgentInitiated, shortcutRegistryAtom, type FocusZone 
 import { localhostPortsAtom } from "@/stores/browser";
 import { activeSessionIdAtom, paneCountAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
+import { isMarkdownTab } from "@/lib/markdownPreview";
 import { activeTabAtom } from "@/stores/rightPanel";
 import { panelTextScaleAtom, TEXT_SIZE_OPS, terminalFontSizeAtom } from "@/stores/textSize";
 import { refuse } from "./refuse";
@@ -19,6 +20,8 @@ function noEffectReason(id: string, zone: unknown): string | null {
         : null;
     case "toggle-ports":
       return appStore.get(localhostPortsAtom).length === 0 ? "no dev server port is open" : null;
+    case "toggle-markdown-preview":
+      return isMarkdownTab(appStore.get(activeTabAtom)) ? null : "the active tab is not a markdown file";
     case "close-pane":
       return appStore.get(paneCountAtom) < 2 ? "only one pane is open" : null;
     default:

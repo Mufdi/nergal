@@ -179,6 +179,10 @@ part of the nergal/agent dispute this switch arbitrates:
   only while an agent action runs and it stops every session with an indicator.
   On Wayland the grab may not fire, so the pill, the chip and `leader k` are the
   guaranteed paths.
+- **Markdown preview**: `leader shift+m` (`toggle-markdown-preview`) switches the
+  active markdown file tab between Source and Preview. It does nothing on other
+  tabs. One chord for both directions: `Shift+←/→`, the chip pattern, selects
+  text in the editor.
 
 ## Leader mechanics summary
 

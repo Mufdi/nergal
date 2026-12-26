@@ -2,6 +2,8 @@ import { useAtomValue } from "jotai";
 import { defaultUrlTransform } from "react-markdown";
 import { invoke } from "@/lib/tauri";
 import { obsidianConfigAtom } from "@/stores/obsidian";
+import { appStore } from "@/stores/jotaiStore";
+import { toastsAtom } from "@/stores/toast";
 import { remarkObsidianLinks, type RemarkObsidianOptions } from "./remarkObsidianLinks";
 
 // react-markdown's default URL filter strips schemes outside http/https/
@@ -39,9 +41,11 @@ export function isObsidianHref(href: string | undefined | null): boolean {
 
 // Routed through the backend instead of tauri-plugin-shell's open() because
 // the latter has a hardcoded scheme regex that rejects obsidian:// by
-// default. The backend uses xdg-open + validates the scheme prefix itself.
+// default. The backend only dispatches an Obsidian open of a note.
 export function openObsidianHref(href: string): void {
-  invoke("obsidian_open_uri", { uri: href }).catch((err) =>
-    console.warn("[obsidian] open_uri failed:", err),
-  );
+  invoke("obsidian_open_uri", { uri: href }).catch((err) => {
+    console.warn("[obsidian] open_uri failed:", err);
+    // No description: the address comes from a file and can be long.
+    appStore.set(toastsAtom, { type: "error", message: "Link not opened" });
+  });
 }

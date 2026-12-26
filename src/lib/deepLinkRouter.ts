@@ -4,6 +4,7 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { appStore } from "@/stores/jotaiStore";
 import { toastsAtom } from "@/stores/toast";
 import { findFileTab } from "@/lib/openFileTab";
+import { showSourceForLineOpen } from "@/lib/markdownPreview";
 import { activeTabStateAtom, openTabAction } from "@/stores/rightPanel";
 import {
   activeSessionIdAtom,
@@ -440,6 +441,7 @@ async function handleOpenFile(path: string | null, lineRaw: string | null): Prom
       ? { id: existing.id, type: "file", label: existing.label, data: { path: existing.data?.path, sessionId, line } }
       : { id: `file:${path}`, type: "file", label: name, data: { path, sessionId, line } },
   });
+  showSourceForLineOpen({ tabId: existing?.id ?? `file:${path}`, path }, line);
   appStore.set(toastsAtom, {
     type: "success",
     message: "Opened file",

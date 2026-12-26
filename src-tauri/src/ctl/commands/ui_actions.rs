@@ -139,6 +139,13 @@ pub const ACTIONS: &[ActionRow] = &[
         replaced_by: None,
     },
     ActionRow {
+        id: "toggle-markdown-preview",
+        label: "Toggle Markdown Preview",
+        class: ActionClass::View,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
         id: "nav-up",
         label: "Navigate Up",
         class: ActionClass::Excluded,

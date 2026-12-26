@@ -732,7 +732,8 @@ goes. Mark an overlay for that scan:
   `toasterPosition`). Nothing moves them away from a page docked on the chosen
   side, and the page covers them there. Browser
   notices (fallback, blocked download) use the inline notice row of the toolbar,
-  never a toast.
+  never a toast. An open dialog sits between the two: toasts in front, the
+  request card visible behind it.
 
 Canonical: `src/lib/browser/overlayBlock.ts` (selectors and filtering) and
 `src/components/browser/useBrowserChildViews.ts` (the scan and the state push).

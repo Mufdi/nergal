@@ -90,3 +90,19 @@ The toast region SHALL show above dialogs and their backdrops. A click on a toas
 - **GIVEN** a modal dialog is open with focus inside it, and a toast with action `Undo` shows
 - **WHEN** the user clicks the title of the toast, and then `Undo`
 - **THEN** the stack level is above the dialog level, the dialog stays open, the focus stays in the dialog and the action runs exactly 1 time
+
+### Requirement: The request card stays visible behind an open dialog
+
+While a dialog or the command palette is open, it SHALL show in front of the request card. The card SHALL stay visible in its place and SHALL NOT hide or show again because of a dialog. With no dialog open, the card SHALL show in front of the floating panels and SHALL answer to the mouse and the keyboard.
+
+#### Scenario: An open dialog shows in front of the request card
+
+- **GIVEN** 1 agent request shows
+- **WHEN** the user opens Settings
+- **THEN** the dialog level is above the card level and below the toast level, and the same card is still shown
+
+#### Scenario: The request card works again after the dialog closes
+
+- **GIVEN** 1 agent request shows and a dialog is open
+- **WHEN** the dialog closes and the user clicks the card and presses `D`, or clicks `Approve`
+- **THEN** the request is denied, or approved

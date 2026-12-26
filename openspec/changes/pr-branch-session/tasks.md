@@ -113,4 +113,4 @@
 
 - [x] 22.1 Test (Red): "The button is absent when the owner was not opened since the app started"
 - [x] 22.2 Read the branch of every session of the workspace that has none when a pull request opens
-- [ ] 22.3 Walk: restart, select another session and open the PR of an owned branch. No button and no `O` hint
+- [x] 22.3 Walk: restart, select another session and open the PR of an owned branch. No button and no `O` hint

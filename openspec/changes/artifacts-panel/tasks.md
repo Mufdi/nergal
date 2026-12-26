@@ -57,4 +57,4 @@ Read `plan.md` first.
 ## 9. Divider over the preview (after the last walk)
 
 - [x] 9.1 Let the divider of the panel follow the pointer over the preview frame
-- [ ] 9.2 Walk: with a preview open, drag the divider left and right; the panel follows in both directions
+- [x] 9.2 Walk: with a preview open, drag the divider left and right; the panel follows in both directions

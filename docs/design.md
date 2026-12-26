@@ -748,7 +748,7 @@ imports the library. Behaviour and keyboard rules live in
 
 | Part | Style |
 |------|-------|
-| Stack | fixed at the `notice_corner` setting (`notice_corner_browser` while a browser page is visible): `bottom-3` or `top-11`, `left-3` or `right-3`, `z-[60]` (above dialogs, below tooltips and the which-key hint at `z-[70]`), at most the window height minus 56 px; the request card sits at the window edge |
+| Stack | pinned at the `notice_corner` setting (`notice_corner_browser` while a browser page is visible): `bottom-3` or `top-11`, `left-3` or `right-3`, no level of its own: toasts are `z-[60]` (above dialogs, below tooltips and the which-key hint at `z-[70]`), the request card is `z-[59]` and goes to 49, behind the dialog, while a dialog or the command palette is open; at most the window height minus 56 px; the request card sits at the window edge |
 | Region | `w-88`, scrolls when the stack is full |
 | Toast | `bg-popover`, `border-border`, `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
 | Icon | `size-3.5`: success `text-green-500`, error `text-destructive`, info `text-primary` |

@@ -40,3 +40,9 @@
 - [ ] 7.5 Walk W3: with a docked Browser page, the notices use the browser corner and are fully visible
 - [x] 7.6 Walk W4: in a short window with a request in edit mode and 5 toasts, in a bottom and in a top corner: the card stays whole, the toasts scroll, the newest toast is fully visible and the preset menu is not cut
 - [x] 7.7 Walk W5: F6 reaches the toasts and returns to the terminal from a top corner
+
+## 8. The request card behind a dialog
+
+- [x] 8.1 Test (Red): "An open dialog shows in front of the request card", "The request card works again after the dialog closes"
+- [x] 8.2 Give the toasts and the card their own levels and put the card behind an open dialog
+- [ ] 8.3 Walk: with a request showing, open Settings and the command palette over it. The card stays visible behind; after closing, click and keys work. A toast shows in front of the dialog

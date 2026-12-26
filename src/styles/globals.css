@@ -38,6 +38,13 @@
   pointer-events: none;
 }
 
+/* The request card stays visible behind an open dialog. The rest of the time it covers the
+   floating panels (up to 56), or a request could arrive hidden. */
+:root:has([data-slot="dialog-content"], [data-command-palette], [role="dialog"][aria-modal="true"])
+  [data-focus-zone="worktree-gate"] {
+  z-index: 49;
+}
+
 /* Canonical Tailwind v4 dark variant bound to data-theme attribute.
    Matches both the element itself (when it carries data-theme="v1-dark")
    and any descendant — same shape as the `[data-theme=dark], [data-theme=dark] *`

@@ -23,10 +23,11 @@ export function Toaster({ position, children }: { position: ToasterPosition; chi
   return (
     <Toast.Provider toastManager={toastManager} timeout={6000} limit={Infinity}>
       {/* No gap: the region stays mounted when empty. The classes alone change with the corner, so
-          a move never remounts the card and loses its draft. */}
+          a move never remounts the card and loses its draft. Absolute and without a level: a level
+          here, or `fixed`, would tie the toasts and the card together, and a dialog opens between them. */}
       <div
         className={cn(
-          "pointer-events-none fixed z-[60] flex max-h-[calc(100vh-3.5rem)]",
+          "pointer-events-none absolute flex max-h-[calc(100vh-3.5rem)]",
           // A top stack starts below the top bar, which holds the window buttons.
           position.startsWith("top") ? "top-11 flex-col-reverse" : "bottom-3 flex-col",
           position.endsWith("left") ? "left-3 items-start" : "right-3 items-end",
@@ -53,7 +54,7 @@ function ToastRegion() {
       ref={region}
       data-toast-region
       data-native-tab
-      className="pointer-events-auto flex min-h-0 w-88 max-w-[calc(100vw-1.5rem)] flex-col"
+      className="pointer-events-auto z-[60] flex min-h-0 w-88 max-w-[calc(100vw-1.5rem)] flex-col"
       // A press that took the focus would stop the countdowns and swallow every shortcut.
       onMouseDown={(event) => event.preventDefault()}
       onFocus={() => setRegionFocused(true)}

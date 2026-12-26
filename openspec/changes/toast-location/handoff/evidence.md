@@ -71,3 +71,9 @@ Final gates (6b is the deleted `besideDock.test.ts`, ruled above):
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
 | 2. Red locks | PASS | 6 locked file(s), 0 edited by a later change |
+
+## The request card behind a dialog (FRI-781)
+
+- The user chose to keep the card visible behind an open dialog. The container lost its level, so the toasts (60) and the card (59, or 49 while a dialog, the vault search or the command palette is open) sort on their own against the dialog (50).
+- Tests: `requestCardLevel.test.tsx`, red before the change. The locked stack tests pass unchanged.
+- `plan-gate` reports one anchor to `besideDock.ts`: this change deleted that file.

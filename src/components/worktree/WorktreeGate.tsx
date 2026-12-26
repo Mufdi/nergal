@@ -401,7 +401,7 @@ export function WorktreeGate() {
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
         }}
-        className={`pointer-events-auto flex max-h-[80vh] shrink-0 w-[clamp(368px,40vw,760px)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border-2 border-primary/60 bg-card text-card-foreground shadow-2xl outline-none focus-within:border-primary`}
+        className={`pointer-events-auto z-[59] flex max-h-[80vh] shrink-0 w-[clamp(368px,40vw,760px)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border-2 border-primary/60 bg-card text-card-foreground shadow-2xl outline-none focus-within:border-primary`}
       >
         <div className="flex items-center gap-2 border-b border-border/60 bg-card px-3 py-2 text-[11px] font-medium">
           <GitBranch size={13} className="text-primary" />

@@ -7,7 +7,7 @@
 3. **The card sits at the window edge.** It is persistent and needs an answer, so toasts that come and go do not move it. Alternative: toasts at the edge.
 4. **Toasts keep "newest at the bottom" in every corner.** Alternative: newest nearest the edge at the top. It changes the Tab order and the scroll anchor for little gain.
 5. **One height limit for the four corners: the window minus 56 px** (44 px for the top bar and its gap, 12 px at the bottom). Alternative: one limit per corner. A tall bottom stack would then cover the top bar buttons.
-6. **The stack level is `z-[60]`, above dialogs.** A modal dialog closes only on its own backdrop, so no dialog code changes. The which-key hint and tooltips move to `z-[70]`, so a toast or the card never hides them.
+6. **The toast level is `z-[60]`, above dialogs; the request card is `z-[59]`, and 49 while a dialog is open.** The user chose the card visible behind the dialog over hiding it. So the stack has no level of its own. A modal dialog closes only on its own backdrop, so no dialog code changes. The which-key hint and tooltips move to `z-[70]`, so a toast or the card never hides them.
 7. **No automatic move away from a page.** A page docked on the chosen side covers the notices. The field help says so. Alternative: flip the side, which overrides the user's choice.
 8. **Frontend-owned strings in the config, checked where they are read.** Alternative: a Rust enum, where one typo makes the whole config unreadable. Not backend-owned: Settings saves them.
 9. **Keep `toasterPosition` and widen it.** Existing tests call it with one argument. `besideDock` goes away with its test: the card no longer picks its own side.

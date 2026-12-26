@@ -9,8 +9,14 @@ impl Database {
             !self.workspace_archived(&session.workspace_id)?,
             "workspace not found"
         );
+        let mut pinned_notes: Vec<&String> = Vec::new();
+        for path in &session.pinned_note_paths {
+            if !pinned_notes.contains(&path) {
+                pinned_notes.push(path);
+            }
+        }
         self.conn.execute(
-            "INSERT INTO sessions (id, workspace_id, name, worktree_path, worktree_branch, merge_target, status, created_at, updated_at, agent_id, agent_internal_session_id, launch_options, env_shells, active_clickup_task_id, pinned_clickup_task_ids, active_linear_issue_id, pinned_linear_issue_ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            "INSERT INTO sessions (id, workspace_id, name, worktree_path, worktree_branch, merge_target, status, created_at, updated_at, agent_id, agent_internal_session_id, launch_options, env_shells, active_clickup_task_id, pinned_clickup_task_ids, active_linear_issue_id, pinned_linear_issue_ids, pinned_note_paths) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 session.id,
                 session.workspace_id,
@@ -43,6 +49,11 @@ impl Database {
                     None
                 } else {
                     serde_json::to_string(&session.pinned_linear_issue_ids).ok()
+                },
+                if pinned_notes.is_empty() {
+                    None
+                } else {
+                    serde_json::to_string(&pinned_notes).ok()
                 },
             ],
         )?;

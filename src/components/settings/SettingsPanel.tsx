@@ -781,9 +781,11 @@ function ObsidianSection() {
           onChange={(paths) => setField("default_pinned_note_paths", paths)}
           workspaceId={effective?.id ?? null}
           vaultSubdir={null}
+          label="Default pinned notes"
+          inputId="obsidian-default-pins"
         />
         <p className="text-xs text-muted-foreground">
-          Type to search vault notes; each becomes a chip. Auto-pinned into every <strong>new</strong> session in this workspace, so it starts with your standing context (seeded into the agent's system prompt at spawn). Empty = none.
+          Type to search vault notes; each becomes a chip. New sessions in this workspace start with these notes, except sessions started from a tracker issue or by an agent's worktree request. Claude Code reads them as background context. Codex gets them as its first prompt, so a new Codex session starts a turn at launch. Empty = none.
         </p>
       </div>
 

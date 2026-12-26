@@ -311,6 +311,7 @@ pub(crate) fn open_branch_session_core(
         default_pinned_notes,
     );
     let session = finish_branch_session(db, &repo, &worktree, session)?;
+    crate::obsidian::pinned_notes_watcher::session_stored(&session);
     Ok((session, repo))
 }
 

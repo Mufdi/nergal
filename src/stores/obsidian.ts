@@ -1,7 +1,7 @@
 import { atom, type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import type { ObsidianConfig, ResolvedObsidianConfig } from "@/lib/types";
-import { activeWorkspaceAtom } from "./workspace";
+import { activeWorkspaceAtom, sessionNameMapAtom } from "./workspace";
 import {
   loadObsidianTemplates,
   obsidianTemplatesAtom,
@@ -10,13 +10,14 @@ import {
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { toastsAtom } from "./toast";
 import { loadWorkspaceDefaultPinsAtom } from "./pinnedNotes";
+import { liveSessionIdsAtom } from "./sessionColors";
 
 export interface PinnedNoteChangedPayload {
   session_id: string;
   path: string;
 }
 
-function noteName(path: string): string {
+export function noteName(path: string): string {
   const base = path.split("/").pop() ?? path;
   return base.replace(/\.md$/i, "");
 }
@@ -168,6 +169,9 @@ export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]
   // never automatic, so a running agent isn't surprised mid-turn.
   unlisteners.push(
     await listen<PinnedNoteChangedPayload>("vault:pinned-note-changed", (payload) => {
+      // A stopped session reads its pins again at its next launch.
+      if (!store.get(liveSessionIdsAtom).has(payload.session_id)) return;
+      const sessionName = store.get(sessionNameMapAtom).get(payload.session_id) ?? payload.session_id;
       // Route through toastsAtom so it also lands in the
       // notification history — an action toast the user may want to re-find.
       store.set(toastsAtom, {
@@ -175,7 +179,7 @@ export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]
         // that hold unsaved text.
         id: `pinned-note:${payload.session_id}:${payload.path}`,
         message: "Pinned note updated",
-        description: `${noteName(payload.path)} changed in Obsidian.`,
+        description: `${noteName(payload.path)} changed in Obsidian. Session "${sessionName}".`,
         type: "info",
         action: {
           label: "Re-inject updated version",

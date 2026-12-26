@@ -373,10 +373,8 @@ pub(crate) fn rebuild_pinned_watcher(
     watcher: &crate::obsidian::pinned_notes_watcher::PinnedNotesWatcherState,
     app: &AppHandle,
 ) {
-    let pins = db.lock().ok().and_then(|g| g.all_pinned_notes().ok());
-    if let Some(pins) = pins
-        && let Err(e) = watcher.rebuild(&pins, app.clone())
-    {
+    let read_pins = || db.lock().ok().and_then(|g| g.all_pinned_notes().ok());
+    if let Err(e) = watcher.refresh(read_pins, app.clone()) {
         tracing::warn!("pinned-notes watcher rebuild failed: {e}");
     }
 }

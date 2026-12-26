@@ -8,10 +8,12 @@
     "id": "FRI-788",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 0
+    "rounds": 2,
+    "verdict": "REVISE",
+    "note": "Round 2 of 2 left one medium in the test section; fixed as its constraint says and accepted by the lead."
   },
   "interview_answers": {
     "widen_search": "Parametrizable; the agent has the option to look further back only when it needs to",

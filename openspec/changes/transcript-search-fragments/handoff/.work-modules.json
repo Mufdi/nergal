@@ -8,11 +8,11 @@
     "id": "FRI-788",
     "pending": []
   },
-  "validation": "pending",
+  "validation": "validated",
   "planning_only": false,
   "iprev": {
-    "rounds": 1,
-    "verdict": "REVISE"
+    "rounds": 5,
+    "verdict": "APPROVED"
   },
   "interview_answers": {
     "transcripts_folder": "May read ~/.claude/projects and nothing else under ~/.claude",

@@ -226,7 +226,7 @@ The search SHALL mask the whole text of a message, turn each run of white space 
 **Mask.** Every rule below SHALL find its parts in the original text of the message. No rule SHALL hide text from another rule, or from a later match of the same rule. Parts that overlap or touch SHALL count as one part, and each part SHALL become one `***`. The parts are:
 
 - The value of an `Authorization` header, and a `Bearer` value. A known scheme stays. Without a known scheme, the first two words of the value are masked.
-- The value after a secret name and `=`, `:`, `==`, `:=` or `=>`.
+- The value after a secret name and a separator: any run of `=`, `:`, `!`, `+`, `?` and `>` that holds a `=` or a `:`, such as `=`, `:`, `===`, `!=`, `:=` or `=>`. No character of the separator is part of the value.
 - The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
 - The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su`, counts as `-u`.
 - The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
@@ -276,7 +276,7 @@ The first occurrence that gives a result SHALL be the one of the message. A mess
 - the later fields of a `Digest` header;
 - a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`.
 
-The command text of `search.global` SHALL state this limit.
+The command text of `search.global` SHALL hold the sentence `A credential in a form that neither filter knows can still appear in a fragment.`
 
 In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9r4t1y6u3i8` joined to `o5p0a7s2d9f4g1h6j3k8`.
 

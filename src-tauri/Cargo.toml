@@ -56,7 +56,7 @@ base64 = "0.22"
 # global-search-engine (obsidian-bridge M2): pure-Rust file walker used as the
 # fallback search path when ripgrep is absent from PATH. ripgrep is the fast
 # path (shell-out), walkdir keeps the engine self-contained without it.
-walkdir = "2"
+walkdir = "3"
 
 # Matches the lines of `.worktreeinclude` with gitignore syntax.
 ignore = "=0.4.34"

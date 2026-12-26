@@ -54,13 +54,7 @@ pub(crate) struct Removed {
     notices: Vec<CleanupNotice>,
 }
 
-/// `obsidian_overrides` is a parameter so tests never read the machine's override file and write
-/// notes into a real vault.
-pub(crate) fn gather(
-    db: &SharedDb,
-    workspace_id: &str,
-    obsidian_overrides: &Path,
-) -> Result<Gathered, DeleteError> {
+pub(crate) fn gather(db: &SharedDb, workspace_id: &str) -> Result<Gathered, DeleteError> {
     let db = db.lock().map_err(|e| e.to_string())?;
     // An unlisted workspace gathers nothing and still loses its rows, orphaning its worktrees.
     if db
@@ -89,7 +83,7 @@ pub(crate) fn gather(
     gathered.obsidian = crate::obsidian::config::resolve_with(
         workspace_id,
         |w| db.get_obsidian_config(w),
-        obsidian_overrides,
+        Path::new(""),
     )
     .ok();
     // The notes are gathered here because the rows and worktrees are gone later.
@@ -284,8 +278,7 @@ pub(crate) async fn delete_workspace(
     let db = db.inner().clone();
     let agents = agents.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
-        let gathered = gather(&db, &workspace_id, &overrides)?;
+        let gathered = gather(&db, &workspace_id)?;
         let removed = remove(
             gathered,
             &accepted_loss_session_ids,

@@ -129,7 +129,14 @@ pub fn setup_codex_hooks(
 #[tauri::command]
 pub fn create_workspace(db: State<'_, SharedDb>, repo_path: String) -> Result<Workspace, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
-    create_workspace_core(&db, Path::new(&repo_path)).map(|made| made.workspace)
+    create_workspace_for_user(&db, Path::new(&repo_path))
+}
+
+pub(crate) fn create_workspace_for_user(
+    db: &crate::db::Database,
+    path: &Path,
+) -> Result<Workspace, String> {
+    create_workspace_core(db, path).map(|made| made.workspace)
 }
 
 pub struct CreatedWorkspace {

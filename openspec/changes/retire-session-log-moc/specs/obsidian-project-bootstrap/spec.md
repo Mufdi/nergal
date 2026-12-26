@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A new workspace shares the vault
-When the user adds a workspace that has no stored Obsidian settings and another workspace has a vault, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
+When the user adds a folder that is not a workspace yet and another workspace has a stored vault, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. A vault that comes only from the global override file SHALL NOT be stored, because the file already applies to every workspace. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
 
 #### Scenario: A new workspace inherits the shared vault only
 
@@ -16,6 +16,31 @@ When the user adds a workspace that has no stored Obsidian settings and another 
 - **AND** workspace `B` with the stored `vault_root` `/srv/own` and no `vault_name`
 - **WHEN** the vault of another workspace is offered to `B`
 - **THEN** the settings of `B` SHALL still hold `/srv/own` and no `vault_name`
+
+#### Scenario: The vault reaches a workspace that the user adds
+
+- **GIVEN** workspace `A` with the stored `vault_root` `/srv/notes`
+- **WHEN** the user adds a folder that is no workspace yet
+- **THEN** the stored settings of the new workspace SHALL hold `/srv/notes`
+
+#### Scenario: Adding an existing workspace again stores nothing
+
+- **GIVEN** workspace `A` with the stored `vault_root` `/srv/notes` and workspace `C` with no stored settings
+- **WHEN** the user adds the folder of `C` again
+- **THEN** `C` SHALL still have no stored Obsidian settings
+
+#### Scenario: A vault from the override file only is not stored
+
+- **GIVEN** workspace `A` with stored settings and no stored `vault_root`
+- **AND** a global override file that sets `vault_root`
+- **WHEN** the user adds the workspace `B`
+- **THEN** `B` SHALL have no stored Obsidian settings
+
+#### Scenario: A failure to store the vault does not stop the workspace
+
+- **GIVEN** the settings of the new workspace cannot be stored
+- **WHEN** the user adds the folder
+- **THEN** the workspace SHALL be added
 
 #### Scenario: Adding a workspace shows no dialog
 
@@ -35,7 +60,7 @@ When the user adds a workspace that has no stored Obsidian settings and another 
 When an agent asks for a project note, the system SHALL write a markdown file at the target path inside the vault, `<vault_root>/Projects/<workspace name>/index.md` by convention (creating intermediate directories if needed). The file MUST contain:
 
 - A `# <workspace name>` heading.
-- A `## Links` section with a bullet pointing back at the workspace via `nergal://open-workspace?path=<abs path>`.
+- A `## Workspace` section with a link to `nergal://open-workspace?path=<abs path>`, percent-encoded, and the plain path below it.
 - A `## Decisions` section (empty placeholder).
 - A `## Log` section (empty placeholder).
 

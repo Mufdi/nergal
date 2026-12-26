@@ -1,28 +1,28 @@
 {
-  "tier": "M",
-  "ceremony": "standard",
-  "risk_tier": "critical",
-  "spec_target": "obsidian-vault-config",
-  "tracker": {
-    "system": "linear",
-    "id": "FRI-788",
-    "pending": []
-  },
-  "validation": "validated",
-  "planning_only": false,
-  "iprev": {
-    "rounds": 2,
-    "verdict": "APPROVED"
-  },
-  "interview_answers": {
-    "retire": "Remove the session log and MOCs: the user does not read them and agent search does not need them (2026-12-26).",
-    "vault_files": "No vault file is deleted, moved or edited, on upgrade either.",
-    "database": "Columns stay unread; no migration; an old config loads without error.",
-    "ctl": "A removed argument gets the normal unknown-argument refusal."
-  },
-  "events": [
-    {
-      "type": "validated"
-    }
-  ]
+ "tier": "M",
+ "ceremony": "standard",
+ "risk_tier": "critical",
+ "spec_target": "obsidian-vault-config",
+ "tracker": {
+  "system": "linear",
+  "id": "FRI-788",
+  "pending": []
+ },
+ "validation": "validated",
+ "planning_only": false,
+ "iprev": {
+  "rounds": 4,
+  "verdict": "APPROVED"
+ },
+ "interview_answers": {
+  "retire": "Remove the session log and MOCs: the user does not read them and agent search does not need them (2026-12-26).",
+  "vault_files": "No vault file is deleted, moved or edited, on upgrade either.",
+  "database": "Columns stay unread; no migration; an old config loads without error.",
+  "ctl": "A removed argument gets the normal unknown-argument refusal."
+ },
+ "events": [
+  {
+   "type": "validated"
+  }
+ ]
 }

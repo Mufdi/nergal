@@ -172,8 +172,10 @@ mod tests {
     #[test]
     fn create_writes_template_when_absent() {
         let dir = tempfile::tempdir().unwrap();
-        let cfg = cfg_with_vault(dir.path().to_str().unwrap());
-        let out = create_project_note(&cfg, "demo", Path::new("/home/user/demo")).unwrap();
+        let target = dunce::canonicalize(dir.path())
+            .unwrap()
+            .join("Projects/demo/index.md");
+        let out = create_project_note_at(&target, "demo", Path::new("/home/user/demo")).unwrap();
         assert!(out.created);
         assert!(out.path.exists());
         let body = std::fs::read_to_string(&out.path).unwrap();
@@ -202,12 +204,12 @@ mod tests {
     #[test]
     fn create_skips_overwrite_when_present() {
         let dir = tempfile::tempdir().unwrap();
-        let cfg = cfg_with_vault(dir.path().to_str().unwrap());
-        let project_dir = dir.path().join("Projects").join("demo");
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let project_dir = root.join("Projects").join("demo");
         std::fs::create_dir_all(&project_dir).unwrap();
         let target = project_dir.join("index.md");
         std::fs::write(&target, "pre-existing").unwrap();
-        let out = create_project_note(&cfg, "demo", Path::new("/x")).unwrap();
+        let out = create_project_note_at(&target, "demo", Path::new("/x")).unwrap();
         assert!(!out.created);
         assert_eq!(std::fs::read_to_string(&out.path).unwrap(), "pre-existing");
     }

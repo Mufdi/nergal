@@ -1,6 +1,6 @@
 596fb14f89fb69a34d70703f5b83402079e574ea  src-tauri/src/db/workspace_archive_tests.rs
 12dbcf2e06b6015bee9db3813197ed7cecc1da7d  src-tauri/src/commands/workspace_archive_tests.rs
-963867b1b5deb89387d4b531af7ead091c7422e4  src-tauri/src/commands/workspace_delete_archive_tests.rs
+1749d78e9fc8eceee510b0efbbc163ce9586ab61  src-tauri/src/commands/workspace_delete_archive_tests.rs
 5c098e6f3e6d4f68ca0e3073692022bb963c7405  src-tauri/src/commands/workspaces_sessions_archive_tests.rs
 8a72ddf5eb2ffed9532ad5d7757238abaac36185  src-tauri/src/commands/files_archive_tests.rs
 fc213a9964c39fcba7fce74be18558805257e6b9  src-tauri/src/mcp/directory_archive_tests.rs

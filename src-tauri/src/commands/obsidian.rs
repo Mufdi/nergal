@@ -196,7 +196,6 @@ fn find_donor_cfg(
 pub(crate) fn inherit_vault_config(
     _db: &crate::db::Database,
     _workspace_id: &str,
-    _override_path: &std::path::Path,
 ) -> Result<bool, String> {
     Ok(false)
 }

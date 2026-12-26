@@ -267,6 +267,19 @@ export function ConflictsPanel({ sessionId, inZen = false, onToggleZen, onResolv
     return () => window.removeEventListener("keydown", onKey, true);
   }, [pendingMerge, files.length, completeMerge, listenerActive]);
 
+  const handleNavFile = useCallback((direction: "prev" | "next") => {
+    if (files.length < 2) return;
+    const idx = selectedPath ? files.indexOf(selectedPath) : -1;
+    if (idx === -1) return;
+    const nextIdx = direction === "next"
+      ? (idx + 1) % files.length
+      : (idx - 1 + files.length) % files.length;
+    const next = files[nextIdx];
+    if (next && next !== selectedPath) {
+      setSelectedMap((prev) => ({ ...prev, [sessionId]: next }));
+    }
+  }, [files, selectedPath, sessionId, setSelectedMap]);
+
   if (files.length === 0) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -296,19 +309,6 @@ export function ConflictsPanel({ sessionId, inZen = false, onToggleZen, onResolv
       </div>
     );
   }
-
-  const handleNavFile = useCallback((direction: "prev" | "next") => {
-    if (files.length < 2) return;
-    const idx = selectedPath ? files.indexOf(selectedPath) : -1;
-    if (idx === -1) return;
-    const nextIdx = direction === "next"
-      ? (idx + 1) % files.length
-      : (idx - 1 + files.length) % files.length;
-    const next = files[nextIdx];
-    if (next && next !== selectedPath) {
-      setSelectedMap((prev) => ({ ...prev, [sessionId]: next }));
-    }
-  }, [files, selectedPath, sessionId, setSelectedMap]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -6,14 +6,17 @@
 - [ ] 1.4 Test (Red): "An attachment gives no result", "System and hook content gives no result", "Sections with an id are removed and the typed words stay"
 - [ ] 1.5 Test (Red): "Marked user records give no result", "Marked assistant records give no result", "Injected text in a user record gives no result"
 - [ ] 1.6 Test (Red): "An unknown block type gives no result", "An unknown record type gives no result", "A copied message counts once", "The caller's own conversation is searched"
-- [ ] 1.7 Add `search/transcripts.rs`, call it from `search.global` and add the limited waiver (plan steps 4 to 6)
+- [ ] 1.7 Test (Red): "A marker set to false excludes nothing", "A message counts once", "A match in a very long word gives no result"
+- [ ] 1.8 Add `search/transcripts.rs`, call it from `search.global` and add the limited waiver (plan steps 4 to 6)
 
 ## 2. Credential filters
 
-- [ ] 2.1 Test (Red): "Assignments, headers and addresses are masked", "Keys by their own shape are masked", "A credential at the edge of a fragment never shows in part"
-- [ ] 2.2 Share `mask_shapes` and `strip_userinfo`, then add the transcript mask (plan steps 1 and 2)
-- [ ] 2.3 Test (Red): "The detector withholds what the mask missed", "A match inside a reported string gives no result", "A failing detector withholds the fragment"
-- [ ] 2.4 Add the detector (plan step 3)
+- [ ] 2.1 Test (Red): "Assignments, headers and addresses are masked", "Names and flags of commands are masked", "Keys by their own shape are masked"
+- [ ] 2.2 Test (Red): "A credential at the edge of a fragment never shows in part"
+- [ ] 2.3 Share `mask_shapes`, then add the transcript mask (plan steps 1 and 2)
+- [ ] 2.4 Test (Red): "The detector withholds what the mask missed", "A match that touches a reported credential gives no result", "A failing detector withholds the fragment"
+- [ ] 2.5 Test (Red): "Part of a word near a credential gives no result", "A later clean occurrence gives the fragment"
+- [ ] 2.6 Add the detector and the rules for occurrences (plan steps 3 and 4)
 
 ## 3. Scope, window, time and pointer
 

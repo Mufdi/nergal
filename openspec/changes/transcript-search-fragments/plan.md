@@ -8,7 +8,9 @@
 - **Waive `~/.claude` only for a transcripts folder under `~/.claude/projects`.** `plan.load` waives one folder the same way (`openspec/specs/agent-control/spec.md:2438`).
 - **An allow list, then two filters.** Rejected: a list of excluded parts, because a new record type would leak by default.
 - **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn mask_shapes(text)`, which `mask_text` then calls. Its behaviour does not change. The transcript mask calls it and adds only the missing shapes. Rejected: new shapes inside the shared list, which would change the diagnostics text.
-- **From `browser_agent/redact.rs` only `strip_userinfo` is shared.** It becomes `pub(crate)`. It takes one address, so the mask calls it for each address in the text. Its other rules hide whole arguments by name and do not apply to text.
+- **The address mask is one expression of its own.** Rejected: `strip_userinfo` of `browser_agent/redact.rs`. It deletes the user info instead of marking it, and ends the authority only at `/`. The other rules of that file hide whole arguments by name and do not apply to text.
+- **The detector reads the whole masked message, only for a message that matches.** Rejected: a window around the fragment. The window can cut a credential, and the rest is then too short to report. A guess at it would give a row.
+- **A withheld row needs a match of whole words.** Rejected: a row for every match near a finding. Text that is withheld could then be guessed one character at a time, also through `total`.
 - **The detector shares no code and no list with the mask.** A wrong rule in one does not weaken the other.
 - **The project scope reads the `cwd` of each message.** Rejected: the folder name of the transcript, a lossy form of the path.
 - **The time limit starts when the command starts.** The ctl read ends at 60 seconds, counted from before the pool permit, and then returns nothing.
@@ -18,9 +20,12 @@
 flowchart LR
   A[search.global] --> E[Engine, without the transcripts folder]
   A --> F[Conversations in the window, newest first]
-  F --> L[Allow list] --> M[Mask] --> Q[Match] --> C[Cut] --> D{Detector}
-  D -->|clean| R[Fragment]
-  D -->|finding or error| W[Row without fragment]
+  F --> L[Allow list] --> M[Mask] --> Q[Match] --> D[Detector] --> O{Next occurrence}
+  O -->|touches a credential, or word too long| O
+  O -->|clean context| R[Fragment]
+  O -->|finding near, or error; whole words| W[Row without fragment]
+  O -->|finding near, or error; part of a word| O
+  O -->|none left| N[Nothing, not counted]
 ```
 
 ## Verified codebase facts
@@ -35,10 +40,12 @@ Transcript search:
 - The registry row of `search.global` is at `src-tauri/src/ctl/commands/git_files/rows.rs:761-795`.
 - The test harness gives ctl a temporary home (`src-tauri/src/ctl/commands/git_files_support.rs:82-97`).
 - `mask_text` folds nine shapes and writes `***` (`src-tauri/src/ctl/redact.rs:464-529`). They cover auth schemes, quoted values, bearer values and some provider prefixes. A shape that fails to compile is dropped without an error (`:486-491`).
-- `strip_userinfo` is private (`src-tauri/src/browser_agent/redact.rs:183-194`).
+- The shared name rule needs a separator or a fixed word before the secret word (`src-tauri/src/ctl/redact.rs:465`), and `=` or `:` after it (`:466`). An unquoted value ends at a comma, a quote, `}` or `&` (`:480`), so the rest of such a value stays.
+- `strip_userinfo` returns the text without the user info (`src-tauri/src/browser_agent/redact.rs:183-194`).
 - The release build aborts on a panic (`src-tauri/Cargo.toml:182`).
 - The ctl read starts its limit before it waits for a permit, and drops the result at the limit (`src-tauri/src/ctl/commands/blocking.rs:64-91`).
-- User records can carry `isMeta`, `isCompactSummary`, `isVisibleInTranscriptOnly`, `origin.kind`, `promptSource` and `toolUseResult`. Assistant records can carry `isApiErrorMessage`. `isSidechain` marks subagent records. Paste and reminder tags carry an `id` on both ends (key and tag shapes counted only, 2026-12-26).
+- User records can carry `isMeta`, `isCompactSummary`, `isVisibleInTranscriptOnly`, `origin.kind`, `promptSource` and `toolUseResult`. Assistant records can carry `isApiErrorMessage`. Paste and reminder tags carry an `id` on both ends (key and tag shapes counted only, 2026-12-26).
+- In the 300 newest main conversations, all 77,472 `user` and `assistant` records carry `isSidechain`, always `false`. `isApiErrorMessage` is `false` on 5 records with text and `true` on 135. `isMeta`, `isCompactSummary` and `isVisibleInTranscriptOnly` appear only as `true`. `toolUseResult` is an object, a list or a string, never on a record with text (values counted by key only, 2026-12-26).
 - Recent conversations hold these record kinds: `user`, `assistant`, `attachment`, `system`, `queue-operation` and about 25 more (counted by name only, 2026-12-26). Older records have no marker and start with a tag such as `<command-name>` or `<local-command-stdout>`.
 - Measured on 2026-12-26 with a warm cache: 844 main conversations hold 3.6 GB; with subagent files the folder holds 10.3 GB. One `rg -c -i` over the whole folder took 12.4 and 12.8 seconds. A `days_back=365` search reads at most the 3.6 GB, but also parses and masks each matching line. That cost and a cold cache are not measured.
 - `regex` is already a dependency (`src-tauri/Cargo.toml:45`).
@@ -46,18 +53,18 @@ Transcript search:
 
 ## Steps
 
-1. `ctl/redact.rs`: extract `mask_shapes`. `browser_agent/redact.rs`: open `strip_userinfo` to the crate.
-2. New `search/transcript_mask.rs`: `mask_shapes`, then the secret name `credential`, addresses, JWT, long mixed runs, private key blocks and the provider prefixes `ghu_`, `ghr_`, `sk_live_`, `sk_test_`, `glpat-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.`, `xsmtpsib-`. The tested prefix list also holds the ones that `mask_shapes` has.
-3. New `search/transcript_detector.rs`: `inspect(window) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It fails when an expression does not compile or the window passes 4 KiB. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
+1. `ctl/redact.rs`: extract `mask_shapes`.
+2. New `search/transcript_mask.rs`: `mask_shapes` first, then the rules of the spec that it lacks. The own name rule runs after it, so it also covers the rest of a value that the shared rule cut at a comma. Its unquoted form never starts at a quote. Mask before white space is collapsed: the private key and backslash rules need the line breaks.
+3. New `search/transcript_detector.rs`: `inspect(text) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It widens each finding to whole words. It fails when an expression does not compile. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
 4. New `search/transcripts.rs`:
    - List the `.jsonl` files inside the window, without `subagents` folders, links or denied paths. Require each canonical path inside the canonical root. With a window of 0, keep the files of live sessions. Sort by change time, newest first.
    - Read line by line. Check `expired()` for each line and each file. The caller passes it, so a test controls time. Also pass the detector as a value.
-   - Deserialize only the fields of the allow list. Skip a `uuid` already seen. Apply the project folders.
-   - Mask the whole text, collapse white space, match, cut at spaces, then run the detector on the wider window. A single word longer than 240 characters gives a withheld row.
-   - Keep the last 3 matches per file and count all. Sort by the `timestamp` string.
+   - Deserialize only the fields of the allow list. A boolean marker excludes when it is `true`; a marker of another type drops the line. `toolUseResult` excludes by presence. Skip a `uuid` already seen. Apply the project folders.
+   - Mask the whole text, collapse white space and match. For a message with a match, run the detector once. Then walk the occurrences by the rules of the spec, and cut the first one that gives a result.
+   - Keep the last 3 results per file and count all. Sort by the `timestamp` string.
    - Join `session_id` and `name` by the internal conversation id or the marker path.
 5. `ctl/commands/git_files/search.rs`: note the start time before the read. Take `transcripts_dir` out of the context before the engine runs. For the transcript scope, call the new function inside the same read, after the engine. Remove the `<home>/.claude` root from its denied list only when the canonical folder is inside the canonical `<home>/.claude/projects`. Use `effective_window` of `session-search-window` with the ctl configuration. Take the project folders from the caller session: repository path and worktree paths of its workspace.
-6. `ctl/commands/git_files/rows.rs`: add `days_back` (1 to 365) and `all_projects` (boolean). Describe the fragments and both filters' limit in the command text.
+6. `ctl/commands/git_files/rows.rs`: add `days_back` (1 to 365) and `all_projects` (boolean). Describe the fragments and state the limits that the spec requires in the command text.
 7. `mcp/messaging.rs` and `mcp/mod.rs`: add the pointer to the empty-result note and to the `search_sessions` text.
 
 ## Tests
@@ -66,6 +73,7 @@ Transcript search:
 - New `search/transcripts_tests.rs`, for the time limit, the detector failure and the filters.
 - New test in `mcp/search_window_tests.rs` for the pointer.
 - `search_tests.rs` and the redact tests are locked. Do not edit them.
+- Tests write the history window only in a context from `TestEnv` or `Gf`. A headless context writes the user's real configuration.
 - Every test key is assembled at run time from parts, so the secret scan of the commit hook passes. Cover one key per format, in an address, after `export X=`, in `Authorization` headers, in JSON, as a private key block, and each one across the fragment edge.
 
 ## Builder coordination
@@ -80,5 +88,6 @@ One Builder does all groups in order, with cargo through the batch wrapper.
 
 - A common word in a large window can pass the time limit. The result then covers the newest conversations only and says so.
 - A credential in a form that neither filter knows can still appear.
-- The filters can hide a harmless long value, for example a generated identifier.
+- The filters can hide harmless text: a generated identifier, or the value after a name such as `monkey=`.
+- Near a credential, a search for part of a word finds nothing. The agent must search for whole words there.
 - A query that spans a line break matches after white space is collapsed only with one space.

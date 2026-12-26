@@ -45,17 +45,19 @@ The registry SHALL hold `search.global` and `session.transcript`. `search.global
 
 ## ADDED Requirements
 
-In the scenarios, each JSON line is one line of a conversation in the caller's project and inside the window. Every line also holds a `uuid`, a `timestamp` and a `cwd`. "Searches" means `search.global` with `scopes` `[{"kind":"sessionTranscripts"}]`. A test builds every key at run time.
-
 ### Requirement: Transcript search returns short fragments
 
 Transcript text SHALL reach the caller only when `scopes` names `sessionTranscripts`, and only inside `transcripts`. The scope `all` SHALL return no transcript text. The search SHALL read the Claude Code conversations of the transcripts folder, without subagent files and archived workspaces. It SHALL include the caller's own conversation.
 
+In every scenario about transcripts, "searches" means `search.global` with `scopes` `[{"kind":"sessionTranscripts"}]`. Each JSON line is one line of a conversation in the caller's project and inside the window. Every line also holds a `uuid`, a `timestamp` and a `cwd`.
+
+The unit of a match is the message. A message is the user text of one record, the assistant text of one record, or one command. The `text` blocks of a record are joined with a space. A message SHALL give at most one result, however often it holds the query.
+
 The answer SHALL be `{"hits": [...], "transcripts": {"results": [...], "total", "searched", "eligible", "truncated", "window_days", "note"}}`. `hits` holds the other scopes. `note` is present only when the window is 0. Each result SHALL be `{"session_id", "name", "transcript_id", "project", "date", "role", "fragment", "withheld"}`. `session_id` and `name` are null when Nergal no longer links the conversation to a session. `project` is a folder name. `role` is `user`, `assistant` or `command`.
 
-Results SHALL be ordered by `date`, newest first, with at most 3 per conversation. There SHALL be at most `max_results` of them: 20 by default, and a value above 50 SHALL count as 50 for this scope. `total` counts every match. Two records with the same `uuid` SHALL count once. With `titles_only` true, the transcript scope SHALL read nothing and return empty `results` with counts 0.
+Results SHALL be ordered by `date`, newest first, with at most 3 per conversation. There SHALL be at most `max_results` of them: 20 by default, and a value above 50 SHALL count as 50 for this scope. `total` counts every message that gives a result, also those beyond these limits. Two records with the same `uuid` SHALL count once. With `titles_only` true, the transcript scope SHALL read nothing and return empty `results` with counts 0.
 
-A fragment SHALL be one line of at most 240 characters around the match. It SHALL start and end at a space or at an end of the message, so no word is ever cut.
+A fragment SHALL be one line of at most 240 characters around the match. It SHALL start and end at a space or at an end of the message, so no word is ever cut. A word is the text between two spaces. When the words that hold a match are together longer than 240 characters, that match SHALL give no result and SHALL NOT count.
 
 #### Scenario: A transcript match is a short fragment
 
@@ -70,6 +72,20 @@ A fragment SHALL be one line of at most 240 characters around the match. It SHAL
 - **WHEN** an agent searches for `deploy`, then with `max_results` 2
 - **THEN** the first answer holds the `C2` result and then the 3 newest of `C1`, with `total` 6
 - **AND** the second holds the 2 newest, with `total` 6
+
+#### Scenario: A message counts once
+
+- **GIVEN** one assistant message made of `deploy first`, 600 characters of other words, and `deploy second`
+- **WHEN** an agent searches for `deploy`
+- **THEN** `total` is 1, and the only fragment holds `deploy first` and not `second`
+
+#### Scenario: A match in a very long word gives no result
+
+- **GIVEN** the message `deploy now` followed by a space and one word made of `zeta` and 60 times `-long`
+- **WHEN** an agent searches for `zeta`, and then for `deploy`
+- **THEN** the first answer has empty `results` and `total` 0
+- **AND** the second holds the fragment `deploy now` with `withheld` false
+- **AND** the command text of `search.global` holds `A match inside a word longer than 240 characters gives no result.`
 
 #### Scenario: The limits of the arguments
 
@@ -94,9 +110,11 @@ A fragment SHALL be one line of at most 240 characters around the match. It SHAL
 
 A transcript search SHALL build matches and fragments only from the three entries below. The credential filters SHALL NOT be the only defence. Everything else SHALL be left out by construction, including every unknown record type and block type. A match that exists only in a left-out part SHALL give no result and SHALL NOT count.
 
-- **`user`:** a string content, or the `text` blocks, of a `user` record. The record holds no `toolUseResult`, `isMeta`, `isSidechain`, `isCompactSummary` or `isVisibleInTranscriptOnly`. Its `origin.kind`, when present, is `human`. Its `promptSource` is not `system`.
-- **`assistant`:** the `text` blocks of an `assistant` record without `isMeta`, `isSidechain` or `isApiErrorMessage`.
+- **`user`:** a string content, or the `text` blocks, of a `user` record. The record has no `toolUseResult` field, whatever its value. None of `isMeta`, `isSidechain`, `isCompactSummary` and `isVisibleInTranscriptOnly` is `true`. Its `origin.kind`, when present, is `human`. Its `promptSource` is not `system`.
+- **`assistant`:** the `text` blocks of an `assistant` record. None of `isMeta`, `isSidechain` and `isApiErrorMessage` is `true`.
 - **`command`:** the `command` string of a `Bash` tool use in such an `assistant` record. A command that holds `search.global` SHALL be left out, so a search does not find its own query. No other tool input and no output is read.
+
+A marker that is absent or `false` SHALL exclude nothing.
 
 In `user` and `assistant` text, `system-reminder` and `pasted_content` sections SHALL be removed. Their opening and closing tags may carry attributes. A section ends at the closing tag with the same attributes, or at the end of the text. A text that then starts with a `<name` tag SHALL be left out.
 
@@ -105,6 +123,12 @@ In `user` and `assistant` text, `system-reminder` and `pasted_content` sections 
 - **GIVEN** the lines `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"role":"user","content":"ship zeta-user today"}}` and `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ran zeta-reply"}]}}`
 - **WHEN** an agent searches for `zeta-user`, and then for `zeta-reply`
 - **THEN** each answer holds one result, with `role` `user` and then `assistant`
+
+#### Scenario: A marker set to false excludes nothing
+
+- **GIVEN** the lines `{"type":"user","isSidechain":false,"isMeta":false,"message":{"content":"zeta-user"}}` and `{"type":"assistant","isSidechain":false,"isApiErrorMessage":false,"message":{"content":[{"type":"text","text":"zeta-reply"}]}}`
+- **WHEN** an agent searches for `zeta`
+- **THEN** `total` is 2, with one result of `role` `user` and one of `role` `assistant`
 
 #### Scenario: A command that the agent ran is found
 
@@ -190,15 +214,41 @@ In `user` and `assistant` text, `system-reminder` and `pasted_content` sections 
 
 ### Requirement: Transcript fragments pass two credential filters
 
-The search SHALL treat the whole text of a message in this order: mask, match, cut, detect. It SHALL match only against masked text, so a search for a masked value finds nothing.
+The search SHALL mask the whole text of a message, turn each run of white space into one space, and then match. It SHALL match only against masked text, so a search for a masked value finds nothing.
 
-**Mask.** It SHALL replace with `***`: the value of an `Authorization` header, keeping its scheme; the value after a secret name (`password`, `passwd`, `secret`, `token`, a `key` name such as `API_KEY`, `credential`) and `=` or `:`, also a quoted value with spaces; a `Bearer` value; the user and password of a URL; a key with a known provider prefix; a signed token (JWT); a run of 32 or more characters that mixes upper case, lower case and digits; and a private key block, up to its end line or the end of the text.
+**Mask.** It SHALL replace each of these with `***`:
 
-**Detector.** A second filter with its own rules SHALL inspect each fragment with up to 128 characters on each side. It reports: a known provider prefix or a private key line; a secret word (`password`, `api key`, `secret`, `token`, `credential`, `authorization`) within 40 characters of a run of 20 or more characters with letters, digits and an entropy of 3.5 bits per character or more; and, without any word, such a run of 32 or more characters with an entropy of 4.0 or more. A run holds letters, digits and `_ - + =`.
+- The value of an `Authorization` header, keeping its scheme, and a `Bearer` value.
+- The value after a secret name and `=` or `:`.
+- The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
+- The value after `-u` or `--user`, when it holds a `:`.
+- The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
+- A key with a known provider prefix, a signed token (JWT), and a run of 32 or more characters that mixes upper case, lower case and digits.
+- A private key block, up to its end line or the end of the text.
 
-When the detector reports something, or fails for any reason, the result SHALL keep its fields with `fragment` null and `withheld` true. When the match lies inside a reported run, there SHALL be no result at all, so a search cannot test a guess at a secret.
+A secret name ends in a secret word, with or without a separator before it, or continues after the word with digits, `_`, `.` or `-`. The secret words are `password`, `passwd`, `passphrase`, `pass`, `pwd`, `secret`, `token`, `key`, `credential` and `credentials`, in any case. A value runs to its closing quote or, without quotes, to the next space. A line break after a backslash counts as a space.
 
-**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment.
+The known provider prefixes are `lin_api_`, `lin_oauth_`, `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.` and `xsmtpsib-`.
+
+**Detector.** A second filter with its own rules SHALL inspect the whole masked message. It finds:
+
+- a known provider prefix that follows no letter or digit;
+- a private key line, with everything up to its end line or the end of the text;
+- a run of 20 or more characters with letters, digits and an entropy of 3.5 bits per character or more, within 40 characters of a secret word (`password`, `api key`, `secret`, `token`, `credential`, `authorization`);
+- without any word, such a run of 32 or more characters with an entropy of 4.0 or more.
+
+A run holds letters, digits and `_ - + =`. The reported credential SHALL be the whole words that hold the finding, so it covers a prefix and everything joined to it.
+
+**Withheld.** A result SHALL keep its fields with `fragment` null and `withheld` true when a reported credential lies in its fragment or within 128 characters of it, or when the detector fails for any reason.
+
+**No result.** A search SHALL NOT let a caller test a guess piece by piece. An occurrence of the query SHALL give no result when:
+
+- it shares any character with a reported credential or with a `***`; or
+- its fragment would be withheld, and the occurrence starts or ends inside a word.
+
+The first occurrence that gives a result SHALL be the one of the message. A message without one SHALL give nothing and SHALL NOT count in `total`.
+
+**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment. Known open forms are a short password in a sentence, `-p value` or `-pvalue`, a password as a plain argument, and a URL password with an unencoded `/`, `?` or `#`. The command text of `search.global` SHALL state this limit.
 
 In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9r4t1y6u3i8` joined to `o5p0a7s2d9f4g1h6j3k8`.
 
@@ -207,38 +257,60 @@ In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9
 - **GIVEN** V is `abc123` joined to `def456`, and the messages `export API_KEY=V then deploy`, `password="two words here" then deploy`, `{"token": "V"} then deploy`, `Authorization: Basic V then deploy`, `Bearer V then deploy` and `https://bob:V@host/x then deploy`
 - **WHEN** an agent searches for `deploy`, and then for `abc123`, `two words` and `bob`
 - **THEN** the fragments are `export API_KEY=*** then deploy`, `password="***" then deploy`, `{"token": "***"} then deploy`, `Authorization: Basic *** then deploy`, `Bearer *** then deploy` and `https://***@host/x then deploy`
-- **AND** the other three searches return no result
+- **AND** the other three searches, and one for `API_KEY=***`, return no result
+
+#### Scenario: Names and flags of commands are masked
+
+- **GIVEN** V is `abc123` joined to `def456`, and the messages `PGPASSWORD=V psql then deploy`, `{"dbPassword": "V"} then deploy`, `DB_PASS=ab,V then deploy`, `tool --password V then deploy`, `tool --token=V then deploy`, `tool --api-key "two words" then deploy`, `tool -u bob:V then deploy` and `tool --user bob:V then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `abc123`
+- **THEN** the fragments are `PGPASSWORD=*** psql then deploy`, `{"dbPassword": "***"} then deploy`, `DB_PASS=*** then deploy`, `tool --password *** then deploy`, `tool --token=*** then deploy`, `tool --api-key "***" then deploy`, `tool -u *** then deploy` and `tool --user *** then deploy`
+- **AND** the second search returns no result
+- **AND** the messages `open https://host?m=a@b then deploy` and `tool -u bob then deploy` come back unchanged
 
 #### Scenario: Keys by their own shape are masked
 
-- **GIVEN** one message `deploy K end` for each K: every provider prefix of the plan followed by 36 letters and digits, a JWT of three parts, a run of 40 mixed characters, and a private key block
+- **GIVEN** one message `deploy K end` for each K: every known provider prefix followed by 36 letters and digits, a JWT of three parts, a run of 40 mixed characters, and a private key block
 - **WHEN** an agent searches for `deploy`
 - **THEN** each fragment is `deploy *** end`
 
 #### Scenario: A credential at the edge of a fragment never shows in part
 
-- **GIVEN** for each format of the two scenarios above, a message where `deploy` comes first and the credential starts 230 characters later
+- **GIVEN** for each format of the three scenarios above, a message where `deploy` comes first and the credential starts 230 characters later
 - **WHEN** an agent searches for `deploy`
 - **THEN** no fragment holds any 6 characters in a row of a secret value
 
 #### Scenario: The detector withholds what the mask missed
 
-- **GIVEN** the messages `deploy: the token is K1` and `deploy K2 end`
+- **GIVEN** the messages `deploy now: the token is K1` and `deploy K2 end`
 - **WHEN** an agent searches for `deploy`
 - **THEN** both results have `fragment` null and `withheld` true, with `date`, `role`, `project` and `session_id`
 - **AND** `total` is 2
 
-#### Scenario: A match inside a reported string gives no result
+#### Scenario: A match that touches a reported credential gives no result
 
 - **GIVEN** the message `the token is K1`
-- **WHEN** an agent searches for the first 8 characters of K1
-- **THEN** `results` is empty and `total` is 0
+- **WHEN** an agent searches for the first 8 characters of K1, for `token is q`, for `token is x`, and for `token is ` with the whole of K1
+- **THEN** every answer has empty `results` and `total` 0
+
+#### Scenario: Part of a word near a credential gives no result
+
+- **GIVEN** the message `pin 4821 and the token is K1`
+- **WHEN** an agent searches for `pin 4`, for `pin 5`, and then for `the token`
+- **THEN** the first two answers have empty `results` and `total` 0
+- **AND** the third holds one result with `fragment` null and `withheld` true
+
+#### Scenario: A later clean occurrence gives the fragment
+
+- **GIVEN** one message made of `the token is K1`, 600 characters of other words, and `the mLx9 chip`
+- **WHEN** an agent searches for `mLx9`, which K1 also holds
+- **THEN** `total` is 1, and the fragment holds `the mLx9 chip` with `withheld` false
 
 #### Scenario: A failing detector withholds the fragment
 
 - **GIVEN** a detector that returns an error, and a message `deploy now`
-- **WHEN** an agent searches for `deploy`
-- **THEN** the result has `fragment` null and `withheld` true
+- **WHEN** an agent searches for `deploy`, and then for `depl`
+- **THEN** the first answer holds one result with `fragment` null and `withheld` true
+- **AND** the second has empty `results` and `total` 0
 
 ### Requirement: Transcript search stays in the caller's project by default
 

@@ -33,17 +33,20 @@ User decisions (2026-12-26):
 Lead decisions:
 
 - Fragments come from an allow list. The filters are not the only defence.
-- Layer 1 masks and reuses the rules that Nergal has. Layer 2 is an independent detector that withholds.
-- The order is mask, match, cut, detect.
+- Layer 1 masks and reuses the rules of agent control. Layer 2 is an independent detector that withholds.
+- The order is mask, match, detect, cut. The detector reads the whole message, so it sees a credential whole.
 - `gitleaks` is not a runtime dependency.
 - A copied message counts once. The caller's own conversation is searched.
+- The unit of a match is the message. It gives at most one fragment.
+- A match that shares a character with a reported credential gives no result and does not count.
+- A match inside a word longer than 240 characters gives no result and does not count.
 
 Planner defaults, which the user may overrule:
 
 - At most 20 fragments of 240 characters, about 2,600 tokens. `max_results` allows up to 50.
 - The search follows the same history window as the session search.
 - It stops at 45 seconds and returns the newest matches.
-- A match inside a string that the detector reports gives no result, so a search cannot test a guess.
+- Near a credential, only a match of whole words gives a withheld result. A search then cannot guess hidden text piece by piece.
 - Fragments appear only when the caller names the transcript scope.
 
 ## Capabilities
@@ -57,8 +60,8 @@ risk_tier: critical — the change lets an agent search inside a protected folde
 
 - A wrong waiver would open `~/.claude` settings or another protected folder.
 - The allow list leaves out tool output and injected text. Two filters lower the remaining risk.
-- **Limit:** a credential in a form that neither filter knows can still appear.
-- Commands can hold secrets, so both filters run on them too.
+- **Limit:** a credential in a form that neither filter knows can still appear. The spec names the open forms.
+- Commands can hold secrets. The mask covers the usual names and flags, not every form.
 - The project scope is a default, not a barrier.
 - `session.transcript` already returns unmasked text of one session, so agents can already read transcripts.
 - Transcript text is untrusted input. Nergal returns it as data and triggers no action from it.

@@ -30,7 +30,9 @@
 
 - New `src-tauri/src/mcp/search_window_tests.rs`, declared in `messaging.rs`.
 - `search_sessions_tests.rs` and `directory_archive_tests.rs` are locked. Do not edit them.
-- Dispatcher tests write the window into the test context's configuration. They never assume 7 days.
+- Dispatcher tests that need a window build their context with `TestEnv::with_config` (`src-tauri/src/ctl/fake_host.rs:538-564`). Its configuration file is temporary. They never assume 7 days.
+- Never call `ctx.ctl.config.update` on a `CtlRuntime::headless()` context. It writes the configuration of the installed app (`src-tauri/src/ctl/mod.rs:215-221`, `src-tauri/src/config.rs:354-358`). The existing test contexts of `mcp` are headless (`src-tauri/src/mcp/search_sessions_tests.rs:20-33`, `src-tauri/src/mcp/mod.rs:1423-1433`).
+- A call without `days_back` reads the setting from the machine's file. Test that half of a scenario through the inner functions, with the window as a value.
 - No test asserts the whole `note` of an empty result without `days_back`. `transcript-search-fragments` extends that note.
 
 ## Builder coordination

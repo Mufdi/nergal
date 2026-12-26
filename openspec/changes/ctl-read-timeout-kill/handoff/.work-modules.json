@@ -1,0 +1,30 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "agent-control",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-775",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "process_group": "Each nergal ctl read (git or gh) runs in its own process group; on deadline the group is killed and its read pool slot is free again.",
+    "scope": "Agent control only; the git and gh calls of the window (worktree::git(), GhBin) keep their behavior.",
+    "platform": "cfg(unix) seam with a stub for other targets; windows-check and macos-cross-check compile.",
+    "locked_test": "ctl/commands/blocking_tests.rs may change; the plan says which assertions change and why."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T10:57:12-03:00",
+      "type": "validated",
+      "note": "iprev APPROVED in round 2; its last low was fixed"
+    }
+  ]
+}

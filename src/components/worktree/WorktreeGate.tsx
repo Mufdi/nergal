@@ -621,7 +621,7 @@ function RequestRow({
             <TooltipTrigger
               render={<div className="flex items-center gap-2 text-[10px] text-muted-foreground" />}
             >
-              <span>{req.resources.worktree_count} worktrees in repo</span>
+              <span>{req.resources.worktree_count} {req.resources.worktree_count === 1 ? "worktree" : "worktrees"} in repo</span>
               <span>·</span>
               <span>{formatBytes(req.resources.free_disk_bytes)} free</span>
               {req.resources.over_soft_cap && (
@@ -654,7 +654,7 @@ function RequestRow({
               type="button"
               disabled={busy}
               onClick={onCancelEdit}
-              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent disabled:opacity-50"
+              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               Cancel <Kbd keys="esc" className="ml-0.5" />
             </button>
@@ -674,7 +674,7 @@ function RequestRow({
               type="button"
               disabled={busy}
               onClick={onStartEdit}
-              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent disabled:opacity-50"
+              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               <Pencil size={12} /> Edit <Kbd keys="e" className="ml-0.5" />
             </button>

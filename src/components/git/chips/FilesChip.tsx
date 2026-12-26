@@ -363,7 +363,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
             }`}
           >
             {committing ? "Committing..." : `Commit (${status.staged.length})`}
-            {canCommit && <Kbd keys="ctrl+enter" />}
+            {canCommit && <Kbd keys="ctrl+enter" tone="onPrimary" />}
           </button>
           {canPushOrShip && (
             <button

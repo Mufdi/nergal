@@ -415,7 +415,7 @@ export function StashesChip({ sessionId }: StashesChipProps) {
           className="flex h-6 w-full items-center justify-center gap-1.5 rounded bg-primary text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
         >
           {creating ? <PulseDots count={1} dotClassName="size-1" /> : <Archive size={10} />}
-          Save stash <Kbd keys="ctrl+enter" />
+          Save stash <Kbd keys="ctrl+enter" tone="onPrimary" />
         </button>
       </div>
 

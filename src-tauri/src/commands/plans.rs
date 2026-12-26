@@ -272,6 +272,30 @@ pub(crate) fn plan_load_core(
 mod plan_edit_save_tests {
     use super::{PlanManager, save_plan_edits_if_dirty};
 
+    #[test]
+    fn the_plan_diff_is_a_unified_diff_with_three_lines_of_context() {
+        let plans = crate::plan_state::SharedPlanState::new(std::sync::Mutex::new(
+            crate::plan_state::PlanStateManager::new("plans".into()),
+        ));
+        {
+            let mut mgr = plans.lock().unwrap();
+            let runtime = mgr.get_or_create("s1");
+            runtime.set_plan(
+                "plans/p.md".into(),
+                "1\n2\n3\n4\nold\n6\n7\n8\n9\n".to_string(),
+            );
+            runtime.current_plan.as_mut().unwrap().content =
+                "1\n2\n3\n4\nnew\n6\n7\n8\n9\n".to_string();
+        }
+
+        let diff = super::plan_diff_core(&plans, "s1").unwrap().unwrap();
+
+        assert_eq!(
+            diff,
+            "--- original\n+++ edited\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n-old\n+new\n 6\n 7\n 8\n"
+        );
+    }
+
     fn dirty_plan(plans_dir: std::path::PathBuf, plan_path: std::path::PathBuf) -> PlanManager {
         let mut mgr = PlanManager::new(plans_dir);
         mgr.set_plan(plan_path, "original".to_string());

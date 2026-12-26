@@ -33,10 +33,10 @@
 - [x] 6.1 Test (Red): "Adding a workspace shows no dialog", "Open Settings → Obsidian Integration", "Settings shows no vault of another workspace"
 - [x] 6.2 Remove the three controls, the store fields, the types, the toast listener and the whole project note dialog with its command (plan "Decisions").
 - [x] 6.3 Update `README.md:39`, the comments that name the runner and the three comments that name the log cap.
-- [x] 6.4 Test (Red): "A new workspace inherits the shared vault only", "A workspace with its own settings inherits nothing", "An archived workspace shares no vault", "A vault from the override file only is not stored" (against `inherit_vault_config`), "The vault reaches a workspace that the user adds", "Adding an existing workspace again stores nothing", "A failure to store the vault does not stop the workspace" (against `create_workspace_for_user`), "A workspace that an agent adds gets no vault"
+- [x] 6.4 Test (Red): "A new workspace inherits the shared vault only", "A workspace with its own settings inherits nothing", "An archived workspace shares no vault", "Different vaults share nothing", "A vault from the override file only is not stored" (against `inherit_vault_config`), "The vault reaches a workspace that the user adds", "Adding an existing workspace again stores nothing", "A failure to store the vault does not stop the workspace" (against `create_workspace_for_user`), "A workspace that an agent adds gets no vault"
 - [x] 6.5 Extract `inherit_vault_config` and call it from `create_workspace_for_user`, never for agent control. Confirm with `rg` that the donor lookup reads stored rows and calls neither `resolve` nor `resolve_with`: the override test has no override file, so it cannot see that mistake.
 
-- [x] 6.6 Remove the prefill of `Vault root` in Settings and the command `obsidian_pre_bootstrap` with its registration and ledger row. The donor comes from active workspaces.
+- [x] 6.6 Remove the prefill of `Vault root` in Settings and the command `obsidian_pre_bootstrap` with its registration and ledger row. The donor comes from active workspaces, and only when they agree on one vault.
 
 ## 7. Kept behaviour (guards, green before and after)
 

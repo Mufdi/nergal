@@ -4,7 +4,7 @@
 b593d8fcf29bfa90054b5fe614ed70f717e58730  src-tauri/src/commands/workspace_delete_tests.rs
 1f012a0784a3ffb6d2737059b45bcdb370e2c4e1  src-tauri/src/ctl/commands/integrations/obsidian_tests.rs
 d8979144cc18b06dba7466a9f2aa93558686fb9c  src-tauri/src/ctl/commands/integrations/review_round2_tests.rs
-586f8e40e67a562c843cdc898ffd465f3b9a4162  src-tauri/src/commands/obsidian_inherit_tests.rs
+9c25a59a229133f034bdfb1ab3b970f2a8942e87  src-tauri/src/commands/obsidian_inherit_tests.rs
 79ee5ac31679d13b70b8edd19ea17c4784f0faad  src-tauri/src/commands/workspace_delete_notes_tests.rs
 93e608102c50523710d87fac424e853b7d46b1a9  src-tauri/src/ctl/commands/integrations/obsidian_retired_tests.rs
 6283f51562682762a0581eece80cdfc402caf823  src-tauri/src/ctl/commands/workspace_vault_tests.rs

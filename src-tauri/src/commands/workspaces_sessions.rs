@@ -137,7 +137,8 @@ pub(crate) fn create_workspace_for_user(
     path: &Path,
 ) -> Result<Workspace, String> {
     let made = create_workspace_core(db, path)?;
-    // Not in the core: agent control uses it, and an agent must not get another workspace's vault.
+    // Not in the core: agent control uses it, and its call must not store settings the user did
+    // not choose.
     if made.created
         && let Err(e) = crate::commands::inherit_vault_config(db, &made.workspace.id)
     {

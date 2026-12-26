@@ -162,26 +162,35 @@ pub(crate) fn inherit_vault_config(
     if stored(workspace_id)?.is_some() {
         return Ok(false);
     }
+    let mut donor: Option<crate::obsidian::config::ObsidianConfig> = None;
     for sibling in db.get_workspaces().map_err(|e| e.to_string())? {
         if sibling.id == workspace_id {
             continue;
         }
-        let Some(donor) = stored(&sibling.id)?.filter(|cfg| cfg.vault_root.is_some()) else {
+        let Some(cfg) = stored(&sibling.id)?.filter(|cfg| cfg.vault_root.is_some()) else {
             continue;
         };
-        // Channels and default pins belong to the sibling; only the vault is shared.
-        let mut inherited = crate::obsidian::config::ObsidianConfig {
-            vault_root: donor.vault_root,
-            vault_name: donor.vault_name,
-            render_wikilinks: donor.render_wikilinks,
-            ..crate::obsidian::config::ObsidianConfig::defaults()
-        };
-        crate::obsidian::config::normalize_file_channels(&mut inherited);
-        db.upsert_obsidian_config(workspace_id, &inherited)
-            .map_err(|e| e.to_string())?;
-        return Ok(true);
+        match &donor {
+            // With two vaults in use, only the user can say which one the new workspace needs.
+            Some(first) if first.vault_root != cfg.vault_root => return Ok(false),
+            Some(_) => {}
+            None => donor = Some(cfg),
+        }
     }
-    Ok(false)
+    let Some(donor) = donor else {
+        return Ok(false);
+    };
+    // Channels and default pins belong to the sibling; only the vault is shared.
+    let mut inherited = crate::obsidian::config::ObsidianConfig {
+        vault_root: donor.vault_root,
+        vault_name: donor.vault_name,
+        render_wikilinks: donor.render_wikilinks,
+        ..crate::obsidian::config::ObsidianConfig::defaults()
+    };
+    crate::obsidian::config::normalize_file_channels(&mut inherited);
+    db.upsert_obsidian_config(workspace_id, &inherited)
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 fn project_index_for(vault_root: &str, workspace_name: &str) -> String {

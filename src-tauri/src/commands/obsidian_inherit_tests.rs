@@ -126,3 +126,21 @@ fn an_archived_workspace_shares_no_vault() {
     let b = db.get_obsidian_config("B").unwrap().unwrap();
     assert_eq!(b.vault_root.as_deref(), Some("/srv/active"));
 }
+
+#[test]
+fn different_vaults_share_nothing() {
+    let db = db_with_donor();
+    db.create_workspace("C", "C", "/srv/repo-c").unwrap();
+    let mut other = ObsidianConfig {
+        vault_root: Some("/srv/other".into()),
+        ..ObsidianConfig::defaults()
+    };
+    db.upsert_obsidian_config("C", &other).unwrap();
+
+    assert!(!inherit_vault_config(&db, "B").unwrap());
+    assert!(db.get_obsidian_config("B").unwrap().is_none());
+
+    other.vault_root = Some("/srv/notes".into());
+    db.upsert_obsidian_config("C", &other).unwrap();
+    assert!(inherit_vault_config(&db, "B").unwrap());
+}

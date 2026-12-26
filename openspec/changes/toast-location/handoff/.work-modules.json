@@ -1,0 +1,30 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "toast-notifications, live-preview-browser",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-772",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "setting": "One setting for toasts and the request card, four window corners, default bottom right (user, FRI-772 brief)",
+    "browser": "A second setting while a Browser page is visible, default bottom left (user, FRI-772 brief)",
+    "stack": "Both share a corner, stacked, never covering each other (user, FRI-772 brief)",
+    "dialogs": "Toasts go above dialogs; a click on a toast does not close the dialog (user, FRI-772 brief)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T08:24:20-03:00",
+      "type": "validated",
+      "note": "iprev APPROVED in round 2; its three lows fixed by the lead"
+    }
+  ]
+}

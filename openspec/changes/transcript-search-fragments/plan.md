@@ -97,4 +97,5 @@ One Builder does all groups in order, with cargo through the batch wrapper.
 - The filters can hide harmless text: a generated identifier, or the value after a name such as `monkey=`.
 - A quote that closes a search pattern can look like the start of a value. In `rg "token:" src then deploy`, everything after `token:` is masked up to the next quote or the end of the message. The same happens after a value that ends in a backslash. This is accepted: the longer mask is the safe side.
 - Near a credential, a search for part of a word finds nothing. The agent must search for whole words there.
-- A query that spans a line break matches after white space is collapsed only with one space.
+- The white space of the query is collapsed like that of the messages.
+- The mask compiles its own copy of the shared shapes with ASCII word boundaries. A Unicode boundary makes the engine leave its fast path on accented text (measured 13 times slower).

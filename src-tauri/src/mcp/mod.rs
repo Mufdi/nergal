@@ -424,6 +424,8 @@ pub fn initialize_result() -> Value {
     (no summary yet, or `summary_stale=true`) it triggers regeneration in the \
     background and returns immediately with the current (stale/empty) value. \
     Re-call `get_session(id)` a moment later to read the refreshed summary.\n\
+    - For a session older than that view, pass `days_back` (1 to 365) to \
+    `search_sessions`, then the same value to `get_session`.\n\
     - To read a session worked earlier today/this week, call `get_session(id)` with \
     its id even though it is not live (`is_live=false`); the recap is regenerated \
     from its transcript on demand.\n\

@@ -17,13 +17,15 @@ use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::ctl::redact::bounded_label;
+use crate::ctl::redact::{bounded_label, is_unsafe_char};
 
 /// The ctl read drops everything at 60 seconds, so the search stops well before it.
 const TIME_LIMIT: Duration = Duration::from_secs(45);
 const FRAGMENT_CHARS: usize = 240;
 const WITHHELD_REACH_CHARS: usize = 128;
 const PER_CONVERSATION: usize = 3;
+/// A longer line holds pasted files or images, and masking it could outlast the time limit.
+const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const DEFAULT_RESULTS: usize = 20;
 pub(crate) const MAX_RESULTS: usize = 50;
 const OWN_COMMAND: &str = "search.global";
@@ -50,6 +52,9 @@ pub(crate) struct TranscriptRequest {
     pub window_days: u64,
     /// `None` searches every project.
     pub projects: Option<Vec<PathBuf>>,
+    /// Folders of the workspaces that are not archived, and of the archived ones.
+    pub visible: Vec<PathBuf>,
+    pub archived: Vec<PathBuf>,
     pub sessions: Vec<LinkedSession>,
     /// Canonical roots that are never opened.
     pub denied: Vec<PathBuf>,
@@ -65,6 +70,8 @@ impl TranscriptRequest {
             max_results: DEFAULT_RESULTS,
             window_days: 7,
             projects: None,
+            visible: Vec::new(),
+            archived: Vec::new(),
             sessions: Vec::new(),
             denied: Vec::new(),
         }
@@ -165,6 +172,13 @@ fn section_name(tail: &str) -> Option<&'static str> {
         })
 }
 
+/// Drops the characters that render as nothing, which could split a name from its value.
+fn legible(text: &str) -> String {
+    text.chars()
+        .filter(|&c| matches!(c, '\n' | '\r' | '\t') || !is_unsafe_char(c))
+        .collect()
+}
+
 /// Cuts the sections that the harness injects, then drops a block that is itself a tag.
 fn typed_text(block: &str) -> Option<String> {
     let mut kept = String::new();
@@ -192,7 +206,10 @@ fn typed_text(block: &str) -> Option<String> {
 }
 
 fn joined<'a>(blocks: impl Iterator<Item = &'a str>) -> Option<String> {
-    let text = blocks.filter_map(typed_text).collect::<Vec<_>>().join(" ");
+    let text = blocks
+        .filter_map(|block| typed_text(&legible(block)))
+        .collect::<Vec<_>>()
+        .join(" ");
     (!text.is_empty()).then_some(text)
 }
 
@@ -245,8 +262,9 @@ fn messages(record: &Record) -> Vec<(&'static str, String)> {
                     b.kind.as_deref() == Some("tool_use") && b.name.as_deref() == Some("Bash")
                 })
                 .filter_map(|b| b.input.as_ref()?.command.as_ref()?.as_str())
+                .map(legible)
                 .filter(|command| !command.contains(OWN_COMMAND))
-                .map(|command| ("command", command.to_string()));
+                .map(|command| ("command", command));
             joined(text_blocks(blocks))
                 .map(|t| ("assistant", t))
                 .into_iter()
@@ -353,18 +371,41 @@ fn within_reach(text: &str, credential: &Range<usize>, fragment: &Range<usize>) 
     to - from <= WITHHELD_REACH_CHARS * 4 && chars_of(text, from, to) <= WITHHELD_REACH_CHARS
 }
 
+struct OutOfTime;
+
+/// Sorted and disjoint, so that each occurrence finds its neighbours without reading them all.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    merged
+}
+
 /// The fragment of the first occurrence that gives a result: `Some(None)` is a result whose
 /// text is withheld, `None` is no result.
-fn result_of(text: &str, matcher: &Matcher, detector: Detector<'_>) -> Option<Option<String>> {
+fn result_of(
+    text: &str,
+    matcher: &Matcher,
+    detector: Detector<'_>,
+    expired: &dyn Fn() -> bool,
+) -> Result<Option<Option<String>>, OutOfTime> {
     let mut occurrences = matcher.whole.find_iter(text).peekable();
-    occurrences.peek()?;
-    let credentials = detector(text).ok().map(|mut found| {
-        found.sort_by_key(|r| r.start);
-        found
-    });
+    if occurrences.peek().is_none() {
+        return Ok(None);
+    }
+    let credentials = detector(text).ok().map(merged);
     let masked = masked_parts(text);
     let spaces: Vec<usize> = text.match_indices(' ').map(|(at, _)| at).collect();
-    for occurrence in occurrences {
+    for (index, occurrence) in occurrences.enumerate() {
+        // The first one is always judged: the caller has just looked at the time.
+        if index > 0 && expired() {
+            return Err(OutOfTime);
+        }
         let span = occurrence.range();
         let before = spaces.partition_point(|&s| s < span.start);
         let start = before
@@ -382,18 +423,22 @@ fn result_of(text: &str, matcher: &Matcher, detector: Detector<'_>) -> Option<Op
         }
         let fragment = around(text, start..end);
         let withheld = credentials.as_ref().is_none_or(|found| {
-            found
-                .iter()
+            // The nearest one that ends before the fragment, and the first one that does not.
+            let next = found.partition_point(|c| c.end < fragment.start);
+            [next.checked_sub(1), Some(next)]
+                .into_iter()
+                .flatten()
+                .filter_map(|i| found.get(i))
                 .any(|credential| within_reach(text, credential, &fragment))
         });
         if !withheld {
-            return text.get(fragment).map(|f| Some(f.to_string()));
+            return Ok(text.get(fragment).map(|f| Some(f.to_string())));
         }
         if span.start == start && span.end == end {
-            return Some(None);
+            return Ok(Some(None));
         }
     }
-    None
+    Ok(None)
 }
 
 struct Found {
@@ -465,32 +510,91 @@ fn conversations(root: &Path, denied: &[PathBuf]) -> Vec<Conversation> {
     found
 }
 
+enum Line {
+    End,
+    Read,
+    TooLong,
+}
+
+/// The next line into `line`, without ever holding more than the cap of a longer one.
+fn next_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<Line> {
+    line.clear();
+    let mut length = 0;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let newline = chunk.iter().position(|&b| b == b'\n');
+        let part = newline.unwrap_or(chunk.len());
+        length += part;
+        if length <= MAX_LINE_BYTES {
+            line.extend_from_slice(chunk.get(..part).unwrap_or_default());
+        }
+        reader.consume(part + usize::from(newline.is_some()));
+        if newline.is_some() {
+            return Ok(if length <= MAX_LINE_BYTES {
+                Line::Read
+            } else {
+                Line::TooLong
+            });
+        }
+    }
+    Ok(match length {
+        0 => Line::End,
+        n if n <= MAX_LINE_BYTES => Line::Read,
+        _ => Line::TooLong,
+    })
+}
+
 fn canonical_or_written(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Each folder as written and as the disk names it: a `cwd` that no longer exists cannot be
+/// resolved, and is compared as written.
+fn both_forms(folders: &[PathBuf]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .flat_map(|folder| [canonical_or_written(folder), folder.clone()])
+        .collect()
 }
 
 struct Scan<'a> {
     matcher: Matcher,
     detector: Detector<'a>,
     projects: Option<Vec<PathBuf>>,
+    visible: Vec<PathBuf>,
+    archived: Vec<PathBuf>,
+    expired: &'a dyn Fn() -> bool,
     folders: HashMap<String, bool>,
     counted: HashSet<String>,
     total: usize,
 }
 
 impl Scan<'_> {
-    fn in_project(&mut self, cwd: Option<&str>) -> bool {
-        let Some(projects) = &self.projects else {
-            return true;
-        };
+    fn searchable(&mut self, cwd: Option<&str>) -> bool {
         let Some(cwd) = cwd else {
-            return false;
+            return self.projects.is_none();
         };
         if let Some(&known) = self.folders.get(cwd) {
             return known;
         }
         let folder = canonical_or_written(Path::new(cwd));
-        let inside = projects.iter().any(|p| folder.starts_with(p));
+        let depth = |roots: &[PathBuf]| {
+            roots
+                .iter()
+                .filter(|root| folder.starts_with(root))
+                .map(|root| root.components().count())
+                .max()
+        };
+        // A tie goes to the visible workspace: the same folder can be registered twice.
+        let archived = depth(&self.archived).is_some_and(|deep| Some(deep) > depth(&self.visible));
+        let inside = !archived
+            && self
+                .projects
+                .as_ref()
+                .is_none_or(|projects| depth(projects).is_some());
         self.folders.insert(cwd.to_string(), inside);
         inside
     }
@@ -501,29 +605,39 @@ impl Scan<'_> {
         conversation: &str,
         session: Option<&LinkedSession>,
         found: &mut Vec<Found>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let Ok(record) = serde_json::from_slice::<Record>(line) else {
-            return Ok(());
+            return Ok(false);
         };
         if record
             .uuid
             .as_ref()
             .is_some_and(|uuid| self.counted.contains(uuid))
         {
-            return Ok(());
+            return Ok(false);
         }
         let messages = messages(&record);
-        if messages.is_empty() || !self.in_project(record.cwd.as_deref()) {
-            return Ok(());
+        if messages.is_empty() || !self.searchable(record.cwd.as_deref()) {
+            return Ok(false);
         }
         let mut gave = false;
+        let mut out_of_time = false;
         for (role, text) in messages {
             if !self.matcher.may_match(&text) {
                 continue;
             }
+            if (self.expired)() {
+                out_of_time = true;
+                break;
+            }
             let masked = super::transcript_mask::mask(&text)?;
-            let Some(fragment) = result_of(&masked, &self.matcher, self.detector) else {
-                continue;
+            let fragment = match result_of(&masked, &self.matcher, self.detector, self.expired) {
+                Ok(Some(fragment)) => fragment,
+                Ok(None) => continue,
+                Err(OutOfTime) => {
+                    out_of_time = true;
+                    break;
+                }
             };
             let folder = record
                 .cwd
@@ -551,7 +665,7 @@ impl Scan<'_> {
         if let Some(uuid) = record.uuid.filter(|_| gave) {
             self.counted.insert(uuid);
         }
-        Ok(())
+        Ok(out_of_time)
     }
 }
 
@@ -584,7 +698,10 @@ pub(crate) fn search(
     if request.window_days == 0 {
         answer["note"] = json!(WINDOW_OFF);
     }
-    let needle = request.text.trim();
+    let needle = legible(&request.text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if request.titles_only || needle.is_empty() {
         return Ok(answer);
     }
@@ -622,12 +739,12 @@ pub(crate) fn search(
     eligible.sort_by_key(|c| Reverse(c.changed));
 
     let mut scan = Scan {
-        matcher: Matcher::new(needle, request.case_sensitive)?,
+        matcher: Matcher::new(&needle, request.case_sensitive)?,
         detector,
-        projects: request
-            .projects
-            .as_ref()
-            .map(|folders| folders.iter().map(|f| canonical_or_written(f)).collect()),
+        projects: request.projects.as_deref().map(both_forms),
+        visible: both_forms(&request.visible),
+        archived: both_forms(&request.archived),
+        expired,
         folders: HashMap::new(),
         counted: HashSet::new(),
         total: 0,
@@ -649,15 +766,21 @@ pub(crate) fn search(
         let session = session_of(&request.sessions, &by_id, &by_path, conversation);
         let mut found = Vec::new();
         loop {
-            line.clear();
-            if !matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) {
-                break;
-            }
+            let read = match next_line(&mut reader, &mut line) {
+                Ok(Line::End) | Err(_) => break,
+                Ok(read) => read,
+            };
             if expired() {
                 truncated = true;
                 break;
             }
-            scan.line(&line, &conversation.id, session, &mut found)?;
+            if matches!(read, Line::TooLong) {
+                continue;
+            }
+            if scan.line(&line, &conversation.id, session, &mut found)? {
+                truncated = true;
+                break;
+            }
             if found.len() > PER_CONVERSATION * 8 {
                 newest_first(&mut found);
                 found.truncate(PER_CONVERSATION);
@@ -701,3 +824,7 @@ mod tests;
 #[cfg(test)]
 #[path = "transcripts_measure_tests.rs"]
 mod measure_tests;
+
+#[cfg(test)]
+#[path = "transcripts_limit_tests.rs"]
+mod limit_tests;

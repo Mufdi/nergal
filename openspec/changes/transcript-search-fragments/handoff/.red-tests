@@ -7,3 +7,7 @@ dddcab175a8674ceafe7b7f5beed8ea6c099e4a4  src-tauri/src/ctl/commands/search_tran
 eb45788f64d5e7cacec0159639af309cff1d5ec7  src-tauri/src/search/transcripts_tests.rs
 7816a6478e9833774639810ffd27314534314778  src-tauri/src/search/transcript_mask_tests.rs
 019aa964b6f20d1d46149ccebdf9b46fc757f16f  src-tauri/src/mcp/search_pointer_tests.rs
+55c14972ac703fb9b144c8c53c174df1c2b2ed9f  src-tauri/src/ctl/commands/search_transcripts_review_tests.rs
+24dd51e451ba689d426053e92b111056009a54c1  src-tauri/src/search/transcripts_limit_tests.rs
+5bc23b7cd93fbec9385f66066b55ef81d0ab8b50  src-tauri/src/search/transcript_detector_prefix_tests.rs
+64bb5dfa9bbe69ac091b525726d5afa50522c801  src-tauri/src/agent_skill_transcript_tests.rs

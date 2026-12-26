@@ -94,14 +94,31 @@ fn transcript_denials(
     denied
 }
 
-fn linked_sessions(
+struct Known {
+    sessions: Vec<LinkedSession>,
+    /// The folders of the caller's workspace, when the search stays in its project.
+    projects: Option<Vec<PathBuf>>,
+    visible: Vec<PathBuf>,
+    archived: Vec<PathBuf>,
+}
+
+fn folders_of(workspace: &crate::models::Workspace) -> impl Iterator<Item = PathBuf> {
+    workspace
+        .sessions
+        .iter()
+        .filter_map(|s| s.worktree_path.clone())
+        .chain([workspace.repo_path.clone()])
+}
+
+fn known(
     db: &Database,
     live: &HashSet<String>,
     project_of: Option<&str>,
-) -> Result<(Vec<LinkedSession>, Option<Vec<PathBuf>>), CtlError> {
+) -> Result<Known, CtlError> {
     let failed = |_| CtlError::new("failed", "the session records could not be read");
     let workspaces = db.get_workspaces().map_err(failed)?;
     let markers = db.get_all_session_transcripts().map_err(failed)?;
+    let archived = db.get_archived_workspaces().map_err(failed)?;
     let projects = match project_of {
         None => None,
         Some(caller) => {
@@ -109,10 +126,10 @@ fn linked_sessions(
                 .iter()
                 .find(|ws| ws.sessions.iter().any(|s| s.id == caller))
                 .ok_or_else(needs_all_projects)?;
-            let worktrees = own.sessions.iter().filter_map(|s| s.worktree_path.clone());
-            Some(worktrees.chain([own.repo_path.clone()]).collect())
+            Some(folders_of(own).collect())
         }
     };
+    let visible = workspaces.iter().flat_map(folders_of).collect();
     let sessions = workspaces
         .into_iter()
         .flat_map(|ws| ws.sessions)
@@ -126,7 +143,12 @@ fn linked_sessions(
             name: s.name,
         })
         .collect();
-    Ok((sessions, projects))
+    Ok(Known {
+        sessions,
+        projects,
+        visible,
+        archived: archived.iter().flat_map(folders_of).collect(),
+    })
 }
 
 /// Takes the transcripts folder out of the engine, which would answer with whole raw lines.
@@ -195,19 +217,21 @@ async fn global(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
         let (Some(asked), Some(folder)) = (asked, folder) else {
             return Ok(json!({"hits": hits}));
         };
-        let (sessions, projects) = {
+        let known = {
             let guard = db
                 .lock()
                 .map_err(|_| failed("db lock poisoned".to_string()))?;
-            linked_sessions(&guard, &live, asked.project_of.as_deref())?
+            known(&guard, &live, asked.project_of.as_deref())?
         };
         let mut request = TranscriptRequest::new(folder.clone(), &asked.text);
         request.case_sensitive = asked.case_sensitive;
         request.titles_only = asked.titles_only;
         request.max_results = asked.max_results;
         request.window_days = crate::mcp::directory::effective_window(window, asked.days_back);
-        request.projects = projects;
-        request.sessions = sessions;
+        request.projects = known.projects;
+        request.visible = known.visible;
+        request.archived = known.archived;
+        request.sessions = known.sessions;
         request.denied = transcript_denials(denied, &dirs, &folder);
         transcripts::answer(hits, &request, started, &crate::search::inspect_transcript)
             .map_err(|e| failed(e.to_string()))

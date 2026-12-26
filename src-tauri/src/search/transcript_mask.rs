@@ -15,6 +15,9 @@ const WORD: &str =
 const SCHEME: &str = "(?:bearer|basic|token|digest|negotiate|ntlm)";
 const SCHEME_CHAIN: usize = 4;
 const GAP: &str = r"(?:\s|\\\r?\n)";
+/// What Markdown and code put between a name and its separator: emphasis, code marks, the close
+/// of a quoted key and of an index.
+const CLOSING: &str = r#"(?:\\*["']|[*_`\]])"#;
 
 struct Rules {
     name: Regex,
@@ -28,6 +31,7 @@ struct Rules {
     address: Regex,
     prefix: Regex,
     jwt: Regex,
+    slack: Regex,
     run: Regex,
     key_begin: Regex,
     key_end: Regex,
@@ -39,26 +43,27 @@ impl Rules {
         let separator = r"[!+?>]*[=:][=:!+?>]*";
         Ok(Self {
             name: Regex::new(&format!(
-                r#"(?i){WORD}{name_tail}(\\*["'])?{GAP}*{separator}{GAP}*"#
+                "(?i){WORD}{name_tail}((?:{CLOSING}|{GAP})*){separator}"
             ))?,
             flag: Regex::new(&format!(
-                r#"(?i)--?[\w.-]*{WORD}{name_tail}(\\*["'])?(?:={GAP}*|{GAP}+)"#
+                r"(?i)--?[\w.-]*{WORD}{name_tail}({CLOSING}*)(?:=|{GAP}+)"
             ))?,
             secret_flag_value: Regex::new(&format!(r"(?i)^--?[\w.-]*{WORD}{name_tail}(?:$|=|\s)"))?,
             user: Regex::new(&format!(
-                r"--user(?:={GAP}*|{GAP}+)|-[A-Za-z]*u(?:={GAP}*|{GAP}+)|-u"
+                r"(?:--user|-[A-Za-z0-9]*u)({CLOSING}*)(?:=|{GAP}+)|-u"
             ))?,
             header: Regex::new(&format!(
-                r#"(?i)authorization(\\*["'])?{GAP}*{separator}{GAP}*"#
+                "(?i)authorization((?:{CLOSING}|{GAP})*){separator}"
             ))?,
-            bearer: Regex::new(&format!(r"(?i)\bbearer{GAP}+"))?,
+            bearer: Regex::new(&format!(r"(?i)(?-u:\b)bearer{GAP}+"))?,
             scheme: Regex::new(&format!(r"(?i)^{SCHEME}{GAP}+"))?,
-            opening_quote: Regex::new(r#"^\$?(\\*)(["'])"#)?,
+            opening_quote: Regex::new(r#"^\$?(\\*)(["'`])"#)?,
             address: Regex::new(r"[A-Za-z][A-Za-z0-9+.-]*://([^/?#\s]*)@")?,
             prefix: Regex::new(
-                r"(?:lin_api_|lin_oauth_|sk-|sk_live_|sk_test_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xoxa-|xoxb-|xoxp-|xoxr-|npm_|sbp_|AKIA|AIza|ya29\.|xsmtpsib-)[A-Za-z0-9_-]+",
+                r"(?:lin_api_|lin_oauth_|sk-|sk_live_|sk_test_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xoxa-|xoxb-|xoxp-|xoxr-|npm_|sbp_|AKIA|AIza|ya29\.|xsmtpsib-|dop_v1_|doo_v1_|dor_v1_|shpat_|shpca_|shppa_|shpss_|hvs\.|rk_live_|rk_test_|AGE-SECRET-KEY-|pk_[0-9]+_)[A-Za-z0-9_-]+|SG\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,}",
             )?,
             jwt: Regex::new(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")?,
+            slack: Regex::new(r#"hooks\.slack\.com/services/([^\s"']+)"#)?,
             run: Regex::new(r"[A-Za-z0-9_+-]{32,}=*")?,
             key_begin: Regex::new(r"-----BEGIN[^-\r\n]*PRIVATE KEY[^-\r\n]*-----")?,
             key_end: Regex::new(r"-----END[^-\r\n]*-----")?,
@@ -91,7 +96,7 @@ impl<'a> Ends<'a> {
             if c == ':' {
                 colons.push(at);
             }
-            if matches!(c, '"' | '\'') {
+            if matches!(c, '"' | '\'' | '`') {
                 quotes
                     .entry((c as u8, slashes))
                     .or_default()
@@ -162,10 +167,41 @@ fn quote_before(text: &str, marker: usize, floor: usize) -> Option<(u8, usize)> 
     let quote = head
         .chars()
         .next_back()
-        .filter(|c| matches!(c, '"' | '\''))?;
+        .filter(|c| matches!(c, '"' | '\'' | '`'))?;
     let before = head.strip_suffix(quote)?;
     let slashes = before.len() - before.trim_end_matches('\\').len();
     Some((quote as u8, slashes))
+}
+
+/// Where the value begins after a marker: past emphasis, white space and the code marks that close
+/// around the name. A code mark directly before the value stays, it is the quote of the value.
+fn skip_markup(text: &str, from: usize) -> usize {
+    let mut rest = text.get(from..).unwrap_or_default().chars().peekable();
+    let mut at = from;
+    while let Some(c) = rest.next() {
+        let next = rest.peek().copied();
+        let markup = match c {
+            '*' | '_' => true,
+            '\\' => matches!(next, Some('\n' | '\r')),
+            '`' => next.is_none_or(|n| n.is_whitespace() || matches!(n, '`' | '*' | '_')),
+            _ => c.is_whitespace(),
+        };
+        if !markup {
+            break;
+        }
+        at += c.len_utf8();
+    }
+    at
+}
+
+fn open_quote(
+    text: &str,
+    marker: usize,
+    floor: usize,
+    closing: Option<regex::Match<'_>>,
+) -> Option<(u8, usize)> {
+    quote_before(text, marker, floor)
+        .filter(|&(quote, _)| closing.is_none_or(|run| !run.as_str().contains(char::from(quote))))
 }
 
 fn stretched(ends: &Ends<'_>, found: Range<usize>, quote: Option<(u8, usize)>) -> Range<usize> {
@@ -192,28 +228,28 @@ fn named_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
             if is_flag && follows_a_word(ends.text, all.start()) {
                 continue;
             }
-            if rules.secret_flag_value.is_match(ends.rest(all.end())) {
+            let from = skip_markup(ends.text, all.end());
+            if rules.secret_flag_value.is_match(ends.rest(from)) {
                 continue;
             }
-            let quote = match found.get(1) {
-                Some(_) => None,
-                None => quote_before(ends.text, all.start(), previous),
-            };
-            spans.push(stretched(ends, value(rules, ends, all.end()), quote));
+            let quote = open_quote(ends.text, all.start(), previous, found.get(1));
+            spans.push(stretched(ends, value(rules, ends, from), quote));
         }
     }
 }
 
 fn user_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
     let mut floor = 0;
-    for found in rules.user.find_iter(ends.text) {
+    for found in rules.user.captures_iter(ends.text) {
+        let Some(all) = found.get(0) else { continue };
         let previous = floor;
-        floor = found.end();
-        if follows_a_word(ends.text, found.start()) {
+        floor = all.end();
+        if follows_a_word(ends.text, all.start()) {
             continue;
         }
-        let quote = quote_before(ends.text, found.start(), previous);
-        let span = stretched(ends, value(rules, ends, found.end()), quote);
+        let quote = open_quote(ends.text, all.start(), previous, found.get(1));
+        let from = skip_markup(ends.text, all.end());
+        let span = stretched(ends, value(rules, ends, from), quote);
         if ends.holds_a_colon(&span) {
             spans.push(span);
         }
@@ -226,11 +262,8 @@ fn header_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
         let Some(all) = found.get(0) else { continue };
         let previous = floor;
         floor = all.end();
-        let quote = match found.get(1) {
-            Some(_) => None,
-            None => quote_before(ends.text, all.start(), previous),
-        };
-        let from = all.end();
+        let quote = open_quote(ends.text, all.start(), previous, found.get(1));
+        let from = skip_markup(ends.text, all.end());
         let span = if let Some(inside) = quoted(rules, ends, from) {
             let scheme = rules.scheme.find(ends.rest(inside.start));
             inside.start + scheme.map_or(0, |s| s.end())..inside.end
@@ -245,7 +278,7 @@ fn header_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
         spans.push(span);
     }
     for found in rules.bearer.find_iter(ends.text) {
-        spans.push(value(rules, ends, found.end()));
+        spans.push(value(rules, ends, skip_markup(ends.text, found.end())));
     }
 }
 
@@ -266,6 +299,9 @@ fn shaped_spans(rules: &Rules, text: &str, spans: &mut Vec<Range<usize>>) {
             .map(|m| m.range()),
     );
     spans.extend(rules.jwt.find_iter(text).map(|m| m.range()));
+    for found in rules.slack.captures_iter(text) {
+        spans.extend(found.get(1).map(|path| path.range()));
+    }
     spans.extend(
         rules
             .run
@@ -301,8 +337,11 @@ pub(crate) fn mask(text: &str) -> anyhow::Result<String> {
         let Some(found) = text.get(shared.clone()) else {
             continue;
         };
-        let start = shared.end - found.trim_start_matches(SEPARATORS).len();
-        spans.push(start..shared.end);
+        let value = found.trim_start_matches(SEPARATORS);
+        // Emphasis that closes around a name is not a value: the own rules take the word after it.
+        if !value.chars().all(|c| matches!(c, '*' | '_' | '`')) {
+            spans.push(shared.end - value.len()..shared.end);
+        }
     }
     spans.retain(|span| span.start < span.end);
     spans.sort_by_key(|span| span.start);

@@ -37,6 +37,18 @@
 - [x] 4.1 `cargo clippy -- -D warnings`, the full Rust suite with `GIT_CONFIG_GLOBAL=/dev/null` and `rtk proxy cargo fmt --check`, through the batch wrapper
 - [x] 4.2 `npx tsc --noEmit`
 - [x] 4.3 `openspec validate transcript-search-fragments`
-- [ ] 4.4 Measure real transcripts with an ignored test that reads the folder from an environment variable. Print counts and seconds only: matches, withheld, masked, conversations. Never print text, paths or values. Run it with `days_back` 365.
-- [ ] 4.5 Compare the filters with `gitleaks` on invented samples in a temporary folder. Record which formats each one finds. Nergal does not call `gitleaks`.
+- [x] 4.4 Measure real transcripts with an ignored test that reads the folder from an environment variable. Print counts and seconds only: matches, withheld, masked, conversations. Never print text, paths or values. Run it with `days_back` 365.
+- [x] 4.5 Compare the filters with `gitleaks` on invented samples in a temporary folder. Record which formats each one finds. Nergal does not call `gitleaks`.
 - [ ] 4.6 Walk in an isolated profile with invented transcripts: run `nergal ctl search.global` on the transcript scope. Confirm fragments, masking, the project scope and `days_back`. Confirm that the window search panel shows the same hits as before. Never use the real profile.
+
+## 5. Review fixes
+
+- [x] 5.1 Test (Red): "Markdown and code forms of a named value are masked", "A Markdown label in prose loses one word", "Three asterisks already in a text cause no error"
+- [x] 5.2 Read Markdown and code marks around a name and its value
+- [x] 5.3 Test (Red): "Keys of more providers are masked", "A flag that ends in u after a digit is masked", "Invisible characters do not split a name from its value"
+- [x] 5.4 Add the provider prefixes to the mask and the detector, digits in a combined flag, and remove invisible characters
+- [x] 5.5 Test (Red): "A folder inside an archived workspace stays out", "A visible workspace inside an archived one is searched", "An archived workspace below the project stays out"
+- [x] 5.6 Drop the messages of archived workspaces by their `cwd`
+- [x] 5.7 Test (Red): "A line longer than 8 MB is skipped", "The time limit ends between two matches of one message", "The time limit ends between two messages of one record", "White space in the query is collapsed"
+- [x] 5.8 Bound the lines, check the time inside a message, find neighbour credentials by bisection, collapse the query and keep accented text on the fast path
+- [x] 5.9 Test (Red): "The skill names the transcript search", then name the transcript search in the installed skill

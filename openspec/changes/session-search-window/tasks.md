@@ -13,3 +13,8 @@
 - [x] 2.1 `cargo clippy -- -D warnings`, the full Rust suite with `GIT_CONFIG_GLOBAL=/dev/null` and `rtk proxy cargo fmt --check`, through the batch wrapper
 - [x] 2.2 `npx tsc --noEmit`
 - [x] 2.3 `openspec validate session-search-window`
+
+## 3. Review fixes
+
+- [x] 3.1 Test (Red): "The instructions name days_back"
+- [x] 3.2 Add the sentence to the server instructions

@@ -1540,3 +1540,7 @@ mod search_window_tool_tests;
 #[cfg(test)]
 #[path = "search_pointer_tests.rs"]
 mod search_pointer_tests;
+
+#[cfg(test)]
+#[path = "search_window_instruction_tests.rs"]
+mod search_window_instruction_tests;

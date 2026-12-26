@@ -25,3 +25,8 @@ The 9 scenario tests pass. `openspec validate`: valid (warning: long requirement
 ## Deviations
 
 - `search_sessions` also tells the agent that it does not read transcripts (second change).
+## Review fix round (base a753184e)
+
+- The server instructions name `days_back`, with a new locked test.
+- `full-test`: lib 5352 passed, 0 failed, 8 ignored; the integration binaries pass. `clippy --all-targets -- -D warnings` and `rtk proxy cargo fmt --check`: clean. `openspec validate`: valid. `scenario-trace.py`: 10/10. After the run one doc comment was removed. No TypeScript changed.
+- `work-gates.sh ca8af627`: Deps SKIP; 6a, 6b, 6c, 6d PASS; B5 security reviewer REQUIRED (10 lines); Red locks PASS (5 files).

@@ -14,6 +14,7 @@ const LONGEST_WORD: usize = "authorization".len();
 
 struct Rules {
     prefix: Regex,
+    slack: Regex,
     key_begin: Regex,
     key_end: Regex,
     run: Regex,
@@ -24,8 +25,9 @@ impl Rules {
     fn compile() -> Result<Self, regex::Error> {
         Ok(Self {
             prefix: Regex::new(
-                r"lin_api_|lin_oauth_|sk-|sk_live_|sk_test_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xoxa-|xoxb-|xoxp-|xoxr-|npm_|sbp_|AKIA|AIza|ya29\.|xsmtpsib-",
+                r"lin_api_|lin_oauth_|sk-|sk_live_|sk_test_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xoxa-|xoxb-|xoxp-|xoxr-|npm_|sbp_|AKIA|AIza|ya29\.|xsmtpsib-|dop_v1_|doo_v1_|dor_v1_|shpat_|shpca_|shppa_|shpss_|hvs\.[A-Za-z0-9_-]|SG\.[A-Za-z0-9_-]|rk_live_|rk_test_|AGE-SECRET-KEY-|pk_[0-9]+_[A-Za-z0-9]|hf_[A-Za-z0-9]{20}|pypi-[A-Za-z0-9_-]{20}",
             )?,
+            slack: Regex::new(r"hooks\.slack\.com/services/[A-Za-z0-9_-]")?,
             key_begin: Regex::new(r"-----BEGIN[^-]*PRIVATE KEY[^-]*-----")?,
             key_end: Regex::new(r"-----END[^-]*-----")?,
             run: Regex::new(r"[A-Za-z0-9_+=-]{20,}")?,
@@ -70,6 +72,7 @@ pub(crate) fn inspect(text: &str) -> anyhow::Result<Vec<Range<usize>>> {
         .as_ref()
         .map_err(|_| anyhow!("the credential detector is not available"))?;
     let mut found: Vec<Range<usize>> = Vec::new();
+    found.extend(rules.slack.find_iter(text).map(|m| m.range()));
     found.extend(
         rules
             .prefix
@@ -121,3 +124,7 @@ pub(crate) fn inspect(text: &str) -> anyhow::Result<Vec<Range<usize>>> {
     }
     Ok(words)
 }
+
+#[cfg(test)]
+#[path = "transcript_detector_prefix_tests.rs"]
+mod prefix_tests;

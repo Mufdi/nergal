@@ -167,3 +167,7 @@ mod content_tests;
 #[cfg(test)]
 #[path = "agent_skill_guide_tests.rs"]
 mod guide_tests;
+
+#[cfg(test)]
+#[path = "agent_skill_transcript_tests.rs"]
+mod transcript_tests;

@@ -5,7 +5,6 @@ import {
   activeTabAtom,
   activeTabsAtom,
   activePanelViewAtom,
-  setDirtyAction,
   setTabPathAction,
   tabOpenedSignalAtom,
   filePickerOpenAtom,
@@ -26,7 +25,7 @@ import { PlanListView } from "@/components/panel/PlanListView";
 // PlanSidebar will be replaced by annotations drawer in the plan panel
 import { FileListView } from "@/components/panel/FileListView";
 import { SpecListView } from "@/components/panel/SpecListView";
-import { SpecPanel } from "@/components/spec/SpecPanel";
+import { SpecContentWrapper } from "@/components/spec/SpecContentWrapper";
 import { GitPanel } from "@/components/git/GitPanel";
 import { FileBrowser } from "@/components/files/FileBrowser";
 import { ObsidianNoteView } from "@/components/obsidian/ObsidianNoteView";
@@ -548,21 +547,6 @@ export function BrowserDockSlot() {
 
 function PlanContentWrapper({ path }: { tabId: string; path: string }) {
   return <PlanPanel path={path} />;
-}
-
-
-function SpecContentWrapper({ tabId, changeName, initialSpecPath }: { tabId: string; changeName: string; initialSpecPath?: string }) {
-  const setDirty = useSetAtom(setDirtyAction);
-  // Reading the active session here (instead of taking it as a prop baked at
-  // tab-open time) makes the spec list+content follow worktree switches, so a
-  // tab opened in worktree A re-resolves through worktree B when the user
-  // switches sessions (BUG-03 strict intent).
-  const sessionId = useAtomValue(activeSessionIdAtom);
-  const handleDirtyChange = useCallback((dirty: boolean) => {
-    setDirty({ tabId, dirty });
-  }, [tabId, setDirty]);
-  if (!sessionId) return <PlaceholderView label="No active session" />;
-  return <SpecPanel changeName={changeName} sessionId={sessionId} initialSpecPath={initialSpecPath} onDirtyChange={handleDirtyChange} />;
 }
 
 

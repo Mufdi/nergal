@@ -5,7 +5,12 @@ import { focusZoneAtom } from "@/stores/shortcuts";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { currentSpecArtifactAtom, specSubTabMapAtom } from "@/stores/rightPanel";
+import {
+  activeTabsAtom,
+  currentSpecArtifactAtom,
+  setTabSubTabAction,
+  specSubTabMapAtom,
+} from "@/stores/rightPanel";
 import {
   activeAnnotationsAtom,
   addAnnotationAtom,
@@ -14,6 +19,7 @@ import {
   clearAnnotationsAtom,
   serializeSpecAnnotations,
   specAnnotationMapAtom,
+  specCommentDraftMapAtom,
   type AnnotationType,
 } from "@/stores/annotations";
 import { toastsAtom } from "@/stores/toast";
@@ -22,7 +28,7 @@ import { MarkdownView } from "@/components/plan/MarkdownView";
 import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownView";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
-import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
+import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Route, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
 
 interface SpecEntry {
   name: string;
@@ -33,7 +39,7 @@ interface OpenSpecChange {
   name: string;
   status: string;
   created: string;
-  artifacts: string[];
+  tabs: string[];
   specs: SpecEntry[];
 }
 
@@ -42,6 +48,7 @@ const ARTIFACT_ICONS: Record<string, typeof FileText> = {
   design: Pencil,
   tasks: CheckSquare,
   implementation: Wrench,
+  plan: Route,
   specs: ClipboardList,
 };
 
@@ -61,25 +68,37 @@ function formatDate(dateStr: string): string {
 }
 
 interface SpecPanelProps {
+  tabId: string;
   changeName: string;
   sessionId: string;
   initialSpecPath?: string;
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChange }: SpecPanelProps) {
+export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDirtyChange }: SpecPanelProps) {
   const isMaster = changeName === "_master";
   const specSubTabMap = useAtomValue(specSubTabMapAtom);
   const setSpecSubTabMap = useSetAtom(specSubTabMapAtom);
-  const defaultTab = isMaster || initialSpecPath ? "specs" : "proposal";
-  const activeTab = specSubTabMap[changeName] ?? defaultTab;
-  const setActiveTab = useCallback((tab: string) => {
-    setSpecSubTabMap((prev) => ({ ...prev, [changeName]: tab }));
-  }, [changeName, setSpecSubTabMap]);
+  const singleSpec = initialSpecPath !== undefined;
+  const panelTabs = useAtomValue(activeTabsAtom);
+  const setTabSubTab = useSetAtom(setTabSubTabAction);
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [change, setChange] = useState<OpenSpecChange | null>(null);
+  const [listSettled, setListSettled] = useState(false);
+  const tabKeys = change?.tabs ?? [];
+  const chosenTab = singleSpec
+    ? (panelTabs.find((t) => t.id === tabId)?.data?.subTab as string | undefined)
+    : specSubTabMap[changeName];
+  const defaultTab = isMaster || singleSpec ? "specs" : (tabKeys[0] ?? "proposal");
+  const activeTab = chosenTab !== undefined && (tabKeys.length === 0 || tabKeys.includes(chosenTab))
+    ? chosenTab
+    : defaultTab;
+  const setActiveTab = useCallback((tab: string) => {
+    if (singleSpec) setTabSubTab({ tabId, subTab: tab });
+    else setSpecSubTabMap((prev) => ({ ...prev, [changeName]: tab }));
+  }, [singleSpec, tabId, changeName, setTabSubTab, setSpecSubTabMap]);
   const [activeSpec, setActiveSpec] = useState<string | null>(initialSpecPath ?? null);
 
   const setCurrentSpecArtifact = useSetAtom(currentSpecArtifactAtom);
@@ -93,7 +112,10 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
   const setSpecAnnotationMap = useSetAtom(specAnnotationMapAtom);
   const addToast = useSetAtom(toastsAtom);
   const [showGlobalInput, setShowGlobalInput] = useState(false);
-  const [globalComment, setGlobalComment] = useState("");
+  const [commentDrafts, setCommentDrafts] = useAtom(specCommentDraftMapAtom);
+  const globalComment = commentDrafts[sessionId]?.[changeName] ?? "";
+  const setGlobalComment = (text: string) =>
+    setCommentDrafts((prev) => ({ ...prev, [sessionId]: { ...prev[sessionId], [changeName]: text } }));
   const globalInputRef = useRef<HTMLTextAreaElement>(null);
 
   // Annotation counts per spec_key across the whole change (or master)
@@ -105,22 +127,15 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
 
   useEffect(() => {
     invoke<OpenSpecChange[]>("list_openspec_changes", { sessionId })
-      .then((changes) => {
-        const found = changes.find((c) => c.name === changeName);
-        if (found) {
-          setChange(found);
-          // If current tab doesn't exist in artifacts, switch to first available
-          if (found.artifacts.length > 0 && !found.artifacts.includes(activeTab) && activeTab !== "specs") {
-            setActiveTab(found.artifacts[0]);
-          }
-        }
-      })
-      .catch(() => {});
+      .then((changes) => setChange(changes.find((c) => c.name === changeName) ?? null))
+      .catch(() => setChange(null))
+      .finally(() => setListSettled(true));
   }, [changeName, sessionId]);
 
-  const currentArtifactPath = activeTab === "specs"
-    ? activeSpec
-    : `${activeTab}.md`;
+  // Null until the list confirms the change, so no tab is read from a guess.
+  const currentArtifactPath = !change
+    ? null
+    : activeTab === "specs" ? activeSpec : `${activeTab}.md`;
 
   const specScopeKey = currentArtifactPath ? `${changeName}/${currentArtifactPath}` : null;
   const isAnnotatingThis =
@@ -364,33 +379,35 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
     addToast({ message: "Cleared", description: "All annotations removed", type: "info" });
   }
 
-  const loadArtifact = useCallback((path: string) => {
+  const waitingForChange = !change;
+  useEffect(() => {
+    if (!currentArtifactPath) {
+      setContent("");
+      setError(null);
+      setLoading(waitingForChange);
+      return;
+    }
+    let replaced = false;
     setLoading(true);
     setError(null);
     invoke<string>("read_openspec_artifact", {
       sessionId,
       changeName,
-      artifactPath: path,
+      artifactPath: currentArtifactPath,
     })
       .then((text) => {
-        setContent(text);
+        if (!replaced) setContent(text);
       })
-      .catch((err: unknown) => setError(String(err)))
-      .finally(() => setLoading(false));
-  }, [sessionId, changeName]);
-
-  useEffect(() => {
-    if (activeTab === "specs") {
-      if (activeSpec) {
-        loadArtifact(activeSpec);
-      } else {
-        setContent("");
-        setLoading(false);
-      }
-    } else {
-      loadArtifact(`${activeTab}.md`);
-    }
-  }, [activeTab, activeSpec, loadArtifact]);
+      .catch((err: unknown) => {
+        if (!replaced) setError(String(err));
+      })
+      .finally(() => {
+        if (!replaced) setLoading(false);
+      });
+    return () => {
+      replaced = true;
+    };
+  }, [sessionId, changeName, currentArtifactPath, waitingForChange]);
 
   function handleSpecClick(specPath: string) {
     setActiveSpec(specPath);
@@ -405,21 +422,10 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
 
   function handleTabSwitch(key: string) {
     setActiveTab(key);
-    if (key !== "specs") setActiveSpec(null);
+    if (key !== "specs" && !singleSpec) setActiveSpec(null);
   }
 
-  // Build tabs dynamically from artifacts + specs
-  const tabs: { key: string; label: string; icon: typeof FileText }[] = [];
-  if (!isMaster && change) {
-    for (const artifact of change.artifacts) {
-      tabs.push({ key: artifact, label: artifactLabel(artifact), icon: artifactIcon(artifact) });
-    }
-    if (change.specs.length > 0) {
-      tabs.push({ key: "specs", label: "Specs", icon: ClipboardList });
-    }
-  } else if (isMaster) {
-    tabs.push({ key: "specs", label: "Specs", icon: ClipboardList });
-  }
+  const tabs = tabKeys.map((key) => ({ key, label: artifactLabel(key), icon: artifactIcon(key) }));
 
   const displayName = isMaster ? "Consolidated Specs" : changeName;
   const showingContent = activeTab !== "specs" || activeSpec !== null;
@@ -430,7 +436,7 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
       const active = document.activeElement;
       if (active?.tagName === "INPUT" || active?.tagName === "TEXTAREA") return;
 
-      if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && activeSpec) {
+      if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && activeTab === "specs" && activeSpec) {
         e.preventDefault();
         handleBackToSpecs();
         return;
@@ -655,20 +661,19 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
 
       {/* Content */}
       <div className="flex-1 overflow-hidden">
-        {activeTab === "specs" && !activeSpec ? (
+        {!change && listSettled ? (
+          <NotFound />
+        ) : change && activeTab === "specs" && !activeSpec ? (
           <div className="h-full overflow-y-auto">
-            <SpecsList specs={change?.specs ?? []} onSelect={handleSpecClick} />
+            <SpecsList specs={change.specs} onSelect={handleSpecClick} />
           </div>
-        ) : loading ? (
+        ) : !change || loading ? (
           <div className="flex h-32 flex-col items-center justify-center gap-2 px-6">
             <ProgressBar className="max-w-32" />
             <span className="text-[11px] text-muted-foreground">Loading...</span>
           </div>
         ) : error ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-2">
-            <span className="text-[11px] text-red-400">File not found</span>
-            <span className="text-[10px] text-muted-foreground">This change may have been moved or archived.</span>
-          </div>
+          <NotFound />
         ) : (
           <div className="h-full overflow-y-auto">
             {activeTab === "specs" && activeSpec && showingContent && (
@@ -694,6 +699,15 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
       </div>
     </div>
     </TooltipProvider>
+  );
+}
+
+function NotFound() {
+  return (
+    <div className="flex h-32 flex-col items-center justify-center gap-2">
+      <span className="text-[11px] text-red-400">File not found</span>
+      <span className="text-[10px] text-muted-foreground">This change may have been moved or archived.</span>
+    </div>
   );
 }
 

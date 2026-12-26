@@ -35,6 +35,9 @@ export const annotationMapAtom = sessionScopedMapAtom<Annotation[]>();
 // Keyed by specPath, not sessionId — plain atom (out of the session-prune registry).
 export const specAnnotationMapAtom = atom<Record<string, Annotation[]>>({});
 
+/// Unsent global comments, per session and change: a session switch remounts the spec panel.
+export const specCommentDraftMapAtom = sessionScopedMapAtom<Record<string, string>>();
+
 function resolveScope(get: Getter): AnnotationScope | null {
   const explicit = get(annotationScopeAtom);
   if (explicit) return explicit;

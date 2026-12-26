@@ -44,6 +44,8 @@ Read `plan.md` first.
 - [x] 7.1 Test (Red): "A part sent by the built-in tool is not the page", "Enter previews after the mouse opened a link"
 - [x] 7.2 Take the built-in `path` as the page only when it was served as `index.html`; give the focus back after "Open"
 - [x] 7.3 Reuse the last listing for a preview, so a long conversation is not scanned twice; guard `O` while a leader chord waits
+- [x] 7.4 Test (Red): "A page that multiplies its drawing is not previewed"
+- [x] 7.5 Measure the SVG references of a page and refuse it past the limit, before a frame exists
 
 ## 8. Verification
 

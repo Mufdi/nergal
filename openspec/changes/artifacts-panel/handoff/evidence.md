@@ -68,3 +68,7 @@ PASS_WITH_NOTES, 0 Important. Gate 4 (insecure defaults): PASS. The one nit, a p
 | 2. Red locks | PASS | 5 locked file(s), 0 edited by a later change |
 
 Scenario trace 28/28, plan gate PASS, validate OK.
+
+## The slow page becomes a refusal
+
+The probe page of SEC1-1 used 15 GB and the system stopped its process, so the first verdict (accepted) was too weak: one preview could take the memory of every other program. The preview now measures the page and refuses it before a frame exists (`previewWeight.ts`, tasks 7.4 and 7.5). The locked `ArtifactsPanel.test.tsx` gained one test, no assertion changed, and it is relocked. `src/components/artifacts`: 25 tests pass; `tsc --noEmit` clean.

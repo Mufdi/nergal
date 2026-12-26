@@ -168,6 +168,16 @@ The preview SHALL show the page without any permission: no scripts, forms, popup
 - **AND** the policy around the inner frame is `default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src 'none'`
 - **AND** the inner frame receives the page text unchanged
 
+### Requirement: A page that multiplies its drawing is refused
+
+A page SHALL NOT be drawn when its SVG references add up to more than 20,000 elements, counting what a reference draws through other references. A page with an SVG image that holds a reference SHALL be refused too. The panel SHALL show "This page is too heavy to preview." and keep the link and the way back.
+
+#### Scenario: A page that multiplies its drawing is not previewed
+
+- **GIVEN** entry `A`, whose page has nine SVG groups and each one draws the previous group ten times
+- **WHEN** the user previews `A`
+- **THEN** no page is drawn and the panel shows "This page is too heavy to preview."; `Escape` returns to the list
+
 ### Requirement: The panel is reachable and keyboard driven
 
 The top bar and the command palette SHALL open the panel. The panel SHALL move with `ArrowUp` and `ArrowDown`, preview with `Enter`, return with `Escape` and open the link with `O`. It SHALL take keyboard focus only when the user opened it. The keys SHALL keep working after the mouse used the preview.

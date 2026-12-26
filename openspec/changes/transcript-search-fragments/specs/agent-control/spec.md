@@ -378,9 +378,9 @@ In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: i
 
 #### Scenario: A scheme in backticks does not end the header
 
-- **GIVEN** V is `hunter` joined to `Zebra9`, and the messages ``Authorization: `Bearer` V then deploy``, ``Authorization: `ApiKey` V then deploy``, ``**Authorization:** `Bearer` V then deploy`` and ``- `Authorization`: `Basic` `V` then deploy``
+- **GIVEN** V is `hunter` joined to `Zebra9`, and the messages ``Authorization: `Bearer` V then deploy``, ``Authorization: `ApiKey` V then deploy``, ``**Authorization:** `Bearer` V then deploy``, ``- `Authorization`: `Basic` `V` then deploy`` and ``curl -H "Authorization: `echo Bearer` V" h then deploy``
 - **WHEN** an agent searches for `then deploy`, and then for `hunter`
-- **THEN** the first answer holds 4 fragments, and none holds `hunter`
+- **THEN** the first answer holds 5 fragments, and none holds `hunter`
 - **AND** the second returns no result
 
 #### Scenario: A Markdown label in prose loses one word

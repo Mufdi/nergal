@@ -124,7 +124,7 @@ interface Entry {
   atlas: FontAtlas;
   metrics: FontMetrics;
   /// Size the metrics were measured at; a start that outlives a size change compares it.
-  fontSize: number;
+  fontGeneration: number;
   cols: number;
   rows: number;
   /// Last geometry requested, recorded before the invoke so overlapping resizes resolving out
@@ -247,6 +247,8 @@ void syncDefaultColors();
 let reducedMotion: MediaQueryList | undefined;
 
 let cellWidthCache: { dpr: number; width: number } | null = null;
+// A terminal builds its atlas before its spawn resolves, so a font that changes in between misses it.
+let fontGeneration = 0;
 
 function blinkShouldRun(entry: Entry): boolean {
   return blinkAllowed({
@@ -339,32 +341,47 @@ if (typeof document !== "undefined") {
     }
   };
 
-  // Canvas ctx.font never triggers a webfont load, so icon glyphs rasterized
-  // before the symbols face is ready would stay as tofu in the cached atlas.
-  // The probe must be a Private Use Area glyph: the face's unicode-range
-  // excludes the default probe (a space), which would resolve without loading.
-  if (typeof document.fonts !== "undefined") {
-    document.fonts
-      .load(`${TERM_FONT.size}px "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0")
-      .then(() => {
-        const dpr = window.devicePixelRatio || 1;
-        for (const entry of entries.values()) {
-          const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
-          const resized =
-            metrics.cellWidth !== entry.metrics.cellWidth ||
-            metrics.cellHeight !== entry.metrics.cellHeight;
-          entry.metrics = metrics;
-          entry.atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
-          if (resized) fit(entry);
-          paintAll(entry);
-        }
-      })
-      .catch((err: unknown) => console.error("symbols font load failed", err));
-  }
+  // Canvas ctx.font never triggers a webfont load, so glyphs rasterized before
+  // their face is ready stay wrong in the cached atlas.
+  const reloadAtlases = (): void => {
+    fontGeneration += 1;
+    cellWidthCache = null;
+    for (const entry of entries.values()) {
+      const { cellWidth, cellHeight } = entry.metrics;
+      rebuildFont(entry);
+      if (entry.metrics.cellWidth !== cellWidth || entry.metrics.cellHeight !== cellHeight) {
+        fit(entry);
+      }
+      paintAll(entry);
+    }
+  };
+
+  // Each font is split into faces by unicode-range, and load() only fetches the
+  // ones its sample text touches: the default sample (a space) reaches neither
+  // the Private Use Area icons nor the box-drawing and arrow faces.
+  const terminalFaces = (): [font: string, sample: string][] => [
+    [`${TERM_FONT.size}px "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0"],
+    [`${TERM_FONT.size}px ${TERM_FONT.family}`, "a\u2500\u2192"],
+  ];
+  let loadedFamily = "";
+  const loadTerminalFaces = (): void => {
+    if (typeof document.fonts === "undefined") return;
+    loadedFamily = TERM_FONT.family;
+    void Promise.allSettled(
+      terminalFaces().map(([font, sample]) => document.fonts.load(font, sample)),
+    ).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") console.error("terminal font load failed", result.reason);
+      }
+      reloadAtlases();
+    });
+  };
+  loadTerminalFaces();
 
   TERM_FONT.size = appStore.get(terminalFontSizeAtom);
   appStore.sub(terminalFontSizeAtom, () => {
     TERM_FONT.size = appStore.get(terminalFontSizeAtom);
+    fontGeneration += 1;
     cellWidthCache = null;
     // Off-screen terminals too: a closed quake is reopened without a fit.
     for (const entry of entries.values()) {
@@ -378,13 +395,15 @@ if (typeof document !== "undefined") {
     restyleTerminals();
     // Self-hosted web fonts (e.g. Ioskeley Mono Term) load lazily via
     // `font-display: swap`, so the first switch to such a family measures the
-    // fallback and rasterizes the atlas with the wrong glyphs. Once the real
-    // face finishes loading, re-run so metrics + atlas pick it up.
-    if (typeof document.fonts !== "undefined") {
-      const probe = TERM_FONT.size + "px " + TERM_FONT.family;
-      if (!document.fonts.check(probe)) {
-        document.fonts.load(probe).then(restyleTerminals).catch(() => {});
-      }
+    // fallback and rasterizes the atlas with the wrong glyphs. The observer also
+    // fires on same-value writes, which a colour picker drag repeats: a rebuild
+    // of every atlas there would stall the app.
+    if (typeof document.fonts === "undefined") return;
+    if (
+      TERM_FONT.family !== loadedFamily ||
+      terminalFaces().some(([font, sample]) => !document.fonts.check(font, sample))
+    ) {
+      loadTerminalFaces();
     }
   });
   observer.observe(document.documentElement, {
@@ -593,7 +612,7 @@ function rebuildFont(entry: Entry): void {
   const dpr = window.devicePixelRatio || 1;
   entry.metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
   entry.atlas = new FontAtlas(entry.metrics, TERM_FONT.family, TERM_FONT.size, dpr);
-  entry.fontSize = TERM_FONT.size;
+  entry.fontGeneration = fontGeneration;
 }
 
 export function cellCssWidth(): number {
@@ -765,6 +784,7 @@ async function showTerminal(opts: {
         const dpr = window.devicePixelRatio || 1;
         const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
         const atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
+        const atlasGeneration = fontGeneration;
 
         const { cols, rows, centered } = computeLayout(container, metrics, region);
         container.style.justifyContent = centered ? "center" : "";
@@ -817,7 +837,7 @@ async function showTerminal(opts: {
           ctx,
           atlas,
           metrics,
-          fontSize: TERM_FONT.size,
+          fontGeneration: atlasGeneration,
           cols,
           rows,
           lastRequested: null,
@@ -903,7 +923,7 @@ async function showTerminal(opts: {
         }
         // The pane may differ in size from the one the spawn measured; the resize
         // dedups when nothing changed.
-        if (entry.fontSize !== TERM_FONT.size) rebuildFont(entry);
+        if (entry.fontGeneration !== fontGeneration) rebuildFont(entry);
         fit(entry);
         paintAll(entry);
         failureToasted.delete(key);

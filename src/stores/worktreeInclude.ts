@@ -1,5 +1,5 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import type { Store } from "jotai/vanilla/store";
+import type { Store } from "jotai/vanilla";
 import { listen } from "@/lib/tauri";
 import { toastsAtom } from "./toast";
 

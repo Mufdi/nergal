@@ -4,7 +4,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource-variable/source-serif-4";
+@import "@fontsource-variable/source-serif-4/opsz.css";
 @import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/doto";
 @import "@fontsource/space-mono/400.css";
@@ -998,6 +998,8 @@ body,
 /* ── Plan annotation ── */
 .annotatable-plan {
   font-family: var(--theme-font-markdown);
+  /* The browser narrows the cut as the text grows; 14 keeps one drawing at every size. */
+  font-variation-settings: "opsz" 14;
 }
 
 .annotatable-plan.annotation-mode-active {
@@ -1084,6 +1086,7 @@ body,
   font-weight: 600 !important;
   border-radius: 2px;
   padding: 0 1px;
+  cursor: inherit;
 }
 
 

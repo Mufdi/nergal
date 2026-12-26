@@ -220,6 +220,10 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
     pinpointTargetRef.current = target;
 
     const source = highlighterRef.current.fromRange(range);
+    if (!source) {
+      closeToolbar();
+      return;
+    }
     cleanWhitespaceMarks();
     setTimeout(cleanWhitespaceMarks, 100);
     setTimeout(cleanWhitespaceMarks, 300);
@@ -241,7 +245,7 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
       mode: "pinpoint",
       flipped: isFlipped,
     });
-  }, []);
+  }, [closeToolbar]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -297,9 +301,9 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
     if (!highlighter || !annotationsEnabled) return;
     if (!annotationMode) return;
 
-    const stop = highlighter.run();
-    return () => stop?.();
-  }, [annotationMode, annotationsEnabled]);
+    highlighter.run();
+    return () => highlighter.stop();
+  }, [annotationMode, annotationsEnabled, content]);
 
   useEffect(() => {
     const container = containerRef.current;

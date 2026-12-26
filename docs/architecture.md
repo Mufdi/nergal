@@ -17,8 +17,8 @@ Tauri 2 backend ↔ React 19 frontend over an IPC bridge. The agent CLI runs in 
 - **bitflags** + **async-trait** + **dashmap** + **parking_lot** — agent registry
 
 ### Frontend (React in WebView)
-- **React 19** + **TypeScript 5.9**
-- **Vite 7** + **pnpm 10**
+- **React 19** + **TypeScript 7**
+- **Vite 8** + **pnpm 10**
 - **Jotai** — atomic state; shared `appStore` in `stores/jotaiStore.ts` so React Provider and imperative handlers see the same store
 - **TailwindCSS 4** + **shadcn/ui** + **@base-ui/react** primitives
 - **CodeMirror 6** — file editor + conflict-resolution merged pane

@@ -40,9 +40,9 @@
 
 - [x] 7.1 `cargo clippy -- -D warnings`, `cargo test` with `GIT_CONFIG_GLOBAL=/dev/null`, `cargo fmt --check` (through the batch cargo wrapper)
 - [x] 7.2 `npx tsc --noEmit` and `npx vitest run`
-- [ ] 7.3 Walk, isolated profile: two free shells with a running counter and one quake ad hoc shell; kill the main window's web process of that instance only; both panes and the quake tab show the same processes, and the notice appears
-- [ ] 7.4 Walk: narrow the window so one shell does not fit; repeat; the notice counts it and Open Shell Pane shows it after a pane closes
-- [ ] 7.5 Walk: restart the app; no free shell returns and no notice shows
+- [x] 7.3 Walk, isolated profile: two free shells with a running counter and one quake ad hoc shell; kill the main window's web process of that instance only; both panes and the quake tab show the same processes, and the notice appears
+- [x] 7.4 Walk: narrow the window so one shell does not fit; repeat; the notice counts it and Open Shell Pane shows it after a pane closes
+- [x] 7.5 Walk: restart the app; no free shell returns and no notice shows
 
 ## 8. Review round 1
 

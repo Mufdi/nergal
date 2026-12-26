@@ -9,7 +9,8 @@
   - Alternative: scripts, fonts or media on. Lost: the frames inherit the window policy (`src-tauri/tauri.conf.json:15`, pinned by `src-tauri/src/csp_tests.rs:8-17`), and widening it weakens the main window.
   - Cost: the preview header says `Scripts, fonts, media and remote content are off. Open the link for the live page.`
   - Accepted limit: a `dns-prefetch` hint was not tested. The page author is the user's agent, which already has network access.
-  - Accepted limit: a page built to be very slow to draw (nested SVG `<use>`, no script needed) freezes the window while its preview is open and can use up the memory of the machine (15 GB in the probe), because the frames share the web process of the main window. No data leaks and the preview never reopens by itself. A web process per preview costs more than this case is worth.
+  - A 1.5 KB page of nested SVG `<use>` used 15 GB in the security probe, and the frames share the web process of the main window. `src/components/artifacts/previewWeight.ts` measures what the references draw and refuses the page before a frame exists. The limit is 20,000 elements: 100,000 blocked the window for 4 s. Alternatives: a web process per preview (too large for this change), or removing every `<use>` (breaks icon sprites).
+  - Accepted limit: other ways to make a page slow to draw, such as heavy CSS effects or an animated reference, are not measured.
 - **The backend parses the transcript on demand.** Alternative: a tailer or a DB index. Lost: more state for a list that is read when the panel is open.
 - **Read the whole continuation chain.** Alternative: only the resolved transcript. Lost: a background copy holds part of the history and its own `subagents/`.
 - **The list reply names the stored conversation id.** The panel closes the preview only when that id changes. Alternative: close on `session_start`. Lost: a nested `claude -p` or a compaction also sends it.

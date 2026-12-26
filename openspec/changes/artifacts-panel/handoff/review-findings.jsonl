@@ -16,3 +16,4 @@
 {"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-26T12:06:42", "severity": "nit", "title": "[Nit, low] `src/components/artifacts/ArtifactsPanel.tsx:301`: a previewed page can freeze the whole Nergal window."}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-26T12:06:42", "verdict": "PASS", "findings": 1}
 {"type": "verdict", "id": "SEC1-1", "verdict": "accepted", "note": "recorded in plan.md", "commit": "", "at": "2026-12-26T12:06:42"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "", "at": "2026-12-26T12:25:24"}

@@ -219,6 +219,24 @@ describe("open and keyboard", () => {
 });
 
 describe("preview safety", () => {
+  it("A page that multiplies its drawing is not previewed", async () => {
+    const groups = Array.from(
+      { length: 9 },
+      (_, i) => `<g id="g${i + 1}">${`<use href="#g${i}"/>`.repeat(10)}</g>`,
+    ).join("");
+    const world = await createArtifactsWorld({
+      list: () => listing("c1", artifact("A")),
+      read: () => Promise.resolve(`<svg><g id="g0"><path/></g>${groups}</svg>`),
+    });
+
+    await world.keys("{Enter}");
+    expect(world.frame()).toBeNull();
+    expect(screen.queryByText("This page is too heavy to preview.")).not.toBeNull();
+
+    await world.keys("{Escape}");
+    expect(screen.queryByText("Title A")).not.toBeNull();
+  });
+
   it("Active content is neutralised", async () => {
     const page = [
       "<script>alert(1)</script>",

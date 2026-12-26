@@ -13,6 +13,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
 import { activeSessionAtom } from "@/stores/workspace";
 import { previewDocument } from "./previewDocument";
+import { tooHeavyToPreview } from "./previewWeight";
 
 interface ArtifactEntry {
   id: string;
@@ -31,8 +32,8 @@ interface ArtifactList {
 interface Preview {
   entry: ArtifactEntry;
   conversation: string | null;
-  page: string | null;
-  failed: boolean;
+  document: string | null;
+  error: string | null;
 }
 
 const RELOAD_EVENTS = ["stop", "subagent_stop", "session_start"];
@@ -175,16 +176,22 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
     const request = ++previewRequest.current;
     rememberedId.current = entry.id;
     keepKeyboard();
-    setPreview({ entry, conversation: conversationRef.current, page: null, failed: false });
-    const settle = (result: Pick<Preview, "page" | "failed">) => {
+    setPreview({ entry, conversation: conversationRef.current, document: null, error: null });
+    const settle = (result: Pick<Preview, "document" | "error">) => {
       if (request !== previewRequest.current) return;
       setPreview((current) => current && { ...current, ...result });
     };
     invoke<string>("read_published_artifact", { sessionId, artifactId: entry.id })
-      .then((page) => settle({ page, failed: false }))
+      .then((page) =>
+        settle(
+          tooHeavyToPreview(page)
+            ? { document: null, error: "This page is too heavy to preview." }
+            : { document: previewDocument(page), error: null },
+        ),
+      )
       .catch((err) => {
         console.error("[artifacts] read failed:", err);
-        settle({ page: null, failed: true });
+        settle({ document: null, error: "Could not read this page." });
       });
   }
 
@@ -274,7 +281,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
     );
   }
 
-  function renderPreview({ entry, page, failed }: Preview) {
+  function renderPreview({ entry, document: page, error }: Preview) {
     return (
       <>
         <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border px-2">
@@ -292,8 +299,8 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
         <p className="shrink-0 border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
           Scripts, fonts, media and remote content are off. Open the link for the live page.
         </p>
-        {failed ? (
-          <Message text="Could not read this page." />
+        {error ? (
+          <Message text={error} />
         ) : page === null ? (
           <Loading />
         ) : (
@@ -301,7 +308,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
             <iframe
               title={entry.title}
               sandbox=""
-              srcDoc={previewDocument(page)}
+              srcDoc={page}
               className="h-full w-full border-0 bg-white"
               // A focused frame swallows every key, so leaving it hands the keyboard back.
               onMouseLeave={(e) => {

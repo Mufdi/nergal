@@ -26,9 +26,16 @@ The system SHALL remove an archived workspace from the workspace list. It SHALL 
 - **THEN** the workspace list is `w3`, `w1`
 - **AND** `w2` stays archived
 
+#### Scenario: A restart with the archived folder missing keeps the worktree links
+
+- **GIVEN** `s1` of archived `w1` and `s2` of visible `w2` each have a worktree, and neither folder is there
+- **WHEN** the app starts
+- **THEN** the startup check resets `s2` only
+- **AND** `s1` keeps its worktree link
+
 ### Requirement: Archive warns before it closes running sessions
 
-The system SHALL offer an "Archive workspace" action on the workspace row. A session is running when its terminal process is alive. With running sessions, the system SHALL ask before it archives. Enter SHALL NOT confirm that dialog. After the archive, the system SHALL close every terminal, tab and pane of the workspace.
+The system SHALL offer an "Archive workspace" action on the workspace row. A session is running when its agent terminal or one of its shells is alive. With running sessions, the system SHALL ask before it archives. Enter SHALL NOT confirm that dialog. After the archive, the system SHALL close every terminal, tab and pane of the workspace.
 
 #### Scenario: A workspace without running sessions archives at once
 
@@ -44,6 +51,12 @@ The system SHALL offer an "Archive workspace" action on the workspace row. A ses
 - **THEN** a dialog titled "Archive workspace?" names `api`, `fix` and `docs`
 - **AND** it says "Archiving closes these sessions. You can resume them after you restore the workspace."
 - **AND** pressing Enter does not confirm it
+
+#### Scenario: A session with only a live shell counts as running
+
+- **GIVEN** `w1` with session `fix`, whose agent ended and whose shell is open, and session `docs`, which is not running
+- **WHEN** the user picks "Archive workspace"
+- **THEN** the dialog names `fix` and not `docs`
 
 #### Scenario: Cancel keeps the workspace and its sessions
 
@@ -74,7 +87,7 @@ The system SHALL offer an "Archive workspace" action on the workspace row. A ses
 
 ### Requirement: The Archived section lists and restores
 
-The sidebar SHALL end with an "Archived" section when at least one workspace is archived. The section SHALL start collapsed. Each row SHALL restore its workspace. A failed restore SHALL change nothing and show an error.
+The sidebar SHALL end with an "Archived" section when at least one workspace is archived. The section SHALL start collapsed. Each row SHALL restore its workspace, at the end of the workspace list. A failed load of the list SHALL show an error. A failed restore SHALL change nothing and show an error.
 
 #### Scenario: The section starts collapsed
 
@@ -96,6 +109,18 @@ The sidebar SHALL end with an "Archived" section when at least one workspace is 
 - **THEN** the workspace list holds `api` with `fix`
 - **AND** the "Archived" section is gone
 
+#### Scenario: A restored workspace goes last
+
+- **GIVEN** workspaces `a`, `b`, `c` in that order, and `a` is archived
+- **WHEN** the user restores `a`
+- **THEN** the workspace list is `b`, `c`, `a`, also after a restart
+
+#### Scenario: A failed load of the archived list is reported
+
+- **GIVEN** reading the archived workspaces fails with `database is locked`
+- **WHEN** the app starts
+- **THEN** an error toast "Could not load archived workspaces" shows `database is locked`
+
 #### Scenario: Restore keeps the mark of a worktree that waits for its delete
 
 - **GIVEN** `api` is archived and the worktree folder of its session `fix` lost its `.git` entry
@@ -111,7 +136,7 @@ The sidebar SHALL end with an "Archived" section when at least one workspace is 
 
 ### Requirement: Other agents cannot see or reach an archived workspace
 
-Agent tools SHALL answer for an archived workspace or session as for an unknown id. Agent control SHALL answer `unknown_session` or `unknown_workspace` for an archived `session_id` or `workspace_id`, and as for an unknown id for any other argument. Neither SHALL list it.
+Agent tools SHALL answer for an archived workspace or session as for an unknown id. Agent control SHALL answer `unknown_session` or `unknown_workspace` for an archived `session_id` or `workspace_id`, and as for an unknown id for any other argument. Neither SHALL list it. Agent control SHALL treat a message thread with an archived session as one that does not exist. The log of agent commands keeps its older entries, and notes on specs are not tied to a workspace, so agents can still read the log, and read and write those notes. An agent keeps the threads it took part in, also those with an archived session.
 
 #### Scenario: The agent directory omits archived sessions
 
@@ -154,6 +179,30 @@ Agent tools SHALL answer for an archived workspace or session as for an unknown 
 - **THEN** the first fails with code `unknown_session` and the second with `unknown_workspace`
 - **AND** `workspace.list` and `session.list` hold neither `w1` nor `s1`
 
+#### Scenario: Agent control hides the messages of an archived session
+
+- **GIVEN** archived session `old` has a thread `hidden` with `A`, and `A` has a thread `shown` with `B`, each with one unread message to `A`
+- **WHEN** a caller lists threads and conversations, reads `hidden` by its id, by its participants, and by its participants joined in one value, and reads the unread counts
+- **THEN** the lists hold `shown` only, reading `hidden` answers `thread_not_found` and no messages, and the count of `A` is 1
+
+#### Scenario: Agent control cannot change the messages of an archived session
+
+- **GIVEN** the same threads, and free mode is on
+- **WHEN** a caller marks `hidden` as seen and clears the conversation of `A` and `old`, with the ids apart and joined in one value
+- **THEN** `hidden` still exists and is unread
+
+#### Scenario: Agent control gives no vault of an archived workspace
+
+- **GIVEN** only archived `W1` has a vault
+- **WHEN** a caller asks which vault visible `W2` could inherit
+- **THEN** the answer is empty
+
+#### Scenario: A session that is created during the archive is refused
+
+- **GIVEN** a session of `w1` is being created, and `w1` is archived before the session is saved
+- **WHEN** the session is saved
+- **THEN** it fails with "workspace not found" and `w1` gets no session
+
 ### Requirement: Search skips archived workspaces
 
 Search SHALL NOT look in the folder, the vault or the OpenSpec folder of an archived workspace on its behalf. It SHALL NOT return Claude transcripts of its folder or of its sessions' worktrees. A visible workspace that contains the archived folder still finds its files.
@@ -165,6 +214,18 @@ Search SHALL NOT look in the folder, the vault or the OpenSpec folder of an arch
 - **WHEN** a search for `invoice` runs over all scopes
 - **THEN** the only hit is the transcript of `w2`
 
+#### Scenario: Search hides an archived transcript whose worktree link is gone
+
+- **GIVEN** `s1` of archived `w1` has no worktree link, and the folder of its old worktree holds three transcripts with `invoice`: its last one, an earlier one and one of a subagent
+- **WHEN** a search for `invoice` runs
+- **THEN** it returns none of them
+
+#### Scenario: A folder that a visible session shares keeps its own transcripts
+
+- **GIVEN** `s1` of archived `w1` and `s2` of visible `w2` have their last transcripts in one folder, and neither has a worktree link
+- **WHEN** a search runs
+- **THEN** it returns the transcript of `s2` and not the one of `s1`
+
 #### Scenario: An archived workspace gives no vault to a search
 
 - **GIVEN** archived `w1` has its own vault with a note that holds `invoice`, and no global vault is set
@@ -173,7 +234,7 @@ Search SHALL NOT look in the folder, the vault or the OpenSpec folder of an arch
 
 ### Requirement: An archived workspace changes only through restore
 
-Adding the folder of an archived workspace SHALL fail. Deleting an archived workspace SHALL fail and change nothing.
+Adding the folder of an archived workspace, or a folder inside the worktree of one of its sessions, SHALL fail, also when the session lost its worktree link. Deleting an archived workspace SHALL fail and change nothing.
 
 #### Scenario: Adding the folder of an archived workspace fails
 
@@ -181,6 +242,18 @@ Adding the folder of an archived workspace SHALL fail. Deleting an archived work
 - **WHEN** its folder is added as a workspace
 - **THEN** the add fails with "This folder belongs to an archived workspace. Restore it from the Archived section."
 - **AND** `api` stays archived
+
+#### Scenario: Adding a folder inside an archived worktree fails
+
+- **GIVEN** archived `api`, whose session `s1` has its worktree at `api/.worktrees/nergal/fix`
+- **WHEN** `api/.worktrees/nergal/fix/src` is added as a workspace
+- **THEN** the add fails with the same message, and the workspace list stays empty
+
+#### Scenario: Adding the folder of an archived session without its link fails
+
+- **GIVEN** archived `api` and the folder `api/.worktrees/nergal/fix`, which no session links
+- **WHEN** that folder is added as a workspace
+- **THEN** the add fails with the same message
 
 #### Scenario: Delete of an archived workspace is refused
 

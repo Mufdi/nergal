@@ -137,6 +137,9 @@ pub struct CreatedWorkspace {
     pub created: bool,
 }
 
+const ARCHIVED_FOLDER: &str =
+    "This folder belongs to an archived workspace. Restore it from the Archived section.";
+
 /// The id is a hash of the canonical path, and rows stored before this was canonical are
 /// matched by their canonical form, so a symlink or a trailing separator never makes a
 /// second workspace of the same directory.
@@ -150,17 +153,36 @@ pub fn create_workspace_core(
     let canonical = dunce::canonicalize(path).map_err(|e| e.to_string())?;
 
     let existing = db
-        .get_workspaces()
+        .get_all_workspaces()
         .map_err(|e| e.to_string())?
         .into_iter()
         .find(|ws| {
             dunce::canonicalize(&ws.repo_path).unwrap_or_else(|_| ws.repo_path.clone()) == canonical
         });
     if let Some(workspace) = existing {
+        // An agent can add a folder, so adding one must not undo an archive.
+        if db
+            .workspace_archived(&workspace.id)
+            .map_err(|e| e.to_string())?
+        {
+            return Err(ARCHIVED_FOLDER.into());
+        }
         return Ok(CreatedWorkspace {
             workspace,
             created: false,
         });
+    }
+    let archived = db.get_archived_workspaces().map_err(|e| e.to_string())?;
+    // The worktrees root too: a session whose link was reset still has its folder there.
+    let in_archived_worktree = archived
+        .iter()
+        .flat_map(|ws| {
+            let linked = ws.sessions.iter().filter_map(|s| s.worktree_path.clone());
+            linked.chain([ws.repo_path.join(".worktrees").join("nergal")])
+        })
+        .any(|folder| canonical.starts_with(dunce::canonicalize(&folder).unwrap_or(folder)));
+    if in_archived_worktree {
+        return Err(ARCHIVED_FOLDER.into());
     }
 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -1333,3 +1355,11 @@ mod threads_deleted_emit_tests;
 #[cfg(test)]
 #[path = "cleanup_core_tests.rs"]
 mod cleanup_core_tests;
+
+#[cfg(test)]
+#[path = "workspaces_sessions_archive_tests.rs"]
+mod archive_tests;
+
+#[cfg(test)]
+#[path = "workspace_archive_review_tests.rs"]
+mod archive_review_tests;

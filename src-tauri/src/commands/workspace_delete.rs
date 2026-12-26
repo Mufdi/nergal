@@ -62,6 +62,15 @@ pub(crate) fn gather(
     obsidian_overrides: &Path,
 ) -> Result<Gathered, DeleteError> {
     let db = db.lock().map_err(|e| e.to_string())?;
+    // An unlisted workspace gathers nothing and still loses its rows, orphaning its worktrees.
+    if db
+        .workspace_archived(workspace_id)
+        .map_err(|e| e.to_string())?
+    {
+        return Err("Restore the workspace before you delete it."
+            .to_string()
+            .into());
+    }
     let workspace = db
         .get_workspaces()
         .map_err(|e| e.to_string())?
@@ -207,7 +216,7 @@ fn delete_rows(
     effects: &dyn CleanupEffects,
     mut removed: Removed,
 ) -> Result<(), String> {
-    let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
+    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
     let current = workspaces.iter().find(|w| w.id == removed.workspace_id);
     for session in current.iter().flat_map(|w| &w.sessions) {
         if !removed.seen.contains(&session.id) {
@@ -380,3 +389,7 @@ mod preview_tests;
 #[cfg(test)]
 #[path = "workspace_delete_review_tests.rs"]
 mod round1_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_archive_tests.rs"]
+mod archive_tests;

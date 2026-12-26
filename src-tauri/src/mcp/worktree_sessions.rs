@@ -629,7 +629,12 @@ pub fn create_worktree_session(
         return json!({ "status": "invalid_request", "message": "prompt is required" });
     }
     // Resolve + validate the target workspace (must be a known git repo).
-    let repo_path = match ctx.with_db(|db| db.workspace_repo_path(workspace_id)) {
+    let repo_path = match ctx.with_db(|db| {
+        if db.workspace_archived(workspace_id)? {
+            return Ok(None);
+        }
+        db.workspace_repo_path(workspace_id)
+    }) {
         Ok(Some(p)) => p,
         Ok(None) => {
             return json!({
@@ -722,7 +727,12 @@ pub fn request_session_resume(
         });
     }
     // The target must exist (a known prior session) and not be live already.
-    let session = match ctx.with_db(|db| db.find_session(session_id)) {
+    let session = match ctx.with_db(|db| {
+        if db.session_archived(session_id)? {
+            return Ok(None);
+        }
+        db.find_session(session_id)
+    }) {
         Ok(Some(s)) => s,
         Ok(None) => {
             return json!({
@@ -1354,6 +1364,12 @@ pub(crate) fn build_worktree_session(
     // guard before it runs.
     let (repo_path, slug) = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+        if guard
+            .workspace_archived(&req.workspace_id)
+            .map_err(|e| format!("{e:#}"))?
+        {
+            return Err("workspace not found".into());
+        }
         let repo_path = guard
             .workspace_repo_path(&req.workspace_id)
             .map_err(|e| format!("{e:#}"))?
@@ -1530,9 +1546,13 @@ fn resume_with_delivery(
 ) -> Result<(crate::models::Session, ResumeDelivery), String> {
     let (session, repo_path) = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let archived = guard
+            .session_archived(target_session_id)
+            .map_err(|e| format!("{e:#}"))?;
         let session = guard
             .find_session(target_session_id)
             .map_err(|e| format!("{e:#}"))?
+            .filter(|_| !archived)
             .ok_or("session no longer exists")?;
         let repo_path = guard
             .workspace_repo_path(&session.workspace_id)
@@ -1923,3 +1943,7 @@ mod sec6_tests;
 #[cfg(test)]
 #[path = "worktree_sessions_settings_mode_tests.rs"]
 mod settings_mode_tests;
+
+#[cfg(test)]
+#[path = "worktree_sessions_archive_tests.rs"]
+mod archive_tests;

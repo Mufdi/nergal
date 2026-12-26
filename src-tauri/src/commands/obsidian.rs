@@ -117,13 +117,15 @@ pub fn obsidian_pre_bootstrap(
 ) -> Result<Option<PreBootstrap>, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
     let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
-    pre_bootstrap_core(&db, &workspace_id, &overrides)
+    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
+    pre_bootstrap_core(&db, &workspace_id, &overrides, &workspaces)
 }
 
 pub(crate) fn pre_bootstrap_core(
     db: &crate::db::Database,
     workspace_id: &str,
     overrides: &std::path::Path,
+    workspaces: &[crate::models::Workspace],
 ) -> Result<Option<PreBootstrap>, String> {
     let workspace_id = workspace_id.to_string();
     let own = crate::obsidian::config::resolve_with(
@@ -132,7 +134,6 @@ pub(crate) fn pre_bootstrap_core(
         overrides,
     )
     .map_err(|e| e.to_string())?;
-    let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
     let workspace_name = workspaces
         .iter()
         .find(|w| w.id == workspace_id)
@@ -147,7 +148,7 @@ pub(crate) fn pre_bootstrap_core(
         }));
     }
 
-    for w in &workspaces {
+    for w in workspaces {
         if w.id == workspace_id {
             continue;
         }
@@ -176,7 +177,7 @@ fn find_donor_cfg(
     db: &crate::db::Database,
     skip_workspace_id: &str,
 ) -> Result<Option<crate::obsidian::config::ObsidianConfig>, String> {
-    let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
+    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
     for w in workspaces {
         if w.id == skip_workspace_id {
             continue;

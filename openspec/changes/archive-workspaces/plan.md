@@ -52,7 +52,8 @@ Readers of workspaces and sessions, with their behaviour for an archived workspa
 | Obsidian vault donor (`commands/obsidian.rs:135`, `:179`) | still gives its vault | read all |
 | Obsidian checks by id (`ctl/commands/integrations/obsidian.rs:90`, `:688`, `commands/obsidian.rs:221`) | unknown | none |
 | Thread summary backend (`mcp/summary/thread.rs:219-228`) | not found | none |
-| Worktree reconcile and duplicate checks (`db/sessions.rs:189-215`, `linear/mod.rs:701`, `clickup/mod.rs:960`, `mcp/worktree_sessions.rs:1421`) | included | none; they must see every session |
+| Startup worktree reconcile (`db/sessions.rs:201`) | hidden | skip archived; a disk that is not connected must not reset their links |
+| Duplicate checks (`db/sessions.rs:189`, `linear/mod.rs:701`, `clickup/mod.rs:960`, `mcp/worktree_sessions.rs:1421`) | included | none; they must see every session |
 | Thread pruning, pinned note watcher (`db/cross_session.rs:259`, `db/panels_misc.rs:40`) | included | none |
 | Trackers bound to a session, post-session runner, hooks, PTY, git commands by session id | work by id | none; the sessions are closed |
 
@@ -97,6 +98,8 @@ Window:
 7. New `src/stores/workspaceArchive.ts`: archived list, archive, restore. Archive reads the live ids; if that read fails, it stops with the error toast. It saves, then closes the sessions that the workspace has in the store at that moment, not those of the click: sessions can start while the dialog is open. Restore inserts the workspace that the call returns; a full reload would bring back a workspace that waits for its delete. A failed restore shows an error toast and changes no list.
 8. New `src/components/layout/ArchivedWorkspaces.tsx`: header "Archived (n)" and one button per row, "Restore <name>". Both carry `data-nav-item`; rows do not carry `data-workspace-id`.
 9. `Sidebar.tsx`: an archive button beside the remove button, and the section after the rows.
+10. Review fixes. The startup reconcile reads no archived session. `build_search_context` also denies the recorded transcript of each archived session, which needs no worktree link. Restore sets the highest `sort_order`. `create_workspace_core` refuses a folder inside an archived worktree. Archive counts live shells (`list_aux_shells`) as running. A failed load of the archived list raises a toast, and the message panel still names archived sessions.
+11. Security fixes. `crosssession.*` in the ctl layer drops every thread with an archived participant; the shared cores that the window uses do not change. The denial of a recorded transcript covers its folder, unless a visible session uses that folder too; then it covers the file and its subagent folder. `create_session` refuses an archived workspace, so every caller rolls its worktree back. `pre_bootstrap_core` takes the workspaces that can lend a vault: all for the window, the visible ones for ctl. `create_workspace_core` also refuses the worktrees root of an archived repository.
 
 Overlaps at merge. All are small additions; new logic sits in new files.
 

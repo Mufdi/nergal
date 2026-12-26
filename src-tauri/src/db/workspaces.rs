@@ -11,11 +11,16 @@ impl Database {
         Ok(())
     }
 
-    /// Get all workspaces with their sessions pre-joined.
+    /// Archived workspaces are left out here, so that a reader is closed to them unless it
+    /// asks for them.
     pub fn get_workspaces(&self) -> Result<Vec<Workspace>> {
-        let mut ws_stmt = self.conn.prepare(
-            "SELECT id, name, repo_path, created_at FROM workspaces ORDER BY sort_order ASC, created_at ASC",
-        )?;
+        self.read_workspaces("WHERE archived_at IS NULL")
+    }
+
+    pub(super) fn read_workspaces(&self, filter: &str) -> Result<Vec<Workspace>> {
+        let mut ws_stmt = self.conn.prepare(&format!(
+            "SELECT id, name, repo_path, created_at FROM workspaces {filter} ORDER BY sort_order ASC, created_at ASC"
+        ))?;
         let mut sess_stmt = self
             .conn
             .prepare("SELECT id, workspace_id, name, worktree_path, worktree_branch, merge_target, status, created_at, updated_at, agent_id, agent_internal_session_id, pinned_note_paths, launch_options, env_shells, active_clickup_task_id, pinned_clickup_task_ids, active_linear_issue_id, pinned_linear_issue_ids FROM sessions WHERE workspace_id = ?1 ORDER BY created_at")?;

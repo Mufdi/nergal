@@ -6,6 +6,7 @@ import { chipKeysActive } from "@/lib/gitChipKeys";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { refreshGitInfoAtom } from "@/stores/git";
 import { triggerShipAtom } from "@/stores/ship";
+import { markFeatureUsed } from "@/stores/onboarding";
 import { toastsAtom } from "@/stores/toast";
 import { openZenModeAtom, zenModeAtom, zenActiveZoneAtom, prZenAtom } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
@@ -145,6 +146,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
 
   function handleShip(inlineMessage?: string | null) {
     triggerShip({ tick: Date.now(), sessionId, inlineMessage: inlineMessage ?? null });
+    markFeatureUsed("ship-session");
   }
 
   function handlePush() {

@@ -1,0 +1,36 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "feature-onboarding",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-773",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "CONVERGE"
+  },
+  "interview_answers": {
+    "format": "A checklist that teaches: purpose, use with the real shortcut read from the keymap, and a way to try it. Never a secret list to discover.",
+    "coverage": "Every important feature: each right panel, command palette, leader key, worktree sessions, ship, Linear, Obsidian, browser, split panes, agent control with free mode.",
+    "agent_skill": "A skill or similar that the user's own agent takes to teach them, reusing how Nergal ships the nergal skill; the UI offers a way to start it.",
+    "entry_points": "After the setup wizard and in Settings, for any user; closes at any time, resumes from Settings or the command palette; progress is kept.",
+    "constraints": "English copy. Try it never changes user data nor turns on agent control or free mode. Done by real use or manual mark. Free mode states what runs without asking. One surface, no tour overlay."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T08:34:42-03:00",
+      "type": "iprev-cap",
+      "note": "round 2 of 2: 2 medium and 4 low, all closed by the lead in the artifacts; the user is away and asked to go on"
+    },
+    {
+      "ts": "2026-12-26T08:34:42-03:00",
+      "type": "validated",
+      "note": "lead ruling on F12-F17"
+    }
+  ]
+}

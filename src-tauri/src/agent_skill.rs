@@ -4,7 +4,10 @@ pub const MARKER: &str = "<!-- managed by Nergal -->";
 
 pub const SKILL_TEXT: &str = include_str!("../resources/agent-skill/nergal/SKILL.md");
 
+const GUIDE_TEXT: &str = include_str!("../resources/agent-skill/nergal-guide/SKILL.md");
+
 const SKILL_DIR: &str = "nergal";
+const GUIDE_DIR: &str = "nergal-guide";
 const SKILL_FILE: &str = "SKILL.md";
 
 #[derive(Debug, Clone)]
@@ -76,7 +79,11 @@ pub fn production_targets() -> Option<SkillTargets> {
 }
 
 pub fn sync(target: &SkillTarget, enabled: bool) -> SkillOutcome {
-    let folder = target.dir.join(SKILL_DIR);
+    sync_skill(target, SKILL_DIR, SKILL_TEXT, enabled)
+}
+
+fn sync_skill(target: &SkillTarget, name: &str, skill: &str, enabled: bool) -> SkillOutcome {
+    let folder = target.dir.join(name);
     let file = folder.join(SKILL_FILE);
     let existing = match std::fs::read_to_string(&file) {
         Ok(text) => Some(text),
@@ -85,12 +92,12 @@ pub fn sync(target: &SkillTarget, enabled: bool) -> SkillOutcome {
     };
 
     match (enabled, existing) {
-        (true, Some(text)) if text == SKILL_TEXT => SkillOutcome::Unchanged,
+        (true, Some(text)) if text == skill => SkillOutcome::Unchanged,
         (true, Some(text)) if !text.contains(MARKER) => SkillOutcome::Failed(format!(
             "{} exists and is not managed by Nergal; it was left alone",
             file.display()
         )),
-        (true, _) => match crate::atomic_write::write_atomic(&file, SKILL_TEXT) {
+        (true, _) => match crate::atomic_write::write_atomic(&file, skill) {
             Ok(()) => SkillOutcome::Installed,
             Err(e) => SkillOutcome::Failed(format!("{e:#}")),
         },
@@ -103,6 +110,30 @@ pub fn sync(target: &SkillTarget, enabled: bool) -> SkillOutcome {
             SkillOutcome::Removed
         }
         (false, _) => SkillOutcome::Unchanged,
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuidePaths {
+    pub claude: Option<PathBuf>,
+    pub codex: Option<PathBuf>,
+}
+
+/// A path is returned only when that file now holds the guide, so no prompt names another text.
+pub fn install_guide(targets: &SkillTargets) -> GuidePaths {
+    let install = |target: &SkillTarget| match sync_skill(target, GUIDE_DIR, GUIDE_TEXT, true) {
+        SkillOutcome::Installed | SkillOutcome::Unchanged => {
+            Some(target.dir.join(GUIDE_DIR).join(SKILL_FILE))
+        }
+        SkillOutcome::Failed(note) => {
+            tracing::warn!("guide skill: {note}");
+            None
+        }
+        SkillOutcome::Removed => None,
+    };
+    GuidePaths {
+        claude: install(&targets.claude),
+        codex: install(&targets.codex),
     }
 }
 
@@ -132,3 +163,7 @@ mod tests;
 #[cfg(test)]
 #[path = "agent_skill_content_tests.rs"]
 mod content_tests;
+
+#[cfg(test)]
+#[path = "agent_skill_guide_tests.rs"]
+mod guide_tests;

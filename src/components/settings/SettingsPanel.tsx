@@ -30,7 +30,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
 import { NoticeCornerFields } from "@/components/settings/NoticeCornerFields";
-import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell, GraduationCap } from "lucide-react";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
 import Markdown from "react-markdown";
@@ -71,6 +71,8 @@ import type { ResolvedObsidianConfig } from "@/lib/types";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { KeymapSection } from "@/components/settings/KeymapSection";
 import { McpSection } from "@/components/settings/McpSection";
+import { GettingStartedSection } from "@/components/settings/GettingStartedSection";
+import { waitUntil } from "@/components/terminal/waitUntil";
 import { keymapCaptureActiveAtom } from "@/stores/shortcuts";
 import type { ObsidianConfig } from "@/lib/types";
 import {
@@ -2209,7 +2211,7 @@ function NotificationsSection({
 
 export { NotificationsSection };
 
-type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about";
+type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about" | "getting-started";
 
 type SectionMeta = { id: SectionId; label: string; icon: typeof FolderTree };
 
@@ -2251,7 +2253,10 @@ export const SETTINGS_CATEGORIES: { id: string; label: string; sections: Section
   {
     id: "about",
     label: "About",
-    sections: [{ id: "about", label: "About", icon: Info }],
+    sections: [
+      { id: "getting-started", label: "Getting started", icon: GraduationCap },
+      { id: "about", label: "About", icon: Info },
+    ],
   },
 ];
 
@@ -2271,6 +2276,7 @@ const SECTION_KEYWORDS: Record<SectionId, string> = {
   clickup: "clickup task workspace list",
   linear: "linear issue cycle team",
   about: "about version update license changelog updater",
+  "getting-started": "getting started onboarding learn features shortcuts help teach",
 };
 
 type InstallSource = "deb" | "appimage" | "mac_app" | "windows" | "dev" | "unknown";
@@ -3018,6 +3024,22 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   useEffect(() => {
     if (!open) setFocusOnOpen(true);
   }, [open, setFocusOnOpen]);
+  // A "Try it" or a request to the agent moves the keyboard itself, so the closing dialog must
+  // not give it back to where it was.
+  const [handingOff, setHandingOff] = useState(false);
+  useEffect(() => {
+    if (open) setHandingOff(false);
+  }, [open]);
+  function closeThen(run: () => void) {
+    setHandingOff(true);
+    onOpenChange(false);
+    // The exit animation outlives a frame, and the dispatcher cancels a pending leader while
+    // any dialog is mounted.
+    void waitUntil(() => !document.querySelector('[data-slot="dialog-content"]'), 1000, {
+      now: Date.now,
+      nextFrame: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    }).then(run);
+  }
   const consumeRequestedSection = useSetAtom(consumeSettingsSectionRequestAtom);
   useEffect(() => {
     if (!open || !requestedSection) return;
@@ -3214,7 +3236,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   // keyboard without an extra Tab to leave the rail. Double-rAF defers past
   // BaseUI Dialog's capture-phase focus trap that would reclaim focus on reopen.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !appStore.get(settingsFocusOnOpenAtom)) return;
     let raf2: number | null = null;
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
@@ -3477,7 +3499,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl h-[640px]" initialFocus={focusOnOpen}>
+      <DialogContent className="sm:max-w-3xl h-[640px]" initialFocus={focusOnOpen} finalFocus={handingOff ? false : undefined}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
@@ -3705,6 +3727,8 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
             {activeSection === "clickup" && <ClickUpSection />}
 
             {activeSection === "linear" && <LinearSection />}
+
+            {activeSection === "getting-started" && <GettingStartedSection closeThen={closeThen} />}
 
             {activeSection === "about" && <AboutSection appVersion={appVersion} />}
           </div>

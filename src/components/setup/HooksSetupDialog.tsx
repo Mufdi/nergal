@@ -24,6 +24,7 @@ import {
 } from "@/lib/hooksSetup";
 import type { CodexHooksStatus, HooksStatus } from "@/lib/types";
 import { toastsAtom } from "@/stores/toast";
+import { offerOnboarding } from "@/stores/onboarding";
 
 const IDLE_RESULTS: TargetResults = { claude: { status: "idle" }, codex: { status: "idle" } };
 
@@ -56,9 +57,14 @@ export function HooksSetupDialog() {
     };
   }, []);
 
+  function close() {
+    setOpen(false);
+    offerOnboarding();
+  }
+
   function handleSkip() {
     if (busy) return;
-    setOpen(false);
+    close();
   }
 
   async function handleConfigure() {
@@ -68,7 +74,7 @@ export function HooksSetupDialog() {
         invoke(command),
       );
       setResults(outcome.results);
-      if (outcome.done) setOpen(false);
+      if (outcome.done) close();
       const newlyOk = succeededTargets(outcome.results).filter(
         (id) => results[id].status !== "ok",
       );

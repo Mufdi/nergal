@@ -214,3 +214,7 @@ mod settings_complete_tests;
 #[cfg(test)]
 #[path = "settings_text_size_tests.rs"]
 mod settings_text_size_tests;
+
+#[cfg(test)]
+#[path = "onboarding_tests.rs"]
+mod onboarding_tests;

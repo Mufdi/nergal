@@ -594,6 +594,13 @@ pub const ACTIONS: &[ActionRow] = &[
         replaced_by: None,
     },
     ActionRow {
+        id: "open-getting-started",
+        label: "Open Getting Started",
+        class: ActionClass::View,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
         id: "provider-status-claude",
         label: "Provider status: Claude",
         class: ActionClass::View,

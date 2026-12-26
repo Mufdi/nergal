@@ -523,6 +523,7 @@ pub fn run() {
             commands::ctl_frontend_ready,
             commands::restart_ready,
             commands::agent_control_set,
+            commands::install_guide_skill,
             commands::agent_activity_list,
             commands::get_config_snapshot,
             // PTY commands

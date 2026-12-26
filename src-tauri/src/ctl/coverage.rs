@@ -23,6 +23,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::NotAgentFacing("frontend report that its pre-restart save finished"),
     ),
     ("agent_control_set", Coverage::Covered("agent-control.set")),
+    (
+        "install_guide_skill",
+        Coverage::NotAgentFacing("the user's click writes skill files that agents read"),
+    ),
     ("agent_activity_list", Coverage::Covered("activity.list")),
     (
         "get_config_snapshot",
@@ -994,6 +998,7 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     ("push-session", Coverage::Covered("ui.action")),
     ("command-palette", Coverage::Covered("palette.set")),
     ("open-settings", Coverage::Covered("ui.action")),
+    ("open-getting-started", Coverage::Covered("ui.action")),
     ("provider-status-claude", Coverage::Covered("ui.action")),
     ("provider-status-openai", Coverage::Covered("ui.action")),
     ("text-size-increase", Coverage::Covered("ui.action")),

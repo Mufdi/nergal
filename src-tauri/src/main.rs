@@ -90,13 +90,6 @@ fn main() {
             }
         }
 
-        Some(Commands::PostSession) => {
-            if let Err(e) = nergal::obsidian::post_session::run() {
-                eprintln!("nergal post-session: {e:#}");
-                std::process::exit(1);
-            }
-        }
-
         Some(Commands::Ctl { argv }) => {
             std::process::exit(nergal::ctl::client::run(argv));
         }

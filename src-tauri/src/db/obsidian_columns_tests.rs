@@ -55,7 +55,6 @@ fn per_workspace_configuration() {
         render_wikilinks: false,
         search_subdir: Some("Projects".into()),
         default_pinned_note_paths: vec!["/srv/a/pin.md".into()],
-        ..ObsidianConfig::defaults()
     };
     let b = ObsidianConfig {
         vault_root: Some("/srv/b".into()),

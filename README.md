@@ -36,7 +36,7 @@ The result is a keyboard-first HUD where the agent stays in the centerpiece term
 
 - **Vault as agent context** — Pin vault notes to a session and their content is injected as agent context at spawn/resume. Pinned notes persist as tabs and reload when the note changes on disk.
 - **Vault search + `@@` mentions** — Global search modal over the vault, plus an `@@` mention picker in the terminal and scratchpad for referencing notes mid-prompt. A reading panel renders notes with wikilinks.
-- **Passive knowledge growth** — Quick capture into an inbox note, a per-session session log, and automatic MOC notes with backlinks written when a session ends.
+- **Quick capture** — Send a thought into an inbox note without leaving the session.
 - **Deep links + templates** — `nergal://` links open files or spawn sessions straight from Obsidian (cold-start included), and vault templates are sendable to the prompt from the command palette.
 
 ### ClickUp integration

@@ -1015,94 +1015,6 @@ pub fn spawn_adapter_event_consumer(
     });
 }
 
-/// #2 session log: resolve the workspace obsidian config + session for the
-/// active hook, but only when the session_log channel is set. None → skip.
-fn session_log_cfg(
-    db: &SharedDb,
-    csid: Option<&str>,
-) -> Option<(
-    crate::obsidian::config::ResolvedObsidianConfig,
-    crate::models::Session,
-)> {
-    let csid = csid?;
-    let guard = db.lock().ok()?;
-    let session = guard.find_session(csid).ok()??;
-    let cfg =
-        crate::obsidian::config::resolve(&session.workspace_id, |w| guard.get_obsidian_config(w))
-            .ok()?;
-    cfg.session_log_path.as_deref().filter(|s| !s.is_empty())?;
-    Some((cfg, session))
-}
-
-/// One activity line per loggable event; None for events the log skips.
-/// SessionStart/SessionEnd are special-cased in their match arms.
-fn session_log_line(event: &HookEvent) -> Option<String> {
-    fn file_of(input: &serde_json::Value) -> Option<&str> {
-        input
-            .get("file_path")
-            .or_else(|| input.get("path"))
-            .and_then(|v| v.as_str())
-    }
-    match event {
-        HookEvent::PreToolUse {
-            tool_name,
-            tool_input,
-            ..
-        } => Some(match tool_name.as_str() {
-            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "Update" => file_of(tool_input)
-                .map_or_else(|| format!("Tool {tool_name}"), |f| format!("Edit {f}")),
-            "Read" => {
-                file_of(tool_input).map_or_else(|| "Read".to_string(), |f| format!("Read {f}"))
-            }
-            other => format!("Tool {other}"),
-        }),
-        HookEvent::Stop { stop_reason, .. } => stop_reason
-            .as_deref()
-            .filter(|r| !r.is_empty())
-            .map(|r| format!("Stop (reason: {r})")),
-        HookEvent::TaskCreated { task_subject, .. } => task_subject
-            .as_deref()
-            .map(|s| format!("Task created: \"{s}\"")),
-        HookEvent::TaskCompleted { task_subject, .. } => task_subject
-            .as_deref()
-            .map(|s| format!("Task completed: \"{s}\"")),
-        HookEvent::UserPromptSubmit { .. } => Some("Prompt submitted".to_string()),
-        HookEvent::PlanReview { .. } => Some("Plan ready".to_string()),
-        HookEvent::FileChanged {
-            file_path,
-            event_type,
-            ..
-        } => file_path
-            .as_deref()
-            .map(|f| format!("{} {f}", event_type.as_deref().unwrap_or("Changed"))),
-        HookEvent::PermissionDenied {
-            tool_name, reason, ..
-        } => Some(format!(
-            "Permission denied: {} — {}",
-            tool_name.as_deref().unwrap_or("?"),
-            reason.as_deref().unwrap_or("—")
-        )),
-        _ => None,
-    }
-}
-
-fn model_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static C: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        std::sync::OnceLock::new();
-    C.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-/// The model is only known once StatusLine/AgentStatus arrives (after
-/// SessionStart), so it lands in the log footer, not the header.
-fn cache_model(csid: Option<&str>, model_name: &Option<String>) {
-    if let (Some(csid), Some(m)) = (csid, model_name.as_deref())
-        && !m.is_empty()
-        && let Ok(mut c) = model_cache().lock()
-    {
-        c.insert(csid.to_string(), m.to_string());
-    }
-}
-
 /// Mirrors the frontend `prSignature`: a GitLab merge request cannot be
 /// fetched by `gh`, so it maps to "none" like an absent PR.
 pub(crate) fn pr_signature(pr: &Option<GithubPr>) -> String {
@@ -1135,112 +1047,9 @@ fn log_pr_signature_change(session_id: &str, pr: &Option<GithubPr>) {
     }
 }
 
-fn cached_model(csid: &str) -> Option<String> {
-    model_cache().lock().ok().and_then(|c| c.get(csid).cloned())
-}
-
-/// Read phase of the log footer: whether the session_log channel is active,
-/// and (if so) the completed-task count. `None` short-circuits the write
-/// phase (channel unset) without touching the DB.
-pub(crate) fn gather_footer_tasks_done(
-    db: &crate::db::Database,
-    cfg: &crate::obsidian::config::ResolvedObsidianConfig,
-    csid: &str,
-) -> Option<usize> {
-    cfg.session_log_path.as_deref().filter(|s| !s.is_empty())?;
-    Some(
-        db.get_visible_tasks(csid)
-            .map(|ts| {
-                ts.iter()
-                    .filter(|t| matches!(t.status, crate::tasks::TaskStatus::Completed))
-                    .count()
-            })
-            .unwrap_or(0),
-    )
-}
-
-/// Write phase: no `&Database` — the model comes from the in-process cache.
-/// Dedup contract: callers MUST have already won `claim_finalization(csid)`
-/// before invoking this — it appends the footer unconditionally, so a second
-/// unclaimed call would write a duplicate.
-pub(crate) fn write_footer(
-    cfg: &crate::obsidian::config::ResolvedObsidianConfig,
-    csid: &str,
-    tasks_done: usize,
-) {
-    let _ = crate::obsidian::channels::SessionLogWriter::end_session(
-        cfg,
-        cached_model(csid).as_deref(),
-        &[],
-        tasks_done,
-    );
-}
-
 /// Drops the per-session state the daemon caches, at session end.
-pub(crate) fn release_session_caches(_csid: &str) {}
-
-/// Session obsidian finalization: write the #2 log footer and, if the moc
-/// channel is set, snapshot the session (detached runner, or inline when the
-/// startup probe found bg processing unavailable). Deduped so the SessionEnd
-/// hook and the PTY-EOF trigger produce exactly one snapshot per session.
-pub(crate) fn finalize_session_obsidian(db: &SharedDb, csid: Option<&str>) {
-    let Some(csid) = csid else { return };
+pub(crate) fn release_session_caches(csid: &str) {
     if let Ok(mut c) = pr_signature_cache().lock() {
-        c.remove(csid);
-    }
-    if !crate::obsidian::post_session::claim_finalization(csid) {
-        return;
-    }
-    // Gather every DB-derived input under one guard, then drop it before the
-    // footer/MOC file I/O and (in the bg branch) the detached spawn — both
-    // branches used to hold the guard asymmetrically; now neither does.
-    let (session, cfg, footer_tasks_done, has_moc, bg, moc_inputs) = {
-        let guard = match db.lock() {
-            Ok(g) => g,
-            Err(_) => return,
-        };
-        let session = match guard.find_session(csid) {
-            Ok(Some(s)) => s,
-            _ => return,
-        };
-        let cfg = match crate::obsidian::config::resolve(&session.workspace_id, |w| {
-            guard.get_obsidian_config(w)
-        }) {
-            Ok(c) => c,
-            Err(_) => return,
-        };
-        let footer_tasks_done = gather_footer_tasks_done(&guard, &cfg, csid);
-        let has_moc = cfg.moc_path.as_deref().filter(|s| !s.is_empty()).is_some();
-        let bg = has_moc && crate::obsidian::post_session::runner_available();
-        let moc_inputs = if has_moc && !bg {
-            crate::obsidian::moc::MocBuilder::gather(&session.id, &cfg, &guard)
-                .ok()
-                .flatten()
-        } else {
-            None
-        };
-        (session, cfg, footer_tasks_done, has_moc, bg, moc_inputs)
-    }; // guard dropped here
-
-    if let Some(tasks_done) = footer_tasks_done {
-        write_footer(&cfg, csid, tasks_done);
-    }
-    if has_moc {
-        if bg {
-            let _ = crate::obsidian::post_session::write_marker(
-                &session.id,
-                &session.workspace_id,
-                &session.agent_id,
-                "SessionEnd",
-            );
-            let _ = crate::obsidian::post_session::spawn_runner_detached();
-        } else if let Some(inputs) = moc_inputs
-            && let Ok(Some(moc)) = inputs.render_and_write(&cfg)
-        {
-            let _ = crate::obsidian::moc::BacklinkUpdater::propagate(&moc, &cfg);
-        }
-    }
-    if let Ok(mut c) = model_cache().lock() {
         c.remove(csid);
     }
 }
@@ -1824,13 +1633,6 @@ fn process_event(
     frontend_event.nergal_session_id = nergal_session_id.map(String::from);
     let _ = app.emit("hook:event", &frontend_event);
 
-    // #2 continuous session log — best-effort append for loggable events.
-    if let Some(line) = session_log_line(event)
-        && let Some((cfg, _)) = session_log_cfg(db, nergal_session_id)
-    {
-        let _ = crate::obsidian::channels::SessionLogWriter::append_event(&cfg, &line);
-    }
-
     match event {
         HookEvent::SessionStart { session_id } => {
             #[derive(Clone, serde::Serialize)]
@@ -1850,31 +1652,6 @@ fn process_event(
                     cwd,
                 },
             );
-
-            if let Some((cfg, session)) = session_log_cfg(db, nergal_session_id) {
-                // Worktree sessions log their worktree; direct sessions fall back
-                // to the workspace repo path so Cwd is never a bare "?".
-                let log_cwd = session
-                    .worktree_path
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .or_else(|| {
-                        db.lock()
-                            .ok()
-                            .and_then(|g| {
-                                g.workspace_repo_path(&session.workspace_id).ok().flatten()
-                            })
-                            .map(|p| p.display().to_string())
-                    });
-                let model = nergal_session_id.and_then(cached_model);
-                let _ = crate::obsidian::channels::SessionLogWriter::start_session(
-                    &cfg,
-                    &session.name,
-                    &session.agent_id,
-                    model.as_deref(),
-                    log_cwd.as_deref(),
-                );
-            }
         }
 
         HookEvent::SessionEnd { session_id, reason } => {
@@ -1901,7 +1678,9 @@ fn process_event(
                 }
             }
             let _ = app.emit("session:end", session_id);
-            finalize_session_obsidian(db, nergal_session_id);
+            if let Some(csid) = nergal_session_id {
+                release_session_caches(csid);
+            }
         }
 
         HookEvent::PreToolUse { tool_name, .. } => {
@@ -2117,7 +1896,6 @@ fn process_event(
             // AgentStatus shape so the frontend has a single listener. Kept
             // for back-compat while installed statusline scripts still emit
             // the old hook_event_name.
-            cache_model(nergal_session_id, model_name);
             emit_agent_status(
                 app,
                 AgentStatusEmit {
@@ -2155,7 +1933,6 @@ fn process_event(
             prompt_cache,
             github_pr,
         } => {
-            cache_model(nergal_session_id, model_name);
             log_pr_signature_change(nergal_session_id.unwrap_or(session_id), github_pr);
             emit_agent_status(
                 app,
@@ -2618,7 +2395,7 @@ fn process_task_event(
 // helpers below: `FrontendHookEvent::from_hook` (the shape emitted for every
 // hook event variant on `hook:event`), `resolve_active_plan` (the plan-review
 // resolution priority, the highest-blast-radius branch per design D1),
-// `session_log_line` (the #2 log line per event), and `file_path_from_tool_input`
+// and `file_path_from_tool_input`
 // (the file-touch extraction shared by the panel emitter and MCP capture).
 // Untested: DB writes, agent_state mutations, and the actual `app.emit` calls
 // inside `process_event`'s match arms — those require either a live app or a
@@ -3231,89 +3008,6 @@ mod tests {
             mcp_activity_after_completion("idle", Some("background agent")),
             None
         );
-    }
-
-    // -- session_log_line: the #2 log line per event --
-
-    #[test]
-    fn session_log_line_formats_edit_tools_with_file_path() {
-        let event = HookEvent::PreToolUse {
-            session_id: "s".into(),
-            tool_name: "Edit".into(),
-            tool_input: json!({ "file_path": "src/main.rs" }),
-            agent_id: None,
-            agent_type: None,
-        };
-
-        assert_eq!(
-            session_log_line(&event).as_deref(),
-            Some("Edit src/main.rs")
-        );
-    }
-
-    #[test]
-    fn session_log_line_formats_read_without_path_as_bare_read() {
-        let event = HookEvent::PreToolUse {
-            session_id: "s".into(),
-            tool_name: "Read".into(),
-            tool_input: json!({}),
-            agent_id: None,
-            agent_type: None,
-        };
-
-        assert_eq!(session_log_line(&event).as_deref(), Some("Read"));
-    }
-
-    #[test]
-    fn session_log_line_formats_unknown_tools_generically() {
-        let event = HookEvent::PreToolUse {
-            session_id: "s".into(),
-            tool_name: "Bash".into(),
-            tool_input: json!({}),
-            agent_id: None,
-            agent_type: None,
-        };
-
-        assert_eq!(session_log_line(&event).as_deref(), Some("Tool Bash"));
-    }
-
-    #[test]
-    fn session_log_line_skips_empty_stop_reason() {
-        let event = HookEvent::Stop {
-            session_id: "s".into(),
-            stop_reason: Some("".into()),
-            transcript_path: None,
-            background_tasks: vec![],
-            session_crons: vec![],
-            last_assistant_message: None,
-        };
-
-        assert!(session_log_line(&event).is_none());
-    }
-
-    #[test]
-    fn session_log_line_formats_permission_denied_with_fallbacks() {
-        let event = HookEvent::PermissionDenied {
-            session_id: "s".into(),
-            tool_name: None,
-            tool_input: json!({}),
-            reason: None,
-        };
-
-        assert_eq!(
-            session_log_line(&event).as_deref(),
-            Some("Permission denied: ? — —")
-        );
-    }
-
-    #[test]
-    fn session_log_line_none_for_unloggable_events() {
-        let event = HookEvent::CwdChanged {
-            session_id: "s".into(),
-            cwd: Some("/x".into()),
-        };
-
-        assert!(session_log_line(&event).is_none());
     }
 
     // -- file_path_from_tool_input: key-spelling fallback --

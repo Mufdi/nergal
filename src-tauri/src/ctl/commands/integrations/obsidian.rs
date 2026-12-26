@@ -18,24 +18,19 @@ use crate::obsidian::config::{
     ObsidianConfig, normalize_file_channels, override_fields, resolve_with,
 };
 
-const CONFIG_FIELDS: [&str; 10] = [
+const CONFIG_FIELDS: [&str; 7] = [
     "vault_root",
     "vault_name",
-    "session_log_path",
     "quick_capture_path",
-    "moc_path",
     "templates_path",
-    "backlinks_enabled",
     "render_wikilinks",
     "search_subdir",
     "default_pinned_note_paths",
 ];
 
-const DIALOG_FIELDS: [&str; 6] = [
+const DIALOG_FIELDS: [&str; 4] = [
     "vault_root",
-    "session_log_path",
     "quick_capture_path",
-    "moc_path",
     "templates_path",
     "search_subdir",
 ];
@@ -394,9 +389,7 @@ fn merge(stored: ObsidianConfig, patch: &Map<String, Value>) -> Result<Merged, C
         };
     }
     text!(vault_root);
-    text!(session_log_path);
     text!(quick_capture_path);
-    text!(moc_path);
     text!(templates_path);
     if let Some(value) = string_field(patch, "search_subdir")? {
         raw_search_subdir = value.clone();
@@ -408,9 +401,7 @@ fn merge(stored: ObsidianConfig, patch: &Map<String, Value>) -> Result<Merged, C
     for field in &touched {
         match *field {
             "vault_root" => config.vault_root = probe.vault_root.clone(),
-            "session_log_path" => config.session_log_path = probe.session_log_path.clone(),
             "quick_capture_path" => config.quick_capture_path = probe.quick_capture_path.clone(),
-            "moc_path" => config.moc_path = probe.moc_path.clone(),
             "templates_path" => config.templates_path = probe.templates_path.clone(),
             "search_subdir" => config.search_subdir = probe.search_subdir.clone(),
             _ => {}
@@ -419,10 +410,6 @@ fn merge(stored: ObsidianConfig, patch: &Map<String, Value>) -> Result<Merged, C
     if let Some(value) = string_field(patch, "vault_name")? {
         config.vault_name = value;
         touched.push("vault_name");
-    }
-    if let Some(value) = bool_field(patch, "backlinks_enabled")? {
-        config.backlinks_enabled = value;
-        touched.push("backlinks_enabled");
     }
     if let Some(value) = bool_field(patch, "render_wikilinks")? {
         config.render_wikilinks = value;
@@ -454,10 +441,8 @@ fn merge(stored: ObsidianConfig, patch: &Map<String, Value>) -> Result<Merged, C
     })
 }
 
-const PATH_FIELDS: [&str; 6] = [
-    "session_log_path",
+const PATH_FIELDS: [&str; 4] = [
     "quick_capture_path",
-    "moc_path",
     "templates_path",
     "search_subdir",
     "default_pinned_note_paths",
@@ -466,9 +451,7 @@ const PATH_FIELDS: [&str; 6] = [
 fn carries_a_path(config: &ObsidianConfig, field: &str) -> bool {
     let set = |value: &Option<String>| value.as_deref().is_some_and(|text| !text.is_empty());
     match field {
-        "session_log_path" => set(&config.session_log_path),
         "quick_capture_path" => set(&config.quick_capture_path),
-        "moc_path" => set(&config.moc_path),
         "templates_path" => set(&config.templates_path),
         "search_subdir" => set(&config.search_subdir),
         _ => !config.default_pinned_note_paths.is_empty(),
@@ -526,16 +509,6 @@ fn validate(dirs: &ConfinementDirs, merged: &mut Merged) -> Result<(), CtlError>
         return Ok(());
     }
     let config = &mut merged.config;
-    if wants("session_log_path") {
-        settle_absolute(
-            dirs,
-            &root,
-            "session_log_path",
-            &mut config.session_log_path,
-            Mode::Write,
-            Kind::Note,
-        )?;
-    }
     if wants("quick_capture_path") {
         settle_absolute(
             dirs,
@@ -544,16 +517,6 @@ fn validate(dirs: &ConfinementDirs, merged: &mut Merged) -> Result<(), CtlError>
             &mut config.quick_capture_path,
             Mode::Write,
             Kind::Note,
-        )?;
-    }
-    if wants("moc_path") {
-        settle_absolute(
-            dirs,
-            &root,
-            "moc_path",
-            &mut config.moc_path,
-            Mode::Write,
-            Kind::Folder,
         )?;
     }
     if wants("templates_path") {
@@ -604,9 +567,7 @@ async fn precheck_config_set(
     for field in DIALOG_FIELDS {
         let value = match field {
             "vault_root" => merged.config.vault_root.clone(),
-            "session_log_path" => merged.config.session_log_path.clone(),
             "quick_capture_path" => merged.config.quick_capture_path.clone(),
-            "moc_path" => merged.config.moc_path.clone(),
             "templates_path" => merged.config.templates_path.clone(),
             _ => merged.config.search_subdir.clone(),
         };

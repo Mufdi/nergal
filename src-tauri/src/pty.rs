@@ -157,8 +157,8 @@ pub struct PtyManager {
     /// Consumed once by `start_claude_session` when it builds the spawn command.
     pending_prompts: Mutex<HashMap<String, String>>,
     /// pty ids whose launch command reached the PTY. The reader thread's agent
-    /// EOF only finalizes the vault for these, so a launch that was rolled
-    /// back never spends the once-per-process finalization claim.
+    /// EOF runs the session-end cleanup only for these, so a launch that was
+    /// rolled back runs none.
     launched_ptys: Mutex<HashSet<String>>,
     /// Absent means clean. Backs the launch rename's "never paste over the user's typing" guard.
     draft_clean: dashmap::DashMap<String, bool>,
@@ -1460,14 +1460,13 @@ fn spawn_pty(
         on_reader_eof(&alert_relay, agent_session);
         if agent_session {
             // PTY closed (shell exited / killed / crashed): a definitive session end
-            // that an abnormal exit may have hidden from the SessionEnd hook. Snapshot
-            // obsidian once — deduped against the hook by claim_finalization.
+            // that an abnormal exit may have hidden from the SessionEnd hook.
             let launched = eof_app
                 .try_state::<PtyManager>()
                 .map(|m| take_launched(&m, &eof_pty_id))
                 .unwrap_or(false);
-            if launched && let Some(db) = eof_app.try_state::<crate::db::SharedDb>() {
-                crate::hooks::server::finalize_session_obsidian(db.inner(), Some(&eof_session));
+            if launched {
+                crate::hooks::server::release_session_caches(&eof_session);
             }
             if let Some(agents) = eof_app.try_state::<crate::agents::state::AgentRuntimeState>() {
                 if let Some(released) = on_agent_pty_eof(agents.inner(), &eof_session, &eof_pty_id)

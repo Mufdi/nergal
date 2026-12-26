@@ -35,7 +35,6 @@ import { openTabAction } from "@/stores/rightPanel";
 import { appStore } from "@/stores/jotaiStore";
 import { consumeCounterSignal, consumeJumpSignal } from "@/stores/shortcutSignals";
 import { toastsAtom } from "@/stores/toast";
-import { bootstrapPromptAtom } from "@/stores/obsidian";
 import { restoreLayoutOnce } from "@/stores/layoutPersistence";
 import { reattachFreeShells } from "@/stores/shellReattach";
 import type { AvailableAgent } from "@/lib/types";
@@ -79,7 +78,6 @@ export function useSidebarController(collapsed: boolean) {
   const addAndPlaceSession = useSetAtom(addAndPlaceSessionAction);
   const expandedFromAtom = useAtomValue(expandedWorkspaceIdsAtom);
   const setExpandedAtom = useSetAtom(expandedWorkspaceIdsAtom);
-  const setBootstrapPrompt = useSetAtom(bootstrapPromptAtom);
   const expandedIds = expandedFromAtom ?? new Set<string>();
   const setExpandedIds = (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
     setExpandedAtom((prev) => {
@@ -216,27 +214,10 @@ export function useSidebarController(collapsed: boolean) {
     const selected = await open({ directory: true, title: "Select workspace folder" });
     if (!selected) return;
     invoke<Workspace>("create_workspace", { repoPath: selected })
-      .then(async (ws) => {
+      .then((ws) => {
         setWorkspaces((prev) => [...prev, ws]);
         setExpandedIds((prev) => new Set([...prev, ws.id]));
         setSelectedWorkspaceId(ws.id);
-        try {
-          const probe = await invoke<{
-            vault_root: string;
-            expected_path: string;
-            inherited: boolean;
-          } | null>("obsidian_pre_bootstrap", { workspaceId: ws.id });
-          if (probe) {
-            setBootstrapPrompt({
-              workspaceId: ws.id,
-              workspaceName: ws.name,
-              expectedPath: probe.expected_path,
-              inheritedVault: probe.inherited,
-            });
-          }
-        } catch (err) {
-          console.warn("[sidebar] obsidian_pre_bootstrap failed:", err);
-        }
       })
       .catch((err) => {
         // The backend returns plain strings (e.g. "Not a git repository").

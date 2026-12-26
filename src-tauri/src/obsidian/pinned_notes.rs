@@ -3,8 +3,7 @@
 
 use std::path::Path;
 
-/// Total budget for the assembled context (≈ half the 128KB session-log cap),
-/// keeping the injected system prompt sane on large pin sets.
+/// Total budget for the assembled context, keeping the injected system prompt sane on large pin sets.
 const CONTEXT_BUDGET_BYTES: usize = 64 * 1024;
 
 /// Whether `path` canonicalizes to a location under `vault_root`. The guard for

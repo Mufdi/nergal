@@ -8,7 +8,7 @@ d8979144cc18b06dba7466a9f2aa93558686fb9c  src-tauri/src/ctl/commands/integration
 79ee5ac31679d13b70b8edd19ea17c4784f0faad  src-tauri/src/commands/workspace_delete_notes_tests.rs
 93e608102c50523710d87fac424e853b7d46b1a9  src-tauri/src/ctl/commands/integrations/obsidian_retired_tests.rs
 6283f51562682762a0581eece80cdfc402caf823  src-tauri/src/ctl/commands/workspace_vault_tests.rs
-f79d7c54fa4af24a25f78adc2a348be2b28a4421  src-tauri/src/db/obsidian_columns_tests.rs
+ddee7c827709c267b3e1b5805bcffc9c27e10d78  src-tauri/src/db/obsidian_columns_tests.rs
 f85ae0fd187cba0705c1a5a7804c6411af3db738  src-tauri/src/hooks/server_release_caches_tests.rs
 23d5cb89e4e3101b8d873f03446f5a936ab2ba7e  src-tauri/src/main_retired_subcommand_tests.rs
 075c375faa02f7a64fd41d904c9f719dd8e680a0  src-tauri/src/pty_compose_stop_tests.rs

@@ -491,10 +491,6 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::Covered("obsidian.pre-bootstrap"),
     ),
     (
-        "obsidian_create_project_note",
-        Coverage::Covered("obsidian.create-project-note"),
-    ),
-    (
         "obsidian_watch_templates",
         Coverage::Covered("obsidian.templates"),
     ),

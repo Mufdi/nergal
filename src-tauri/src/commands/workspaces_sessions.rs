@@ -136,7 +136,14 @@ pub(crate) fn create_workspace_for_user(
     db: &crate::db::Database,
     path: &Path,
 ) -> Result<Workspace, String> {
-    create_workspace_core(db, path).map(|made| made.workspace)
+    let made = create_workspace_core(db, path)?;
+    // Not in the core: agent control uses it, and an agent must not get another workspace's vault.
+    if made.created
+        && let Err(e) = crate::commands::inherit_vault_config(db, &made.workspace.id)
+    {
+        tracing::warn!(workspace_id = %made.workspace.id, error = %e, "vault not inherited");
+    }
+    Ok(made.workspace)
 }
 
 pub struct CreatedWorkspace {
@@ -702,39 +709,14 @@ pub async fn delete_session(
         );
     }
 
-    // Scoped guard: extract everything the (potentially slow) worktree removal
-    // and the footer/MOC file I/O need, then let the guard drop at block end
-    // so all of it runs with the DB unlocked for every other caller.
-    let (worktree_cleanup, footer_job, moc_job) = {
+    // Scoped guard: extract what the (potentially slow) worktree removal needs,
+    // so it runs with the DB unlocked for every other caller.
+    let worktree_cleanup = {
         let db = db.lock().map_err(|e| e.to_string())?;
         refuse_last_root_session(&db, &session_id)?;
 
         // Get session + workspace for worktree cleanup
         let session = db.find_session(&session_id).map_err(|e| e.to_string())?;
-
-        // Synchronous because the detached runner can't help here: it runs after
-        // the delete, and its MOC git diff needs the worktree still present.
-        // claim_finalization dedups against the PTY-EOF trigger firing as the PTY
-        // tears down, so the footer isn't appended twice.
-        let mut footer_job = None;
-        let mut moc_job = None;
-        if let Some(s) = &session
-            && let Ok(cfg) =
-                crate::obsidian::config::resolve(&s.workspace_id, |w| db.get_obsidian_config(w))
-            && crate::obsidian::post_session::claim_finalization(&session_id)
-        {
-            let footer_tasks_done =
-                crate::hooks::server::gather_footer_tasks_done(&db, &cfg, &session_id);
-            let moc_inputs = if cfg.moc_path.as_deref().filter(|p| !p.is_empty()).is_some() {
-                crate::obsidian::moc::MocBuilder::gather(&session_id, &cfg, &db)
-                    .ok()
-                    .flatten()
-            } else {
-                None
-            };
-            footer_job = footer_tasks_done.map(|tasks_done| (cfg.clone(), tasks_done));
-            moc_job = moc_inputs.map(|inputs| (inputs, cfg));
-        }
 
         let mut cleanup = None;
         if let Some(session) = &session
@@ -750,17 +732,8 @@ pub async fn delete_session(
                 session.merge_target.clone(),
             ));
         }
-        (cleanup, footer_job, moc_job)
+        cleanup
     };
-
-    if let Some((cfg, tasks_done)) = footer_job {
-        crate::hooks::server::write_footer(&cfg, &session_id, tasks_done);
-    }
-    if let Some((inputs, cfg)) = moc_job
-        && let Ok(Some(moc_path)) = inputs.render_and_write(&cfg)
-    {
-        let _ = crate::obsidian::moc::BacklinkUpdater::propagate(&moc_path, &cfg);
-    }
 
     let mut cleanup_errors = Vec::new();
     if let Some((repo_path, wt_path, branch, target)) = worktree_cleanup {

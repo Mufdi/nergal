@@ -4,7 +4,7 @@ import { configAtom } from "@/stores/config";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { confirm as swalConfirm } from "@/lib/confirm";
 import { renameCommandFor } from "@/lib/renameCommand";
-import { Pencil, Pin, Trash2 } from "lucide-react";
+import { Archive, Pencil, Pin, Trash2 } from "lucide-react";
 import { TextInputDialog } from "@/components/ui/TextInputDialog";
 import {
   confirmAndDeleteSession,
@@ -12,6 +12,8 @@ import {
   deleteWorkspaceWithGraceAction,
 } from "@/stores/pendingDeletes";
 import { confirmWorkspaceDelete, workspaceDeleteRequestsAtom } from "@/stores/workspaceDeleteConfirm";
+import { ArchivedWorkspaces } from "@/components/layout/ArchivedWorkspaces";
+import { archiveWorkspace } from "@/stores/workspaceArchive";
 import { useSidebarRowKeys } from "@/components/layout/sidebarRowKeys";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { workspaceDefaultPinsMapAtom } from "@/stores/pinnedNotes";
@@ -782,6 +784,29 @@ function WorkspacesView({ controller }: { controller: SidebarController }) {
                   </TooltipContent>
                 </Tooltip>
               )}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Archive workspace"
+                      onClick={(e) => { e.stopPropagation(); void archiveWorkspace(ws.id); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void archiveWorkspace(ws.id);
+                        }
+                      }}
+                      className="hidden size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-secondary hover:text-foreground transition-colors group-hover:flex"
+                    >
+                      <Archive className="size-2.5" />
+                    </span>
+                  }
+                />
+                <TooltipContent side="top" className="text-[10px]">Archive workspace</TooltipContent>
+              </Tooltip>
               {deleteRequests.get(ws.id) === "checking" ? (
                 <span
                   role="status"
@@ -891,6 +916,8 @@ function WorkspacesView({ controller }: { controller: SidebarController }) {
           <span className="text-[11px] text-muted-foreground">No workspaces</span>
         </div>
       )}
+
+      <ArchivedWorkspaces />
     </div>
   );
 }

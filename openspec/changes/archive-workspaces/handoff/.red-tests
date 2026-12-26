@@ -1,0 +1,10 @@
+596fb14f89fb69a34d70703f5b83402079e574ea  src-tauri/src/db/workspace_archive_tests.rs
+12dbcf2e06b6015bee9db3813197ed7cecc1da7d  src-tauri/src/commands/workspace_archive_tests.rs
+963867b1b5deb89387d4b531af7ead091c7422e4  src-tauri/src/commands/workspace_delete_archive_tests.rs
+5c098e6f3e6d4f68ca0e3073692022bb963c7405  src-tauri/src/commands/workspaces_sessions_archive_tests.rs
+8a72ddf5eb2ffed9532ad5d7757238abaac36185  src-tauri/src/commands/files_archive_tests.rs
+fc213a9964c39fcba7fce74be18558805257e6b9  src-tauri/src/mcp/directory_archive_tests.rs
+38ed776cef759b521898a6c1cedd5d0d1da63566  src-tauri/src/mcp/messaging_archive_tests.rs
+83257a3bd9b3d209f6b97fabb9901d8b69ac9a9e  src-tauri/src/mcp/worktree_sessions_archive_tests.rs
+1973127bbeeaf780656ca54c6a5c9da30184fe70  src-tauri/src/ctl/archived_tests.rs
+aa827746d9d3bf9d0c8ecf07c6bdba8724c619a0  src/components/layout/workspaceArchive.test.tsx

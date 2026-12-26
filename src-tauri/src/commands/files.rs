@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::State;
 
@@ -904,6 +904,10 @@ pub(crate) fn build_search_context(
         validate_vault_subdir(sub)?;
     }
     let db = db.lock().map_err(|e| e.to_string())?;
+    let active_workspace_id = match active_workspace_id {
+        Some(id) if db.workspace_archived(id).map_err(|e| e.to_string())? => None,
+        other => other,
+    };
 
     let mut workspace_paths = std::collections::HashMap::new();
     let mut openspec_dir = None;
@@ -966,13 +970,85 @@ pub(crate) fn build_search_context(
         (None, root) => root,
     };
 
+    let mut denied_roots = protected.map(<[PathBuf]>::to_vec).unwrap_or_default();
+    denied_roots.extend(archived_transcript_dirs(&db, &transcripts_dir)?);
+
     Ok(crate::search::SearchContext {
         vault_root,
         transcripts_dir: Some(transcripts_dir),
         openspec_dir,
         workspace_paths,
-        denied_roots: protected.map(<[PathBuf]>::to_vec).unwrap_or_default(),
+        denied_roots,
     })
+}
+
+fn archived_transcript_dirs(
+    db: &crate::db::Database,
+    transcripts_dir: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let root =
+        dunce::canonicalize(transcripts_dir).unwrap_or_else(|_| transcripts_dir.to_path_buf());
+    let archived = db.get_archived_workspaces().map_err(|e| e.to_string())?;
+    if archived.is_empty() {
+        return Ok(Vec::new());
+    }
+    let recorded = db
+        .get_all_session_transcripts()
+        .map_err(|e| e.to_string())?;
+    // The transcript folder is named after the path the agent ran in, which for an old row can
+    // be a symlink.
+    let folders_of = |ws: &crate::models::Workspace| -> Vec<PathBuf> {
+        ws.sessions
+            .iter()
+            .filter_map(|s| s.worktree_path.clone())
+            .chain([ws.repo_path.clone()])
+            .flat_map(|folder| {
+                let canonical = dunce::canonicalize(&folder).ok();
+                std::iter::once(folder).chain(canonical)
+            })
+            .map(|form| {
+                root.join(crate::agents::claude_code::conversation::project_dir_name(
+                    &form,
+                ))
+            })
+            .collect()
+    };
+    let recorded_of = |ws: &crate::models::Workspace| -> Vec<PathBuf> {
+        ws.sessions
+            .iter()
+            .filter_map(|s| recorded.get(&s.id))
+            .map(|t| PathBuf::from(&t.transcript_path))
+            .map(|path| dunce::canonicalize(&path).unwrap_or(path))
+            .collect()
+    };
+    let visible = db.get_workspaces().map_err(|e| e.to_string())?;
+    let shared: std::collections::HashSet<PathBuf> = visible
+        .iter()
+        .flat_map(|ws| {
+            let used = recorded_of(ws).into_iter();
+            let parents = used.filter_map(|p| p.parent().map(Path::to_path_buf));
+            parents.chain(folders_of(ws)).collect::<Vec<_>>()
+        })
+        .collect();
+
+    let mut denied = Vec::new();
+    for ws in archived {
+        denied.extend(folders_of(&ws));
+        // A session whose worktree link was reset names its old folder only through its last
+        // transcript; the folder also holds the earlier ones.
+        for transcript in recorded_of(&ws) {
+            match transcript.parent() {
+                Some(folder) if folder.parent() == Some(&root) && !shared.contains(folder) => {
+                    denied.push(folder.to_path_buf());
+                }
+                _ => {
+                    denied.push(transcript.with_extension(""));
+                    denied.push(transcript);
+                }
+            }
+        }
+    }
+    Ok(denied)
 }
 
 #[cfg(test)]
@@ -994,3 +1070,7 @@ mod files_autosave_tests;
 #[cfg(all(test, unix))]
 #[path = "files_autosave_links_tests.rs"]
 mod files_autosave_links_tests;
+
+#[cfg(test)]
+#[path = "files_archive_tests.rs"]
+mod files_archive_tests;

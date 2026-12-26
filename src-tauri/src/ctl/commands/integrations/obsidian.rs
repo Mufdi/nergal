@@ -222,7 +222,8 @@ async fn pre_bootstrap(ctx: &DaemonContext, args: &Value) -> Out {
     workspace_exists(ctx, &id).await?;
     let overrides = ctx.ctl.ports.paths.obsidian_override();
     let found = db_read(ctx, move |db| {
-        pre_bootstrap_core(db, &id, &overrides).map_err(|message| anyhow::anyhow!(message))
+        pre_bootstrap_core(db, &id, &overrides, &db.get_workspaces()?)
+            .map_err(|message| anyhow::anyhow!(message))
     })
     .await?;
     Ok(json!({"pre_bootstrap": json_of(&found)?}))

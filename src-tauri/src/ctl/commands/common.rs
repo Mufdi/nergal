@@ -34,13 +34,23 @@ pub fn session_row_in(db: &SharedDb, session_id: &str) -> Result<Session, CtlErr
     guard
         .find_session(session_id)
         .map_err(failed)?
-        .ok_or_else(|| {
-            CtlError::new(
-                "unknown_session",
-                format!("no session with id `{session_id}`"),
-            )
-            .with_hint("run `session.list` to see the ids")
-        })
+        .ok_or_else(|| unknown_session(session_id))
+}
+
+pub fn unknown_session(session_id: &str) -> CtlError {
+    CtlError::new(
+        "unknown_session",
+        format!("no session with id `{session_id}`"),
+    )
+    .with_hint("run `session.list` to see the ids")
+}
+
+pub fn unknown_workspace(workspace_id: &str) -> CtlError {
+    CtlError::new(
+        "unknown_workspace",
+        format!("no workspace with id `{workspace_id}`"),
+    )
+    .with_hint("run `workspace.list` to see the ids")
 }
 
 pub fn workspace_row(ctx: &DaemonContext, workspace_id: &str) -> Result<Workspace, CtlError> {
@@ -48,13 +58,7 @@ pub fn workspace_row(ctx: &DaemonContext, workspace_id: &str) -> Result<Workspac
         .map_err(failed)?
         .into_iter()
         .find(|workspace| workspace.id == workspace_id)
-        .ok_or_else(|| {
-            CtlError::new(
-                "unknown_workspace",
-                format!("no workspace with id `{workspace_id}`"),
-            )
-            .with_hint("run `workspace.list` to see the ids")
-        })
+        .ok_or_else(|| unknown_workspace(workspace_id))
 }
 
 pub fn detail(label: &str, value: &str) -> DetailLine {

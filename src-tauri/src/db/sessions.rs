@@ -4,6 +4,11 @@ impl Database {
     // ── Sessions ──
 
     pub fn create_session(&self, session: &Session) -> Result<()> {
+        // The worktree step runs without the lock, so an archive can land in the middle.
+        anyhow::ensure!(
+            !self.workspace_archived(&session.workspace_id)?,
+            "workspace not found"
+        );
         self.conn.execute(
             "INSERT INTO sessions (id, workspace_id, name, worktree_path, worktree_branch, merge_target, status, created_at, updated_at, agent_id, agent_internal_session_id, launch_options, env_shells, active_clickup_task_id, pinned_clickup_task_ids, active_linear_issue_id, pinned_linear_issue_ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
@@ -198,9 +203,13 @@ impl Database {
         Ok(rows)
     }
 
+    /// Without archived workspaces: their folder can be on a disk that is not connected, and the
+    /// startup check resets every session whose worktree it cannot see.
     pub fn worktree_sessions(&self) -> Result<Vec<(String, String, PathBuf)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, worktree_path FROM sessions WHERE worktree_path IS NOT NULL ORDER BY created_at",
+            "SELECT s.id, s.name, s.worktree_path FROM sessions s
+             JOIN workspaces w ON w.id = s.workspace_id
+             WHERE s.worktree_path IS NOT NULL AND w.archived_at IS NULL ORDER BY s.created_at",
         )?;
         let rows = stmt
             .query_map([], |r| {

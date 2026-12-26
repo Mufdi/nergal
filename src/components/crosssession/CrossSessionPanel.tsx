@@ -18,6 +18,7 @@ import {
   type SessionColor,
 } from "@/stores/sessionColors";
 import { workspacesAtom, activeSessionIdAtom, type Session } from "@/stores/workspace";
+import { archivedWorkspacesAtom } from "@/stores/workspaceArchive";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { leaderPendingAtom } from "@/stores/leader";
@@ -66,6 +67,7 @@ export function CrossSessionPanel() {
   const liveIds = useAtomValue(liveSessionIdsAtom);
   const colorMap = useAtomValue(sessionColorMapAtom);
   const workspaces = useAtomValue(workspacesAtom);
+  const archived = useAtomValue(archivedWorkspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const store = useStore();
@@ -79,7 +81,14 @@ export function CrossSessionPanel() {
     return map;
   }, [workspaces]);
 
-  const nameOf = useCallback((id: string) => sessionsById.get(id)?.name ?? id.slice(0, 8), [sessionsById]);
+  const archivedNames = useMemo(
+    () => new Map(archived.flatMap((ws) => ws.sessions).map((s) => [s.id, s.name])),
+    [archived],
+  );
+  const nameOf = useCallback(
+    (id: string) => sessionsById.get(id)?.name ?? archivedNames.get(id) ?? id.slice(0, 8),
+    [sessionsById, archivedNames],
+  );
 
   const conversation = useMemo(
     () => conversations.find((c) => c.key === activeKey) ?? null,

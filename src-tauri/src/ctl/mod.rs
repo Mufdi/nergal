@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod app_host;
+mod archived;
 pub mod authorize;
 pub mod auto_approve;
 pub mod bridge;
@@ -521,6 +522,8 @@ async fn run_call(
             } => (destructive, confirm, confirmation_if_run),
         };
 
+    // Before the precheck, so that no confirmation dialog names an archived workspace.
+    archived::refuse(ctx, args)?;
     let checked = match spec.precheck {
         Some(check) => precheck::run(ctx, caller, check, args).await?,
         None => precheck::PrecheckOutcome::default(),
@@ -936,3 +939,7 @@ mod security_round3_tests;
 
 #[cfg(test)]
 mod review_fixes_sec6_tests;
+
+#[cfg(test)]
+#[path = "archived_tests.rs"]
+mod archived_tests;

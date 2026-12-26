@@ -264,6 +264,18 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ("get_workspaces", Coverage::Covered("workspace.list")),
     ("delete_workspace", Coverage::Covered("workspace.delete")),
     (
+        "archive_workspace",
+        Coverage::NotAgentFacing("hiding a workspace from agents is the user's decision"),
+    ),
+    (
+        "restore_workspace",
+        Coverage::NotAgentFacing("an agent must not undo an archive"),
+    ),
+    (
+        "get_archived_workspaces",
+        Coverage::NotAgentFacing("archived workspaces are hidden from agents"),
+    ),
+    (
         "workspace_delete_preview",
         Coverage::NotAgentFacing("the workspace.delete dialog shows the same lines"),
     ),

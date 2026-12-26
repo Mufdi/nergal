@@ -448,15 +448,23 @@ pub fn send_to_session_with(
         return Ok(json!({ "status": "self_send", "hint": "cannot message your own session" }));
     }
 
+    let unknown_target = || {
+        json!({
+            "status": "inactive_target",
+            "revivable": false,
+            "hint": "target session does not exist; check the id with list_sessions, or start one with create_worktree_session",
+        })
+    };
+    // Before the live check: a terminal that outlived the archive stays unreachable.
+    if ctx.with_db(|db| db.session_archived(to))? {
+        return Ok(unknown_target());
+    }
+
     // Active-only target (Decision 6): an inactive session has no agent to
     // receive — point the caller at the worktree-spawn capability instead.
     if !ctx.agents.live_session_ids().contains(to) {
         let Some(row) = ctx.with_db(|db| db.find_session(to))? else {
-            return Ok(json!({
-                "status": "inactive_target",
-                "revivable": false,
-                "hint": "target session does not exist; check the id with list_sessions, or start one with create_worktree_session",
-            }));
+            return Ok(unknown_target());
         };
         let unrevivable = ctx
             .agents
@@ -1413,3 +1421,7 @@ mod pending_delivery_tests;
 #[cfg(test)]
 #[path = "clear_conversations_review_tests.rs"]
 mod clear_conversations_review_tests;
+
+#[cfg(test)]
+#[path = "messaging_archive_tests.rs"]
+mod archive_tests;

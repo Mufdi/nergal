@@ -614,6 +614,9 @@ pub fn run() {
             commands::get_workspaces,
             commands::workspace_delete::delete_workspace,
             commands::workspace_delete::workspace_delete_preview,
+            commands::workspace_archive::archive_workspace,
+            commands::workspace_archive::restore_workspace,
+            commands::workspace_archive::get_archived_workspaces,
             commands::reorder_workspaces,
             commands::get_session_layout,
             commands::save_session_layout,
@@ -1190,7 +1193,7 @@ pub fn run() {
                 }
             };
             if let Ok(db_guard) = db.lock() {
-                let workspaces = db_guard.get_workspaces().unwrap_or_default();
+                let workspaces = db_guard.get_all_workspaces().unwrap_or_default();
                 for ws in workspaces {
                     let seeds: Vec<PathBuf> = ws
                         .sessions
@@ -1334,7 +1337,7 @@ fn shutdown_cleanup(app: &tauri::AppHandle) {
             let mut owned = pty.live_session_cwds();
             if let Some(db) = app.try_state::<crate::db::SharedDb>()
                 && let Ok(guard) = db.lock()
-                && let Ok(workspaces) = guard.get_workspaces()
+                && let Ok(workspaces) = guard.get_all_workspaces()
             {
                 owned.extend(
                     workspaces

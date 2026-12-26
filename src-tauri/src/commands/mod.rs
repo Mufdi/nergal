@@ -14,6 +14,7 @@ pub(crate) mod shared;
 pub(crate) mod ship_pr;
 pub(crate) mod tasks_costs;
 mod terminal_links;
+pub(crate) mod workspace_archive;
 pub(crate) mod workspace_delete;
 pub(crate) mod workspaces_sessions;
 

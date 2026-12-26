@@ -234,6 +234,9 @@ mod obsidian_tests;
 mod crosssession_tests;
 
 #[cfg(test)]
+mod archived_tests;
+
+#[cfg(test)]
 mod review_round1_tests;
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use crate::ctl::CtlError;
 use crate::ctl::commands::common::detail;
 use crate::ctl::commands::git_files::util::{Out, db_effect, db_read, effect, json_of, need};
 use crate::ctl::precheck::PrecheckOutcome;
+use crate::db::{CrossSessionThread, Database};
 use crate::mcp::messaging::{
     ConversationThread, clear_conversations_and_emit, conversation_messages,
     conversations_with_pending, mark_conversation_seen, mark_thread_seen_core,
@@ -43,8 +45,39 @@ pub(super) async fn run(
     })
 }
 
+/// A thread with an archived session does not exist here. The gate of `ctl::archived` reads
+/// `session_id` and `workspace_id` only, and these commands name sessions in other arguments.
+///
+/// The messaging cores match a conversation by its ids joined with `|`, so one argument can carry
+/// several ids.
+fn any_archived(db: &Database, participants: &[String]) -> anyhow::Result<bool> {
+    for id in participants.iter().flat_map(|ids| ids.split('|')) {
+        if db.session_archived(id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn visible_threads(db: &Database) -> anyhow::Result<Vec<CrossSessionThread>> {
+    let mut visible = Vec::new();
+    for thread in db.cross_session_all_threads()? {
+        if !any_archived(db, &thread.participants)? {
+            visible.push(thread);
+        }
+    }
+    Ok(visible)
+}
+
+fn visible_thread(db: &Database, id: &str) -> anyhow::Result<Option<CrossSessionThread>> {
+    Ok(match db.get_cross_session_thread(id)? {
+        Some(thread) if !any_archived(db, &thread.participants)? => Some(thread),
+        _ => None,
+    })
+}
+
 async fn threads(ctx: &DaemonContext) -> Out {
-    let listed = db_read(ctx, |db| db.cross_session_all_threads()).await?;
+    let listed = db_read(ctx, visible_threads).await?;
     Ok(json!({"threads": json_of(&listed)?}))
 }
 
@@ -52,7 +85,7 @@ async fn thread_messages(ctx: &DaemonContext, args: &Value) -> Out {
     let id = need(args, "thread_id")?.to_string();
     let lookup = id.clone();
     let found = db_read(ctx, move |db| {
-        Ok(match db.get_cross_session_thread(&lookup)? {
+        Ok(match visible_thread(db, &lookup)? {
             Some(_) => Some(db.cross_session_messages_for_thread(&lookup)?),
             None => None,
         })
@@ -66,7 +99,16 @@ async fn thread_messages(ctx: &DaemonContext, args: &Value) -> Out {
 }
 
 async fn conversations(ctx: &DaemonContext) -> Out {
-    let listed = db_read(ctx, conversations_with_pending).await?;
+    let listed = db_read(ctx, |db| {
+        let mut visible = Vec::new();
+        for conversation in conversations_with_pending(db)? {
+            if !any_archived(db, &conversation.participants)? {
+                visible.push(conversation);
+            }
+        }
+        Ok(visible)
+    })
+    .await?;
     Ok(json!({"conversations": json_of(&listed)?}))
 }
 
@@ -86,7 +128,13 @@ fn participants_arg(args: &Value) -> Result<Vec<String>, CtlError> {
 
 async fn conversation_thread_messages(ctx: &DaemonContext, args: &Value) -> Out {
     let participants = participants_arg(args)?;
-    let rows = db_read(ctx, move |db| conversation_messages(db, &participants)).await?;
+    let rows = db_read(ctx, move |db| {
+        if any_archived(db, &participants)? {
+            return Ok(Vec::new());
+        }
+        conversation_messages(db, &participants)
+    })
+    .await?;
     let threads: Vec<ConversationThread> = rows
         .into_iter()
         .map(|(thread, messages)| ConversationThread { thread, messages })
@@ -98,13 +146,27 @@ async fn mark_seen(ctx: &DaemonContext, args: &Value) -> Out {
     let app = ctx.ctl.ports.app.clone();
     if let Some(id) = args.get("thread_id").and_then(Value::as_str) {
         let thread = id.to_string();
-        db_effect(ctx, move |db| mark_thread_seen_core(db, &thread)).await?;
-        app.emit("crossmsg:human-seen", json!({"thread_id": id}));
+        let marked = db_effect(ctx, move |db| {
+            if let Some(thread) = db.get_cross_session_thread(&thread)?
+                && any_archived(db, &thread.participants)?
+            {
+                return Ok(false);
+            }
+            mark_thread_seen_core(db, &thread)?;
+            Ok(true)
+        })
+        .await?;
+        if marked {
+            app.emit("crossmsg:human-seen", json!({"thread_id": id}));
+        }
         return Ok(json!({"thread_id": id, "marked": true}));
     }
     let participants = participants_arg(args)
         .map_err(|_| CtlError::new("invalid_args", "pass `thread_id` or `participants`"))?;
     let ids = db_effect(ctx, move |db| {
+        if any_archived(db, &participants)? {
+            return Ok(Vec::new());
+        }
         mark_conversation_seen(db, &participants, crate::mcp::messaging::now_secs())
     })
     .await?;
@@ -115,7 +177,17 @@ async fn mark_seen(ctx: &DaemonContext, args: &Value) -> Out {
 }
 
 async fn unread_counts(ctx: &DaemonContext) -> Out {
-    let counts = db_read(ctx, |db| db.cross_session_human_unread_counts()).await?;
+    let counts = db_read(ctx, |db| {
+        let visible: HashSet<String> = visible_threads(db)?.into_iter().map(|t| t.id).collect();
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        for message in db.cross_session_unseen_messages()? {
+            if visible.contains(&message.thread_id) {
+                *counts.entry(message.to_session).or_default() += 1;
+            }
+        }
+        Ok(counts)
+    })
+    .await?;
     Ok(json!({"counts": counts}))
 }
 
@@ -218,7 +290,13 @@ async fn clear(ctx: &DaemonContext, args: &Value) -> Out {
     let conversations = conversations_arg(args)?;
     let delivery = ctx.delivery.clone();
     let deleted = db_effect(ctx, move |db| {
-        clear_conversations_and_emit(db, delivery.as_ref(), &conversations)
+        let mut visible = Vec::new();
+        for conversation in conversations {
+            if !any_archived(db, &conversation)? {
+                visible.push(conversation);
+            }
+        }
+        clear_conversations_and_emit(db, delivery.as_ref(), &visible)
     })
     .await?;
     Ok(json!({"deleted_thread_ids": deleted}))

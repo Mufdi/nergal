@@ -1,0 +1,30 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "workspace-archive",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-771",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "scope": "Archiving only hides. It keeps sessions, worktrees, branches, pinned notes and config.",
+    "running_sessions": "Warn, close them on confirm; they can be resumed after a restore.",
+    "restore": "A collapsed Archived section at the end of the sidebar lists and restores them.",
+    "visibility": "Not in searches and not visible to other agents until restored."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T08:42:36-03:00",
+      "type": "validated",
+      "note": "iprev round 3 APPROVED; low F9 fixed in tasks"
+    }
+  ]
+}

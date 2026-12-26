@@ -32,5 +32,5 @@ One builder does all groups, in order. The builder needs cargo, through the batc
 - [x] 6.1 `cargo clippy -- -D warnings`, the full Rust suite with `GIT_CONFIG_GLOBAL=/dev/null`, and `cargo fmt --check`, through the batch wrapper
 - [x] 6.2 `npx tsc --noEmit`
 - [x] 6.3 `openspec validate session-search-relevance`
-- [ ] 6.4 Merge check: the migration is last in the list, and its number is its position (plan, "Merge")
+- [x] 6.4 Merge check: the migration is last in the list, and its number is its position (plan, "Merge")
 - [x] 6.5 Upgrade walk in an isolated profile: start v0.6.0 data with two summaries, start this build, and confirm that the app opens and that `search_sessions` finds each one by two of its words in reversed order. A literal query proves nothing here. Never use the real profile.

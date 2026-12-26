@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Check } from "lucide-react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -259,14 +260,22 @@ export function GettingStartedSection({ closeThen }: Props) {
                   Try it
                 </Button>
                 <label className="flex items-center gap-1.5 pt-1.5 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    className={`size-3.5 rounded accent-primary ${FOCUS_RING}`}
-                    aria-label={`Done: ${item.title}`}
-                    checked={isDone(item)}
-                    disabled={switchedOn[item.id] === true}
-                    onChange={(e) => setFeatureDone(item.id, e.target.checked)}
-                  />
+                  {/* WebKitGTK draws a native checkbox as a white square and ignores its focus ring. */}
+                  <span className="relative flex">
+                    <input
+                      type="checkbox"
+                      className={`peer size-3.5 appearance-none rounded border border-muted-foreground checked:border-primary checked:bg-primary disabled:opacity-60 ${FOCUS_RING}`}
+                      aria-label={`Done: ${item.title}`}
+                      checked={isDone(item)}
+                      disabled={switchedOn[item.id] === true}
+                      onChange={(e) => setFeatureDone(item.id, e.target.checked)}
+                    />
+                    <Check
+                      size={10}
+                      strokeWidth={3}
+                      className="pointer-events-none absolute inset-0 m-auto hidden text-primary-foreground peer-checked:block"
+                    />
+                  </span>
                   Done
                 </label>
               </div>

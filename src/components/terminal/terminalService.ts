@@ -339,28 +339,33 @@ if (typeof document !== "undefined") {
     }
   };
 
-  // Canvas ctx.font never triggers a webfont load, so icon glyphs rasterized
-  // before the symbols face is ready would stay as tofu in the cached atlas.
-  // The probe must be a Private Use Area glyph: the face's unicode-range
-  // excludes the default probe (a space), which would resolve without loading.
-  if (typeof document.fonts !== "undefined") {
-    document.fonts
-      .load(`${TERM_FONT.size}px "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0")
-      .then(() => {
-        const dpr = window.devicePixelRatio || 1;
-        for (const entry of entries.values()) {
-          const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
-          const resized =
-            metrics.cellWidth !== entry.metrics.cellWidth ||
-            metrics.cellHeight !== entry.metrics.cellHeight;
-          entry.metrics = metrics;
-          entry.atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
-          if (resized) fit(entry);
-          paintAll(entry);
-        }
-      })
-      .catch((err: unknown) => console.error("symbols font load failed", err));
-  }
+  // Canvas ctx.font never triggers a webfont load, so glyphs rasterized before
+  // their face is ready stay wrong in the cached atlas.
+  const reloadAtlases = (): void => {
+    for (const entry of entries.values()) {
+      const { cellWidth, cellHeight } = entry.metrics;
+      rebuildFont(entry);
+      if (entry.metrics.cellWidth !== cellWidth || entry.metrics.cellHeight !== cellHeight) {
+        fit(entry);
+      }
+      paintAll(entry);
+    }
+  };
+
+  // Each font is split into faces by unicode-range, and load() only fetches the
+  // ones its sample text touches: the default sample (a space) reaches neither
+  // the Private Use Area icons nor the box-drawing and arrow faces.
+  const loadTerminalFaces = (): void => {
+    if (typeof document.fonts === "undefined") return;
+    const size = `${TERM_FONT.size}px`;
+    Promise.all([
+      document.fonts.load(`${size} "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0"),
+      document.fonts.load(`${size} ${TERM_FONT.family}`, "a\u2500\u2192"),
+    ])
+      .then(reloadAtlases)
+      .catch((err: unknown) => console.error("terminal font load failed", err));
+  };
+  loadTerminalFaces();
 
   TERM_FONT.size = appStore.get(terminalFontSizeAtom);
   appStore.sub(terminalFontSizeAtom, () => {
@@ -378,14 +383,8 @@ if (typeof document !== "undefined") {
     restyleTerminals();
     // Self-hosted web fonts (e.g. Ioskeley Mono Term) load lazily via
     // `font-display: swap`, so the first switch to such a family measures the
-    // fallback and rasterizes the atlas with the wrong glyphs. Once the real
-    // face finishes loading, re-run so metrics + atlas pick it up.
-    if (typeof document.fonts !== "undefined") {
-      const probe = TERM_FONT.size + "px " + TERM_FONT.family;
-      if (!document.fonts.check(probe)) {
-        document.fonts.load(probe).then(restyleTerminals).catch(() => {});
-      }
-    }
+    // fallback and rasterizes the atlas with the wrong glyphs.
+    loadTerminalFaces();
   });
   observer.observe(document.documentElement, {
     attributes: true,

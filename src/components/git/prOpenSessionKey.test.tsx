@@ -99,6 +99,15 @@ describe("O in the PR viewer", () => {
     expect(requests()).toEqual([]);
   });
 
+  it("The button is absent when the owner was not opened since the app started", async () => {
+    sessionOn("nergal/toast");
+    appStore.set(gitInfoMapAtom, {});
+
+    await mountViewer(14);
+
+    expect(screen.queryByRole("button", { name: /Open session on branch/ })).toBeNull();
+  });
+
   it("The O key opens the session", async () => {
     sessionOn("main");
     await mountViewer(12);

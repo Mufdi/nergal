@@ -108,3 +108,9 @@
 - [x] 21.4 Walk: hide the panel of an existing session on a PR branch, restart, and click the button from another session. The same session opens with its panel on that PR, and no second worktree is created. (A file tab that stays is covered by the test of its scenario: Nergal does not restore file tabs after a restart.)
 - [x] 21.6 Walk: open a PR that changes `.claude/settings.json`. The dialog names the file; Cancel leaves no worktree.
 - [x] 21.5 Walk: click the button in the full view and type a draft while it opens. The full view closes, the right panel shows the PR with that draft, and typing reaches the terminal of the new session.
+
+## 22. Owner not opened since the app started (after the last walk)
+
+- [x] 22.1 Test (Red): "The button is absent when the owner was not opened since the app started"
+- [x] 22.2 Read the branch of every session of the workspace that has none when a pull request opens
+- [ ] 22.3 Walk: restart, select another session and open the PR of an owned branch. No button and no `O` hint

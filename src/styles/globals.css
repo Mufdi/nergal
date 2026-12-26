@@ -33,6 +33,11 @@
 }
 /* Symbols Nerd Font is MIT-licensed; see assets/fonts/SymbolsNerdFont-MIT.txt */
 
+/* A frame takes the pointer moves over it, so a divider dragged onto one would stop. */
+:root:has([data-separator="active"]) iframe {
+  pointer-events: none;
+}
+
 /* Canonical Tailwind v4 dark variant bound to data-theme attribute.
    Matches both the element itself (when it carries data-theme="v1-dark")
    and any descendant — same shape as the `[data-theme=dark], [data-theme=dark] *`

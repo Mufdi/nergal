@@ -344,6 +344,13 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
 
   const isOwningSessionActive = owningSessionId !== null && owningSessionId === activeSessionId;
 
+  // A session not opened since the app started has no branch in the map, and it can own this one.
+  useEffect(() => {
+    const known = appStore.get(gitInfoMapAtom);
+    const sessions = appStore.get(workspacesAtom).find((w) => w.id === workspaceId)?.sessions ?? [];
+    for (const { id } of sessions) if (!known[id]) void refreshGitInfo(id);
+  }, [workspaceId, prNumber, refreshGitInfo]);
+
   // The cached branch can name a worktree whose folder was deleted since it was read.
   useEffect(() => {
     if (owningSessionId) void refreshGitInfo(owningSessionId);

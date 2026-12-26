@@ -4,6 +4,11 @@
 
 A session owns the branch when it is on it and its folder exists. The PR viewer SHALL show "Open session on branch" next to "Apply with Agent" when no session of the workspace owns the pull request branch, and SHALL NOT show it otherwise. While the button can be used, `O` SHALL do the same as clicking it; a held `O`, or `O` with a modifier, SHALL do nothing. Among several owners the active one SHALL win, then the most recently updated.
 
+#### Scenario: The button is absent when the owner was not opened since the app started
+- **GIVEN** a session of the workspace is on the branch of PR #14 and was not opened since the app started
+- **WHEN** the user opens PR #14
+- **THEN** there is no button "Open session on branch"
+
 #### Scenario: The O key opens the session
 - **GIVEN** the PR viewer of PR #12 with the button "Open session on branch"
 - **WHEN** the user presses `O` twice while the first request is running

@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { open as openShell } from "@tauri-apps/plugin-shell";
+import { showLinkNotOpened } from "@/lib/markdown/linkNotice";
 
 export function ExternalMarkdownLink({
   node,
@@ -15,9 +16,15 @@ export function ExternalMarkdownLink({
       onClick={(e) => {
         if (href?.startsWith("#")) return;
         e.preventDefault();
-        if (!href || !/^(https?:\/\/|mailto:|tel:)/i.test(href)) return;
-        openShell(href).catch((err) => console.error("[markdown] open link failed:", err));
+        if (!href) return;
+        if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+          openShell(href).catch((err) => console.error("[markdown] open link failed:", err));
+        } else if (/^(?!(javascript|data|file):)[a-z][a-z0-9+.-]*:/i.test(href)) {
+          showLinkNotOpened();
+        }
       }}
+      // A middle click fires `auxclick`, not `click`, and would load the address over the app.
+      onAuxClick={(e) => e.preventDefault()}
     />
   );
 }

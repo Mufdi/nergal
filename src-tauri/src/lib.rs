@@ -16,6 +16,7 @@ pub mod hooks;
 mod http_client;
 mod launcher_env;
 pub mod linear;
+mod main_frame_guard;
 pub mod mcp;
 mod migrate_legacy;
 mod models;
@@ -497,6 +498,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(main_frame_guard::init())
         .manage(PtyManager::new())
         .manage(crate::ctl::commands::integrations::restart::RestartReady::default())
         .manage(db.clone())

@@ -38,6 +38,7 @@ import remarkGfm from "remark-gfm";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 import { toastsAtom } from "@/stores/toast";
+import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import { relaunchAfterFlush } from "@/lib/relaunchApp";
 import { HexColorPicker } from "react-colorful";
@@ -683,9 +684,7 @@ function ObsidianSection() {
               "";
             if (!vault) return;
             const uri = `obsidian://open?vault=${encodeURIComponent(vault)}`;
-            invoke("obsidian_open_uri", { uri }).catch((err) =>
-              console.warn("[settings] open vault failed:", err),
-            );
+            openObsidianHref(uri);
           }}
         >
           Open vault in Obsidian

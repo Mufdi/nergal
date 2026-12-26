@@ -1,0 +1,6 @@
+8ff65a4e0fedb67c3de0cd0df315ed86353a23fe  src/components/editor/markdownPreview.test.tsx
+82a2e5e3dddceb0f4b5b78a6d583f23ef326c4ee  src/components/editor/markdownPreviewOpens.test.tsx
+16a897691e305c7a75778c41b96424c70a54d11e  src/components/editor/markdownPreviewKeys.test.tsx
+bf36dcb7377e3bfee911c5ca8af498bf67d4a306  src/components/plan/obsidianLinkNotice.test.tsx
+d65df9caaa66784e8c674119a84fc54b58e58db8  src/test/markdownPreviewHarness.tsx
+7206337af52e2ff42e90e3d1061c5dce738be6a9  src-tauri/src/commands/obsidian_uri_tests.rs

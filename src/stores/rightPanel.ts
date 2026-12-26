@@ -344,8 +344,8 @@ export const setTabPathAction = atom(null, (get, set, params: { tabId: string; p
   });
 });
 
-export const setTabSubTabAction = atom(null, (get, set, params: { tabId: string; subTab: string }) => {
-  const sessionId = get(activeSessionIdAtom);
+export const setTabSubTabAction = atom(null, (get, set, params: { tabId: string; subTab: string; sessionId?: string }) => {
+  const sessionId = params.sessionId ?? get(activeSessionIdAtom);
   if (!sessionId) return;
   set(tabStateMapAtom, (prev) => {
     const state = prev[sessionId] ?? defaultTabState;
@@ -368,7 +368,9 @@ export const reopenTabAction = atom(null, (get, set): Tab | null => {
   while (at >= 0 && open.has(stack[at].id)) at -= 1;
   if (at < 0) return null;
 
-  const tab = { ...stack[at], dirty: false };
+  const closed = stack[at];
+  const { subTab, ...fileData } = closed.data ?? {};
+  const tab = { ...closed, data: closed.type === "file" ? fileData : closed.data, dirty: false };
   set(closedTabsStackAtom, stack.filter((_, i) => i !== at));
   set(tabStateMapAtom, (prev) => {
     const state = prev[sessionId] ?? defaultTabState;

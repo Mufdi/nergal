@@ -91,7 +91,12 @@ function GatedImage({ src, alt }: { src?: string; alt?: string }) {
           render={
             <button
               type="button"
-              onClick={() => setRevealed(true)}
+              onClick={(e) => {
+                // Inside a link, the click would also open the link.
+                e.preventDefault();
+                e.stopPropagation();
+                setRevealed(true);
+              }}
               className="inline-flex items-center gap-1 rounded border border-border/50 bg-secondary/40 px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary/70 hover:text-foreground transition-colors"
             />
           }
@@ -166,6 +171,7 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
                         openObsidianHref(href!);
                       }
                     }}
+                    onAuxClick={(e) => e.preventDefault()}
                     className="text-accent underline cursor-pointer"
                     role="link"
                   >

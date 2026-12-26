@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { atom, useAtomValue } from "jotai";
+import { MarkdownModeStrip, MarkdownPreview } from "@/components/editor/MarkdownPreview";
+import { FOCUS_FILE_VIEW_EVENT, isMarkdownPath, setMarkdownMode } from "@/lib/markdownPreview";
+import { tabStateMapAtom } from "@/stores/rightPanel";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { EditorView, keymap } from "@codemirror/view";
@@ -52,6 +56,7 @@ function getLanguageExtension(filePath: string) {
     case "json":
       return json();
     case "md":
+    case "markdown":
     case "mdx":
       return markdown();
     case "css":
@@ -111,6 +116,29 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
   const [saved, setSaved] = useState(false);
   const theme = useThemeName();
   const ready = record !== null;
+  const previewRef = useRef<HTMLDivElement>(null);
+  const isMarkdown = isMarkdownPath(filePath);
+  const previewAtom = useMemo(
+    () => atom((get) => get(tabStateMapAtom)[owner]?.tabs.find((t) => t.id === tabId)?.data?.subTab === "preview"),
+    [owner, tabId],
+  );
+  const preview = useAtomValue(previewAtom) && isMarkdown;
+
+  function focusShownView() {
+    if (previewRef.current) previewRef.current.focus();
+    else viewRef.current?.focus();
+  }
+
+  // `invisible` does not take the focus away, and typed keys would still reach the file.
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (preview && focused instanceof HTMLElement && containerRef.current?.contains(focused)) focused.blur();
+  }, [preview]);
+
+  useEffect(() => {
+    document.addEventListener(FOCUS_FILE_VIEW_EVENT, focusShownView);
+    return () => document.removeEventListener(FOCUS_FILE_VIEW_EVENT, focusShownView);
+  });
 
   function saveNow() {
     if (readOnly) return;
@@ -176,7 +204,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
 
     const view = new EditorView({ state, parent: container });
     viewRef.current = view;
-    if (appStore.get(focusZoneAtom) === "panel") view.focus();
+    if (appStore.get(focusZoneAtom) === "panel") focusShownView();
     if (gotoLine && gotoLine >= 1 && gotoLine <= view.state.doc.lines) {
       const pos = view.state.doc.line(gotoLine).from;
       view.dispatch({
@@ -195,7 +223,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
   // The notice unmounts with the conflict, which would leave the focus on nothing.
   function resolveConflict(how: "keepMine" | "loadDisk") {
     void handleRef.current?.[how]();
-    viewRef.current?.focus();
+    focusShownView();
   }
 
   if (loadError) {
@@ -217,6 +245,9 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
         <div className="absolute right-2 top-2 z-10 rounded bg-green-500/20 px-2 py-0.5 text-[10px] text-green-400">
           Saved
         </div>
+      )}
+      {isMarkdown && (
+        <MarkdownModeStrip active={preview ? "preview" : "source"} onSelect={(mode) => setMarkdownMode(tabId, mode)} />
       )}
       {record?.conflict && (
         <div
@@ -250,7 +281,11 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
           Not saved: {record.error}
         </div>
       )}
-      <div ref={containerRef} className="min-h-0 w-full flex-1" />
+      <div className="relative min-h-0 w-full flex-1">
+        {/* Hidden, not unmounted or `display: none`: undo, cursor and scroll have to survive the preview. */}
+        <div ref={containerRef} className={preview ? "invisible absolute inset-0" : "absolute inset-0"} />
+        {preview && record && <MarkdownPreview ref={previewRef} text={record.text} />}
+      </div>
     </div>
   );
 }

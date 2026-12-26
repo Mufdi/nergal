@@ -7,6 +7,8 @@ import { invoke } from "@/lib/tauri";
 import { readingMarkdownAtom } from "@/stores/readingMode";
 import { MARKDOWN_CONTAINER_CLASS, markdownWidthClass } from "./readingWidth";
 import { ReadingTable } from "./ReadingTable";
+import { CodeBlock, MarkdownCode } from "./markdownElements";
+import { cn } from "@/lib/utils";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
@@ -114,7 +116,7 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
   const reading = useAtomValue(readingMarkdownAtom);
   return (
     <div className={MARKDOWN_CONTAINER_CLASS}>
-      <div className={`prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text`}>
+      <div className={`prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text [overflow-wrap:anywhere]`}>
         <Markdown
           remarkPlugins={[remarkGfm, obsidianPlugin]}
           urlTransform={obsidianUrlTransform}
@@ -128,36 +130,29 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
             h3: (props: ComponentPropsWithoutRef<"h3">) => (
               <h3 className="mb-1 mt-2 text-sm font-semibold text-text" {...props} />
             ),
+            h4: (props: ComponentPropsWithoutRef<"h4">) => (
+              <h4 className="mb-1 mt-2 text-xs font-semibold text-foreground" {...props} />
+            ),
+            h5: (props: ComponentPropsWithoutRef<"h5">) => (
+              <h5 className="mb-1 mt-2 text-xs font-semibold text-foreground" {...props} />
+            ),
+            h6: (props: ComponentPropsWithoutRef<"h6">) => (
+              <h6 className="mb-1 mt-2 text-xs font-semibold text-secondary-foreground" {...props} />
+            ),
             p: (props: ComponentPropsWithoutRef<"p">) => (
               <p className="mb-2 leading-relaxed text-text" {...props} />
             ),
-            ul: (props: ComponentPropsWithoutRef<"ul">) => (
-              <ul className="mb-2 ml-4 list-disc text-text" {...props} />
+            ul: ({ className, ...props }: ComponentPropsWithoutRef<"ul">) => (
+              <ul className={cn("mb-2 ml-4 list-disc text-text", className)} {...props} />
             ),
-            ol: (props: ComponentPropsWithoutRef<"ol">) => (
-              <ol className="mb-2 ml-4 list-decimal text-text" {...props} />
+            ol: ({ className, ...props }: ComponentPropsWithoutRef<"ol">) => (
+              <ol className={cn("mb-2 ml-4 list-decimal text-text", className)} {...props} />
             ),
-            li: (props: ComponentPropsWithoutRef<"li">) => (
-              <li className="mb-0.5 text-text" {...props} />
+            li: ({ className, ...props }: ComponentPropsWithoutRef<"li">) => (
+              <li className={cn("mb-0.5 text-text [&.task-list-item]:list-none", className)} {...props} />
             ),
-            code: ({ className, children, ...props }: ComponentPropsWithoutRef<"code">) => {
-              const isBlock = className?.startsWith("language-");
-              if (isBlock) {
-                return (
-                  <pre className="my-2 overflow-x-auto bg-surface p-3 font-mono text-xs text-text">
-                    <code className={className} {...props}>
-                      {children}
-                    </code>
-                  </pre>
-                );
-              }
-              return (
-                <code className="bg-surface-raised px-1 py-0.5 font-mono text-xs text-accent" {...props}>
-                  {children}
-                </code>
-              );
-            },
-            pre: ({ children }: ComponentPropsWithoutRef<"pre">) => <div>{children}</div>,
+            code: MarkdownCode,
+            pre: CodeBlock,
             a: ({ href, children, ...props }: ComponentPropsWithoutRef<"a">) => {
               if (isObsidianHref(href)) {
                 return (
@@ -186,13 +181,13 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
               );
             },
             blockquote: (props: ComponentPropsWithoutRef<"blockquote">) => (
-              <blockquote className="my-2 border-l-2 border-accent pl-3 text-text-muted" {...props} />
+              <blockquote className="my-2 border-l-2 border-accent pl-3 text-secondary-foreground" {...props} />
             ),
             table: (props: ComponentPropsWithoutRef<"table">) => (
               <ReadingTable {...props} />
             ),
             th: (props: ComponentPropsWithoutRef<"th">) => (
-              <th className="border border-border bg-surface-raised px-2 py-1 text-left font-medium [overflow-wrap:anywhere]" {...props} />
+              <th className="border border-border bg-secondary px-2 py-1 text-left font-medium [overflow-wrap:anywhere]" {...props} />
             ),
             td: (props: ComponentPropsWithoutRef<"td">) => (
               <td className="border border-border px-2 py-1 [overflow-wrap:anywhere]" {...props} />

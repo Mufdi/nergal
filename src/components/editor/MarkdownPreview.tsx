@@ -43,7 +43,11 @@ export function MarkdownModeStrip({ active, onSelect }: { active: MarkdownMode; 
 }
 
 function PreviewNotice({ text }: { text: string }) {
-  return <p className="px-4 py-3 text-xs text-muted-foreground">{text}</p>;
+  return (
+    <div className="flex h-full items-center justify-center px-4 text-center">
+      <p className="text-xs text-secondary-foreground">{text}</p>
+    </div>
+  );
 }
 
 // Deeply nested markdown overflows the stack, and without this the whole workspace is replaced.
@@ -74,7 +78,7 @@ export function MarkdownPreview({ text, ref }: { text: string; ref: Ref<HTMLDivE
       ref={ref}
       tabIndex={-1}
       data-scrollable
-      className="absolute inset-0 overflow-auto bg-card focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
+      className="absolute inset-0 overflow-auto bg-card outline-none"
     >
       <PreviewErrorBoundary text={text}>{content}</PreviewErrorBoundary>
     </div>

@@ -1,0 +1,26 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "claude-artifacts-panel",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-776",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "surface": "A dedicated right panel that lists and shows the artifacts of the active session",
+    "size": "The user expects it to be simple; keep it small"
+  },
+  "events": [
+    {
+      "type": "validated"
+    }
+  ]
+}

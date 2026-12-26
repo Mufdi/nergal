@@ -390,7 +390,10 @@ fn derive_merge_tmp_dir(repo_path: &Path) -> PathBuf {
 fn pid_is_alive(pid: u32) -> bool {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let spid = Pid::from_u32(pid);
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        // Unknown counts as alive: the sweep must never remove a live merge.
+        return true;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[spid]),
         false,

@@ -1038,9 +1038,10 @@ pub(crate) fn free_disk_bytes(path: &std::path::Path) -> u64 {
 #[cfg(not(unix))]
 pub(crate) fn free_disk_bytes(path: &std::path::Path) -> u64 {
     use sysinfo::Disks;
-    let disks = Disks::new_with_refreshed_list();
+    let Ok(disks) = Disks::new_with_refreshed_list() else {
+        return 0;
+    };
     disks
-        .list()
         .iter()
         .filter(|d| path.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())

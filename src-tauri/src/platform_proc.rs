@@ -29,15 +29,15 @@ const MAX_PORT: u16 = 32767;
 /// Kernel version string (e.g. `"6.8.0-48-generic"` on Linux, `"24.1.0"` on
 /// macOS). Computed on every call by `sysinfo`.
 pub fn kernel_version() -> Option<String> {
-    System::kernel_version()
+    System::kernel_version().ok()
 }
 
 /// Human-readable OS/distro name (e.g. `"Linux (Ubuntu 24.04)"`, `"macOS
 /// 15.1.1 Sequoia"`). Falls back to `"<name> <version>"` if `long_os_version`
 /// is unavailable. Computed on every call by `sysinfo`.
 pub fn os_name() -> Option<String> {
-    System::long_os_version().or_else(|| {
-        let name = System::name()?;
+    System::long_os_version().ok().or_else(|| {
+        let name = System::name().ok()?;
         let ver = System::os_version().unwrap_or_default();
         Some(format!("{name} {ver}"))
     })
@@ -49,7 +49,7 @@ pub fn os_name() -> Option<String> {
 /// process is gone or the cwd is unreadable (permission, proc-gone race).
 pub fn process_cwd(pid: u32) -> Option<String> {
     let spid = Pid::from_u32(pid);
-    let mut sys = System::new();
+    let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[spid]),
         false,
@@ -64,7 +64,9 @@ pub fn process_cwd(pid: u32) -> Option<String> {
 /// Returned in BFS order (root's children first, their children next, …) so
 /// `kill_tree` can reverse the list to kill leaf processes first.
 pub fn descendants(root: u32) -> Vec<u32> {
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return Vec::new();
+    };
     // Parent info is always populated; no UpdateKind fields needed.
     sys.refresh_processes_specifics(ProcessesToUpdate::All, false, ProcessRefreshKind::nothing());
 
@@ -431,7 +433,7 @@ pub fn port_owner(port: u16) -> Option<PortOwner> {
     let pid = lproc.pid;
 
     let spid = Pid::from_u32(pid);
-    let mut sys = System::new();
+    let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[spid]),
         false,
@@ -499,7 +501,7 @@ fn first_env_by_priority(chain: &[Vec<String>], keys: &[&str]) -> Option<String>
 /// (SIP / hardened-runtime restrictions) — callers should treat `None` as
 /// "env not found or unreadable" and fall back gracefully.
 pub fn ancestor_env(keys: &[&str], max_depth: usize) -> Option<String> {
-    let mut sys = System::new();
+    let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         false,
@@ -553,7 +555,12 @@ const AGENT_CHAIN_MAX_DEPTH: usize = 16;
 /// per step to keep each hook process cheap: a full process table scan on every
 /// `Stop` is not acceptable.
 pub fn agent_chain() -> AgentChain {
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return AgentChain {
+            entries: Vec::new(),
+            complete: false,
+        };
+    };
     let kind = ProcessRefreshKind::nothing()
         .with_exe(UpdateKind::OnlyIfNotSet)
         .with_cmd(UpdateKind::OnlyIfNotSet);

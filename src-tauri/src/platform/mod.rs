@@ -504,7 +504,7 @@ pub fn check_gui_liveness(pid: u32, expected_start: u64) -> bool {
 fn process_start_time(pid: u32) -> Option<u64> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let spid = Pid::from_u32(pid);
-    let mut sys = System::new();
+    let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[spid]),
         false,

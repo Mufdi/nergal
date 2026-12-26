@@ -7,12 +7,12 @@ The system SHALL expose a `search_sessions(query)` MCP tool that searches active
 A session SHALL match when at least one of these is true:
 
 1. Its name contains the whole query, ignoring case.
-2. Its summary contains every word of the query, in any order. A query word SHALL match the start of a summary word, ignoring case and accents. Next to other words, a query word without letters or digits SHALL be ignored.
+2. Its summary contains every word of the query, in any order. A query word SHALL match the start of a summary word, ignoring case and accents. A query word that ends in punctuation SHALL match whole summary words only. Next to other words, a query word without letters or digits SHALL be ignored.
 3. Its summary contains the whole query as text, ignoring case, also inside a word.
 
-Results SHALL be in that order of rule, using the first rule that each session meets. Within a rule, a more relevant summary SHALL come first, and a session without summary relevance SHALL come after those that have it. With equal relevance, or with none, the session with the most recent activity SHALL come first. The activity time of an ended session SHALL be the end of its last turn, which survives an app restart. A running session SHALL use the later of that time and its current activity time.
+Results SHALL be in that order of rule, using the first rule that each session meets. Within rule 2, summaries that contain the query as written SHALL come first. Then a more relevant summary SHALL come first, and a session without summary relevance SHALL come after those that have it. With equal relevance, or with none, the session with the most recent activity SHALL come first. The activity time of an ended session SHALL be the end of its last turn, which survives an app restart. A running session SHALL use the later of that time and its current activity time.
 
-The query SHALL be plain text: quotes, operators and punctuation SHALL have no special meaning and SHALL never cause an error. An empty query SHALL return every visible session in directory order.
+Rule 2 SHALL use the first 32 different words of the first 1,024 bytes of the query and SHALL ignore the rest. The query SHALL be plain text: quotes, operators and punctuation SHALL have no special meaning and SHALL never cause an error. An empty query SHALL return every visible session in directory order.
 
 #### Scenario: Find an inactive session read-only
 
@@ -39,6 +39,12 @@ The query SHALL be plain text: quotes, operators and punctuation SHALL have no s
 - **WHEN** an agent calls `search_sessions` with `auth login`
 - **THEN** the results are exactly `s1`
 
+#### Scenario: A word that ends in punctuation does not match other words
+
+- **GIVEN** `s1` with the summary `Fixed the C# build`, `s2` with `Changed the CSS colors` and `s3` with `Ported the C++ parser to Rust`, listed in that order
+- **WHEN** an agent calls `search_sessions` with `C++`
+- **THEN** the results are `s3`, `s1`, in that order
+
 #### Scenario: Accents and word prefixes match
 
 - **GIVEN** `s1` with the summary `Migración de la base de datos`
@@ -52,6 +58,12 @@ The query SHALL be plain text: quotes, operators and punctuation SHALL have no s
 - **THEN** each call returns exactly `s1`
 - **AND** the query `login -` returns exactly `s2`
 - **AND** the queries `login OR parser`, `summary:login`, `*` and `"` each return an empty result list and no error
+
+#### Scenario: A very long query uses its first words only
+
+- **GIVEN** `s1` with the summary `Fixed the toast`
+- **WHEN** an agent calls `search_sessions` with `toast` repeated 200,000 times, and then with `toast` followed by 1,100 spaces and `missing`
+- **THEN** each call returns exactly `s1` and no error
 
 #### Scenario: Equal relevance puts recent activity first
 

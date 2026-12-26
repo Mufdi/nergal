@@ -53,6 +53,8 @@ Measured with that same SQLite source, compiled alone, on throwaway databases:
 
 - Triggers fire on the upsert's update branch and on the foreign-key cascade. A second run of the migration leaves one entry per summary.
 - Raw user text breaks FTS5: `fri-774` gives `no such column: 774`, a NUL gives `unterminated string`, and an empty expression is a syntax error. A word in double quotes, with inner quotes doubled, is plain text. A quoted word with only punctuation is ignored next to other words, and alone it matches nothing. A query of 20,000 words runs without error.
+- The delete trigger scans the index once per cascaded row. A workspace that holds all the summaries takes 15 ms with 300 of them, 124 ms with 1,000 and 3.2 s with 5,000. Accepted at real sizes.
+- Accepted: the order can tell an agent whether a hidden summary holds a word that two visible summaries also hold, because `bm25` counts every entry. Words of a deleted summary stay in the index blocks of the local file; no tool returns them.
 - `bm25()` returns lower values for better matches.
 - Every expected order in the delta specs was computed with this SQLite and the rules below.
 
@@ -65,12 +67,12 @@ Measured with that same SQLite source, compiled alone, on throwaway databases:
    - Rebuild: these same statements rebuild the index from `session_summaries`. They run only as a migration. A later change of tokenizer ships them again as a new migration. There is no rebuild at runtime.
 2. `src-tauri/src/db/mod.rs`: register the file last, declare the new module, and set the pinned version to 39 (see "Merge").
 3. `src-tauri/src/db/session_search.rs` (new): one read that takes the query and returns the `bm25` value per session id.
-   - Split the query on whitespace and control characters. Quote each word and add the prefix mark. Words join with a space, which means "all".
+   - Split the query on whitespace and control characters. Quote each word. Add the prefix mark when the word ends in a letter or digit: FTS5 drops punctuation, so `"C++"*` would find every word with a `c` at its start. Words join with a space, which means "all". Use the first 32 different words of the first 1,024 bytes: `bm25` costs the square of the words, and 5,000 words held the lock for 19 s on 200 summaries.
    - With no words, return an empty map and run no SQL.
    - Database errors propagate. No silent fallback to substring only.
 4. `src-tauri/src/mcp/messaging.rs`, `search_sessions`: keep the directory list first, then read the index and the transcript markers in one `with_db` call.
    - An empty trimmed query returns the list as today, before any sort.
-   - Give each session its first matching rule, as the spec orders them. Drop sessions with none.
+   - Give each session its first matching rule, as the spec orders them; rule 2 has two groups, with the query as written first. Drop sessions with none.
    - Stable sort by rule, then `bm25` ascending with a missing value last, then activity time descending. That time is the marker's `last_stop_at` for an ended session, and the later of `last_activity` and `last_stop_at` for a live one. The stable sort leaves directory order as the last tie-break.
    - Do not change `last_activity` in the descriptor: `list_sessions` and `get_session` return it to agents.
    - The result shape and note do not change.

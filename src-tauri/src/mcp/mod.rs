@@ -492,10 +492,10 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "search_sessions",
-            "description": "Read-only search across live AND recently-ended nergal sessions by name + summary. Each result carries is_live and messageable; messageable=false means the session is inactive (read-only) — you cannot send_to_session it, you must revive it with request_session_resume to involve it.",
+            "description": "Read-only search across live AND recently-ended nergal sessions by name + summary, most relevant first: name matches, then summaries. A summary matches when it holds every word of the query, in any order, from the start of a word, with or without accents, or the whole query as text. Use a few words, not a sentence. Each result carries is_live and messageable; messageable=false means the session is inactive (read-only) — you cannot send_to_session it, you must revive it with request_session_resume to involve it.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "query": { "type": "string", "description": "Substring to match against session name + summary (empty = all)." } },
+                "properties": { "query": { "type": "string", "description": "Plain text to find: the whole text in a session name, or all its words in the summary. Search operators have no meaning (empty = all)." } },
                 "additionalProperties": false,
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },

@@ -308,6 +308,7 @@ impl Database {
             include_str!("../../migrations/036_cross_session_thread_summary.sql"),
             include_str!("../../migrations/037_agent_activity.sql"),
             include_str!("../../migrations/038_agent_activity_peer.sql"),
+            include_str!("../../migrations/040_session_summaries_fts.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -400,6 +401,7 @@ mod obsidian;
 mod panels_misc;
 mod scratchpad;
 mod session_layout;
+mod session_search;
 pub use session_layout::SessionLayout;
 mod sessions;
 mod tasks_costs;
@@ -899,13 +901,13 @@ mod tests {
     #[test]
     fn fresh_db_migrates_to_latest_version_with_022_schema() {
         let db = in_memory();
-        // Highest migration file as of writing is 038 (see `migrate()`'s array,
-        // a local not reachable from here to derive this count automatically).
+        // The version is the position in `migrate()`'s array, not the file number,
+        // and that local is not reachable from here to derive the count.
         let version: i64 = db
             .conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 38);
+        assert_eq!(version, 39);
 
         let has_transcripts: i64 = db
             .conn

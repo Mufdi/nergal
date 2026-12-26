@@ -361,7 +361,7 @@ pub async fn linear_execute_gated_write(
     let tok = store.take(&token).map_err(|e| format!("{e:#}"))?;
 
     let stored = super::load_active_stored_key(&db).await?;
-    let client = super::build_client(stored.key);
+    let client = super::build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     execute_token(tok, &session_id, &db, &registry, &client).await
 }
 
@@ -530,7 +530,7 @@ pub async fn linear_verify_comment_landed(
     db: tauri::State<'_, crate::db::SharedDb>,
 ) -> Result<bool, String> {
     let stored = super::load_active_stored_key(&db).await?;
-    let client = super::build_client(stored.key);
+    let client = super::build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     let author_id = {
         let guard = db.lock().map_err(|_| "db lock poisoned".to_string())?;
         super::mirror::get_sync_state(guard.conn())

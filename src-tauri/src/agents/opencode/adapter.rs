@@ -325,23 +325,37 @@ impl AgentAdapter for OpenCodeAdapter {
             );
             return Ok(());
         }
-        for entry in self.session_ports.iter() {
-            let port = *entry.value();
-            let url = format!("http://127.0.0.1:{port}/tui/execute-command");
-            let body = serde_json::json!({ "command": "theme nergal-active" });
-            // Best-effort: the live-switch endpoint isn't documented as
-            // accepting an argument. Failure (timeout, 4xx, connection
-            // refused) falls back to next-spawn via tui.json.
-            let _ = crate::http_client::builder()
-                .build()
-                .unwrap_or_default()
-                .post(&url)
-                .json(&body)
-                .timeout(std::time::Duration::from_millis(1500))
-                .send()
-                .await;
-        }
+        switch_live_theme(
+            self.session_ports
+                .iter()
+                .map(|entry| *entry.value())
+                .collect(),
+        )
+        .await;
         Ok(())
+    }
+}
+
+async fn switch_live_theme(ports: Vec<u16>) {
+    let client = match crate::http_client::builder().build() {
+        Ok(client) => client,
+        Err(e) => {
+            tracing::warn!("opencode live theme switch skipped: {e}");
+            return;
+        }
+    };
+    for port in ports {
+        let url = format!("http://127.0.0.1:{port}/tui/execute-command");
+        let body = serde_json::json!({ "command": "theme nergal-active" });
+        // Best-effort: the live-switch endpoint isn't documented as
+        // accepting an argument. Failure (timeout, 4xx, connection
+        // refused) falls back to next-spawn via tui.json.
+        let _ = client
+            .post(&url)
+            .json(&body)
+            .timeout(std::time::Duration::from_millis(1500))
+            .send()
+            .await;
     }
 }
 
@@ -652,5 +666,16 @@ mod tests {
             assert!(spec.args.iter().any(|a| a == "--session"));
             assert!(spec.args.iter().any(|a| a == "abc-uuid"));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missing_ca_file_skips_the_live_theme_switch() {
+        if !crate::http_client::without_roots::in_child(
+            "agents::opencode::adapter::tests::a_missing_ca_file_skips_the_live_theme_switch",
+        ) {
+            return;
+        }
+        switch_live_theme(vec![9]).await;
     }
 }

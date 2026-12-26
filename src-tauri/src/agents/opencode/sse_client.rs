@@ -60,10 +60,20 @@ impl SseClient {
             // SSE streams are long-lived; an overall request timeout would
             // close the body mid-stream and surface as `error decoding
             // response body`. Bound only the connect phase.
-            let client = crate::http_client::builder()
+            let client = match crate::http_client::builder()
                 .connect_timeout(Duration::from_secs(5))
                 .build()
-                .expect("reqwest client builder");
+            {
+                Ok(client) => client,
+                Err(e) => {
+                    tracing::warn!(
+                        session = %nergal_session_id,
+                        error = %e,
+                        "opencode SSE consumer not started",
+                    );
+                    return;
+                }
+            };
 
             let resp = match wait_for_sse(&client, &event_url, &mut cancel_rx).await {
                 Some(r) => r,
@@ -358,5 +368,23 @@ mod tests {
     #[test]
     fn translate_malformed_returns_none() {
         assert!(translate_event("ses-1", "not json").is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missing_ca_file_ends_the_consumer_without_a_panic() {
+        if !crate::http_client::without_roots::in_child(
+            "agents::opencode::sse_client::tests::a_missing_ca_file_ends_the_consumer_without_a_panic",
+        ) {
+            return;
+        }
+        let (sink, _events) = tokio::sync::mpsc::unbounded_channel();
+        let mut client = SseClient::spawn(
+            "http://127.0.0.1:9".into(),
+            "s".into(),
+            sink,
+            SessionIdMap::default(),
+        );
+        client.join.take().unwrap().await.unwrap();
     }
 }

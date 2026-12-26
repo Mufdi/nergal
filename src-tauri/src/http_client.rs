@@ -17,3 +17,31 @@ mod tests {
         super::builder().build().unwrap();
     }
 }
+
+/// The CA roots come from the system, so building a client fails on a machine without them. That is
+/// only reproducible in a process of its own.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod without_roots {
+    const MARKER: &str = "NERGAL_TEST_NO_ROOTS";
+
+    /// Runs `test` again in a child whose CA file does not exist; true inside that child.
+    pub(crate) fn in_child(test: &str) -> bool {
+        if std::env::var_os(MARKER).is_some() {
+            return true;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env(MARKER, "1")
+            .env("SSL_CERT_FILE", "/nonexistent/ca.pem")
+            .env_remove("SSL_CERT_DIR")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        false
+    }
+}

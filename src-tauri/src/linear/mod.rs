@@ -148,7 +148,7 @@ pub async fn linear_validate_key(
     db: tauri::State<'_, crate::db::SharedDb>,
 ) -> Result<ResolvedUser, String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     let viewer = client.get_viewer().await.map_err(|e| format!("{e:#}"))?;
     Ok(ResolvedUser {
         id: viewer.id,
@@ -270,6 +270,7 @@ pub async fn linear_add_workspace(
     }
     // Validate + resolve the workspace this key belongs to.
     let org = build_client(key.clone())
+        .map_err(|e| format!("{e:#}"))?
         .resolve_organization()
         .await
         .map_err(|e| format!("{e:#}"))?;
@@ -763,7 +764,7 @@ pub async fn linear_fetch_image(
 ) -> Result<String, String> {
     use base64::Engine as _;
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     let (content_type, bytes) = client
         .fetch_image(&url)
         .await
@@ -781,7 +782,7 @@ pub async fn linear_issue_detail(
     db: tauri::State<'_, crate::db::SharedDb>,
 ) -> Result<LinearIssueDetail, String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     let raw = client
         .issue_detail(&issue_id)
         .await
@@ -1134,7 +1135,7 @@ pub async fn linear_set_issue_state(
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     write_cores::set_state(&db, &client, &registry, &issue_id, &state_id).await
 }
 
@@ -1152,7 +1153,7 @@ pub async fn linear_mark_issue_duplicate(
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     write_cores::mark_duplicate(
         &db,
         &client,
@@ -1179,7 +1180,7 @@ pub async fn linear_set_assignee(
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     write_cores::set_assignee(&db, &client, &registry, &issue_id, assignee_id.as_deref()).await
 }
 
@@ -1204,7 +1205,7 @@ pub async fn linear_set_issue_cycle(
     registry: tauri::State<'_, writeback::WritebackRegistry>,
 ) -> Result<(), String> {
     let stored = load_active_stored_key(&db).await?;
-    let client = build_client(stored.key);
+    let client = build_client(stored.key).map_err(|e| format!("{e:#}"))?;
     write_cores::set_cycle(&db, &client, &registry, &issue_id, cycle_id.as_deref()).await
 }
 
@@ -1253,12 +1254,12 @@ pub fn linear_read_projects(
 
 // ── Poller lifecycle ──
 
-pub(crate) fn build_client(key: String) -> LinearClient {
+pub(crate) fn build_client(key: String) -> anyhow::Result<LinearClient> {
     let http = crate::http_client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .unwrap_or_default();
-    LinearClient::new(http, key, AuthMode::Personal)
+        .map_err(|e| anyhow::anyhow!("building the HTTP client: {e}"))?;
+    Ok(LinearClient::new(http, key, AuthMode::Personal))
 }
 
 /// Load the active workspace's key for a one-shot command (validate/detail/
@@ -1305,7 +1306,7 @@ async fn active_key_for_cycle(db: &crate::db::SharedDb) -> anyhow::Result<Option
     let Some(legacy) = legacy else {
         return Ok(None);
     };
-    match build_client(legacy.key.clone())
+    match build_client(legacy.key.clone())?
         .resolve_organization()
         .await
     {
@@ -1435,7 +1436,14 @@ async fn run_loop(app: AppHandle) {
             }
         };
         let key_on_disk = stored.on_disk;
-        let client = build_client(stored.key);
+        let client = match build_client(stored.key) {
+            Ok(client) => client,
+            Err(e) => {
+                set_status(&app, err_status(format!("{e:#}")));
+                tokio::time::sleep(poll_interval()).await;
+                continue;
+            }
+        };
 
         // Pre-cycle baseline snapshot (suppress notifications until established).
         let pre = {
@@ -1708,6 +1716,17 @@ mod tests {
             mapped_top.parent_id, None,
             "top-level comment must have no parent_id"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_ca_file_is_an_error_for_the_linear_client() {
+        if !crate::http_client::without_roots::in_child(
+            "linear::tests::a_missing_ca_file_is_an_error_for_the_linear_client",
+        ) {
+            return;
+        }
+        assert!(build_client("k".into()).is_err());
     }
 }
 

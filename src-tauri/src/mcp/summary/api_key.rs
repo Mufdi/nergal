@@ -44,7 +44,7 @@ impl Summarizer for ApiKeyBackend {
 
         let resp = crate::http_client::builder()
             .build()
-            .unwrap_or_default()
+            .context("building the HTTP client")?
             .post(self.endpoint())
             .bearer_auth(&self.key)
             .json(&body)
@@ -78,5 +78,23 @@ impl Summarizer for ApiKeyBackend {
             model: Some(self.model.clone()),
             token_cost,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missing_ca_file_is_an_error_for_the_summary() {
+        if !crate::http_client::without_roots::in_child(
+            "mcp::summary::api_key::tests::a_missing_ca_file_is_an_error_for_the_summary",
+        ) {
+            return;
+        }
+        let backend = ApiKeyBackend::new("http://127.0.0.1:9".into(), "m".into(), "k".into());
+        let error = backend.summarize("i", "l", "c").await.unwrap_err();
+        assert!(format!("{error:#}").contains("building the HTTP client"));
     }
 }

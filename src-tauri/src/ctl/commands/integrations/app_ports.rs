@@ -114,7 +114,7 @@ struct ActiveWorkspaceLinear {
 impl ActiveWorkspaceLinear {
     async fn client(&self) -> Result<LinearClient, String> {
         let stored = crate::linear::load_active_stored_key(&self.db).await?;
-        Ok(crate::linear::build_client(stored.key))
+        crate::linear::build_client(stored.key).map_err(error_text)
     }
 }
 
@@ -143,7 +143,7 @@ impl LinearApi for ActiveWorkspaceLinear {
 
     /// The key being added is not stored yet, so it builds the client instead of the active one.
     async fn resolve_organization(&self, key: &str) -> Result<RemoteOrganization, String> {
-        let client = crate::linear::build_client(key.to_string());
+        let client = crate::linear::build_client(key.to_string()).map_err(error_text)?;
         LinearApi::resolve_organization(&client, key).await
     }
 

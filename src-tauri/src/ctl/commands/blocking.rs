@@ -1,10 +1,11 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
 
 use crate::ctl::CtlError;
+use crate::worktree::read_run::ReadDeadline;
 use crate::worktree::{EnvView, NoPrompt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +44,7 @@ impl Pools {
 fn timeout_error() -> CtlError {
     CtlError::new(
         "command_timeout",
-        "the command did not finish in time; it may still be running in the background",
+        "the command did not finish in time; part of its work may still be running",
     )
 }
 
@@ -60,17 +61,29 @@ pub async fn run_read_with<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, CtlError> {
+    let deadline = Instant::now() + limit;
     let call = async move {
         let permit = sem
             .acquire_owned()
             .await
             .map_err(|_| internal("the read pool"))?;
-        let joined = tokio::task::spawn_blocking(move || {
+        let (joined, cut) = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            work()
+            let read = ReadDeadline::install(deadline);
+            let out = work();
+            (out, read.was_cut())
         })
         .await
         .map_err(|_| internal("the read"))?;
+        if cut {
+            return Err(match joined {
+                // This one names the call that hung.
+                Err(message) if message.contains("timed out") => {
+                    CtlError::new("command_timeout", message)
+                }
+                _ => timeout_error(),
+            });
+        }
         joined.map_err(work_failed)
     };
     tokio::time::timeout(limit, call)
@@ -129,3 +142,7 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "blocking_read_git_tests.rs"]
 mod read_git_tests;
+
+#[cfg(all(test, unix))]
+#[path = "blocking_kill_tests.rs"]
+mod kill_tests;

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::read_run::kill_group;
 use super::{ReclaimFailure, ReclaimIssue, git, permission_remedy, remove_worktree_plain};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -330,44 +331,12 @@ fn join_bounded(handle: std::thread::JoinHandle<String>) -> String {
     rx.recv_timeout(READER_JOIN_LIMIT).unwrap_or_default()
 }
 
-fn kill_group(pid: u32) {
-    if let Ok(pgid) = i32::try_from(pid) {
-        unsafe { libc::kill(-pgid, libc::SIGKILL) };
-    }
-}
-
-pub(super) struct RunExtras<'a> {
-    pub cwd: Option<&'a Path>,
-    pub env: &'a [(String, String)],
-    pub head_cap: usize,
-    /// A session leader is also a process-group leader, so `kill_group` still reaches the
-    /// whole tree; `process_group(0)` would make `setsid` fail with EPERM.
-    pub detach: bool,
-}
-
 fn run_limited(
     program: &Path,
     args: &[OsString],
     limit: Duration,
     capture_stdout: bool,
     on_expiry: impl FnOnce(),
-) -> std::io::Result<Finished> {
-    let extras = RunExtras {
-        cwd: None,
-        env: &[],
-        head_cap: OUTPUT_HEAD_BYTES,
-        detach: false,
-    };
-    run_limited_with(program, args, limit, capture_stdout, on_expiry, &extras)
-}
-
-pub(super) fn run_limited_with(
-    program: &Path,
-    args: &[OsString],
-    limit: Duration,
-    capture_stdout: bool,
-    on_expiry: impl FnOnce(),
-    extras: &RunExtras<'_>,
 ) -> std::io::Result<Finished> {
     let mut command = Command::new(program);
     command
@@ -378,33 +347,17 @@ pub(super) fn run_limited_with(
         } else {
             Stdio::null()
         })
-        .stderr(Stdio::piped());
-    if let Some(cwd) = extras.cwd {
-        command.current_dir(cwd);
-    }
-    for (key, value) in extras.env {
-        command.env(key, value);
-    }
-    if extras.detach {
-        // SAFETY: setsid is async-signal-safe and touches no memory of the forked child.
-        unsafe {
-            command.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-    } else {
-        command.process_group(0);
-    }
+        .stderr(Stdio::piped())
+        .process_group(0);
     let mut child = command.spawn()?;
     let stdout_reader = child
         .stdout
         .take()
-        .map(|source| spawn_head_reader(source, extras.head_cap));
+        .map(|source| spawn_head_reader(source, OUTPUT_HEAD_BYTES));
     let stderr_reader = child
         .stderr
         .take()
-        .map(|source| spawn_head_reader(source, extras.head_cap));
+        .map(|source| spawn_head_reader(source, OUTPUT_HEAD_BYTES));
 
     let deadline = Instant::now() + limit;
     let mut on_expiry = Some(on_expiry);
@@ -413,7 +366,7 @@ pub(super) fn run_limited_with(
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
-                kill_group(child.id());
+                kill_group(child.id(), libc::SIGKILL);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(e);
@@ -423,7 +376,7 @@ pub(super) fn run_limited_with(
             if let Some(expire) = on_expiry.take() {
                 expire();
             }
-            kill_group(child.id());
+            kill_group(child.id(), libc::SIGKILL);
             let _ = child.kill();
             let _ = child.wait();
             break None;

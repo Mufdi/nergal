@@ -380,5 +380,5 @@ fn gh_is_spawned_only_through_gh_bin_and_one_subprocess_runner_exists() {
                 .count()
         })
         .sum();
-    assert_eq!(runners, 1, "GhBin must reuse the reclaim runner");
+    assert_eq!(runners, 1, "every runner must share one kill_group");
 }

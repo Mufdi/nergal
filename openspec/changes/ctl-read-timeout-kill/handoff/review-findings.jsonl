@@ -1,0 +1,10 @@
+{"type": "finding", "id": "ADV1-1", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-26T11:19:19", "severity": "nit", "title": "[Nit] `src-tauri/src/worktree.rs:241-243` - On unix `run_bounded` no longer runs in production. The only production caller of `with_deadline` is `read_gh` (`ctl/commands/git_files/ship.rs:44`), and it"}
+{"type": "finding", "id": "ADV1-2", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-26T11:19:19", "severity": "nit", "title": "[Nit] `src-tauri/src/ctl/commands/blocking.rs:78-80` - A `gh` call cut at its own deadline used to answer `command_timeout` with \"gh pr list timed out\" (also `gh pr view`, `gh pr diff`, `gh auth statu"}
+{"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-26T11:19:19", "verdict": "PASS", "findings": 2}
+{"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-26T11:23:02", "severity": "nit", "title": "[Nit] `worktree/read_run.rs:274` - A reader thread that cannot start aborts the whole app. `std::thread::spawn` panics on failure, and the release profile has `panic = \"abort\"` (`Cargo.toml:179`). The"}
+{"type": "finding", "id": "SEC1-2", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-26T11:23:02", "severity": "nit", "title": "[Nit, predates the change] `worktree/read_run.rs:124` - `git` output has no size limit (`usize::MAX`), and the text is cut only after it is all in memory (`ctl/commands/git_files/git.rs:85-89`)."}
+{"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-26T11:23:02", "verdict": "PASS", "findings": 2}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "", "at": "2026-12-26T11:26:23"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "", "at": "2026-12-26T11:26:23"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "", "at": "2026-12-26T11:26:23"}
+{"type": "verdict", "id": "SEC1-2", "verdict": "deferred", "note": "FRI-780, predates the change", "commit": "", "at": "2026-12-26T11:33:21"}

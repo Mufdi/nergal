@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::read_run::kill_group;
 use super::{ReclaimFailure, ReclaimIssue, git, permission_remedy, remove_worktree_plain};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -330,12 +331,6 @@ fn join_bounded(handle: std::thread::JoinHandle<String>) -> String {
     rx.recv_timeout(READER_JOIN_LIMIT).unwrap_or_default()
 }
 
-fn kill_group(pid: u32) {
-    if let Ok(pgid) = i32::try_from(pid) {
-        unsafe { libc::kill(-pgid, libc::SIGKILL) };
-    }
-}
-
 pub(super) struct RunExtras<'a> {
     pub cwd: Option<&'a Path>,
     pub env: &'a [(String, String)],
@@ -413,7 +408,7 @@ pub(super) fn run_limited_with(
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
-                kill_group(child.id());
+                kill_group(child.id(), libc::SIGKILL);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(e);
@@ -423,7 +418,7 @@ pub(super) fn run_limited_with(
             if let Some(expire) = on_expiry.take() {
                 expire();
             }
-            kill_group(child.id());
+            kill_group(child.id(), libc::SIGKILL);
             let _ = child.kill();
             let _ = child.wait();
             break None;

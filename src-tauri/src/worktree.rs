@@ -6,11 +6,14 @@ use anyhow::{Context, Result};
 
 use crate::platform_spawn::NoWindow;
 
+pub(crate) mod read_run;
+use read_run::Git;
+
 /// A `git` command with its console window suppressed on Windows. Every git
 /// invocation here runs in the background; without this each would flash a
 /// `cmd` window on Windows. No-op off Windows. Inside a `NoPrompt` guard it also
 /// refuses every credential prompt, so an unattended caller fails fast.
-pub(crate) fn git() -> Command {
+pub(crate) fn git() -> Git {
     let mut c = Command::new("git");
     c.no_window();
     if current_guard_is_read() {
@@ -22,9 +25,11 @@ pub(crate) fn git() -> Command {
             "-c",
             "core.hooksPath=/dev/null",
         ]);
+        // `git status` otherwise rewrites the index under a lock that a killed read would leave.
+        c.env("GIT_OPTIONAL_LOCKS", "0");
     }
     apply_no_prompt(&mut c, false);
-    c
+    Git::new(c)
 }
 
 /// Snapshot of the process environment variables that decide whether Nergal may add its own
@@ -147,9 +152,8 @@ fn core_ssh_command_configured(cwd: Option<&Path>, env: &EnvView) -> bool {
     }
     probe
         .args(["config", "--get", "core.sshCommand"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+        .stdin(std::process::Stdio::null());
+    read_run::output_of(&mut probe).is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
 }
 
 fn apply_no_prompt(command: &mut Command, is_gh: bool) {
@@ -251,10 +255,34 @@ impl GhBin {
     }
 
     pub fn run(&self, args: &[&str], cwd: &Path) -> std::io::Result<GhOutput> {
-        let Some(deadline) = self.deadline else {
-            return self.run_unbounded(args, cwd);
-        };
-        self.run_bounded(args, cwd, deadline)
+        #[cfg(unix)]
+        if let Some(read) =
+            read_run::current().or_else(|| self.deadline.map(read_run::Active::until))
+        {
+            return self.run_in_read(args, cwd, &read);
+        }
+        self.run_unbounded(args, cwd)
+    }
+
+    #[cfg(unix)]
+    fn run_in_read(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        read: &read_run::Active,
+    ) -> std::io::Result<GhOutput> {
+        let mut command = Command::new(&self.program);
+        command.args(args).current_dir(cwd);
+        apply_no_prompt(&mut command, true);
+        let until = self.deadline.map_or(read.at, |own| own.min(read.at));
+        let run = read_run::run(&mut command, read, until, GH_HEAD_BYTES)?;
+        Ok(GhOutput {
+            success: run.status.is_some_and(|status| status.success()),
+            truncated: run.stdout.len() >= GH_HEAD_BYTES || run.stderr.len() >= GH_HEAD_BYTES,
+            stdout: String::from_utf8_lossy(&run.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&run.stderr).into_owned(),
+            timed_out: run.status.is_none(),
+        })
     }
 
     fn run_unbounded(&self, args: &[&str], cwd: &Path) -> std::io::Result<GhOutput> {
@@ -269,51 +297,6 @@ impl GhBin {
             truncated: false,
             timed_out: false,
         })
-    }
-
-    #[cfg(target_os = "linux")]
-    fn run_bounded(
-        &self,
-        args: &[&str],
-        cwd: &Path,
-        deadline: std::time::Instant,
-    ) -> std::io::Result<GhOutput> {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Ok(GhOutput {
-                timed_out: true,
-                ..GhOutput::default()
-            });
-        }
-        let args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
-        let guard = current_no_prompt();
-        let env = no_prompt_env(guard.as_ref());
-        let extras = reclaim::RunExtras {
-            cwd: Some(cwd),
-            env: &env,
-            head_cap: GH_HEAD_BYTES,
-            detach: guard.is_some(),
-        };
-        let finished = reclaim::run_limited_with(&self.program, &args, left, true, || {}, &extras)?;
-        let truncated =
-            finished.stdout.len() >= GH_HEAD_BYTES || finished.stderr_head.len() >= GH_HEAD_BYTES;
-        Ok(GhOutput {
-            success: finished.status.is_some_and(|status| status.success()),
-            stdout: finished.stdout,
-            stderr: finished.stderr_head,
-            truncated,
-            timed_out: finished.status.is_none(),
-        })
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn run_bounded(
-        &self,
-        args: &[&str],
-        cwd: &Path,
-        _deadline: std::time::Instant,
-    ) -> std::io::Result<GhOutput> {
-        self.run_unbounded(args, cwd)
     }
 
     pub fn resolves(&self) -> bool {

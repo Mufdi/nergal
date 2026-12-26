@@ -11,3 +11,4 @@ eb45788f64d5e7cacec0159639af309cff1d5ec7  src-tauri/src/search/transcripts_tests
 24dd51e451ba689d426053e92b111056009a54c1  src-tauri/src/search/transcripts_limit_tests.rs
 5bc23b7cd93fbec9385f66066b55ef81d0ab8b50  src-tauri/src/search/transcript_detector_prefix_tests.rs
 64bb5dfa9bbe69ac091b525726d5afa50522c801  src-tauri/src/agent_skill_transcript_tests.rs
+00857749983cabf34212199c78dde8382ad34faa  src-tauri/src/ctl/commands/search_transcripts_backtick_tests.rs

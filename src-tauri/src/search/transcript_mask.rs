@@ -27,6 +27,7 @@ struct Rules {
     header: Regex,
     bearer: Regex,
     scheme: Regex,
+    lone_scheme: Regex,
     opening_quote: Regex,
     address: Regex,
     prefix: Regex,
@@ -57,6 +58,7 @@ impl Rules {
             ))?,
             bearer: Regex::new(&format!(r"(?i)(?-u:\b)bearer{GAP}+"))?,
             scheme: Regex::new(&format!(r"(?i)^{SCHEME}{GAP}+"))?,
+            lone_scheme: Regex::new(&format!("(?i)^{SCHEME}$"))?,
             opening_quote: Regex::new(r#"^\$?(\\*)(["'`])"#)?,
             address: Regex::new(r"[A-Za-z][A-Za-z0-9+.-]*://([^/?#\s]*)@")?,
             prefix: Regex::new(
@@ -139,7 +141,30 @@ fn quoted(rules: &Rules, ends: &Ends<'_>, from: usize) -> Option<Range<usize>> {
     let opening = rules.opening_quote.captures(ends.rest(from))?;
     let quote = *opening.get(2)?.as_str().as_bytes().first()?;
     let start = from + opening.get(0)?.end();
-    Some(start..ends.closing(quote, opening.get(1)?.len(), start))
+    let end = ends.closing(quote, opening.get(1)?.len(), start);
+    // A shell reads backticks as a command, and what is joined to it belongs to the same word.
+    Some(
+        start..if quote == b'`' {
+            ends.unquoted(end)
+        } else {
+            end
+        },
+    )
+}
+
+/// The value as it stands after the separator, with its markup: the rules that skip markup can
+/// stop earlier than white space, and this span keeps what they leave.
+fn with_markup(ends: &Ends<'_>, marker_end: usize, from: usize) -> Option<Range<usize>> {
+    let tail = ends.rest(marker_end);
+    let start = marker_end + tail.len() - tail.trim_start().len();
+    let span = start..ends.unquoted(start);
+    let word = ends.text.get(span.clone())?;
+    let diverges = start < from || word.starts_with('`');
+    (diverges && !word.chars().all(is_markup)).then_some(span)
+}
+
+fn is_markup(c: char) -> bool {
+    matches!(c, '*' | '_' | '`')
 }
 
 fn value(rules: &Rules, ends: &Ends<'_>, from: usize) -> Range<usize> {
@@ -234,6 +259,7 @@ fn named_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
             }
             let quote = open_quote(ends.text, all.start(), previous, found.get(1));
             spans.push(stretched(ends, value(rules, ends, from), quote));
+            spans.extend(with_markup(ends, all.end(), from));
         }
     }
 }
@@ -266,6 +292,14 @@ fn header_spans(rules: &Rules, ends: &Ends<'_>, spans: &mut Vec<Range<usize>>) {
         let from = skip_markup(ends.text, all.end());
         let span = if let Some(inside) = quoted(rules, ends, from) {
             let scheme = rules.scheme.find(ends.rest(inside.start));
+            let word = ends.text.get(inside.clone()).unwrap_or_default();
+            let backticks = ends.rest(from).starts_with('`');
+            if ends.unquoted(inside.start) >= inside.end
+                && (backticks || rules.lone_scheme.is_match(word))
+            {
+                let next = skip_markup(ends.text, ends.unquoted(inside.end));
+                spans.push(value(rules, ends, next));
+            }
             inside.start + scheme.map_or(0, |s| s.end())..inside.end
         } else if let Some(scheme) = rules.scheme.find(ends.rest(from)) {
             stretched(ends, value(rules, ends, from + scheme.end()), quote)
@@ -339,7 +373,7 @@ pub(crate) fn mask(text: &str) -> anyhow::Result<String> {
         };
         let value = found.trim_start_matches(SEPARATORS);
         // Emphasis that closes around a name is not a value: the own rules take the word after it.
-        if !value.chars().all(|c| matches!(c, '*' | '_' | '`')) {
+        if !value.chars().all(is_markup) {
             spans.push(shared.end - value.len()..shared.end);
         }
     }

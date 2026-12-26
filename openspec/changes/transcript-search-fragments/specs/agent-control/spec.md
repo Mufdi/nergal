@@ -229,7 +229,7 @@ The search SHALL mask the whole text of a message, turn each run of white space 
 
 - The value of an `Authorization` header, and a `Bearer` value. A known scheme stays. Without a known scheme, the first two words of the value are masked.
 - The value after a secret name and a separator: any run of `=`, `:`, `!`, `+`, `?` and `>` that holds a `=` or a `:`, such as `=`, `:`, `===`, `!=`, `:=` or `=>`. No character of the separator is part of the value.
-- Markdown and code forms of those names, flags and headers: closing `*`, `_`, backticks, quotes and `]` may stand between the name and the separator, and `*`, `_` and closing backticks between the separator and the value. A backtick works as a quote. The markup before the value may stay or go; the value SHALL NOT show.
+- Markdown and code forms of those names, flags and headers: closing `*`, `_`, backticks, quotes and `]` may stand between the name and the separator, and `*`, `_` and closing backticks between the separator and the value. A backtick works as a quote, but text joined to its closing backtick belongs to the value, because a shell command writes a command substitution that way. An `Authorization` value whose first word stands in backticks, or is a quoted known scheme, goes on to the next word or quoted value. The markup before the value may stay or go; the value SHALL NOT show.
 - The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
 - The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su` or `-4u`, counts as `-u`.
 - The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
@@ -369,6 +369,20 @@ In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: i
 - **THEN** the first answer holds 10 fragments, and none holds `hunter`
 - **AND** the other two searches return no result
 
+#### Scenario: Text joined to a backtick is part of the value
+
+- **GIVEN** V is `hunter` joined to `Zebra9`, and the messages ``curl -u `whoami`:V https://h then deploy``, ``curl --user `whoami`:V https://h then deploy``, ``DB_PASS=`hostname`-V then deploy`` and ``tool --password `hostname`-V then deploy``
+- **WHEN** an agent searches for `then deploy`, and then for `hunter`
+- **THEN** the first answer holds 4 fragments, and none holds `hunter`
+- **AND** the second returns no result
+
+#### Scenario: A scheme in backticks does not end the header
+
+- **GIVEN** V is `hunter` joined to `Zebra9`, and the messages ``Authorization: `Bearer` V then deploy``, ``Authorization: `ApiKey` V then deploy``, ``**Authorization:** `Bearer` V then deploy`` and ``- `Authorization`: `Basic` `V` then deploy``
+- **WHEN** an agent searches for `then deploy`, and then for `hunter`
+- **THEN** the first answer holds 4 fragments, and none holds `hunter`
+- **AND** the second returns no result
+
 #### Scenario: A Markdown label in prose loses one word
 
 - **GIVEN** the message `**Key:** the main idea`
@@ -442,7 +456,7 @@ In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: i
 
 ### Requirement: Transcript search stays in the caller's project by default
 
-A transcript search SHALL return only messages whose `cwd` lies inside the repository folder of the caller's workspace, or inside one of its worktrees. Paths SHALL be compared in canonical form, by whole components. A folder that no longer exists SHALL be compared as written. `all_projects: true` SHALL widen the search to every project that is not archived, without a dialog. A caller without a Nergal session has no project: without `all_projects: true` the call SHALL fail with `invalid_args`, with a message that names `all_projects`. `all_projects` without the transcript scope SHALL fail with `invalid_args`. This is a default that keeps results relevant. It is not a barrier.
+A transcript search SHALL return only messages whose `cwd` lies inside the repository folder of the caller's workspace, or inside one of its worktrees. Paths SHALL be compared in canonical form, by whole components. A folder that no longer exists SHALL be compared through its nearest existing parent, with `..` resolved. `all_projects: true` SHALL widen the search to every project that is not archived, without a dialog. A caller without a Nergal session has no project: without `all_projects: true` the call SHALL fail with `invalid_args`, with a message that names `all_projects`. `all_projects` without the transcript scope SHALL fail with `invalid_args`. This is a default that keeps results relevant. It is not a barrier.
 
 With and without `all_projects`, a message whose `cwd` lies inside the repository folder or a worktree folder of an archived workspace SHALL give no result, unless a folder of a workspace that is not archived holds that `cwd` at least as closely.
 
@@ -458,6 +472,13 @@ With and without `all_projects`, a message whose `cwd` lies inside the repositor
 
 - **GIVEN** an archived workspace with the repository `/r/old`
 - **AND** conversations with `deploy` whose working directories are `/r/old/packages/web` and `/r/old/.worktrees/gone`, a worktree without a session record
+- **WHEN** an agent searches for `deploy` with `all_projects` true
+- **THEN** `results` is empty and `total` is 0
+
+#### Scenario: A lost folder written with two dots stays out
+
+- **GIVEN** an archived workspace at `/r/old`
+- **AND** a conversation with `deploy` whose working directory is `/r/other/../old/gone`, which no longer exists
 - **WHEN** an agent searches for `deploy` with `all_projects` true
 - **THEN** `results` is empty and `total` is 0
 

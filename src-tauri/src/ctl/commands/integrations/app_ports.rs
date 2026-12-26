@@ -307,8 +307,9 @@ impl ProcessPort for OsProcess {
 struct KeyringSecrets;
 
 impl KeyringSecrets {
-    fn entry(name: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYRING_SERVICE, name).map_err(|e| format!("keyring entry init: {e}"))
+    fn entry(name: &str) -> Result<keyring_core::Entry, String> {
+        crate::secret_store::entry(KEYRING_SERVICE, name)
+            .map_err(|e| format!("keyring entry init: {e}"))
     }
 }
 
@@ -321,7 +322,7 @@ impl SecretStore for KeyringSecrets {
         }
         match Self::entry(name)?.get_password() {
             Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(format!("keyring read failed: {e}")),
         }
     }
@@ -342,7 +343,7 @@ impl SecretStore for KeyringSecrets {
             return crate::linear::auth::remove_key_for(org).map_err(error_text);
         }
         match Self::entry(name)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(e) => Err(format!("keyring delete failed: {e}")),
         }
     }

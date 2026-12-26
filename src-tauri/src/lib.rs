@@ -32,6 +32,7 @@ mod pty;
 mod recovery;
 pub mod scratchpad;
 mod search;
+mod secret_store;
 pub mod setup;
 mod shutdown;
 mod tasks;

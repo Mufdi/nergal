@@ -47,7 +47,7 @@ pub fn store_token(token: &str) -> Result<bool> {
     store().store(token)
 }
 
-/// Load the token: keyring first, fallback file second. `None` when neither
+/// Load the token: fallback file first, keyring second. `None` when neither
 /// store has one.
 pub fn load_token() -> Result<Option<StoredToken>> {
     Ok(store().load()?.map(Into::into))

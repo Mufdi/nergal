@@ -42,17 +42,18 @@ The crate SHALL NOT invoke `Command::new("which")` to locate executables. All bi
 
 ### Requirement: Unconditional D-Bus / Secret-Service deps compile on macOS
 
-The `keyring` and `zbus` dependencies — declared today under unconditional `[dependencies]` and backed by Linux-only D-Bus / Secret-Service — SHALL be made target-conditional so the crate compiles for `aarch64-apple-darwin`. `keyring` SHALL use the `async-secret-service` feature on Linux and the `apple-native` (macOS Keychain) backend on macOS. `zbus` and its sole call site (`updater.rs` `FileManager1.ShowItems` reveal) SHALL be gated `#[cfg(target_os = "linux")]` with a non-Linux stub. Secret storage SHALL remain functional on every target: Secret Service on Linux, Keychain on macOS — no plaintext fallback is introduced by this change.
+D-Bus and Secret Service code SHALL be built only for Linux, so the application compiles for macOS. Secret storage SHALL remain functional on every target: Secret Service on Linux, Keychain on macOS. Revealing a file in the file manager through D-Bus SHALL exist only on Linux, with a fallback on other targets.
 
 #### Scenario: keyring + zbus compile on macOS
 
-- **WHEN** the crate is compiled for `aarch64-apple-darwin`
-- **THEN** `keyring` SHALL compile against its macOS Keychain backend and `zbus` SHALL be excluded from the build (its call site behind a `#[cfg(target_os = "linux")]` stub), with no D-Bus compile error
+- **WHEN** the application is compiled for `aarch64-apple-darwin`
+- **THEN** it SHALL compile with Keychain storage and without any D-Bus code
 
 #### Scenario: Linux secret storage unchanged
 
-- **WHEN** the crate is compiled and run for `x86_64-unknown-linux-gnu`
-- **THEN** `keyring` SHALL use the Secret Service (`async-secret-service`) backend exactly as before, and the ClickUp/Linear token storage and reveal-in-file-manager paths SHALL behave identically
+- **GIVEN** a token saved in Secret Service by an earlier version on Linux
+- **WHEN** the current version reads the token
+- **THEN** it SHALL return the same value, and no second Secret Service item SHALL be created when the token is saved again
 
 ---
 
@@ -152,17 +153,18 @@ Every production reference to `libc::*`, `std::os::unix::*`, or a Unix-only `std
 
 ### Requirement: keyring uses the Windows Credential Manager backend
 
-The `keyring` dependency SHALL be declared with a per-target backend for Windows: `[target.'cfg(target_os = "windows")'.dependencies.keyring]` using the `windows-native` feature (Windows Credential Manager). This mirrors the per-target backends already in place (`async-secret-service` on Linux, `apple-native` on macOS). Secret storage SHALL remain functional on every target with no plaintext fallback introduced; the `keyring::Entry::new(service, user)` call shape SHALL be unchanged across all four call sites (`linear/auth.rs`, `clickup/auth.rs`, `mcp/summary/secret.rs`, `migrate_legacy.rs`).
+On Windows, secret storage SHALL use Windows Credential Manager under the same service and account names as on Linux and macOS.
 
 #### Scenario: keyring compiles against Credential Manager on Windows
 
-- **WHEN** the crate is compiled for `x86_64-pc-windows-msvc`
-- **THEN** `keyring` SHALL compile against its `windows-native` backend and the four `Entry::new(service, user)` call sites SHALL compile unchanged
+- **WHEN** the application is compiled for `x86_64-pc-windows-msvc`
+- **THEN** it SHALL compile with Credential Manager storage
 
 #### Scenario: Linux and macOS secret backends unchanged
 
-- **WHEN** the crate is compiled for `x86_64-unknown-linux-gnu` or `aarch64-apple-darwin`
-- **THEN** `keyring` SHALL use its existing backend (Secret Service / Keychain respectively) with a byte-identical feature set, and ClickUp/Linear token storage SHALL behave identically
+- **GIVEN** a token saved under service `nergal` and account `clickup-token` on Linux or macOS
+- **WHEN** the current version reads that service and account
+- **THEN** it SHALL return the saved value from Secret Service on Linux and from Keychain on macOS
 
 ---
 

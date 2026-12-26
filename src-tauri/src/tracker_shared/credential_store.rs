@@ -6,7 +6,8 @@
 //! falls back to a plaintext file under `~/.config/nergal/`, created
 //! atomically at mode 0600 (temp file opened with the final mode + rename —
 //! no write-then-chmod window), and the `on_disk` flag is surfaced so the UI
-//! can disclose it.
+//! can disclose it. A successful keyring write removes that file, so while it
+//! exists it is the newer of the two and `load` reads it first.
 //!
 //! `CredentialStore` is built against Linear's parametrized `store_to`/
 //! `load_from`/`remove_from` shape (design D3) so it also serves Linear's
@@ -43,6 +44,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+
+use crate::secret_store::{self, Opener};
 
 // Manual Debug impl: a derived `{:?}` would print the raw secret.
 #[derive(Clone)]
@@ -99,6 +102,8 @@ pub struct CredentialStore {
     service: &'static str,
     account: String,
     filename: String,
+    dir: PathBuf,
+    open: Opener,
 }
 
 impl CredentialStore {
@@ -111,11 +116,13 @@ impl CredentialStore {
             service,
             account: account.into(),
             filename: filename.into(),
+            dir: fallback_dir(),
+            open: secret_store::open,
         }
     }
 
     fn fallback_path(&self) -> PathBuf {
-        fallback_dir().join(&self.filename)
+        self.dir.join(&self.filename)
     }
 
     /// Pre-hardening roaming location (`%APPDATA%\nergal\<filename>`). Read +
@@ -126,9 +133,8 @@ impl CredentialStore {
         dirs::config_dir().map(|d| d.join("nergal").join(&self.filename))
     }
 
-    fn keyring_entry(&self) -> Result<keyring::Entry> {
-        keyring::Entry::new(self.service, &self.account)
-            .map_err(|e| anyhow!("keyring entry init: {e}"))
+    fn keyring_entry(&self) -> keyring_core::Result<keyring_core::Entry> {
+        secret_store::entry_in(self.open, self.service, &self.account)
     }
 
     /// Store the secret; returns `true` when it landed in the on-disk fallback.
@@ -139,10 +145,7 @@ impl CredentialStore {
         if secret.is_empty() {
             bail!("secret is empty");
         }
-        match self.keyring_entry().and_then(|e| {
-            e.set_password(secret)
-                .map_err(|err| anyhow!("keyring write: {err}"))
-        }) {
+        match self.keyring_entry().and_then(|e| e.set_password(secret)) {
             Ok(()) => {
                 self.remove_fallback_file()?;
                 Ok(false)
@@ -158,36 +161,30 @@ impl CredentialStore {
         }
     }
 
-    /// Load the secret: keyring first, fallback file second. `None` when neither
-    /// store has one.
+    /// Load the secret: fallback file first, keyring second. `None` when
+    /// neither store has one.
     pub fn load(&self) -> Result<Option<StoredSecret>> {
+        if let Some(stored) = read_fallback_file(&self.fallback_path())? {
+            return Ok(Some(stored));
+        }
         // A transient keyring failure (D-Bus hiccup, locked collection) must not
         // masquerade as "no secret" — that would flip the UI to unconfigured
         // while the secret still sits in the keyring. Only a clean NoEntry plus a
         // missing fallback file means Ok(None); other keyring errors surface as
         // Err so the poller can retry instead of parking on no-credential.
         let mut keyring_err: Option<anyhow::Error> = None;
-        match self.keyring_entry() {
-            Ok(entry) => match entry.get_password() {
-                Ok(secret) => {
-                    return Ok(Some(StoredSecret {
-                        secret,
-                        on_disk: false,
-                    }));
-                }
-                Err(keyring::Error::NoEntry) => {}
-                Err(e) => {
-                    tracing::warn!("keyring read failed ({e}); trying fallback file");
-                    keyring_err = Some(anyhow!("keyring read failed: {e}"));
-                }
-            },
-            Err(e) => {
-                tracing::warn!("keyring init failed ({e}); trying fallback file");
-                keyring_err = Some(e);
+        match self.keyring_entry().and_then(|e| e.get_password()) {
+            Ok(secret) => {
+                return Ok(Some(StoredSecret {
+                    secret,
+                    on_disk: false,
+                }));
             }
-        }
-        if let Some(stored) = read_fallback_file(&self.fallback_path())? {
-            return Ok(Some(stored));
+            Err(keyring_core::Error::NoEntry) => {}
+            Err(e) => {
+                tracing::warn!("keyring read failed ({e})");
+                keyring_err = Some(anyhow!("keyring read failed: {e}"));
+            }
         }
         // Windows: migrate a secret left in the pre-hardening roaming location to
         // the non-roaming dir, then drop the roaming plaintext copy.
@@ -205,15 +202,24 @@ impl CredentialStore {
         }
     }
 
-    /// Remove the secret from both stores. Idempotent.
+    /// Remove the secret from both stores. Idempotent. Fails when the keyring
+    /// may still hold it.
     pub fn clear(&self) -> Result<()> {
-        if let Ok(entry) = self.keyring_entry() {
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(e) => tracing::warn!("keyring delete failed: {e}"),
+        let keyring = match self.keyring_entry().and_then(|e| e.delete_credential()) {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(e) => Err(anyhow!("keyring delete failed: {e}")),
+        };
+        let had_file = self.fallback_path().exists();
+        self.remove_fallback_file()?;
+        match keyring {
+            // A system without a keyring keeps the secret only in the file;
+            // failing there would make it impossible to ever remove one.
+            Err(e) if had_file => {
+                tracing::warn!("{} removed from disk only: {e:#}", self.account);
+                Ok(())
             }
+            other => other,
         }
-        self.remove_fallback_file()
     }
 
     fn remove_fallback_file(&self) -> Result<()> {
@@ -308,6 +314,7 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const SECRET: &str = "pk_812345_SECRETSECRETSECRET";
 
@@ -424,5 +431,85 @@ mod tests {
         assert_eq!(store.service, "nergal");
         assert_eq!(store.account, "linear-token");
         assert_eq!(store.filename, "linear.toml");
+    }
+
+    fn keystore() -> keyring_core::Result<std::sync::Arc<keyring_core::api::CredentialStore>> {
+        static STORE: std::sync::OnceLock<std::sync::Arc<keyring_core::mock::Store>> =
+            std::sync::OnceLock::new();
+        Ok(STORE
+            .get_or_init(|| keyring_core::mock::Store::new().unwrap())
+            .clone())
+    }
+
+    fn unreachable_keystore()
+    -> keyring_core::Result<std::sync::Arc<keyring_core::api::CredentialStore>> {
+        Err(keyring_core::Error::NoDefaultStore)
+    }
+
+    fn store_in(dir: &Path, account: &str, open: Opener) -> CredentialStore {
+        CredentialStore {
+            dir: dir.to_path_buf(),
+            open,
+            ..CredentialStore::new("nergal-test", account, "credential.toml")
+        }
+    }
+
+    #[test]
+    fn a_failed_first_connection_does_not_stick() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn down_once() -> keyring_core::Result<std::sync::Arc<keyring_core::api::CredentialStore>> {
+            match CALLS.fetch_add(1, Ordering::SeqCst) {
+                0 => unreachable_keystore(),
+                _ => keystore(),
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), "down-once", down_once);
+
+        assert!(store.store("first").unwrap());
+        assert!(!store.store("second").unwrap());
+        let loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.secret, "second");
+        assert!(!loaded.on_disk);
+    }
+
+    #[test]
+    fn a_key_written_to_disk_wins_over_the_one_left_in_the_keyring() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn down_on_second_call()
+        -> keyring_core::Result<std::sync::Arc<keyring_core::api::CredentialStore>> {
+            match CALLS.fetch_add(1, Ordering::SeqCst) {
+                1 => unreachable_keystore(),
+                _ => keystore(),
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), "rotated", down_on_second_call);
+
+        assert!(!store.store("revoked").unwrap());
+        assert!(store.store("rotated").unwrap());
+
+        let loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.secret, "rotated");
+        assert!(loaded.on_disk);
+    }
+
+    #[test]
+    fn clear_fails_when_the_keyring_cannot_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), "kept", unreachable_keystore);
+
+        assert!(store.clear().is_err());
+    }
+
+    #[test]
+    fn clear_without_a_keyring_removes_the_fallback_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), "disk-only", unreachable_keystore);
+        store.store(SECRET).unwrap();
+
+        store.clear().unwrap();
+
+        assert!(!store.fallback_path().exists());
     }
 }

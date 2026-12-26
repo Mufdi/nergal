@@ -13,8 +13,8 @@ use anyhow::{Result, anyhow, bail};
 const KEYRING_SERVICE: &str = "nergal";
 const KEYRING_ACCOUNT: &str = "summary-api-key";
 
-fn entry() -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
+fn entry() -> Result<keyring_core::Entry> {
+    crate::secret_store::entry(KEYRING_SERVICE, KEYRING_ACCOUNT)
         .map_err(|e| anyhow!("keyring entry init: {e}"))
 }
 
@@ -36,7 +36,7 @@ pub fn store_api_key(key: &str) -> Result<()> {
 pub fn load_api_key() -> Result<Option<String>> {
     match entry()?.get_password() {
         Ok(key) => Ok(Some(key)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
         Err(e) => Err(anyhow!("keyring read failed: {e}")),
     }
 }
@@ -49,7 +49,7 @@ pub fn has_api_key() -> Result<bool> {
 /// Remove the API key from the keyring. Idempotent.
 pub fn clear_api_key() -> Result<()> {
     match entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(e) => Err(anyhow!("keyring delete failed: {e}")),
     }
 }

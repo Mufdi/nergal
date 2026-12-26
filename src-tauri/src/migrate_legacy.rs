@@ -367,11 +367,14 @@ pub fn migrate_keyring(linear_org_ids: &[String]) -> bool {
 }
 
 fn copy_keyring_secret(account: &str) -> bool {
-    let (Ok(old), Ok(new)) = (
-        keyring::Entry::new(OLD, account),
-        keyring::Entry::new(NEW, account),
-    ) else {
-        return false;
+    let entries = crate::secret_store::entry(OLD, account)
+        .and_then(|old| Ok((old, crate::secret_store::entry(NEW, account)?)));
+    let (old, new) = match entries {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!("keyring migrate {account} skipped: {e}");
+            return false;
+        }
     };
     // Non-destructive: never overwrite a secret the user already set under the
     // new service (e.g. a token re-entered after the rename).
@@ -379,14 +382,16 @@ fn copy_keyring_secret(account: &str) -> bool {
         return false;
     }
     // NoEntry (nothing to migrate) or a transient keyring error → leave it.
-    if let Ok(secret) = old.get_password() {
-        match new.set_password(&secret) {
+    match old.get_password() {
+        Ok(secret) => match new.set_password(&secret) {
             Ok(()) => {
                 tracing::info!("recovered legacy keyring secret for {account}");
                 return true;
             }
             Err(e) => tracing::warn!("keyring migrate {account} write failed: {e}"),
-        }
+        },
+        Err(keyring_core::Error::NoEntry) => {}
+        Err(e) => tracing::warn!("keyring migrate {account} read failed: {e}"),
     }
     false
 }

@@ -1,5 +1,4 @@
-import { atom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atom, type Atom } from "jotai";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appStore } from "./jotaiStore";
 import { invoke } from "@/lib/tauri";
@@ -134,11 +133,18 @@ export const activeAgentCapabilitiesAtom = atom<ReadonlySet<AgentCapability>>(
   },
 );
 
+const capabilityAtoms = new Map<AgentCapability, Atom<boolean>>();
+
 /// `useAtomValue(hasCapabilityAtom("PLAN_REVIEW"))` is the canonical UI gate.
-/// atomFamily caches per-capability subscriptions so re-renders are scoped.
-export const hasCapabilityAtom = atomFamily((cap: AgentCapability) =>
-  atom((get) => get(activeAgentCapabilitiesAtom).has(cap)),
-);
+export function hasCapabilityAtom(cap: AgentCapability): Atom<boolean> {
+  // One atom per capability: a new one on every render would resubscribe.
+  let capability = capabilityAtoms.get(cap);
+  if (!capability) {
+    capability = atom((get) => get(activeAgentCapabilitiesAtom).has(cap));
+    capabilityAtoms.set(cap, capability);
+  }
+  return capability;
+}
 
 /// Activate a session's agent metadata (called from session-activation flows).
 /// Pass `null` to clear (e.g. when the last session is deleted).

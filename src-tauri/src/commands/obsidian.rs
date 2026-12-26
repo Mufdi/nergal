@@ -62,11 +62,17 @@ pub fn is_allowed_scheme(uri: &str) -> bool {
     uri.starts_with("obsidian://") || uri.starts_with("nergal://")
 }
 
-#[tauri::command]
-pub fn obsidian_open_uri(app: tauri::AppHandle, uri: String) -> Result<(), String> {
-    if !is_allowed_scheme(&uri) {
+/// Returns the address to dispatch, or the reason to refuse it.
+pub fn vetted_obsidian_uri(uri: &str) -> Result<String, String> {
+    if !is_allowed_scheme(uri) {
         return Err(format!("refusing to open unknown scheme: {uri}"));
     }
+    Ok(uri.to_string())
+}
+
+#[tauri::command]
+pub fn obsidian_open_uri(app: tauri::AppHandle, uri: String) -> Result<(), String> {
+    let uri = vetted_obsidian_uri(&uri)?;
     app.opener()
         .open_url(&uri, None::<&str>)
         .map_err(|e| e.to_string())
@@ -635,3 +641,7 @@ mod vault_read_tests {
         assert!(resolve_note_in_vault(dir.path(), "Nonexistent").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "obsidian_uri_tests.rs"]
+mod uri_tests;

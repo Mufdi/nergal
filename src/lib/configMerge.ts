@@ -12,7 +12,7 @@ export interface ConfigUpdate {
   config: Config;
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -50,10 +50,32 @@ export function shouldApplyRev(lastRev: number | null, rev: number): boolean {
   return lastRev === null || rev > lastRev;
 }
 
+interface PendingSave {
+  sent: unknown;
+  ownEchoed: boolean;
+  latest?: { value: unknown };
+  next?: { value: unknown };
+}
+
+/// Keys with an unanswered save (lib/configSave.ts). Until it answers, a `config:changed` may be
+/// the echo of an older save of ours, so it must not replace the newer local value.
+export const pendingSaves = new Map<keyof Config, PendingSave>();
+
+function holdPendingKeys(merged: Config, current: Config, disk: Config): Config {
+  const held: Record<string, unknown> = { ...configRecord(merged) };
+  for (const [key, save] of pendingSaves) {
+    const value = configRecord(disk)[key];
+    save.latest = { value };
+    save.ownEchoed ||= deepEqual(value, save.sent);
+    held[key] = configRecord(current)[key];
+  }
+  return held as unknown as Config;
+}
+
 export function applyConfigUpdate(state: ConfigSyncState, update: ConfigUpdate): ConfigSyncState {
   if (!shouldApplyRev(state.rev, update.rev)) return state;
   return {
-    config: mergeConfigChange(state.config, state.baseline, update.config),
+    config: holdPendingKeys(mergeConfigChange(state.config, state.baseline, update.config), state.config, update.config),
     baseline: update.config,
     rev: update.rev,
     loaded: true,

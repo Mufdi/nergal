@@ -8,7 +8,7 @@ const registry = [
 ];
 
 describe("migrateKeymapOverrides", () => {
-  it("drops overrides for ids no longer in the registry", () => {
+  it("Stale override cleaned", () => {
     const { cleaned, dropped } = migrateKeymapOverrides(
       { "focused-session-3": "ctrl+shift+3" },
       registry,
@@ -19,7 +19,7 @@ describe("migrateKeymapOverrides", () => {
     ]);
   });
 
-  it("drops surviving overrides that collide with a new default on another id", () => {
+  it("Colliding override cleaned", () => {
     // Pre-restructure override, valid at the time — now shadows ship-session's new default.
     const { cleaned, dropped } = migrateKeymapOverrides(
       { "open-ide": "ctrl+shift+enter" },

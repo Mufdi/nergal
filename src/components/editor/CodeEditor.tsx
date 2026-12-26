@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { EditorView, keymap } from "@codemirror/view";
+import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
 import { Annotation, EditorState, Transaction } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import { syntaxHighlighting } from "@codemirror/language";
@@ -161,8 +162,9 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
         getLanguageExtension(filePath),
         keymap.of([indentWithTab, ...searchKeymap]),
         EditorView.editable.of(!readOnly),
+        remeasureOnTextScale,
         EditorView.theme({
-          "&": { height: "100%", fontSize: "12px" },
+          "&": { height: "100%", fontSize: "calc(12px * var(--panel-text-scale, 1))" },
           ".cm-scroller": { overflow: "auto" },
         }),
         EditorView.updateListener.of((update) => {

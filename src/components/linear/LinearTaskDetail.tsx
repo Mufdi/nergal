@@ -263,7 +263,7 @@ export function LinearTaskDetail() {
   }
 
   return (
-    <div data-focus-zone="linear" className="contents">
+    <div data-focus-zone="linear" data-text-scope="panel" className="contents">
       <FloatingPanel
         panelId={DETAIL_PANEL_ID}
         open={issueId !== null}

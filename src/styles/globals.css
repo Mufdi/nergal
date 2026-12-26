@@ -1013,7 +1013,7 @@ body,
   position: absolute;
   top: -18px;
   left: 0;
-  font-size: 9px;
+  font-size: calc(9px * var(--panel-text-scale, 1));
   line-height: 1;
   padding: 2px 6px;
   border-radius: 3px;
@@ -1044,7 +1044,7 @@ body,
   position: absolute;
   top: -18px;
   left: 0;
-  font-size: 9px;
+  font-size: calc(9px * var(--panel-text-scale, 1));
   line-height: 1;
   padding: 2px 6px;
   border-radius: 3px;
@@ -1288,4 +1288,30 @@ body {
     opacity: 0;
     transform: scale(0.96);
   }
+}
+
+/* Right panel text size. Unlayered so these beat the utilities; only text scales. A new size class in a panel
+   component needs a rule here. */
+[data-text-scope="panel"] {
+  --text-xs: calc(0.75rem * var(--panel-text-scale, 1));
+  --text-sm: calc(0.875rem * var(--panel-text-scale, 1));
+  --text-base: calc(1rem * var(--panel-text-scale, 1));
+  --text-lg: calc(1.125rem * var(--panel-text-scale, 1));
+  font-size: calc(1rem * var(--panel-text-scale, 1));
+}
+[data-text-scope="panel"] .text-\[7px\] { font-size: calc(7px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[8px\] { font-size: calc(8px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[9px\] { font-size: calc(9px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[10px\] { font-size: calc(10px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[11px\] { font-size: calc(11px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[12px\] { font-size: calc(12px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[13px\] { font-size: calc(13px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[14px\] { font-size: calc(14px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .text-\[0\.8rem\] { font-size: calc(0.8rem * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .placeholder\:text-\[10px\]::placeholder { font-size: calc(10px * var(--panel-text-scale, 1)); }
+[data-text-scope="panel"] .leading-\[18px\] { line-height: calc(18px * var(--panel-text-scale, 1)); }
+/* Repeated after the rules above, which would otherwise outrank a md: size on the same element. */
+@media (min-width: 48rem) {
+  [data-text-scope="panel"] .md\:text-xs { font-size: var(--text-xs); }
+  [data-text-scope="panel"] .md\:text-sm { font-size: var(--text-sm); }
 }

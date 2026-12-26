@@ -976,6 +976,9 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     ("open-settings", Coverage::Covered("ui.action")),
     ("provider-status-claude", Coverage::Covered("ui.action")),
     ("provider-status-openai", Coverage::Covered("ui.action")),
+    ("text-size-increase", Coverage::Covered("ui.action")),
+    ("text-size-decrease", Coverage::Covered("ui.action")),
+    ("text-size-reset", Coverage::Covered("ui.action")),
 ];
 
 #[cfg(test)]

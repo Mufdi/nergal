@@ -130,7 +130,7 @@ export function LinearVaultDetail() {
   }
 
   return (
-    <div data-focus-zone="linear" className="contents">
+    <div data-focus-zone="linear" data-text-scope="panel" className="contents">
       <FloatingPanel
         panelId={PANEL_ID}
         open={target !== null}

@@ -14,6 +14,7 @@ import { clampedPaneMinPx, paneMinWidthPx } from "@/lib/paneLayout";
 import { applyEqualPaneLayout } from "@/lib/equalPaneLayout";
 import { cn } from "@/lib/utils";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { terminalFontSizeAtom } from "@/stores/textSizeAtoms";
 import * as terminalService from "./terminalService";
 import { TerminalPane } from "./TerminalPane";
 import { fullscreenPaneModes } from "./paneFullscreen";
@@ -27,6 +28,8 @@ export function TerminalManager() {
   const layout = useAtomValue(paneLayoutAtom);
   const focusZone = useAtomValue(focusZoneAtom);
   const fullscreen = useAtomValue(terminalFullscreenAtom);
+  // The pane minimum below is measured in cells.
+  useAtomValue(terminalFontSizeAtom);
   const setPaneSizes = useSetAtom(setPaneSizesAction);
   const focusPaneByKey = useSetAtom(focusPaneByKeyAction);
   const groupRef = useGroupRef();

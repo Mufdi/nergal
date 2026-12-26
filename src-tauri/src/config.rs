@@ -9,6 +9,34 @@ fn default_true() -> bool {
     true
 }
 
+fn default_terminal_font_size() -> u16 {
+    13
+}
+
+fn default_panel_text_scale() -> u16 {
+    100
+}
+
+/// A hand-edited value serde would reject fails the whole file, which resets every setting.
+fn lenient_size<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    (min, max): (u16, u16),
+    fallback: u16,
+) -> Result<u16, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_f64().map_or(fallback, |number| {
+        number.round().clamp(min.into(), max.into()) as u16
+    }))
+}
+
+fn lenient_terminal_font_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    lenient_size(d, (8, 32), default_terminal_font_size())
+}
+
+fn lenient_panel_text_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    lenient_size(d, (80, 160), default_panel_text_scale())
+}
+
 fn default_keyboard_ownership() -> String {
     "nergal".to_string()
 }
@@ -253,6 +281,17 @@ pub struct Config {
     /// full-width tables.
     #[serde(default = "default_true")]
     pub reading_mode_full_width_tables: bool,
+    /// Frontend-owned, same reason as `linear_hidden_states`.
+    #[serde(
+        default = "default_terminal_font_size",
+        deserialize_with = "lenient_terminal_font_size"
+    )]
+    pub terminal_font_size: u16,
+    #[serde(
+        default = "default_panel_text_scale",
+        deserialize_with = "lenient_panel_text_scale"
+    )]
+    pub panel_text_scale: u16,
     /// Sets `CLAUDE_CODE_DISABLE_AGENT_VIEW`; defaults on so configs written
     /// before this field existed get the behavior.
     #[serde(default = "default_true")]
@@ -557,6 +596,8 @@ impl Default for Config {
             reading_mode_terminal: false,
             reading_mode_markdown: false,
             reading_mode_full_width_tables: true,
+            terminal_font_size: default_terminal_font_size(),
+            panel_text_scale: default_panel_text_scale(),
             claude_keep_sessions_in_terminal: true,
             notification_level: NotificationLevel::default(),
             agent_control: AgentControlConfig::default(),
@@ -1015,3 +1056,7 @@ mod agent_control_tests;
 #[cfg(test)]
 #[path = "config_writers_tests.rs"]
 mod writers_tests;
+
+#[cfg(test)]
+#[path = "config_text_size_tests.rs"]
+mod config_text_size_tests;

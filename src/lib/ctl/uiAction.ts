@@ -4,6 +4,7 @@ import { localhostPortsAtom } from "@/stores/browser";
 import { activeSessionIdAtom, paneCountAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
 import { activeTabAtom } from "@/stores/rightPanel";
+import { panelTextScaleAtom, TEXT_SIZE_OPS, terminalFontSizeAtom } from "@/stores/textSize";
 import { refuse } from "./refuse";
 
 const ZONES: readonly FocusZone[] = ["terminal", "panel", "sidebar"];
@@ -51,10 +52,15 @@ export function runUiAction(args: Record<string, unknown>): unknown {
   const previousZone = appStore.get(focusZoneAtom);
   const zone = ZONES.find((z) => z === args.zone);
   if (zone) appStore.set(focusZoneAtom, zone);
+  const textSizes = () => `${appStore.get(terminalFontSizeAtom)}/${appStore.get(panelTextScaleAtom)}`;
+  const sizesBefore = TEXT_SIZE_OPS[id] ? textSizes() : null;
   try {
     runAgentInitiated(() => action.handler());
   } finally {
     appStore.set(focusZoneAtom, previousZone);
+  }
+  if (sizesBefore !== null && sizesBefore === textSizes()) {
+    return { id, ran: true, effect: false, reason: "no text size changed" };
   }
   return reason ? { id, ran: true, effect: false, reason } : { id, ran: true, effect: true };
 }

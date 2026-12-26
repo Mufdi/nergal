@@ -123,6 +123,8 @@ pub static SETTABLE: &[SettableKey] = &[
         true,
         (0, 200),
     ),
+    bounded("terminal_font_size", Int, false, (8, 32)),
+    bounded("panel_text_scale", Int, false, (80, 160)),
     bounded("linear_poll_interval_secs", IntOrNull, false, (10, 86_400)),
     bounded("linear_active_window_days", IntOrNull, false, (0, 3_650)),
     key("linear_hidden_states", StringList, false, Plain),

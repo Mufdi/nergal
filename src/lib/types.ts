@@ -79,6 +79,8 @@ export interface Config {
   reading_mode_terminal?: boolean;
   reading_mode_markdown?: boolean;
   reading_mode_full_width_tables: boolean;
+  terminal_font_size?: number;
+  panel_text_scale?: number;
   notification_level?: "all" | "waiting" | "none";
   /// Backend-owned; toggled via agent_control_set and never written back by Save.
   agent_control?: AgentControlConfig;

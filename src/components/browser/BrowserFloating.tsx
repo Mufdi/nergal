@@ -105,29 +105,31 @@ export function BrowserFloating() {
   if (!geometry) return null;
 
   return (
-    <FloatingPanel
-      panelId={BROWSER_FLOATING_PANEL_ID}
-      open={open}
-      onClose={() => sessionId && setMode({ sessionId, mode: "dock" })}
-      geometry={geometry}
-      onGeometryChange={(next) => {
-        setGeometry(next);
-        void persistGeometry(next);
-      }}
-      opacity={1.0}
-      title={<span className="font-medium">Browser</span>}
-    >
-      {/* Inset 12px so FloatingPanel's corner resize handles stay
-          uncovered by BrowserHost's iframe overlay. The data attribute
-          lives on the INNER div (whose bbox is the inset area) — putting
-          it on the outer wrapper would publish the full children bbox
-          and the iframe would still cover the resize hit-zones. */}
-      <div className="relative h-full w-full" style={{ padding: 12 }}>
-        <div
-          className="h-full w-full"
-          {...{ [FLOATING_SLOT_ATTR]: "" }}
-        />
-      </div>
-    </FloatingPanel>
+    <div data-text-scope="panel" className="contents">
+      <FloatingPanel
+        panelId={BROWSER_FLOATING_PANEL_ID}
+        open={open}
+        onClose={() => sessionId && setMode({ sessionId, mode: "dock" })}
+        geometry={geometry}
+        onGeometryChange={(next) => {
+          setGeometry(next);
+          void persistGeometry(next);
+        }}
+        opacity={1.0}
+        title={<span className="font-medium">Browser</span>}
+      >
+        {/* Inset 12px so FloatingPanel's corner resize handles stay
+            uncovered by BrowserHost's iframe overlay. The data attribute
+            lives on the INNER div (whose bbox is the inset area) — putting
+            it on the outer wrapper would publish the full children bbox
+            and the iframe would still cover the resize hit-zones. */}
+        <div className="relative h-full w-full" style={{ padding: 12 }}>
+          <div
+            className="h-full w-full"
+            {...{ [FLOATING_SLOT_ATTR]: "" }}
+          />
+        </div>
+      </FloatingPanel>
+    </div>
   );
 }

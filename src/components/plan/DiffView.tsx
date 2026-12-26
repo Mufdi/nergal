@@ -309,7 +309,7 @@ function UnifiedContent({ lines, activeHunk, collapsedHunks, hunkRefs, setActive
 
 function SideBySideCellContent({ line }: { line: DiffLine | null }) {
   if (!line) {
-    return <div className="h-[18px] bg-secondary/10" />;
+    return <div className="h-[calc(18px*var(--panel-text-scale,1))] bg-secondary/10" />;
   }
 
   const type = line.type;

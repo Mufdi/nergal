@@ -26,6 +26,7 @@ import { mouseUpAction, suppressReleaseOnPress } from "./mouseUpAction";
 import { appStore } from "@/stores/jotaiStore";
 import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
+import { terminalFontSizeAtom } from "@/stores/textSizeAtoms";
 import { toastsAtom } from "@/stores/toast";
 import { FREE_SHELL_OWNER, freeShellKey, freeShellSpawnArgs, isShellAssigned } from "@/lib/shellPane";
 import { imageLayers } from "./imageLayers";
@@ -122,6 +123,8 @@ interface Entry {
   ctx: CanvasRenderingContext2D;
   atlas: FontAtlas;
   metrics: FontMetrics;
+  /// Size the metrics were measured at; a start that outlives a size change compares it.
+  fontSize: number;
   cols: number;
   rows: number;
   /// Last geometry requested, recorded before the invoke so overlapping resizes resolving out
@@ -243,6 +246,8 @@ void syncDefaultColors();
 
 let reducedMotion: MediaQueryList | undefined;
 
+let cellWidthCache: { dpr: number; width: number } | null = null;
+
 function blinkShouldRun(entry: Entry): boolean {
   return blinkAllowed({
     focused: hasInputFocus(entry),
@@ -356,6 +361,18 @@ if (typeof document !== "undefined") {
       })
       .catch((err: unknown) => console.error("symbols font load failed", err));
   }
+
+  TERM_FONT.size = appStore.get(terminalFontSizeAtom);
+  appStore.sub(terminalFontSizeAtom, () => {
+    TERM_FONT.size = appStore.get(terminalFontSizeAtom);
+    cellWidthCache = null;
+    // Off-screen terminals too: a closed quake is reopened without a fit.
+    for (const entry of entries.values()) {
+      rebuildFont(entry);
+      fit(entry);
+      if (entry.container.style.display !== "none") paintAll(entry);
+    }
+  });
 
   const observer = new MutationObserver(() => {
     restyleTerminals();
@@ -572,7 +589,12 @@ export function fitAllPanes(): void {
   for (const paneId of paneKeys.keys()) fitPane(paneId);
 }
 
-let cellWidthCache: { dpr: number; width: number } | null = null;
+function rebuildFont(entry: Entry): void {
+  const dpr = window.devicePixelRatio || 1;
+  entry.metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
+  entry.atlas = new FontAtlas(entry.metrics, TERM_FONT.family, TERM_FONT.size, dpr);
+  entry.fontSize = TERM_FONT.size;
+}
 
 export function cellCssWidth(): number {
   const dpr = window.devicePixelRatio || 1;
@@ -795,6 +817,7 @@ async function showTerminal(opts: {
           ctx,
           atlas,
           metrics,
+          fontSize: TERM_FONT.size,
           cols,
           rows,
           lastRequested: null,
@@ -880,7 +903,9 @@ async function showTerminal(opts: {
         }
         // The pane may differ in size from the one the spawn measured; the resize
         // dedups when nothing changed.
+        if (entry.fontSize !== TERM_FONT.size) rebuildFont(entry);
         fit(entry);
+        paintAll(entry);
         failureToasted.delete(key);
         if (!hiddenAtEnd && mayFocus() && (!report.queued || (deferredFocusGuard?.() ?? false))) focusCanvas(entry);
         // wezterm starts out "focused"; align it so an app enabling DECSET 1004

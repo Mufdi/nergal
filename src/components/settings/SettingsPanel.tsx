@@ -7,6 +7,7 @@ import {
   settingsFocusOnOpenAtom,
   settingsSectionRequestAtom,
 } from "@/stores/config";
+import { panelTextScaleAtom, terminalFontSizeAtom, TEXT_SIZES, type TextSurface } from "@/stores/textSize";
 import { changedConfigKeys } from "@/lib/configMerge";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableAgentsAtom, type AgentDetection } from "@/stores/agent";
@@ -1852,6 +1853,15 @@ function FontSelectRow({
 }
 
 
+/// A value set by hand or by an agent can sit between two steps and still has to show.
+function textSizeOptions(surface: TextSurface, current: number) {
+  const { min, max, step } = TEXT_SIZES[surface];
+  const values = Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step);
+  if (!values.includes(current)) values.push(current);
+  const unit = surface === "terminal" ? " px" : "%";
+  return values.sort((a, b) => a - b).map((value) => ({ value: String(value), label: `${value}${unit}` }));
+}
+
 function AppearanceSection({
   config,
   setConfig,
@@ -1863,6 +1873,8 @@ function AppearanceSection({
   handleTextChange: (key: StringConfigKey, value: string) => void;
   handleToggleChange: (key: BooleanConfigKey, value: boolean) => void;
 }) {
+  const terminalFontSize = useAtomValue(terminalFontSizeAtom);
+  const panelTextScale = useAtomValue(panelTextScaleAtom);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null);
   /// Held out of `config.custom_themes` so the picker doesn't sprout empty
@@ -2068,6 +2080,26 @@ function AppearanceSection({
         </p>
       </div>
 
+      <div className="grid gap-1.5">
+        <Label htmlFor="setting-terminal_font_size">Terminal font size</Label>
+        <Select
+          id="setting-terminal_font_size"
+          value={String(terminalFontSize)}
+          onValueChange={(v) => setConfig((prev) => ({ ...prev, terminal_font_size: Number(v) }))}
+          options={textSizeOptions("terminal", terminalFontSize)}
+        />
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="setting-panel_text_scale">Right panel text size</Label>
+        <Select
+          id="setting-panel_text_scale"
+          value={String(panelTextScale)}
+          onValueChange={(v) => setConfig((prev) => ({ ...prev, panel_text_scale: Number(v) }))}
+          options={textSizeOptions("panel", panelTextScale)}
+        />
+      </div>
+
       <div className="flex items-start gap-3 text-sm">
         <Switch
           id="setting-sidebar_dot_grid"
@@ -2223,7 +2255,7 @@ const SECTION_KEYWORDS: Record<SectionId, string> = {
   paths: "binary shell transcripts directory claude path openspec plans",
   agents: "agent codex gemini opencode default cli detect binary background agents view tab keep terminal session",
   editor: "editor ide vscode open external",
-  appearance: "theme color colour appearance dark light palette custom accent reading table",
+  appearance: "theme color colour appearance dark light palette custom accent reading table font text size zoom",
   notifications: "notification desktop alert notify level",
   keymap: "keyboard shortcut keybinding keymap leader ownership override reset",
   mcp: "mcp server cross-session summary worktree messaging",

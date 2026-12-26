@@ -2,7 +2,7 @@
 9af271f153ce1e7292f7c38b18f7801e3dddc9db  src/components/layout/sessionContextCreate.test.tsx
 367e44015585e0345fdced7edcfa5560a292d002  src/components/session/AgentPickerContext.test.tsx
 d7078a0e351e6421c4b2b84708279c29156e01e4  src/test/agentPickerWorld.tsx
-65a23e902b382d82ec5c685b7c24fa9109d944b1  src/test/agentPickerBackend.ts
+988bfbdde22a7abe76e3d99d35cd215a2006a679  src/test/agentPickerBackend.ts
 0a9948b3fa7dbd0b473838fc64c2724c7ed0335e  src-tauri/src/obsidian/pinned_notes_watcher_tests.rs
 0217018f565be5511b3a7fdb5590bf074316b628  src-tauri/src/commands/workspaces_sessions_pins_tests.rs
 071091a4d7d7a4b47fee9df737f4da9c5346c9d0  src/stores/pinnedNoteToasts.test.ts

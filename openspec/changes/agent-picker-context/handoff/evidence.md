@@ -113,3 +113,7 @@ The walk must still cover the settings label and the active descendant with the 
 - The seven findings are fixed. The lead read the whole fix diff. No separate verify run.
 
 Whole Rust suite after round 1: 5050 + 3 passed, 0 failed, 6 ignored. Production frontend build passes. Left: the walk (11.3 to 11.8).
+
+## Merge ruling
+
+The locked helper `src/test/agentPickerBackend.ts` now answers `get_archived_workspaces` with an empty list, as the real command does (FRI-771 mounts that list in the sidebar). No assertion changed; the file is relocked.

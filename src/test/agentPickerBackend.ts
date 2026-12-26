@@ -10,11 +10,12 @@ export interface Call {
 export type Handler = (args: Record<string, unknown>) => unknown;
 
 export const calls: Call[] = [];
-let handlers: Record<string, Handler> = {};
+const DEFAULTS: Record<string, Handler> = { get_archived_workspaces: () => [] };
+let handlers: Record<string, Handler> = DEFAULTS;
 
 export function setHandlers(next: Record<string, Handler>) {
   calls.length = 0;
-  handlers = next;
+  handlers = { ...DEFAULTS, ...next };
 }
 
 export function fakeInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {

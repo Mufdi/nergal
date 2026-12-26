@@ -1,12 +1,12 @@
 ---
 name: nergal
-description: Control the Nergal desktop app you are running in (sessions, workspaces, layout, settings, worktree requests, Linear, Obsidian, the scratchpad, AI summaries, cross-session messages, keymap, custom themes) through its agent control interface. Use when the user asks you to change Nergal itself, such as the theme, the panel layout, another session, or a workspace.
+description: Control the Nergal desktop app you are running in (sessions, workspaces, layout, settings, worktree requests, Linear, Obsidian, the scratchpad, AI summaries, cross-session messages, keymap, custom themes) through its agent control interface, and search past conversations for a command or a message. Use when the user asks you to change Nergal itself, such as the theme, the panel layout, another session, or a workspace, or when you need to find something said or run in past conversations.
 ---
 <!-- managed by Nergal -->
 
 # Nergal agent control
 
-Nergal is the desktop app that hosts this agent session. It exposes its own controls to you, behind a switch the user owns. Use them only when the user asks for something about Nergal, not for ordinary coding work.
+Nergal is the desktop app that hosts this agent session. It exposes its own controls to you, behind a switch the user owns. Use them only when the user asks for something about Nergal, not for ordinary coding work. One exception: searching past conversations with `search.global` (scope `sessionTranscripts`) is a read that you may run whenever you need to find a command or a message.
 
 ## How to call it
 
@@ -64,6 +64,12 @@ Approve a worktree request that another session made (`worktree.list` shows the 
 ctl command="worktree.approve" args={"request_id": "<id from worktree.list>"}
 ```
 
+Find a command or a message in past conversations (masked fragments, the caller's project unless `all_projects`):
+
+```
+ctl command="search.global" args={"text": "ufw allow", "scopes": [{"kind": "sessionTranscripts"}]}
+```
+
 The shell form of the first example is `nergal ctl session.create workspace_id=<id> name=docs prompt="update the README"`.
 
 ## Rules
@@ -74,7 +80,7 @@ The shell form of the first example is `nergal ctl session.create workspace_id=<
 - `palette.set` and `quake.set` open their surface without taking keyboard focus: the user takes it with a click or the shortcut. The `note` in the result says so; tell the user when they are expected to type there.
 - If the call comes back `agent_control_disabled`, the user has turned agent control off. Tell them; do not try to turn it on yourself unless they ask.
 - A reason of `rate_limited` or `worktree_limit` means a safety limit stopped the call. Wait or ask the user.
-- Never read or change another session's work unless the user named that session.
+- Never read or change another session's work unless the user named that session. The exception for reading is the transcript search above. It only reads. Changing another session still needs the user.
 
 ## Exit codes of `nergal ctl`
 

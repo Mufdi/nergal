@@ -35,6 +35,14 @@ fn within_window(last_stop_at: u64, now: u64, window_days: u64) -> bool {
     window_days > 0 && now.saturating_sub(last_stop_at) <= window_days.saturating_mul(86_400)
 }
 
+/// A requested reach only widens the configured window, and a configured 0 stays live-only.
+pub(crate) fn effective_window(setting: u64, days_back: Option<u64>) -> u64 {
+    match days_back {
+        Some(days) if setting > 0 => setting.max(days),
+        _ => setting,
+    }
+}
+
 /// A session is dirty (needs (re)summarization) when it has no summary yet, or
 /// when newer activity (`last_stop_at`) postdates the summary's covered-through.
 fn is_dirty(summary_updated_at: Option<u64>, last_stop_at: u64) -> bool {
@@ -96,7 +104,7 @@ pub struct SessionDescriptor {
 /// `whoami`: the caller's own resolved identity (or unidentified). Reads the
 /// descriptor without triggering summary generation, so it stays side-effect free.
 pub fn whoami(ctx: &DaemonContext, identity: Option<&str>) -> Value {
-    match identity.and_then(|id| describe_session(ctx, id, false).ok().flatten()) {
+    match identity.and_then(|id| describe_session(ctx, id, false, None).ok().flatten()) {
         Some(desc) => serde_json::json!({
             "identified": true,
             "session": desc,
@@ -119,7 +127,14 @@ pub fn list_sessions(
     ctx: &DaemonContext,
     exclude: Option<&str>,
 ) -> anyhow::Result<Vec<SessionDescriptor>> {
-    let window_days = Config::load().summary.history_window_days;
+    list_sessions_within(ctx, exclude, Config::load().summary.history_window_days)
+}
+
+pub(crate) fn list_sessions_within(
+    ctx: &DaemonContext,
+    exclude: Option<&str>,
+    window_days: u64,
+) -> anyhow::Result<Vec<SessionDescriptor>> {
     let now = now_secs();
     let live = ctx.agents.live_session_ids();
     // Brief DB lock → owned snapshot (workspaces + summaries + markers) → drop.
@@ -173,13 +188,22 @@ pub fn list_sessions(
 /// it spawns generation detached and returns the current (stale/null) summary
 /// without blocking.
 pub fn get_session(ctx: &DaemonContext, id: &str) -> anyhow::Result<Option<SessionDescriptor>> {
-    describe_session(ctx, id, true)
+    describe_session(ctx, id, true, None)
+}
+
+pub(crate) fn get_session_within(
+    ctx: &DaemonContext,
+    id: &str,
+    window_days: u64,
+) -> anyhow::Result<Option<SessionDescriptor>> {
+    describe_session(ctx, id, true, Some(window_days))
 }
 
 fn describe_session(
     ctx: &DaemonContext,
     id: &str,
     trigger_summary: bool,
+    window_days: Option<u64>,
 ) -> anyhow::Result<Option<SessionDescriptor>> {
     let is_live = ctx.agents.live_session_ids().contains(id);
     let (workspaces, summary, marker) = {
@@ -197,7 +221,7 @@ fn describe_session(
     // Config is read here (outside any lock) ONLY for the dead case, so live
     // reads stay FS-free.
     if !is_live {
-        let window_days = Config::load().summary.history_window_days;
+        let window_days = window_days.unwrap_or_else(|| Config::load().summary.history_window_days);
         let recent = marker
             .as_ref()
             .map(|t| within_window(t.last_stop_at, now_secs(), window_days))
@@ -500,3 +524,7 @@ mod directory_codex_tests;
 #[cfg(test)]
 #[path = "directory_archive_tests.rs"]
 mod archive_tests;
+
+#[cfg(test)]
+#[path = "get_window_tests.rs"]
+mod get_window_tests;

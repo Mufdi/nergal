@@ -128,7 +128,7 @@ pub fn bounded_command(name: &str) -> String {
 
 /// Unicode `Cf` plus the Default_Ignorable_Code_Point set: characters that render as nothing
 /// (tags, joiners, variation selectors, fillers) and so can carry text the user cannot see.
-fn is_unsafe_char(c: char) -> bool {
+pub(crate) fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
@@ -465,35 +465,61 @@ const AUTH_SCHEMES: &str = r"(?:(?:bearer|basic|token|digest|negotiate|ntlm)\s+)
 const SECRET_NAME: &str = r"\b(?:[\w.-]*[_.-])?(?:api|access|private|client|secret|auth|refresh|session|app)?(?:key|token|secret|password|passwd)(?:[_.-][\w.-]*)?";
 const NAME_END: &str = r#"\\?["']?\s*[:=]\s*"#;
 
-static SECRET_SHAPES: std::sync::LazyLock<Vec<(regex::Regex, &'static str)>> =
-    std::sync::LazyLock::new(|| {
-        let name = format!("(?i)({SECRET_NAME}{NAME_END}");
-        let auth = format!(r#"(?i)(\bauthorization{NAME_END}"#);
-        let patterns: [(String, &str); 9] = [
-            (format!(r#"{auth}\\?"{AUTH_SCHEMES})[^"\\]+"#), "${1}***"),
-            (format!(r#"{auth}'{AUTH_SCHEMES})[^']+"#), "${1}***"),
-            (format!(r#"{auth}{AUTH_SCHEMES})[^\s"',}}\\]+"#), "${1}***"),
-            (format!(r#"{name}\\")[^"\\]+"#), "${1}***"),
-            (format!(r#"{name}")(?:[^"\\]|\\.)+"#), "${1}***"),
-            (format!(r#"{name}')[^']+"#), "${1}***"),
-            (
-                format!(r#"{name})(?:[^\s"',}}&\\]|\\[^\s"',}}&])+"#),
-                "${1}***",
-            ),
-            (r#"(?i)(\bbearer\s+)[^\s"',}\\]+"#.to_string(), "${1}***"),
-            (
-                r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+"
-                    .to_string(),
-                MASK,
-            ),
-        ];
-        patterns
-            .iter()
-            .filter_map(|(pattern, replacement)| {
-                regex::Regex::new(pattern).ok().map(|re| (re, *replacement))
-            })
-            .collect()
-    });
+type Shapes = Vec<(regex::Regex, &'static str)>;
+
+static SECRET_SHAPES: std::sync::LazyLock<Shapes> =
+    std::sync::LazyLock::new(|| secret_shapes(r"\b"));
+
+/// The same shapes with ASCII word boundaries. A Unicode boundary makes the engine leave its fast
+/// path on any accented text, which is too slow for the transcript search; the ASCII one holds at
+/// every place the Unicode one does before these names, and at more.
+static SPAN_SHAPES: std::sync::LazyLock<Shapes> =
+    std::sync::LazyLock::new(|| secret_shapes(r"(?-u:\b)"));
+
+fn secret_shapes(boundary: &str) -> Shapes {
+    let name = format!("(?i)({SECRET_NAME}{NAME_END}");
+    let auth = format!(r#"(?i)(\bauthorization{NAME_END}"#);
+    let patterns: [(String, &str); 9] = [
+        (format!(r#"{auth}\\?"{AUTH_SCHEMES})[^"\\]+"#), "${1}***"),
+        (format!(r#"{auth}'{AUTH_SCHEMES})[^']+"#), "${1}***"),
+        (format!(r#"{auth}{AUTH_SCHEMES})[^\s"',}}\\]+"#), "${1}***"),
+        (format!(r#"{name}\\")[^"\\]+"#), "${1}***"),
+        (format!(r#"{name}")(?:[^"\\]|\\.)+"#), "${1}***"),
+        (format!(r#"{name}')[^']+"#), "${1}***"),
+        (
+            format!(r#"{name})(?:[^\s"',}}&\\]|\\[^\s"',}}&])+"#),
+            "${1}***",
+        ),
+        (r#"(?i)(\bbearer\s+)[^\s"',}\\]+"#.to_string(), "${1}***"),
+        (
+            r"\b(?:lin_api_|lin_oauth_|sk-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-)[A-Za-z0-9_-]+"
+                .to_string(),
+            MASK,
+        ),
+    ];
+    patterns
+        .iter()
+        .filter_map(|(pattern, replacement)| {
+            let pattern = pattern.replace(r"\b", boundary);
+            regex::Regex::new(&pattern)
+                .ok()
+                .map(|re| (re, *replacement))
+        })
+        .collect()
+}
+
+/// Where each shared shape finds a value: after the first group, or at the whole match.
+pub(crate) fn shape_value_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    SPAN_SHAPES
+        .iter()
+        .flat_map(|(shape, _)| shape.captures_iter(text))
+        .filter_map(|found| {
+            let all = found.get(0)?;
+            let start = found.get(1).map_or(all.start(), |name| name.end());
+            Some(start..all.end())
+        })
+        .collect()
+}
 
 fn tilde_home(text: &str, home: &std::path::Path) -> String {
     let home = home.to_string_lossy();

@@ -51,6 +51,8 @@ Transcript text SHALL reach the caller only when `scopes` names `sessionTranscri
 
 In every scenario about transcripts, "searches" means `search.global` with `scopes` `[{"kind":"sessionTranscripts"}]`. Each JSON line is one line of a conversation in the caller's project and inside the window. Every line also holds a `uuid`, a `timestamp` and a `cwd`.
 
+White space in the query SHALL be collapsed like the white space of a message. Characters that render as nothing (controls, bidirectional and zero-width characters, but not line breaks or tabs) SHALL be removed from the query and from each message before anything else reads them.
+
 The unit of a match is the message. A message is the user text of one record, the assistant text of one record, or one command. The `text` blocks that the allow list keeps are joined with a space. A message SHALL give at most one result, however often it holds the query.
 
 The answer SHALL be `{"hits": [...], "transcripts": {"results": [...], "total", "searched", "eligible", "truncated", "window_days", "note"}}`. `hits` holds the other scopes. `note` is present only when the window is 0. Each result SHALL be `{"session_id", "name", "transcript_id", "project", "date", "role", "fragment", "withheld"}`. `session_id` and `name` are null when Nergal no longer links the conversation to a session. `project` is a folder name. `role` is `user`, `assistant` or `command`.
@@ -227,8 +229,9 @@ The search SHALL mask the whole text of a message, turn each run of white space 
 
 - The value of an `Authorization` header, and a `Bearer` value. A known scheme stays. Without a known scheme, the first two words of the value are masked.
 - The value after a secret name and a separator: any run of `=`, `:`, `!`, `+`, `?` and `>` that holds a `=` or a `:`, such as `=`, `:`, `===`, `!=`, `:=` or `=>`. No character of the separator is part of the value.
+- Markdown and code forms of those names, flags and headers: closing `*`, `_`, backticks, quotes and `]` may stand between the name and the separator, and `*`, `_` and closing backticks between the separator and the value. A backtick works as a quote. The markup before the value may stay or go; the value SHALL NOT show.
 - The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
-- The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su`, counts as `-u`.
+- The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su` or `-4u`, counts as `-u`.
 - The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
 - A key with a known provider prefix, a signed token (JWT), and a run of 32 or more characters that mixes upper case, lower case and digits.
 - A private key block. It starts at `-----BEGIN` with `PRIVATE KEY` in the same marker. It ends with its `-----END` marker or, without one, at the end of the message.
@@ -246,7 +249,7 @@ A value ends by these rules. When more than one applies, the longest value wins.
 
 Between a name or flag and its value, white space may include line breaks, also after a backslash.
 
-The known provider prefixes are `lin_api_`, `lin_oauth_`, `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.` and `xsmtpsib-`.
+The known provider prefixes are `lin_api_`, `lin_oauth_`, `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.`, `xsmtpsib-`, `dop_v1_`, `doo_v1_`, `dor_v1_`, `shpat_`, `shpca_`, `shppa_`, `shpss_`, `hvs.`, `SG.`, `rk_live_`, `rk_test_`, `AGE-SECRET-KEY-`, `pk_` followed by digits and `_`, `hf_` followed by at least 20 letters and digits, and `pypi-` followed by at least 20 characters. In a Slack webhook address everything after `hooks.slack.com/services/` is a key.
 
 **Detector.** A second filter with its own rules SHALL inspect the whole masked message. It finds:
 
@@ -274,7 +277,8 @@ The first occurrence that gives a result SHALL be the one of the message. A mess
 - the rest of a value made of several joined parts, such as `'it'` followed by `\''s'`, or split over two lines;
 - a value that does not directly follow its name, as in `<password>value</password>`, a YAML block or a typed variable;
 - the later fields of a `Digest` header;
-- a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`.
+- a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`;
+- a value in a table cell, as in `| password | value |`, or after words or a dash in place of a separator, as in `password is value`, `**Password** (prod): value` or `password - value`.
 
 The command text of `search.global` SHALL hold the sentence `A credential in a form that neither filter knows can still appear in a fragment.`
 
@@ -358,6 +362,51 @@ In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: i
 - **THEN** the fragment is `open https://*** then deploy`
 - **AND** the second search returns no result
 
+#### Scenario: Markdown and code forms of a named value are masked
+
+- **GIVEN** V is `hunter` joined to `Zebra9`, and the messages `**Password:** V then deploy`, ``- **Password:** `V` then deploy``, `**Password**: V then deploy`, `` `DB_PASSWORD`: `V` then deploy ``, `` `API_TOKEN`=V then deploy ``, `os.environ["DB_PASSWORD"] = "V" then deploy`, `config['password'] = 'V' then deploy`, `__Password:__ V then deploy`, `` `password:` `V` then deploy `` and `**Authorization:** Bearer V then deploy`
+- **WHEN** an agent searches for `then deploy`, and then for V and for `hunter`
+- **THEN** the first answer holds 10 fragments, and none holds `hunter`
+- **AND** the other two searches return no result
+
+#### Scenario: A Markdown label in prose loses one word
+
+- **GIVEN** the message `**Key:** the main idea`
+- **WHEN** an agent searches for `main idea`, and then for `the`
+- **THEN** the first answer holds one fragment with `main idea`
+- **AND** the second returns no result
+
+#### Scenario: Three asterisks already in a text cause no error
+
+- **GIVEN** the message `*** token: *** end of note`
+- **WHEN** an agent searches for `of note`
+- **THEN** the answer holds one result
+
+#### Scenario: Keys of more providers are masked
+
+- **GIVEN** one message `deploy K end` for each K: `dop_v1_`, `doo_v1_`, `dor_v1_`, `shpat_`, `shpca_`, `shppa_`, `shpss_`, `hvs.`, `SG.`, `rk_live_`, `rk_test_`, `sk_live_`, `AGE-SECRET-KEY-`, `pk_1234_`, `hf_` and `pypi-`, each followed by 36 letters and digits
+- **AND** the message `deploy https://hooks.slack.com/services/T0/B0/abcdefgh end`, and the message `call hf_hub_download then deploy`
+- **WHEN** an agent searches for `deploy`
+- **THEN** the fragments are `deploy *** end` for each key, `deploy https://hooks.slack.com/services/*** end` and `call hf_hub_download then deploy`
+
+#### Scenario: A flag that ends in u after a digit is masked
+
+- **GIVEN** the message `curl -4u bob:V then deploy`, where V is `hunter` joined to `Zebra9`
+- **WHEN** an agent searches for `deploy`
+- **THEN** the fragment is `curl -4u *** then deploy`
+
+#### Scenario: Invisible characters do not split a name from its value
+
+- **GIVEN** V is `hunter` joined to `Zebra9`, and the message `password`, U+200B, `=V then de`, U+202E, `ploy`
+- **WHEN** an agent searches for `dep`, U+200B, `loy`
+- **THEN** the fragment is `password=*** then deploy`
+
+#### Scenario: White space in the query is collapsed
+
+- **GIVEN** the message `git commit now`
+- **WHEN** an agent searches for `git`, two spaces, `commit`, and then for `commit`, a line break, `now`
+- **THEN** each answer holds one result
+
 #### Scenario: The detector withholds what the mask missed
 
 - **GIVEN** the messages `deploy now: the token is K1` and `deploy K2 end`
@@ -395,6 +444,8 @@ In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: i
 
 A transcript search SHALL return only messages whose `cwd` lies inside the repository folder of the caller's workspace, or inside one of its worktrees. Paths SHALL be compared in canonical form, by whole components. A folder that no longer exists SHALL be compared as written. `all_projects: true` SHALL widen the search to every project that is not archived, without a dialog. A caller without a Nergal session has no project: without `all_projects: true` the call SHALL fail with `invalid_args`, with a message that names `all_projects`. `all_projects` without the transcript scope SHALL fail with `invalid_args`. This is a default that keeps results relevant. It is not a barrier.
 
+With and without `all_projects`, a message whose `cwd` lies inside the repository folder or a worktree folder of an archived workspace SHALL give no result, unless a folder of a workspace that is not archived holds that `cwd` at least as closely.
+
 #### Scenario: Only the caller's project is searched by default
 
 - **GIVEN** a caller in a workspace with the repository `/r/app` and one worktree `/w/app-fix`
@@ -402,6 +453,27 @@ A transcript search SHALL return only messages whose `cwd` lies inside the repos
 - **WHEN** it searches for `deploy`, and then with `all_projects` true
 - **THEN** the first answer holds the results of `/r/app/src` and `/w/app-fix` only
 - **AND** the second holds 4, and no dialog opens
+
+#### Scenario: A folder inside an archived workspace stays out
+
+- **GIVEN** an archived workspace with the repository `/r/old`
+- **AND** conversations with `deploy` whose working directories are `/r/old/packages/web` and `/r/old/.worktrees/gone`, a worktree without a session record
+- **WHEN** an agent searches for `deploy` with `all_projects` true
+- **THEN** `results` is empty and `total` is 0
+
+#### Scenario: A visible workspace inside an archived one is searched
+
+- **GIVEN** an archived workspace at `/r/old` and a workspace at `/r/old/apps/live`
+- **AND** conversations with `deploy` whose working directories are `/r/old/apps/live/src` and `/r/old/apps`
+- **WHEN** an agent searches for `deploy` with `all_projects` true
+- **THEN** the answer holds only the result of `/r/old/apps/live/src`
+
+#### Scenario: An archived workspace below the project stays out
+
+- **GIVEN** a caller in a workspace at `/r/app` and an archived workspace at `/r/app/legacy`
+- **AND** conversations with `deploy` whose working directories are `/r/app/src` and `/r/app/legacy/src`
+- **WHEN** it searches for `deploy` without `all_projects`
+- **THEN** the answer holds only the result of `/r/app/src`
 
 #### Scenario: A caller outside Nergal must name all_projects
 
@@ -440,13 +512,31 @@ The search SHALL read `~/.claude/projects` although `~/.claude` is a protected f
 
 ### Requirement: A long transcript search returns what it has
 
-The search SHALL read conversations in the order of their last change, newest first. It SHALL stop no later than 45 seconds after the call started. That time includes waiting and the other scopes. It then SHALL return the matches found so far, with `truncated` true. `searched` and `eligible` count conversations. A complete search SHALL report `truncated` false.
+The search SHALL read conversations in the order of their last change, newest first. It SHALL stop no later than 45 seconds after the call started. That time includes waiting and the other scopes. It then SHALL return the matches found so far, with `truncated` true. `searched` and `eligible` count conversations. A complete search SHALL report `truncated` false. The limit SHALL also hold between the messages of one record and between the matches of one message. A line of a conversation longer than 8 MB SHALL be skipped, and nothing of it SHALL count.
 
 #### Scenario: A search that runs out of time returns the newest part
 
 - **GIVEN** conversation `C2` changed today and `C1` changed yesterday, both with `deploy`, and a time limit that ends after the first conversation
 - **WHEN** an agent searches for `deploy`
 - **THEN** `results` holds only `C2`, `truncated` is true, `searched` is 1 and `eligible` is 2
+
+#### Scenario: A line longer than 8 MB is skipped
+
+- **GIVEN** a conversation with an assistant line of 9,000,000 characters that holds `deploy`, followed by the line `deploy short`
+- **WHEN** an agent searches for `deploy`
+- **THEN** `total` is 1, the fragment is `deploy short` and `truncated` is false
+
+#### Scenario: The time limit ends between two matches of one message
+
+- **GIVEN** one message `deploy deploy`, a detector that reports the whole message as a credential, and a limit that ends after the first match was judged
+- **WHEN** an agent searches for `deploy`
+- **THEN** `results` is empty, `truncated` is true and `searched` is 0
+
+#### Scenario: The time limit ends between two messages of one record
+
+- **GIVEN** one record with the assistant text `deploy one` and the command `deploy two`, and a limit that ends while the first is judged
+- **WHEN** an agent searches for `deploy`
+- **THEN** `results` holds only `deploy one`, and `truncated` is true
 
 #### Scenario: Earlier work shortens the transcript search
 

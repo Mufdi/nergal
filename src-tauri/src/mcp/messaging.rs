@@ -705,14 +705,51 @@ pub fn list_threads(ctx: &DaemonContext, caller: &str) -> Result<Value> {
 /// `messageable: false` — to involve one, the agent must spawn/revive it
 /// (agent-spawned-worktrees), never `send_to_session`.
 pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
+    let setting = Config::load().summary.history_window_days;
+    search_sessions_within(ctx, query, None, setting)
+}
+
+/// A wider window reaches far more sessions than an agent can afford to read.
+const WIDENED_CAP: usize = 20;
+
+const SEARCH_NOTE: &str = "messageable=false sessions are inactive (read-only); revive via request_session_resume to involve them.";
+
+const TRANSCRIPT_POINTER: &str = r#"To find a command or a message inside transcripts, run the ctl tool: search.global with scopes [{"kind":"sessionTranscripts"}] (needs Agent control)."#;
+
+const DAYS_BACK_IGNORED: &str =
+    "The history window is 0 (live sessions only), so days_back was ignored.";
+
+/// [`search_sessions`] with an optional wider history window; `setting` is the configured one.
+pub(crate) fn search_sessions_within(
+    ctx: &DaemonContext,
+    query: &str,
+    days_back: Option<u64>,
+    setting: u64,
+) -> Result<Value> {
+    let window_days = directory::effective_window(setting, days_back);
     // Reuse the directory roster (live + recently-dead within the history
     // window), which already carries name + summary + is_live.
-    let roster = directory::list_sessions(ctx, None)?;
-    let found = if query.trim().is_empty() {
-        roster
-    } else {
+    let roster = directory::list_sessions_within(ctx, None, window_days)?;
+    let without_summary = roster.iter().filter(|d| d.summary.is_none()).count();
+    let mut found = if !query.trim().is_empty() {
         rank_matches(ctx, roster, query)?
+    } else if days_back.is_some() {
+        // The cap below must drop the oldest sessions, not the last ones in directory order.
+        let markers = ctx.with_db(|db| db.get_all_session_transcripts())?;
+        let mut recent = roster;
+        recent.sort_by_cached_key(|d| {
+            let last_stop = markers.get(&d.session_id).map_or(0, |m| m.last_stop_at);
+            std::cmp::Reverse(activity_time(d, last_stop))
+        });
+        recent
+    } else {
+        roster
     };
+    let total = found.len();
+    let skipped = without_summary - found.iter().filter(|d| d.summary.is_none()).count();
+    if days_back.is_some() {
+        found.truncate(WIDENED_CAP);
+    }
     let matches: Vec<Value> = found
         .iter()
         .map(|d| {
@@ -726,10 +763,30 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({
-        "results": matches,
-        "note": "messageable=false sessions are inactive (read-only); revive via request_session_resume to involve them.",
-    }))
+    let mut note = SEARCH_NOTE.to_string();
+    if matches.is_empty() {
+        note = format!("{note} {TRANSCRIPT_POINTER}");
+    }
+    if days_back.is_some() && setting == 0 {
+        note = format!("{note} {DAYS_BACK_IGNORED}");
+    }
+    let mut response = json!({ "results": matches, "note": note });
+    if days_back.is_some() {
+        response["total"] = json!(total);
+        response["window_days"] = json!(window_days);
+        response["skipped_without_summary"] = json!(skipped);
+    }
+    Ok(response)
+}
+
+/// Without hook data, which a restart drops, `last_activity` is the row's `updated_at`, and turns
+/// never move it.
+fn activity_time(d: &directory::SessionDescriptor, last_stop: u64) -> u64 {
+    if d.is_live {
+        d.last_activity.max(last_stop)
+    } else {
+        last_stop
+    }
 }
 
 /// Name matches, then summaries holding every word (first those with the query as written, which
@@ -766,13 +823,7 @@ fn rank_matches(
                 }
             };
             let last_stop = markers.get(&d.session_id).map_or(0, |m| m.last_stop_at);
-            // Without hook data, which a restart drops, `last_activity` is the
-            // row's `updated_at`, and turns never move it.
-            let activity = if d.is_live {
-                d.last_activity.max(last_stop)
-            } else {
-                last_stop
-            };
+            let activity = activity_time(&d, last_stop);
             Some((rule, score.unwrap_or(f64::INFINITY), activity, d))
         })
         .collect();
@@ -1477,3 +1528,19 @@ mod search_sessions_tests;
 #[cfg(test)]
 #[path = "search_sessions_review_tests.rs"]
 mod search_sessions_review_tests;
+
+#[cfg(test)]
+#[path = "search_window_tests.rs"]
+mod search_window_tests;
+
+#[cfg(test)]
+#[path = "search_window_tool_tests.rs"]
+mod search_window_tool_tests;
+
+#[cfg(test)]
+#[path = "search_pointer_tests.rs"]
+mod search_pointer_tests;
+
+#[cfg(test)]
+#[path = "search_window_instruction_tests.rs"]
+mod search_window_instruction_tests;

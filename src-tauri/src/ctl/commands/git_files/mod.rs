@@ -142,7 +142,7 @@ pub async fn dispatch(
     if let Some(done) = file::run(name, ctx, caller, args, pin).await {
         return Some(done);
     }
-    search::run(name, ctx, args).await
+    search::run(name, ctx, caller, args).await
 }
 
 pub fn emit_domain(

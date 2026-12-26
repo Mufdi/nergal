@@ -52,3 +52,12 @@ For a call with `days_back` and an empty query, this order and this cap replace 
 - **THEN** both return `s1`
 - **AND** the tool list declares `days_back` for both tools
 - **AND** the text of `search_sessions` says `Search without days_back first` and that of `get_session` says `Pass the same days_back that found the session`
+
+### Requirement: The server instructions name the wider window
+
+The instructions that the directory server gives to agents SHALL say that `search_sessions` and `get_session` reach older sessions with `days_back`.
+
+#### Scenario: The instructions name days_back
+
+- **WHEN** an agent initialises the directory server
+- **THEN** one sentence of the instructions holds `days_back`, `search_sessions` and `get_session`

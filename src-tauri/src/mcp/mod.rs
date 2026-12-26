@@ -226,6 +226,23 @@ fn err(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -> Json
     }
 }
 
+const MAX_DAYS_BACK: u64 = 365;
+
+fn parse_days_back(args: &Value) -> Result<Option<u64>, &'static str> {
+    let Some(value) = args.get("days_back") else {
+        return Ok(None);
+    };
+    value
+        .as_u64()
+        .filter(|days| (1..=MAX_DAYS_BACK).contains(days))
+        .map(Some)
+        .ok_or("`days_back` must be an integer from 1 to 365")
+}
+
+fn configured_window(ctx: &DaemonContext) -> u64 {
+    ctx.ctl.config.load_read_only().summary.history_window_days
+}
+
 /// Wrap a tool's JSON output in the MCP `tools/call` content envelope.
 fn tool_ok(id: Option<Value>, value: Value) -> JsonRpcResponse {
     ok(
@@ -407,6 +424,8 @@ pub fn initialize_result() -> Value {
     (no summary yet, or `summary_stale=true`) it triggers regeneration in the \
     background and returns immediately with the current (stale/empty) value. \
     Re-call `get_session(id)` a moment later to read the refreshed summary.\n\
+    - For a session older than that view, pass `days_back` (1 to 365) to \
+    `search_sessions`, then the same value to `get_session`.\n\
     - To read a session worked earlier today/this week, call `get_session(id)` with \
     its id even though it is not live (`is_live=false`); the recap is regenerated \
     from its transcript on demand.\n\
@@ -451,10 +470,13 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "get_session",
-            "description": "Drill-in: full descriptor for one nergal session by id — live OR recently-ended (is_live=false). Includes the tracker item the session is bound to (active_clickup_task_id / active_linear_issue_id) and its pinned Obsidian notes (pinned_note_paths), so you can see what a session is working on. The ONLY call that refreshes a summary: when the session is dirty (no summary, or summary_stale=true) it regenerates in the background and returns the current value immediately; re-call to read the refreshed summary. Works for a session worked earlier this week (regenerated from its transcript on demand).",
+            "description": "Drill-in: full descriptor for one nergal session by id — live OR recently-ended (is_live=false). Includes the tracker item the session is bound to (active_clickup_task_id / active_linear_issue_id) and its pinned Obsidian notes (pinned_note_paths), so you can see what a session is working on. The ONLY call that refreshes a summary: when the session is dirty (no summary, or summary_stale=true) it regenerates in the background and returns the current value immediately; re-call to read the refreshed summary. Works for a session worked earlier this week (regenerated from its transcript on demand). For a session that search_sessions found with days_back: Pass the same days_back that found the session.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "session_id": { "type": "string", "description": "The nergal session id (from list_sessions or whoami)." } },
+                "properties": {
+                    "session_id": { "type": "string", "description": "The nergal session id (from list_sessions or whoami)." },
+                    "days_back": { "type": "integer", "minimum": 1, "maximum": 365, "description": "Reach an ended session older than the user's history window, up to this many days." }
+                },
                 "required": ["session_id"],
                 "additionalProperties": false,
             },
@@ -493,10 +515,13 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "search_sessions",
-            "description": "Read-only search across live AND recently-ended nergal sessions by name + summary, most relevant first: name matches, then summaries. A summary matches when it holds every word of the query, in any order, from the start of a word, with or without accents, or the whole query as text. Use a few words, not a sentence. Each result carries is_live and messageable; messageable=false means the session is inactive (read-only) — you cannot send_to_session it, you must revive it with request_session_resume to involve it.",
+            "description": "Read-only search across live AND recently-ended nergal sessions by name + summary, most relevant first: name matches, then summaries. A summary matches when it holds every word of the query, in any order, from the start of a word, with or without accents, or the whole query as text. Use a few words, not a sentence. Each result carries is_live and messageable; messageable=false means the session is inactive (read-only) — you cannot send_to_session it, you must revive it with request_session_resume to involve it. Search without days_back first; pass it only when you need sessions older than the history window. That answer holds at most 20 sessions, with total, window_days and skipped_without_summary. It does not read transcripts: to find a command or a message inside them, run the ctl tool search.global with the sessionTranscripts scope.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "query": { "type": "string", "description": "Plain text to find: the whole text in a session name, or all its words in the summary. Search operators have no meaning (empty = all)." } },
+                "properties": {
+                    "query": { "type": "string", "description": "Plain text to find: the whole text in a session name, or all its words in the summary. Search operators have no meaning (empty = all)." },
+                    "days_back": { "type": "integer", "minimum": 1, "maximum": 365, "description": "Look further back than the user's history window, up to this many days." }
+                },
                 "additionalProperties": false,
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
@@ -702,8 +727,30 @@ pub async fn dispatch(
                         Err(e) => err(req.id.clone(), INTERNAL_ERROR, &e.to_string(), None),
                     }
                 }
-                Some("get_session") => match args.get("session_id").and_then(|v| v.as_str()) {
-                    Some(id) => match directory::get_session(ctx, id) {
+                Some("get_session") => {
+                    let days_back = match parse_days_back(&args) {
+                        Ok(days_back) => days_back,
+                        Err(message) => {
+                            return err(req.id.clone(), INVALID_PARAMS, message, None);
+                        }
+                    };
+                    let Some(id) = args.get("session_id").and_then(|v| v.as_str()) else {
+                        return err(
+                            req.id.clone(),
+                            INVALID_PARAMS,
+                            "session_id is required",
+                            None,
+                        );
+                    };
+                    let found = match days_back {
+                        Some(_) => directory::get_session_within(
+                            ctx,
+                            id,
+                            directory::effective_window(configured_window(ctx), days_back),
+                        ),
+                        None => directory::get_session(ctx, id),
+                    };
+                    match found {
                         Ok(Some(d)) => tool_ok(req.id.clone(), json!(d)),
                         Ok(None) => err(
                             req.id.clone(),
@@ -712,14 +759,8 @@ pub async fn dispatch(
                             None,
                         ),
                         Err(e) => err(req.id.clone(), INTERNAL_ERROR, &e.to_string(), None),
-                    },
-                    None => err(
-                        req.id.clone(),
-                        INVALID_PARAMS,
-                        "session_id is required",
-                        None,
-                    ),
-                },
+                    }
+                }
                 Some("send_to_session") => {
                     let Some(sender) = identity else {
                         return err(req.id.clone(), INVALID_PARAMS, UNIDENTIFIED_MESSAGE, None);
@@ -766,7 +807,22 @@ pub async fn dispatch(
                 }
                 Some("search_sessions") => {
                     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-                    match messaging::search_sessions(ctx, query) {
+                    let days_back = match parse_days_back(&args) {
+                        Ok(days_back) => days_back,
+                        Err(message) => {
+                            return err(req.id.clone(), INVALID_PARAMS, message, None);
+                        }
+                    };
+                    let found = match days_back {
+                        Some(_) => messaging::search_sessions_within(
+                            ctx,
+                            query,
+                            days_back,
+                            configured_window(ctx),
+                        ),
+                        None => messaging::search_sessions(ctx, query),
+                    };
+                    match found {
                         Ok(v) => tool_ok(req.id.clone(), v),
                         Err(e) => err(req.id.clone(), INTERNAL_ERROR, &e.to_string(), None),
                     }
@@ -1377,6 +1433,9 @@ mod review_round1_tests;
 #[cfg(test)]
 #[path = "review_round2_tests.rs"]
 mod review_round2_tests;
+
+#[cfg(test)]
+mod search_window_support;
 
 #[cfg(test)]
 #[path = "tool_args_tests.rs"]

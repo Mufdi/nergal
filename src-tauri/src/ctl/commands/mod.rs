@@ -167,6 +167,27 @@ mod file_tests;
 mod search_tests;
 
 #[cfg(test)]
+pub(crate) mod transcript_support;
+
+#[cfg(test)]
+mod search_transcripts_fragment_tests;
+
+#[cfg(test)]
+mod search_transcripts_allow_list_tests;
+
+#[cfg(test)]
+mod search_transcripts_mask_tests;
+
+#[cfg(test)]
+mod search_transcripts_detector_tests;
+
+#[cfg(test)]
+mod search_transcripts_scope_tests;
+
+#[cfg(test)]
+mod search_transcripts_review_tests;
+
+#[cfg(test)]
 mod plan_content_tests;
 
 #[cfg(test)]

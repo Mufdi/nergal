@@ -7,7 +7,7 @@
 - **`search.global` keeps the transcripts, not a new tool.** Rejected: transcript search inside `search_sessions`, which works with agent control off.
 - **Waive `~/.claude` only for a transcripts folder under `~/.claude/projects`.** `plan.load` waives one folder the same way (`openspec/specs/agent-control/spec.md:2438`).
 - **An allow list, then two filters.** Rejected: a list of excluded parts, because a new record type would leak by default.
-- **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn mask_shapes(text)`, which `mask_text` then calls. Its behaviour does not change. The transcript mask has its own rules for every shape of the spec, and calls the shared one after them as an extra pass. Rejected: new shapes inside the shared list, which would change the diagnostics text.
+- **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn shape_value_spans(text)`, which returns where each shared shape finds a value. `mask_text` does not change. The transcript mask has its own rules for every shape of the spec, and adds the shared spans to its own. Rejected: new shapes inside the shared list, which would change the diagnostics text. Rejected: the shared replacement after the own rules, because its unquoted value takes the second character of `==`, `:=` or `=>`.
 - **The own rules find spans on the original text, and one step replaces their union.** Rejected: a chain of replacements. Each step can eat the marker of a later rule and leave its secret, in any order.
 - **The address mask is one expression of its own.** Rejected: `strip_userinfo` of `browser_agent/redact.rs`. It deletes the user info instead of marking it, and ends the authority only at `/`. The other rules of that file hide whole arguments by name and do not apply to text.
 - **The detector reads the whole masked message, only for a message that matches.** Rejected: a window around the fragment. The window can cut a credential, and the rest is then too short to report. A guess at it would give a row.
@@ -54,11 +54,11 @@ Transcript search:
 
 ## Steps
 
-1. `ctl/redact.rs`: extract `mask_shapes`.
+1. `ctl/redact.rs`: add `shape_value_spans`. A span starts after the first group of the shape, or at the match when the shape has no group.
 2. New `search/transcript_mask.rs`, in this order:
    - Each own rule returns spans of the original text. A rule with a marker (name, flag, header, address) finds only the marker by expression, then computes the span of the value. The search for the next marker continues after the marker, not after the value. One function computes the end of a value for all these rules. It counts the backslashes before each quote, which one expression cannot do.
+   - Add the spans of `shape_value_spans`, also on the original text. First remove the separator characters of the spec from the start of each one, and drop a span that is then empty.
    - Sort the spans, merge those that overlap or touch, and write `***` for each.
-   - Run `mask_shapes` on the result. Every own secret is gone by then, so it cannot destroy a marker that is still needed.
    - Collapse white space last. The result is the only text that later steps see.
    - An own expression that does not compile is an error of the search, never a dropped rule.
 3. New `search/transcript_detector.rs`: `inspect(text) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It widens each finding to whole words. It reads text without line breaks, so its private key rule looks for the markers and not for lines. Its prefix and private key rules find nothing after a correct mask; they catch a gap in the mask. It fails when an expression does not compile. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
@@ -97,4 +97,5 @@ One Builder does all groups in order, with cargo through the batch wrapper.
 - The filters can hide harmless text: a generated identifier, or the value after a name such as `monkey=`.
 - A quote that closes a search pattern can look like the start of a value. In `rg "token:" src then deploy`, everything after `token:` is masked up to the next quote or the end of the message. The same happens after a value that ends in a backslash. This is accepted: the longer mask is the safe side.
 - Near a credential, a search for part of a word finds nothing. The agent must search for whole words there.
-- A query that spans a line break matches after white space is collapsed only with one space.
+- The white space of the query is collapsed like that of the messages.
+- The mask compiles its own copy of the shared shapes with ASCII word boundaries. A Unicode boundary makes the engine leave its fast path on accented text (measured 13 times slower).

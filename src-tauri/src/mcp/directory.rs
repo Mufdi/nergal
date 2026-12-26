@@ -176,6 +176,15 @@ pub fn get_session(ctx: &DaemonContext, id: &str) -> anyhow::Result<Option<Sessi
     describe_session(ctx, id, true)
 }
 
+/// [`get_session`] with the history window of the call.
+pub(crate) fn get_session_within(
+    _ctx: &DaemonContext,
+    _id: &str,
+    _window_days: u64,
+) -> anyhow::Result<Option<SessionDescriptor>> {
+    Ok(None)
+}
+
 fn describe_session(
     ctx: &DaemonContext,
     id: &str,
@@ -500,3 +509,7 @@ mod directory_codex_tests;
 #[cfg(test)]
 #[path = "directory_archive_tests.rs"]
 mod archive_tests;
+
+#[cfg(test)]
+#[path = "get_window_tests.rs"]
+mod get_window_tests;

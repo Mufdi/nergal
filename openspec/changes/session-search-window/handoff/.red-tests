@@ -1,0 +1,4 @@
+3a7e82588a813c2de6d2c3c3965d45936ad2dbdc  src-tauri/src/mcp/search_window_tests.rs
+8159a8f98672e8d4777bd052b34e801e1802a7d1  src-tauri/src/mcp/search_window_tool_tests.rs
+751ce0e30d8118ed1f2d2ae26938aa08f454ebc5  src-tauri/src/mcp/get_window_tests.rs
+7a490eb25a2994acdbe4851987269b0313d43f97  src-tauri/src/mcp/search_window_support.rs

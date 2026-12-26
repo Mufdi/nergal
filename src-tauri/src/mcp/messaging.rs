@@ -732,6 +732,16 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
     }))
 }
 
+/// [`search_sessions`] with an optional wider history window; `setting` is the configured one.
+pub(crate) fn search_sessions_within(
+    _ctx: &DaemonContext,
+    _query: &str,
+    _days_back: Option<u64>,
+    _setting: u64,
+) -> Result<Value> {
+    Ok(json!({ "results": [], "note": "" }))
+}
+
 /// Name matches, then summaries holding every word (first those with the query as written, which
 /// tells `C++` from `C#`), then summaries holding the query as inner text (the index only matches
 /// the start of a word). Relevance, recent activity and directory order decide within a group.
@@ -1477,3 +1487,15 @@ mod search_sessions_tests;
 #[cfg(test)]
 #[path = "search_sessions_review_tests.rs"]
 mod search_sessions_review_tests;
+
+#[cfg(test)]
+#[path = "search_window_tests.rs"]
+mod search_window_tests;
+
+#[cfg(test)]
+#[path = "search_window_tool_tests.rs"]
+mod search_window_tool_tests;
+
+#[cfg(test)]
+#[path = "search_pointer_tests.rs"]
+mod search_pointer_tests;

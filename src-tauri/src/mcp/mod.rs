@@ -1379,6 +1379,9 @@ mod review_round1_tests;
 mod review_round2_tests;
 
 #[cfg(test)]
+mod search_window_support;
+
+#[cfg(test)]
 #[path = "tool_args_tests.rs"]
 mod tool_args_tests;
 

@@ -16,7 +16,7 @@
 - [ ] 2.2 Test (Red): "A credential at the edge of a fragment never shows in part", "Forms of a user and password flag are masked"
 - [ ] 2.3 Test (Red): "Escaped spaces and quotes do not end a value", "A private key after a name and a line break is masked whole", "An unquoted private key assignment is masked whole"
 - [ ] 2.4 Test (Red): "A secret name before a Bearer value masks both words", "A secret marker does not hide the next one", "Two rules that overlap give one mask"
-- [ ] 2.5 Share `mask_shapes`, then add the transcript mask (plan steps 1 and 2)
+- [ ] 2.5 Add `shape_value_spans`, then add the transcript mask (plan steps 1 and 2)
 - [ ] 2.6 Test (Red): "The detector withholds what the mask missed", "A match that touches a reported credential gives no result", "A failing detector withholds the fragment"
 - [ ] 2.7 Test (Red): "Part of a word near a credential gives no result", "A later clean occurrence gives the fragment"
 - [ ] 2.8 Add the detector and the rules for occurrences (plan steps 3 and 4)

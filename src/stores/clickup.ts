@@ -556,6 +556,8 @@ export const requestBindTaskAction = atom(null, async (get, set, taskId: string)
 });
 
 
+const startingTasks = new Set<string>();
+
 export const spawnWorktreeWithTaskAction = atom(null, async (get, set, taskId: string) => {
   const workspace = get(activeWorkspaceAtom);
   if (!workspace) {
@@ -574,6 +576,8 @@ export const spawnWorktreeWithTaskAction = atom(null, async (get, set, taskId: s
     });
     return;
   }
+  if (startingTasks.has(taskId)) return;
+  startingTasks.add(taskId);
   try {
     const session = await invoke<Session>("clickup_spawn_worktree_with_task", {
       workspaceId: workspace.id,
@@ -587,7 +591,7 @@ export const spawnWorktreeWithTaskAction = atom(null, async (get, set, taskId: s
     // Activation spawns the PTY, which consumes the backend-queued initial
     // prompt — same flow as deep-link session/new.
     set(activeSessionIdAtom, session.id);
-    if (get(clickupDetailTaskIdAtom) !== null) {
+    if (get(clickupDetailTaskIdAtom) === taskId) {
       suppressClickUpDetailCloseFocus();
       set(clickupDetailTaskIdAtom, null);
       set(focusZoneAtom, "terminal");
@@ -599,6 +603,8 @@ export const spawnWorktreeWithTaskAction = atom(null, async (get, set, taskId: s
     });
   } catch (err) {
     set(toastsAtom, { message: "Spawn worktree failed", description: String(err), type: "error" });
+  } finally {
+    startingTasks.delete(taskId);
   }
 });
 

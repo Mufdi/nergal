@@ -605,15 +605,35 @@ pub fn linear_reinject_issue(
 /// session's active issue — the loop-closure this verb exists for. The returned
 /// session is activated by the frontend through the normal session-start flow.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)] // Tauri command surface — collapsing to a struct breaks the JS call shape.
-pub fn linear_spawn_worktree_with_issue(
+pub async fn linear_spawn_worktree_with_issue(
+    app: AppHandle,
     workspace_id: String,
     issue_id: String,
     slug: Option<String>,
-    db: tauri::State<'_, crate::db::SharedDb>,
-    agents: tauri::State<'_, crate::agents::state::AgentRuntimeState>,
-    plan_watcher: tauri::State<'_, crate::agents::claude_code::plan::SharedPlanWatcher>,
-    pty: tauri::State<'_, crate::pty::PtyManager>,
+) -> Result<crate::models::Session, String> {
+    crate::commands::shared::blocking(move || {
+        spawn_issue_worktree(
+            workspace_id,
+            issue_id,
+            slug,
+            &app.state::<crate::db::SharedDb>(),
+            &app.state::<crate::agents::state::AgentRuntimeState>(),
+            &app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>(),
+            &app.state::<crate::pty::PtyManager>(),
+        )
+    })
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_issue_worktree(
+    workspace_id: String,
+    issue_id: String,
+    slug: Option<String>,
+    db: &crate::db::SharedDb,
+    agents: &crate::agents::state::AgentRuntimeState,
+    plan_watcher: &crate::agents::claude_code::plan::SharedPlanWatcher,
+    pty: &crate::pty::PtyManager,
 ) -> Result<crate::models::Session, String> {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -726,9 +746,9 @@ pub fn linear_spawn_worktree_with_issue(
         };
     }
     agents.register_session(&session.id, agent_id);
-    crate::commands::extend_plan_watcher_for_session(&agents, &plan_watcher, &session, &repo_path);
+    crate::commands::extend_plan_watcher_for_session(agents, plan_watcher, &session, &repo_path);
 
-    crate::pty::queue_session_prompt(pty, session.id.clone(), text)?;
+    crate::pty::queue_session_prompt_inner(pty, session.id.clone(), text)?;
     Ok(session)
 }
 

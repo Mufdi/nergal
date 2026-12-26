@@ -30,6 +30,7 @@ The result is a keyboard-first HUD where the agent stays in the centerpiece term
 - **Atomic ship-flow** — A single action composes commit (if needed) + push + open PR. Editable preview dialog with title, body, commit list, and base..HEAD diff stat.
 - **Three-pane conflict resolution** — Side-by-side ours / theirs / merged editor with one-click "Accept ours / theirs / Ask agent to resolve".
 - **Side-by-side diff viewer** — Keyboard-navigable hunks (`j` / `k`), used for file diffs, commit diffs, and PR review.
+- **`.worktreeinclude`** — List ignored files such as `.env` in this file at the repository root (gitignore syntax) and each new session worktree gets a copy of them. To copy files out of an ignored folder, write the name of that folder in the line. A folder that ignores itself through its own `.gitignore`, as virtual environments often do, is not copied.
 
 ### Obsidian integration
 

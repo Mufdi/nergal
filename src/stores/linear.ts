@@ -823,6 +823,8 @@ export const requestBindIssueAction = atom(null, async (get, set, issueId: strin
   await set(performBindIssueAction, { sessionId, issueId });
 });
 
+const startingIssues = new Set<string>();
+
 export const spawnWorktreeWithIssueAction = atom(null, async (get, set, issueId: string) => {
   const workspace = get(activeWorkspaceAtom);
   if (!workspace) {
@@ -841,6 +843,17 @@ export const spawnWorktreeWithIssueAction = atom(null, async (get, set, issueId:
     });
     return;
   }
+  // The copy of `.worktreeinclude` takes seconds, and a second start would make a second session.
+  if (startingIssues.has(issueId)) return;
+  startingIssues.add(issueId);
+  const toastId = `linear-spawn:${issueId}`;
+  set(toastsAtom, {
+    id: toastId,
+    message: "Creating worktree session…",
+    type: "info",
+    duration: null,
+    skipHistory: true,
+  });
   try {
     const session = await invoke<Session>("linear_spawn_worktree_with_issue", {
       workspaceId: workspace.id,
@@ -858,18 +871,26 @@ export const spawnWorktreeWithIssueAction = atom(null, async (get, set, issueId:
     // session's prompt (not back to the panel). The suppress flag stops the
     // detail's close-effect from yanking focus to the panel; setting the focus
     // zone to "terminal" makes TerminalManager focus the freshly active PTY.
-    if (get(linearDetailIssueIdAtom) !== null) {
+    if (get(linearDetailIssueIdAtom) === issueId) {
       suppressLinearDetailCloseFocus();
       set(linearDetailIssueIdAtom, null);
       set(focusZoneAtom, "terminal");
     }
     set(toastsAtom, {
+      id: toastId,
       message: `Worktree session: ${session.name}`,
       description: "Issue bound and queued as the initial prompt.",
       type: "success",
     });
   } catch (err) {
-    set(toastsAtom, { message: "Spawn worktree failed", description: String(err), type: "error" });
+    set(toastsAtom, {
+      id: toastId,
+      message: "Spawn worktree failed",
+      description: String(err),
+      type: "error",
+    });
+  } finally {
+    startingIssues.delete(issueId);
   }
 });
 

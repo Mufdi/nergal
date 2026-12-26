@@ -20,6 +20,7 @@ import {
 import { applyConfigUpdate, shouldApplyRev, type ConfigUpdate } from "./lib/configMerge";
 import { setupCtlBridge } from "./lib/ctl/bridge";
 import { setupAgentActivityListeners } from "./stores/agentActivity";
+import { setupWorktreeIncludeListener } from "./stores/worktreeInclude";
 import { toastsAtom } from "./stores/toast";
 import { announceCodexUpdate } from "./lib/codexUpdateNotice";
 import { droppedKeymapOverridesAtom } from "./stores/keymapMigration";
@@ -287,6 +288,7 @@ export function App() {
     const unlistenCrossSession = setupCrossSessionListeners(store);
     const unlistenCtl = setupCtlBridge(store);
     const unlistenAgentActivity = setupAgentActivityListeners(store);
+    const unlistenWorktreeInclude = setupWorktreeIncludeListener(store);
     const unlistenDeepLink = listen<string>("deeplink:received", (url) => {
       dispatchDeepLink(url);
     });
@@ -313,6 +315,7 @@ export function App() {
       unlistenCtl.then((fns) => {
         for (const fn of fns) fn();
       });
+      unlistenWorktreeInclude.then((fn) => fn());
       unlistenAgentActivity.then((fns) => {
         for (const fn of fns) fn();
       });

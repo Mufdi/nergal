@@ -34,6 +34,18 @@ When the system creates a worktree for a session, it SHALL read `.worktreeinclud
 - **WHEN** a session worktree is created
 - **THEN** the worktree has no `.env` and no notice appears
 
+#### Scenario: Braces in a line are part of the name
+
+- **GIVEN** git ignores `.env.local`, `.env.test` and `.env.{local,test}`, all three exist, and `.worktreeinclude` holds `.env.{local,test}`
+- **WHEN** a session worktree is created
+- **THEN** the worktree has `.env.{local,test}` and has neither `.env.local` nor `.env.test`
+
+#### Scenario: A list line that is not UTF-8 is skipped
+
+- **GIVEN** git ignores `.env`, and `.worktreeinclude` holds a comment with the Latin-1 byte `0xE9` and then `.env`
+- **WHEN** a session worktree is created
+- **THEN** the worktree has `.env`, and no notice appears
+
 ### Requirement: A pattern reaches into an ignored folder only when it names it
 
 When a pattern matches a folder, the system SHALL take every ignored file in it as one match. Otherwise, a pattern SHALL match files inside a folder that git ignores as a whole only when a leading part of the pattern matches the path of that folder and ends with the folder's own name, written without wildcards. Wildcards MAY stand for the names above it.
@@ -83,9 +95,43 @@ The system SHALL NOT copy the folder that holds the session worktrees, nor a fol
 - **THEN** the worktree has `tools/a.txt`, has no `.worktrees` and no `tools/lib`
 - **AND** the notice names `.worktrees/` and `tools/lib/` with the reason `another repository or worktree`
 
+### Requirement: The window stays usable while a worktree is created
+
+Work that the user does while a worktree is created SHALL NOT be lost or repeated. The end of one approval SHALL change only the state of its own request. A second start of a Linear or ClickUp item SHALL be ignored until the first one ends, with success or failure. When a start ends, the system SHALL close the open detail only when it shows the started item.
+
+#### Scenario: Approving one request keeps the edit of another
+
+- **GIVEN** the requests `a` and `b` wait, `a` is approved and still being created, and the prompt of `b` is being edited
+- **WHEN** the creation of `a` ends
+- **THEN** the edit of `b` is still open with its text
+
+#### Scenario: Each approval keeps its own request busy
+
+- **GIVEN** the requests `a` and `b` were both approved and are being created
+- **WHEN** the creation of `a` ends
+- **THEN** the approve button of `b` stays disabled
+
+#### Scenario: A repeated start of an item is ignored
+
+- **GIVEN** a worktree start of the item `i1` is in progress
+- **WHEN** the user starts `i1` again
+- **THEN** one worktree and one session are created
+
+#### Scenario: A finished start can be repeated
+
+- **GIVEN** a worktree start of the item `i1` ended with success or with a failure
+- **WHEN** the user starts `i1` again
+- **THEN** a new start runs
+
+#### Scenario: A detail opened during the wait stays open
+
+- **GIVEN** a start of the item `i1` is in progress and the user opens the detail of `i2`
+- **WHEN** the start ends
+- **THEN** the detail of `i2` stays open
+
 ### Requirement: The copy never replaces a file and never leaves the repository
 
-The system SHALL NOT replace a file that exists in the new worktree. It SHALL NOT follow or copy a symbolic link, in the source or in the new worktree. It SHALL NOT copy a file that git does not ignore in the new worktree. A copied file and each folder made for it SHALL have the permission bits of the original, at most narrowed by the process mask. A new folder SHALL always give its owner read, write and search. A copied file SHALL NOT be readable by more users than its original at any moment.
+The system SHALL NOT replace a file that exists in the new worktree. It SHALL NOT follow or copy a symbolic link, in the source or in the new worktree. It SHALL NOT copy a file that git does not ignore in the new worktree. A copied file and each folder made for it SHALL have the permission bits of the original, at most narrowed by the process mask. A new folder SHALL always give its owner read, write and search. A copied file SHALL NOT be readable by more users than its original at any moment. When a copied file, or a folder made for it, belongs to another group than its original, or one of the two carries an access list, its group SHALL get no more than all other users get. When a folder of the new worktree lets in the group, users of an access list or the other users that the original folder keeps out, a file below it SHALL give that class no access. A worktree whose real place is not inside the `.worktrees` folder of the repository SHALL get no copy, and the notice says `the worktree folder is not inside .worktrees`; this includes a `.worktrees` that the user linked to another place on purpose.
 
 #### Scenario: An existing file is kept
 
@@ -123,6 +169,48 @@ The system SHALL NOT replace a file that exists in the new worktree. It SHALL NO
 - **WHEN** a session worktree is created
 - **THEN** the worktree has no `.env`, and the notice says `.worktreeinclude is a symbolic link`
 
+#### Scenario: A linked worktrees folder gets no copy
+
+- **GIVEN** `.worktrees` is a link to a folder outside the repository, and the ignored `.env` is listed
+- **WHEN** a session worktree is created
+- **THEN** the worktree is created, the outside folder has no `.env`, and the notice says `the worktree folder is not inside .worktrees`
+
+#### Scenario: A new folder in another group gives it no more than others
+
+- **GIVEN** the worktree folder gives new folders the group `devs`, and the listed `secrets/` has mode `0750` and the group of the user
+- **WHEN** a session worktree is created
+- **THEN** the new `secrets` folder has the group `devs` and no bits for the group or the other users
+
+#### Scenario: A file below a more open folder is closed to it
+
+- **GIVEN** the tracked folder `config` has mode `0700` in the main folder and `0775` in the new worktree, and the listed `config/local.env` has mode `0644`
+- **WHEN** the file is copied
+- **THEN** the copy has mode `0600`
+
+#### Scenario: A file below a folder of another group is closed to it
+
+- **GIVEN** `config` has mode `0750` in both folders, the group `devs` only in the new worktree, and the listed `config/local.env` has mode `0644`
+- **WHEN** the file is copied
+- **THEN** the copy has mode `0604`
+
+#### Scenario: An access list on the worktree folder lets nobody else in
+
+- **GIVEN** the listed `own.env` has mode `0640`, and `.worktrees` has a default access list that gives one more user `r-x`
+- **WHEN** a session worktree is created
+- **THEN** the `own.env` of the worktree has mode `0600`
+
+#### Scenario: A file with an access list gives its group no more than others
+
+- **GIVEN** the listed `.env` has mode `0600` and an access list that lets one more user read it
+- **WHEN** a session worktree is created
+- **THEN** the copy has mode `0600`
+
+#### Scenario: An existing folder is never taken as new
+
+- **GIVEN** a folder that Nergal is about to make already exists with mode `0070`
+- **WHEN** Nergal makes it
+- **THEN** the step fails and the mode stays `0070`
+
 #### Scenario: Permissions are kept
 
 - **GIVEN** a process mask of `022`; ignored `.env` with mode `0600`, `run.sh` with `0755` and `secrets/key.txt` with `0644` in a folder with `0700`; all listed
@@ -159,7 +247,7 @@ For each new worktree the system SHALL copy at most 1,000 files and 256 MiB. It 
 
 ### Requirement: A failed copy never costs the worktree
 
-A failure to read the list, to ask git or to copy a file SHALL NOT fail, undo or stop the creation of the worktree and its session. After a failed file the system SHALL go on with the next one and leave no partial copy. The user SHALL get one notice for each worktree with something left out. The notice gives the count, the first 5 names in path order with their reasons, and the number of further names. The notice and the log SHALL contain names and reasons, and never file content.
+A failure to read the list, to ask git or to copy a file SHALL NOT fail, undo or stop the creation of the worktree and its session. After a failed file the system SHALL go on with the next one and leave no partial copy. The user SHALL get one notice for each worktree with something left out, except for what lies inside a folder that cannot be opened and that no line names. The notice gives the count, the first 5 names in path order with their reasons, and the number of further names. The notice and the log SHALL contain names and reasons, and never file content.
 
 The reasons for one name are `symbolic link`, `already in the worktree`, `not ignored on this branch`, `another repository or worktree`, `over the limit of 1,000 files or 256 MiB`, `not a regular file`, `permission denied` and, for any other failure, `could not be copied`.
 
@@ -195,6 +283,12 @@ A problem with the whole list copies nothing. Its texts are `.worktreeinclude is
 - **WHEN** the notice appears
 - **THEN** its title is `2 items not copied to docs-1`
 - **AND** its text is `CLAUDE.md (symbolic link), node_modules/ (over the limit of 1,000 files or 256 MiB)`
+
+#### Scenario: An unreadable folder that no line matches stays silent
+
+- **GIVEN** git ignores `data/`, which holds `seed.json` and the folder `pg` with mode `0000`, and `.worktreeinclude` holds `data/seed.json`
+- **WHEN** a session worktree is created
+- **THEN** the worktree has `data/seed.json`, and no notice appears
 
 #### Scenario: A long notice is shortened
 

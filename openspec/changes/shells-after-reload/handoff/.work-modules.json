@@ -1,0 +1,31 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "session-panes",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-783",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "reload": "Each live free shell has a pane again, with its content and process",
+    "overflow": "Shells that do not fit can still be opened or closed from the app; none stays out of reach",
+    "restart": "A full restart restores no free shell",
+    "notice": "The app tells the user that the interface reloaded after a failure",
+    "quake": "Fix quake shells here if they have the same problem"
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T16:00:00Z",
+      "type": "validated",
+      "note": "iprev round 2 APPROVED; four lows fixed by the lead"
+    }
+  ]
+}

@@ -120,6 +120,9 @@ pub struct EnvShellDef {
     /// the workspace root at spawn.
     #[serde(default)]
     pub cwd: Option<String>,
+    /// Lets a new interface load give the tab its own live shell again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_id: Option<String>,
 }
 
 /// Initial permission *mode* for the session — exactly one value, mirroring

@@ -71,6 +71,7 @@ export function dismissToast(id: string): void {
   take(id)?.onClose?.();
 }
 
+export const isToastOpen = (id: string): boolean => fakeToast.live.some((toast) => toast.id === id);
 export const hasToasts = (): boolean => fakeToast.live.length > 0;
 export const setToasterReady = (_ready: boolean): void => {};
 export const setRegionFocused = (_focused: boolean): void => {};

@@ -1493,16 +1493,15 @@ fn spawn_pty(
             // kill paths de-register from session_ptys BEFORE dropping the
             // master, and their EOF must not reach the frontend — it would
             // persist the tab's removal and erase the remembered set.
-            let still_registered = eof_app
+            let still_current = eof_app
                 .try_state::<PtyManager>()
                 .and_then(|m| {
-                    m.session_ptys
-                        .lock()
-                        .ok()
-                        .map(|g| g.contains_key(&eof_session))
+                    m.session_ptys.lock().ok().map(|g| {
+                        shell_exit_is_current(g.get(&eof_session).map(String::as_str), &eof_pty_id)
+                    })
                 })
                 .unwrap_or(false);
-            if still_registered {
+            if still_current {
                 use tauri::Emitter;
                 let _ = eof_app.emit("shell:exited", &eof_session);
             }
@@ -2402,18 +2401,85 @@ pub fn kill_aux_shell(
     Ok(())
 }
 
+// Async: `instances` can be held during a blocking PTY write.
 #[tauri::command]
-pub fn list_aux_shells(
+pub async fn list_aux_shells(
     state: State<'_, PtyManager>,
     session_id: String,
 ) -> Result<Vec<String>, String> {
-    Ok(state
+    live_aux_shells(&state, &session_id)
+}
+
+/// The shells of `session_id` whose process has not ended. The ended ones are retired, so
+/// their ids can start a new process.
+fn live_aux_shells(state: &PtyManager, session_id: &str) -> Result<Vec<String>, String> {
+    let term_ids = state
         .aux_shells
         .lock()
         .map_err(|e| e.to_string())?
-        .get(&session_id)
+        .get(session_id)
         .cloned()
-        .unwrap_or_default())
+        .unwrap_or_default();
+    // Each interface load asks for every session, and `instances` can be held by a write.
+    if term_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut live = Vec::with_capacity(term_ids.len());
+    let mut ended = Vec::new();
+    {
+        // Lock order `session_ptys` -> `instances`. One critical section, so the entry that
+        // was seen to have exited is the one removed.
+        let mut session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
+        let mut instances = state.instances.lock().map_err(|e| e.to_string())?;
+        for term_id in term_ids {
+            // No registration: a kill is in progress.
+            let Some(pty_id) = session_ptys.get(&term_id) else {
+                continue;
+            };
+            // No instance yet: the shell is still starting.
+            let exited = instances
+                .get_mut(pty_id)
+                .and_then(|instance| instance.child.as_mut())
+                .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))));
+            if !exited {
+                live.push(term_id);
+                continue;
+            }
+            let instance = session_ptys
+                .remove(&term_id)
+                .and_then(|pty_id| instances.remove(&pty_id));
+            ended.push((term_id, instance));
+        }
+    }
+
+    for (term_id, instance) in ended {
+        if let Ok(mut trackers) = state.aux_line_trackers.lock() {
+            trackers.remove(&term_id);
+        }
+        let mut aux = state.aux_shells.lock().map_err(|e| e.to_string())?;
+        if let Some(ids) = aux.get_mut(session_id) {
+            // One occurrence only: a later one belongs to a new shell with the same id.
+            if let Some(at) = ids.iter().position(|id| id == &term_id) {
+                ids.remove(at);
+            }
+            if ids.is_empty() {
+                aux.remove(session_id);
+            }
+        }
+        drop(aux);
+        if let Some(mut instance) = instance {
+            // `try_wait` released the PID, so the drop must not signal it.
+            instance.child_pid = None;
+            drop_off_main_thread(instance);
+        }
+    }
+    Ok(live)
+}
+
+/// A retired shell's id can start again while the old reader still runs.
+fn shell_exit_is_current(registered: Option<&str>, eof_pty_id: &str) -> bool {
+    registered == Some(eof_pty_id)
 }
 
 fn kill_session_aux_shells(state: &PtyManager, session_id: &str) -> Result<(), String> {
@@ -3896,6 +3962,10 @@ pub fn should_arm_rename_pending(
             && rename_pending
             && resume_resolved.is_some_and(|id| id != CODEX_RESUME_LAST_SENTINEL))
 }
+
+#[cfg(all(test, unix))]
+#[path = "pty_live_shells_tests.rs"]
+mod live_shells_tests;
 
 #[cfg(test)]
 #[path = "pty_launch_rename_pending_tests.rs"]

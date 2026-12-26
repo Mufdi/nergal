@@ -20,7 +20,8 @@ shortcut.
 
 **Direct-Alt exceptions** sit outside the four layers: `Alt+←/→` walk the
 zones and panes, `Alt+↑/↓` scroll (app-scope), and `Alt+}` opens a shell pane,
-the sibling of `Ctrl+}` for quake. Both `}` combos are layout-dependent and
+the sibling of `Ctrl+}` for quake (`Alt+}` first shows a shell that lost its
+pane in an interface reload, before it starts a new one). Both `}` combos are layout-dependent and
 match real Ctrl/Alt only, so AltGr typing of `}` never fires them. Don't grow
 this set: a new action still starts in the leader.
 

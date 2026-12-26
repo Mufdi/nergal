@@ -100,7 +100,7 @@ afterEach(() => {
 });
 
 describe("Alt+} opens a shell pane", () => {
-  it("opens beside the focused pane with equal sizes", () => {
+  it("Alt+} opens a shell pane beside the focused pane, with equal sizes", () => {
     appStore.set(paneLayoutAtom, layout(["s1", "s2"], 0));
 
     press("open-shell-pane");
@@ -111,7 +111,7 @@ describe("Alt+} opens a shell pane", () => {
     expect(current().panes[1].shellId).toBeTruthy();
   });
 
-  it("refuses with the session no-room toast and spawns nothing", () => {
+  it("No room refuses the shell pane, with the session no-room toast and no spawn", () => {
     capacityMock.value = 2;
     appStore.set(paneLayoutAtom, layout(["s1", "s2"], 0));
 

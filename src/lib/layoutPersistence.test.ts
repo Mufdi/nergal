@@ -191,7 +191,7 @@ function withShell(
 }
 
 describe("shell panes in the saved layout", () => {
-  it("never saves the shell pane", () => {
+  it("The shell pane never saves", () => {
     expect(serializeLayout(withShell(["s1", "shell:x1"], 0), ["s1"])).toEqual({
       version: 1,
       panes: ["s1"],

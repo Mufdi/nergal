@@ -37,6 +37,7 @@ import { consumeCounterSignal, consumeJumpSignal } from "@/stores/shortcutSignal
 import { toastsAtom } from "@/stores/toast";
 import { bootstrapPromptAtom } from "@/stores/obsidian";
 import { restoreLayoutOnce } from "@/stores/layoutPersistence";
+import { reattachFreeShells } from "@/stores/shellReattach";
 import type { AvailableAgent } from "@/lib/types";
 import { invoke } from "@/lib/tauri";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -159,7 +160,10 @@ export function useSidebarController(collapsed: boolean) {
         if (ws.length > 0 && expandedFromAtom === null) {
           setExpandedAtom(new Set([ws[0].id]));
         }
-        void restoreLayoutOnce(ws).finally(() => appStore.set(workspacesHydratedAtom, true));
+        const restored = restoreLayoutOnce(ws);
+        void restored.finally(() => appStore.set(workspacesHydratedAtom, true));
+        // Separate chain: a hidden window throttles the frames the reattach waits for.
+        void restored.then(() => reattachFreeShells());
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps

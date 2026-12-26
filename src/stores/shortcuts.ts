@@ -5,6 +5,7 @@ import { configAtom, settingsFocusOnOpenAtom, settingsOpenAtom } from "./config"
 import { activeSessionIdAtom, activeWorkspaceAtom, workspacesAtom, freshSessionsAtom, sessionTabIdsAtom, paneLayoutAtom, paneCountAtom } from "./workspace";
 import { cycleTabForFocusedPane, focusedShellId, nextTabForPane, paneWalk, type PaneDir } from "@/lib/paneLayout";
 import { closeFocusedPaneAction, closeShellPaneAction, focusNeighborPaneAction, focusPaneAction, openInNewPaneAction, openShellPaneAction } from "./panes";
+import { unplacedShellIdsAtom } from "./shellReattach";
 import { measurePaneCapacity } from "@/components/terminal/paneRoom";
 import * as terminalService from "@/components/terminal/terminalService";
 import { findTarget } from "@/components/terminal/findState";
@@ -496,8 +497,13 @@ function openNextTabInPane() {
 
 export function openShellPane(): boolean {
   const s = store();
-  const result = s.set(openShellPaneAction, { shellId: crypto.randomUUID(), capacity: measurePaneCapacity() });
+  const [waiting] = s.get(unplacedShellIdsAtom);
+  const result = s.set(openShellPaneAction, {
+    shellId: waiting ?? crypto.randomUUID(),
+    capacity: measurePaneCapacity(),
+  });
   if (result === "no-room") return false;
+  if (waiting) s.set(unplacedShellIdsAtom, (ids) => ids.filter((id) => id !== waiting));
   focusZone("terminal");
   return true;
 }

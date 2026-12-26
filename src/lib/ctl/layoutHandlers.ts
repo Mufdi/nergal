@@ -187,11 +187,13 @@ async function layoutSet(args: Record<string, unknown>): Promise<unknown> {
 }
 
 async function paneSplit(args: Record<string, unknown>): Promise<unknown> {
+  // Before the layout: a pane added during the wait would be dropped, and its shell killed.
+  const capacity = await paneCapacity();
   const tabs = appStore.get(sessionTabIdsAtom);
   const layout = appStore.get(paneLayoutAtom);
   const target = typeof args.session_id === "string" ? args.session_id : nextTabForPane(tabs, layout);
   if (!target || !tabs.includes(target)) throw refuse("not_open", "that session has no open tab to show in a pane");
-  const next = openPaneBeside(layout, target, await paneCapacity());
+  const next = openPaneBeside(layout, target, capacity);
   if (next.result === "no-room") throw refuse("no_room", "the window has no room for another pane");
   appStore.set(replaceLayoutAction, next.layout);
   return { session_id: target, result: next.result };
@@ -234,9 +236,9 @@ function paneFocus(args: Record<string, unknown>): unknown {
 }
 
 async function paneOpenShell(): Promise<unknown> {
-  const layout = appStore.get(paneLayoutAtom);
+  const capacity = await paneCapacity();
   const shellId = crypto.randomUUID();
-  const next = openShellPaneBeside(layout, shellId, await paneCapacity());
+  const next = openShellPaneBeside(appStore.get(paneLayoutAtom), shellId, capacity);
   if (next.result === "no-room") throw refuse("no_room", "the window has no room for another pane");
   appStore.set(replaceLayoutAction, next.layout);
   return { shell_id: shellId };

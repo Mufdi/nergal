@@ -35,6 +35,7 @@ export interface EnvShellDef {
   /// split repos). `~` expands; relative paths resolve against the
   /// workspace root at spawn.
   cwd?: string | null;
+  shell_id?: string;
 }
 
 export interface Session {

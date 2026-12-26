@@ -187,6 +187,31 @@ export function openShellPaneBeside(
   return { layout: next, result: "opened" };
 }
 
+export function appendShellPanes(
+  layout: PaneLayout,
+  shellIds: string[],
+  capacity: number,
+): { layout: PaneLayout; rest: string[] } {
+  const shown = new Set(shellIdsOf(layout));
+  const missing = shellIds.filter((id) => !shown.has(id));
+  const added = missing.slice(0, Math.max(0, capacity - layout.panes.length));
+  if (added.length === 0) return { layout, rest: missing };
+  const panes = added.map((shellId, i) => ({
+    id: `pane-${layout.nextPaneId + i}`,
+    sessionId: null,
+    shellId,
+    size: 0,
+  }));
+  return {
+    layout: remember({
+      ...layout,
+      panes: equalSizes([...layout.panes, ...panes]),
+      nextPaneId: layout.nextPaneId + added.length,
+    }),
+    rest: missing.slice(added.length),
+  };
+}
+
 export function closePane(layout: PaneLayout, index: number): PaneLayout {
   if (layout.panes.length <= 1 || index < 0 || index >= layout.panes.length) return layout;
   if (!isShellPane(layout.panes[index]) && sessionPaneCount(layout) <= 1) return layout;

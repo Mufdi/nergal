@@ -46,6 +46,7 @@ function persistShells(sessionId: string): void {
       label: sh.label,
       command: sh.command ?? "",
       cwd: sh.cwd,
+      shell_id: sh.shellId,
     })),
   }).catch(() => {});
 }
@@ -115,7 +116,7 @@ export function spawnEnvShells(
   sessionId: string,
   cwd: string,
   baseDir: string,
-  defs: Array<{ label: string; command: string; cwd?: string | null }>,
+  defs: Array<{ label: string; command: string; cwd?: string | null; shell_id?: string }>,
   autorun: boolean,
 ): void {
   if (defs.length === 0) return;
@@ -125,7 +126,7 @@ export function spawnEnvShells(
   // next session-object churn.
   if (sessionId in s.get(quakeShellsAtom)) return;
   const shells: QuakeShell[] = defs.map((d, i) => ({
-    shellId: `env-${i}`,
+    shellId: d.shell_id ?? `env-${i}`,
     label: d.label.trim() || `shell ${i + 1}`,
     command: d.command.trim() || null,
     cwd: d.cwd?.trim() || null,
@@ -166,7 +167,10 @@ function splitTermId(termId: string): { sessionId: string; shellId: string } | n
 void listen<string>("shell:exited", (termId) => {
   if (parseFreeShellKey(termId) !== null) return;
   const ids = splitTermId(termId);
-  if (ids) removeShell(ids.sessionId, ids.shellId, true);
+  if (!ids) return;
+  // Unseeded after a reload: retiring the tab would save an empty set over the stored one.
+  if (ids.sessionId in appStore.get(quakeShellsAtom)) removeShell(ids.sessionId, ids.shellId, true);
+  else invoke("kill_aux_shell", { sessionId: ids.sessionId, shellId: ids.shellId }).catch(() => {});
 });
 
 /// A command was submitted in an aux shell — remember it (and the shell's

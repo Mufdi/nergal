@@ -29,7 +29,7 @@ export const layoutRestoredAtom = atom(false);
 let lastSaved: string | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: Promise<void> | null = null;
-let restoreStarted = false;
+let restore: Promise<void> | null = null;
 
 let focusSessionHandler: ((sessionId: string) => void) | null = null;
 let removeInputListeners: (() => void) | null = null;
@@ -77,7 +77,7 @@ export function resetLayoutPersistenceForTests() {
   timer = null;
   lastSaved = null;
   inFlight = null;
-  restoreStarted = false;
+  restore = null;
 }
 
 async function doSave(): Promise<void> {
@@ -166,12 +166,16 @@ export const restoreSessionLayoutAction = atom(
   },
 );
 
-export async function restoreLayoutOnce(
+/// Every call gets the first restore, so a later caller can wait for it to end.
+export function restoreLayoutOnce(
   workspaces: Workspace[],
   nextFrame: (cb: () => void) => unknown = requestAnimationFrame,
 ): Promise<void> {
-  if (restoreStarted) return;
-  restoreStarted = true;
+  restore ??= restoreLayout(workspaces, nextFrame);
+  return restore;
+}
+
+async function restoreLayout(workspaces: Workspace[], nextFrame: (cb: () => void) => unknown): Promise<void> {
   let saved: SavedLayout | null = null;
   try {
     saved = await invoke<SavedLayout | null>("get_session_layout");

@@ -4,6 +4,7 @@ import { Provider } from "jotai";
 import { appStore } from "@/stores/jotaiStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
+import { blockHistoryButtons } from "@/lib/historyButtons";
 import { applyCachedTheme } from "@/lib/themes";
 import { installToastKeyGuard } from "@/lib/toastKeyGuard";
 import "./styles/globals.css";
@@ -18,6 +19,7 @@ document.documentElement.classList.remove("dark");
 // re-apply if it diverges from the cache.
 applyCachedTheme();
 installToastKeyGuard();
+blockHistoryButtons();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

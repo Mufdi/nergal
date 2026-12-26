@@ -13,7 +13,7 @@ const HEADER_LEN: usize = 9;
 const MAX_ANIMATION_FRAMES: usize = 1000;
 // Mirrors wezterm's check_image_dimensions cap so a decoded image never exceeds what the terminal accepts.
 const MAX_DECODED_BYTES: u64 = 100_000_000;
-// image 0.24's TIFF decoder splits max_alloc between the output buffer and the strip buffer, and a single-strip image needs both at full size plus the copy.
+// image 0.25's TIFF decoder splits max_alloc between the output buffer and the strip buffer, and a single-strip image needs both at full size plus the copy.
 const MAX_DECODER_WORK_BYTES: u64 = 3 * MAX_DECODED_BYTES;
 // One decode at the cap peaks near 300 MB, and a small compressed file can reach it, so a burst of hostile images must not decode all at once.
 const DECODE_PERMITS: usize = 2;

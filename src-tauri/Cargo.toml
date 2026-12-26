@@ -70,7 +70,7 @@ async-trait = "0.1"
 dashmap = "6"
 parking_lot = "0.12"
 dunce = "1"
-thiserror = "1"
+thiserror = "2"
 which = "6"
 
 # OpenCode adapter: HTTP client for permission REST POSTs + SSE event stream

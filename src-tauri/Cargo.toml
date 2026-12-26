@@ -105,6 +105,10 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 fs2 = "0.4"
 
+# clickup-sync / linear-sync: Personal API tokens in the OS keystore: Secret Service on Linux
+# (pure-Rust zbus, no libdbus), Keychain on macOS, Credential Manager on Windows.
+keyring = "4"
+
 # platform_proc: cross-platform process/port introspection replacing hand-rolled
 # /proc reads. sysinfo provides process tree, cwd, environ, and system info
 # (kernel version, OS name). listeners attributes a LISTEN port to its owning
@@ -132,27 +136,6 @@ gtk = "0.18"
 javascriptcore-rs = "1.1"
 # Naming the type of the surface that `WebViewExt::snapshot` hands back.
 cairo-rs = "0.18"
-
-# clickup-sync / linear-sync: Personal API token storage in the OS keyring.
-# Per-target backend — no plaintext fallback, secret storage stays on a real
-# OS keystore on both platforms:
-#   Linux: Secret Service via async-secret-service + crypto-rust (pure-Rust
-#   D-Bus, avoids the libdbus C binding; pulls a duplicate zbus 4.x next to the
-#   tree's zbus 5 since keyring 3 pins secret-service ^4 — dedupe path is
-#   keyring v4: keyring-core + zbus-secret-service-keyring-store).
-#   macOS: apple-native (Keychain).
-[target.'cfg(target_os = "linux")'.dependencies.keyring]
-version = "3"
-features = ["async-secret-service", "tokio", "crypto-rust"]
-
-[target.'cfg(target_os = "macos")'.dependencies.keyring]
-version = "3"
-features = ["apple-native"]
-
-#   Windows: windows-native (Credential Manager).
-[target.'cfg(target_os = "windows")'.dependencies.keyring]
-version = "3"
-features = ["windows-native"]
 
 # Win32 named-pipe IPC (windows-ipc): owner-only security descriptor + client-SID
 # peer auth + overlapped sync-accept for the plan-review gate. Pinned to 0.62

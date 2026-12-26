@@ -188,6 +188,9 @@ mod search_transcripts_scope_tests;
 mod search_transcripts_review_tests;
 
 #[cfg(test)]
+mod search_transcripts_backtick_tests;
+
+#[cfg(test)]
 mod plan_content_tests;
 
 #[cfg(test)]

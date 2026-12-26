@@ -52,3 +52,5 @@
 - [x] 5.7 Test (Red): "A line longer than 8 MB is skipped", "The time limit ends between two matches of one message", "The time limit ends between two messages of one record", "White space in the query is collapsed"
 - [x] 5.8 Bound the lines, check the time inside a message, find neighbour credentials by bisection, collapse the query and keep accented text on the fast path
 - [x] 5.9 Test (Red): "The skill names the transcript search", then name the transcript search in the installed skill
+- [x] 5.10 Test (Red): "Text joined to a backtick is part of the value", "A scheme in backticks does not end the header", "A lost folder written with two dots stays out"
+- [x] 5.11 Keep the text joined to a backtick, read past a scheme in backticks, and resolve a lost folder through its nearest parent

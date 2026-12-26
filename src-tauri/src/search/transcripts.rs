@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::anyhow;
@@ -547,16 +547,33 @@ fn next_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<L
     })
 }
 
-fn canonical_or_written(path: &Path) -> PathBuf {
-    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+/// The real folder, or for a folder that is gone the real form of its nearest existing parent
+/// followed by the rest.
+fn resolved(path: &Path) -> PathBuf {
+    let parts: Vec<Component> = path.components().collect();
+    let (mut folder, kept) = (0..=parts.len())
+        .rev()
+        .find_map(|n| {
+            let head: PathBuf = parts.get(..n)?.iter().collect();
+            Some((dunce::canonicalize(head).ok()?, n))
+        })
+        .unwrap_or_default();
+    for part in parts.iter().skip(kept) {
+        match part {
+            Component::ParentDir => {
+                folder.pop();
+            }
+            part => folder.push(part),
+        }
+    }
+    folder
 }
 
-/// Each folder as written and as the disk names it: a `cwd` that no longer exists cannot be
-/// resolved, and is compared as written.
+/// Each folder as the disk names it and as written, for a link that is gone.
 fn both_forms(folders: &[PathBuf]) -> Vec<PathBuf> {
     folders
         .iter()
-        .flat_map(|folder| [canonical_or_written(folder), folder.clone()])
+        .flat_map(|folder| [resolved(folder), folder.clone()])
         .collect()
 }
 
@@ -580,7 +597,7 @@ impl Scan<'_> {
         if let Some(&known) = self.folders.get(cwd) {
             return known;
         }
-        let folder = canonical_or_written(Path::new(cwd));
+        let folder = resolved(Path::new(cwd));
         let depth = |roots: &[PathBuf]| {
             roots
                 .iter()
@@ -722,7 +739,7 @@ pub(crate) fn search(
             by_id.insert(id, i);
         }
         if let Some(path) = &session.transcript {
-            by_path.insert(canonical_or_written(path), i);
+            by_path.insert(resolved(path), i);
         }
     }
     let oldest = SystemTime::now().checked_sub(Duration::from_secs(

@@ -59,3 +59,7 @@ Under the 45 s limit. A cold cache was not measured.
 - The server instructions are longer than 2048 characters already before this round, and no test limits them. The new sentence sits before the field notes.
 - `full-test`: lib 5352 passed, 0 failed, 8 ignored; the integration binaries pass. `clippy --all-targets -- -D warnings` and `rtk proxy cargo fmt --check`: clean. `openspec validate`: valid. `scenario-trace.py`: 66/68 (the same two apostrophe names). After the run one doc comment was removed. No TypeScript changed.
 - `work-gates.sh ca8af627`: Deps SKIP; 6a, 6b, 6c, 6d PASS; B5 security reviewer REQUIRED (risk_tier critical; 10 lines); Red locks PASS (13 files).
+
+## Second security round
+
+The rewritten mask left two leaks around backticks and one path rule. Three tests seen red, then green; 169 affected tests and clippy pass. A year of real transcripts, counts only: 15 to 17 s, 820 conversations.

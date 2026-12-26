@@ -44,12 +44,21 @@ import { portsPopoverOpenAtom } from "@/stores/browser";
 import { notificationHistoryOpenAtom } from "@/stores/notifications";
 import { providerStatusOpenAtom } from "@/stores/statusFeed";
 import { configAtom } from "@/stores/config";
+import { applyTextSize, textSizeChord, TEXT_SIZE_OPS, type TextSizeOp } from "@/stores/textSize";
 import { ctrlEnterOwner, isCtrlEnterChord, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
 import { activeSessionIdAtom, paneLayoutAtom } from "@/stores/workspace";
 import { focusedShellId } from "@/lib/paneLayout";
 import { addAdHocShell, closeActiveQuakeShell } from "@/stores/quake";
 import * as terminalService from "@/components/terminal/terminalService";
 import { tabRoute } from "./tabRoute";
+
+function runTextSize(op: TextSizeOp, e: KeyboardEvent) {
+  // A hand-built modal has no dialog slot; a plain role="dialog" would also catch the full views.
+  if (document.querySelector('[aria-modal="true"]')) return;
+  if (!applyTextSize(op, elementOf(e.target), appStore.get(focusZoneAtom))) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
 
 export function useKeyboardShortcuts() {
   const registry = useAtomValue(resolvedShortcutsAtom);
@@ -131,7 +140,11 @@ export function useKeyboardShortcuts() {
             e.preventDefault();
             e.stopPropagation();
             cancelLeaderPending();
-            resolution.action.handler();
+            {
+              const op = TEXT_SIZE_OPS[resolution.action.id];
+              if (op) runTextSize(op, e);
+              else resolution.action.handler();
+            }
             releaseBrowserPageFocus();
             return;
         }
@@ -315,6 +328,12 @@ export function useKeyboardShortcuts() {
           e.altKey === parsed.alt &&
           e.code === parsed.code
         ) {
+          const sizeOp = TEXT_SIZE_OPS[action.id];
+          if (sizeOp) {
+            if (e.metaKey) continue;
+            runTextSize(sizeOp, e);
+            return;
+          }
           // Activation (design D9): the leader entry's handler is a no-op —
           // the dispatcher owns starting the pending state. This match sits
           // here deliberately, after the palette/dialog/zen guards above, so
@@ -379,6 +398,10 @@ export function useKeyboardShortcuts() {
           return;
         }
       }
+
+      // After the registry so a binding on the same physical key wins over these defaults.
+      const sizeOp = textSizeChord(e);
+      if (sizeOp && !overrides[`text-size-${sizeOp}`]) runTextSize(sizeOp, e);
     }
 
     window.addEventListener("keydown", handleKeyDown, true);

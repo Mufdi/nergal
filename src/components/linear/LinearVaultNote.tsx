@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSetAtom } from "jotai";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
@@ -38,7 +39,7 @@ import type { VaultIssueTarget } from "@/stores/linearVaultTab";
 
 const editorTheme = EditorView.theme({
   "&": { background: "transparent", color: "var(--foreground)", height: "100%" },
-  ".cm-scroller": { fontFamily: "var(--font-sans)", fontSize: "13px", lineHeight: "1.55" },
+  ".cm-scroller": { fontFamily: "var(--font-sans)", fontSize: "calc(13px * var(--panel-text-scale, 1))", lineHeight: "1.55" },
   ".cm-content": { caretColor: "#f97316", padding: "10px 14px" },
   ".cm-cursor": { borderLeftColor: "#f97316" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
@@ -282,6 +283,7 @@ export function useVaultNote({ target, variant, inScope, getRoot, onOpenTab }: U
           basicSetup,
           popupTheme,
           editorTheme,
+          remeasureOnTextScale,
           markdown(),
           themeCompartmentRef.current.of(syntaxHighlighting(currentHighlightStyle())),
           EditorView.lineWrapping,

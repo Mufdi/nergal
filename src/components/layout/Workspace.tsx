@@ -457,7 +457,9 @@ export function Workspace() {
               setRightMirror(collapsed);
             }}
           >
-            <RightPanel collapsed={rightCollapsed} />
+            <div className="contents" data-text-scope="panel">
+              <RightPanel collapsed={rightCollapsed} />
+            </div>
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>

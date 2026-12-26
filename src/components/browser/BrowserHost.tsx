@@ -238,6 +238,7 @@ export function BrowserHost() {
     <div
       ref={wrapperRef}
       data-browser-host=""
+      data-text-scope="panel"
       tabIndex={-1}
       style={{
         position: "fixed",

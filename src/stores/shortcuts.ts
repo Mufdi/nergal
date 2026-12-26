@@ -27,6 +27,7 @@ import { activeConflictedFilesAtom, refreshGitInfoAtom, renameBranchSignalAtom }
 import { activeSessionTasksAtom, clearCompletedTasksAtom } from "./tasks";
 import { conflictsZenOpenAtom, selectedConflictFileMapAtom } from "./conflict";
 import { gitChipModeAtom } from "./git";
+import { applyTextSize } from "./textSize";
 import { triggerShipAtom } from "./ship";
 import { toastsAtom } from "./toast";
 import { toggleReadingMode } from "./readingMode";
@@ -1021,6 +1022,17 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   }},
   { id: "provider-status-openai", label: "Provider status: OpenAI", keys: "", category: "navigation", keywords: ["status", "provider", "openai", "codex"], handler: () => {
     document.dispatchEvent(new CustomEvent("nergal:open-provider-status", { detail: { provider: "openai" } }));
+  }},
+
+  // Last, so an existing override on one of these combos matches first.
+  { id: "text-size-increase", label: "Increase Text Size", keys: "ctrl+plus", category: "action", keywords: ["text", "font", "zoom", "bigger"], handler: () => {
+    applyTextSize("increase", null, store().get(focusZoneAtom));
+  }},
+  { id: "text-size-decrease", label: "Decrease Text Size", keys: "ctrl+minus", category: "action", keywords: ["text", "font", "zoom", "smaller"], handler: () => {
+    applyTextSize("decrease", null, store().get(focusZoneAtom));
+  }},
+  { id: "text-size-reset", label: "Reset Text Size", keys: "ctrl+0", category: "action", keywords: ["text", "font", "zoom", "default"], handler: () => {
+    applyTextSize("reset", null, store().get(focusZoneAtom));
   }},
 ]);
 

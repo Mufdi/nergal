@@ -607,6 +607,27 @@ pub const ACTIONS: &[ActionRow] = &[
         rule: ActionRule::Never,
         replaced_by: None,
     },
+    ActionRow {
+        id: "text-size-increase",
+        label: "Increase Text Size",
+        class: ActionClass::Zone,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
+        id: "text-size-decrease",
+        label: "Decrease Text Size",
+        class: ActionClass::Zone,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
+        id: "text-size-reset",
+        label: "Reset Text Size",
+        class: ActionClass::Zone,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
 ];
 
 fn row(id: &str) -> Option<&'static ActionRow> {

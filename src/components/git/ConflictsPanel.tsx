@@ -1,6 +1,8 @@
 import { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { EditorView, Decoration, WidgetType, type DecorationSet } from "@codemirror/view";
+import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
+import { panelTextScaleAtom } from "@/stores/textSizeAtoms";
 import { EditorState, Compartment, RangeSetBuilder } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import {
@@ -81,7 +83,7 @@ function getLanguageExtension(filePath: string) {
 }
 
 const cmTheme = EditorView.theme({
-  "&": { backgroundColor: "var(--card)", color: "var(--foreground)", height: "100%", fontSize: "11px" },
+  "&": { backgroundColor: "var(--card)", color: "var(--foreground)", height: "100%", fontSize: "calc(11px * var(--panel-text-scale, 1))" },
   ".cm-content": { caretColor: "#f97316", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#f97316" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
@@ -116,13 +118,13 @@ const cmTheme = EditorView.theme({
     borderBottom: "1px solid rgba(245, 158, 11, 0.25)",
     backgroundColor: "rgba(245, 158, 11, 0.06)",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: "10px",
+    fontSize: "calc(10px * var(--panel-text-scale, 1))",
   },
   ".nergal-accept-bar.is-focused": { backgroundColor: "rgba(245, 158, 11, 0.14)" },
   ".nergal-accept-bar .label": { color: "rgba(245, 158, 11, 0.9)", marginRight: "auto" },
   ".nergal-accept-bar button": {
     padding: "1px 7px", borderRadius: "3px", border: "none", cursor: "pointer",
-    fontFamily: "inherit", fontSize: "10px", fontWeight: "500",
+    fontFamily: "inherit", fontSize: "calc(10px * var(--panel-text-scale, 1))", fontWeight: "500",
   },
   ".nergal-accept-bar .btn-ours": { backgroundColor: "rgba(59, 130, 246, 0.20)", color: "#93c5fd" },
   ".nergal-accept-bar .btn-ours:hover": { backgroundColor: "rgba(59, 130, 246, 0.35)" },
@@ -1218,6 +1220,14 @@ function ConnectorStrip({
     };
   }, [leftView, rightView]);
 
+  // A scale change moves lines without resizing anything observed above. This effect runs after
+  // the editors asked for their measure, so its frame comes after theirs.
+  const textScale = useAtomValue(panelTextScaleAtom);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setTick((t) => t + 1));
+    return () => cancelAnimationFrame(frame);
+  }, [textScale]);
+
   // Build polygons every render — cheap (max ~10s of regions) and the
   // dependencies change on every scroll tick anyway. Dispatching off-screen
   // polygons is fine; we filter them out so the SVG stays small.
@@ -1342,6 +1352,7 @@ function CodePane({ title, accent, value, onChange, readOnly, hint, filePath, wr
       basicSetup,
       popupTheme,
       cmTheme,
+      remeasureOnTextScale,
       syntaxHighlighting(currentHighlightStyle()),
       getLanguageExtension(filePath),
       codeFolding(),

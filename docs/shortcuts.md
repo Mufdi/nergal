@@ -93,6 +93,21 @@ sessions. Two mitigations, layered:
    native muscle memory for users who lean on those specific agent bindings
    constantly. Toggle in Settings → Keymap; see `docs/patterns.md` §1.4.
 
+### Text size: `Ctrl` with `+`, `-`, `0`
+
+`text-size-increase`, `text-size-decrease` and `text-size-reset` size the text of
+the focused terminal or right panel, in both ownership modes. This shadows
+`Ctrl+-` of whatever runs in the terminal, accepted because `Ctrl+-` is the
+zoom chord of browsers and editors, and the agent keeps its undo on
+`Ctrl+Shift+-`. `leader .` then `Ctrl+-` still sends `Ctrl+-` to the PTY.
+
+The default chords match the typed character (`+`, `-`), an unshifted `=` on the
+US key, the numpad keys and the `0` digit, because `+` and `-` sit on different
+physical keys per layout. A binding of another action on the same physical key
+wins, a rebound action loses all its default chords, and a `Ctrl+0` binding
+saved before these actions existed stays. A native browser page does not
+receive these chords from Nergal.
+
 ### Browser page: `Ctrl+Shift+R`
 
 While a browser page holds focus, `Ctrl+Shift+R` is a hard reload of that page

@@ -40,7 +40,10 @@ export function migrateKeymapOverrides(
     }
     const sig = comboSignature(keys);
     const collision = sig
-      ? registry.find((entry) => entry.id !== id && comboSignature(entry.keys) === sig)
+      ? registry.find(
+          // Ctrl+0 bindings predate this default and keep winning over it.
+          (entry) => entry.id !== id && entry.id !== "text-size-reset" && comboSignature(entry.keys) === sig,
+        )
       : undefined;
     if (collision) {
       dropped.push({ id, keys, reason: "collision" });

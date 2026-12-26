@@ -17,6 +17,7 @@ import {
   settingsOpenAtom,
   settingsSectionRequestAtom,
 } from "./stores/config";
+import "./stores/textScaleVariable";
 import { applyConfigUpdate, shouldApplyRev, type ConfigUpdate } from "./lib/configMerge";
 import { setupCtlBridge } from "./lib/ctl/bridge";
 import { setupAgentActivityListeners } from "./stores/agentActivity";

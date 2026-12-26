@@ -153,6 +153,8 @@ export function formatKeyParts(keys: string): string[] {
       case "enter": return "Enter";
       case "backspace": return "Backspace";
       case "space": return "Space";
+      case "plus": return "+";
+      case "minus": return "-";
       case "arrowleft": return "←";
       case "arrowright": return "→";
       case "arrowup": return "↑";

@@ -44,6 +44,8 @@ const DEFAULT_CONFIG: Config = {
   reading_mode_terminal: false,
   reading_mode_markdown: false,
   reading_mode_full_width_tables: true,
+  terminal_font_size: 13,
+  panel_text_scale: 100,
 };
 
 export const configAtom = atom<Config>(DEFAULT_CONFIG);

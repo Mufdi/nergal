@@ -202,7 +202,7 @@ export function ClickUpTaskDetail() {
   return (
     // display:contents wrapper only marks the zone for the contextual keys —
     // the detail mounts at Workspace level, outside the panel's zone subtree.
-    <div data-focus-zone="clickup" className="contents">
+    <div data-focus-zone="clickup" data-text-scope="panel" className="contents">
       <FloatingPanel
         panelId={DETAIL_PANEL_ID}
         open={taskId !== null}

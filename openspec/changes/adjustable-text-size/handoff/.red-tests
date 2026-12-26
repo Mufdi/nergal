@@ -1,0 +1,13 @@
+8e202773437dcfe9d8e6a50e8a06c657b12debf2  src/stores/textSize.test.ts
+b80f7805d74c197571aedffbca8884d3e3d7d6af  src/hooks/textSizeShortcuts.test.tsx
+353cd1130860f9bbf5c7efeeff2c3bc243263692  src/components/settings/textSizeSettings.test.tsx
+6f0c5a75e3784436bcac2fcf5620b3354b79f688  src/lib/keymapMigration.test.ts
+33e6980f7b8fe957c1a3c0528372bb48cc431646  src-tauri/src/ctl/commands/settings_text_size_tests.rs
+8703b22dc7fa929abd82655a3a64621091e01449  src/components/terminal/terminalTextSize.test.ts
+d87d0bd2886a11997c7488ffaa79581b06304880  src/styles/panelTextScale.test.tsx
+9d45d0ceb494121c29e00f8fd681b2657e61f13c  src/stores/textSizeSave.test.ts
+d7eedc3b6279cc8973c9bff339225f36464e41c6  src/hooks/textSizeModal.test.tsx
+894391b236db3b6e78af7e1fe749dd5867dd6077  src/components/editor/textScaleMeasure.test.ts
+7355b4a795079474ca7e385a0e4ea7288e37f144  src/components/git/conflictConnectorScale.test.tsx
+ddf3cfe15e4da6bcd80675f45eb1399be64940da  src/components/browser/browserFloatingScope.test.tsx
+864e94c82194c0bbd12cdb962ea29abd516ebc07  src-tauri/src/config_text_size_tests.rs

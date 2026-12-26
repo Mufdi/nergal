@@ -1,0 +1,24 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "medium",
+  "spec_target": "session-directory",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-788",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 0
+  },
+  "interview_answers": {
+    "widen_search": "Parametrizable; the agent has the option to look further back only when it needs to",
+    "default_behaviour": "Without the argument, search_sessions and list_sessions answer as today",
+    "window_direction": "The argument widens the window and never narrows it",
+    "window_zero": "A window of 0 means live sessions only; the argument does not override it",
+    "summaries": "No bulk summary generation"
+  },
+  "events": []
+}

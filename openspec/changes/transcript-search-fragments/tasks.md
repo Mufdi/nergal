@@ -1,0 +1,36 @@
+## 1. Allow list and fragments
+
+- [ ] 1.1 Test (Red): "A transcript match is a short fragment", "Fragments come newest first and capped", "The limits of the arguments"
+- [ ] 1.2 Test (Red): "Typed user text and assistant text are searched", "A command that the agent ran is found", "A search does not find its own command"
+- [ ] 1.3 Test (Red): "A tool result inside a user record gives no result", "A file tool input gives no result", "Thinking gives no result"
+- [ ] 1.4 Test (Red): "An attachment gives no result", "System and hook content gives no result", "Sections with an id are removed and the typed words stay"
+- [ ] 1.5 Test (Red): "Marked user records give no result", "Marked assistant records give no result", "Injected text in a user record gives no result"
+- [ ] 1.6 Test (Red): "An unknown block type gives no result", "An unknown record type gives no result", "A copied message counts once", "The caller's own conversation is searched"
+- [ ] 1.7 Add `search/transcripts.rs`, call it from `search.global` and add the limited waiver (plan steps 4 to 6)
+
+## 2. Credential filters
+
+- [ ] 2.1 Test (Red): "Assignments, headers and addresses are masked", "Keys by their own shape are masked", "A credential at the edge of a fragment never shows in part"
+- [ ] 2.2 Share `mask_shapes` and `strip_userinfo`, then add the transcript mask (plan steps 1 and 2)
+- [ ] 2.3 Test (Red): "The detector withholds what the mask missed", "A match inside a reported string gives no result", "A failing detector withholds the fragment"
+- [ ] 2.4 Add the detector (plan step 3)
+
+## 3. Scope, window, time and pointer
+
+- [ ] 3.1 Test (Red): "Only the caller's project is searched by default", "A caller outside Nergal must name all_projects", "days_back widens the transcript search"
+- [ ] 3.2 Add the project scope and the window (plan steps 4 to 6)
+- [ ] 3.3 Test (Red): "Other protected folders stay closed", "A link out of the transcripts folder is not followed"
+- [ ] 3.4 Test (Red): "A search that runs out of time returns the newest part", "Earlier work shortens the transcript search"
+- [ ] 3.5 Add the order and the time limit (plan steps 4 and 5)
+- [ ] 3.6 Test (Red): "Nothing found points to the transcript search", then add the note and the tool text (plan step 7)
+- [ ] 3.7 Test (Red): "Search the workspace files", "Search is capped", "Vault subdirectory outside the vault" (current behaviour; the locked `search_tests.rs` covers them)
+- [ ] 3.8 Test (Red): "Transcript by Nergal id", "Transcript of a Codex session", "Transcript tail", "Transcript id with a separator" (current behaviour of `session.transcript`, in the same locked file)
+
+## 4. Verification
+
+- [ ] 4.1 `cargo clippy -- -D warnings`, the full Rust suite with `GIT_CONFIG_GLOBAL=/dev/null` and `rtk proxy cargo fmt --check`, through the batch wrapper
+- [ ] 4.2 `npx tsc --noEmit`
+- [ ] 4.3 `openspec validate transcript-search-fragments`
+- [ ] 4.4 Measure real transcripts with an ignored test that reads the folder from an environment variable. Print counts and seconds only: matches, withheld, masked, conversations. Never print text, paths or values. Run it with `days_back` 365.
+- [ ] 4.5 Compare the filters with `gitleaks` on invented samples in a temporary folder. Record which formats each one finds. Nergal does not call `gitleaks`.
+- [ ] 4.6 Walk in an isolated profile with invented transcripts: run `nergal ctl search.global` on the transcript scope. Confirm fragments, masking, the project scope and `days_back`. Confirm that the window search panel shows the same hits as before. Never use the real profile.

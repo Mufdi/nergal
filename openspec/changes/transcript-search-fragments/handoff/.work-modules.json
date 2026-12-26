@@ -1,0 +1,24 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "agent-control",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-788",
+    "pending": []
+  },
+  "validation": "pending",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "transcripts_folder": "May read ~/.claude/projects and nothing else under ~/.claude",
+    "scope": "Default is the caller's project; all_projects widens it without a dialog",
+    "commands": "Commands the agent ran are included; tool results never come out",
+    "credentials": "An extra layer against credentials"
+  },
+  "events": []
+}

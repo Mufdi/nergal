@@ -1,0 +1,84 @@
+# Plan: transcript-search-fragments
+
+## Decisions
+
+- **Transcript fragments are a separate function beside the engine.** It reuses the scope plan and the denied roots. Rejected: a cut inside the engine, because the window search panel must keep what it shows.
+- **Rust reads the files, not `rg`.** It reads newest first and checks the time limit on every line. Rejected: `rg`, because a running child needs a watchdog and returns matches in no order. Cost: not measured (task 4.4).
+- **`search.global` keeps the transcripts, not a new tool.** Rejected: transcript search inside `search_sessions`, which works with agent control off.
+- **Waive `~/.claude` only for a transcripts folder under `~/.claude/projects`.** `plan.load` waives one folder the same way (`openspec/specs/agent-control/spec.md:2438`).
+- **An allow list, then two filters.** Rejected: a list of excluded parts, because a new record type would leak by default.
+- **The mask reuses the shapes of agent control.** `ctl/redact.rs` gets `pub(crate) fn mask_shapes(text)`, which `mask_text` then calls. Its behaviour does not change. The transcript mask calls it and adds only the missing shapes. Rejected: new shapes inside the shared list, which would change the diagnostics text.
+- **From `browser_agent/redact.rs` only `strip_userinfo` is shared.** It becomes `pub(crate)`. It takes one address, so the mask calls it for each address in the text. Its other rules hide whole arguments by name and do not apply to text.
+- **The detector shares no code and no list with the mask.** A wrong rule in one does not weaken the other.
+- **The project scope reads the `cwd` of each message.** Rejected: the folder name of the transcript, a lossy form of the path.
+- **The time limit starts when the command starts.** The ctl read ends at 60 seconds, counted from before the pool permit, and then returns nothing.
+- **The window filters whole conversations by file change time.** Rejected: a filter per message, which needs date parsing.
+
+```mermaid
+flowchart LR
+  A[search.global] --> E[Engine, without the transcripts folder]
+  A --> F[Conversations in the window, newest first]
+  F --> L[Allow list] --> M[Mask] --> Q[Match] --> C[Cut] --> D{Detector}
+  D -->|clean| R[Fragment]
+  D -->|finding or error| W[Row without fragment]
+```
+
+## Verified codebase facts
+
+Transcript search:
+
+- The ctl command builds the context with the protected roots (`src-tauri/src/ctl/commands/git_files/search.rs:37-49`).
+- The protected roots include `<home>/.claude` (`src-tauri/src/ctl/confine.rs:39-56`). The default transcripts folder is `<home>/.claude/projects` (`src-tauri/src/config.rs:578-582`).
+- The engine drops every denied path, in both walks (`src-tauri/src/search/mod.rs:127-136`, `:306-308`, `:380-383`). So the transcript scope returns nothing today.
+- For another transcripts folder, the hit text is the whole raw line (`src-tauri/src/search/mod.rs:324-329`). It keeps one hit per file, the first one (`:154-168`), with `--max-count` (`:275-276`).
+- `build_search_context` adds the folders of archived workspaces to the denied roots (`src-tauri/src/commands/files.rs:973-974`).
+- The registry row of `search.global` is at `src-tauri/src/ctl/commands/git_files/rows.rs:761-795`.
+- The test harness gives ctl a temporary home (`src-tauri/src/ctl/commands/git_files_support.rs:82-97`).
+- `mask_text` folds nine shapes and writes `***` (`src-tauri/src/ctl/redact.rs:464-529`). They cover auth schemes, quoted values, bearer values and some provider prefixes. A shape that fails to compile is dropped without an error (`:486-491`).
+- `strip_userinfo` is private (`src-tauri/src/browser_agent/redact.rs:183-194`).
+- The release build aborts on a panic (`src-tauri/Cargo.toml:182`).
+- The ctl read starts its limit before it waits for a permit, and drops the result at the limit (`src-tauri/src/ctl/commands/blocking.rs:64-91`).
+- User records can carry `isMeta`, `isCompactSummary`, `isVisibleInTranscriptOnly`, `origin.kind`, `promptSource` and `toolUseResult`. Assistant records can carry `isApiErrorMessage`. `isSidechain` marks subagent records. Paste and reminder tags carry an `id` on both ends (key and tag shapes counted only, 2026-12-26).
+- Recent conversations hold these record kinds: `user`, `assistant`, `attachment`, `system`, `queue-operation` and about 25 more (counted by name only, 2026-12-26). Older records have no marker and start with a tag such as `<command-name>` or `<local-command-stdout>`.
+- Measured on 2026-12-26 with a warm cache: 844 main conversations hold 3.6 GB; with subagent files the folder holds 10.3 GB. One `rg -c -i` over the whole folder took 12.4 and 12.8 seconds. A `days_back=365` search reads at most the 3.6 GB, but also parses and masks each matching line. That cost and a cold cache are not measured.
+- `regex` is already a dependency (`src-tauri/Cargo.toml:45`).
+- A session row holds its workspace and its worktree path (`src-tauri/src/models.rs:52-57`). A workspace holds its repository path (`src-tauri/src/commands/files.rs:999-1010`).
+
+## Steps
+
+1. `ctl/redact.rs`: extract `mask_shapes`. `browser_agent/redact.rs`: open `strip_userinfo` to the crate.
+2. New `search/transcript_mask.rs`: `mask_shapes`, then the secret name `credential`, addresses, JWT, long mixed runs, private key blocks and the provider prefixes `ghu_`, `ghr_`, `sk_live_`, `sk_test_`, `glpat-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.`, `xsmtpsib-`. The tested prefix list also holds the ones that `mask_shapes` has.
+3. New `search/transcript_detector.rs`: `inspect(window) -> anyhow::Result<Vec<Range>>`, with its own expressions and prefix list. It fails when an expression does not compile or the window passes 4 KiB. It uses no `unwrap` and no byte slicing, because a panic would abort the app.
+4. New `search/transcripts.rs`:
+   - List the `.jsonl` files inside the window, without `subagents` folders, links or denied paths. Require each canonical path inside the canonical root. With a window of 0, keep the files of live sessions. Sort by change time, newest first.
+   - Read line by line. Check `expired()` for each line and each file. The caller passes it, so a test controls time. Also pass the detector as a value.
+   - Deserialize only the fields of the allow list. Skip a `uuid` already seen. Apply the project folders.
+   - Mask the whole text, collapse white space, match, cut at spaces, then run the detector on the wider window. A single word longer than 240 characters gives a withheld row.
+   - Keep the last 3 matches per file and count all. Sort by the `timestamp` string.
+   - Join `session_id` and `name` by the internal conversation id or the marker path.
+5. `ctl/commands/git_files/search.rs`: note the start time before the read. Take `transcripts_dir` out of the context before the engine runs. For the transcript scope, call the new function inside the same read, after the engine. Remove the `<home>/.claude` root from its denied list only when the canonical folder is inside the canonical `<home>/.claude/projects`. Use `effective_window` of `session-search-window` with the ctl configuration. Take the project folders from the caller session: repository path and worktree paths of its workspace.
+6. `ctl/commands/git_files/rows.rs`: add `days_back` (1 to 365) and `all_projects` (boolean). Describe the fragments and both filters' limit in the command text.
+7. `mcp/messaging.rs` and `mcp/mod.rs`: add the pointer to the empty-result note and to the `search_sessions` text.
+
+## Tests
+
+- New `ctl/commands/search_transcripts_tests.rs`, declared in `ctl/commands/mod.rs`.
+- New `search/transcripts_tests.rs`, for the time limit, the detector failure and the filters.
+- New test in `mcp/search_window_tests.rs` for the pointer.
+- `search_tests.rs` and the redact tests are locked. Do not edit them.
+- Every test key is assembled at run time from parts, so the secret scan of the commit hook passes. Cover one key per format, in an address, after `export X=`, in `Authorization` headers, in JSON, as a private key block, and each one across the fragment edge.
+
+## Builder coordination
+
+One Builder does all groups in order, with cargo through the batch wrapper.
+
+- Build and archive `session-search-window` first. This change uses its window function and its argument.
+- `retire-session-log-moc` also has a delta for `agent-control`, on other requirements. No code file overlaps.
+- `rows.rs` may also change in other open branches. The edit here is one row.
+
+## Risks
+
+- A common word in a large window can pass the time limit. The result then covers the newest conversations only and says so.
+- A credential in a form that neither filter knows can still appear.
+- The filters can hide a harmless long value, for example a generated identifier.
+- A query that spans a line break matches after white space is collapsed only with one space.

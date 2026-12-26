@@ -193,7 +193,9 @@ command palette renders it. Add a new shortcut consumer the same way.
   bail so the keystroke reaches only the recorder. Set it the same way for any
   future press-to-record surface.
 - **Shell pane** (`Alt+}`): opens a plain shell in `~` as a pane beside the
-  focused one. A deliberate direct-Alt exception outside the 4-layer model, like
+  focused one. While a live shell waits without a pane (it did not fit after an
+  interface reload), the pane shows the oldest one instead of a new shell.
+  A deliberate direct-Alt exception outside the 4-layer model, like
   `Ctrl+}` for quake: the `}` glyph is layout-dependent. Real Alt only (AltGr
   never matches); `comboSignature("alt+}")` is `null`, so the keymap editor does
   not detect collisions for it. `leader u`, `leader w` and `Ctrl+W` in the

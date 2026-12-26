@@ -36,6 +36,8 @@ mod shutdown;
 mod tasks;
 mod terminal;
 mod tracker_shared;
+#[cfg(any(target_os = "linux", test))]
+mod ui_reload;
 mod updater;
 mod worktree;
 
@@ -907,7 +909,10 @@ pub fn run() {
                             tracing::error!(
                                 "webkit web process terminated ({reason:?}); reloading to recover (BUG-01)"
                             );
-                            wv.reload();
+                            match wv.uri().and_then(|uri| ui_reload::crash_reload_address(&uri)) {
+                                Some(address) => wv.load_uri(&address),
+                                None => wv.reload(),
+                            }
                         });
                     });
                 }

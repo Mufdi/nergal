@@ -1,0 +1,8 @@
+0db92af71cc08854704effaab6be0dbdeeb08777  src/stores/shellReattach.test.ts
+de5c4227611ebc4495d4820186358bc2a1c3f0ba  src/stores/waitingShells.test.ts
+9d36d5221dd8f2e2de49c677f1acb1212cf4ef4d  src/stores/quakeShellIds.test.ts
+14bcf1f75718c44825fb80618c25c8c3c76758f5  src-tauri/src/pty_live_shells_tests.rs
+bab852adf95f92624a913897328c7b6bfd8a4099  src-tauri/src/ui_reload_tests.rs
+d06b457eaa9dc91b3f726a6be1c5dcce4bcd243a  src-tauri/src/db/env_shell_id_tests.rs
+426781a5e13a7e6d4e194d65e3be2998d52eaea9  src/lib/layoutPersistence.test.ts
+95c15e56d9e6ab4af9086a29d4898b2270ada426  src/stores/panesShell.test.ts

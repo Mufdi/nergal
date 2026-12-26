@@ -1003,11 +1003,13 @@ mod tests {
                 label: "dev".into(),
                 command: "pnpm dev".into(),
                 cwd: None,
+                shell_id: None,
             },
             crate::models::EnvShellDef {
                 label: "db".into(),
                 command: "docker compose up".into(),
                 cwd: Some("../backend".into()),
+                shell_id: None,
             },
         ];
         let s = Session {
@@ -1090,6 +1092,7 @@ mod tests {
             label: "dev".into(),
             command: "pnpm dev".into(),
             cwd: None,
+            shell_id: None,
         }];
         db.set_workspace_env_shell_suggestions("ws1", &defs)
             .unwrap();

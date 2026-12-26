@@ -285,11 +285,13 @@ fn the_launch_options_and_env_shells_are_stored_with_the_session() {
             label: "dev".into(),
             command: "pnpm dev".into(),
             cwd: None,
+            shell_id: None,
         },
         crate::models::EnvShellDef {
             label: "blank".into(),
             command: "  ".into(),
             cwd: None,
+            shell_id: None,
         },
     ]);
 

@@ -327,6 +327,10 @@ impl Database {
 }
 
 #[cfg(test)]
+#[path = "env_shell_id_tests.rs"]
+mod env_shell_id_tests;
+
+#[cfg(test)]
 #[path = "sessions_root_tests.rs"]
 mod root_tests;
 

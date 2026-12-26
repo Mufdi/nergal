@@ -998,7 +998,7 @@ body,
 /* ── Plan annotation ── */
 .annotatable-plan {
   font-family: var(--theme-font-markdown);
-  /* Source Serif defaults to opsz 20, a narrower cut than the text size needs. */
+  /* The browser narrows the cut as the text grows; 14 keeps one drawing at every size. */
   font-variation-settings: "opsz" 14;
 }
 
@@ -1086,6 +1086,7 @@ body,
   font-weight: 600 !important;
   border-radius: 2px;
   padding: 0 1px;
+  cursor: inherit;
 }
 
 

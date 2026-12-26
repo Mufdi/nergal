@@ -9,11 +9,31 @@ vi.mock("@/lib/tauri", () => ({
 }));
 
 describe("terminal font faces", () => {
-  it("asks for the box-drawing and arrow faces, which a space sample does not reach", async () => {
+  it("loads the special faces once, and again only when a font can have changed", async () => {
     const load = vi.fn((_font: string, _text?: string) => Promise.resolve([]));
-    Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+    const check = vi.fn((_font: string, _text?: string) => true);
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load, check } });
+    const root = document.documentElement;
+    root.style.setProperty("--theme-font-terminal", "First");
+    root.dataset.theme = "first";
     await import("@/components/terminal/terminalService");
     expect(load.mock.calls.map(([, text]) => text).join("")).toMatch(/\u2500.*\u2192/);
+
+    const writeTheme = async () => {
+      load.mockClear();
+      root.dataset.theme = "first";
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return load.mock.calls.length;
+    };
+    await writeTheme();
+    expect(await writeTheme()).toBe(0);
+
+    check.mockReturnValue(false);
+    expect(await writeTheme()).toBe(2);
+    check.mockReturnValue(true);
+
+    root.style.setProperty("--theme-font-terminal", "Second");
+    expect(await writeTheme()).toBe(2);
   });
 });
 

@@ -27,6 +27,8 @@ export default defineConfig({
     ],
   },
   build: {
+    // The CSP allows fonts from the app only, so an inlined data: font never loads.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
     // Single bundle on purpose. Manual vendor chunking split React into a chunk
     // that evaluated after a module needing it (createContext of undefined →
     // React never mounts → "loading" forever) — a load-order bug invisible in

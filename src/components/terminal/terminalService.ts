@@ -124,7 +124,7 @@ interface Entry {
   atlas: FontAtlas;
   metrics: FontMetrics;
   /// Size the metrics were measured at; a start that outlives a size change compares it.
-  fontSize: number;
+  fontGeneration: number;
   cols: number;
   rows: number;
   /// Last geometry requested, recorded before the invoke so overlapping resizes resolving out
@@ -247,6 +247,8 @@ void syncDefaultColors();
 let reducedMotion: MediaQueryList | undefined;
 
 let cellWidthCache: { dpr: number; width: number } | null = null;
+// A terminal builds its atlas before its spawn resolves, so a font that changes in between misses it.
+let fontGeneration = 0;
 
 function blinkShouldRun(entry: Entry): boolean {
   return blinkAllowed({
@@ -342,6 +344,8 @@ if (typeof document !== "undefined") {
   // Canvas ctx.font never triggers a webfont load, so glyphs rasterized before
   // their face is ready stay wrong in the cached atlas.
   const reloadAtlases = (): void => {
+    fontGeneration += 1;
+    cellWidthCache = null;
     for (const entry of entries.values()) {
       const { cellWidth, cellHeight } = entry.metrics;
       rebuildFont(entry);
@@ -355,21 +359,29 @@ if (typeof document !== "undefined") {
   // Each font is split into faces by unicode-range, and load() only fetches the
   // ones its sample text touches: the default sample (a space) reaches neither
   // the Private Use Area icons nor the box-drawing and arrow faces.
+  const terminalFaces = (): [font: string, sample: string][] => [
+    [`${TERM_FONT.size}px "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0"],
+    [`${TERM_FONT.size}px ${TERM_FONT.family}`, "a\u2500\u2192"],
+  ];
+  let loadedFamily = "";
   const loadTerminalFaces = (): void => {
     if (typeof document.fonts === "undefined") return;
-    const size = `${TERM_FONT.size}px`;
-    Promise.all([
-      document.fonts.load(`${size} "${SYMBOLS_FONT_FAMILY}"`, "\uE0B0"),
-      document.fonts.load(`${size} ${TERM_FONT.family}`, "a\u2500\u2192"),
-    ])
-      .then(reloadAtlases)
-      .catch((err: unknown) => console.error("terminal font load failed", err));
+    loadedFamily = TERM_FONT.family;
+    void Promise.allSettled(
+      terminalFaces().map(([font, sample]) => document.fonts.load(font, sample)),
+    ).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") console.error("terminal font load failed", result.reason);
+      }
+      reloadAtlases();
+    });
   };
   loadTerminalFaces();
 
   TERM_FONT.size = appStore.get(terminalFontSizeAtom);
   appStore.sub(terminalFontSizeAtom, () => {
     TERM_FONT.size = appStore.get(terminalFontSizeAtom);
+    fontGeneration += 1;
     cellWidthCache = null;
     // Off-screen terminals too: a closed quake is reopened without a fit.
     for (const entry of entries.values()) {
@@ -383,8 +395,16 @@ if (typeof document !== "undefined") {
     restyleTerminals();
     // Self-hosted web fonts (e.g. Ioskeley Mono Term) load lazily via
     // `font-display: swap`, so the first switch to such a family measures the
-    // fallback and rasterizes the atlas with the wrong glyphs.
-    loadTerminalFaces();
+    // fallback and rasterizes the atlas with the wrong glyphs. The observer also
+    // fires on same-value writes, which a colour picker drag repeats: a rebuild
+    // of every atlas there would stall the app.
+    if (typeof document.fonts === "undefined") return;
+    if (
+      TERM_FONT.family !== loadedFamily ||
+      terminalFaces().some(([font, sample]) => !document.fonts.check(font, sample))
+    ) {
+      loadTerminalFaces();
+    }
   });
   observer.observe(document.documentElement, {
     attributes: true,
@@ -592,7 +612,7 @@ function rebuildFont(entry: Entry): void {
   const dpr = window.devicePixelRatio || 1;
   entry.metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
   entry.atlas = new FontAtlas(entry.metrics, TERM_FONT.family, TERM_FONT.size, dpr);
-  entry.fontSize = TERM_FONT.size;
+  entry.fontGeneration = fontGeneration;
 }
 
 export function cellCssWidth(): number {
@@ -764,6 +784,7 @@ async function showTerminal(opts: {
         const dpr = window.devicePixelRatio || 1;
         const metrics = measureFont(TERM_FONT.family, TERM_FONT.size, TERM_FONT.lineHeight, dpr);
         const atlas = new FontAtlas(metrics, TERM_FONT.family, TERM_FONT.size, dpr);
+        const atlasGeneration = fontGeneration;
 
         const { cols, rows, centered } = computeLayout(container, metrics, region);
         container.style.justifyContent = centered ? "center" : "";
@@ -816,7 +837,7 @@ async function showTerminal(opts: {
           ctx,
           atlas,
           metrics,
-          fontSize: TERM_FONT.size,
+          fontGeneration: atlasGeneration,
           cols,
           rows,
           lastRequested: null,
@@ -902,7 +923,7 @@ async function showTerminal(opts: {
         }
         // The pane may differ in size from the one the spawn measured; the resize
         // dedups when nothing changed.
-        if (entry.fontSize !== TERM_FONT.size) rebuildFont(entry);
+        if (entry.fontGeneration !== fontGeneration) rebuildFont(entry);
         fit(entry);
         paintAll(entry);
         failureToasted.delete(key);

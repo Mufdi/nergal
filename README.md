@@ -102,8 +102,8 @@ The result is a keyboard-first HUD where the agent stays in the centerpiece term
 ## Stack
 
 - **Backend** — Rust on Tauri 2.11, tokio, portable-pty, `wezterm-term` (VT emulator), rusqlite (bundled SQLite), notify (inotify), clap, tracing.
-- **Frontend** — React 19 + TypeScript, Vite 7, Jotai, TailwindCSS 4 + shadcn/ui + @base-ui/react, CodeMirror 6, react-markdown + `web-highlighter`.
-- **Build** — pnpm 10, Vite 7, `tauri-bundler` for `.deb` / `.rpm` / `.AppImage` targets.
+- **Frontend** — React 19 + TypeScript, Vite 8, Jotai, TailwindCSS 4 + shadcn/ui + @base-ui/react, CodeMirror 6, react-markdown + `web-highlighter`.
+- **Build** — pnpm 10, Vite 8, `tauri-bundler` for `.deb` / `.rpm` / `.AppImage` targets.
 
 See [`docs/architecture.md`](./docs/architecture.md) for the full breakdown.
 

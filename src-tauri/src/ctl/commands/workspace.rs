@@ -251,3 +251,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace_delete_loss_tests.rs"]
 mod delete_loss_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_review_tests.rs"]
+mod delete_round1_tests;

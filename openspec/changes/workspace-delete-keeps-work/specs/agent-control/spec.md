@@ -12,6 +12,12 @@ A call that runs without a dialog SHALL accept no loss, so a worktree at risk st
 - **WHEN** an agent runs `workspace.delete workspace_id=W1`
 - **THEN** the dialog has a line `Uncommitted changes` that contains `docs` and a line `Deletes branch` with `nergal/api`
 
+#### Scenario: The agent dialog always shows the folder
+
+- **GIVEN** free mode is off, and session `S1` of `W1` has a name of 200 characters, the folder `docs` and an untracked file
+- **WHEN** an agent runs `workspace.delete workspace_id=W1`
+- **THEN** the line `Uncommitted changes` contains `(docs)`
+
 #### Scenario: Allow accepts only the worktrees the dialog named
 
 - **GIVEN** the dialog of `workspace.delete` named `docs` (session `S1`), and session `S2` was clean

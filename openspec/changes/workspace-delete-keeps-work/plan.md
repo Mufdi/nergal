@@ -30,6 +30,8 @@
 
 **D6c. Two kinds of work live outside the folder's own status (review round 1, reproduced with git 2.34.1).** An autostash is a bare id in the git directory of the worktree (`rebase-merge/autostash`, `rebase-apply/autostash`, `MERGE_AUTOSTASH`), and the removal deletes it. A worktree nested in an ignored folder of the session, where Claude Code puts isolated worktrees, goes with the folder, and the outer status prints nothing. The check reads the first, and runs on each listed worktree inside the folder for the second. The nested branch stays: only its folder goes.
 
+**D6d. An empty answer from git is trusted only after git proves where it looked (security review round 1, reproduced).** The top level must be the worktree folder and the common directory must be the one of the workspace's repository; a `status` that prints on stderr counts as unreadable, because git only warns about a folder it cannot open.
+
 **D7. The late dialog reuses `confirmDelayMs` (700 ms), and `ConfirmHost` ignores repeated keydowns.**
 - Lost: opening the dialog at once and filling it later. The confirm queue holds static options, so it needs a new kind of dialog.
 

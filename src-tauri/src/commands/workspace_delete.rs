@@ -10,7 +10,7 @@ use crate::commands::workspaces_sessions::{
 use crate::db::{Database, SharedDb};
 use crate::obsidian::config::ResolvedObsidianConfig;
 use crate::obsidian::moc::{BacklinkUpdater, MocBuilder, MocInputs};
-use crate::worktree::loss::{WorktreeRisk, worktree_risk};
+use crate::worktree::loss::{WorktreeRisk, worktree_risks};
 use crate::worktree::{DropPolicy, branch_checked_out_outside, droppable_tip};
 
 #[derive(Debug, serde::Serialize)]
@@ -102,13 +102,12 @@ pub(crate) fn gather(
     Ok(gathered)
 }
 
-fn risk_reason(risk: WorktreeRisk) -> Option<&'static str> {
+fn risk_reason(risk: WorktreeRisk) -> &'static str {
     match risk {
-        WorktreeRisk::Safe => None,
-        WorktreeRisk::Uncommitted => Some("uncommitted changes"),
-        WorktreeRisk::DetachedCommits => Some("commits on no branch"),
-        WorktreeRisk::Submodule => Some("work in a submodule"),
-        WorktreeRisk::Unreadable => Some("could not check its worktree"),
+        WorktreeRisk::Uncommitted => "uncommitted changes",
+        WorktreeRisk::DetachedCommits => "commits on no branch",
+        WorktreeRisk::Submodule => "work in a submodule",
+        WorktreeRisk::Unreadable => "could not check its worktree",
     }
 }
 
@@ -130,47 +129,37 @@ pub(crate) fn remove(gathered: Gathered, accepted: &[String], record: &Path) -> 
         notices: Vec::new(),
     };
     let mut removals = Vec::new();
-    for session in &gathered.sessions {
+    let mut kept: Vec<Option<String>> = vec![None; gathered.sessions.len()];
+    for (index, session) in gathered.sessions.iter().enumerate() {
         removed.seen.push(session.id.clone());
-        let mut kept = None;
-        if let Some(worktree) = &session.worktree {
-            // Checked right before the removal: work can appear after the user confirmed.
-            if !accepted.contains(&session.id) {
-                kept = risk_reason(worktree_risk(worktree)).map(str::to_string);
-            }
-            if kept.is_none() {
-                let mut removal = crate::worktree::remove_worktree_reclaiming(
-                    &gathered.repo_path,
-                    worktree,
-                    &reclaimer,
-                );
-                if removal.is_err() && matches!(worktree.try_exists(), Ok(false)) {
-                    removal = Ok(());
-                }
-                match removal {
-                    Err(e) if crate::worktree::is_reclaim_failure(&e) => {
-                        tracing::warn!(worktree = %worktree.display(), error = %e, "worktree reclaim failed; session kept");
-                        kept = Some(e.to_string());
-                    }
-                    removal => removals.push((session, removal)),
-                }
+        let Some(worktree) = &session.worktree else {
+            continue;
+        };
+        // Checked right before the removal: work can appear after the user confirmed.
+        if !accepted.contains(&session.id) {
+            let reasons: Vec<&str> = worktree_risks(worktree, &gathered.repo_path)
+                .into_iter()
+                .map(risk_reason)
+                .collect();
+            if !reasons.is_empty() {
+                kept[index] = Some(reasons.join(", "));
+                continue;
             }
         }
-        removed.outcomes.push((
-            session.id.clone(),
-            session.worktree.is_some(),
-            kept.is_some(),
-        ));
-        if let Some(reason) = kept {
-            removed.kept.push((session.name.clone(), reason));
+        let mut removal =
+            crate::worktree::remove_worktree_reclaiming(&gathered.repo_path, worktree, &reclaimer);
+        if removal.is_err() && matches!(worktree.try_exists(), Ok(false)) {
+            removal = Ok(());
         }
+        removals.push((index, session, removal));
     }
 
     // After all removals: a branch still checked out in another session's worktree reads as in use.
-    for (session, removal) in removals {
+    for (index, session, removal) in removals {
         if let Err(e) = &removal {
             tracing::warn!(session_id = %session.id, error = %e, "worktree cleanup failed");
         }
+        // Errs only for a failed reclaim, which keeps the session.
         match notices_after_removal(
             removal,
             &gathered.repo_path,
@@ -179,7 +168,17 @@ pub(crate) fn remove(gathered: Gathered, accepted: &[String], record: &Path) -> 
             record,
         ) {
             Ok(notices) => removed.notices.extend(notices),
-            Err(e) => removed.kept.push((session.name.clone(), e)),
+            Err(e) => kept[index] = Some(e),
+        }
+    }
+    for (session, reason) in gathered.sessions.iter().zip(kept) {
+        removed.outcomes.push((
+            session.id.clone(),
+            session.worktree.is_some(),
+            reason.is_some(),
+        ));
+        if let Some(reason) = reason {
+            removed.kept.push((session.name.clone(), reason));
         }
     }
     removed
@@ -302,13 +301,12 @@ pub(crate) struct AtRisk {
     pub reason: &'static str,
 }
 
-fn risk_code(risk: WorktreeRisk) -> Option<&'static str> {
+fn risk_code(risk: WorktreeRisk) -> &'static str {
     match risk {
-        WorktreeRisk::Safe => None,
-        WorktreeRisk::Uncommitted => Some("uncommitted"),
-        WorktreeRisk::DetachedCommits => Some("detached_commits"),
-        WorktreeRisk::Submodule => Some("submodule"),
-        WorktreeRisk::Unreadable => Some("unreadable"),
+        WorktreeRisk::Uncommitted => "uncommitted",
+        WorktreeRisk::DetachedCommits => "detached_commits",
+        WorktreeRisk::Submodule => "submodule",
+        WorktreeRisk::Unreadable => "unreadable",
     }
 }
 
@@ -332,15 +330,16 @@ pub(crate) fn preview(db: &SharedDb, workspace_id: &str) -> Result<DeletePreview
         let Some(worktree) = session.worktree_path else {
             continue;
         };
-        if let Some(reason) = risk_code(worktree_risk(&worktree)) {
+        let folder = worktree
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for risk in worktree_risks(&worktree, &workspace.repo_path) {
             preview.at_risk.push(AtRisk {
-                session_id: session.id,
-                session_name: session.name,
-                folder: worktree
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                reason,
+                session_id: session.id.clone(),
+                session_name: session.name.clone(),
+                folder: folder.clone(),
+                reason: risk_code(risk),
             });
         }
         let Some(branch) = session.worktree_branch else {
@@ -377,3 +376,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace_delete_preview_tests.rs"]
 mod preview_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_review_tests.rs"]
+mod round1_tests;

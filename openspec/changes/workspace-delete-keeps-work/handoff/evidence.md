@@ -55,3 +55,53 @@ Full suites, `pnpm build` and the walk (7.x) are not run here.
 
 - `cargo clippy --all-targets -- -D warnings`: clean
 - `cargo test --lib -- delete_loss workspace_delete`: `test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 5046 filtered out`
+
+## Review round 1, ruling on a locked test
+
+The rulings 2 and 9 change the check: it returns every reason and needs the repository. The lead changed the import and the four `worktree_risk(&docs)` assertions of `src-tauri/src/commands/workspace_delete_tests.rs` to `worktree_risks(&docs, &fx.repo)` with a one-element list. The expected reasons are the same. The file is locked again with its new hash.
+
+## Review round 1, fixes (tasks 7.1 to 7.7, rulings 1 to 13)
+
+- `cargo clippy --all-targets -- -D warnings`: clean
+- `cargo test --lib -- workspace_delete round1_tests worktree`: `test result: ok. 418 passed; 0 failed; 0 ignored; 0 measured; 4673 filtered out`
+- `vitest run`, full suite in 3 shards: 361 files, 3072 tests passed (121/1117, 120/1051, 120/904)
+- `tsc --noEmit`: clean; `rustfmt` on the changed Rust files
+- `scenario-trace.py workspace-delete-keeps-work`: `47/47 scenarios named by a test`
+- `openspec validate`: valid, with length warnings
+
+`work-gates.sh fbe329e8 workspace-delete-keeps-work`:
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical |
+| 2. Red locks | PASS | 13 locked file(s), 0 edited by a later change |
+
+The full Rust suite, `pnpm build` and the walk (group 8) are not run here.
+
+Beyond the rulings: Undo after a reload puts a hidden workspace back at its place in the reloaded list (`src/stores/pendingDeletes.ts`); the locked Undo window test asks for the original order. The quoted restore command also shows after a session delete, which shares the function.
+
+## Review round 2 (verify run)
+
+PASS: the 13 findings of round 1 hold. Five new nits. The lead fixed two in the check and wrote their tests, because each fix is a few lines: each nested worktree is judged on its own, and a broken worktree entry outside the session folder no longer flags the session. A deinitialized submodule is now a written non-goal. Two nits are accepted (verdicts in `review-findings.jsonl`).
+
+- Rust, whole suite before these two fixes: 5088 passed, 0 failed.
+- `vite build`: exit 0.
+
+Final gates:
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 13 locked file(s), 0 edited by a later change |
+
+- Rust, `workspace_delete` tests after the two fixes: 41 passed. Task 8.3: 722 locked entries of other changes compared, none differs from `main`.

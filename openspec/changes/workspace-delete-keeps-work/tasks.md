@@ -56,16 +56,18 @@
 
 ## 7. Review round 1
 
-- [ ] 7.1 Test (Red): "Changes saved by a paused rebase keep the worktree", "Work in a worktree inside the session folder keeps it"
-- [ ] 7.2 Test (Red): "A worktree with two kinds of loss is listed under both", "Submodule work alone is listed once"
-- [ ] 7.3 Return every reason from the check, with the saved changes and the nested worktrees (D6b, D6c)
-- [ ] 7.4 List each reason in both dialogs, and keep each accepted session once
-- [ ] 7.5 Leave out workspaces in their Undo window when the list reloads after a rejected delete, and the sentence about removed worktrees when the check failed
+- [x] 7.1 Test (Red): "Changes saved by a paused rebase keep the worktree", "Work in a worktree inside the session folder keeps it"
+- [x] 7.2 Test (Red): "A worktree with two kinds of loss is listed under both", "Submodule work alone is listed once"
+- [x] 7.6 Test (Red): "A folder that git cannot open keeps the worktree", "A repository created inside the worktree keeps it", "A setting that points git at another folder keeps the worktree", "The restore command quotes an unusual branch name", "The agent dialog always shows the folder"
+- [x] 7.7 Trust git only after it proves its folder and repository (D6d); quote the branch in the restore command; keep the folder visible in the agent dialog
+- [x] 7.3 Return every reason from the check, with the saved changes and the nested worktrees (D6b, D6c)
+- [x] 7.4 List each reason in both dialogs, and keep each accepted session once
+- [x] 7.5 Leave out workspaces in their Undo window when the list reloads after a rejected delete, and the sentence about removed worktrees when the check failed
 
 ## 8. Verification
 
-- [ ] 8.1 In `src-tauri`: `cargo clippy --all-targets -- -D warnings`, `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo fmt --check`
-- [ ] 8.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 8.3 Compare the blob of every file listed in any `openspec/changes/**/handoff/.red-tests` (archive included) with its blob on `main`: no difference. A needed edit first gets a ruling and new hashes in every change that lists the file
+- [x] 8.1 In `src-tauri`: `cargo clippy --all-targets -- -D warnings`, `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo fmt --check`
+- [x] 8.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
+- [x] 8.3 Compare the blob of every file listed in any `openspec/changes/**/handoff/.red-tests` (archive included) with its blob on `main`: no difference. A needed edit first gets a ruling and new hashes in every change that lists the file
 - [ ] 8.4 Walk with an isolated profile and a throwaway repository, never on real workspaces: with the focus in the sidebar, press `D` on a workspace with one worktree with changes, one pushed branch and one local-only branch; read the row while it checks and then the dialog; press Enter, then Ctrl+Enter; check the toasts, the branches and the restore record. Then, with a stash selected in the Git panel, hold `D` with the mouse over a workspace row, and check that the stash is still there
 - [ ] 8.5 In the same walk: confirm on clean worktrees, create a file in one of them before the Undo window ends, and check that its session and the workspace come back with the file

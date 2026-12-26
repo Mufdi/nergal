@@ -6,6 +6,12 @@ When a workspace is deleted, the system SHALL decide each session's branch with 
 
 The user SHALL see one toast for the kept branches and one for the deleted branches, whatever their number. The toast of the deleted branches SHALL contain the restore command of each one. With 1 branch the titles SHALL be "Branch kept" and "Branch deleted"; with more, "Branches kept" and "Branches deleted". When the deletion fails after it deleted a branch, whatever the reason, the user SHALL still see these toasts.
 
+#### Scenario: The restore command quotes an unusual branch name
+
+- **GIVEN** a deleted branch `nergal/x;touch${IFS}pwn` at commit `S`, and a deleted branch `nergal/a` at commit `S`
+- **WHEN** the notices show
+- **THEN** the first command is `git branch 'nergal/x;touch${IFS}pwn' S` and the second is `git branch nergal/a S`
+
 #### Scenario: Workspace delete keeps a branch with local-only commits
 
 - **GIVEN** workspace `W` with session `docs` on branch `nergal/docs`, a clean worktree, and 1 commit `S` that is on no remote and not in the merge target

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::CtlError;
 use super::commands::common::{
-    detail, full_text_detail, preset_of, required_str, target_has_browser_control,
+    detail, full_text_detail, named_detail, preset_of, required_str, target_has_browser_control,
     target_unprompted,
 };
 use super::commands::git_files::util::read_ctl;
@@ -613,9 +613,14 @@ async fn delete_workspace(ctx: &DaemonContext, args: &Value) -> Result<PrecheckO
                     "submodule" => "Work in a submodule",
                     _ => "Could not check",
                 };
-                let value = format!("{} ({})", worktree.session_name, worktree.folder);
-                details.push(detail(label, &value));
-                at_risk.push(worktree.session_id);
+                details.push(named_detail(
+                    label,
+                    &worktree.session_name,
+                    &worktree.folder,
+                ));
+                if !at_risk.contains(&worktree.session_id) {
+                    at_risk.push(worktree.session_id);
+                }
             }
             for branch in preview.branches {
                 details.push(detail("Deletes branch", &branch));

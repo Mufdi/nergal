@@ -7,7 +7,7 @@ A worktree is at risk when at least one of these holds:
 - it has uncommitted changes: modified, staged or untracked files, without the files git ignores, or changes that a paused rebase or merge saved to apply later
 - a submodule folder in it, at any depth, is not empty and is not proven safe. It is proven safe only when git reads the submodule's own repository there, and that repository has no uncommitted changes and no commits missing from its remote-tracking refs
 - its current commit has commits that are on no branch, tag or remote-tracking ref
-- its folder exists and git cannot read its state or the state of its submodules
+- its folder exists and git cannot read its state or the state of its submodules, or git answers for another folder or another repository
 - another worktree of the repository is inside its folder, at any depth, and that one is at risk
 
 No git setting of the user, the repository or a submodule SHALL hide such a change from the check.
@@ -54,6 +54,24 @@ When part of the workspace is kept, the user SHALL still see the branch notices 
 - **GIVEN** session `docs`, whose worktree folder is inside the repository and holds `notes.txt` and no `.git` entry
 - **WHEN** the deletion runs, first without and then with the loss of `docs` accepted
 - **THEN** `notes.txt` remains after the first run, and the folder and the workspace are gone after the second
+
+#### Scenario: A folder that git cannot open keeps the worktree
+
+- **GIVEN** session `docs`, clean, with the untracked folder `data` that the user has no permission to open
+- **WHEN** the deletion runs and the user did not accept the loss of `docs`
+- **THEN** the worktree and `data` remain, and the error names `docs`
+
+#### Scenario: A repository created inside the worktree keeps it
+
+- **GIVEN** session `docs`, whose `.git` entry was replaced by a new repository with 1 commit on `main` and no other change
+- **WHEN** the deletion runs and the user did not accept the loss of `docs`
+- **THEN** the worktree folder and that commit remain
+
+#### Scenario: A setting that points git at another folder keeps the worktree
+
+- **GIVEN** session `docs` with the untracked file `new.txt`, and a worktree setting `core.worktree` that names a clean copy of the same files
+- **WHEN** the deletion runs and the user did not accept the loss of `docs`
+- **THEN** the worktree and `new.txt` remain
 
 #### Scenario: Git settings do not hide changes
 

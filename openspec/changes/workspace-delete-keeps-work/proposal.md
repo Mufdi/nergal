@@ -21,7 +21,8 @@ Deleting a workspace destroys work without a check. It removes every worktree by
 - The cleanup after a merge keeps its own branch deletion.
 - Nergal takes no copy of uncommitted changes.
 - The check does not see files that git ignores, such as `.env`. They go with the worktree, as today.
-- The check does not see files the user marked with `skip-worktree` or `assume-unchanged`. Git reports no change in them.
+- The check does not see files the user marked with `skip-worktree` or `assume-unchanged`, or that `core.ignoreStat` marked. Git reports no change in them.
+- The check does not see commits that exist only in a submodule emptied with `git submodule deinit`. An empty submodule folder counts as no work.
 
 ## Decisions
 

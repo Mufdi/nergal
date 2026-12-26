@@ -560,6 +560,18 @@ pub(crate) fn kept_message(branch: &str, reason: &KeptReason) -> String {
     }
 }
 
+/// A branch name can hold shell syntax and an agent can choose it, and the user pastes the
+/// restore command into a shell.
+fn shell_word(text: &str) -> std::borrow::Cow<'_, str> {
+    if text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
+    {
+        return text.into();
+    }
+    format!("'{}'", text.replace('\'', r"'\''")).into()
+}
+
 /// The branch is only touched after the directory removal succeeded, so a
 /// failed or refused removal can never cost the user unmerged commits.
 pub(crate) fn notices_after_removal(
@@ -599,7 +611,8 @@ pub(crate) fn notices_after_removal(
         BranchOutcome::Deleted { sha } => CleanupNotice {
             kind: "branch_deleted",
             message: format!(
-                "Branch {branch} deleted. To restore it run: git branch {branch} {sha}"
+                "Branch {branch} deleted. To restore it run: git branch {} {sha}",
+                shell_word(branch)
             ),
         },
     };

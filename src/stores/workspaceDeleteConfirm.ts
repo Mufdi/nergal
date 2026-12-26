@@ -64,7 +64,9 @@ function dialogBody(workspace: Workspace, preview: DeletePreview | null): string
   const count = workspace.sessions.length;
   const parts = [`<strong>${escapeHtml(workspace.name)}</strong> will be removed from the sidebar.`];
   if (count > 0) {
-    const sessions = escapeHtml(`${count} session${count === 1 ? "" : "s"} and their worktrees will be removed.`);
+    // Without a check some may stay, so nothing is promised about the worktrees.
+    const worktrees = preview ? " and their worktrees" : "";
+    const sessions = escapeHtml(`${count} session${count === 1 ? "" : "s"}${worktrees} will be removed.`);
     parts.push(`<br /><span class="text-muted-foreground text-[11px]">${sessions}</span>`);
   }
   if (!preview) {
@@ -106,7 +108,8 @@ export async function confirmWorkspaceDelete(
     });
     const workspace = listed(workspaceId);
     if (!ok || !workspace) return null;
-    return { workspace, acceptedLossSessionIds: preview?.at_risk.map((w) => w.session_id) ?? [] };
+    const acceptedLossSessionIds = [...new Set(preview?.at_risk.map((w) => w.session_id))];
+    return { workspace, acceptedLossSessionIds };
   } finally {
     setPhase(workspaceId, null);
   }

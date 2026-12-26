@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::ctl::fake_host::session_row;
 use crate::db::Database;
-use crate::worktree::loss::{WorktreeRisk, worktree_risk};
+use crate::worktree::loss::{WorktreeRisk, worktree_risks};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
@@ -485,7 +485,10 @@ fn untracked_files_hidden_by_the_submodules_own_settings_are_at_risk() {
     git(&lib, &["config", "status.showUntrackedFiles", "no"]);
     write(&lib.join("new.txt"), "new\n");
 
-    assert_eq!(worktree_risk(&docs), WorktreeRisk::Submodule);
+    assert_eq!(
+        worktree_risks(&docs, &fx.repo),
+        vec![WorktreeRisk::Submodule]
+    );
 }
 
 #[test]
@@ -500,7 +503,10 @@ fn changes_in_a_gitlink_without_gitmodules_are_at_risk() {
     git(&docs, &["clone", "-q", &lib_src.to_string_lossy(), "lib"]);
     write(&docs.join("lib/a.txt"), "modified\n");
 
-    assert_eq!(worktree_risk(&docs), WorktreeRisk::Submodule);
+    assert_eq!(
+        worktree_risks(&docs, &fx.repo),
+        vec![WorktreeRisk::Submodule]
+    );
 }
 
 #[test]
@@ -511,7 +517,10 @@ fn a_broken_git_entry_in_a_nested_submodule_is_unreadable() {
     init_lib(&docs);
     write(&docs.join("lib/deep/.git"), "gitdir: ../nowhere/deep\n");
 
-    assert_eq!(worktree_risk(&docs), WorktreeRisk::Unreadable);
+    assert_eq!(
+        worktree_risks(&docs, &fx.repo),
+        vec![WorktreeRisk::Unreadable]
+    );
 }
 
 #[test]
@@ -525,5 +534,8 @@ fn unpublished_commits_only_in_a_nested_submodule_are_at_risk() {
     commit_file(&deep, "unpublished.txt");
     git(&deep, &["checkout", "-q", "--detach", "origin/main"]);
 
-    assert_eq!(worktree_risk(&docs), WorktreeRisk::Submodule);
+    assert_eq!(
+        worktree_risks(&docs, &fx.repo),
+        vec![WorktreeRisk::Submodule]
+    );
 }

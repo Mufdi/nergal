@@ -33,6 +33,8 @@ const FINALIZE_SLACK_MS = 2_000;
 interface PendingDelete {
   kind: "session" | "workspace";
   memberSessionIds: string[];
+  /// Where Undo puts a workspace, once a reload has moved the others around it.
+  position?: number;
   timer: ReturnType<typeof setTimeout>;
   finalize: () => Promise<void>;
 }
@@ -133,6 +135,16 @@ const PLURAL_TITLES: Record<CleanupNoticeKind, string> = {
   branch_kept: "Branches kept",
   branch_deleted: "Branches deleted",
 };
+
+/// The backend still holds a workspace inside its Undo window; a reload must not list it again.
+function withoutPendingWorkspaces(restored: Workspace[]): Workspace[] {
+  return restored.filter((w, index) => {
+    const entry = pending.get(w.id);
+    if (entry?.kind !== "workspace") return true;
+    entry.position = index;
+    return false;
+  });
+}
 
 /// One toast per kind: the toast store drops the oldest beyond 3, and a restore command is in one of them.
 function reportWorkspaceNotices(notices: CleanupNotice[]): void {
@@ -260,7 +272,7 @@ export const deleteSessionWithGraceAction = atom(null, (get, set, session: Sessi
     } catch (e) {
       const restored = await invoke<Workspace[]>("get_workspaces").catch(() => undefined);
       if (restored) {
-        appStore.set(workspacesAtom, restored);
+        appStore.set(workspacesAtom, withoutPendingWorkspaces(restored));
       } else {
         appStore.set(workspacesAtom, (prev) =>
           prev.map((w) => {
@@ -342,12 +354,13 @@ export const deleteWorkspaceWithGraceAction = atom(null, (
     action: {
       label: "Undo",
       onClick: () => {
+        const position = pending.get(workspace.id)?.position ?? wsIndex;
         if (!cancelTimer(workspace.id)) {
           tooLateToast();
           return;
         }
         appStore.set(workspacesAtom, (prev) =>
-          prev.some((w) => w.id === workspace.id) ? prev : insertAt(prev, workspace, wsIndex),
+          prev.some((w) => w.id === workspace.id) ? prev : insertAt(prev, workspace, position),
         );
         appStore.set(sessionTabIdsAtom, (prev) => {
           let next = prev;
@@ -381,7 +394,7 @@ export const deleteWorkspaceWithGraceAction = atom(null, (
       const restored = await invoke<Workspace[]>("get_workspaces").catch(() => undefined);
       let cameBack = sessionIds;
       if (restored) {
-        appStore.set(workspacesAtom, restored);
+        appStore.set(workspacesAtom, withoutPendingWorkspaces(restored));
         cameBack = new Set(
           restored.find((w) => w.id === workspace.id)?.sessions.map((s) => s.id) ?? [],
         );

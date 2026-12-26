@@ -65,6 +65,15 @@ pub fn detail(label: &str, value: &str) -> DetailLine {
     }
 }
 
+/// `name (place)`, cutting the name so that a long one, which its own agent can choose, never
+/// pushes the place out of the line.
+pub fn named_detail(label: &str, name: &str, place: &str) -> DetailLine {
+    // 4: the space, the parentheses and the ellipsis of the cut.
+    let room = DETAIL_MAX.saturating_sub(place.chars().count() + 4);
+    let name = redact::cut(&redact::visible(name), room);
+    detail(label, &format!("{name} ({place})"))
+}
+
 /// A comment or note body the user must read whole before allowing it: uncut, line breaks kept,
 /// invisible characters spelled out.
 pub fn multiline_detail(label: &str, text: &str) -> DetailLine {

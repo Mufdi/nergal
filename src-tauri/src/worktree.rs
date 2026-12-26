@@ -187,6 +187,28 @@ fn detach_from_terminal(command: &mut Command) {
 #[cfg(not(unix))]
 fn detach_from_terminal(_command: &mut Command) {}
 
+/// The environment of a bounded child, which `apply_no_prompt` cannot reach.
+#[cfg(target_os = "linux")]
+fn no_prompt_env(guard: Option<&(NoPromptState, bool)>) -> Vec<(String, String)> {
+    let Some((state, batch_ssh)) = guard else {
+        return Vec::new();
+    };
+    let mut env = vec![
+        ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
+        ("SSH_ASKPASS_REQUIRE".to_string(), "never".to_string()),
+        ("GCM_INTERACTIVE".to_string(), "never".to_string()),
+        ("GH_PROMPT_DISABLED".to_string(), "1".to_string()),
+    ];
+    if *batch_ssh {
+        env.push((
+            "GIT_SSH_COMMAND".to_string(),
+            "ssh -o BatchMode=yes".to_string(),
+        ));
+    }
+    env.extend(state.extra_env.iter().cloned());
+    env
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct GhOutput {
     pub success: bool,
@@ -265,24 +287,10 @@ impl GhBin {
         }
         let args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
         let guard = current_no_prompt();
-        let mut env = vec![
-            ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
-            ("SSH_ASKPASS_REQUIRE".to_string(), "never".to_string()),
-            ("GCM_INTERACTIVE".to_string(), "never".to_string()),
-            ("GH_PROMPT_DISABLED".to_string(), "1".to_string()),
-        ];
-        if let Some((state, batch_ssh)) = &guard {
-            if *batch_ssh {
-                env.push((
-                    "GIT_SSH_COMMAND".to_string(),
-                    "ssh -o BatchMode=yes".to_string(),
-                ));
-            }
-            env.extend(state.extra_env.iter().cloned());
-        }
+        let env = no_prompt_env(guard.as_ref());
         let extras = reclaim::RunExtras {
             cwd: Some(cwd),
-            env: if guard.is_some() { &env } else { &[] },
+            env: &env,
             head_cap: GH_HEAD_BYTES,
             detach: guard.is_some(),
         };
@@ -571,8 +579,32 @@ pub fn squash_merge(repo_path: &Path, source: &str, target: &str, message: &str)
     Ok(())
 }
 
+/// Set on a branch outside `nergal/` that Nergal opened but did not create. `git branch -m`
+/// carries it.
+pub(crate) fn keep_mark_key(branch: &str) -> String {
+    format!("branch.{branch}.nergalKeep")
+}
+
+/// Only git's answer "key absent" (exit 1) means unmarked, so a config git cannot read keeps
+/// the branch.
+fn is_marked_kept(repo_path: &Path, branch: &str) -> bool {
+    git()
+        .args(["config", "--get", &keep_mark_key(branch)])
+        .current_dir(repo_path)
+        .output()
+        .map_or(true, |out| out.status.code() != Some(1))
+}
+
+pub(crate) fn not_created_by_nergal(branch: &str) -> String {
+    format!("Branch {branch} kept: Nergal did not create it")
+}
+
 /// Delete a local git branch forcefully.
 pub fn delete_branch(repo_path: &Path, branch: &str) -> Result<()> {
+    if is_marked_kept(repo_path, branch) {
+        anyhow::bail!(not_created_by_nergal(branch));
+    }
+
     let output = git()
         .args(["branch", "-D", branch])
         .current_dir(repo_path)
@@ -601,6 +633,7 @@ pub enum KeptReason {
     Unchecked,
     RecordFailed { path: PathBuf },
     Moved,
+    NotCreatedByNergal,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -663,6 +696,15 @@ pub fn branch_checked_out(repo_path: &Path, branch: &str) -> bool {
 /// Rebase/bisect state lives in git-dir files that `worktree list` does not
 /// report. A git failure counts as mid-operation so callers keep the branch.
 pub(crate) fn branch_mid_operation(repo_path: &Path, branch: &str) -> bool {
+    mid_operation_where(repo_path, branch, |_| true)
+}
+
+/// `counts` picks which linked worktrees' state is read; it gets their git-dir.
+pub(crate) fn mid_operation_where(
+    repo_path: &Path,
+    branch: &str,
+    counts: impl Fn(&Path) -> bool,
+) -> bool {
     let resolve = |p: String| {
         let p = PathBuf::from(p);
         if p.is_absolute() {
@@ -681,19 +723,26 @@ pub(crate) fn branch_mid_operation(repo_path: &Path, branch: &str) -> bool {
 
     let mut dirs = vec![git_dir, common_dir.clone()];
     if let Ok(entries) = std::fs::read_dir(common_dir.join("worktrees")) {
-        dirs.extend(entries.flatten().map(|e| e.path()));
+        dirs.extend(
+            entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|dir| counts(dir)),
+        );
     }
+    dirs.iter().any(|dir| dir_mid_operation(dir, branch))
+}
+
+pub(crate) fn dir_mid_operation(git_dir: &Path, branch: &str) -> bool {
     let full_ref = format!("refs/heads/{branch}");
-    dirs.iter().any(|dir| {
-        let read = |rel: &str| {
-            std::fs::read_to_string(dir.join(rel))
-                .map(|s| s.trim().to_string())
-                .ok()
-        };
-        read("rebase-merge/head-name").as_deref() == Some(full_ref.as_str())
-            || read("rebase-apply/head-name").as_deref() == Some(full_ref.as_str())
-            || read("BISECT_START").as_deref() == Some(branch)
-    })
+    let read = |rel: &str| {
+        std::fs::read_to_string(git_dir.join(rel))
+            .map(|s| s.trim().to_string())
+            .ok()
+    };
+    read("rebase-merge/head-name").as_deref() == Some(full_ref.as_str())
+        || read("rebase-apply/head-name").as_deref() == Some(full_ref.as_str())
+        || read("BISECT_START").as_deref() == Some(branch)
 }
 
 pub fn branch_is_safe_to_drop(repo_path: &Path, sha: &str, target: Option<&str>) -> bool {
@@ -811,10 +860,13 @@ pub fn droppable_tip(
     if in_use() {
         return kept(KeptReason::InUse);
     }
-    if let DropPolicy::RequireSafe { target } = *policy
-        && !branch_is_safe_to_drop(repo_path, &sha, target)
-    {
-        return kept(KeptReason::Unshared);
+    if let DropPolicy::RequireSafe { target } = *policy {
+        if is_marked_kept(repo_path, branch) {
+            return kept(KeptReason::NotCreatedByNergal);
+        }
+        if !branch_is_safe_to_drop(repo_path, &sha, target) {
+            return kept(KeptReason::Unshared);
+        }
     }
     Ok(sha)
 }
@@ -837,7 +889,7 @@ pub fn branch_checked_out_outside(repo_path: &Path, branch: &str, going: &[PathB
 }
 
 /// `canonicalize` for a path whose tail may be gone.
-fn resolved(path: &Path) -> PathBuf {
+pub(crate) fn resolved(path: &Path) -> PathBuf {
     path.ancestors()
         .find_map(|ancestor| {
             let real = ancestor.canonicalize().ok()?;
@@ -1104,6 +1156,7 @@ pub fn is_reclaim_failure(err: &anyhow::Error) -> bool {
 
 pub mod local_branches;
 pub mod loss;
+pub mod remote_branch;
 
 #[cfg(target_os = "linux")]
 mod reclaim;

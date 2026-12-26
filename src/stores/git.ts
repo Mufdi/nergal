@@ -297,6 +297,15 @@ export function prAnnotationsKey(workspaceId: string, prNumber: number): string 
   return `${workspaceId}:${prNumber}`;
 }
 
+export interface PrDraft {
+  hunkIndex: number;
+  text: string;
+}
+// Keyed like prAnnotationsMapAtom. Outside the viewer so a draft survives the full view closing.
+export const prDraftMapAtom = atom<Record<string, PrDraft | undefined>>({});
+
+export const prOpenBusyMapAtom = atom<Record<string, boolean>>({});
+
 /// Files a PR touches, with +/- counts. Populated by PrViewer when it parses
 /// the multi-file diff; consumed by the Zen sidebar so it can render a file
 /// list for the active PR without re-fetching the diff. Keyed identically to

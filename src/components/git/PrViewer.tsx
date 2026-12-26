@@ -15,15 +15,29 @@ import {
   prDiffCacheMapAtom,
   PR_DIFF_CACHE_MAX,
   PR_DIFF_TTL_MS,
+  activePrInChipMapAtom,
+  prDraftMapAtom,
+  prOpenBusyMapAtom,
+  refreshGitInfoAtom,
   type PrAnnotation,
   type PrChecks,
+  type PrDraft,
 } from "@/stores/git";
-import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
+import {
+  activeSessionIdAtom,
+  workspacesAtom,
+  type Session,
+} from "@/stores/workspace";
 import { gitInfoMapAtom, refreshPrInfoAction } from "@/stores/git";
+import { addAndActivateSessionAtom } from "@/stores/sessionActivation";
+import { rightPanelCollapsedMapAtom } from "@/stores/panelCollapse";
+import { openPanel } from "@/stores/shortcuts";
+import { useOpenSession } from "@/components/layout/useSidebarController";
+import { isZenCovering } from "@/lib/zenCover";
 import type { Tab } from "@/stores/rightPanel";
 import { toastsAtom } from "@/stores/toast";
 import { selectedConflictFileMapAtom, conflictsZenOpenAtom } from "@/stores/conflict";
-import { zenModeAtom, zenActiveZoneAtom, prZenAtom } from "@/stores/zenMode";
+import { zenModeAtom, zenActiveZoneAtom, prZenAtom, closeZenModeAtom } from "@/stores/zenMode";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ChevronUp,
@@ -40,6 +54,7 @@ import {
   Check,
   Circle,
   FolderOpen,
+  GitBranch,
 } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
@@ -200,6 +215,37 @@ interface PrViewerProps {
   defaultPickerOpen?: boolean;
 }
 
+interface LaunchFiles {
+  branch: string;
+  commit: string;
+  files: string[];
+}
+
+type PrBranchOpen = { session: Session; created: boolean } | LaunchFiles;
+
+const LAUNCH_FILES_SHOWN = 8;
+
+function launchFilesBody({ branch, files }: LaunchFiles): string {
+  const items = files.slice(0, LAUNCH_FILES_SHOWN).map((file) => `<li>${escapeHtml(file)}</li>`);
+  if (files.length > LAUNCH_FILES_SHOWN) items.push(`<li>and ${files.length - LAUNCH_FILES_SHOWN} more</li>`);
+  return [
+    `<strong>${escapeHtml(branch)}</strong> changes files that can run commands on your computer:`,
+    `<ul class="list-disc pl-4 break-all">${items.join("")}</ul>`,
+    '<p class="mt-2">Open it only if you trust these changes.</p>',
+  ].join("");
+}
+
+function confirmLaunchFiles(ask: LaunchFiles): Promise<boolean> {
+  return confirm({
+    title: "Open a session on this branch?",
+    body: launchFilesBody(ask),
+    confirmLabel: "Open session",
+    kind: "warning",
+    enterConfirms: false,
+    confirmDelayMs: 700,
+  });
+}
+
 export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOpen = false }: PrViewerProps) {
   const { hint, keys: shortcutKeys } = useShortcutHints();
   const pickerKeys = shortcutKeys("toggle-file-picker");
@@ -214,8 +260,6 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const [activeHunk, setActiveHunk] = useState(0);
   const [collapsedHunks, setCollapsedHunks] = useState<Set<number>>(new Set());
   const [checks, setChecks] = useState<PrChecks | null>(null);
-  const [annotating, setAnnotating] = useState(false);
-  const [annotationDraft, setAnnotationDraft] = useState("");
   const [merging, setMerging] = useState(false);
   const [applying, setApplying] = useState(false);
   /// Per-PR active file. Lifted to a global atom keyed by PR identity so the
@@ -257,6 +301,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const workspaces = useAtomValue(workspacesAtom);
   const gitInfoMap = useAtomValue(gitInfoMapAtom);
+  const draft = useAtomValue(prDraftMapAtom)[prKey];
+  const opening = useAtomValue(prOpenBusyMapAtom)[prKey] ?? false;
+  const refreshGitInfo = useSetAtom(refreshGitInfoAtom);
+  const openExistingSession = useOpenSession();
   const addToast = useSetAtom(toastsAtom);
   const setSelectedConflictMap = useSetAtom(selectedConflictFileMapAtom);
   const setChipModeMap = useSetAtom(gitChipModeAtom);
@@ -286,14 +334,19 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const owningSessionId = useMemo<string | null>(() => {
     const ws = workspaces.find((w) => w.id === workspaceId);
     if (!ws) return null;
-    for (const s of ws.sessions) {
-      const info = gitInfoMap[s.id];
-      if (info && info.branch === headRefName) return s.id;
-    }
-    return null;
-  }, [workspaces, workspaceId, headRefName, gitInfoMap]);
+    const owners = ws.sessions.filter((s) => gitInfoMap[s.id]?.branch === headRefName);
+    const owner =
+      owners.find((s) => s.id === activeSessionId) ??
+      [...owners].sort((a, b) => b.updated_at - a.updated_at)[0];
+    return owner?.id ?? null;
+  }, [workspaces, workspaceId, headRefName, gitInfoMap, activeSessionId]);
 
   const isOwningSessionActive = owningSessionId !== null && owningSessionId === activeSessionId;
+
+  // The cached branch can name a worktree whose folder was deleted since it was read.
+  useEffect(() => {
+    if (owningSessionId) void refreshGitInfo(owningSessionId);
+  }, [owningSessionId, prKey, refreshGitInfo]);
 
   /// Fetch + parse the PR diff. Cache the raw text by `${workspaceId}:${prNumber}`
   /// so flipping back to a recently-viewed PR is instant. The parse step
@@ -447,37 +500,107 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     });
   }, []);
 
-  function startAnnotating() {
-    const existing = annotations.find((a) => a.hunkIndex === activeHunk);
-    setAnnotationDraft(existing?.text ?? "");
-    setAnnotating(true);
+  function setDraft(next: PrDraft | undefined) {
+    appStore.set(prDraftMapAtom, (prev) => ({ ...prev, [prKey]: next }));
+  }
+
+  function focusDraft() {
     requestAnimationFrame(() => annotationInputRef.current?.focus());
   }
 
+  function startAnnotating() {
+    const open = appStore.get(prDraftMapAtom)[prKey];
+    if (open?.hunkIndex !== activeHunk) {
+      if (open?.text.trim()) storeAnnotation(open);
+      const existing = appStore
+        .get(prAnnotationsMapAtom)[annotationsKey]
+        ?.find((a) => a.hunkIndex === activeHunk);
+      setDraft({ hunkIndex: activeHunk, text: existing?.text ?? "" });
+    }
+    focusDraft();
+  }
+
   function cancelAnnotating() {
-    setAnnotating(false);
-    setAnnotationDraft("");
+    setDraft(undefined);
     requestAnimationFrame(() => scrollRef.current?.focus());
   }
 
-  function saveAnnotation() {
-    const trimmed = annotationDraft.trim();
+  function storeAnnotation({ hunkIndex, text }: PrDraft) {
+    const trimmed = text.trim();
     setAnnotationsMap((prev) => {
       const list = prev[annotationsKey] ?? [];
-      const filtered = list.filter((a) => a.hunkIndex !== activeHunk);
+      const filtered = list.filter((a) => a.hunkIndex !== hunkIndex);
       if (trimmed.length === 0) {
         return { ...prev, [annotationsKey]: filtered };
       }
       const newAnn: PrAnnotation = {
-        id: `${activeHunk}-${Date.now()}`,
-        hunkIndex: activeHunk,
+        id: `${hunkIndex}-${Date.now()}`,
+        hunkIndex,
         text: trimmed,
       };
       return { ...prev, [annotationsKey]: [...filtered, newAnn] };
     });
-    setAnnotating(false);
-    setAnnotationDraft("");
-    requestAnimationFrame(() => scrollRef.current?.focus());
+  }
+
+  function saveAnnotation() {
+    const open = appStore.get(prDraftMapAtom)[prKey];
+    if (!open) return;
+    storeAnnotation(open);
+    cancelAnnotating();
+  }
+
+  function setOpening(value: boolean) {
+    appStore.set(prOpenBusyMapAtom, (prev) => ({ ...prev, [prKey]: value }));
+  }
+
+  function showPullRequestIn(session: Session, created: boolean) {
+    // Closed first, so no session is ever switched behind a full view.
+    if (isZenCovering(
+      appStore.get(zenModeAtom),
+      appStore.get(conflictsZenOpenAtom),
+      appStore.get(prZenAtom),
+    )) {
+      appStore.set(conflictsZenOpenAtom, false);
+      appStore.set(closeZenModeAtom);
+    }
+    appStore.set(activePrInChipMapAtom, (prev) => ({ ...prev, [workspaceId]: prNumber }));
+    appStore.set(gitChipModeAtom, (prev) => ({ ...prev, [session.id]: "prs" }));
+    appStore.set(rightPanelCollapsedMapAtom, (prev) => ({ ...prev, [session.id]: false }));
+    if (created) {
+      appStore.set(addAndActivateSessionAtom, session);
+    } else {
+      openExistingSession(session);
+    }
+    openPanel("git", { focus: false });
+    void refreshGitInfo(session.id);
+  }
+
+  async function openSessionOnBranch() {
+    if (appStore.get(prOpenBusyMapAtom)[prKey]) return;
+    setOpening(true);
+    try {
+      const request = { workspaceId, prNumber, activeSessionId: appStore.get(activeSessionIdAtom) };
+      let result = await invoke<PrBranchOpen>("open_pr_branch_session", request);
+      // Asked again if the branch moves while the dialog is open.
+      while ("files" in result) {
+        if (!(await confirmLaunchFiles(result))) return;
+        result = await invoke<PrBranchOpen>("open_pr_branch_session", {
+          ...request,
+          acceptedCommit: result.commit,
+        });
+      }
+      const { session, created } = result;
+      const listed = appStore.get(workspacesAtom).some((w) => w.sessions.some((s) => s.id === session.id));
+      // The backend keeps the row of a deleted session until its undo window ends.
+      if (!created && !listed) {
+        throw `Session ${session.name} is on this branch and is being deleted. Try again in a few seconds.`;
+      }
+      showPullRequestIn(session, created);
+    } catch (err) {
+      addToast({ message: "Could not open session", description: String(err), type: "error" });
+    } finally {
+      setOpening(false);
+    }
   }
 
   function deleteAnnotation(id: string) {
@@ -645,11 +768,11 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     if (!isActive) return;
     if (!listenerActive) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (annotating) return;
       if (document.querySelector('[data-slot="dialog-content"]')) return;
       const target = e.target as HTMLElement | null;
       const inField = target?.tagName === "INPUT"
         || target?.tagName === "TEXTAREA"
+        || !!target?.closest?.("[data-pr-draft]")
         || !!target?.closest(".cm-editor")
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;
@@ -659,7 +782,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         pickerOpen,
         hunkCount: visibleHunks.length,
         fileCount: prFiles.length,
-        canMerge: stateRef.current === "OPEN" && !mergingRef.current,
+        canMerge: stateRef.current === "OPEN"
+          && !mergingRef.current
+          && !appStore.get(prDraftMapAtom)[prKey],
       });
       if (!action) return;
       e.preventDefault();
@@ -714,7 +839,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, annotating, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerOpen, prFiles, pickerCursor, selectedFile, setSelectedFile]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerOpen, prFiles, pickerCursor, selectedFile, setSelectedFile]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
@@ -1009,7 +1134,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                         <MessageSquare size={10} className="ml-auto shrink-0 text-amber-400" />
                       )}
                     </div>
-                    {annotation && !(annotating && line.hunkIndex === activeHunk) && (
+                    {annotation && draft?.hunkIndex !== line.hunkIndex && (
                       <div className="flex items-start gap-2 border-l-2 border-amber-500/60 bg-amber-500/5 px-3 py-1.5">
                         <MessageSquare size={11} className="mt-0.5 shrink-0 text-amber-400" />
                         <span className="flex-1 whitespace-pre-wrap text-[11px] text-foreground/90 font-sans">
@@ -1024,12 +1149,12 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                         </button>
                       </div>
                     )}
-                    {annotating && line.hunkIndex === activeHunk && (
-                      <div className="flex flex-col gap-1 border-l-2 border-amber-500/60 bg-amber-500/5 px-3 py-2">
+                    {draft?.hunkIndex === line.hunkIndex && (
+                      <div data-pr-draft className="flex flex-col gap-1 border-l-2 border-amber-500/60 bg-amber-500/5 px-3 py-2">
                         <textarea
                           ref={annotationInputRef}
-                          value={annotationDraft}
-                          onChange={(e) => setAnnotationDraft(e.target.value)}
+                          value={draft.text}
+                          onChange={(e) => setDraft({ hunkIndex: line.hunkIndex, text: e.target.value })}
                           onKeyDown={(e) => {
                             if (e.key === "Escape") {
                               e.preventDefault();
@@ -1156,7 +1281,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       </HintBar>
 
       {/* Footer */}
-      <div className="flex shrink-0 items-center gap-2 border-t border-border/50 px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border/50 px-3 py-1.5">
         {annotations.length > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-amber-400">
             <MessageSquare size={10} />
@@ -1199,6 +1324,26 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 : !isOwningSessionActive
                   ? `Switch to the session on branch "${headRefName}" — its terminal will receive the prompt.`
                   : `Send ${annotations.length} annotation${annotations.length === 1 ? "" : "s"} as a structured prompt to the session terminal.`}
+            </TooltipContent>
+          </Tooltip>
+        )}
+
+        {(!owningSessionId || opening) && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={() => void openSessionOnBranch()}
+                  disabled={opening}
+                  className="flex h-6 items-center gap-1.5 rounded bg-secondary px-2 text-[10px] font-medium text-foreground/90 hover:bg-secondary/70 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+              }
+            >
+              <GitBranch size={10} /> {opening ? "Opening…" : "Open session on branch"}
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-xs text-[10px]">
+              Open a session on {headRefName}, in a new worktree if none has it
             </TooltipContent>
           </Tooltip>
         )}

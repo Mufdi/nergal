@@ -412,6 +412,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::Covered("branch.open-session"),
     ),
     ("delete_local_branch", Coverage::Covered("branch.delete")),
+    (
+        "open_pr_branch_session",
+        Coverage::NotAgentFacing("PR viewer button"),
+    ),
     ("list_directory", Coverage::Covered("file.list")),
     (
         "resolve_terminal_path",

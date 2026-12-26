@@ -1,0 +1,34 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "session-continuity, worktree-removal, agent-control",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-723",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 5,
+    "verdict": "REVISE"
+  },
+  "interview_answers": {
+    "branch_rule": "Each branch goes through the same rule as deleting a session: kept when it holds unshared work; when deleted, its SHA is recorded. Reuse that path, no second rule.",
+    "dialog_names_loss": "The dialog names the worktrees with uncommitted changes and the branches that would be deleted.",
+    "enter": "Enter does not confirm the dialog when work would be lost."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26",
+      "type": "iprev-cap",
+      "note": "Round 5 left one medium (one spec sentence wider than the mechanism). Lead applied the reviewer's own wording; no design change, no extra round. User away; reported at the end."
+    },
+    {
+      "ts": "2026-12-26",
+      "type": "validated",
+      "note": "openspec validate and plan-gate PASS after the last edit"
+    }
+  ]
+}

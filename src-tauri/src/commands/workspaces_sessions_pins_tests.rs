@@ -138,10 +138,19 @@ fn creating_a_session_refreshes_the_note_watch() {
         Vec::new(),
     )
     .unwrap();
+    let mut from_pr = second.clone();
+    from_pr.id = "hookws-pr".into();
+    from_pr.worktree_branch = Some("feature/login".into());
+    let folder = repo.join(".worktrees/nergal/pr");
+    crate::commands::finish_branch_session(&w.db, &repo, &folder, from_pr).unwrap();
 
     assert_eq!(
         *runs.lock().unwrap(),
-        vec![(first.id, true), (second.id, true)],
+        vec![
+            (first.id, true),
+            (second.id, true),
+            ("hookws-pr".into(), true)
+        ],
         "one refresh per stored session, run without the database lock"
     );
 }

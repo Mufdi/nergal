@@ -35,8 +35,8 @@
 
 - [x] 7.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check` (in this batch, through the worktree cargo wrapper)
 - [x] 7.2 `npx tsc --noEmit` and `pnpm test`
-- [ ] 7.3 Walk W1: each of the four corners with 1 toast and 1 request: nothing covers the other or the top bar window buttons
-- [ ] 7.4 Walk W2: with Settings open, click a toast and its close button: Settings stays open and the next Tab stays in the dialog
+- [x] 7.3 Walk W1: each of the four corners with 1 toast and 1 request: nothing covers the other or the top bar window buttons
+- [x] 7.4 Walk W2: with Settings open, click a toast and its close button: Settings stays open and the next Tab stays in the dialog
 - [ ] 7.5 Walk W3: with a docked Browser page, the notices use the browser corner and are fully visible
-- [ ] 7.6 Walk W4: in a short window with a request in edit mode and 5 toasts, in a bottom and in a top corner: the card stays whole, the toasts scroll, the newest toast is fully visible and the preset menu is not cut
-- [ ] 7.7 Walk W5: F6 reaches the toasts and returns to the terminal from a top corner
+- [x] 7.6 Walk W4: in a short window with a request in edit mode and 5 toasts, in a bottom and in a top corner: the card stays whole, the toasts scroll, the newest toast is fully visible and the preset menu is not cut
+- [x] 7.7 Walk W5: F6 reaches the toasts and returns to the terminal from a top corner

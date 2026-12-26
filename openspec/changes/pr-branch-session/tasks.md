@@ -104,7 +104,7 @@
 
 - [x] 21.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 21.2 `npx tsc --noEmit` and `pnpm vitest run`
-- [ ] 21.3 Walk: with a PR whose branch has no worktree, click the button. The session opens, the PR stays visible and "Apply with Agent" is enabled.
-- [ ] 21.4 Walk: open a file tab in an existing idle session on a PR branch, hide its panel, restart, and click the button from another session. The panel opens on that PR and the tab is still there.
-- [ ] 21.6 Walk: open a PR that changes `.claude/settings.json`. The dialog names the file; Cancel leaves no worktree.
-- [ ] 21.5 Walk: click the button in the full view and type a draft while it opens. The full view closes, the right panel shows the PR with that draft, and typing reaches the terminal of the new session.
+- [x] 21.3 Walk: with a PR whose branch has no worktree, click the button. The session opens, the PR stays visible and "Apply with Agent" is enabled.
+- [x] 21.4 Walk: hide the panel of an existing session on a PR branch, restart, and click the button from another session. The same session opens with its panel on that PR, and no second worktree is created. (A file tab that stays is covered by the test of its scenario: Nergal does not restore file tabs after a restart.)
+- [x] 21.6 Walk: open a PR that changes `.claude/settings.json`. The dialog names the file; Cancel leaves no worktree.
+- [x] 21.5 Walk: click the button in the full view and type a draft while it opens. The full view closes, the right panel shows the PR with that draft, and typing reaches the terminal of the new session.

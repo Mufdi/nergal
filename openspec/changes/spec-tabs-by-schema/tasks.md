@@ -38,6 +38,6 @@
 
 - [x] 8.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [x] 8.2 `npx tsc --noEmit` and `pnpm test`
-- [ ] 8.3 Walk W1: in the running app, open the archived `2026-12-22-base-ui-toasts`. The tabs read Proposal, Specs, Plan, Tasks, and Plan has its own icon
-- [ ] 8.4 Walk W2: open an archived spec-driven-impl change with design and implementation. The tabs read Proposal, Design, Implementation, Tasks, Specs
-- [ ] 8.5 Walk W3: with the panel focused, `Shift+←/→` cycles the W1 tabs in the displayed order and wraps (WebKitGTK keys)
+- [x] 8.3 Walk W1: in the running app, open the archived `2026-12-22-base-ui-toasts`. The tabs read Proposal, Specs, Plan, Tasks, and Plan has its own icon
+- [x] 8.4 Walk W2: open an archived spec-driven-impl change with design and implementation. The tabs read Proposal, Design, Implementation, Tasks, Specs
+- [x] 8.5 Walk W3: with the panel focused, `Shift+←/→` cycles the W1 tabs in the displayed order and wraps (WebKitGTK keys)

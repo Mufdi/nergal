@@ -60,3 +60,7 @@
 - Adversarial: 2 important and 4 nits. Fixed: an open on a session that is being deleted, Backspace on a draft button, the unreachable completed branch, the fetch error behind a server notice, the tooltip. Accepted: a worktree folder moved by hand loses its registration, as in the Branches list.
 - Security: 2 important and 2 nits. Both important ones are closed by asking before a branch that changes `.claude`, `.mcp.json` or a relative hooks folder is checked out. The reviewer left the choice between a question and a tooltip to the user, who was away; the question was built as the safer option, and the user can overrule it. Nits accepted: a tip newer than the head that the viewer showed, and invisible characters in a displayed name.
 - Ruling: `pr_branch_tests.rs` was relocked. The new request field and result type changed its three calls and one helper; no assertion changed.
+
+## Walk ruling for 21.4
+
+The first text of task 21.4 expected a file tab to survive an app restart. Nergal never restores file tabs after a restart, with or without this change, so the step could not pass. The walk confirmed the rest: the same session opened, its panel showed PR #12 and no second worktree appeared. The scenario itself has no restart, and its test covers the kept tab.

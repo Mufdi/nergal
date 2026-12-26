@@ -4,6 +4,6 @@
 d7078a0e351e6421c4b2b84708279c29156e01e4  src/test/agentPickerWorld.tsx
 988bfbdde22a7abe76e3d99d35cd215a2006a679  src/test/agentPickerBackend.ts
 0a9948b3fa7dbd0b473838fc64c2724c7ed0335e  src-tauri/src/obsidian/pinned_notes_watcher_tests.rs
-0217018f565be5511b3a7fdb5590bf074316b628  src-tauri/src/commands/workspaces_sessions_pins_tests.rs
+9b9ee3c1e045ee3b73b77881e7221d96f6df0807  src-tauri/src/commands/workspaces_sessions_pins_tests.rs
 071091a4d7d7a4b47fee9df737f4da9c5346c9d0  src/stores/pinnedNoteToasts.test.ts
 b4cce3c1ffc83fd05543c87feaa434e801a8ee1e  src/components/session/AgentPickerReview.test.tsx

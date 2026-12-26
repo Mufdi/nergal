@@ -48,6 +48,6 @@
 
 - [x] 8.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check` (in this batch, through the worktree cargo wrapper)
 - [x] 8.2 `npx tsc --noEmit` and `pnpm test`
-- [ ] 8.3 Walk W1 (isolated profile): archive a workspace with a running agent, restore it, and resume the session in the same conversation
-- [ ] 8.4 Walk W2: the archive button and the "Archived" section look right at minimum sidebar width, and arrows plus Enter restore
-- [ ] 8.5 Walk W3: restart the app with one archived workspace: it stays archived and no tab of it returns
+- [x] 8.3 Walk W1 (isolated profile): archive a workspace with a running agent, restore it, and resume the session in the same conversation
+- [x] 8.4 Walk W2: the archive button and the "Archived" section look right at minimum sidebar width, and arrows plus Enter restore
+- [x] 8.5 Walk W3: restart the app with one archived workspace: it stays archived and no tab of it returns

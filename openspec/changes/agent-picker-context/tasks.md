@@ -62,9 +62,9 @@ One builder does all groups, in order. The builder needs cargo.
 
 - [x] 11.1 `npx tsc --noEmit` and `pnpm test` pass; component tests use Testing Library (`docs/conventions.md` "Component tests")
 - [x] 11.2 `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo clippy -- -D warnings` and `rtk proxy cargo fmt --check` pass in `src-tauri`
-- [ ] 11.3 Walk (WebKitGTK, isolated profile): `↓`/`↑` through every row with one environment shell added; click each search and type; `Shift+Tab` to a remove button keeps the focus there; remove with `Enter` and keep navigating
+- [x] 11.3 Walk (WebKitGTK, isolated profile): `↓`/`↑` through every row with one environment shell added; click each search and type; `Shift+Tab` to a remove button keeps the focus there; remove with `Enter` and keep navigating
 - [ ] 11.4 Walk: `Escape` closes an open list and leaves the picker open; the result lists are fully visible at the bottom of the picker
 - [ ] 11.5 Walk: create with one default pin, one picked note and one issue on Claude Code; the first answer knows all three, no turn starts alone, the terminal has the focus, the tab chip shows the issue and both note tabs exist
 - [ ] 11.6 Walk: the same on Codex; exactly one turn starts and carries all three; the issue's state in Linear is unchanged
-- [ ] 11.7 Walk: with two running sessions sharing a default pin and one stopped, editing the note offers exactly two re-injections, each naming its session
-- [ ] 11.8 Walk: the default-pins setting still searches, adds and removes notes with the keyboard
+- [x] 11.7 Walk: with two running sessions sharing a default pin and one stopped, editing the note offers exactly two re-injections, each naming its session
+- [x] 11.8 Walk: the default-pins setting still searches, adds and removes notes with the keyboard

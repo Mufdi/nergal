@@ -117,3 +117,7 @@ Whole Rust suite after round 1: 5050 + 3 passed, 0 failed, 6 ignored. Production
 ## Merge ruling
 
 The locked helper `src/test/agentPickerBackend.ts` now answers `get_archived_workspaces` with an empty list, as the real command does (FRI-771 mounts that list in the sidebar). No assertion changed; the file is relocked.
+
+## Ruling for the session opened from a pull request
+
+The walk found that a session opened from a pull request got no offer when one of its notes changed: it was registered with the note watcher before its row was stored, so the watcher did not know it. The registration now runs after the row is stored. The locked `workspaces_sessions_pins_tests.rs` gained the same check for that kind of session; no earlier assertion changed, and the file is relocked.

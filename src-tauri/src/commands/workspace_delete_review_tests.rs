@@ -127,7 +127,7 @@ fn publish(fx: &Fixture, branch: &str, sha: &str) {
 
 /// The deletion with nothing accepted.
 fn delete(fx: &Fixture) -> Result<Vec<CleanupNotice>, DeleteError> {
-    let gathered = gather(&fx.db, "W", &fx.root.join("no-obsidian.toml")).unwrap();
+    let gathered = gather(&fx.db, "W").unwrap();
     let removed = remove(gathered, &[], &fx.root.join("deleted-branches.log"));
     finish(&fx.db, &fx.agents, &Effects, removed)
 }

@@ -106,3 +106,7 @@ impl Database {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "obsidian_columns_tests.rs"]
+mod columns_tests;

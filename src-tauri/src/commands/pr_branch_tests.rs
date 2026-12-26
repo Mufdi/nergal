@@ -907,7 +907,7 @@ fn deleting_the_workspace_keeps_the_branch() {
     let (login_sha, done_sha) = (fx.sha_of("feat/login"), fx.sha_of("feat/done"));
 
     let preview = workspace_delete::preview(&fx.db, WS).unwrap();
-    let gathered = workspace_delete::gather(&fx.db, WS, &fx.root.join("no-obsidian.toml")).unwrap();
+    let gathered = workspace_delete::gather(&fx.db, WS).unwrap();
     let removed = workspace_delete::remove(gathered, &[], &fx.root.join("deleted.log"));
     workspace_delete::finish(
         &fx.db,

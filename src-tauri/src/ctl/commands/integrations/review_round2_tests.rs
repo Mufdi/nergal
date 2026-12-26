@@ -51,13 +51,13 @@ async fn a_null_vault_root_does_not_unlock_the_path_fields() {
 
     let out = config_set(
         &ig,
-        json!({"vault_root": null, "session_log_path": text(&repo_file)}),
+        json!({"vault_root": null, "quick_capture_path": text(&repo_file)}),
     )
     .await;
 
     assert!(["no_vault", "path_denied"].contains(&reason(&out)), "{out}");
     let after = stored(&ig).unwrap();
-    assert_eq!(after.session_log_path, None);
+    assert_eq!(after.quick_capture_path, None);
     assert_eq!(after.vault_root.as_deref(), Some(text(&vault).as_str()));
 }
 
@@ -89,9 +89,7 @@ async fn a_null_vault_root_alone_clears_the_root() {
 async fn a_relative_note_or_folder_path_is_refused() {
     let (ig, _vault) = world_with(FREE);
     let cases = [
-        ("session_log_path", "proj/log.md"),
-        ("quick_capture_path", "Inbox.md"),
-        ("moc_path", "MOCs"),
+        ("quick_capture_path", "proj/inbox.md"),
         ("templates_path", "Templates"),
     ];
 
@@ -105,23 +103,21 @@ async fn a_relative_note_or_folder_path_is_refused() {
         );
     }
     let after = stored(&ig).unwrap();
-    assert_eq!(after.session_log_path, None);
     assert_eq!(after.quick_capture_path, None);
-    assert_eq!(after.moc_path, None);
     assert_eq!(after.templates_path, None);
 }
 
 #[tokio::test]
 async fn an_absolute_path_is_stored_as_the_canonical_path() {
     let (ig, vault) = world_with(FREE);
-    let spelled = format!("{}/./MOCs", text(&vault));
+    let spelled = format!("{}/./Templates", text(&vault));
 
-    let out = config_set(&ig, json!({"moc_path": spelled})).await;
+    let out = config_set(&ig, json!({"templates_path": spelled})).await;
 
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(
-        stored(&ig).unwrap().moc_path.as_deref(),
-        Some(text(&vault.join("MOCs")).as_str())
+        stored(&ig).unwrap().templates_path.as_deref(),
+        Some(text(&vault.join("Templates")).as_str())
     );
 }
 
@@ -252,11 +248,11 @@ async fn agent_config_inside_the_vault_is_not_a_config_note_field() {
     let (ig, vault) = world_with(FREE);
 
     for name in AGENT_FILES {
-        let out = config_set(&ig, json!({"session_log_path": text(&vault.join(name))})).await;
+        let out = config_set(&ig, json!({"quick_capture_path": text(&vault.join(name))})).await;
 
         assert_eq!(reason(&out), "path_denied", "{name}: {out}");
     }
-    assert_eq!(stored(&ig).unwrap().session_log_path, None);
+    assert_eq!(stored(&ig).unwrap().quick_capture_path, None);
 }
 
 #[tokio::test]

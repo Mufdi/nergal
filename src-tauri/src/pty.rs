@@ -4963,3 +4963,7 @@ mod theme_palette_tests;
 #[cfg(test)]
 #[path = "pty_search_core_tests.rs"]
 mod search_core_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pty_compose_stop_tests.rs"]
+mod compose_stop_tests;

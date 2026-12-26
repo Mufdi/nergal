@@ -1176,6 +1176,9 @@ pub(crate) fn write_footer(
     );
 }
 
+/// Drops the per-session state the daemon caches, at session end.
+pub(crate) fn release_session_caches(_csid: &str) {}
+
 /// Session obsidian finalization: write the #2 log footer and, if the moc
 /// channel is set, snapshot the session (detached runner, or inline when the
 /// startup probe found bg processing unavailable). Deduped so the SessionEnd
@@ -3428,3 +3431,7 @@ mod browser_revoke_ver7_tests;
 #[cfg(test)]
 #[path = "plan_review_tests.rs"]
 mod plan_review_tests;
+
+#[cfg(test)]
+#[path = "server_release_caches_tests.rs"]
+mod release_caches_tests;

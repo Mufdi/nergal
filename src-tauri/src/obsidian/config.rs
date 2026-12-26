@@ -278,7 +278,6 @@ mod tests {
     #[test]
     fn defaults_match_schema() {
         let d = ObsidianConfig::defaults();
-        assert!(!d.backlinks_enabled);
         assert!(d.render_wikilinks);
         assert!(d.vault_root.is_none());
     }
@@ -287,14 +286,14 @@ mod tests {
     fn toml_override_replaces_only_present_fields() {
         let base = ObsidianConfig {
             vault_root: Some("/from/db".into()),
-            session_log_path: Some("/db/log.md".into()),
+            quick_capture_path: Some("/db/inbox.md".into()),
             ..ObsidianConfig::defaults()
         };
         let tmp = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(tmp.path(), r#"vault_root = "/from/toml""#).unwrap();
         let merged = apply_toml_override(base, tmp.path());
         assert_eq!(merged.vault_root.as_deref(), Some("/from/toml"));
-        assert_eq!(merged.session_log_path.as_deref(), Some("/db/log.md"));
+        assert_eq!(merged.quick_capture_path.as_deref(), Some("/db/inbox.md"));
     }
 
     #[test]
@@ -339,15 +338,11 @@ mod tests {
     fn normalize_file_channels_only_touches_file_paths() {
         let mut cfg = ObsidianConfig {
             quick_capture_path: Some("/vault/Inbox".into()),
-            session_log_path: Some("/vault/log".into()),
-            moc_path: Some("/vault/MOCs".into()),
             templates_path: Some("/vault/Templates".into()),
             ..ObsidianConfig::defaults()
         };
         normalize_file_channels(&mut cfg);
         assert_eq!(cfg.quick_capture_path.as_deref(), Some("/vault/Inbox.md"));
-        assert_eq!(cfg.session_log_path.as_deref(), Some("/vault/log.md"));
-        assert_eq!(cfg.moc_path.as_deref(), Some("/vault/MOCs"));
         assert_eq!(cfg.templates_path.as_deref(), Some("/vault/Templates"));
     }
 
@@ -469,5 +464,22 @@ mod tests {
         std::fs::write(tmp.path(), "this is not = valid toml [[[").unwrap();
         let merged = apply_toml_override(base, tmp.path());
         assert_eq!(merged.vault_root.as_deref(), Some("/from/db"));
+    }
+
+    #[test]
+    fn an_old_override_file_still_loads() {
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            tmp.path(),
+            "vault_root = \"/srv/notes\"\n\
+             session_log_path = \"/srv/notes/log.md\"\n\
+             moc_path = \"/srv/notes/MOCs\"\n\
+             backlinks_enabled = true\n",
+        )
+        .unwrap();
+
+        let resolved = resolve_with("W1", |_| Ok(None), tmp.path()).unwrap();
+
+        assert_eq!(resolved.vault_root.as_deref(), Some("/srv/notes"));
     }
 }

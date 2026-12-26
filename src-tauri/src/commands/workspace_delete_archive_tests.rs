@@ -52,7 +52,7 @@ fn delete_of_an_archived_workspace_is_refused() {
     }
     let agents = AgentRuntimeState::bootstrap().unwrap();
 
-    let result = gather(&db, "w1", &root.join("no-obsidian.toml")).and_then(|gathered| {
+    let result = gather(&db, "w1").and_then(|gathered| {
         let removed = remove(gathered, &[], &root.join("deleted-branches.log"));
         finish(&db, &agents, &Effects, removed)
     });

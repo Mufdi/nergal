@@ -231,6 +231,9 @@ mod vault_tests;
 mod obsidian_tests;
 
 #[cfg(test)]
+mod obsidian_retired_tests;
+
+#[cfg(test)]
 mod crosssession_tests;
 
 #[cfg(test)]

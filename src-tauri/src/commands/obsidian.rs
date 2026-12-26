@@ -191,6 +191,16 @@ fn find_donor_cfg(
     Ok(None)
 }
 
+/// Stores the shared vault of a sibling for a workspace with no settings of its own. Returns
+/// whether it stored a row.
+pub(crate) fn inherit_vault_config(
+    _db: &crate::db::Database,
+    _workspace_id: &str,
+    _override_path: &std::path::Path,
+) -> Result<bool, String> {
+    Ok(false)
+}
+
 fn project_index_for(vault_root: &str, workspace_name: &str) -> String {
     let slug = workspace_name
         .chars()
@@ -635,3 +645,7 @@ mod vault_read_tests {
         assert!(resolve_note_in_vault(dir.path(), "Nonexistent").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "obsidian_inherit_tests.rs"]
+mod inherit_tests;

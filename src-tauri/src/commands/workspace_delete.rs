@@ -394,3 +394,7 @@ mod round1_tests;
 #[cfg(test)]
 #[path = "workspace_delete_archive_tests.rs"]
 mod archive_tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_notes_tests.rs"]
+mod notes_tests;

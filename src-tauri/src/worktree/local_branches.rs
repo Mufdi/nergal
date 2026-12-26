@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use super::{CommitEntry, branch_mid_operation, git, remove_worktree};
+use super::{
+    CommitEntry, branch_mid_operation, dir_mid_operation, git, mid_operation_where, remove_worktree,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchCandidate {
@@ -270,7 +272,7 @@ pub enum BranchUsage {
     MissingWorktree { paths: Vec<PathBuf> },
 }
 
-fn path_is_gone(path: &Path) -> bool {
+pub(crate) fn path_is_gone(path: &Path) -> bool {
     matches!(
         std::fs::symlink_metadata(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound
@@ -310,36 +312,114 @@ pub fn clear_missing_worktrees(repo: &Path, branch: &str) -> Result<Vec<PathBuf>
         if !path_is_gone(&entry.path) {
             continue;
         }
-        let output = git()
-            .args(["worktree", "remove", "--force"])
-            .arg(&entry.path)
-            .current_dir(repo)
-            .output()
-            .context("failed to execute git worktree remove")?;
-        if !output.status.success() {
-            bail!(
-                "git worktree remove failed for {}: {}",
-                entry.path.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
+        remove_registration(repo, &entry.path)?;
         removed.push(entry.path);
     }
     Ok(removed)
 }
 
+/// A locked worktree may sit on a disk that is not mounted, so it counts without its folder.
+pub(crate) fn worktree_counts(path: &Path, locked: bool) -> bool {
+    locked || !path_is_gone(path)
+}
+
+fn registered_path(admin: &Path) -> Option<PathBuf> {
+    let pointer = std::fs::read_to_string(admin.join("gitdir")).ok()?;
+    admin.join(pointer.trim()).parent().map(Path::to_path_buf)
+}
+
+fn admin_counts(admin: &Path) -> bool {
+    registered_path(admin).is_none_or(|path| worktree_counts(&path, admin.join("locked").exists()))
+}
+
+pub(crate) fn branch_mid_operation_counting(repo: &Path, branch: &str) -> bool {
+    mid_operation_where(repo, branch, admin_counts)
+}
+
+#[derive(Debug)]
+pub(crate) struct DeadRegistration {
+    pub path: PathBuf,
+    /// The detached head of an unfinished rebase or bisect, which removing it loses.
+    pub operation_head: Option<String>,
+}
+
+/// Registrations without folder or lock that are on `branch` or hold its rebase or bisect.
+pub(crate) fn dead_registrations(repo: &Path, branch: &str) -> Result<Vec<DeadRegistration>> {
+    let output = git()
+        .args(["rev-parse", "--git-common-dir"])
+        .current_dir(repo)
+        .output()
+        .context("failed to execute git rev-parse")?;
+    if !output.status.success() {
+        bail!(
+            "git rev-parse failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let common = repo.join(String::from_utf8_lossy(&output.stdout).trim());
+    let admins = match std::fs::read_dir(common.join("worktrees")) {
+        Ok(admins) => admins,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e).context("failed to read the worktree registrations"),
+    };
+    let on_branch = format!("ref: refs/heads/{branch}");
+    let mut dead = Vec::new();
+    for admin in admins {
+        let admin = admin
+            .context("failed to read a worktree registration")?
+            .path();
+        if admin_counts(&admin) {
+            continue;
+        }
+        let Some(path) = registered_path(&admin) else {
+            continue;
+        };
+        let head = std::fs::read_to_string(admin.join("HEAD"))
+            .map(|s| s.trim().to_string())
+            .ok();
+        let mid_operation = dir_mid_operation(&admin, branch);
+        if mid_operation || head.as_deref() == Some(on_branch.as_str()) {
+            dead.push(DeadRegistration {
+                path,
+                operation_head: head.filter(|_| mid_operation),
+            });
+        }
+    }
+    Ok(dead)
+}
+
+pub(crate) fn remove_registration(repo: &Path, path: &Path) -> Result<()> {
+    let output = git()
+        .args(["worktree", "remove", "--force"])
+        .arg(path)
+        .current_dir(repo)
+        .output()
+        .context("failed to execute git worktree remove")?;
+    if !output.status.success() {
+        bail!(
+            "git worktree remove failed for {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
 // The short branch name makes git attach the worktree to the branch; a full
 // `refs/heads/...` ref would detach HEAD and lose later commits on delete.
 pub fn add_worktree_for_branch(repo: &Path, slug: &str) -> Result<PathBuf> {
-    let path = repo.join(".worktrees").join("nergal").join(slug);
+    add_worktree_in_folder(repo, slug, &format!("nergal/{slug}"))
+}
+
+pub(crate) fn add_worktree_in_folder(repo: &Path, folder: &str, branch: &str) -> Result<PathBuf> {
+    let path = repo.join(".worktrees").join("nergal").join(folder);
     if std::fs::symlink_metadata(&path).is_ok() {
         bail!("{} already exists", path.display());
     }
-    let branch = format!("nergal/{slug}");
     let output = git()
         .args(["worktree", "add"])
         .arg(&path)
-        .arg(&branch)
+        .arg(branch)
         .current_dir(repo)
         .output()
         .context("failed to execute git worktree add")?;

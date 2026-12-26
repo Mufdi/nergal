@@ -557,6 +557,7 @@ pub(crate) fn kept_message(branch: &str, reason: &KeptReason) -> String {
             path.display()
         ),
         KeptReason::Moved => format!("Branch {branch} kept: it changed while being deleted"),
+        KeptReason::NotCreatedByNergal => crate::worktree::not_created_by_nergal(branch),
     }
 }
 

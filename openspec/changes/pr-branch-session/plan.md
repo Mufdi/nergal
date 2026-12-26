@@ -8,7 +8,7 @@
 
 **D2. Where the branch is checked out comes from git, not from the sessions table.** The recorded branch goes stale when the agent switches branches (`src-tauri/src/commands/git.rs:172-176`).
 
-**D3. Branches outside `nergal/` are marked in git config, `branch.<name>.nergalKeep=true`.** The guard is one arm inside `drop_branch` plus one check in `delete_branch`. `git branch -m` carries the key.
+**D3. Branches outside `nergal/` are marked in git config, `branch.<name>.nergalKeep=true`.** The guard is one arm inside `droppable_tip`, the decision that the drop and the delete preview share, plus one check in `delete_branch`. `git branch -m` carries the key.
 - Lost: a column in `sessions`. It needs a migration and a parameter at each delete path.
 - Lost: "never delete outside `nergal/`". A renamed session branch would change behavior today (`src-tauri/src/commands/git.rs:369-383`).
 
@@ -44,11 +44,11 @@ Backend:
 - `branch_usage` also reports a rebase or bisect as in use (`src-tauri/src/worktree/local_branches.rs:280-302`). `clear_missing_worktrees` drops registrations of deleted folders (`src-tauri/src/worktree/local_branches.rs:304-329`).
 - `validate_ref` mirrors `git check-ref-format`, including a leading `-` (`src-tauri/src/ctl/commands/refs.rs:12-41`).
 - `GhBin::with_deadline` bounds a `gh` call (`src-tauri/src/worktree.rs:226`). `run_limited_with` kills a process group after a limit and is `pub(super)` in `worktree::reclaim` (`src-tauri/src/worktree/reclaim.rs:364-371`). `GhBin` has a non-Linux fallback without a limit (`src-tauri/src/worktree.rs:301-309`).
-- `push` sends `origin <branch>` (`src-tauri/src/worktree.rs:1578-1583`), so `origin` is the remote of this flow.
-- `drop_branch` applies `RequireSafe` at one place (`src-tauri/src/worktree.rs:812-816`). `delete_local_branch` uses `Unconditional` on `nergal/*` only.
-- `delete_branch` runs `git branch -D` (`src-tauri/src/worktree.rs:575-588`). Workspace delete (`src-tauri/src/commands/workspaces_sessions.rs:525`) and merge cleanup (`src-tauri/src/commands/workspaces_sessions.rs:1156`) call it.
-- `kept_message` maps each `KeptReason` (`src-tauri/src/commands/workspaces_sessions.rs:704`).
-- Every Tauri command needs a coverage row (`src-tauri/src/ctl/coverage.rs:407` is the sibling).
+- `push` sends `origin <branch>` (`push`, `src-tauri/src/worktree.rs:1624` before this change), so `origin` is the remote of this flow.
+- `droppable_tip` applies `RequireSafe` at one place, and `drop_branch` and `workspace_delete::preview` share it (`src-tauri/src/worktree.rs:795-820`, before this change). `delete_local_branch` uses `Unconditional` on `nergal/*` only.
+- `delete_branch` runs `git branch -D` (`src-tauri/src/worktree.rs:575-588`, before this change). Only the merge cleanup calls it (`src-tauri/src/commands/workspaces_sessions.rs:1006`). Workspace delete goes through `notices_after_removal` and `drop_session_branch` (`src-tauri/src/commands/workspace_delete.rs`).
+- `kept_message` maps each `KeptReason` (`src-tauri/src/commands/workspaces_sessions.rs:541`).
+- Every Tauri command needs a coverage row (`src-tauri/src/ctl/coverage.rs:411` is the sibling).
 - `git worktree add` with a failing `post-checkout` hook exits 1 and leaves the folder and the registration. A `config.lock` file makes `git config` fail. `merge-base --is-ancestor` with an unknown commit exits 128. Probed with git 2.34 on 2026-12-26.
 - `delete_branch_if_at` deletes a ref only at the given commit (`src-tauri/src/worktree.rs:758`).
 - `get_session_git_info` falls back to the recorded branch when the read fails, also for a deleted folder (`src-tauri/src/commands/git.rs:172-176`).
@@ -78,7 +78,7 @@ Frontend:
    - Create with `branch --no-track`, then set `branch.<b>.remote` and `.merge`; `--track` fails on single-branch clones.
    - Fast-forward with `update-ref <ref> <new> <old>` while the branch is free. Ancestry is `merge-base --is-ancestor`; any exit other than 0 or 1 is an error, except for the head-commit check, where every non-zero exit means "not on origin".
    - Non-Linux: plain `output()`, as `GhBin` does.
-3. `src-tauri/src/worktree.rs`: `KeptReason` for a marked branch in the `RequireSafe` arm; `delete_branch` returns an error for it. Message: `Branch <b> kept: Nergal did not create it`.
+3. `src-tauri/src/worktree.rs`: `KeptReason` for a marked branch in the `RequireSafe` arm of `droppable_tip`, ahead of the unshared check; `delete_branch` returns an error for it. Message: `Branch <b> kept: Nergal did not create it`.
    - Risk: an unreadable config reads as unmarked. Mitigation: only git's exit 1 (key absent) means unmarked.
 4. `src-tauri/src/commands/pr_branch.rs` (new): the core takes `&SharedDb`, a `&GhBin` with its deadline and the fetch limit, so tests stub `gh` and hang the fetch through `remote.origin.uploadpack`. The command is `async` with `blocking`. Register in `src-tauri/src/lib.rs`; coverage row `NotAgentFacing("PR viewer button")`.
    - One mutex per repository and branch spans the request, so 2 fetches of one ref never collide. Network never runs under `branch_repo_lock`.
@@ -89,6 +89,7 @@ Frontend:
      3. A checkout without session: the "checked out in" error.
      4. A recorded session elsewhere: the "another branch" error.
    - **Checks** under the repo lock, after resolve: the target folder does not exist and no other branch is registered there (never a second name); `headRefOid` is a commit id and an ancestor of the fetched tip (unknown after the fetch fails this too); local and fetched tip have not diverged.
+   - **Launch files**, after the refusals and before the writes: `launch_files` (`src-tauri/src/worktree/remote_branch.rs`) runs `diff-tree` from the merge base with the main checkout's `HEAD` over `.claude`, `.mcp.json` and a relative `core.hooksPath`. A hit returns the files and the commit; the viewer asks and calls again with that commit. Probed with git 2.34: `worktree add` runs `post-index-change` and `reference-transaction` of the branch when the hooks path is relative.
    - **Writes**, in order: the `nergalKeep` mark (non-`nergal/` only), branch create or fast-forward and missing upstream, clear the dead registrations of this branch, worktree add, `finish_branch_session`.
    - A dead registration of this branch is a non-counting entry that is on the branch or holds its rebase or bisect state. Clear each with `git worktree remove --force`; no global prune. The occupied-folder check ignores them. An unfinished rebase loses its detached head; the branch does not move, and the commits stay until `git gc`. Log that head.
    - **Undo**, newest first, only for writes of this request: `remove_worktree`; a created branch with `delete_branch_if_at`; a moved one with `update-ref <ref> <old> <new>`; unset the keys it set. A cleared dead registration is not restored. Failed undo steps are appended as `Could not undo: <items>.`
@@ -100,6 +101,6 @@ Frontend:
 
 ## Builder coordination
 
-- FRI-723 (`workspace-delete-keeps-work`, planned, not built at `fbe329e8`) moves the decision of `drop_branch` into its own function and replaces the `delete_branch` call of workspace delete. The `nergalKeep` arm goes inside that shared decision, so its preview lists no kept branch. Whichever merges second rebases step 3 and keeps the assertions of "Deleting the workspace keeps the branch" on the surviving path.
+- FRI-723 (`workspace-delete-keeps-work`) is built under this change. The `nergalKeep` arm sits in the shared decision, so the delete preview lists no kept branch.
 - Rust steps 1 to 4 and frontend step 5 can run in parallel; step 5 also touches `commands/git.rs`.
 - Known limits: a prompt applied before the new agent is ready lands in the shell, as for any session today. An already checked-out branch is matched by name, without the head-commit check, as the owner match does today.

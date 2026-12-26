@@ -686,6 +686,7 @@ pub fn run() {
             commands::get_commit_file_diff,
             commands::open_branch_session,
             commands::delete_local_branch,
+            commands::open_pr_branch_session,
             commands::list_directory,
             commands::resolve_terminal_path,
             commands::search_files,

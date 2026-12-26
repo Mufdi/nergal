@@ -9,6 +9,7 @@ Linear: FRI-762
 - With no owner session, the PR viewer shows "Open session on branch" next to "Apply with Agent".
 - The button creates a worktree on the PR branch and fetches the branch first. It opens the session and makes it active.
 - A branch that is already checked out leads to its session, or to an explanation.
+- A branch that changes agent configuration or git hooks asks before it is checked out.
 - A failed open leaves the repository and the sessions as they were.
 - A deleted worktree folder does not count as a checkout or as an owner session.
 - From the PR full view, a successful open closes the full view and shows the PR in the right panel. Saved annotations and the open draft stay.
@@ -38,6 +39,7 @@ Chosen in planning, as the option that loses nothing; the user can overrule them
 - **A full view closes before the session changes.** No session is switched behind it.
 - **A session with a deleted folder is not touched.** The message asks the user to delete it.
 - **A local branch that is only behind is fast-forwarded; a diverged one is refused.** No commit is lost, and no unrelated branch is checked out.
+- **Files that run on their own are confirmed first.** Git hooks and the agent's configuration come from the branch and run without another question. Added after the security review.
 - **Nergal keeps branches outside `nergal/`.** The user created them, and cleanup after a merge deletes branches by force.
 
 ## Capabilities

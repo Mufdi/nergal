@@ -167,11 +167,16 @@ pub(crate) fn get_session_git_info_blocking(
         // switches a branch inside the worktree, `worktree_branch` goes stale and
         // the status bar / git panel keep showing the old branch (BUG-04). Fall
         // back to the cached name only if the live read fails.
-        let branch = crate::worktree::current_branch(wt_path).unwrap_or_else(|_| {
-            worktree_branch_fallback
-                .clone()
-                .unwrap_or_else(|| "unknown".into())
-        });
+        // A deleted folder has no branch: the recorded one would claim a checkout that is gone.
+        let branch = if crate::worktree::local_branches::path_is_gone(wt_path) {
+            "unknown".into()
+        } else {
+            crate::worktree::current_branch(wt_path).unwrap_or_else(|_| {
+                worktree_branch_fallback
+                    .clone()
+                    .unwrap_or_else(|| "unknown".into())
+            })
+        };
         let dirty = crate::worktree::is_worktree_dirty(wt_path).unwrap_or(false);
         let stat = crate::worktree::diff_shortstat(std::path::Path::new(wt_path)).unwrap_or(
             crate::worktree::DiffShortstat {

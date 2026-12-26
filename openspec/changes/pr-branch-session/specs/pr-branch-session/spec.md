@@ -156,6 +156,40 @@ The system SHALL refuse a pull request from a fork, and a head branch that is no
 - **WHEN** the time limit passes
 - **THEN** the error starts with `Could not fetch feat/login from origin:` and contains `timed out`, and local `feat/login` does not exist
 
+### Requirement: Files that run on their own are confirmed first
+
+Before it creates or changes anything local, the system SHALL compare the fetched branch with the commit it shares with the main checkout. If the branch changes the agent's project configuration (the `.claude` folder, `.mcp.json`) or a hooks folder that git reads from the worktree, the system SHALL name those files and ask. Declining SHALL leave everything as it was. An answer covers one commit: a branch that moved SHALL be asked about again. Scripts that unchanged configuration calls are not detected.
+
+#### Scenario: A branch with agent configuration asks before any write
+
+- **GIVEN** `feat/login` changes `.claude/settings.json`, `.mcp.json` and `src/a.sh`
+- **WHEN** the user opens a session for its pull request
+- **THEN** the question names `.claude/settings.json` and `.mcp.json` only, and local branches, settings and worktrees are unchanged
+
+#### Scenario: A relative hooks folder of the branch asks and runs nothing
+
+- **GIVEN** the repository setting `core.hooksPath` is `./.githooks`, and the branch adds `.githooks/post-index-change`
+- **WHEN** the user opens a session for its pull request
+- **THEN** the question names `.githooks/post-index-change`, and that script has not run
+
+#### Scenario: An accepted commit opens and a newer one asks again
+
+- **GIVEN** the branch changes `.claude/settings.json` and its last commit is `C2`
+- **WHEN** the user accepts it for another commit, and then for `C2`
+- **THEN** the first answer leads to a new question for `C2`, and the second opens the session
+
+#### Scenario: A branch that changes no launch file opens without asking
+
+- **GIVEN** `core.hooksPath` is not set, and the branch changes `src/a.sh` and `.githooks/post-checkout`
+- **WHEN** the user opens a session for its pull request
+- **THEN** the session opens with no question
+
+#### Scenario: Declining the launch files opens nothing and frees the button
+
+- **GIVEN** the question is on screen
+- **WHEN** the user cancels
+- **THEN** no session opens, the active session stays, and the button can be pressed again
+
 ### Requirement: A checked-out branch is never checked out twice
 
 A branch is checked out when the main checkout or a worktree that counts is on it. For a checked-out branch the system SHALL create no worktree and SHALL NOT fetch. It SHALL return the session that runs there, preferring the active one and then the most recently updated, or explain where the branch is. A session whose folder is gone SHALL NOT be returned, deleted or recreated.

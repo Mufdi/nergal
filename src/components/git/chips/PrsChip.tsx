@@ -184,6 +184,7 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
       const target = e.target as HTMLElement | null;
       const inField = target?.tagName === "INPUT"
         || target?.tagName === "TEXTAREA"
+        || !!target?.closest?.("[data-pr-draft]")
         || !!target?.closest(".cm-editor")
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;

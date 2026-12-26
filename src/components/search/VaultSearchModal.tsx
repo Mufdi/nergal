@@ -26,6 +26,8 @@ import {
   persistTabContent,
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 const DEBOUNCE_MS = 200;
 
@@ -39,6 +41,7 @@ function displayLabel(hit: SearchHit): string {
 }
 
 export function VaultSearchModal() {
+  const { hint } = useShortcutHints();
   const isOpen = useAtomValue(searchModalOpenAtom);
   const setOpen = useSetAtom(searchModalOpenAtom);
   const query = useAtomValue(searchQueryAtom);
@@ -153,7 +156,7 @@ export function VaultSearchModal() {
     if (!tabId) {
       setToasts({
         message: "Cite in scratchpad",
-        description: "Open the scratchpad (Ctrl+Space S) and create a tab first.",
+        description: `${withHint("Open the scratchpad", hint("toggle-scratchpad"))} and create a tab first.`,
         type: "info",
       });
       return;

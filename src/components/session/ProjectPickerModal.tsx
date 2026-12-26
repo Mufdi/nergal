@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Workspace } from "@/stores/workspace";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
 
 interface Props {
   open: boolean;
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function ProjectPickerModal({ open, onOpenChange, workspaces, preselectedId, onPick }: Props) {
+  const addWorkspaceHint = useShortcutHints().hint("add-workspace");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -90,7 +92,9 @@ export function ProjectPickerModal({ open, onOpenChange, workspaces, preselected
             </button>
           ))}
           {workspaces.length === 0 && (
-            <p className="text-[11px] text-muted-foreground py-4 text-center">No projects. Add one with Ctrl+Shift+N.</p>
+            <p className="text-[11px] text-muted-foreground py-4 text-center">
+              No projects. {addWorkspaceHint ? `Add one with ${addWorkspaceHint}.` : "Add a workspace first."}
+            </p>
           )}
         </div>
         <KeyHints

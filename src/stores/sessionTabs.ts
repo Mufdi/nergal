@@ -9,12 +9,19 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { pruneSessionStateAction } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { configAtom } from "./config";
-import { chordContinuation, formatKeyParts } from "@/lib/keymap";
+import { LEADER_DEFAULT_KEYS } from "@/lib/keymap";
+import { shortcutHint, withHint } from "@/lib/shortcutHint";
 import { copyFilesBeforePrune } from "@/lib/fileWork";
 
 const SOFT_CLOSE_TTL_MS = 5_000;
 
 export const REOPEN_TAB_DEFAULT_KEYS = "ctrl+shift+t";
+
+// The registry imports this module, so the toast cannot read the binding from it.
+const UNDO_BINDINGS = [
+  { id: "leader", keys: LEADER_DEFAULT_KEYS },
+  { id: "reopen-tab", keys: REOPEN_TAB_DEFAULT_KEYS },
+];
 
 /// Live countdown of an Undo toast. It ticks itself so the toast is not replaced each second.
 /// Built with `createElement` because moving this file to .tsx would force import-path updates.
@@ -86,12 +93,6 @@ function clearTimerFor(sessionId: string): void {
   }
 }
 
-function keysLabel(keys: string): string {
-  const continuation = chordContinuation(keys);
-  if (continuation === null) return formatKeyParts(keys).join("+");
-  return `Leader ${formatKeyParts(continuation).join("+")}`;
-}
-
 function findSessionName(sessionId: string): string {
   const workspaces = appStore.get(workspacesAtom);
   for (const ws of workspaces) {
@@ -134,7 +135,7 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
 
   const sessionName = findSessionName(sessionId);
   const deadline = Date.now() + SOFT_CLOSE_TTL_MS;
-  const undoKeys = get(configAtom).keymap_overrides?.["reopen-tab"] || REOPEN_TAB_DEFAULT_KEYS;
+  const undoHint = shortcutHint("reopen-tab", UNDO_BINDINGS, get(configAtom).keymap_overrides ?? {});
   const replaced = get(pendingSessionClosesAtom).find((p) => p.sessionId === sessionId);
   if (replaced) dismissToast(replaced.toastId);
   const toastId = set(toastsAtom, {
@@ -144,7 +145,7 @@ export const softCloseSessionAction = atom(null, (get, set, sessionId: string) =
     type: "info",
     duration: null,
     action: {
-      label: `Undo (${keysLabel(undoKeys)})`,
+      label: withHint("Undo", undoHint),
       onClick: () => appStore.set(undoSessionCloseAction, sessionId),
     },
   });

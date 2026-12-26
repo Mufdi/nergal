@@ -20,6 +20,8 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 function isRepeat(e: Event): boolean {
   return (e as CustomEvent<{ repeat?: boolean } | null>).detail?.repeat === true;
@@ -30,6 +32,7 @@ interface PlanPanelProps {
 }
 
 export function PlanPanel({ path }: PlanPanelProps) {
+  const { hint } = useShortcutHints();
   const supportsPlanReview = useAtomValue(hasCapabilityAtom("PLAN_REVIEW"));
   const docs = useAtomValue(planDocumentsAtom);
   const plan = path ? (docs[path] ?? defaultPlanState) : defaultPlanState;
@@ -313,7 +316,7 @@ export function PlanPanel({ path }: PlanPanelProps) {
                   {annotationMode && <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>}
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">Toggle annotation mode (Ctrl+Shift+H)</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">{withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}</TooltipContent>
             </Tooltip>
           )}
 

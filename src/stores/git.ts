@@ -11,6 +11,7 @@ import { endPendingClosesAction } from "./sessionTabs";
 import { toastsAtom } from "./toast";
 import * as terminalService from "@/components/terminal/terminalService";
 import { invoke } from "@/lib/tauri";
+import { readShortcutHint } from "./shortcutHintSource";
 import { pruneSessionStateAction, sessionScopedMapAtom } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { copyFilesBeforePrune, saveSessionFiles } from "@/lib/fileWork";
@@ -390,9 +391,11 @@ export const transitionAfterCleanupAction = atom(
       if (current === deletedSessionId) {
         set(activeSessionIdAtom, null);
       }
+      const hint = readShortcutHint("new-session");
+      const action = hint ? `Press ${hint} to start a new session.` : "Start a new session to continue.";
       set(toastsAtom, {
         message: "Session cleaned up",
-        description: `Workspace empty. Press Ctrl+N to start a new session.${archiveSuffix}${warningSuffix}`,
+        description: `Workspace empty. ${action}${archiveSuffix}${warningSuffix}`,
         type: "success",
       });
     }

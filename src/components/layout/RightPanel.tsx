@@ -48,6 +48,8 @@ import { activeSessionFilesAtom } from "@/stores/files";
 import { TabBar } from "@/components/ui/TabBar";
 import { FolderOpen } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 const PICKER_TYPES: TabType[] = ["plan", "file", "diff", "spec", "obsidiannote"];
 
@@ -56,6 +58,7 @@ interface RightPanelProps {
 }
 
 export function RightPanel({ collapsed }: RightPanelProps) {
+  const { hint } = useShortcutHints();
   const activeTab = useAtomValue(activeTabAtom);
   const tabs = useAtomValue(activeTabsAtom);
   const [activePanelView, setActivePanelView] = useAtom(activePanelViewAtom);
@@ -215,7 +218,7 @@ export function RightPanel({ collapsed }: RightPanelProps) {
                 <FolderOpen size={12} />
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-[10px]">
-                {pickerOpen ? "Close file picker" : "Open file picker"} (Ctrl+Shift+K)
+                {withHint(pickerOpen ? "Close file picker" : "Open file picker", hint("toggle-file-picker"))}
               </TooltipContent>
             </Tooltip>
           )}

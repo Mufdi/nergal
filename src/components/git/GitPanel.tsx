@@ -41,7 +41,6 @@ import {
   Maximize2,
   Pencil,
 } from "lucide-react";
-import { Kbd } from "@/components/ui/kbd";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { sessionToWorkspaceMapAtom, workspacesAtom, type Workspace } from "@/stores/workspace";
@@ -54,6 +53,7 @@ import { ConflictsChip } from "./chips/ConflictsChip";
 import { BranchesChip } from "./chips/BranchesChip";
 import { orphanBranchCount } from "@/lib/localBranches";
 import { loadLocalBranches } from "@/stores/localBranchesLoader";
+import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 
 interface PrInfo {
   number: number;
@@ -459,8 +459,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
           >
             <Maximize2 size={10} />
             <span className="flex items-center gap-0.5">
-              <Kbd keys="ctrl+space" />
-              <Kbd keys="0" />
+              <ShortcutKbd action="expand-zen" spaced={false} />
             </span>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-[10px]">Expand to Zen mode</TooltipContent>
@@ -482,7 +481,7 @@ export function GitPanel({ sessionId }: GitPanelProps) {
               }
             >
               {completing ? <PulseDots count={1} className="mr-0.5" dotClassName="size-1" /> : null}
-              Finish merge <Kbd keys="ctrl+space" /><Kbd keys="m" className="ml-0.5" />
+              Finish merge <ShortcutKbd action="complete-merge" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-[10px]">Creates a merge commit locally. No push.</TooltipContent>
           </Tooltip>

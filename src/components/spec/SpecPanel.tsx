@@ -23,6 +23,8 @@ import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownVi
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 interface SpecEntry {
   name: string;
@@ -68,6 +70,7 @@ interface SpecPanelProps {
 }
 
 export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChange }: SpecPanelProps) {
+  const { hint } = useShortcutHints();
   const isMaster = changeName === "_master";
   const specSubTabMap = useAtomValue(specSubTabMapAtom);
   const setSpecSubTabMap = useSetAtom(specSubTabMapAtom);
@@ -502,7 +505,7 @@ export function SpecPanel({ changeName, sessionId, initialSpecPath, onDirtyChang
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-[10px]">
-                Toggle annotation mode (Ctrl+Shift+H)
+                {withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
               </TooltipContent>
             </Tooltip>
 

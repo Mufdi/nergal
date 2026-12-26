@@ -95,6 +95,8 @@ import {
 import { PulseDots } from "@/components/ui/PulseDots";
 import { SessionIndicator } from "@/components/session/SessionIndicator";
 import { EditorIcon, OpenInEditorMenu, type EditorInfo } from "@/components/layout/OpenInEditorMenu";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 interface TopBarProps {
   onOpenSettings: () => void;
@@ -202,19 +204,19 @@ function clickupPinsChipTooltip(
 
 const PANEL_BUTTONS: Record<
   PanelButtonType,
-  { label: string; shortcut: string; icon: ComponentType<{ size?: number | string; className?: string }> }
+  { label: string; actionId: string; icon: ComponentType<{ size?: number | string; className?: string }> }
 > = {
-  plan: { label: "Plan", shortcut: "Ctrl+Shift+P", icon: FileText },
-  file: { label: "Files", shortcut: "Ctrl+Space Shift+F", icon: Files },
-  diff: { label: "Diff", shortcut: "Ctrl+Shift+D", icon: GitCompareArrows },
-  spec: { label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
-  git: { label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
-  browser: { label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
-  obsidiannote: { label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
-  clickup: { label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
-  linear: { label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
-  crosssession: { label: "Cross-session", shortcut: "Ctrl+Space X", icon: MessagesSquare },
-  agentactivity: { label: "Agent activity", shortcut: "Ctrl+Space Shift+A", icon: Bot },
+  plan: { label: "Plan", actionId: "open-plan", icon: FileText },
+  file: { label: "Files", actionId: "open-files", icon: Files },
+  diff: { label: "Diff", actionId: "open-diff", icon: GitCompareArrows },
+  spec: { label: "Spec", actionId: "open-spec", icon: ClipboardList },
+  git: { label: "Git", actionId: "open-git", icon: GitBranch },
+  browser: { label: "Browser", actionId: "open-browser", icon: Globe },
+  obsidiannote: { label: "Obsidian", actionId: "open-obsidian-finder", icon: ObsidianIcon },
+  clickup: { label: "ClickUp", actionId: "open-clickup", icon: ClickUpIcon },
+  linear: { label: "Linear", actionId: "open-linear", icon: LinearIcon },
+  crosssession: { label: "Cross-session", actionId: "open-crosssession", icon: MessagesSquare },
+  agentactivity: { label: "Agent activity", actionId: "open-agent-activity", icon: Bot },
 };
 
 
@@ -225,6 +227,7 @@ const PANE_MARKER_CLASS: Record<PaneTabMarker | "none", string> = {
 };
 
 export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps) {
+  const { hint } = useShortcutHints();
   const sessionId = useAtomValue(activeSessionIdAtom);
   const paneLayout = useAtomValue(paneLayoutAtom);
   const workspace = useAtomValue(activeWorkspaceAtom);
@@ -781,7 +784,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
               >
                 {pushBusy ? <PulseDots count={1} dotClassName="size-1.5" /> : <Upload size={14} />}
               </TooltipTrigger>
-              <TooltipContent side="bottom">Push (Ctrl+Space P){activeGitInfo && activeGitInfo.ahead > 0 ? ` — +${activeGitInfo.ahead}` : ""}</TooltipContent>
+              <TooltipContent side="bottom">{withHint("Push", hint("push-session"))}{activeGitInfo && activeGitInfo.ahead > 0 ? ` — +${activeGitInfo.ahead}` : ""}</TooltipContent>
             </Tooltip>
 
             {isWorktreeSession && (
@@ -798,7 +801,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                 >
                   <Rocket size={14} />
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Ship: commit + push + PR (Ctrl+Shift+Enter)</TooltipContent>
+                <TooltipContent side="bottom">{withHint("Ship: commit + push + PR", hint("ship-session"))}</TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -827,7 +830,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                 <Icon size={14} />
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {btn.label} ({btn.shortcut})
+                {withHint(btn.label, hint(btn.actionId))}
               </TooltipContent>
             </Tooltip>
           );
@@ -852,7 +855,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             >
               <SquareTerminal size={14} />
             </TooltipTrigger>
-            <TooltipContent side="bottom">Quake Terminal (Ctrl+&#125;)</TooltipContent>
+            <TooltipContent side="bottom">{withHint("Quake Terminal", hint("toggle-quake"))}</TooltipContent>
           </Tooltip>
         )}
 
@@ -870,7 +873,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
             >
               <SquareSplitHorizontal size={14} />
             </TooltipTrigger>
-            <TooltipContent side="bottom">Shell Pane (Alt+&#125;)</TooltipContent>
+            <TooltipContent side="bottom">{withHint("Shell Pane", hint("open-shell-pane"))}</TooltipContent>
           </Tooltip>
         )}
 

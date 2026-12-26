@@ -38,6 +38,8 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 function formatElapsed(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -71,6 +73,7 @@ function asciiBar(pct: number, width = 12): string {
 }
 
 export function StatusBar() {
+  const { hint } = useShortcutHints();
   const sessionId = useAtomValue(activeSessionIdAtom);
   const mode = useAtomValue(activeModeAtom);
   const activeSession = useAtomValue(activeSessionAtom);
@@ -195,7 +198,7 @@ export function StatusBar() {
               >
                 <Pencil className="size-2.5" />
               </TooltipTrigger>
-              <TooltipContent side="top" className="text-[10px]">Rename branch (Ctrl+Space R)</TooltipContent>
+              <TooltipContent side="top" className="text-[10px]">{withHint("Rename branch", hint("rename-branch"))}</TooltipContent>
             </Tooltip>
             {gitInfo.dirty && (
               <span className="inline-block size-1.5 shrink-0 rounded-full bg-orange-500" aria-label="Uncommitted changes" />
@@ -424,6 +427,7 @@ function formatRelativeTime(ts: number, now: number): string {
 /// History chip + upward popover: a passive log of every toast, consulted on
 /// demand. No unread tracking — toasts are ephemeral status messages.
 function NotificationHistory() {
+  const { hint } = useShortcutHints();
   const history = useAtomValue(notificationHistoryAtom);
   const clearAll = useSetAtom(clearNotificationsAtom);
   const setToasts = useSetAtom(toastsAtom);
@@ -543,7 +547,7 @@ function NotificationHistory() {
         >
           <History className="size-3 shrink-0" />
         </TooltipTrigger>
-        <TooltipContent>Notification history (Ctrl+Space H)</TooltipContent>
+        <TooltipContent>{withHint("Notification history", hint("toggle-notifications"))}</TooltipContent>
       </Tooltip>
       {open && (
         <>

@@ -13,6 +13,8 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 type LineType = "add" | "remove" | "context" | "header" | "collapsed";
 
@@ -411,6 +413,7 @@ interface DiffViewProps {
 }
 
 export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, inZen = false, onNavFile, commit = null }: DiffViewProps) {
+  const { hint } = useShortcutHints();
   const [lines, setLines] = useState<DiffLine[]>([]);
   const [hunks, setHunks] = useState<Hunk[]>([]);
   const [loading, setLoading] = useState(true);
@@ -700,7 +703,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
               >
                 <Maximize2 size={11} />
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">Expand (Ctrl+Space 0)</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">{withHint("Expand", hint("expand-zen"))}</TooltipContent>
             </Tooltip>
           )}
         </div>

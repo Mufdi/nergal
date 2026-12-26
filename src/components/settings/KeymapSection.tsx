@@ -18,6 +18,7 @@ import {
   comboSignature,
   parseKeys,
 } from "@/lib/keymap";
+import { formatShortcut } from "@/lib/shortcutHint";
 import { confirm } from "@/lib/confirm";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -65,10 +66,32 @@ const KEYBOARD_OWNERSHIP_OPTIONS = [
   { value: "agent", label: "Agent CLI" },
 ];
 
-const KEYBOARD_OWNERSHIP_EXPLANATION: Record<string, string> = {
-  nergal: "Nergal claims every shortcut globally; agent shortcuts stay reachable via Ctrl+Space → .",
-  agent: "Disputed keys (Ctrl+B/W/S/L, Alt+↑/↓) reach the agent CLI while focus is in the terminal.",
-};
+const DISPUTED_IDS = ["toggle-sidebar", "close-tab", "save-file", "browser-focus-url", "nav-up", "nav-down"];
+
+function compactCombos(combos: string[]): string {
+  const groups: { prefix: string; keys: string[] }[] = [];
+  for (const combo of combos) {
+    const parts = formatKeyParts(combo);
+    const key = parts.pop() ?? "";
+    const prefix = parts.map((p) => `${p}+`).join("");
+    const last = groups[groups.length - 1];
+    if (last?.prefix === prefix) last.keys.push(key);
+    else groups.push({ prefix, keys: [key] });
+  }
+  return groups.map((g) => g.prefix + g.keys.join("/")).join(", ");
+}
+
+function ownershipExplanation(ownership: string, leader: string, effective: { id: string; keys: string }[]): string {
+  if (ownership !== "agent") {
+    return `Nergal claims every shortcut globally; agent shortcuts stay reachable via ${leader} → .`;
+  }
+  // A shortcut moved behind the leader or left unbound is no longer disputed with the agent.
+  const combos = DISPUTED_IDS.map((id) => effective.find((a) => a.id === id)?.keys ?? "").filter(
+    (keys) => keys !== "" && !isChord(keys),
+  );
+  const list = combos.length > 0 ? ` (${compactCombos(combos)})` : "";
+  return `Disputed keys${list} reach the agent CLI while focus is in the terminal.`;
+}
 
 function KeyCombo({ keys }: { keys: string }) {
   return (
@@ -119,6 +142,7 @@ export function KeymapSection() {
     [effective],
   );
   const leaderKeys = effectiveList.find((a) => a.id === "leader")?.keys ?? "ctrl+space";
+  const leaderHint = formatShortcut([leaderKeys]);
 
   useEffect(() => {
     if (!capturingId) {
@@ -241,7 +265,7 @@ export function KeymapSection() {
           options={KEYBOARD_OWNERSHIP_OPTIONS}
         />
         <p className="text-xs text-muted-foreground px-1">
-          {KEYBOARD_OWNERSHIP_EXPLANATION[ownership]}
+          {ownershipExplanation(ownership, leaderHint, effectiveList)}
         </p>
       </div>
 
@@ -279,7 +303,7 @@ export function KeymapSection() {
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
           Click <span className="font-medium text-foreground">Rebind</span>, then press the new combo
-          (needs Ctrl or Alt, or press <span className="font-medium text-foreground">Ctrl+Space</span> first
+          (needs Ctrl or Alt, or press <span className="font-medium text-foreground">{leaderHint}</span> first
           to record a leader continuation). Esc cancels. The command palette reflects your changes.
         </p>
         <Button
@@ -323,7 +347,7 @@ export function KeymapSection() {
                       <span className="flex items-center gap-2 shrink-0">
                         {isCapturing ? (
                           <span className="text-[11px] text-primary animate-pulse">
-                            {awaitingContinuation ? "Ctrl+Space + …" : "Press keys…"}
+                            {awaitingContinuation ? `${leaderHint} + …` : "Press keys…"}
                           </span>
                         ) : (
                           <ChordCombo keys={keys} leaderKeys={leaderKeys} />

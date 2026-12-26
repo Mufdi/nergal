@@ -50,6 +50,9 @@ import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PulseDots } from "@/components/ui/PulseDots";
+import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 type LineType = "add" | "remove" | "context" | "header" | "file";
 
@@ -198,6 +201,8 @@ interface PrViewerProps {
 }
 
 export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOpen = false }: PrViewerProps) {
+  const { hint, keys: shortcutKeys } = useShortcutHints();
+  const pickerKeys = shortcutKeys("toggle-file-picker");
   const { workspaceId, prNumber, title, state, url, baseRefName, headRefName } = data;
 
   const [hunks, setHunks] = useState<Hunk[]>([]);
@@ -904,7 +909,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                   {prFiles.length > 0 && `· ${prFiles.indexOf(selectedFile) + 1}/${prFiles.length}`}
                 </span>
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">Pick file (Ctrl+Shift+K)</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">{withHint("Pick file", hint("toggle-file-picker"))}</TooltipContent>
             </Tooltip>
             <span className="text-muted-foreground/40">·</span>
             <span className="font-mono">
@@ -1146,7 +1151,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         {visibleHunks.length > 0 && <Hint keys={["j", "k"]}>hunk</Hint>}
         {visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>file</Hint>
-        {prFiles.length > 0 && <Hint keys="ctrl+shift+k">picker</Hint>}
+        {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
         {state === "OPEN" && <Hint keys="m">merge</Hint>}
       </HintBar>
 
@@ -1184,7 +1189,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                   className="flex h-6 items-center gap-1.5 rounded bg-amber-500/15 px-2 text-[10px] font-medium text-amber-300 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Sparkles size={10} /> {applying ? "Sending…" : `Apply with Agent (${annotations.length})`}
-                  <Kbd keys="ctrl+shift+r" />
+                  <ShortcutKbd action="revise-or-resolve" />
                 </button>
               </span>
             </TooltipTrigger>

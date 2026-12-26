@@ -3,6 +3,8 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { activeAnnotationsAtom, removeAnnotationAtom, clearAnnotationsAtom, ctlOrigin, type Annotation } from "@/stores/annotations";
 import { X, Trash2, MessageSquareDashed, MessageSquare } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 const TYPE_BADGE: Record<Annotation["type"], { label: string; bg: string; text: string }> = {
   comment: { label: "COMMENT", bg: "bg-blue-500/15", text: "text-blue-400" },
@@ -45,6 +47,7 @@ interface AnnotationsDrawerProps {
 }
 
 export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
+  const { hint } = useShortcutHints();
   const annotations = useAtomValue(activeAnnotationsAtom);
   const removeAnnotation = useSetAtom(removeAnnotationAtom);
   const clearAnnotations = useSetAtom(clearAnnotationsAtom);
@@ -131,7 +134,7 @@ export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
           <MessageSquareDashed size={11} className="text-primary" />
           <span>{annotations.length} annotation{annotations.length !== 1 ? "s" : ""}</span>
         </TooltipTrigger>
-        <TooltipContent side="top" className="text-[10px]">Show annotations (Ctrl+Space D)</TooltipContent>
+        <TooltipContent side="top" className="text-[10px]">{withHint("Show annotations", hint("toggle-annotations"))}</TooltipContent>
       </Tooltip>
     );
   }
@@ -190,7 +193,7 @@ export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
             >
               <X size={14} />
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">Collapse (Ctrl+Space D)</TooltipContent>
+            <TooltipContent side="bottom" className="text-[10px]">{withHint("Collapse", hint("toggle-annotations"))}</TooltipContent>
           </Tooltip>
         </div>
       </div>

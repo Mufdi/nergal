@@ -86,6 +86,7 @@ import {
 import type { CustomTheme } from "@/lib/types";
 import { confirm as swalConfirm } from "@/lib/confirm";
 import { Kbd } from "@/components/ui/kbd";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
 
 type PathKind = "dir" | "file" | "executable";
 
@@ -555,6 +556,8 @@ function useEffectiveObsidianWorkspace(): {
 }
 
 function ObsidianSection() {
+  const { hint } = useShortcutHints();
+  const captureHint = hint("obsidian-quick-capture");
   const { workspaces, activeWorkspace, effective, setSelectedId } =
     useEffectiveObsidianWorkspace();
   const [resolved, setResolved] = useAtom(obsidianSettingsResolvedAtom);
@@ -723,7 +726,8 @@ function ObsidianSection() {
           placeholder="/path/to/vault/Inbox.md"
         />
         <p className="text-xs text-muted-foreground">
-          Target file for <kbd className="px-1 py-0.5 text-[10px] rounded bg-secondary">Ctrl+Space Q</kbd> captures. If you omit the <code>.md</code> extension it's added on save. Empty = shortcut shows a hint instead.
+          Target file for{" "}
+          {captureHint ? <kbd className="px-1 py-0.5 text-[10px] rounded bg-secondary">{captureHint}</kbd> : "quick"} captures. If you omit the <code>.md</code> extension it's added on save. Empty = shortcut shows a hint instead.
         </p>
       </div>
 
@@ -1923,7 +1927,7 @@ function AppearanceSection({
       const target = customs.find((c) => c.id === customId);
       const ok = await swalConfirm({
         title: "Delete custom theme?",
-        body: `<strong>${escapeHtml(target?.label ?? "Untitled")}</strong> will be removed permanently. This cannot be undone.`,
+        body: `<strong>${escapeHtml(target?.label ?? "Untitled")}</strong> will be removed when you save Settings.`,
         confirmLabel: "Delete",
         cancelLabel: "Cancel",
         kind: "warning",
@@ -2906,6 +2910,9 @@ function formatBytes(bytes: number): string {
 }
 
 export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
+  const { hint } = useShortcutHints();
+  const settingsHint = hint("open-settings");
+  const ideHint = hint("open-ide");
   const [config, setConfig] = useAtom(configAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const [editors, setEditors] = useState<EditorInfo[]>([]);
@@ -2950,6 +2957,18 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   useEffect(() => {
     if (open) resetObsidianDraft();
   }, [open, resetObsidianDraft]);
+
+  // Save closes the dialog before the write resolves, so what is in flight counts as saved.
+  const pendingSaveRef = useRef<Partial<Config>>({});
+  // A cleanup of `open`, not onOpenChange: the settings shortcut closes the dialog through the atom.
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      appStore.set(configAtom, { ...appStore.get(configBaselineAtom), ...pendingSaveRef.current });
+      appStore.set(openspecDirDraftAtom, null);
+      appStore.set(plansDirDraftAtom, null);
+    };
+  }, [open]);
 
   // Deep-link into a section when a caller requested one (e.g. the update
   // toast's "Open About"). Consume the request so a later plain open lands on
@@ -3356,9 +3375,25 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
   function handleSave() {
     const changed = changedConfigKeys(config, appStore.get(configBaselineAtom));
     if (Object.keys(changed).length > 0) {
+      pendingSaveRef.current = changed;
+      // The dialog is gone when a write fails, so an unsaved value would stay applied unnoticed.
+      const revertUnsaved = (err: unknown) => {
+        const baseline = appStore.get(configBaselineAtom);
+        appStore.set(configAtom, (prev) => {
+          const editedSince = changedConfigKeys(prev, { ...prev, ...changed });
+          const reverted = Object.keys(changed)
+            .filter((key) => !(key in editedSince))
+            .map((key) => [key, baseline[key as keyof Config]]);
+          return { ...prev, ...Object.fromEntries(reverted) };
+        });
+        appStore.set(toastsAtom, { message: "Could not save settings", description: String(err), type: "error" });
+      };
       invoke("save_config", { config: changed })
         .then(() => appStore.set(configBaselineAtom, (prev) => ({ ...prev, ...changed })))
-        .catch(() => {});
+        .catch(revertUnsaved)
+        .finally(() => {
+          if (pendingSaveRef.current === changed) pendingSaveRef.current = {};
+        });
     }
     // Per-workspace OpenSpec override rides the same Save (it lives in the DB,
     // not the global config). Skip a no-op write; match-default clears it.
@@ -3407,7 +3442,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Configure paths and preferences. Press <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Alt+←/→</kbd> to move between the menu and the form, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">↑/↓</kbd> to move, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Space</kbd> to collapse a group, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+F</kbd> to search, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+Enter</kbd> to save, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+,</kbd> or <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Esc</kbd> to close.
+            Configure paths and preferences. Press <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Alt+←/→</kbd> to move between the menu and the form, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">↑/↓</kbd> to move, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Space</kbd> to collapse a group, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+F</kbd> to search, <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+Enter</kbd> to save, {settingsHint && (<><kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">{settingsHint}</kbd> or </>)}<kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Esc</kbd> to close.
           </DialogDescription>
         </DialogHeader>
 
@@ -3601,7 +3636,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
                     ]}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Used by <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">Ctrl+Shift+E</kbd> to open files. Auto picks the first available from the registered list.
+                    Used by {ideHint ? <kbd className="text-[10px] px-1 py-0.5 rounded bg-muted border">{ideHint}</kbd> : "Open in IDE"} to open files. Auto picks the first available from the registered list.
                   </p>
                 </div>
               </div>

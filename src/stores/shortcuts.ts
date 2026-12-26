@@ -51,7 +51,9 @@ import { searchModalOpenAtom, searchScopeAtom } from "./search";
 import { quakeOpenMapAtom, quakeShellsAtom, addAdHocShell, cycleQuakeShell } from "./quake";
 import { clickupSyncStatusAtom } from "./clickup";
 import { linearSyncStatusAtom } from "./linear";
-import { LOCKED_SHORTCUT_IDS } from "@/lib/keymap";
+import { applyKeymapOverrides, LEADER_DEFAULT_KEYS } from "@/lib/keymap";
+import { shortcutHint } from "@/lib/shortcutHint";
+import { provideShortcutHints } from "./shortcutHintSource";
 import { isZenCovering } from "@/lib/zenCover";
 import { zenModeAtom, prZenAtom } from "./zenMode";
 import type { FocusZone } from "@/lib/focusZoneSync";
@@ -604,7 +606,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   // No-op: the dispatcher's leader state machine (Phase 3) owns activation
   // and continuation resolution. The entry exists so the leader key is
   // visible/rebindable in the palette and Settings → Keymap.
-  { id: "leader", label: "Leader key", keys: "ctrl+space", category: "navigation", keywords: ["leader", "chord", "which-key", "prefix"], handler: () => {} },
+  { id: "leader", label: "Leader key", keys: LEADER_DEFAULT_KEYS, category: "navigation", keywords: ["leader", "chord", "which-key", "prefix"], handler: () => {} },
   { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "ctrl+b", category: "navigation", keywords: ["sidebar", "left", "panel"], scope: "app", handler: () => store().set(toggleSidebarAtom, (p: number) => p + 1) },
   // Leader alias for the sidebar: in agent mode with terminal focus Ctrl+B
   // yields to the PTY (scope app), so this chord keeps the sidebar reachable
@@ -1032,20 +1034,12 @@ export const keymapCaptureActiveAtom = atom(false);
 /// User keymap overrides (`shortcutId` → keys string) sourced from config.
 export const keymapOverridesAtom = atom((get) => get(configAtom).keymap_overrides ?? {});
 
-/// The registry with user overrides applied. Locked shortcuts always keep their
-/// default keys (override ignored even if present in config). `leader` and
-/// `focus-terminal` are NOT locked (post-walk revision 2026-07-03): they carry
-/// declared OS-reservation bans in validateCombo instead of a UI lock.
-/// Overrides for ids no longer in the registry are inert here too: this maps
-/// over the current registry, so a stale override key is simply never looked up.
-export function applyKeymapOverrides(registry: ShortcutAction[], overrides: Record<string, string>): ShortcutAction[] {
-  return registry.map((action) => {
-    if (LOCKED_SHORTCUT_IDS.has(action.id)) return action;
-    const override = overrides[action.id];
-    return override && override !== action.keys ? { ...action, keys: override } : action;
-  });
-}
+export { applyKeymapOverrides };
 
 export const resolvedShortcutsAtom = atom<ShortcutAction[]>((get) =>
   applyKeymapOverrides(get(shortcutRegistryAtom), get(keymapOverridesAtom)),
+);
+
+provideShortcutHints((actionId) =>
+  shortcutHint(actionId, appStore.get(shortcutRegistryAtom), appStore.get(keymapOverridesAtom)),
 );

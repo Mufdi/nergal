@@ -172,11 +172,30 @@ export function formatKeyParts(keys: string): string[] {
 /// `leader` and `focus-terminal` were unlocked post-walk (2026-07-03, user
 /// decision): they rebind like any other row, protected by the declared
 /// RESERVED_COMBOS bans below instead of a lock.
+export const LEADER_DEFAULT_KEYS = "ctrl+space";
+
 export const LOCKED_SHORTCUT_IDS = new Set<string>([
   "command-palette",
   "session-1", "session-2", "session-3", "session-4", "session-5",
   "session-6", "session-7", "session-8", "session-9",
 ]);
+
+/// The registry with user overrides applied. Locked shortcuts always keep their
+/// default keys (override ignored even if present in config). `leader` and
+/// `focus-terminal` are NOT locked (post-walk revision 2026-07-03): they carry
+/// declared OS-reservation bans in validateCombo instead of a UI lock.
+/// Overrides for ids no longer in the registry are inert here too: this maps
+/// over the current registry, so a stale override key is simply never looked up.
+export function applyKeymapOverrides<T extends { id: string; keys: string }>(
+  registry: ReadonlyArray<T>,
+  overrides: Record<string, string>,
+): T[] {
+  return registry.map((action) => {
+    if (LOCKED_SHORTCUT_IDS.has(action.id)) return action;
+    const override = overrides[action.id];
+    return override && override !== action.keys ? { ...action, keys: override } : action;
+  });
+}
 
 /// Combos reserved by the OS / desktop environment — binding onto them would
 /// be shadowed before the app ever sees the keydown. Compared by signature.

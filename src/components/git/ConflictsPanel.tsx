@@ -48,6 +48,9 @@ import {
   Link2,
   Unlink2,
 } from "lucide-react";
+import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { withHint } from "@/lib/shortcutHint";
 
 interface Props {
   sessionId: string;
@@ -277,8 +280,7 @@ export function ConflictsPanel({ sessionId, inZen = false, onToggleZen, onResolv
               <Button onClick={completeMerge} disabled={completing} className="gap-1.5" size="sm">
                 <Check size={12} /> {completing ? "Completing…" : "Finish in-progress merge"}
                 <span className="ml-1 flex items-center gap-0.5">
-                  <Kbd keys="ctrl+space" tone="onPrimary" />
-                  <Kbd keys="m" tone="onPrimary" />
+                  <ShortcutKbd action="complete-merge" tone="onPrimary" spaced={false} />
                 </span>
               </Button>
               <span className="text-[10px] text-muted-foreground/60">
@@ -347,6 +349,9 @@ function ConflictView({
   /// with the new path.
   onPickFile?: (path: string) => void;
 }) {
+  const { hint, keys: shortcutKeys } = useShortcutHints();
+  const pickerKeys = shortcutKeys("toggle-file-picker");
+  const askKeys = shortcutKeys("revise-or-resolve");
   const fileCount = files.length;
   const key = conflictKey(sessionId, path);
   const [stateMap, setStateMap] = useAtom(conflictStateMapAtom);
@@ -873,7 +878,7 @@ function ConflictView({
               >
                 {inZen ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">{inZen ? "Collapse (Ctrl+Space 0)" : "Expand (Ctrl+Space 0)"}</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">{withHint(inZen ? "Collapse" : "Expand", hint("expand-zen"))}</TooltipContent>
             </Tooltip>
           )}
         </span>
@@ -1078,11 +1083,11 @@ function ConflictView({
               <Hint keys="s">sync</Hint>
             </>
           )}
-          {files.length > 0 && <Hint keys="ctrl+shift+k">picker</Hint>}
+          {files.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
           {regions.length > 0 && (
             <>
               <Hint keys="ctrl+shift+enter">save</Hint>
-              <Hint keys="ctrl+shift+r">ask agent</Hint>
+              {askKeys && <Hint keys={askKeys}>ask agent</Hint>}
             </>
           )}
         </HintBar>

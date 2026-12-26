@@ -22,6 +22,7 @@ import * as terminalService from "@/components/terminal/terminalService";
 import { TermProgressBar } from "@/components/terminal/TerminalProgressBar";
 import { auxTermKey } from "@/lib/shellPane";
 import { SLIDE_MS, initialSlidePhase, isSliding, nextSlidePhase, slideClass } from "./quakeSlide";
+import { useShortcutHints } from "@/hooks/useShortcutHints";
 
 const MIN_HEIGHT = 150;
 
@@ -29,6 +30,8 @@ const MIN_HEIGHT = 150;
 /// shells. Toggled with Ctrl+}; stays visible when focus leaves so logs
 /// remain readable while typing elsewhere.
 export function QuakeTerminal() {
+  const { hint } = useShortcutHints();
+  const quakeHint = hint("toggle-quake");
   const openMap = useAtomValue(quakeOpenMapAtom);
   const [height, setHeight] = useAtom(quakeHeightAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
@@ -231,7 +234,7 @@ export function QuakeTerminal() {
           <Plus className="size-3.5" />
         </button>
         <span className="ml-auto text-[10px] text-muted-foreground/50 select-none">
-          Ctrl+&#125; hide
+          {quakeHint && `${quakeHint} hide`}
         </span>
       </div>
 

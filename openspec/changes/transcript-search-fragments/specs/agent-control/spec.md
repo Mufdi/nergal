@@ -226,7 +226,7 @@ The search SHALL mask the whole text of a message, turn each run of white space 
 **Mask.** Every rule below SHALL find its parts in the original text of the message. No rule SHALL hide text from another rule, or from a later match of the same rule. Parts that overlap or touch SHALL count as one part, and each part SHALL become one `***`. The parts are:
 
 - The value of an `Authorization` header, and a `Bearer` value. A known scheme stays. Without a known scheme, the first two words of the value are masked.
-- The value after a secret name and `=` or `:`.
+- The value after a secret name and `=`, `:`, `==`, `:=` or `=>`.
 - The value after a flag with a secret name, such as `--password` or `--api-key`, and a space or `=`.
 - The value of `--user` or `-u`, when it holds a `:`. It may follow a space, a `=` or, for `-u`, nothing. A combined short flag that ends in `u`, such as `-su`, counts as `-u`.
 - The user and password of a URL. `https://user:value@host` becomes `https://***@host`. They end at the first `/`, `?` or `#`, so an address with `@` only in its query stays as it is.
@@ -235,7 +235,16 @@ The search SHALL mask the whole text of a message, turn each run of white space 
 
 A secret name ends in a secret word, with or without a separator before it, or continues after the word with digits, `_`, `.` or `-`. The secret words are `password`, `passwd`, `passphrase`, `pass`, `pwd`, `secret`, `token`, `key`, `credential` and `credentials`, in any case. The known schemes are `Bearer`, `Basic`, `Token`, `Digest`, `Negotiate` and `NTLM`, in any case.
 
-A value runs to its closing quote or, without quotes, to the next space. A quote may be written as `\"`. A quote that never closes runs to the end of the message. A value that starts with a known scheme and a space also covers the next word. A value that is itself a flag with a secret name is not masked, but the value of that flag is. A space here is any white space, also a line break, with or without a backslash before it.
+A value ends by these rules. When more than one applies, the longest value wins.
+
+- **Quoted:** a value that starts with `"` or `'`, also after a `$` or after backslashes. It ends at the next quote of the same kind with the same number of backslashes directly before it. So `"` does not end at `\"`, and `\"` ends at `\"` but not at `\\\"`.
+- **Unquoted:** any other value. It ends at the next white space. A backslash before a space or a tab keeps the value going. A backslash before a line break does not.
+- **Quote before the name:** a quote directly before the name, header or flag that does not close right after it, as in `"DB_PASS=two words"`. The value ends at the closing quote of that same form.
+- A quote that never closes runs to the end of the message.
+- A value that starts with a known scheme and a space also covers the value after the scheme.
+- A value that is itself a flag with a secret name is not masked, but the value of that flag is.
+
+Between a name or flag and its value, white space may include line breaks, also after a backslash.
 
 The known provider prefixes are `lin_api_`, `lin_oauth_`, `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `npm_`, `sbp_`, `AKIA`, `AIza`, `ya29.` and `xsmtpsib-`.
 
@@ -257,7 +266,17 @@ A run holds letters, digits and `_ - + =`. The reported credential SHALL be the 
 
 The first occurrence that gives a result SHALL be the one of the message. A message without one SHALL give nothing and SHALL NOT count in `total`.
 
-**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment. Known open forms are a short password in a sentence, `-p value` or `-pvalue`, `-U` and `--proxy-user`, a password as a plain argument, flags written as a JSON list, a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`. The command text of `search.global` SHALL state this limit.
+**Limit.** These filters do not know every credential. A credential in a form that neither filter knows can still appear in a fragment. Known open forms are:
+
+- a short password in a sentence;
+- `-p value` or `-pvalue`, `-U` and `--proxy-user`, a password as a plain argument, and flags written as a JSON list;
+- the rest of a value with spaces in backticks, or in a quote that opens in the middle of the value or some words before the name;
+- the rest of a value made of several joined parts, such as `'it'` followed by `\''s'`, or split over two lines;
+- a value that does not directly follow its name, as in `<password>value</password>`, a YAML block or a typed variable;
+- the later fields of a `Digest` header;
+- a private key without its begin marker, and a URL password with an unencoded `/`, `?` or `#`.
+
+The command text of `search.global` SHALL state this limit.
 
 In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9r4t1y6u3i8` joined to `o5p0a7s2d9f4g1h6j3k8`.
 
@@ -294,6 +313,13 @@ In these scenarios, K1 is `qZ7rT2mL` joined to `x9KvB4nWs8Jd`, and K2 is `q7w2e9
 - **WHEN** an agent searches for `deploy`, and then for `abc123`
 - **THEN** the fragments are `tool --user=*** then deploy`, `tool -u*** then deploy` and `tool -su *** then deploy`
 - **AND** the second search returns no result
+
+#### Scenario: Escaped spaces and quotes do not end a value
+
+- **GIVEN** the messages `tool --passphrase cd\ gh\ ef then deploy`, `tool --password "ab\"cd ef" then deploy`, `{\"pass\": \"ab\\\"cd ef\"} then deploy`, `tool --password 'ab\'cd ef' then deploy`, `tool --password $'cd ef' then deploy`, `tool -e "DB_PASS=cd ef" then deploy` and `pass := "cd ef" then deploy`
+- **WHEN** an agent searches for `deploy`, and then for `cd`, `gh` and `ef`
+- **THEN** the fragments are `tool --passphrase *** then deploy`, `tool --password "***" then deploy`, `{\"pass\": \"***\"} then deploy`, `tool --password '***' then deploy`, `tool --password $'***' then deploy`, `tool -e "DB_PASS=***" then deploy` and `pass := "***" then deploy`
+- **AND** the other three searches return no result
 
 In the next two scenarios, P is a private key block of type `RSA PRIVATE KEY`: its begin line, two lines that each repeat `Ab1/Cd2+` 8 times, and its end line.
 

@@ -56,7 +56,7 @@ Transcript search:
 
 1. `ctl/redact.rs`: extract `mask_shapes`.
 2. New `search/transcript_mask.rs`, in this order:
-   - Each own rule returns spans of the original text. A rule with a marker (name, flag, header, address) finds only the marker by expression, then computes the span of the value. The search for the next marker continues after the marker, not after the value.
+   - Each own rule returns spans of the original text. A rule with a marker (name, flag, header, address) finds only the marker by expression, then computes the span of the value. The search for the next marker continues after the marker, not after the value. One function computes the end of a value for all these rules. It counts the backslashes before each quote, which one expression cannot do.
    - Sort the spans, merge those that overlap or touch, and write `***` for each.
    - Run `mask_shapes` on the result. Every own secret is gone by then, so it cannot destroy a marker that is still needed.
    - Collapse white space last. The result is the only text that later steps see.
@@ -95,5 +95,6 @@ One Builder does all groups in order, with cargo through the batch wrapper.
 - A common word in a large window can pass the time limit. The result then covers the newest conversations only and says so.
 - A credential in a form that neither filter knows can still appear.
 - The filters can hide harmless text: a generated identifier, or the value after a name such as `monkey=`.
+- A quote that closes a search pattern can look like the start of a value. In `rg "token:" src then deploy`, everything after `token:` is masked up to the next quote or the end of the message. The same happens after a value that ends in a backslash. This is accepted: the longer mask is the safe side.
 - Near a credential, a search for part of a word finds nothing. The agent must search for whole words there.
 - A query that spans a line break matches after white space is collapsed only with one space.

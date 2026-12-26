@@ -14,7 +14,7 @@
 
 - [ ] 2.1 Test (Red): "Assignments, headers and addresses are masked", "Names and flags of commands are masked", "Keys by their own shape are masked"
 - [ ] 2.2 Test (Red): "A credential at the edge of a fragment never shows in part", "Forms of a user and password flag are masked"
-- [ ] 2.3 Test (Red): "A private key after a name and a line break is masked whole", "An unquoted private key assignment is masked whole"
+- [ ] 2.3 Test (Red): "Escaped spaces and quotes do not end a value", "A private key after a name and a line break is masked whole", "An unquoted private key assignment is masked whole"
 - [ ] 2.4 Test (Red): "A secret name before a Bearer value masks both words", "A secret marker does not hide the next one", "Two rules that overlap give one mask"
 - [ ] 2.5 Share `mask_shapes`, then add the transcript mask (plan steps 1 and 2)
 - [ ] 2.6 Test (Red): "The detector withholds what the mask missed", "A match that touches a reported credential gives no result", "A failing detector withholds the fragment"

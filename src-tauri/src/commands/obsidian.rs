@@ -94,31 +94,10 @@ pub fn obsidian_build_uri(
 }
 
 #[derive(serde::Serialize)]
-pub struct ProjectNoteResult {
-    pub path: String,
-    pub created: bool,
-}
-
-#[derive(serde::Serialize)]
 pub struct PreBootstrap {
     pub vault_root: String,
     pub expected_path: String,
     pub inherited: bool,
-}
-
-// Single-shot backend probe so the Sidebar doesn't have to juggle Jotai atom
-// timing (the active workspace's config may not be loaded yet when the user
-// clicks Add Workspace immediately after launch). Returns None if no vault
-// root can be sourced from anywhere — modal stays hidden.
-#[tauri::command]
-pub fn obsidian_pre_bootstrap(
-    db: State<'_, SharedDb>,
-    workspace_id: String,
-) -> Result<Option<PreBootstrap>, String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
-    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
-    pre_bootstrap_core(&db, &workspace_id, &overrides, &workspaces)
 }
 
 pub(crate) fn pre_bootstrap_core(
@@ -170,34 +149,48 @@ pub(crate) fn pre_bootstrap_core(
     Ok(None)
 }
 
-// Same scan as obsidian_pre_bootstrap but returns the full donor config so
-// the create step can persist all transferable fields (vault_name + quick
-// capture + templates + toggles), not just vault_root.
-fn find_donor_cfg(
-    db: &crate::db::Database,
-    skip_workspace_id: &str,
-) -> Result<Option<crate::obsidian::config::ObsidianConfig>, String> {
-    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
-    for w in workspaces {
-        if w.id == skip_workspace_id {
-            continue;
-        }
-        let resolved = crate::obsidian::config::resolve(&w.id, |wid| db.get_obsidian_config(wid))
-            .map_err(|e| e.to_string())?;
-        if resolved.vault_root.is_some() {
-            return Ok(Some(resolved));
-        }
-    }
-    Ok(None)
-}
-
 /// Stores the shared vault of a sibling for a workspace with no settings of its own. Returns
 /// whether it stored a row.
+///
+/// It reads stored rows, never the resolved config: the override file already applies to every
+/// workspace, and copying it into a row would freeze it there.
 pub(crate) fn inherit_vault_config(
-    _db: &crate::db::Database,
-    _workspace_id: &str,
+    db: &crate::db::Database,
+    workspace_id: &str,
 ) -> Result<bool, String> {
-    Ok(false)
+    let stored = |id: &str| db.get_obsidian_config(id).map_err(|e| e.to_string());
+    if stored(workspace_id)?.is_some() {
+        return Ok(false);
+    }
+    let mut donor: Option<crate::obsidian::config::ObsidianConfig> = None;
+    for sibling in db.get_workspaces().map_err(|e| e.to_string())? {
+        if sibling.id == workspace_id {
+            continue;
+        }
+        let Some(cfg) = stored(&sibling.id)?.filter(|cfg| cfg.vault_root.is_some()) else {
+            continue;
+        };
+        match &donor {
+            // With two vaults in use, only the user can say which one the new workspace needs.
+            Some(first) if first.vault_root != cfg.vault_root => return Ok(false),
+            Some(_) => {}
+            None => donor = Some(cfg),
+        }
+    }
+    let Some(donor) = donor else {
+        return Ok(false);
+    };
+    // Channels and default pins belong to the sibling; only the vault is shared.
+    let mut inherited = crate::obsidian::config::ObsidianConfig {
+        vault_root: donor.vault_root,
+        vault_name: donor.vault_name,
+        render_wikilinks: donor.render_wikilinks,
+        ..crate::obsidian::config::ObsidianConfig::defaults()
+    };
+    crate::obsidian::config::normalize_file_channels(&mut inherited);
+    db.upsert_obsidian_config(workspace_id, &inherited)
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 fn project_index_for(vault_root: &str, workspace_name: &str) -> String {
@@ -216,107 +209,6 @@ fn project_index_for(vault_root: &str, workspace_name: &str) -> String {
     // produce `/vault//Projects/...` for rows that predate normalize_file_channels.
     let root = vault_root.trim_end_matches('/');
     format!("{root}/Projects/{slug}/index.md")
-}
-
-#[tauri::command]
-pub fn obsidian_create_project_note(
-    app: AppHandle,
-    db: State<'_, SharedDb>,
-    workspace_id: String,
-    target_path: String,
-    suggested_layout: bool,
-) -> Result<ProjectNoteResult, String> {
-    let (workspace_name, workspace_path) = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        let workspaces = db.get_workspaces().map_err(|e| e.to_string())?;
-        let ws = workspaces
-            .into_iter()
-            .find(|w| w.id == workspace_id)
-            .ok_or_else(|| "workspace not found".to_string())?;
-        (ws.name, ws.repo_path)
-    };
-
-    // Persist inheritance now (the pre-bootstrap probe is read-only). When the
-    // new workspace has no own row yet, copy transferable fields from any
-    // sibling workspace that has Obsidian configured.
-    let mut config_dirty = false;
-    {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        let own_row = db
-            .get_obsidian_config(&workspace_id)
-            .map_err(|e| e.to_string())?;
-        if own_row.is_none()
-            && let Some(donor) = find_donor_cfg(&db, &workspace_id)?
-        {
-            // Inherit ONLY the shared vault (root + name) — the new workspace
-            // lives in the same vault. Channels (quick capture / templates /
-            // search subdir / logs / MOC) are per-workspace and start blank, so
-            // a sibling's specific channels don't bleed in.
-            let mut inherited = crate::obsidian::config::ObsidianConfig {
-                vault_root: donor.vault_root,
-                vault_name: donor.vault_name,
-                session_log_path: None,
-                quick_capture_path: None,
-                moc_path: None,
-                templates_path: None,
-                backlinks_enabled: donor.backlinks_enabled,
-                render_wikilinks: donor.render_wikilinks,
-                search_subdir: None,
-                // Standing context is workspace-specific — don't inherit a
-                // sibling's default pins.
-                default_pinned_note_paths: Vec::new(),
-            };
-            crate::obsidian::config::normalize_file_channels(&mut inherited);
-            db.upsert_obsidian_config(&workspace_id, &inherited)
-                .map_err(|e| e.to_string())?;
-            config_dirty = true;
-        }
-    }
-
-    let resolved = {
-        let db = db.lock().map_err(|e| e.to_string())?;
-        crate::obsidian::config::resolve(&workspace_id, |wid| db.get_obsidian_config(wid))
-            .map_err(|e| e.to_string())?
-    };
-
-    let expanded = crate::obsidian::config::expand_home(&target_path);
-    let target = std::path::Path::new(&expanded);
-    let outcome = crate::obsidian::bootstrap::create_project_note_in_vault(
-        target,
-        &workspace_name,
-        &workspace_path,
-    )
-    .map_err(|e| e.to_string())?;
-    if suggested_layout {
-        let (log_path, moc_path) =
-            crate::obsidian::bootstrap::suggested_layout_paths(&resolved, &workspace_name)
-                .map_err(|e| e.to_string())?;
-        let mut next = resolved.clone();
-        next.session_log_path = Some(log_path);
-        next.moc_path = Some(moc_path);
-        let db = db.lock().map_err(|e| e.to_string())?;
-        db.upsert_obsidian_config(&workspace_id, &next)
-            .map_err(|e| e.to_string())?;
-        config_dirty = true;
-    }
-    if config_dirty {
-        let final_resolved = {
-            let db = db.lock().map_err(|e| e.to_string())?;
-            crate::obsidian::config::resolve(&workspace_id, |wid| db.get_obsidian_config(wid))
-                .map_err(|e| e.to_string())?
-        };
-        let _ = app.emit(
-            "obsidian:config-changed",
-            ObsidianConfigChangedEvent {
-                workspace_id: workspace_id.clone(),
-                config: final_resolved.clone(),
-            },
-        );
-    }
-    Ok(ProjectNoteResult {
-        path: outcome.path.display().to_string(),
-        created: outcome.created,
-    })
 }
 
 #[tauri::command]

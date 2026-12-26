@@ -341,7 +341,7 @@ fn config_set_args() -> Value {
     object(
         json!({
             "workspace_id": text("A workspace id from workspace.list"),
-            "config": {"type": "object", "description": "The settings to change; the others keep their value. Fields: vault_root, vault_name, session_log_path, quick_capture_path, moc_path, templates_path, backlinks_enabled, render_wikilinks, search_subdir, default_pinned_note_paths"},
+            "config": {"type": "object", "description": "The settings to change; the others keep their value. Fields: vault_root, vault_name, quick_capture_path, templates_path, render_wikilinks, search_subdir, default_pinned_note_paths"},
         }),
         &["workspace_id", "config"],
     )

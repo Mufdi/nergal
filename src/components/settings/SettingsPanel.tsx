@@ -576,26 +576,10 @@ function ObsidianSection() {
     }
     let cancelled = false;
     invoke<ResolvedObsidianConfig>("get_obsidian_config", { workspaceId: effective.id })
-      .then(async (cfg) => {
+      .then((cfg) => {
         if (cancelled) return;
-        // A workspace with no own vault inherits the SHARED vault root from a
-        // sibling (same vault) — channels stay blank. Prefill it so the field
-        // isn't empty for a brand-new workspace.
-        let merged = cfg;
-        if (!cfg.vault_root) {
-          try {
-            const pb = await invoke<{ vault_root: string; inherited: boolean } | null>(
-              "obsidian_pre_bootstrap",
-              { workspaceId: effective.id },
-            );
-            if (!cancelled && pb?.vault_root) merged = { ...cfg, vault_root: pb.vault_root };
-          } catch {
-            /* no donor vault → stay blank */
-          }
-        }
-        if (cancelled) return;
-        setResolved(merged);
-        setDraft(merged);
+        setResolved(cfg);
+        setDraft(cfg);
       })
       .catch((err) => {
         console.warn("[obsidian-settings] load failed:", err);
@@ -707,20 +691,6 @@ function ObsidianSection() {
       </div>
 
       <div className="grid gap-1.5">
-        <Label htmlFor="obsidian-session-log-path">Session log channel</Label>
-        <Input
-          id="obsidian-session-log-path"
-          type="text"
-          value={draft.session_log_path ?? ""}
-          onChange={(e) => setField("session_log_path", nullableString(e.target.value))}
-          placeholder="/path/to/vault/log.md"
-        />
-        <p className="text-xs text-muted-foreground">
-          File where hook events get appended live. Empty = disabled.
-        </p>
-      </div>
-
-      <div className="grid gap-1.5">
         <Label htmlFor="obsidian-quick-capture-path">Quick capture channel</Label>
         <Input
           id="obsidian-quick-capture-path"
@@ -732,20 +702,6 @@ function ObsidianSection() {
         <p className="text-xs text-muted-foreground">
           Target file for{" "}
           {captureHint ? <kbd className="px-1 py-0.5 text-[10px] rounded bg-secondary">{captureHint}</kbd> : "quick"} captures. If you omit the <code>.md</code> extension it's added on save. Empty = shortcut shows a hint instead.
-        </p>
-      </div>
-
-      <div className="grid gap-1.5">
-        <Label htmlFor="obsidian-moc-path">MOC channel (directory)</Label>
-        <Input
-          id="obsidian-moc-path"
-          type="text"
-          value={draft.moc_path ?? ""}
-          onChange={(e) => setField("moc_path", nullableString(e.target.value))}
-          placeholder="/path/to/vault/MOCs/"
-        />
-        <p className="text-xs text-muted-foreground">
-          Where per-session MOCs (Maps of Content — structured snapshot of files touched, tasks, decisions) land at session end. Empty = no MOCs are written.
         </p>
       </div>
 
@@ -802,18 +758,6 @@ function ObsidianSection() {
             <span className="text-sm font-medium">Render wikilinks</span>
             <span className="text-xs text-muted-foreground">
               Convert <code>[[Note]]</code> in transcripts and plans to clickable <code>obsidian://</code> links.
-            </span>
-          </div>
-        </label>
-        <label className="flex items-start gap-3">
-          <Switch
-            checked={draft.backlinks_enabled}
-            onCheckedChange={(v) => setField("backlinks_enabled", v)}
-          />
-          <div className="grid gap-0.5">
-            <span className="text-sm font-medium">Reverse backlinks</span>
-            <span className="text-xs text-muted-foreground">
-              When a MOC is generated, write a backlink section into every referenced vault note.
             </span>
           </div>
         </label>

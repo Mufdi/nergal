@@ -18,9 +18,6 @@ pub enum Commands {
     /// running nergal's view of available adapters. Sends a `control`
     /// message to the hook socket; no effect if nergal is not running.
     RescanAgents,
-    /// Detached background runner: drain pending session-end markers (MOC +
-    /// reverse backlinks). Spawned by the app, not invoked by hand.
-    PostSession,
     /// stdio MCP shim: relays JSON-RPC between an agent and the nergal MCP
     /// daemon. Registered into agent MCP configs; not invoked by hand.
     Mcp,

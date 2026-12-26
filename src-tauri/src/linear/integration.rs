@@ -13,9 +13,8 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::models::Session;
 use crate::tracker_shared::context_budget::head_tail_truncate;
 
-/// Shares the ClickUp budget: the vault-note block already claims 64KB (half the
-/// 128KB session-log cap); each tracker block takes a slice of the remainder so
-/// the combined injection stays under it.
+/// Shares the ClickUp budget: the vault-note block already claims 64KB, so each
+/// tracker block takes a smaller slice to keep the combined injection bounded.
 const CONTEXT_BUDGET_BYTES: usize = 32 * 1024;
 
 /// Most-recent comments kept per issue before any budget pressure.

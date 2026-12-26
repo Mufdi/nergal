@@ -32,7 +32,6 @@ import { ConfirmHost } from "@/components/ui/ConfirmHost";
 import { ScratchpadPanel } from "@/components/scratchpad/ScratchpadPanel";
 import { QuickCapturePanel } from "@/components/floating/QuickCapturePanel";
 import { VaultSearchModal } from "@/components/search/VaultSearchModal";
-import { ProjectBootstrapPrompt } from "@/components/session/ProjectBootstrapPrompt";
 import { BrowserFloating } from "@/components/browser/BrowserFloating";
 import { BrowserHost } from "@/components/browser/BrowserHost";
 import { ClickUpTaskDetail } from "@/components/clickup/ClickUpTaskDetail";
@@ -472,7 +471,6 @@ export function Workspace() {
       <ScratchpadPanel />
       <QuickCapturePanel />
       <VaultSearchModal />
-      <ProjectBootstrapPrompt />
       <BrowserFloating />
       <BrowserHost />
       {/* Workspace-level mounts so the TopBar chip can open the detail (and

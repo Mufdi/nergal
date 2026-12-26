@@ -7,7 +7,7 @@ The `libc` crate dependency in `Cargo.toml` SHALL be declared under `[target.'cf
 #### Scenario: All ungated libc call sites compile on macOS
 
 - **WHEN** the crate is compiled for `aarch64-apple-darwin`
-- **THEN** every existing ungated `libc::*` call site SHALL compile without errors — including but not limited to `libc::getuid` (`lib.rs:674`), `libc::statvfs` (`mcp/worktree_sessions.rs:604`), `libc::kill` (`browser.rs:411`, `pty.rs:64,109-114`), `libc::dup2` (`lib.rs:82,88`), `libc::setsid` (`pty.rs:253`), and `libc::localtime_r` (`obsidian/channels.rs:228`)
+- **THEN** every existing ungated `libc::*` call site SHALL compile without errors — including but not limited to `libc::getuid` (`lib.rs:674`), `libc::statvfs` (`mcp/worktree_sessions.rs:604`), `libc::kill` (`browser.rs:411`, `pty.rs:64,109-114`), `libc::dup2` (`lib.rs:82,88`), `libc::setsid` (`pty.rs:253`), and `libc::localtime_r` (`obsidian/channels.rs`)
 
 #### Scenario: Linux behavior unchanged
 

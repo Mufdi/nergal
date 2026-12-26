@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A new workspace shares the vault
-When the user adds a folder that is not a workspace yet and another workspace has a stored vault, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. A vault that comes only from the global override file SHALL NOT be stored, because the file already applies to every workspace. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
+When the user adds a folder that is not a workspace yet, from the sidebar or through a deep link that they confirm, and the active workspaces with a stored vault all have the same one, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. An archived workspace shares nothing. When the active workspaces have different vaults, nothing SHALL be stored. A vault that comes only from the global override file SHALL NOT be stored, because the file already applies to every workspace. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
 
 #### Scenario: A new workspace inherits the shared vault only
 
@@ -28,6 +28,18 @@ When the user adds a folder that is not a workspace yet and another workspace ha
 - **GIVEN** workspace `A` with the stored `vault_root` `/srv/notes` and workspace `C` with no stored settings
 - **WHEN** the user adds the folder of `C` again
 - **THEN** `C` SHALL still have no stored Obsidian settings
+
+#### Scenario: An archived workspace shares no vault
+
+- **GIVEN** the archived workspace `A` with `vault_root` `/srv/notes` and the active workspace `C` with `vault_root` `/srv/active`
+- **WHEN** the user adds the workspace `B`
+- **THEN** the settings of `B` SHALL hold `/srv/active`
+
+#### Scenario: Different vaults share nothing
+
+- **GIVEN** the active workspaces `A` with `vault_root` `/srv/notes` and `C` with `vault_root` `/srv/other`
+- **WHEN** the user adds the workspace `B`
+- **THEN** `B` SHALL have no stored Obsidian settings
 
 #### Scenario: A vault from the override file only is not stored
 

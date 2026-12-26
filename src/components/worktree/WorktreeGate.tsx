@@ -190,7 +190,7 @@ export function WorktreeGate() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set<string>());
   const [agents, setAgents] = useState<AvailableAgent[]>([]);
   const prevCount = useRef(0);
   const [focused, setFocused] = useState(false);
@@ -275,24 +275,33 @@ export function WorktreeGate() {
     if (consumeCounterSignal(store, focusWorktreeGateAtom, requests.length > 0)) focusGate();
   }, [focusSignal, requests.length, store, focusGate]);
 
+  const setBusy = useCallback((id: string, busy: boolean) => {
+    setBusyIds((ids) => {
+      const next = new Set(ids);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
   const approve = useCallback(
     async (req: WorktreeRequestView, useDraft: boolean) => {
-      setBusyId(req.id);
+      setBusy(req.id, true);
       const d = useDraft && draft?.id === req.id ? draft : null;
       await approveWorktreeRequest(store, req, d?.prompt, d?.branch, d?.preset, d?.agent);
-      setDraft(null);
-      setBusyId(null);
+      setDraft((current) => (current?.id === req.id ? null : current));
+      setBusy(req.id, false);
     },
-    [store, draft],
+    [store, draft, setBusy],
   );
 
   const deny = useCallback(
     async (id: string) => {
-      setBusyId(id);
+      setBusy(id, true);
       await denyWorktreeRequest(store, id);
-      setBusyId(null);
+      setBusy(id, false);
     },
-    [store],
+    [store, setBusy],
   );
 
   const startEdit = useCallback((req: WorktreeRequestView) => {
@@ -332,7 +341,7 @@ export function WorktreeGate() {
         e.preventDefault();
         e.stopPropagation();
         const r = requests.find((x) => x.id === draft.id);
-        if (r && busyId !== r.id) void approve(r, true);
+        if (r && !busyIds.has(r.id)) void approve(r, true);
         return;
       }
       // While editing, let the fields + the preset picker own all other keys
@@ -357,7 +366,7 @@ export function WorktreeGate() {
         e.preventDefault();
         e.stopPropagation();
         setSelectedId(ids[Math.max(idx - 1, 0)]);
-      } else if (e.key === "a" && sel && busyId !== sel.id) {
+      } else if (e.key === "a" && sel && !busyIds.has(sel.id)) {
         e.preventDefault();
         e.stopPropagation();
         void approve(sel, false);
@@ -365,7 +374,7 @@ export function WorktreeGate() {
         e.preventDefault();
         e.stopPropagation();
         startEdit(sel);
-      } else if (e.key === "d" && sel && busyId !== sel.id) {
+      } else if (e.key === "d" && sel && !busyIds.has(sel.id)) {
         e.preventDefault();
         e.stopPropagation();
         void deny(sel.id);
@@ -373,7 +382,7 @@ export function WorktreeGate() {
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [requests, selectedId, draft, busyId, approve, deny, startEdit, focusGate]);
+  }, [requests, selectedId, draft, busyIds, approve, deny, startEdit, focusGate]);
 
   if (requests.length === 0) return null;
 
@@ -417,7 +426,7 @@ export function WorktreeGate() {
               agentOptions={agentOptions}
               selected={req.id === selectedId}
               draft={draft?.id === req.id ? draft : null}
-              busy={busyId === req.id}
+              busy={busyIds.has(req.id)}
               onSelect={() => setSelectedId(req.id)}
               onApprove={(useDraft) => approve(req, useDraft)}
               onDeny={() => deny(req.id)}

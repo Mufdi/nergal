@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::{Command, ExitStatus, Output};
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 pub use imp::*;
 
@@ -42,6 +42,31 @@ impl Git {
         } else {
             self.0.status()
         }
+    }
+
+    /// Refused inside a read, whose runner gives its processes no input.
+    pub fn output_with_input(&mut self, input: &[u8]) -> std::io::Result<Output> {
+        use std::io::Write;
+        if in_read() {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        let mut child = self
+            .0
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take();
+        // Git answers while it reads, so writing on this thread could fill both pipes and block.
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                if let Some(mut stdin) = stdin {
+                    // A git that stopped early shows in its exit status.
+                    let _ = stdin.write_all(input);
+                }
+            });
+            child.wait_with_output()
+        })
     }
 }
 

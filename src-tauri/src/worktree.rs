@@ -1017,25 +1017,20 @@ pub fn create_worktree(repo_path: &Path, slug: &str) -> Result<PathBuf> {
     }
 
     // Try creating with new branch first
-    let output = git()
-        .args(["worktree", "add", "-b", &branch_name])
-        .arg(&worktree_path)
-        .current_dir(repo_path)
-        .output()
-        .context("failed to execute git worktree add")?;
+    let new_branch = [
+        "-b".as_ref(),
+        branch_name.as_ref(),
+        worktree_path.as_os_str(),
+    ];
+    let output = add_session_worktree(repo_path, &worktree_path, &new_branch, || Ok(()))?;
 
     if output.status.success() {
         return Ok(worktree_path);
     }
 
     // Branch might already exist — try without -b
-    let output2 = git()
-        .args(["worktree", "add"])
-        .arg(&worktree_path)
-        .arg(&branch_name)
-        .current_dir(repo_path)
-        .output()
-        .context("failed to execute git worktree add (reuse branch)")?;
+    let same_branch = [worktree_path.as_os_str(), branch_name.as_ref()];
+    let output2 = add_session_worktree(repo_path, &worktree_path, &same_branch, || Ok(()))?;
 
     if output2.status.success() {
         return Ok(worktree_path);
@@ -1043,6 +1038,27 @@ pub fn create_worktree(repo_path: &Path, slug: &str) -> Result<PathBuf> {
 
     let stderr = String::from_utf8_lossy(&output2.stderr);
     anyhow::bail!("git worktree add failed: {stderr}");
+}
+
+/// Every session worktree is made here, so no path can miss the `.worktreeinclude` copy. The
+/// copy follows `check`, so a rejected worktree gets no files.
+fn add_session_worktree(
+    repo: &Path,
+    worktree: &Path,
+    args: &[&std::ffi::OsStr],
+    check: impl FnOnce() -> Result<()>,
+) -> Result<std::process::Output> {
+    let output = git()
+        .args(["worktree", "add"])
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .context("failed to execute git worktree add")?;
+    if output.status.success() {
+        check()?;
+        include::copy_into_new_worktree(repo, worktree);
+    }
+    Ok(output)
 }
 
 /// Remove a git worktree forcefully. When `git worktree remove` refuses
@@ -1137,6 +1153,7 @@ pub fn is_reclaim_failure(err: &anyhow::Error) -> bool {
     err.downcast_ref::<ReclaimFailure>().is_some()
 }
 
+pub mod include;
 pub mod local_branches;
 pub mod loss;
 pub mod remote_branch;
@@ -2635,3 +2652,7 @@ mod branch_tests;
 #[cfg(all(test, unix))]
 #[path = "worktree_review_tests.rs"]
 mod review_tests;
+
+#[cfg(all(test, unix))]
+#[path = "worktree_include_tests.rs"]
+mod include_tests;

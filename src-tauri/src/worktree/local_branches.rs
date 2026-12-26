@@ -416,31 +416,29 @@ pub(crate) fn add_worktree_in_folder(repo: &Path, folder: &str, branch: &str) ->
     if std::fs::symlink_metadata(&path).is_ok() {
         bail!("{} already exists", path.display());
     }
-    let output = git()
-        .args(["worktree", "add"])
-        .arg(&path)
-        .arg(branch)
-        .current_dir(repo)
-        .output()
-        .context("failed to execute git worktree add")?;
+    let attached = || {
+        let head = git()
+            .args(["symbolic-ref", "-q", "HEAD"])
+            .current_dir(&path)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        if head.as_deref() != Some(format!("refs/heads/{branch}").as_str()) {
+            if let Err(e) = remove_worktree(repo, &path) {
+                tracing::warn!(error = %e, worktree = %path.display(), "could not roll back a detached worktree");
+            }
+            bail!("worktree for {branch} did not attach to the branch");
+        }
+        Ok(())
+    };
+    let args = [path.as_os_str(), branch.as_ref()];
+    let output = super::add_session_worktree(repo, &path, &args, attached)?;
     if !output.status.success() {
         bail!(
             "git worktree add failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-    }
-    let head = git()
-        .args(["symbolic-ref", "-q", "HEAD"])
-        .current_dir(&path)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-    if head.as_deref() != Some(format!("refs/heads/{branch}").as_str()) {
-        if let Err(e) = remove_worktree(repo, &path) {
-            tracing::warn!(error = %e, worktree = %path.display(), "could not roll back a detached worktree");
-        }
-        bail!("worktree for {branch} did not attach to the branch");
     }
     Ok(path)
 }

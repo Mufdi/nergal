@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::agents::AgentId;
 use crate::agents::ThemePalette;
@@ -495,42 +495,45 @@ pub(crate) fn build_new_session(
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)] // Tauri command surface — collapsing to a struct breaks the JS call shape.
-pub fn create_session(
-    db: State<'_, SharedDb>,
-    agents: State<'_, AgentRuntimeState>,
-    plan_watcher: State<'_, crate::agents::claude_code::plan::SharedPlanWatcher>,
+pub async fn create_session(
+    app: tauri::AppHandle,
     workspace_id: String,
     name: String,
     agent_id: Option<String>,
     launch_options: Option<crate::models::LaunchOptions>,
     env_shells: Option<Vec<crate::models::EnvShellDef>>,
 ) -> Result<Session, String> {
-    let repo_path = db
-        .lock()
-        .map_err(|e| e.to_string())?
-        .workspace_repo_path(&workspace_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("workspace not found")?;
-    let agent = resolve_session_agent(
-        &crate::config::Config::load(),
-        &repo_path,
-        agent_id.as_deref(),
-        &agents,
-    )?;
-    create_session_core(
-        &db,
-        &agents,
-        &plan_watcher,
-        CreateSessionInput {
-            workspace_id,
-            name,
-            agent,
-            launch_options,
-            env_shells,
-            stamp: crate::mcp::worktree_sessions::BuildStamp::next(),
-        },
-    )
+    super::shared::blocking(move || {
+        let db = app.state::<SharedDb>();
+        let agents = app.state::<AgentRuntimeState>();
+        let plan_watcher = app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>();
+        let repo_path = db
+            .lock()
+            .map_err(|e| e.to_string())?
+            .workspace_repo_path(&workspace_id)
+            .map_err(|e| e.to_string())?
+            .ok_or("workspace not found")?;
+        let agent = resolve_session_agent(
+            &crate::config::Config::load(),
+            &repo_path,
+            agent_id.as_deref(),
+            &agents,
+        )?;
+        create_session_core(
+            &db,
+            &agents,
+            &plan_watcher,
+            CreateSessionInput {
+                workspace_id,
+                name,
+                agent,
+                launch_options,
+                env_shells,
+                stamp: crate::mcp::worktree_sessions::BuildStamp::next(),
+            },
+        )
+    })
+    .await
 }
 
 const LAST_ROOT_SESSION_ERROR: &str = "The last repo-root session of a workspace cannot be deleted";

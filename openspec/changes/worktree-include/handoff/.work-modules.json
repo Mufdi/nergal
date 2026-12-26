@@ -1,0 +1,29 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "worktree-include",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-777",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 4,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "scope": "Only .worktreeinclude. No setup or teardown scripts, no settings. The rest of the issue stays for later.",
+    "format": "The file sits at the repository root and uses gitignore syntax, the format Claude Code uses for its worktrees. Match its current documented behavior (which files qualify, copy or link). A missing file is not an error.",
+    "never": "Never copy everything that git ignores."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T09:21:21-03:00",
+      "type": "validated",
+      "note": "iprev round 4 APPROVED; lows F16 and F17 fixed in the artifacts"
+    }
+  ]
+}

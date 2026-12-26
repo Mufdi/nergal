@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::agents::state::AgentRuntimeState;
 use crate::config::{AgentControlConfig, AgentWorktreesConfig};
@@ -1096,44 +1096,41 @@ pub fn deny_worktree_request(
 /// or permission-mode handler can reach it. Optional `edited_prompt`/`edited_branch`
 /// apply the human's edits before creation.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)] // Tauri command surface — a struct breaks the JS call shape.
-pub fn approve_worktree_request(
+pub async fn approve_worktree_request(
     app: AppHandle,
     request_id: String,
     edited_prompt: Option<String>,
     edited_branch: Option<String>,
     edited_preset: Option<String>,
     edited_agent: Option<String>,
-    gate: tauri::State<'_, WorktreeGateState>,
-    db: tauri::State<'_, crate::db::SharedDb>,
-    agents: tauri::State<'_, AgentRuntimeState>,
-    plan_watcher: tauri::State<'_, crate::agents::claude_code::plan::SharedPlanWatcher>,
-    pty: tauri::State<'_, crate::pty::PtyManager>,
 ) -> Result<crate::models::Session, String> {
-    let bridge = AppBridge::new(app);
-    let config = crate::config::Config::load();
-    let deps = ApproveDeps {
-        gate: &gate,
-        db: &db,
-        agents: &agents,
-        plan_watcher: &plan_watcher,
-        pty: &pty,
-        delivery: &bridge,
-        agent_worktrees: config.agent_spawned_worktrees.clone(),
-        cross_session: config.cross_session.clone(),
-        resolve_agent: config_agent_resolver(config),
-    };
-    approve_worktree_core(
-        deps,
-        &request_id,
-        ApproveEdits {
-            prompt: edited_prompt,
-            branch: edited_branch,
-            preset: edited_preset,
-            agent: edited_agent,
-        },
-        true,
-    )
+    crate::commands::shared::blocking(move || {
+        let bridge = AppBridge::new(app.clone());
+        let config = crate::config::Config::load();
+        let deps = ApproveDeps {
+            gate: &app.state::<WorktreeGateState>(),
+            db: &app.state::<crate::db::SharedDb>(),
+            agents: &app.state::<AgentRuntimeState>(),
+            plan_watcher: &app.state::<crate::agents::claude_code::plan::SharedPlanWatcher>(),
+            pty: &app.state::<crate::pty::PtyManager>(),
+            delivery: &bridge,
+            agent_worktrees: config.agent_spawned_worktrees.clone(),
+            cross_session: config.cross_session.clone(),
+            resolve_agent: config_agent_resolver(config),
+        };
+        approve_worktree_core(
+            deps,
+            &request_id,
+            ApproveEdits {
+                prompt: edited_prompt,
+                branch: edited_branch,
+                preset: edited_preset,
+                agent: edited_agent,
+            },
+            true,
+        )
+    })
+    .await
 }
 
 pub type AgentResolver = dyn Fn(&std::path::Path) -> crate::agents::AgentId + Send + Sync;

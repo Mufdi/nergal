@@ -185,10 +185,15 @@ mod walk {
     #[cfg(not(target_os = "linux"))]
     const FOLDER_ACCESS: libc::c_int = libc::O_RDONLY;
 
-    fn open_at(dir: libc::c_int, name: &[u8], flags: libc::c_int) -> std::io::Result<OwnedFd> {
+    fn open_at(
+        dir: libc::c_int,
+        name: &[u8],
+        flags: libc::c_int,
+        mode: libc::c_uint,
+    ) -> std::io::Result<OwnedFd> {
         let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
         // SAFETY: `c_name` is NUL-terminated and `dir` is `AT_FDCWD` or a descriptor the caller owns.
-        let fd = unsafe { libc::openat(dir, c_name.as_ptr(), flags, 0o644 as libc::c_uint) };
+        let fd = unsafe { libc::openat(dir, c_name.as_ptr(), flags, mode) };
         if fd < 0 {
             return Err(Error::last_os_error());
         }
@@ -196,10 +201,10 @@ mod walk {
         Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
-    fn make_dir_at(dir: libc::c_int, name: &[u8]) -> std::io::Result<()> {
+    fn make_dir_at(dir: libc::c_int, name: &[u8], mode: libc::mode_t) -> std::io::Result<()> {
         let c_name = CString::new(name).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
         // SAFETY: `c_name` is NUL-terminated and `dir` is a descriptor the caller owns.
-        let made = unsafe { libc::mkdirat(dir, c_name.as_ptr(), 0o755) };
+        let made = unsafe { libc::mkdirat(dir, c_name.as_ptr(), mode) };
         if made != 0 && Error::last_os_error().raw_os_error() != Some(libc::EEXIST) {
             return Err(Error::last_os_error());
         }
@@ -234,13 +239,13 @@ mod walk {
             .split_last()
             .ok_or_else(|| Error::from(ErrorKind::InvalidInput))?;
         let directory = FOLDER_ACCESS | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        let mut dir = open_at(libc::AT_FDCWD, b"/", directory)?;
+        let mut dir = open_at(libc::AT_FDCWD, b"/", directory, 0o644)?;
         for name in parents {
-            let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory) {
+            let next = match open_at(dir.as_raw_fd(), name.as_bytes(), directory, 0o644) {
                 Ok(next) => next,
                 Err(error) if create_missing && error.raw_os_error() == Some(libc::ENOENT) => {
-                    make_dir_at(dir.as_raw_fd(), name.as_bytes())?;
-                    open_at(dir.as_raw_fd(), name.as_bytes(), directory).map_err(swapped)?
+                    make_dir_at(dir.as_raw_fd(), name.as_bytes(), 0o755)?;
+                    open_at(dir.as_raw_fd(), name.as_bytes(), directory, 0o644).map_err(swapped)?
                 }
                 Err(error) => return Err(swapped(error)),
             };
@@ -284,9 +289,59 @@ mod walk {
         name: &std::ffi::OsStr,
         flags: libc::c_int,
     ) -> std::io::Result<std::fs::File> {
-        open_at(dir.as_raw_fd(), name.as_bytes(), flags)
+        open_at(dir.as_raw_fd(), name.as_bytes(), flags, 0o644)
             .map(std::fs::File::from)
             .map_err(swapped)
+    }
+
+    pub(super) fn create_final(
+        dir: &OwnedFd,
+        name: &std::ffi::OsStr,
+        mode: libc::c_uint,
+    ) -> std::io::Result<std::fs::File> {
+        let flags = libc::O_WRONLY
+            | libc::O_CREAT
+            | libc::O_EXCL
+            | libc::O_NOFOLLOW
+            | libc::O_NOCTTY
+            | libc::O_CLOEXEC;
+        open_at(dir.as_raw_fd(), name.as_bytes(), flags, mode)
+            .map(std::fs::File::from)
+            .map_err(swapped)
+    }
+
+    pub(super) fn make_dir_in(
+        dir: &OwnedFd,
+        name: &std::ffi::OsStr,
+        mode: libc::mode_t,
+    ) -> std::io::Result<std::fs::File> {
+        let c_name =
+            CString::new(name.as_bytes()).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        // SAFETY: `c_name` is NUL-terminated and `dir` is a descriptor the caller owns.
+        if unsafe { libc::mkdirat(dir.as_raw_fd(), c_name.as_ptr(), mode) } != 0 {
+            // `EEXIST` included: someone else's folder must never get its mode changed here.
+            return Err(Error::last_os_error());
+        }
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        match open_final(dir, name, flags) {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                // A process mask that takes the owner's read bit leaves nothing to open.
+                // SAFETY: as for `mkdirat`; the flag keeps a link from being followed.
+                let changed = unsafe {
+                    libc::fchmodat(
+                        dir.as_raw_fd(),
+                        c_name.as_ptr(),
+                        0o700,
+                        libc::AT_SYMLINK_NOFOLLOW,
+                    )
+                };
+                if changed != 0 {
+                    return Err(Error::last_os_error());
+                }
+                open_final(dir, name, flags)
+            }
+            opened => opened,
+        }
     }
 }
 
@@ -312,6 +367,244 @@ pub(crate) fn open_append_without_symlinks(path: &Path) -> std::io::Result<std::
     Ok(file)
 }
 
+/// The file is born `0600`: permissions are checked at open, so a wider birth mode would let
+/// another user keep a descriptor to a secret. `AlreadyExists` when the name is taken.
+#[cfg(unix)]
+pub(crate) fn create_private_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    let (dir, last) = walk::parent_of(path, false)?;
+    walk::create_final(&dir, last, 0o600)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn create_private_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    refuse_links(path)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn refuse_links(path: &Path) -> std::io::Result<()> {
+    let linked = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    if linked(path) || path.parent().is_some_and(linked) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            SymlinkRefused,
+        ));
+    }
+    Ok(())
+}
+
+/// Never follows a link or replaces a file, and leaves nothing behind when it fails.
+pub(crate) fn copy_file_without_symlinks(
+    source: &Path,
+    target: &Path,
+    max_bytes: u64,
+    denied: u32,
+) -> std::io::Result<u64> {
+    let source = open_to_copy(source)?;
+    let original = source.metadata()?;
+    if !original.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let mut file = create_private_without_symlinks(target)?;
+    let copied = fill_private(&source, &mut file, &original, max_bytes, denied);
+    if copied.is_err() {
+        remove_created(target);
+    }
+    copied
+}
+
+fn fill_private(
+    source: &std::fs::File,
+    target: &mut std::fs::File,
+    original: &std::fs::Metadata,
+    max_bytes: u64,
+    denied: u32,
+) -> std::io::Result<u64> {
+    use std::io::Read;
+    let copied = std::io::copy(&mut source.take(max_bytes.saturating_add(1)), target)?;
+    if copied > max_bytes {
+        return Err(std::io::Error::other("the file grew past the limit"));
+    }
+    set_original_mode(source, target, original, denied)?;
+    Ok(copied)
+}
+
+#[cfg(unix)]
+fn set_original_mode(
+    source: &std::fs::File,
+    file: &std::fs::File,
+    original: &std::fs::Metadata,
+    denied: u32,
+) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut mode = original.mode() & 0o777;
+    // The copy may land in another group, or in a folder whose default access list adds users.
+    // Neither may get more than everyone else had.
+    if file.metadata()?.gid() != original.gid()
+        || has_access_list(source.as_raw_fd())
+        || has_access_list(file.as_raw_fd())
+    {
+        mode = group_as_others(mode);
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(mode & !denied))
+}
+
+#[cfg(not(unix))]
+fn set_original_mode(
+    _source: &std::fs::File,
+    _file: &std::fs::File,
+    _original: &std::fs::Metadata,
+    _denied: u32,
+) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The group keeps only the bits that all other users have too.
+#[cfg(unix)]
+fn group_as_others(mode: u32) -> u32 {
+    mode & (!0o070 | ((mode & 0o007) << 3))
+}
+
+/// With an access list the group bits of the mode are its mask, not what the group may do.
+#[cfg(target_os = "linux")]
+fn has_access_list(file: std::os::fd::RawFd) -> bool {
+    // SAFETY: the name is NUL-terminated and a size of zero writes nothing.
+    let size = unsafe {
+        libc::fgetxattr(
+            file,
+            c"system.posix_acl_access".as_ptr(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    size >= 0
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn has_access_list(_file: std::os::fd::RawFd) -> bool {
+    false
+}
+
+#[cfg(unix)]
+struct FolderAccess {
+    mode: u32,
+    group: u32,
+    listed: bool,
+}
+
+#[cfg(unix)]
+impl FolderAccess {
+    /// The mode, with group bits that never say more than what the group may do.
+    fn strict_mode(&self) -> u32 {
+        if self.listed {
+            group_as_others(self.mode)
+        } else {
+            self.mode
+        }
+    }
+}
+
+#[cfg(unix)]
+fn folder_access(path: &Path) -> std::io::Result<FolderAccess> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let (dir, last) = walk::parent_of(path, false)?;
+    let folder = walk::open_final(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+    )?;
+    let meta = folder.metadata()?;
+    Ok(FolderAccess {
+        mode: meta.mode() & 0o777,
+        group: meta.gid(),
+        listed: has_access_list(folder.as_raw_fd()),
+    })
+}
+
+/// The bits a file below `copy` must not have: those of each class that may enter `copy` and
+/// could not enter `original`.
+#[cfg(unix)]
+pub(crate) fn classes_let_in(original: &Path, copy: &Path) -> std::io::Result<u32> {
+    let source = folder_access(original)?;
+    let target = folder_access(copy)?;
+    let source_mode = source.strict_mode();
+    // Members of another group, and users that an access list of the copy names, were among the
+    // other users of the original.
+    let same_group = source.group == target.group && !target.listed;
+    let group_entered = source_mode & 0o010 != 0 && (same_group || source_mode & 0o001 != 0);
+    let mut denied = 0;
+    // With an access list these bits are its mask: the most that the group or a named user has.
+    if target.mode & 0o010 != 0 && !group_entered {
+        denied |= 0o070;
+    }
+    if target.mode & 0o001 != 0 && source_mode & 0o001 == 0 {
+        denied |= 0o007;
+    }
+    Ok(denied)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn classes_let_in(_original: &Path, _copy: &Path) -> std::io::Result<u32> {
+    Ok(0)
+}
+
+#[cfg(unix)]
+fn open_to_copy(path: &Path) -> std::io::Result<std::fs::File> {
+    let (dir, last) = walk::parent_of(path, false)?;
+    walk::open_final(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+    )
+}
+
+#[cfg(not(unix))]
+fn open_to_copy(path: &Path) -> std::io::Result<std::fs::File> {
+    refuse_links(path)?;
+    std::fs::File::open(path)
+}
+
+#[cfg(unix)]
+fn remove_created(path: &Path) {
+    if let Ok((dir, last)) = walk::parent_of(path, false) {
+        walk::unlink_in(&dir, last);
+    }
+}
+
+#[cfg(not(unix))]
+fn remove_created(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::warn!(%error, "could not remove a partial copy");
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn make_folder_without_symlinks(path: &Path, original: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let original = folder_access(original)?;
+    let (dir, last) = walk::parent_of(path, false)?;
+    let folder = walk::make_dir_in(&dir, last, (original.strict_mode() | 0o700) as libc::mode_t)?;
+    let made = folder.metadata()?;
+    // The setgid bit that a folder inherits from its parent stays.
+    let mut bits = made.mode() & 0o7777 | 0o700;
+    if made.gid() != original.group || has_access_list(folder.as_raw_fd()) {
+        bits = group_as_others(bits);
+    }
+    folder.set_permissions(std::fs::Permissions::from_mode(bits))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn make_folder_without_symlinks(path: &Path, _original: &Path) -> std::io::Result<()> {
+    refuse_links(path)?;
+    std::fs::create_dir(path)
+}
+
 /// `AlreadyExists` when the name is taken, so nothing is truncated or redirected.
 #[cfg(unix)]
 pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::io::Result<()> {
@@ -333,7 +626,7 @@ pub(crate) fn create_new_without_symlinks(path: &Path, content: &[u8]) -> std::i
 /// Reads through the same no-follow walk as the writes, so a folder swapped for a link after the
 /// path was vetted fails instead of reading a file outside the vault.
 #[cfg(unix)]
-pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+pub(crate) fn read_without_symlinks(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let (dir, last) = walk::parent_of(path, false)?;
     let mut file = walk::open_final(
@@ -344,20 +637,25 @@ pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<St
     if !file.metadata()?.file_type().is_file() {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    Ok(text)
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(not(unix))]
-pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+pub(crate) fn read_without_symlinks(path: &Path) -> std::io::Result<Vec<u8>> {
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             SymlinkRefused,
         ));
     }
-    std::fs::read_to_string(path)
+    std::fs::read(path)
+}
+
+pub(crate) fn read_to_string_without_symlinks(path: &Path) -> std::io::Result<String> {
+    String::from_utf8(read_without_symlinks(path)?)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// The temporary sibling is opened through the no-follow walk, so a folder swapped for a link

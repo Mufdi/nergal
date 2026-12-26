@@ -864,6 +864,10 @@ pub fn run() {
                 let _ = config_events
                     .emit("config:changed", serde_json::json!({"rev": rev, "config": cfg}));
             })));
+            let include_events = app.handle().clone();
+            worktree::include::set_include_listener(Some(Arc::new(move |notice| {
+                let _ = include_events.emit_to("main", "worktree:include-skipped", notice);
+            })));
             // Managed state outlives setup (the FnOnce closure drops its captures on return) and
             // lives until the app exits, which keeps the flock held for the whole process.
             app.manage(LogOwner {

@@ -1332,7 +1332,11 @@ async fn active_key_for_cycle(db: &crate::db::SharedDb) -> anyhow::Result<Option
                 mirror::set_active_org(guard.conn(), Some(&org.id))?;
             }
             // Legacy entry migrated + recorded; remove it so it can't resurface.
-            let _ = tauri::async_runtime::spawn_blocking(auth::clear_key).await;
+            match tauri::async_runtime::spawn_blocking(auth::clear_key).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("linear legacy key not removed: {e:#}"),
+                Err(e) => tracing::warn!("linear legacy key not removed: {e}"),
+            }
             Ok(Some(auth::StoredKey {
                 key: legacy.key,
                 on_disk,

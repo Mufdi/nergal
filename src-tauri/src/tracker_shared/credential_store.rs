@@ -203,23 +203,24 @@ impl CredentialStore {
     }
 
     /// Remove the secret from both stores. Idempotent. Fails when the keyring
-    /// may still hold it.
+    /// may still hold it, unless the keyring is unreachable and the secret was
+    /// on disk.
     pub fn clear(&self) -> Result<()> {
-        let keyring = match self.keyring_entry().and_then(|e| e.delete_credential()) {
-            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
-            Err(e) => Err(anyhow!("keyring delete failed: {e}")),
-        };
-        let had_file = self.fallback_path().exists();
-        self.remove_fallback_file()?;
-        match keyring {
+        match self.keyring_entry() {
+            // The file stays when a reachable (locked) keyring refuses: without
+            // it, `load` would go back to the older secret of the keyring.
+            Ok(entry) => match entry.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => {}
+                Err(e) => bail!("keyring delete failed: {e}"),
+            },
             // A system without a keyring keeps the secret only in the file;
             // failing there would make it impossible to ever remove one.
-            Err(e) if had_file => {
-                tracing::warn!("{} removed from disk only: {e:#}", self.account);
-                Ok(())
+            Err(e) if self.fallback_path().exists() => {
+                tracing::warn!("{} removed from disk only: {e}", self.account);
             }
-            other => other,
+            Err(e) => bail!("keyring delete failed: {e}"),
         }
+        self.remove_fallback_file()
     }
 
     fn remove_fallback_file(&self) -> Result<()> {
@@ -500,6 +501,26 @@ mod tests {
         let store = store_in(dir.path(), "kept", unreachable_keystore);
 
         assert!(store.clear().is_err());
+    }
+
+    #[test]
+    fn clear_fails_and_keeps_the_file_when_the_keyring_refuses_the_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), "locked", keystore);
+        store.store("older").unwrap();
+        write_fallback_file(&store.fallback_path(), "newer").unwrap();
+        let entry = store.keyring_entry().unwrap();
+        let cred: &keyring_core::mock::Cred = entry.as_any().downcast_ref().unwrap();
+        cred.set_error(keyring_core::Error::Invalid(
+            "collection".into(),
+            "locked".into(),
+        ));
+
+        assert!(store.clear().is_err());
+        assert_eq!(store.load().unwrap().unwrap().secret, "newer");
+
+        store.clear().unwrap();
+        assert!(store.load().unwrap().is_none());
     }
 
     #[test]

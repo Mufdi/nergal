@@ -56,6 +56,7 @@ function getLanguageExtension(filePath: string) {
     case "json":
       return json();
     case "md":
+    case "markdown":
     case "mdx":
       return markdown();
     case "css":

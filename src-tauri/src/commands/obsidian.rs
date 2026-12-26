@@ -84,6 +84,10 @@ pub fn vetted_obsidian_uri(uri: &str) -> Result<String, String> {
             "file" => &mut file,
             _ => return Err(refused()),
         };
+        // Form decoding replaces bytes that are not UTF-8, which would open another name.
+        if value.contains(char::REPLACEMENT_CHARACTER) {
+            return Err(refused());
+        }
         if slot.replace(value.into_owned()).is_some() {
             return Err(refused());
         }
@@ -99,6 +103,9 @@ pub fn vetted_obsidian_uri(uri: &str) -> Result<String, String> {
     }
     if let Some(fragment) = url.fragment().filter(|f| !f.is_empty()) {
         let decoded = decode_component(fragment);
+        if decoded.contains(char::REPLACEMENT_CHARACTER) {
+            return Err(refused());
+        }
         // A block reference is only one with its caret literal.
         let (marker, text) = match decoded.strip_prefix('^') {
             Some(block) => ("#^", block),
@@ -692,3 +699,7 @@ mod vault_read_tests {
 #[cfg(test)]
 #[path = "obsidian_uri_tests.rs"]
 mod uri_tests;
+
+#[cfg(test)]
+#[path = "obsidian_uri_utf8_tests.rs"]
+mod uri_utf8_tests;

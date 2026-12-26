@@ -1,10 +1,46 @@
+## ADDED Requirements
+
+### Requirement: The app window stays on the app
+
+On Linux the app window SHALL NOT replace the app with any other page. It SHALL allow only the app page, at the root or `index.html` of the app origin (in a dev build also of the dev server), and `about:blank`, `about:srcdoc` and `blob:` documents. Frames embedded in the app SHALL load as before. A middle click on a link in a markdown view SHALL do nothing.
+
+#### Scenario: Loads away from the app page are refused
+
+- **GIVEN** the app window on the app page
+- **WHEN** a load of `https://example.com/`, `tauri://localhost/other.md`, `file:///etc/hosts`, `data:text/html,x` or `nergal://session/new` targets the window itself
+- **THEN** the app page stays
+
+#### Scenario: The app page and its reload are allowed
+
+- **GIVEN** the app window
+- **WHEN** it loads `tauri://localhost` or `tauri://localhost?nergal-reload=crash`
+- **THEN** the load proceeds
+
+#### Scenario: The dev server page is allowed only in a dev build
+
+- **GIVEN** a dev server at `http://localhost:1420/`
+- **WHEN** the window loads it
+- **THEN** a dev build allows the load and a release build refuses it
+
+#### Scenario: Embedded frames keep loading
+
+- **GIVEN** a frame inside the app
+- **WHEN** it loads `https://example.com/`, `http://localhost:3000/page` or an inline document
+- **THEN** the load proceeds
+
+#### Scenario: A middle click on a link does nothing
+
+- **GIVEN** a markdown view with a link to `https://example.com`, `./other.md`, `nergal://x` or `obsidian://open?vault=V`
+- **WHEN** the user middle-clicks it
+- **THEN** the default action is prevented and nothing opens
+
 ## MODIFIED Requirements
 
 ### Requirement: Open file or URL via Tauri opener plugin
 
 The system SHALL open files and URLs using `tauri-plugin-opener` (`opener::open_path` for filesystem paths, `opener::open_url` for URLs and custom-scheme URIs). Direct subprocess invocations of `xdg-open` and `gtk-launch` SHALL NOT appear in any non-test source file outside `migrate_legacy.rs`, with ONE documented exception: the Linux "Open log file" path (see its scenario below), where the opener plugin resolves the handler-less `.log` extension to `text/x-log` and exits without opening anything, so a `text/plain`-handler workaround is required and gated `#[cfg(target_os = "linux")]`.
 
-The only custom address the app SHALL open for a link is an Obsidian open: scheme `obsidian`, action `open`, no user, port or path, one `vault` parameter, at most one `file` parameter, no other parameter, and an optional heading or block fragment. The app SHALL build the dispatched address again from those decoded values. It SHALL refuse every other address before any open call, and SHALL show the notice `Link not opened`. This way the app only ever asks Obsidian to open a note. If the note does not exist, Obsidian may create an empty one, as with any wikilink today.
+The only custom address the app SHALL open for a link is an Obsidian open: scheme `obsidian`, action `open`, no user, port or path, one `vault` parameter, at most one `file` parameter, no other parameter, and an optional heading or block fragment. The app SHALL build the dispatched address again from those decoded values. It SHALL refuse every other address before any open call, a value or fragment that is not UTF-8 included, and SHALL show the notice `Link not opened`. A click on a `nergal://` link, on any other custom-scheme link or on a refused `obsidian://` link in any letter case SHALL show that notice, and so SHALL a failed `Open vault in Obsidian` in Settings. `javascript:`, `data:` and `file:` links SHALL stay without an address, and relative links SHALL stay silent. This way the app only ever asks Obsidian to open a note. If the note does not exist, Obsidian may create an empty one, as with any wikilink today.
 
 #### Scenario: Open log file on macOS
 
@@ -57,6 +93,38 @@ The only custom address the app SHALL open for a link is an Obsidian open: schem
 - **GIVEN** a markdown view with the text `[docs](obsidian://new?vault=v&file=x)`
 - **WHEN** the user clicks `docs` and the app refuses the address
 - **THEN** an error notice `Link not opened` shows
+
+#### Scenario: A refused custom link shows a notice
+
+- **GIVEN** a markdown view with `[docs](nergal://session/new?prompt=hi)`, and the same with `NERGAL://x` and `irc://example.com/a`
+- **WHEN** the user clicks `docs`
+- **THEN** the notice `Link not opened` shows and nothing opens
+
+#### Scenario: An uppercase Obsidian link is checked like a lowercase one
+
+- **GIVEN** `[docs](OBSIDIAN://open?vault=V&file=a)`
+- **WHEN** the user clicks `docs`
+- **THEN** the app is asked to open that address and no notice shows
+- **GIVEN** `[docs](Obsidian://new?vault=v)` and the app refuses it
+- **THEN** the notice `Link not opened` shows
+
+#### Scenario: Stripped and relative links stay silent
+
+- **GIVEN** links to `javascript:alert(1)`, `data:text/html,x`, `file:///etc/hosts`, `./other.md` and `#top`
+- **WHEN** the user clicks each one
+- **THEN** nothing opens and no notice shows
+
+#### Scenario: Open vault shows a notice when it fails
+
+- **GIVEN** Settings with the vault `V` and an open call that fails
+- **WHEN** the user presses `Open vault in Obsidian`
+- **THEN** the notice `Link not opened` shows
+
+#### Scenario: Values that are not UTF-8 are refused
+
+- **GIVEN** `obsidian://open?vault=v&file=a%FF`, `obsidian://open?vault=%C3&file=a` and `obsidian://open?vault=v&file=a#%FF`
+- **WHEN** the app is asked to open each one
+- **THEN** nothing is dispatched and the call returns an error
 
 ### Requirement: Desktop integration works on Windows via the cross-platform plugins
 

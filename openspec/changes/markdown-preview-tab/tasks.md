@@ -42,12 +42,34 @@
 - [x] 8.3 Test (Red): "Wikilinks still open from a markdown view", "A refused link in a file shows a notice", "Open log file on macOS", "Open log file on Linux", "Open, reveal, and downloads resolve on Windows", "Notifications display on Windows when the AUMID is registered", "Health check does not require xdg binaries on Windows", "Notification + deep-link install prerequisites are recorded" (the log file and Windows scenarios need no new test)
 - [x] 8.4 Restrict the command and show the notice (plan steps 9 and 10)
 
-## 9. Verification
+## 9. The app window stays on the app
 
-- [x] 9.1 `npx tsc --noEmit` and `pnpm test`
-- [x] 9.2 `cargo test --lib ctl`, `cargo test --lib obsidian`, `cargo test --lib config_misc` and `cargo clippy -- -D warnings`, through the batch wrapper
-- [x] 9.3 `rtk proxy cargo fmt --check`
-- [ ] 9.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
-- [ ] 9.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
-- [ ] 9.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
-- [ ] 9.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
+- [x] 9.1 Test (Red): "Loads away from the app page are refused", "The app page and its reload are allowed", "The dev server page is allowed only in a dev build"
+- [x] 9.2 Test (Red): "Embedded frames keep loading", "A middle click on a link does nothing"
+- [x] 9.3 Refuse other main-frame loads at WebKit's response decision and prevent `auxclick` on markdown links
+
+## 10. Refused links
+
+- [x] 10.1 Test (Red): "A refused custom link shows a notice", "An uppercase Obsidian link is checked like a lowercase one", "Stripped and relative links stay silent"
+- [x] 10.2 Test (Red): "Open vault shows a notice when it fails", "Values that are not UTF-8 are refused"
+- [x] 10.3 Show the notice for every refused custom link and refuse values that are not UTF-8
+
+## 11. Render limits and nits
+
+- [x] 11.1 Test (Red): "A long run without a blank line is not rendered", "Several runs add up", "A long run without an open bracket is rendered"
+- [x] 11.2 Test (Red): "A long README and a changelog are rendered", "A big fenced log is rendered"
+- [x] 11.3 Add the render cost budget
+- [x] 11.4 Test (Red): "Frontmatter with a BOM or trailing spaces shows as a code block", "Loading an image does not open its link", "A render error shows a notice and Source still works"
+- [x] 11.5 Test (Red): "A .markdown file has markdown highlighting", "A line open that leaves Preview focuses the editor", "An agent line open does not take the focus"
+- [x] 11.6 Fix each case of 11.4 and 11.5
+
+## 12. Verification
+
+- [x] 12.1 `npx tsc --noEmit` and `pnpm test`
+- [x] 12.2 `cargo test --lib ctl`, `cargo test --lib obsidian`, `cargo test --lib config_misc` and `cargo clippy -- -D warnings`, through the batch wrapper
+- [x] 12.3 `rtk proxy cargo fmt --check`
+- [ ] 12.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
+- [ ] 12.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
+- [ ] 12.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
+- [ ] 12.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
+- [ ] 12.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work

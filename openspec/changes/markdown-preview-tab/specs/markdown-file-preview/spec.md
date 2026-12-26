@@ -2,7 +2,7 @@
 
 ### Requirement: Source and Preview toggle
 
-The tab of a file whose name ends in `.md` or `.markdown`, in any letter case, SHALL offer a Source view and a Preview view. It SHALL open in Source. Other file tabs SHALL NOT offer the toggle. Preview SHALL render the current text of the tab, unsaved edits included.
+The tab of a file whose name ends in `.md` or `.markdown`, in any letter case, SHALL offer a Source view and a Preview view. It SHALL open in Source, and Source SHALL highlight markdown. Other file tabs SHALL NOT offer the toggle. Preview SHALL render the current text of the tab, unsaved edits included.
 
 #### Scenario: A markdown tab opens in Source
 
@@ -23,6 +23,12 @@ The tab of a file whose name ends in `.md` or `.markdown`, in any letter case, S
 - **GIVEN** file tabs for `README.MARKDOWN`, `src/foo.ts` and `page.mdx`
 - **WHEN** each tab is active
 - **THEN** only the tab of `README.MARKDOWN` shows the `Source` and `Preview` buttons
+
+#### Scenario: A .markdown file has markdown highlighting
+
+- **GIVEN** `docs/x.markdown` with the text `# Title`
+- **WHEN** the user opens it
+- **THEN** the heading is highlighted in Source
 
 ### Requirement: The toggle does not affect the editor
 
@@ -61,7 +67,7 @@ The conflict notice and its actions SHALL show in Preview. Preview SHALL render 
 
 ### Requirement: A line number open shows Source
 
-Every open of a file with a line number SHALL show Source in the tab of that file. The toggle SHALL NOT change when the cursor moves: in a tab that is already on screen, a repeated open of the line it holds SHALL leave the cursor and the scroll where they are. An open without a line number SHALL keep the mode of the tab.
+Every open of a file with a line number SHALL show Source in the tab of that file. When such an open leaves Preview and the right panel is the focused zone, the keyboard focus SHALL go to the editor, unless an agent made the open. The toggle SHALL NOT change when the cursor moves: in a tab that is already on screen, a repeated open of the line it holds SHALL leave the cursor and the scroll where they are. An open without a line number SHALL keep the mode of the tab.
 
 #### Scenario: A terminal link with a line shows Source
 
@@ -89,6 +95,18 @@ Every open of a file with a line number SHALL show Source in the tab of that fil
 - **WHEN** a deep link opens that file with `line=3`
 - **THEN** the tab shows Source
 
+#### Scenario: A line open that leaves Preview focuses the editor
+
+- **GIVEN** `docs/a.md` (5 lines) opened at line 3, then switched to Preview with the keyboard focus on the Preview
+- **WHEN** the user opens `docs/a.md:3` again
+- **THEN** Source shows and the editor holds the keyboard focus
+
+#### Scenario: An agent line open does not take the focus
+
+- **GIVEN** the same tab in Preview and the keyboard focus in the terminal
+- **WHEN** an agent opens `docs/a.md:3`
+- **THEN** Source shows and the focus stays in the terminal
+
 ### Requirement: Each tab remembers its mode
 
 A tab SHALL keep its mode while it stays open. A reopened tab SHALL start in Source.
@@ -107,7 +125,7 @@ A tab SHALL keep its mode while it stays open. A reopened tab SHALL start in Sou
 
 ### Requirement: Preview content
 
-Preview SHALL show a leading frontmatter block as a YAML code block, whatever the block holds. Preview SHALL NOT load an image before the user clicks its placeholder. A relative link SHALL do nothing. A text longer than 262,144 characters SHALL NOT be rendered.
+Preview SHALL show a leading frontmatter block as a YAML code block, whatever the block holds, also after a byte order mark or with spaces or tabs after a delimiter. Preview SHALL NOT load an image before the user clicks its placeholder, and a click on the placeholder of an image inside a link SHALL only load the image. A relative link SHALL do nothing.
 
 #### Scenario: Frontmatter shows as a code block
 
@@ -129,12 +147,66 @@ Preview SHALL show a leading frontmatter block as a YAML code block, whatever th
 - **THEN** no image element exists, and the buttons `[image: logo — click to load]` and `[image: local — click to load]` show
 - **AND** nothing opens and the active tab does not change
 
+#### Scenario: Frontmatter with a BOM or trailing spaces shows as a code block
+
+- **GIVEN** a frontmatter block with `title: A` after a byte order mark, and one whose delimiters end in spaces and a tab, each followed by `# B`
+- **WHEN** Preview shows
+- **THEN** the only level 1 heading is `B` and no level 2 heading exists
+
+#### Scenario: Loading an image does not open its link
+
+- **GIVEN** `[![CI](https://img.example/b.png)](https://example.com/x)`, and the same image inside a link to `obsidian://open?vault=V`
+- **WHEN** the user clicks the placeholder `[image: CI — click to load]`
+- **THEN** the image `CI` shows and nothing opens
+
+### Requirement: Preview limits and failures
+
+A text longer than 262,144 characters SHALL NOT be rendered. A text SHALL NOT be rendered either when its render cost is over 2,500,000,000: for each run of lines without a blank line, outside fenced code blocks, the square of the number of characters from the first `[` of the run to its end, summed. The preview then shows a notice that names the reason. When a text cannot be rendered, the preview SHALL show `This file could not be previewed.` and the rest of the app SHALL keep working.
+
 #### Scenario: A large text is not rendered
 
 - **GIVEN** a text that starts with `# Big` and has 262,145 characters
 - **WHEN** Preview shows
 - **THEN** it shows `This file is too large to preview (over 256 KB).` and no heading
 - **AND** the same text cut to 262,144 characters renders the heading `Big`
+
+#### Scenario: A long run without a blank line is not rendered
+
+- **GIVEN** a heading `# Log`, a blank line, the line `range [0, 100) accepted` and log lines without a blank line up to 60,000 characters
+- **WHEN** Preview shows
+- **THEN** it shows `This file would take too long to preview.` and no heading
+
+#### Scenario: Several runs add up
+
+- **GIVEN** five such runs of 25,000 characters separated by blank lines
+- **WHEN** Preview shows
+- **THEN** it shows the same notice
+
+#### Scenario: A long run without an open bracket is rendered
+
+- **GIVEN** `# Log`, a blank line and 1,000 log lines without `[` and without a blank line
+- **WHEN** Preview shows
+- **THEN** the heading `Log` shows
+
+#### Scenario: A long README and a changelog are rendered
+
+- **GIVEN** a README with 200 short sections with links and lists, and a changelog with 60 releases of 20 entries each, separated by blank lines
+- **WHEN** Preview shows each one
+- **THEN** its level 1 heading shows
+
+#### Scenario: A big fenced log is rendered
+
+- **GIVEN** a log of 120,000 characters that holds `[` inside a fence of three backticks, and the same inside a fence of four tildes
+- **WHEN** Preview shows
+- **THEN** the heading above the fence shows and no notice shows
+
+#### Scenario: A render error shows a notice and Source still works
+
+- **GIVEN** a line of 20,000 `>` characters followed by `deep`
+- **WHEN** Preview shows
+- **THEN** it shows `This file could not be previewed.`
+- **WHEN** the user selects `Source`
+- **THEN** the editor is visible and the notice is gone
 
 ### Requirement: Keyboard and focus
 

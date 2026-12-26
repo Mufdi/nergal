@@ -62,12 +62,10 @@ Adversarial: 3 Important and 4 nits, all fixed. New scenarios and tests: `src/co
 | `scenario-trace.py` | 60/60 |
 | `work-gates.sh 9f069475 feature-onboarding` | PASS, 6b WARN as above |
 
-<<<<<<< HEAD
 ## Merge ruling: the Artifacts item
 
 FRI-776 adds a right panel, and the list must cover every right panel, so it now has 21 items. The locked `gettingStarted.test.tsx` and `src/test/onboardingHarness.tsx` changed only in the new title and the count (20 to 21). Both are relocked. The guide skill names the panel too.
-=======
+
 ## Shift+Tab in Settings
 
 The walk on the final build found that Shift+Tab stayed on a "Try it" button. WebKitGTK names that key differently (`ISO_Left_Tab`), and the focus order of Settings compared the name; it now compares the physical key, as the project convention asks. The Ship dialog had the same line and the same fix. `settingsBackTab.test.tsx` covers Settings.
->>>>>>> mufdidev/fri-773-feature-onboarding

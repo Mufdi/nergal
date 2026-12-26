@@ -1,0 +1,28 @@
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "medium",
+  "risk_reason": "adds an opt-in frame to the local socket protocol on the confirmation path; a wrong version check would break nergal ctl after an install",
+  "spec_target": "agent-control",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-759",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 1,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "focus": "opening through ctl does not take focus; the command says so"
+  },
+  "events": [
+    {
+      "ts": "2026-12-26",
+      "type": "validated",
+      "note": "iprev APPROVED in round 1; both lows fixed by the lead"
+    }
+  ]
+}

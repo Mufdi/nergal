@@ -754,7 +754,7 @@ static REGISTRY: &[CommandSpec] = &[
     ),
     frontend_spec(
         "quake.set",
-        "Open or close the quake terminal of the active session",
+        "Open or close the quake terminal of the active session; does not take keyboard focus",
         args::open_flag_args,
         DestructiveRule::Never,
         false,
@@ -803,7 +803,7 @@ static REGISTRY: &[CommandSpec] = &[
     ),
     frontend_spec(
         "palette.set",
-        "Open or close the command palette",
+        "Open or close the command palette; does not take keyboard focus",
         args::open_flag_args,
         DestructiveRule::Never,
         false,
@@ -993,3 +993,7 @@ mod create_args_tests;
 #[cfg(test)]
 #[path = "registry_git_files_tests.rs"]
 mod git_files_tests;
+
+#[cfg(test)]
+#[path = "registry_focus_help_tests.rs"]
+mod focus_help_tests;

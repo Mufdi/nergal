@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 use crate::config::ConfigHandle;
 use crate::db::ActivityEntry;
@@ -381,9 +382,21 @@ pub async fn execute_over(
     ctx: &DaemonContext,
     caller: &CallerInfo,
     params: &Value,
+    cancel: cancel::CancelToken,
+    peer: Option<String>,
+    transport: Transport,
+) -> Value {
+    execute_notifying(ctx, caller, params, cancel, peer, transport, None).await
+}
+
+pub async fn execute_notifying(
+    ctx: &DaemonContext,
+    caller: &CallerInfo,
+    params: &Value,
     mut cancel: cancel::CancelToken,
     peer: Option<String>,
     transport: Transport,
+    notices: Option<mpsc::UnboundedSender<Value>>,
 ) -> Value {
     let started = Instant::now();
     let call_start = tokio::time::Instant::now();
@@ -408,7 +421,7 @@ pub async fn execute_over(
                 &args,
                 &mut cancel,
                 &mut audit,
-                (transport, call_start),
+                (transport, call_start, notices.as_ref()),
             )
             .await
             {
@@ -478,7 +491,11 @@ async fn run_call(
     args: &Value,
     cancel: &mut cancel::CancelToken,
     audit: &mut Audit,
-    (transport, call_start): (Transport, tokio::time::Instant),
+    (transport, call_start, notices): (
+        Transport,
+        tokio::time::Instant,
+        Option<&mpsc::UnboundedSender<Value>>,
+    ),
 ) -> Result<CallEnd, CtlError> {
     schema::validate(&(spec.args_schema)(), args)
         .map_err(|message| CtlError::new("invalid_args", message))?;
@@ -586,6 +603,16 @@ async fn run_call(
             ),
             details: checked.details,
         };
+        if let Some(notices) = notices
+            && ctx.ctl.host.frontend_ready()
+        {
+            // A closed receiver means the connection is gone, which cancels the call itself.
+            let _ = notices.send(json!({
+                "jsonrpc": "2.0",
+                "method": "nergal/ctl-notice",
+                "params": {"kind": "confirmation", "timeout_secs": wait.as_secs()},
+            }));
+        }
         let outcome = ctx.ctl.host.confirm(prompt, wait, cancel).await;
         permit.finish(outcome, Instant::now());
         let (confirmation, refusal) = match outcome {

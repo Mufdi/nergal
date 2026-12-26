@@ -193,16 +193,47 @@ fn offline_help(app_running: bool, topic: Option<&str>) -> Value {
 async fn exchange(
     stream: &mut crate::platform::PlatformStream,
     request: &Value,
+    mut on_notification: impl FnMut(&Value),
 ) -> anyhow::Result<Value> {
     let bytes = serde_json::to_vec(request)?;
     transport::write_frame(stream, &bytes).await?;
-    let frame = transport::read_frame(stream)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("daemon closed the connection"))?;
-    Ok(serde_json::from_slice(&frame)?)
+    loop {
+        let frame = transport::read_frame(stream)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("daemon closed the connection"))?;
+        let message: Value = serde_json::from_slice(&frame)?;
+        // The daemon's parse-error answer has no id either.
+        if message.get("id").is_some() || message.get("error").is_some() {
+            return Ok(message);
+        }
+        on_notification(&message);
+    }
 }
 
-async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) -> Value {
+fn waiting_line(frame: &Value, timeout_secs: u64, elapsed_secs: u64) -> Option<String> {
+    if frame["method"] != "nergal/ctl-notice" {
+        return None;
+    }
+    let dialog = frame["params"]["timeout_secs"].as_u64()?;
+    let left = timeout_secs.saturating_sub(elapsed_secs);
+    Some(if left < dialog {
+        format!(
+            "nergal: a confirmation dialog is open in Nergal; this command stops waiting in {left} s (--timeout). Then the dialog closes and a cooldown starts."
+        )
+    } else {
+        format!(
+            "nergal: a confirmation dialog is open in Nergal; answer it within {dialog} s. If this command stops first, the dialog closes and a cooldown starts."
+        )
+    })
+}
+
+async fn talk<F: FnMut(&str) + ?Sized>(
+    inv: &CtlInvocation,
+    socket: &Path,
+    session_hint: Option<&str>,
+    notice: &mut F,
+) -> Value {
+    let started = tokio::time::Instant::now();
     let is_help = inv.command == "help";
     let Ok(mut stream) = crate::platform::PlatformStream::connect(socket).await else {
         return if is_help {
@@ -222,7 +253,7 @@ async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) ->
         init_params["_nergal_session_hint"] = json!(hint);
     }
     let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init_params});
-    if exchange(&mut stream, &init).await.is_err() {
+    if exchange(&mut stream, &init, |_| {}).await.is_err() {
         return failure(
             &inv.command,
             "app_not_running",
@@ -239,9 +270,15 @@ async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) ->
         "jsonrpc": "2.0",
         "id": 2,
         "method": "nergal/ctl",
-        "params": {"command": inv.command, "args": args},
+        "params": {"command": inv.command, "args": args, "notices": true},
     });
-    let reply = match exchange(&mut stream, &call).await {
+    let print = |frame: &Value| {
+        let elapsed = started.elapsed().as_secs();
+        if let Some(line) = waiting_line(frame, inv.timeout_secs, elapsed) {
+            notice(&line);
+        }
+    };
+    let reply = match exchange(&mut stream, &call, print).await {
         Ok(reply) => reply,
         Err(e) => {
             return failure(
@@ -275,13 +312,14 @@ async fn talk(inv: &CtlInvocation, socket: &Path, session_hint: Option<&str>) ->
     )
 }
 
-pub async fn run_invocation(
+async fn run_bounded<F: FnMut(&str) + ?Sized>(
     inv: &CtlInvocation,
     socket: &Path,
     session_hint: Option<&str>,
+    notice: &mut F,
 ) -> Value {
     let limit = std::time::Duration::from_secs(inv.timeout_secs);
-    match tokio::time::timeout(limit, talk(inv, socket, session_hint)).await {
+    match tokio::time::timeout(limit, talk(inv, socket, session_hint, notice)).await {
         Ok(envelope) => envelope,
         Err(_) => failure(
             &inv.command,
@@ -290,6 +328,23 @@ pub async fn run_invocation(
             "The command may still be running in the app; raise --timeout.",
         ),
     }
+}
+
+pub async fn run_invocation(
+    inv: &CtlInvocation,
+    socket: &Path,
+    session_hint: Option<&str>,
+) -> Value {
+    run_bounded(inv, socket, session_hint, &mut |_: &str| {}).await
+}
+
+pub async fn run_invocation_with_notices(
+    inv: &CtlInvocation,
+    socket: &Path,
+    session_hint: Option<&str>,
+    notice: &mut dyn FnMut(&str),
+) -> Value {
+    run_bounded(inv, socket, session_hint, notice).await
 }
 
 pub fn wants_json(argv: &[String]) -> bool {
@@ -346,15 +401,20 @@ fn render(envelope: &Value) -> String {
 }
 
 pub fn run(argv: Vec<String>) -> i32 {
+    use std::io::Write;
     let (inv, envelope) = match parse_ctl_argv(&argv) {
         Ok(inv) => {
             let envelope = match tokio::runtime::Runtime::new() {
                 Ok(rt) => {
                     let hint = crate::mcp::shim::session_hint();
-                    rt.block_on(run_invocation(
+                    rt.block_on(run_invocation_with_notices(
                         &inv,
                         &crate::mcp::socket_path(),
                         hint.as_deref(),
+                        // `eprintln!` panics on a closed stderr, which would lose the answer.
+                        &mut |line| {
+                            let _ = writeln!(std::io::stderr(), "{line}");
+                        },
                     ))
                 }
                 Err(e) => failure(&inv.command, "failed", &format!("runtime: {e}"), ""),
@@ -383,3 +443,11 @@ mod tests;
 #[cfg(test)]
 #[path = "client_cli_tests.rs"]
 mod cli_tests;
+
+#[cfg(all(test, unix))]
+#[path = "client_notice_tests.rs"]
+mod notice_tests;
+
+#[cfg(all(test, unix))]
+#[path = "client_error_frame_tests.rs"]
+mod error_frame_tests;

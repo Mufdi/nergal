@@ -327,12 +327,18 @@ function tabFocus(args: Record<string, unknown>): unknown {
   return { tab_id: target };
 }
 
+function focusNote(surface: "palette" | "quake"): { note: string } {
+  return { note: `Keyboard focus did not move; the user takes it with a click or the ${surface} shortcut.` };
+}
+
 function quakeSet(args: Record<string, unknown>): unknown {
   const sessionId = activeSession();
   const open = boolArg(args, "open");
   if (open && (appStore.get(quakeShellsAtom)[sessionId] ?? []).length === 0) addAdHocShell(sessionId);
+  const opening = open && !appStore.get(quakeOpenMapAtom)[sessionId];
   appStore.set(quakeOpenMapAtom, (prev) => ({ ...prev, [sessionId]: open }));
-  return { open, shells: (appStore.get(quakeShellsAtom)[sessionId] ?? []).map((s) => s.shellId) };
+  const shells = (appStore.get(quakeShellsAtom)[sessionId] ?? []).map((s) => s.shellId);
+  return { open, shells, ...(opening && focusNote("quake")) };
 }
 
 function quakeShellNew(): unknown {
@@ -430,8 +436,9 @@ export const layoutHandlers: CtlHandlers = {
   },
   "palette.set": (args) => {
     const open = boolArg(args, "open");
-    if (!open || !appStore.get(commandPaletteOpenAtom)) appStore.set(paletteArmedAtom, !open);
+    const opening = open && !appStore.get(commandPaletteOpenAtom);
+    if (!open || opening) appStore.set(paletteArmedAtom, !open);
     appStore.set(commandPaletteOpenAtom, open);
-    return { open };
+    return { open, ...(opening && focusNote("palette")) };
   },
 };

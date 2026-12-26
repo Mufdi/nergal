@@ -309,7 +309,8 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
               title={entry.title}
               sandbox=""
               srcDoc={page}
-              className="h-full w-full border-0 bg-white"
+              // Without its own layer, WebKitGTK sometimes leaves dark tiles where the page has no background.
+              className="h-full w-full border-0 bg-white will-change-transform"
               // A focused frame swallows every key, so leaving it hands the keyboard back.
               onMouseLeave={(e) => {
                 if (document.activeElement !== e.currentTarget) return;

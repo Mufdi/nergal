@@ -31,7 +31,7 @@ Base: 46439713.
 
 - The lead removed a redundant defaults spread from the locked `obsidian_columns_tests.rs`, because clippy rejects it, and locked the file again.
 - The comment on `obsidian_pre_bootstrap` is removed. It described the deleted dialog.
-- The Sidebar no longer calls `obsidian_pre_bootstrap`. The command stays for Settings.
+- After the adversarial review the command `obsidian_pre_bootstrap` and the prefill in Settings are gone, and only an active workspace shares its vault. Full suite again: 5273 Rust, 3385 vitest, clippy, fmt and tsc pass.
 
 ## Sweep (plan step 5)
 

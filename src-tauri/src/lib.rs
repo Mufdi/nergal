@@ -698,7 +698,6 @@ pub fn run() {
             commands::obsidian_enabled,
             commands::obsidian_open_uri,
             commands::obsidian_build_uri,
-            commands::obsidian_pre_bootstrap,
             commands::obsidian_watch_templates,
             commands::obsidian_quick_capture,
             commands::pin_vault_note,

@@ -108,3 +108,21 @@ fn a_failure_to_store_the_vault_does_not_stop_the_workspace() {
     assert!(all.iter().any(|w| w.id == added.id));
     assert!(db.get_obsidian_config(&added.id).unwrap().is_none());
 }
+
+#[test]
+fn an_archived_workspace_shares_no_vault() {
+    let db = db_with_donor();
+    db.create_workspace("C", "C", "/srv/repo-c").unwrap();
+    let active = ObsidianConfig {
+        vault_root: Some("/srv/active".into()),
+        ..ObsidianConfig::defaults()
+    };
+    db.set_workspace_archived("A", true).unwrap();
+
+    assert!(!inherit_vault_config(&db, "B").unwrap());
+
+    db.upsert_obsidian_config("C", &active).unwrap();
+    assert!(inherit_vault_config(&db, "B").unwrap());
+    let b = db.get_obsidian_config("B").unwrap().unwrap();
+    assert_eq!(b.vault_root.as_deref(), Some("/srv/active"));
+}

@@ -107,7 +107,7 @@ The settings columns SHALL be: `vault_root TEXT`, `vault_name TEXT`, `quick_capt
 
 ### Requirement: Settings section UX
 
-The Settings dialog SHALL expose an "Obsidian" section in the "Integrations" group. The section MUST contain these controls: `Vault root`, `Vault name (override)`, `Quick capture channel`, `Templates channel (directory)`, `Search subdir (vault-relative)`, `Default pinned notes` and `Render wikilinks`. It SHALL NOT offer a session log, MOC or backlinks setting. Only `Vault root` SHALL validate its path. A failed validation SHALL NOT block saving.
+The Settings dialog SHALL expose an "Obsidian" section in the "Integrations" group. The section MUST contain these controls: `Vault root`, `Vault name (override)`, `Quick capture channel`, `Templates channel (directory)`, `Search subdir (vault-relative)`, `Default pinned notes` and `Render wikilinks`. It SHALL NOT offer a session log, MOC or backlinks setting. Only `Vault root` SHALL validate its path. A failed validation SHALL NOT block saving. The section SHALL show the settings of the selected workspace only.
 
 #### Scenario: Open Settings → Obsidian Integration
 
@@ -116,6 +116,12 @@ The Settings dialog SHALL expose an "Obsidian" section in the "Integrations" gro
 - **THEN** the section SHALL show the seven controls of this requirement
 - **AND** it SHALL NOT show `Session log channel`, `MOC channel (directory)` or `Reverse backlinks`
 - **AND** an error line SHALL show under `Vault root` only
+
+#### Scenario: Settings shows no vault of another workspace
+
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes` and workspace `B` with no vault
+- **WHEN** the user opens the "Obsidian" section for `B`
+- **THEN** `Vault root` SHALL be empty
 
 #### Scenario: Save with vault_root set, other paths empty
 

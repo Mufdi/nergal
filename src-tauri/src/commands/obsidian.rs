@@ -100,17 +100,6 @@ pub struct PreBootstrap {
     pub inherited: bool,
 }
 
-#[tauri::command]
-pub fn obsidian_pre_bootstrap(
-    db: State<'_, SharedDb>,
-    workspace_id: String,
-) -> Result<Option<PreBootstrap>, String> {
-    let db = db.lock().map_err(|e| e.to_string())?;
-    let overrides = crate::obsidian::config::global_toml_path().unwrap_or_default();
-    let workspaces = db.get_all_workspaces().map_err(|e| e.to_string())?;
-    pre_bootstrap_core(&db, &workspace_id, &overrides, &workspaces)
-}
-
 pub(crate) fn pre_bootstrap_core(
     db: &crate::db::Database,
     workspace_id: &str,
@@ -173,7 +162,7 @@ pub(crate) fn inherit_vault_config(
     if stored(workspace_id)?.is_some() {
         return Ok(false);
     }
-    for sibling in db.get_all_workspaces().map_err(|e| e.to_string())? {
+    for sibling in db.get_workspaces().map_err(|e| e.to_string())? {
         if sibling.id == workspace_id {
             continue;
         }

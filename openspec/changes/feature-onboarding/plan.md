@@ -55,6 +55,7 @@
 | Spec | Read OpenSpec changes and specs. | `open-spec` | same | panel spec | yes |
 | Git | Stage, commit, push and resolve conflicts. | `open-git` | same | panel git | yes |
 | Browser | Preview your app and pick elements; an agent may drive it when you allow it. | `open-browser` | same | panel browser | yes |
+| Artifacts (added at the merge of FRI-776) | Find the pages Claude published in this conversation. | none | `open-artifacts` | panel artifacts | yes |
 | Obsidian | Bring vault notes into a session, capture and search. | `open-obsidian-finder` | plus `obsidian-quick-capture`, `obsidian-vault-search` | panel obsidiannote / `obsidian` | yes |
 | ClickUp | Work on ClickUp tasks from a session. | `open-clickup` | same | panel clickup / `clickup` | yes |
 | Linear | Work on Linear issues from a session. | `open-linear` | same | panel linear / `linear` | yes |

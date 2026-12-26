@@ -10,7 +10,7 @@ export { backend, fakeToast };
 // Every launch loads the app modules anew, which can pass the default 5 s on a loaded machine.
 vi.setConfig({ testTimeout: 20_000 });
 
-export const SECTION_TITLE_COUNT = 20;
+export const SECTION_TITLE_COUNT = 21;
 
 export function resetWorld(): void {
   localStorage.clear();
@@ -123,7 +123,7 @@ export type World = Awaited<ReturnType<typeof launch>>;
 
 export async function sectionShown(): Promise<void> {
   await waitFor(() =>
-    expect(screen.queryByText(/^\d+ of 20 done$/), "Getting started is rendered").not.toBeNull(),
+    expect(screen.queryByText(/^\d+ of 21 done$/), "Getting started is rendered").not.toBeNull(),
   );
 }
 
@@ -183,7 +183,7 @@ export function chips(title: string): string {
 }
 
 export function expectDone(count: number, titles: string[]): void {
-  expect(screen.queryByText(`${count} of 20 done`), `the count is ${count} of 20 done`).not.toBeNull();
+  expect(screen.queryByText(`${count} of 21 done`), `the count is ${count} of 21 done`).not.toBeNull();
   for (const title of titles) expect(doneBox(title).checked, `${title} is done`).toBe(true);
 }
 

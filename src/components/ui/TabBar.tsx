@@ -25,6 +25,7 @@ import {
   MoreHorizontal,
   Pin,
   X,
+  AppWindow,
 } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
@@ -53,6 +54,7 @@ const TAB_ICONS: Record<TabType, ComponentType<{ size?: number | string; classNa
   "linear-vault-issue": ObsidianIcon,
   crosssession: MessagesSquare,
   agentactivity: Bot,
+  artifacts: AppWindow,
 };
 
 export function TabBar() {

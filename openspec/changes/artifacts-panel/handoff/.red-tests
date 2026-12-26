@@ -1,0 +1,5 @@
+c0311cdf69fa662acb36e6f10002eaf2ff14da92  src-tauri/src/agents/claude_code/artifacts_tests.rs
+450835a2cdd5aa173aff455d9dea5bfcff5b7e94  src/components/artifacts/ArtifactsPanel.test.tsx
+23e2a594746e30e4bec79f4cc52556143127905b  src/components/artifacts/artifactsEntryPoints.test.tsx
+d0052a1f792ddd4750001bdca4c0c006da7673b5  src/test/artifactsBackend.ts
+597a572251a3ec40fa7b566852a6c9b8f561eb04  src/test/artifactsWorld.tsx

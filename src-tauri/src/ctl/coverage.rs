@@ -29,6 +29,14 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ),
     ("agent_activity_list", Coverage::Covered("activity.list")),
     (
+        "list_published_artifacts",
+        Coverage::NotAgentFacing("the artifacts panel reads it; an agent knows what it published"),
+    ),
+    (
+        "read_published_artifact",
+        Coverage::NotAgentFacing("page preview for the human; an agent reads its own files"),
+    ),
+    (
         "get_config_snapshot",
         Coverage::NotAgentFacing("webview config sync"),
     ),
@@ -982,6 +990,7 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
         "open-agent-activity",
         Coverage::NotAgentFacing("opens the activity panel for the human"),
     ),
+    ("open-artifacts", Coverage::Covered("ui.action")),
     ("toggle-scratchpad", Coverage::Covered("ui.action")),
     ("obsidian-quick-capture", Coverage::Covered("ui.action")),
     ("obsidian-vault-search", Coverage::Covered("ui.action")),

@@ -1,9 +1,9 @@
-d34d8d3cff00080cc5dd3520f8f3b6fc7f023348  src/components/settings/gettingStarted.test.tsx
+3af6240dafe13747f7b0ef5d8e94f164a64f06f6  src/components/settings/gettingStarted.test.tsx
 c54b497f30af3474734dd25be5aec4258aa69fff  src/components/settings/gettingStartedUse.test.tsx
 72111ad5101334845dd68a2f5ebf4361048a5abb  src/components/settings/gettingStartedTry.test.tsx
 b7ace079acf458b5605ca65320809c77e74dddda  src/components/settings/gettingStartedAsk.test.tsx
 936aed8719001af8664b5ca2982cd0c981103d81  src/components/setup/onboardingOffer.test.tsx
-2501e14f027dbbfab61226f3bc20f681558f9f5e  src/test/onboardingHarness.tsx
+f130edc77a7429eff9de628e0b891b8aed53a43b  src/test/onboardingHarness.tsx
 58a8a1e76458bc4aa22ef8f9486407e5ba5b3f48  src/test/onboardingTauri.ts
 d242c228feb0c11a65761981e088fed12bf8fc73  src/test/onboardingTerminal.ts
 b408026bdce6dc2706dce815e3f0d3dcb053664a  src-tauri/src/agent_skill_guide_tests.rs

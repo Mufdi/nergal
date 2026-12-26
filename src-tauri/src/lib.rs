@@ -525,6 +525,8 @@ pub fn run() {
             commands::agent_control_set,
             commands::install_guide_skill,
             commands::agent_activity_list,
+            commands::list_published_artifacts,
+            commands::read_published_artifact,
             commands::get_config_snapshot,
             // PTY commands
             pty::start_claude_session,

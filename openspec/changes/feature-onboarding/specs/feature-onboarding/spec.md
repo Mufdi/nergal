@@ -2,13 +2,13 @@
 
 ### Requirement: Getting started lists the features
 
-Settings SHALL have a section `Getting started` with one item per feature, in the groups `Basics`, `Panels`, `Shipping` and `Agents`. The 20 items are: Command palette, Leader key, Worktree sessions, Split panes, Quake terminal, Scratchpad, Plans, Files, Diff, Spec, Git, Browser, Obsidian, ClickUp, Linear, Cross-session, Agent activity, Ship, Agent control and Free mode. Each item SHALL show what the feature is for, how to use it, a "Try it" button and a `Done` checkbox. The section SHALL show the count of done items.
+Settings SHALL have a section `Getting started` with one item per feature, in the groups `Basics`, `Panels`, `Shipping` and `Agents`. The 21 items are: Command palette, Leader key, Worktree sessions, Split panes, Quake terminal, Scratchpad, Plans, Files, Diff, Spec, Git, Browser, Artifacts, Obsidian, ClickUp, Linear, Cross-session, Agent activity, Ship, Agent control and Free mode. Each item SHALL show what the feature is for, how to use it, a "Try it" button and a `Done` checkbox. The section SHALL show the count of done items.
 
 #### Scenario: The section lists every feature with its shortcut
 
 - **GIVEN** default keymap, no stored progress and agent control off
 - **WHEN** the section renders
-- **THEN** it shows `0 of 20 done`, 20 items, `Ctrl+K` on Command palette and `Ctrl+Space B` on Browser
+- **THEN** it shows `0 of 21 done`, 21 items, `Ctrl+K` on Command palette and `Ctrl+Space B` on Browser
 
 #### Scenario: A remap shows in the checklist
 
@@ -59,7 +59,7 @@ An item SHALL become done when the user's gesture reaches its feature (keyboard,
 
 - **GIVEN** no progress and an active session
 - **WHEN** the user presses Ctrl+Shift+G, and then Ctrl+Space followed by B
-- **THEN** Git, Browser and Leader key are done and the count is `3 of 20 done`
+- **THEN** Git, Browser and Leader key are done and the count is `3 of 21 done`
 
 #### Scenario: A top bar button marks the item
 
@@ -71,19 +71,19 @@ An item SHALL become done when the user's gesture reaches its feature (keyboard,
 
 - **GIVEN** no progress
 - **WHEN** an agent runs `ui.action id=open-git`
-- **THEN** the count is `0 of 20 done`
+- **THEN** the count is `0 of 21 done`
 
 #### Scenario: A manual mark is kept after a restart
 
 - **GIVEN** the user checks `Done` on Worktree sessions
 - **WHEN** the progress is loaded again from storage
-- **THEN** that item is checked and the count is `1 of 20 done`; unchecking it gives `0 of 20 done`
+- **THEN** that item is checked and the count is `1 of 21 done`; unchecking it gives `0 of 21 done`
 
 #### Scenario: A shortcut that cannot reach its feature marks nothing
 
 - **GIVEN** an active session and Linear without an API key
 - **WHEN** the user runs `Open Linear Panel` from the command palette
-- **THEN** the Linear notice shows and the count is `0 of 20 done`
+- **THEN** the Linear notice shows and the count is `0 of 21 done`
 
 #### Scenario: Opening a tab beside the current one marks Split panes
 
@@ -95,7 +95,7 @@ An item SHALL become done when the user's gesture reaches its feature (keyboard,
 
 - **GIVEN** no progress
 - **WHEN** the user runs `Leader key` from the command palette, and later presses Ctrl+Space
-- **THEN** the count is `0 of 20 done` after the first, and Leader key is done after the second
+- **THEN** the count is `0 of 21 done` after the first, and Leader key is done after the second
 
 #### Scenario: Shipping from the Git panel marks Ship
 
@@ -108,7 +108,7 @@ An item SHALL become done when the user's gesture reaches its feature (keyboard,
 
 - **GIVEN** the stored progress is the text `{x`
 - **WHEN** the section renders
-- **THEN** it shows `0 of 20 done`
+- **THEN** it shows `0 of 21 done`
 
 ### Requirement: A switch that is on marks its item
 
@@ -125,7 +125,7 @@ Agent control and Free mode SHALL become done when the section sees their switch
 
 - **GIVEN** `agent_control` is `{enabled: false, free_mode: true}`
 - **WHEN** the section renders
-- **THEN** it shows `0 of 20 done` and the Free mode checkbox is unchecked and enabled
+- **THEN** it shows `0 of 21 done` and the Free mode checkbox is unchecked and enabled
 
 ### Requirement: Try it takes the user to the feature without changing data
 

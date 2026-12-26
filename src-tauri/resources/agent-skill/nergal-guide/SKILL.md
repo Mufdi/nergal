@@ -30,6 +30,7 @@ The user's message holds their own shortcut list and the features they already m
 - Plans, Files, Diff, Spec: panels for the agent's plans, the project files, the files the session changed, and OpenSpec changes and specs.
 - Git: stage, commit, push and resolve conflicts.
 - Browser: a preview of the app under development.
+- Artifacts: the pages Claude Code published in the current conversation, with a preview and a link to the browser.
 - Obsidian, ClickUp, Linear: integrations. Each one needs its Settings section filled in first.
 - Cross-session: messages between agent sessions. It needs two switches in Settings > MCP: the session directory and cross-session messaging.
 - Agent activity: the log of agent control calls.

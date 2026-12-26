@@ -37,6 +37,7 @@ const TITLES = [
   "Spec",
   "Git",
   "Browser",
+  "Artifacts",
   "Obsidian",
   "ClickUp",
   "Linear",
@@ -59,7 +60,7 @@ describe("Getting started lists the features", () => {
     await openGettingStarted(world);
 
     expectDone(0, []);
-    expect(screen.getAllByRole("checkbox", { name: /^Done/ })).toHaveLength(20);
+    expect(screen.getAllByRole("checkbox", { name: /^Done/ })).toHaveLength(21);
     for (const title of TITLES) row(title);
     expect(chips("Command palette")).toBe("Ctrl+K");
     expect(chips("Browser")).toBe("Ctrl+Space B");

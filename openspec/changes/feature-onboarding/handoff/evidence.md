@@ -61,3 +61,7 @@ Adversarial: 3 Important and 4 nits, all fixed. New scenarios and tests: `src/co
 | Rust `guide` tests (only the guide text changed after the full run of 5048) | passed |
 | `scenario-trace.py` | 60/60 |
 | `work-gates.sh 9f069475 feature-onboarding` | PASS, 6b WARN as above |
+
+## Merge ruling: the Artifacts item
+
+FRI-776 adds a right panel, and the list must cover every right panel, so it now has 21 items. The locked `gettingStarted.test.tsx` and `src/test/onboardingHarness.tsx` changed only in the new title and the count (20 to 21). Both are relocked. The guide skill names the panel too.

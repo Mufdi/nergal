@@ -82,6 +82,7 @@ import {
   SquareTerminal,
   SquareSplitHorizontal,
   Bot,
+  AppWindow,
 } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
@@ -213,6 +214,7 @@ const PANEL_BUTTONS: Record<
   spec: { label: "Spec", actionId: "open-spec", icon: ClipboardList },
   git: { label: "Git", actionId: "open-git", icon: GitBranch },
   browser: { label: "Browser", actionId: "open-browser", icon: Globe },
+  artifacts: { label: "Artifacts", actionId: "open-artifacts", icon: AppWindow },
   obsidiannote: { label: "Obsidian", actionId: "open-obsidian-finder", icon: ObsidianIcon },
   clickup: { label: "ClickUp", actionId: "open-clickup", icon: ClickUpIcon },
   linear: { label: "Linear", actionId: "open-linear", icon: LinearIcon },

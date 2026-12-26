@@ -482,6 +482,13 @@ pub const ACTIONS: &[ActionRow] = &[
         replaced_by: None,
     },
     ActionRow {
+        id: "open-artifacts",
+        label: "Open Artifacts Panel",
+        class: ActionClass::View,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
         id: "toggle-scratchpad",
         label: "Toggle Scratchpad",
         class: ActionClass::View,

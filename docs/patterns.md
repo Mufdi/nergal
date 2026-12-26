@@ -600,6 +600,8 @@ confusing ghost slot. The virtual tab closes via its X, middle-click, or
 `Ctrl+W`. Canonical: `TabBar.tsx` + `cyclePanelTab` / `closeCurrentTab` in
 `shortcuts.ts`.
 
+The **Artifacts** panel (`ArtifactsPanel.tsx`) is a list with an inline preview: `↑/↓` move the `data-nav-selected` cursor, `Enter` previews, `Escape` returns to the list, `O` opens the claude.ai link in the external browser (a bare letter under the rules of §8). The preview is a sandboxed frame; because a focused frame swallows every key, leaving it with the mouse blurs it and focuses the panel root.
+
 ## 12. Copyable identifiers
 
 A short identifier shown in a row (the ClickUp task id) is copyable two ways:

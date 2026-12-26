@@ -11,7 +11,7 @@ import { discardFile, hasUnsavedFile, saveFile } from "./fileAutosave";
 import { confirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
 
-export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession" | "agentactivity";
+export type TabType = "plan" | "diff" | "spec" | "git" | "transcript" | "file" | "browser" | "obsidiannote" | "clickup" | "clickup-task" | "linear" | "linear-issue" | "linear-vault-issue" | "crosssession" | "agentactivity" | "artifacts";
 
 export type PanelCategory = "document" | "tool";
 
@@ -34,6 +34,7 @@ export function viewPanelLabel(view: TabType): string {
     "linear-vault-issue": "Issue",
     crosssession: "Cross-session",
     agentactivity: "Agent activity",
+    artifacts: "Artifacts",
   };
   return labels[view];
 }
@@ -56,6 +57,7 @@ export const PANEL_CATEGORY_MAP: Record<TabType, PanelCategory> = {
   "linear-vault-issue": "document",
   crosssession: "tool",
   agentactivity: "tool",
+  artifacts: "tool",
 };
 
 export interface Tab {
@@ -74,7 +76,7 @@ export interface TabState {
   previewTabId: string | null;
 }
 
-const SINGLETON_TYPES: TabType[] = ["git", "browser", "clickup", "linear", "crosssession", "agentactivity"];
+const SINGLETON_TYPES: TabType[] = ["git", "browser", "clickup", "linear", "crosssession", "agentactivity", "artifacts"];
 const defaultTabState: TabState = { tabs: [], activeTabId: null, previewTabId: null };
 
 export const expandRightPanelAtom = atom(0);

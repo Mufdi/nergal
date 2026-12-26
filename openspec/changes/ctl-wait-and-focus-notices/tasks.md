@@ -33,6 +33,6 @@ Read `plan.md` first.
 
 ## 6. Verification
 
-- [ ] 6.1 `env -C src-tauri cargo clippy -- -D warnings`, `env -C src-tauri GIT_CONFIG_GLOBAL=/dev/null cargo test`, `rtk proxy cargo fmt --check` in `src-tauri`
+- [x] 6.1 `env -C src-tauri cargo clippy -- -D warnings`, `env -C src-tauri GIT_CONFIG_GLOBAL=/dev/null cargo test`, `rtk proxy cargo fmt --check` in `src-tauri`
 - [x] 6.2 `npx tsc --noEmit` and the frontend tests of `src/lib/ctl`
 - [ ] 6.3 Walk on the dev build: run a destructive command with `--timeout 10`, read the stderr line, run it again and read the cooldown message

@@ -1,4 +1,5 @@
 mod annotations;
+pub(crate) mod artifacts;
 pub(crate) mod branches;
 mod config_misc;
 pub(crate) mod conflicts;
@@ -20,6 +21,7 @@ pub(crate) mod workspace_delete;
 pub(crate) mod workspaces_sessions;
 
 pub use annotations::*;
+pub use artifacts::*;
 pub use branches::*;
 pub use config_misc::*;
 pub use conflicts::*;

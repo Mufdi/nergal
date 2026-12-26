@@ -72,3 +72,7 @@ Scenario trace 28/28, plan gate PASS, validate OK.
 ## The slow page becomes a refusal
 
 The probe page of SEC1-1 used 15 GB and the system stopped its process, so the first verdict (accepted) was too weak: one preview could take the memory of every other program. The preview now measures the page and refuses it before a frame exists (`previewWeight.ts`, tasks 7.4 and 7.5). The locked `ArtifactsPanel.test.tsx` gained one test, no assertion changed, and it is relocked. `src/components/artifacts`: 25 tests pass; `tsc --noEmit` clean.
+
+## Dark tiles in a page without a background
+
+The walk saw black areas in the preview of a plain page. A small WebKitGTK window with the same two frames reproduced it: 3 of 11 runs (2 of 3 in the first series). A background in the outer frame or in the page did not cure it (1 of 3 runs each). With its own layer for the frame: 0 of 19 runs. No automated test: the test DOM does not paint. The walk on the final build repeats it.

@@ -46,6 +46,7 @@ Read `plan.md` first.
 - [x] 7.3 Reuse the last listing for a preview, so a long conversation is not scanned twice; guard `O` while a leader chord waits
 - [x] 7.4 Test (Red): "A page that multiplies its drawing is not previewed"
 - [x] 7.5 Measure the SVG references of a page and refuse it past the limit, before a frame exists
+- [x] 7.6 Give the preview frame its own layer: WebKitGTK left dark tiles in a page without a background
 
 ## 8. Verification
 

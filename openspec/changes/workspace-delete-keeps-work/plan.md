@@ -26,6 +26,10 @@
 - Lost: only `--ignore-submodules=none` on the worktree. It misses unpublished commits, files in an uninitialized folder, and untracked files that the submodule's own settings hide.
 - Cost: a submodule without a remote, or with a pinned commit on no remote branch, always reads as at risk. That asks for one more confirmation and loses nothing.
 
+**D6b. The check returns every reason, not the first one (review round 1).** The dialog names what the user loses, so a hidden second reason breaks the accept. `at_risk` has one entry per session and reason; the accepted ids carry each session once. The status of the worktree itself leaves submodule work to the submodule reason.
+
+**D6c. Two kinds of work live outside the folder's own status (review round 1, reproduced with git 2.34.1).** An autostash is a bare id in the git directory of the worktree (`rebase-merge/autostash`, `rebase-apply/autostash`, `MERGE_AUTOSTASH`), and the removal deletes it. A worktree nested in an ignored folder of the session, where Claude Code puts isolated worktrees, goes with the folder, and the outer status prints nothing. The check reads the first, and runs on each listed worktree inside the folder for the second. The nested branch stays: only its folder goes.
+
 **D7. The late dialog reuses `confirmDelayMs` (700 ms), and `ConfirmHost` ignores repeated keydowns.**
 - Lost: opening the dialog at once and filling it later. The confirm queue holds static options, so it needs a new kind of dialog.
 
@@ -153,6 +157,6 @@ The check does not find commits in three leftovers of the worktree's git directo
   - `workspace_delete_preview(workspaceId)` returns `{ at_risk: [{ session_id, session_name, folder, reason }], branches: [string] }`. `reason` is `uncommitted`, `detached_commits`, `submodule` or `unreadable`.
   - `delete_workspace(workspaceId, acceptedLossSessionIds)` returns the notices of `delete_session`, or rejects with `{ message, notices }`.
   - `ui.workspace-delete` receives `{ workspace_id, accepted_loss_session_ids }`.
-- New tests go in new files. Most existing test files here are listed in an archived `.red-tests`, and so are `src/test/autosaveWorld.ts` and the coverage tests. Task 7.3 checks all of them.
+- New tests go in new files. Most existing test files here are listed in an archived `.red-tests`, and so are `src/test/autosaveWorld.ts` and the coverage tests. Task 8.3 checks all of them.
 - FRI-762 (`pr-branch-session`) adds a reason to keep a branch that Nergal did not create. Its guard goes in the shared decision of D4, needs only the repository and the branch, and then covers session delete, workspace delete and the preview. This change does not build it. The merge cleanup still calls `delete_branch`, which FRI-762 guards apart. Whichever merges second rebases.
 - Rust tests set `GIT_CONFIG_GLOBAL=/dev/null` and use a folder inside the test repository for the half-deleted worktree. Outside a repository git fails, and the test would pass for the wrong reason.

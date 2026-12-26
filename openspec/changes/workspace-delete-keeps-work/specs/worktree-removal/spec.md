@@ -4,10 +4,11 @@
 
 A worktree is at risk when at least one of these holds:
 
-- it has uncommitted changes: modified, staged or untracked files, without the files git ignores
+- it has uncommitted changes: modified, staged or untracked files, without the files git ignores, or changes that a paused rebase or merge saved to apply later
 - a submodule folder in it, at any depth, is not empty and is not proven safe. It is proven safe only when git reads the submodule's own repository there, and that repository has no uncommitted changes and no commits missing from its remote-tracking refs
 - its current commit has commits that are on no branch, tag or remote-tracking ref
 - its folder exists and git cannot read its state or the state of its submodules
+- another worktree of the repository is inside its folder, at any depth, and that one is at risk
 
 No git setting of the user, the repository or a submodule SHALL hide such a change from the check.
 
@@ -29,6 +30,18 @@ When part of the workspace is kept, the user SHALL still see the branch notices 
 - **WHEN** `new.txt` appears in the worktree of `b` during the Undo window, and the deletion runs
 - **THEN** the session and worktree of `a` are gone, and `W`, `root`, `b` and `new.txt` remain
 - **AND** the error names `b` and contains `uncommitted changes`
+
+#### Scenario: Changes saved by a paused rebase keep the worktree
+
+- **GIVEN** session `docs` on `nergal/docs`, whose 2 commits are on the remote, with `f` modified, and `git rebase -i --autostash HEAD~2` stopped at an `edit` of the first commit
+- **WHEN** the deletion runs and the user did not accept the loss of `docs`
+- **THEN** the worktree and its saved changes remain, and the error contains `uncommitted changes`
+
+#### Scenario: Work in a worktree inside the session folder keeps it
+
+- **GIVEN** session `docs`, clean, with a second worktree at `.claude/worktrees/x` in its folder, a path that git ignores, and `work.txt` untracked in that second worktree
+- **WHEN** the deletion runs and the user did not accept the loss of `docs`
+- **THEN** both worktrees and `work.txt` remain, and the error contains `uncommitted changes`
 
 #### Scenario: Commits on no branch keep an unaccepted worktree
 
@@ -89,7 +102,7 @@ When part of the workspace is kept, the user SHALL still see the branch notices 
 
 ### Requirement: The workspace delete dialog names what would be lost
 
-Before the user confirms, the "Remove workspace?" dialog SHALL list each worktree at risk by its session name and its folder name, grouped by the reason. It SHALL list the name of each branch the deletion would delete. It SHALL leave out a section that has no entries. The name of the workspace and every listed name SHALL show as literal text.
+Before the user confirms, the "Remove workspace?" dialog SHALL list each worktree at risk by its session name and its folder name, grouped by the reason. A worktree with more than one reason SHALL be listed under each one. It SHALL list the name of each branch the deletion would delete. It SHALL leave out a section that has no entries. The name of the workspace and every listed name SHALL show as literal text.
 
 The sections SHALL have these titles, in this order:
 
@@ -99,7 +112,7 @@ The sections SHALL have these titles, in this order:
 4. "Unchecked worktrees will be lost", for a worktree whose state git cannot read
 5. "Branches that will be deleted"
 
-Confirming SHALL accept the loss of the listed worktrees and of no other. While the check runs, the sidebar row of the workspace SHALL show that it is checking. From the request until the user answers the dialog, asking again to remove that workspace SHALL do nothing. When the check fails or takes more than 10 seconds, the dialog SHALL say that Nergal could not check the worktrees and that it will keep the ones with uncommitted work. Confirming that dialog SHALL accept no loss.
+Confirming SHALL accept the loss of the listed worktrees and of no other. While the check runs, the sidebar row of the workspace SHALL show that it is checking. From the request until the user answers the dialog, asking again to remove that workspace SHALL do nothing. When the check fails or takes more than 10 seconds, the dialog SHALL say that Nergal could not check the worktrees and that it will keep the ones with uncommitted work, and it SHALL NOT say that every worktree will be removed. Confirming that dialog SHALL accept no loss.
 
 #### Scenario: The dialog names worktrees and branches
 
@@ -113,6 +126,19 @@ Confirming SHALL accept the loss of the listed worktrees and of no other. While 
 - **GIVEN** a check that found `s1` with uncommitted changes, `s2` with commits on no branch, `s3` with work in a submodule, `s4` unreadable, and the branch `nergal/s5` to delete
 - **WHEN** the dialog shows
 - **THEN** it has exactly the 5 titles above in that order, and each one is followed by its own entry
+
+#### Scenario: A worktree with two kinds of loss is listed under both
+
+- **GIVEN** session `docs`, whose worktree has 1 commit on no branch and the untracked file `scratch.txt`, and session `ui`, whose worktree has a modified `f` and a submodule `lib` with 1 unpublished commit
+- **WHEN** the user asks to remove the workspace and confirms
+- **THEN** the dialog lists `docs` and `ui` under "Uncommitted changes will be lost", `docs` under "Commits on no branch will be lost" and `ui` under "Work in submodules will be lost"
+- **AND** the accepted loss names `docs` once and `ui` once
+
+#### Scenario: Submodule work alone is listed once
+
+- **GIVEN** session `ui`, whose only change is an untracked file inside the submodule `lib`
+- **WHEN** the user asks to remove the workspace
+- **THEN** the dialog lists `ui` only under "Work in submodules will be lost"
 
 #### Scenario: Names in the workspace dialog are literal text
 

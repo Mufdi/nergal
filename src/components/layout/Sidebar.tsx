@@ -3,7 +3,6 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { configAtom } from "@/stores/config";
 import { useFocusPulse } from "@/hooks/useFocusPulse";
 import { confirm as swalConfirm } from "@/lib/confirm";
-import { escapeHtml } from "@/lib/escapeHtml";
 import { renameCommandFor } from "@/lib/renameCommand";
 import { Pencil, Pin, Trash2 } from "lucide-react";
 import { TextInputDialog } from "@/components/ui/TextInputDialog";
@@ -12,6 +11,9 @@ import {
   deleteSessionWithGraceAction,
   deleteWorkspaceWithGraceAction,
 } from "@/stores/pendingDeletes";
+import { confirmWorkspaceDelete, workspaceDeleteRequestsAtom } from "@/stores/workspaceDeleteConfirm";
+import { useSidebarRowKeys } from "@/components/layout/sidebarRowKeys";
+import { PulseDots } from "@/components/ui/PulseDots";
 import { workspaceDefaultPinsMapAtom } from "@/stores/pinnedNotes";
 import { moveSessionToTabAction } from "@/stores/sessionPlacement";
 import { openPlacement, SIDEBAR_SELECTED_SESSION_SELECTOR } from "@/lib/sessionOpenIntent";
@@ -129,44 +131,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
     setPreviousZone("sidebar");
   }
 
-  // Hover-driven shortcuts need a global listener: the user keeps focus in
-  // the terminal while hovering a session row, so an onKeyDown bound to the
-  // sidebar zone never fires.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-      if (e.key !== "d" && e.key !== "D" && e.key !== "r" && e.key !== "R") return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      if (target?.closest('[role="menu"]')) return;
-      const mouseHovered = document.querySelectorAll<HTMLElement>(
-        "[data-focus-zone='sidebar'] [data-nav-item]:hover",
-      );
-      // The selected-row fallback is only valid while the sidebar is the
-      // active zone — `data-nav-selected` persists after the user moves on,
-      // and a stale match here would steal "d"/"r" from other panels (a
-      // stash drop used to open the delete-session modal, BUG-03 v0.2.0).
-      const row =
-        mouseHovered[mouseHovered.length - 1] ??
-        (appStore.get(focusZoneAtom) === "sidebar"
-          ? document.querySelector<HTMLElement>(
-              "[data-focus-zone='sidebar'] [data-nav-item][data-nav-selected='true']",
-            )
-          : null);
-      if (!row) return;
-      const isDelete = e.key === "d" || e.key === "D";
-      const action = isDelete
-        ? row.querySelector<HTMLElement>('[aria-label="Delete"]') ??
-          row.querySelector<HTMLElement>('[aria-label="Remove workspace"]')
-        : row.querySelector<HTMLElement>('[aria-label="Rename"]');
-      if (!action) return;
-      e.preventDefault();
-      e.stopPropagation();
-      action.click();
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  useSidebarRowKeys();
 
   useEffect(() => {
     function onClearChats(e: KeyboardEvent) {
@@ -590,6 +555,7 @@ function WorkspacesView({ controller }: { controller: SidebarController }) {
   const workspaceDefaultPins = useAtomValue(workspaceDefaultPinsMapAtom);
   const setSelectedWorkspaceId = useSetAtom(selectedWorkspaceIdAtom);
   const focusZone = useAtomValue(focusZoneAtom);
+  const deleteRequests = useAtomValue(workspaceDeleteRequestsAtom);
 
   // Merge entry point moved to GitPanel — it owns both the visible button
   // and the leader m shortcut handler.
@@ -656,25 +622,14 @@ function WorkspacesView({ controller }: { controller: SidebarController }) {
   }
 
   async function handleDeleteWorkspace(ws: Workspace) {
-    const sessionCount = ws.sessions.length;
-    const sessionsLine = sessionCount > 0
-      ? `<br /><span class="text-muted-foreground text-[11px]">${sessionCount} session${sessionCount === 1 ? "" : "s"} and their worktrees will be removed.</span>`
-      : "";
-    const ok = await swalConfirm({
-      title: "Remove workspace?",
-      body: `<strong>${escapeHtml(ws.name)}</strong> will be removed from the sidebar.${sessionsLine}`,
-      confirmLabel: "Remove",
-      cancelLabel: "Cancel",
-      kind: "warning",
-      destructive: true,
-    });
-    if (!ok) return;
+    const confirmed = await confirmWorkspaceDelete(ws.id);
+    if (!confirmed) return;
     setExpandedIds((prev) => {
       const next = new Set(prev);
       next.delete(ws.id);
       return next;
     });
-    deleteWorkspaceWithGrace(ws);
+    deleteWorkspaceWithGrace(confirmed.workspace, confirmed.acceptedLossSessionIds);
   }
 
 
@@ -827,34 +782,45 @@ function WorkspacesView({ controller }: { controller: SidebarController }) {
                   </TooltipContent>
                 </Tooltip>
               )}
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      aria-label="Remove workspace"
-                      onClick={(e) => { e.stopPropagation(); handleDeleteWorkspace(ws); }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          handleDeleteWorkspace(ws);
-                        }
-                      }}
-                      className="hidden size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-secondary hover:text-foreground transition-colors group-hover:flex"
-                    >
-                      <svg
-                        width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+              {deleteRequests.get(ws.id) === "checking" ? (
+                <span
+                  role="status"
+                  aria-label="Checking worktrees"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                >
+                  <PulseDots count={1} dotClassName="size-1.5" />
+                </span>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Remove workspace"
+                        onClick={(e) => { e.stopPropagation(); handleDeleteWorkspace(ws); }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleDeleteWorkspace(ws);
+                          }
+                        }}
+                        className="hidden size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-secondary hover:text-foreground transition-colors group-hover:flex"
                       >
-                        <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-                      </svg>
-                    </span>
-                  }
-                />
-                <TooltipContent side="top" className="text-[10px]">Remove workspace</TooltipContent>
-              </Tooltip>
+                        <svg
+                          width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                        >
+                          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                        </svg>
+                      </span>
+                    }
+                  />
+                  <TooltipContent side="top" className="text-[10px]">Remove workspace</TooltipContent>
+                </Tooltip>
+              )}
             </div>
 
             {isExpanded && (

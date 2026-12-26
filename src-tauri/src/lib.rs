@@ -613,6 +613,7 @@ pub fn run() {
             commands::resolve_repo_root,
             commands::get_workspaces,
             commands::workspace_delete::delete_workspace,
+            commands::workspace_delete::workspace_delete_preview,
             commands::reorder_workspaces,
             commands::get_session_layout,
             commands::save_session_layout,

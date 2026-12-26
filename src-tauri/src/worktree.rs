@@ -790,6 +790,62 @@ pub fn drop_session_branch(
     )
 }
 
+/// Whether a branch may be deleted, and at which commit. The delete preview asks the same
+/// question with its own `in_use`, so a new reason to keep a branch belongs here.
+pub fn droppable_tip(
+    repo_path: &Path,
+    branch: &str,
+    expected_sha: Option<&str>,
+    policy: &DropPolicy<'_>,
+    in_use: impl FnOnce() -> bool,
+) -> std::result::Result<String, BranchOutcome> {
+    let kept = |reason| Err(BranchOutcome::Kept { reason });
+    let sha = match branch_state(repo_path, branch) {
+        BranchState::Missing => return Err(BranchOutcome::Missing),
+        BranchState::Unknown => return kept(KeptReason::Unchecked),
+        BranchState::Exists { sha } => sha,
+    };
+    if expected_sha.is_some_and(|expected| expected != sha) {
+        return kept(KeptReason::Moved);
+    }
+    if in_use() {
+        return kept(KeptReason::InUse);
+    }
+    if let DropPolicy::RequireSafe { target } = *policy
+        && !branch_is_safe_to_drop(repo_path, &sha, target)
+    {
+        return kept(KeptReason::Unshared);
+    }
+    Ok(sha)
+}
+
+/// `branch_checked_out` for a preview: the worktrees in `going` will be gone. A git failure
+/// counts as in use. A rebase in progress is not looked at.
+pub fn branch_checked_out_outside(repo_path: &Path, branch: &str, going: &[PathBuf]) -> bool {
+    let Some(listing) = git_stdout(repo_path, &["worktree", "list", "--porcelain"]) else {
+        return true;
+    };
+    let wanted = format!("branch refs/heads/{branch}");
+    let going: Vec<PathBuf> = going.iter().map(|p| resolved(p)).collect();
+    listing.split("\n\n").any(|entry| {
+        entry.lines().any(|line| line == wanted)
+            && !entry
+                .lines()
+                .find_map(|line| line.strip_prefix("worktree "))
+                .is_some_and(|path| going.contains(&resolved(Path::new(path))))
+    })
+}
+
+/// `canonicalize` for a path whose tail may be gone.
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|ancestor| {
+            let real = ancestor.canonicalize().ok()?;
+            Some(real.join(path.strip_prefix(ancestor).ok()?))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 pub fn drop_branch(
     repo_path: &Path,
     branch: &str,
@@ -798,22 +854,11 @@ pub fn drop_branch(
     record: &Path,
 ) -> BranchOutcome {
     let kept = |reason| BranchOutcome::Kept { reason };
-    let sha = match branch_state(repo_path, branch) {
-        BranchState::Missing => return BranchOutcome::Missing,
-        BranchState::Unknown => return kept(KeptReason::Unchecked),
-        BranchState::Exists { sha } => sha,
+    let in_use = || branch_checked_out(repo_path, branch);
+    let sha = match droppable_tip(repo_path, branch, expected_sha, &policy, in_use) {
+        Ok(sha) => sha,
+        Err(outcome) => return outcome,
     };
-    if expected_sha.is_some_and(|expected| expected != sha) {
-        return kept(KeptReason::Moved);
-    }
-    if branch_checked_out(repo_path, branch) {
-        return kept(KeptReason::InUse);
-    }
-    if let DropPolicy::RequireSafe { target } = policy
-        && !branch_is_safe_to_drop(repo_path, &sha, target)
-    {
-        return kept(KeptReason::Unshared);
-    }
     if let Err(e) = record_deleted_branch(record, repo_path, branch, &sha) {
         tracing::warn!(error = %e, record = %record.display(), "could not write the deleted-branch record");
         return kept(KeptReason::RecordFailed {

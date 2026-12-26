@@ -13,7 +13,6 @@ import { describe, it, expect } from "vitest";
 /// Any new entry here must carry that same guarantee — do not add a name-like
 /// expression to dodge a real finding.
 const SAFE_INTERPOLATION_ALLOWLIST = new Set<string>([
-  "sessionsLine", // pre-built HTML fragment (Sidebar.tsx) built from a numeric count only
   "info.pid", // number | null, never attacker-shaped text
   "annotations.length", // number
   'annotations.length === 1 ? "" : "s"', // pluralization ternary, only ever "" or "s"

@@ -500,7 +500,7 @@ static REGISTRY: &[CommandSpec] = &[
     with_precheck(
         backend_spec(
             "workspace.delete",
-            "Delete a workspace through the sidebar flow, with its Undo window",
+            "Delete a workspace through the sidebar flow, with its Undo window; without a dialog, worktrees with uncommitted work are kept",
             args::workspace_only_args,
             DestructiveRule::Always,
             false,

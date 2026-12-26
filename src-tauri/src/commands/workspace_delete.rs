@@ -11,6 +11,7 @@ use crate::db::{Database, SharedDb};
 use crate::obsidian::config::ResolvedObsidianConfig;
 use crate::obsidian::moc::{BacklinkUpdater, MocBuilder, MocInputs};
 use crate::worktree::loss::{WorktreeRisk, worktree_risk};
+use crate::worktree::{DropPolicy, branch_checked_out_outside, droppable_tip};
 
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct DeleteError {
@@ -287,6 +288,92 @@ pub(crate) async fn delete_workspace(
     .map_err(|e| DeleteError::from(e.to_string()))?
 }
 
+#[derive(Debug, Default, serde::Serialize)]
+pub(crate) struct DeletePreview {
+    pub at_risk: Vec<AtRisk>,
+    pub branches: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct AtRisk {
+    pub session_id: String,
+    pub session_name: String,
+    pub folder: String,
+    pub reason: &'static str,
+}
+
+fn risk_code(risk: WorktreeRisk) -> Option<&'static str> {
+    match risk {
+        WorktreeRisk::Safe => None,
+        WorktreeRisk::Uncommitted => Some("uncommitted"),
+        WorktreeRisk::DetachedCommits => Some("detached_commits"),
+        WorktreeRisk::Submodule => Some("submodule"),
+        WorktreeRisk::Unreadable => Some("unreadable"),
+    }
+}
+
+/// What deleting the workspace would lose. Changes nothing.
+pub(crate) fn preview(db: &SharedDb, workspace_id: &str) -> Result<DeletePreview, String> {
+    let workspace = db
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_workspaces()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|w| w.id == workspace_id)
+        .ok_or("workspace not found")?;
+    let going: Vec<PathBuf> = workspace
+        .sessions
+        .iter()
+        .filter_map(|s| s.worktree_path.clone())
+        .collect();
+    let mut preview = DeletePreview::default();
+    for session in workspace.sessions {
+        let Some(worktree) = session.worktree_path else {
+            continue;
+        };
+        if let Some(reason) = risk_code(worktree_risk(&worktree)) {
+            preview.at_risk.push(AtRisk {
+                session_id: session.id,
+                session_name: session.name,
+                folder: worktree
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                reason,
+            });
+        }
+        let Some(branch) = session.worktree_branch else {
+            continue;
+        };
+        let policy = DropPolicy::RequireSafe {
+            target: session.merge_target.as_deref(),
+        };
+        let in_use = || branch_checked_out_outside(&workspace.repo_path, &branch, &going);
+        if droppable_tip(&workspace.repo_path, &branch, None, &policy, in_use).is_ok()
+            && !preview.branches.contains(&branch)
+        {
+            preview.branches.push(branch);
+        }
+    }
+    Ok(preview)
+}
+
+#[tauri::command]
+pub(crate) async fn workspace_delete_preview(
+    db: State<'_, SharedDb>,
+    workspace_id: String,
+) -> Result<DeletePreview, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || preview(&db, &workspace_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 #[path = "workspace_delete_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_delete_preview_tests.rs"]
+mod preview_tests;

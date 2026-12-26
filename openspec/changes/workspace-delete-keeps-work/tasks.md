@@ -26,38 +26,46 @@
 
 ## 4. The dialog names the loss
 
-- [ ] 4.1 Test (Red): "The dialog names worktrees and branches" (the preview result in Rust with a real repository, and the dialog text in the frontend)
-- [ ] 4.2 Test (Red): "The dialog lists a branch behind a symlinked repository path", "The dialog lists a branch whose folder is gone"
-- [ ] 4.3 Extract the branch decision so the preview and the delete share it (plan step 2)
-- [ ] 4.4 Add the preview command, with its registration and its coverage row
-- [ ] 4.5 Test (Red): "Names in the workspace dialog are literal text", "The check of the worktrees fails", "Asking twice shows one dialog"
-- [ ] 4.6 Test (Red): "Each kind of loss has its own title"
-- [ ] 4.7 Test (Red): "The sidebar shows the check"
-- [ ] 4.8 Add the confirmation with its 10 s limit and its guard until the answer, and call it from the sidebar button that the `D` key also clicks
-- [ ] 4.9 Show the running check in the workspace row
-- [ ] 4.10 Test (Red): "D during the check stays out of the Git panel", "A held D stays out of the Git panel", "D over a row that cannot be deleted does nothing" (with the real Stashes chip and the real dialog; count the `git_stash_drop` calls)
-- [ ] 4.11 Test (Red): "D over a row does not deny a worktree request", "The leader chord works over a row", "D in the terminal is text" (the last one passes today and guards the text-field rule)
-- [ ] 4.12 Consume `D` whenever the mouse is over a row, and click the button only when it exists and the key does not repeat; leave the key alone while a leader chord is pending (plan step 8)
-- [ ] 4.13 Stop letter keys at the confirmation dialog, and record the `D` rule in `docs/patterns.md`
+- [x] 4.1 Test (Red): "The dialog names worktrees and branches" (the preview result in Rust with a real repository, and the dialog text in the frontend)
+- [x] 4.2 Test (Red): "The dialog lists a branch behind a symlinked repository path", "The dialog lists a branch whose folder is gone"
+- [x] 4.3 Extract the branch decision so the preview and the delete share it (plan step 2)
+- [x] 4.4 Add the preview command, with its registration and its coverage row
+- [x] 4.5 Test (Red): "Names in the workspace dialog are literal text", "The check of the worktrees fails", "Asking twice shows one dialog"
+- [x] 4.6 Test (Red): "Each kind of loss has its own title"
+- [x] 4.7 Test (Red): "The sidebar shows the check"
+- [x] 4.8 Add the confirmation with its 10 s limit and its guard until the answer, and call it from the sidebar button that the `D` key also clicks
+- [x] 4.9 Show the running check in the workspace row
+- [x] 4.10 Test (Red): "D during the check stays out of the Git panel", "A held D stays out of the Git panel", "D over a row that cannot be deleted does nothing" (with the real Stashes chip and the real dialog; count the `git_stash_drop` calls)
+- [x] 4.11 Test (Red): "D over a row does not deny a worktree request", "The leader chord works over a row", "D in the terminal is text" (the last one passes today and guards the text-field rule)
+- [x] 4.12 Consume `D` whenever the mouse is over a row, and click the button only when it exists and the key does not repeat; leave the key alone while a leader chord is pending (plan step 8)
+- [x] 4.13 Stop letter keys at the confirmation dialog, and record the `D` rule in `docs/patterns.md`
 
 ## 5. Enter
 
-- [ ] 5.1 Test (Red): "Enter does not delete a workspace with uncommitted changes", "Enter confirms when no work would be lost", "Typing in the terminal does not confirm a late dialog" (through the mounted dialog, not only the options)
-- [ ] 5.2 Turn plain Enter off when the dialog lists a worktree at risk or the check failed
-- [ ] 5.3 Lock the dialog for its first 700 ms, and ignore an Enter that repeats
+- [x] 5.1 Test (Red): "Enter does not delete a workspace with uncommitted changes", "Enter confirms when no work would be lost", "Typing in the terminal does not confirm a late dialog" (through the mounted dialog, not only the options)
+- [x] 5.2 Turn plain Enter off when the dialog lists a worktree at risk or the check failed
+- [x] 5.3 Lock the dialog for its first 700 ms, and ignore an Enter that repeats
 
 ## 6. Agent control
 
-- [ ] 6.1 Test (Red): "The agent dialog names the work that would be lost", "Allow accepts only the worktrees the dialog named", "Free mode accepts no loss"
-- [ ] 6.2 Test (Red): "The agent dialog opens when the check fails"
-- [ ] 6.3 Show the preview in the `workspace.delete` dialog, and pass the accepted ids to the window only after an Allow
-- [ ] 6.4 Limit the check to 10 s, open the dialog when it fails, and skip it in free mode
-- [ ] 6.5 Update the summary of `workspace.delete` in the command registry
+- [x] 6.1 Test (Red): "The agent dialog names the work that would be lost", "Allow accepts only the worktrees the dialog named", "Free mode accepts no loss"
+- [x] 6.2 Test (Red): "The agent dialog opens when the check fails"
+- [x] 6.3 Show the preview in the `workspace.delete` dialog, and pass the accepted ids to the window only after an Allow
+- [x] 6.4 Limit the check to 10 s, open the dialog when it fails, and skip it in free mode
+- [x] 6.5 Update the summary of `workspace.delete` in the command registry
 
-## 7. Verification
+## 7. Review round 1
 
-- [ ] 7.1 In `src-tauri`: `cargo clippy --all-targets -- -D warnings`, `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo fmt --check`
-- [ ] 7.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
-- [ ] 7.3 Compare the blob of every file listed in any `openspec/changes/**/handoff/.red-tests` (archive included) with its blob on `main`: no difference. A needed edit first gets a ruling and new hashes in every change that lists the file
-- [ ] 7.4 Walk with an isolated profile and a throwaway repository, never on real workspaces: with the focus in the sidebar, press `D` on a workspace with one worktree with changes, one pushed branch and one local-only branch; read the row while it checks and then the dialog; press Enter, then Ctrl+Enter; check the toasts, the branches and the restore record. Then, with a stash selected in the Git panel, hold `D` with the mouse over a workspace row, and check that the stash is still there
-- [ ] 7.5 In the same walk: confirm on clean worktrees, create a file in one of them before the Undo window ends, and check that its session and the workspace come back with the file
+- [ ] 7.1 Test (Red): "Changes saved by a paused rebase keep the worktree", "Work in a worktree inside the session folder keeps it"
+- [ ] 7.2 Test (Red): "A worktree with two kinds of loss is listed under both", "Submodule work alone is listed once"
+- [ ] 7.3 Return every reason from the check, with the saved changes and the nested worktrees (D6b, D6c)
+- [ ] 7.4 List each reason in both dialogs, and keep each accepted session once
+- [ ] 7.5 Leave out workspaces in their Undo window when the list reloads after a rejected delete, and the sentence about removed worktrees when the check failed
+
+## 8. Verification
+
+- [ ] 8.1 In `src-tauri`: `cargo clippy --all-targets -- -D warnings`, `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo fmt --check`
+- [ ] 8.2 `npx tsc --noEmit`, `pnpm test`, `pnpm build`
+- [ ] 8.3 Compare the blob of every file listed in any `openspec/changes/**/handoff/.red-tests` (archive included) with its blob on `main`: no difference. A needed edit first gets a ruling and new hashes in every change that lists the file
+- [ ] 8.4 Walk with an isolated profile and a throwaway repository, never on real workspaces: with the focus in the sidebar, press `D` on a workspace with one worktree with changes, one pushed branch and one local-only branch; read the row while it checks and then the dialog; press Enter, then Ctrl+Enter; check the toasts, the branches and the restore record. Then, with a stash selected in the Git panel, hold `D` with the mouse over a workspace row, and check that the stash is still there
+- [ ] 8.5 In the same walk: confirm on clean worktrees, create a file in one of them before the Undo window ends, and check that its session and the workspace come back with the file

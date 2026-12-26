@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::Value;
 
 use super::CtlError;
@@ -5,11 +7,13 @@ use super::commands::common::{
     detail, full_text_detail, preset_of, required_str, target_has_browser_control,
     target_unprompted,
 };
+use super::commands::git_files::util::read_ctl;
 use super::commands::{session, session_ops, workspace, worktree};
 use super::host::DetailLine;
 use super::redact::bounded_label;
 use super::registry::Precheck;
 use super::spawn_guard::SpawnKind;
+use crate::commands::workspace_delete::{DeletePreview, preview};
 use crate::mcp::worktree_sessions::{
     RequestKind, session_escalates_at, settings_mode_at, settings_mode_new_worktree,
 };
@@ -583,15 +587,66 @@ fn rename_session(
 
 async fn delete_workspace(ctx: &DaemonContext, args: &Value) -> Result<PrecheckOutcome, CtlError> {
     let target = workspace::plan_delete(ctx, required_str(args, "workspace_id")?).await?;
+    let mut details = vec![
+        detail("Name", &target.name),
+        detail("Sessions", &target.sessions.len().to_string()),
+        detail("Path", &target.repo_path.to_string_lossy()),
+    ];
+    let free_mode = ctx
+        .ctl
+        .config
+        .load_read_only()
+        .agent_control
+        .effective_free_mode();
+    let checked = if free_mode {
+        None
+    } else {
+        check_worktrees(ctx, target.id).await
+    };
+    let mut at_risk = Vec::new();
+    match checked {
+        Some(preview) => {
+            for worktree in preview.at_risk {
+                let label = match worktree.reason {
+                    "uncommitted" => "Uncommitted changes",
+                    "detached_commits" => "Commits on no branch",
+                    "submodule" => "Work in a submodule",
+                    _ => "Could not check",
+                };
+                let value = format!("{} ({})", worktree.session_name, worktree.folder);
+                details.push(detail(label, &value));
+                at_risk.push(worktree.session_id);
+            }
+            for branch in preview.branches {
+                details.push(detail("Deletes branch", &branch));
+            }
+        }
+        None => details.push(detail(
+            "Worktrees",
+            "not checked; Nergal keeps the ones with uncommitted work",
+        )),
+    }
     Ok(PrecheckOutcome {
         force_destructive: None,
-        details: vec![
-            detail("Name", &target.name),
-            detail("Sessions", &target.sessions.len().to_string()),
-            detail("Path", &target.repo_path.to_string_lossy()),
-        ],
+        details,
+        pin: Some(serde_json::json!(at_risk)),
         ..Default::default()
     })
+}
+
+/// Shorter than the read limit: an MCP call has 120 s for the check and the user's answer.
+const WORKTREE_CHECK_LIMIT: Duration = Duration::from_secs(10);
+
+/// `None` when the check fails or is late: the deletion must stay possible, with no loss accepted.
+async fn check_worktrees(ctx: &DaemonContext, workspace_id: String) -> Option<DeletePreview> {
+    let db = ctx.db.clone();
+    let check = read_ctl(ctx, None, move || {
+        preview(&db, &workspace_id).map_err(|e| CtlError::new("failed", e))
+    });
+    tokio::time::timeout(WORKTREE_CHECK_LIMIT, check)
+        .await
+        .ok()?
+        .ok()
 }
 
 /// What a destructive shortcut acts on is fixed here: the dialog names this session and the window

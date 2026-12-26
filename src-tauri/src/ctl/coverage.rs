@@ -263,6 +263,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ),
     ("get_workspaces", Coverage::Covered("workspace.list")),
     ("delete_workspace", Coverage::Covered("workspace.delete")),
+    (
+        "workspace_delete_preview",
+        Coverage::NotAgentFacing("the workspace.delete dialog shows the same lines"),
+    ),
     ("reorder_workspaces", Coverage::Covered("workspace.reorder")),
     (
         "get_session_layout",

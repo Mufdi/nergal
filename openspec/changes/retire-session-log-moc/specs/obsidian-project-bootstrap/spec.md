@@ -1,41 +1,70 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Post-workspace-create prompt
-The system SHALL, immediately after `create_workspace` resolves successfully, present a one-time modal prompt offering to create a matching vault note. The prompt MUST appear only when the new workspace or another workspace resolves a non-null `obsidian_config.vault_root`. The prompt MUST be dismissible without side effects. Confirming the prompt SHALL NOT set any channel path. When the workspace has no stored settings and another workspace has a vault, confirming SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the workspace, and nothing else from it.
-
-#### Scenario: Workspace created with vault configured globally
-
-- **WHEN** the user adds a new workspace
-- **AND** the global override file provides `vault_root = /srv/obsidian`
-- **THEN** after `create_workspace` resolves, a modal SHALL appear titled "Add a project note to your Obsidian vault?"
-- **AND** the modal SHALL show the target path `/srv/obsidian/Projects/<workspace name>/index.md`
-- **AND** the modal SHALL NOT offer "Apply suggested layout"
+### Requirement: A new workspace shares the vault
+When the user adds a workspace that has no stored Obsidian settings and another workspace has a vault, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
 
 #### Scenario: A new workspace inherits the shared vault only
 
 - **GIVEN** workspace `A` with `vault_root` `/srv/notes`, `vault_name` `notes`, `render_wikilinks` `false` and a quick capture note
-- **AND** workspace `B` with no stored settings
-- **WHEN** the user confirms the prompt for `B`
+- **WHEN** the user adds the workspace `B`, which has no stored settings
 - **THEN** the settings of `B` SHALL hold `/srv/notes`, `notes` and `render_wikilinks` `false`
 - **AND** `B` SHALL hold no quick capture path, no templates path and no default pins
 
-#### Scenario: Workspace created with no vault
+#### Scenario: A workspace with its own settings inherits nothing
 
-- **WHEN** the user adds a new workspace
-- **AND** neither the new workspace nor any other workspace resolves a `vault_root`
-- **THEN** no prompt SHALL appear
-- **AND** the workspace SHALL be added silently as before
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes` and `vault_name` `notes`
+- **AND** workspace `B` with the stored `vault_root` `/srv/own` and no `vault_name`
+- **WHEN** the vault of another workspace is offered to `B`
+- **THEN** the settings of `B` SHALL still hold `/srv/own` and no `vault_name`
 
-#### Scenario: User declines the prompt
+#### Scenario: Adding a workspace shows no dialog
 
-- **WHEN** the user dismisses the prompt without confirming
-- **THEN** no vault file SHALL be written
-- **AND** no per-workspace config changes SHALL be applied
+- **GIVEN** a workspace with a vault
+- **WHEN** the user adds another folder as a workspace
+- **THEN** the workspace SHALL appear in the sidebar and no dialog SHALL open
+
+#### Scenario: A workspace that an agent adds gets no vault
+
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes`
+- **WHEN** an agent adds the workspace `B` through agent control
+- **THEN** `B` SHALL have no stored Obsidian settings
+
+## MODIFIED Requirements
+
+### Requirement: Index note template
+When an agent asks for a project note, the system SHALL write a markdown file at the target path inside the vault, `<vault_root>/Projects/<workspace name>/index.md` by convention (creating intermediate directories if needed). The file MUST contain:
+
+- A `# <workspace name>` heading.
+- A `## Links` section with a bullet pointing back at the workspace via `nergal://open-workspace?path=<abs path>`.
+- A `## Decisions` section (empty placeholder).
+- A `## Log` section (empty placeholder).
+
+The system SHALL NOT overwrite an existing file at that path.
+
+#### Scenario: Confirm writes a fresh template
+
+- **WHEN** an agent asks for the project note of the workspace "foo"
+- **AND** `<vault_root>/Projects/foo/index.md` does not exist
+- **THEN** the file SHALL be written with the template body
+- **AND** intermediate directories SHALL be created as needed
+
+#### Scenario: Existing index.md is not overwritten
+
+- **WHEN** an agent asks for the project note
+- **AND** `<vault_root>/Projects/foo/index.md` already exists
+- **THEN** no write SHALL occur
+- **AND** the result SHALL say that the note was not created
 
 ## REMOVED Requirements
+
+### Requirement: Post-workspace-create prompt
+
+**Reason**: The user does not want the dialog (2026-12-26).
+
+**Migration**: Existing project notes stay. A new workspace shares the vault without a dialog. An agent can still create the note through agent control.
 
 ### Requirement: Suggested layout easter egg
 
 **Reason**: The layout set only the session log and MOC paths.
 
-**Migration**: The prompt creates the project note and sets no channel path. The inheritance of the shared vault stays.
+**Migration**: None. Stored paths stay in the database, unread.

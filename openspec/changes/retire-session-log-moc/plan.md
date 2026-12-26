@@ -7,9 +7,9 @@
 - **Drop the override-path argument of the workspace-delete gather step.** Its only use was the MOC. Alternative: keep an unused argument to avoid edits in locked tests. It leaves dead code.
 - **Keep `take_launched` and gate the cache release with it.** Locked tests assert it. Alternative: release on every PTY end and edit those tests.
 - **Replace the finalizer with `release_session_caches(csid)`.** It evicts the PR signature only. No database argument. `model_cache` goes: only the log read it.
-- **Extract the vault inheritance into `inherit_vault_config(db, workspace_id, override_path)`.** The command needs the app handle, so no test reaches the block today. It returns whether it stored a row. Behaviour does not change.
+- **Extract the vault inheritance into `inherit_vault_config(db, workspace_id, override_path)`.** It returns whether it stored a row. The Tauri command `create_workspace` calls it when it made a new workspace; an error is a log line. `create_workspace_core` does not call it, because agent control uses that function and an agent must not get the vault of another workspace.
 - **Test the compose stop with a fake `docker` in a child process.** The child test runs with `PATH` set to a temporary folder only, so the real daemon is unreachable. Alternative: a seam that returns the stop commands. It changes production code. Each stop is detached and nothing waits for it. So the fake lists `other` before `demo`, and the test waits for the `demo` line, then one more second, before it counts the lines.
-- **Change one copy line in the prompt.** "decisions, session logs, and cross-links" becomes "decisions and cross-links". The title stays.
+- **Delete the project note dialog.** `ProjectBootstrapPrompt.tsx`, its mount in `Workspace.tsx:35` and `:475`, `bootstrapPromptAtom` and `BootstrapPromptState` (`src/stores/obsidian.ts:91-98`), the probe in `useSidebarController.ts:224-240`, the Tauri command `obsidian_create_project_note` with its registration and its ledger row (`ctl/coverage.rs:494`), and the helpers that only it used in `obsidian/bootstrap.rs`. `obsidian_pre_bootstrap` stays: Settings prefills the vault with it (`SettingsPanel.tsx:588`).
 - **Pi, OpenCode and Codex need no own step.** They reach the log through the shared hook dispatcher and PTY end of file.
 
 ## Verified codebase facts (do not re-assume)
@@ -25,8 +25,8 @@ Paths are under `src-tauri/src/` unless they start with `src/`, `src-tauri/` or 
 - Session delete: `commands/workspaces_sessions.rs:701-756`.
 - Workspace delete: `commands/workspace_delete.rs:35-44`, `commands/workspace_delete.rs:57-128`, `commands/workspace_delete.rs:287-288`.
 - Bootstrap: `commands/obsidian.rs:218`, `commands/obsidian.rs:249-253`, `commands/obsidian.rs:281-291`, `obsidian/bootstrap.rs:82`.
-- Vault inheritance: `commands/obsidian.rs:230-265`, donor lookup `commands/obsidian.rs:176`. The prompt announces it: `src/components/session/ProjectBootstrapPrompt.tsx:118-122`.
-- Prompt title: `src/components/session/ProjectBootstrapPrompt.tsx:88`.
+- Vault inheritance: `commands/obsidian.rs:230-265`, donor lookup `commands/obsidian.rs:176`.
+- User adds a workspace: `commands/workspaces_sessions.rs:130-133`, called by the sidebar and by the deep links. Agent control calls `create_workspace_core` (`commands/workspaces_sessions.rs:146`).
 - Settings: only the vault root uses `ValidatedPathField`: `src/components/settings/SettingsPanel.tsx:663-672`. The section is `Obsidian` under `Integrations`: `src/components/settings/SettingsPanel.tsx:2245-2250`.
 - Compose stop: `pty.rs:827-890` runs `docker` from `PATH`. Its caller is `lib.rs:1346-1369`.
 - Comments that name the deleted log cap: `obsidian/pinned_notes.rs:6`, `clickup/integration.rs:14`, `linear/integration.rs:17`.
@@ -35,7 +35,7 @@ Paths are under `src-tauri/src/` unless they start with `src/`, `src-tauri/` or 
 - Agent control: `ctl/commands/integrations/obsidian.rs:21`, `ctl/commands/integrations/obsidian.rs:34`, `ctl/commands/integrations/obsidian.rs:382`, `ctl/commands/integrations/obsidian.rs:457`, `ctl/commands/integrations/rows.rs:344`. An unknown field is refused before the dialog: `ctl/commands/integrations/obsidian.rs:375`.
 - Subcommand: `src-tauri/src/cli.rs:23`, `main.rs:93`. `Cli` has no positional argument, so clap rejects `post-session` after removal: `src-tauri/src/cli.rs:5-8`.
 - `fs2` stays: the IPC lock uses it (`platform/mod.rs:395`). Only the comment at `src-tauri/Cargo.toml:102` changes. `walkdir` has other users.
-- Frontend: `src/stores/obsidian.ts:33`, `src/stores/obsidian.ts:204`, `src/lib/types.ts:322-326`, `src/components/settings/SettingsPanel.tsx:710`, `src/components/settings/SettingsPanel.tsx:739`, `src/components/settings/SettingsPanel.tsx:810`, `src/components/session/ProjectBootstrapPrompt.tsx:29`, `src/components/session/ProjectBootstrapPrompt.tsx:92`, `src/components/session/ProjectBootstrapPrompt.tsx:125`.
+- Frontend: `src/stores/obsidian.ts:33`, `src/stores/obsidian.ts:204`, `src/lib/types.ts:322-326`, `src/components/settings/SettingsPanel.tsx:710`, `src/components/settings/SettingsPanel.tsx:739`, `src/components/settings/SettingsPanel.tsx:810`.
 - README: `README.md:39`. `CHANGELOG.md` is history and stays.
 
 ## Execution order

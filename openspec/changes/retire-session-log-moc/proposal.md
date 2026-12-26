@@ -9,7 +9,7 @@ Nergal writes a session log and per-session MOC notes into the Obsidian vault. T
 - **BREAKING** Remove the session log, the MOC notes and the reverse backlinks.
 - **BREAKING** Remove the `nergal post-session` subcommand, its markers, its lock, its startup recovery and its toasts.
 - **BREAKING** Remove the settings `session_log_path`, `moc_path` and `backlinks_enabled` from Settings and agent control.
-- Remove "Apply suggested layout" from the project note prompt. It set only the two removed paths.
+- Remove the "Add a project note to your Obsidian vault?" dialog, with its command and its "Apply suggested layout" switch. A new workspace keeps getting the shared vault, without a dialog.
 - Update the README and the specs.
 
 ## Non-goals
@@ -17,12 +17,14 @@ Nergal writes a session log and per-session MOC notes into the Obsidian vault. T
 - No file in any vault changes, moves or disappears.
 - No database migration. The three columns stay.
 - No new feature replaces the notes.
-- Quick capture, pins, templates, links, project notes and summaries keep their behaviour.
+- Quick capture, pins, templates, links and summaries keep their behaviour.
 
 ## Decisions
 
 - Retire the feature: the user does not read the notes, and the lead found no other reader (2026-12-26).
 - Existing logs and MOCs stay as they are, on upgrade too.
+- Remove the project note dialog (user, 2026-12-26). Existing project notes stay, and `obsidian.create-project-note` of agent control stays.
+- Lead default, which the user may overrule: the vault that the dialog passed to a new workspace is now shared when the user adds it.
 - The columns stay unread, so a downgrade still works. An old config loads without an error.
 - A ctl call with a removed argument gets the normal unknown-argument refusal.
 

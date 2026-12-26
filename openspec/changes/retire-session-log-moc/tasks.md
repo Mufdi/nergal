@@ -25,7 +25,7 @@
 
 ## 5. Session-end cleanup
 
-- [ ] 5.1 Test (Red): "Session end releases the cached PR signature", "A launch that never wrote its command runs no session-end cleanup", "A nested SessionStart opens no log entry"
+- [ ] 5.1 Test (Red): "Session end releases the cached PR signature" = `server_release_caches_tests.rs`. Existing guards, green before and after: "A launch that never wrote its command runs no session-end cleanup" = the `take_launched` asserts of `pty_launch_prompt_tests.rs` (rolled back, lost reservation, written); "A nested SessionStart opens no log entry" = `server_foreign_drop_tests.rs::a_codex_tagged_event_in_a_claude_session_is_dropped` (the drop does not look at the event kind)
 - [ ] 5.2 Add `release_session_caches` and call it from both former finalizer callers. Remove `model_cache`. Check that `rg release_session_caches src-tauri/src` shows the SessionEnd arm and the PTY end of file (no unit seam: both need the app handle).
 
 ## 6. Settings and project note dialog

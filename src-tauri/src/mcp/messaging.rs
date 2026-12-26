@@ -700,25 +700,21 @@ pub fn list_threads(ctx: &DaemonContext, caller: &str) -> Result<Value> {
     Ok(json!({ "threads": threads_json }))
 }
 
-/// `search_sessions(query)`: read-only substring search over the live + recently
-/// ended roster (name + AI summary). Inactive sessions are flagged
+/// `search_sessions(query)`: read-only search over the live + recently ended
+/// roster (name + AI summary). Inactive sessions are flagged
 /// `messageable: false` — to involve one, the agent must spawn/revive it
 /// (agent-spawned-worktrees), never `send_to_session`.
 pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
-    let needle = query.trim().to_lowercase();
     // Reuse the directory roster (live + recently-dead within the history
     // window), which already carries name + summary + is_live.
     let roster = directory::list_sessions(ctx, None)?;
-    let matches: Vec<Value> = roster
+    let found = if query.trim().is_empty() {
+        roster
+    } else {
+        rank_matches(ctx, roster, query)?
+    };
+    let matches: Vec<Value> = found
         .iter()
-        .filter(|d| {
-            needle.is_empty()
-                || d.name.to_lowercase().contains(&needle)
-                || d.summary
-                    .as_deref()
-                    .map(|s| s.to_lowercase().contains(&needle))
-                    .unwrap_or(false)
-        })
         .map(|d| {
             json!({
                 "session_id": d.session_id,
@@ -734,6 +730,54 @@ pub fn search_sessions(ctx: &DaemonContext, query: &str) -> Result<Value> {
         "results": matches,
         "note": "messageable=false sessions are inactive (read-only); revive via request_session_resume to involve them.",
     }))
+}
+
+/// Name matches, then summaries holding every word (first those with the query as written, which
+/// tells `C++` from `C#`), then summaries holding the query as inner text (the index only matches
+/// the start of a word). Relevance, recent activity and directory order decide within a group.
+fn rank_matches(
+    ctx: &DaemonContext,
+    roster: Vec<directory::SessionDescriptor>,
+    query: &str,
+) -> Result<Vec<directory::SessionDescriptor>> {
+    let needle = query.trim().to_lowercase();
+    let (relevance, markers) = ctx.with_db(|db| {
+        Ok((
+            db.session_summary_relevance(query)?,
+            db.get_all_session_transcripts()?,
+        ))
+    })?;
+    let mut ranked: Vec<_> = roster
+        .into_iter()
+        .filter_map(|d| {
+            let score = relevance.get(&d.session_id).copied();
+            let as_written = d
+                .summary
+                .as_deref()
+                .is_some_and(|s| s.to_lowercase().contains(&needle));
+            let rule = if d.name.to_lowercase().contains(&needle) {
+                0
+            } else {
+                match (score.is_some(), as_written) {
+                    (true, true) => 1,
+                    (true, false) => 2,
+                    (false, true) => 3,
+                    (false, false) => return None,
+                }
+            };
+            let last_stop = markers.get(&d.session_id).map_or(0, |m| m.last_stop_at);
+            // Without hook data, which a restart drops, `last_activity` is the
+            // row's `updated_at`, and turns never move it.
+            let activity = if d.is_live {
+                d.last_activity.max(last_stop)
+            } else {
+                last_stop
+            };
+            Some((rule, score.unwrap_or(f64::INFINITY), activity, d))
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)));
+    Ok(ranked.into_iter().map(|(.., d)| d).collect())
 }
 
 fn announce_close(
@@ -1425,3 +1469,11 @@ mod clear_conversations_review_tests;
 #[cfg(test)]
 #[path = "messaging_archive_tests.rs"]
 mod archive_tests;
+
+#[cfg(test)]
+#[path = "search_sessions_tests.rs"]
+mod search_sessions_tests;
+
+#[cfg(test)]
+#[path = "search_sessions_review_tests.rs"]
+mod search_sessions_review_tests;

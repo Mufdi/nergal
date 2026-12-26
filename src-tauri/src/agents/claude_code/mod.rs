@@ -8,6 +8,7 @@
 //! moved files at their new path.
 
 pub mod adapter;
+pub(crate) mod artifacts;
 pub mod background;
 pub mod conversation;
 pub mod cost;
@@ -17,6 +18,10 @@ pub mod plans_path;
 pub mod subagent_transcript;
 pub mod tasks_parser;
 pub mod transcript;
+
+#[cfg(test)]
+#[path = "artifacts_tests.rs"]
+mod artifacts_tests;
 
 #[cfg(test)]
 #[path = "conversation_tests.rs"]

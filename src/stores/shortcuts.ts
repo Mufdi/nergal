@@ -756,6 +756,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
     togglePanel("crosssession", "Cross-session");
   }},
   { id: "open-agent-activity", label: "Open Agent Activity", keys: "leader shift+a", category: "panel", group: "surfaces", keywords: ["agent", "activity", "ctl", "log", "control"], handler: () => togglePanel("agentactivity", "Agent activity") },
+  { id: "open-artifacts", label: "Open Artifacts Panel", keys: "", category: "panel", keywords: ["artifacts", "claude", "publish", "page"], handler: () => togglePanel("artifacts", "Artifacts") },
   { id: "toggle-scratchpad", label: "Toggle Scratchpad", keys: "leader s", category: "panel", group: "surfaces", keywords: ["scratchpad", "notes", "scratch", "buffer"], handler: () => store().set(scratchpadOpenAtom, (prev: boolean) => !prev) },
   { id: "obsidian-quick-capture", label: "Quick Capture to Obsidian", keys: "leader q", category: "action", group: "vault", keywords: ["obsidian", "vault", "capture", "inbox", "note"], handler: () => {
     const s = store();

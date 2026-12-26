@@ -9,10 +9,11 @@
   - Alternative: scripts, fonts or media on. Lost: the frames inherit the window policy (`src-tauri/tauri.conf.json:15`, pinned by `src-tauri/src/csp_tests.rs:8-17`), and widening it weakens the main window.
   - Cost: the preview header says `Scripts, fonts, media and remote content are off. Open the link for the live page.`
   - Accepted limit: a `dns-prefetch` hint was not tested. The page author is the user's agent, which already has network access.
+  - Accepted limit: a page built to be very slow to draw (nested SVG `<use>`, no script needed) freezes the window while its preview is open, because the frames share the web process of the main window. No data leaks and the preview never reopens by itself. A web process per preview costs more than this case is worth.
 - **The backend parses the transcript on demand.** Alternative: a tailer or a DB index. Lost: more state for a list that is read when the panel is open.
 - **Read the whole continuation chain.** Alternative: only the resolved transcript. Lost: a background copy holds part of the history and its own `subagents/`.
 - **The list reply names the stored conversation id.** The panel closes the preview only when that id changes. Alternative: close on `session_start`. Lost: a nested `claude -p` or a compaction also sends it.
-- **The preview command takes `artifact_id`, not a path.** The frontend can then never ask for an arbitrary file.
+- **The preview command takes `artifact_id`, not a path.** The frontend can then never ask for an arbitrary file. The backend keeps the last listing, because the largest transcripts take seconds to scan; a preview outside it scans again.
 - **Reload on mount, `stop`, `subagent_stop` and `session_start`.** Alternative: `post_tool_use`. Lost: its hook matcher excludes the publish tools (`src-tauri/src/setup.rs:40-45`).
 - **External browser, not the browser panel.** Markdown links already do this (`src/components/ui/ExternalMarkdownLink.tsx:16-20`), and that browser holds the claude.ai login.
 - **A `tool` view panel, list and preview inside it** (`openspec/specs/panel-categories/spec.md`). Alternative: a tab per artifact. Lost: tab persistence code for no request.
@@ -59,7 +60,7 @@ Code:
 
 1. `src-tauri/src/agents/claude_code/artifacts.rs` (new, tests in `artifacts_tests.rs`). `collect(transcripts)` reads each file and every `.jsonl` under its `subagents/`.
    - Stream line by line; transcripts reach hundreds of MB. Parse only lines that name `Artifact`, `mcp__claude-artifacts__`, `artifact_id`, or a pending `tool_use_id`. Bad lines are skipped.
-   - Merge by id, or by a link that passed the filter; a missing link never merges. Merge in timestamp order. Built-in tool: page = `path`. `publish_files`: page = the entry whose `as` is `index.html`; a call without it keeps the earlier page. A relative path is no page. `publish_version`, `edit_version`: no page.
+   - Merge by id, or by a link that passed the filter; a missing link never merges. Merge in timestamp order. Built-in tool: page = `path`; a result with `files_written` sends one part of an artifact, so its `path` is the page only when it was served as `index.html`, and any other part keeps the earlier page. `publish_files`: page = the entry whose `as` is `index.html`; a call without it keeps the earlier page. A relative path is no page. `publish_version`, `edit_version`: no page.
    - Version: `v<seq>`, else the first 8 characters of `version`. Title: result title, else earlier title, else `Untitled artifact`.
    - Link filter with the `url` crate, per the spec.
 2. `src-tauri/src/commands/artifacts.rs` (new). `list_published_artifacts(session_id)` and `read_published_artifact(session_id, artifact_id)`, both `async`: copy the row values, drop the DB guard, then `spawn_blocking`. The core takes `projects_dirs` for tests. The list returns `{ conversation, entries }`; `conversation` is the stored id.

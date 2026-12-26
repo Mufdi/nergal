@@ -53,7 +53,7 @@ pub fn resume_candidates(db: &Database, session_id: &str) -> Option<ResumeCandid
     })
 }
 
-fn find_transcript(id: &str, projects_dirs: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn find_transcript(id: &str, projects_dirs: &[PathBuf]) -> Option<PathBuf> {
     let file = format!("{id}.jsonl");
     projects_dirs.iter().find_map(|dir| {
         std::fs::read_dir(dir)
@@ -131,7 +131,7 @@ fn follow_continuations(start: String, projects_dirs: &[PathBuf]) -> String {
 }
 
 // The background copy keeps the session's cwd, so its predecessor shares its project dir.
-fn find_predecessor(id: &str, current: &Path) -> Option<String> {
+pub(crate) fn find_predecessor(id: &str, current: &Path) -> Option<String> {
     std::fs::read_dir(current.parent()?)
         .ok()?
         .flatten()

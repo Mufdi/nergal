@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Provider } from "jotai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) =>
+  (await import("@/test/artifactsBackend")).mockCore(await importOriginal<object>()),
+);
+vi.mock("@tauri-apps/api/event", async () => (await import("@/test/artifactsBackend")).mockEvent());
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    isMaximized: async () => false,
+    onResized: async () => () => {},
+    setFullscreen: async () => {},
+  }),
+}));
+vi.mock("@/components/terminal/terminalService", () => ({
+  focusActive: vi.fn(),
+  hasTerminal: vi.fn(() => true),
+  fitActive: vi.fn(),
+  sendSpecialKeyToActive: vi.fn(),
+  destroy: vi.fn(),
+}));
+
+import { CommandPalette } from "@/components/command/CommandPalette";
+import { RightPanel } from "@/components/layout/RightPanel";
+import { TopBar } from "@/components/layout/TopBar";
+import { appStore } from "@/stores/jotaiStore";
+import { activePanelViewAtom } from "@/stores/rightPanel";
+import { commandPaletteOpenAtom, focusZoneAtom, resolvedShortcutsAtom, runAgentInitiated } from "@/stores/shortcuts";
+import { setArtifactsBackend } from "@/test/artifactsBackend";
+import { seedSession } from "@/test/artifactsWorld";
+import { settle } from "@/test/specTabsWorld";
+
+const EMPTY = "No artifacts published in this conversation.";
+const ACTION = "Open Artifacts Panel";
+
+const panelZone = () => document.querySelector("[data-focus-zone='panel']");
+
+function renderShell() {
+  return render(
+    <Provider store={appStore}>
+      <TopBar onOpenSettings={() => {}} />
+      <div data-focus-zone="terminal">
+        <textarea aria-label="terminal input" />
+      </div>
+      <RightPanel collapsed={false} />
+      <CommandPalette />
+    </Provider>,
+  );
+}
+
+beforeEach(() => {
+  setArtifactsBackend({ list: () => ({ conversation: "c1", entries: [] }) });
+  seedSession("s1");
+  appStore.set(activePanelViewAtom, null);
+  appStore.set(focusZoneAtom, "terminal");
+});
+
+describe("entry points", () => {
+  it("Top bar and palette reach the panel", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await settle();
+    const button = screen.getByRole("button", { name: "Artifacts" });
+
+    act(() => appStore.set(commandPaletteOpenAtom, true));
+    await settle();
+    await user.click(screen.getByRole("button", { name: ACTION }));
+    await settle();
+
+    expect(screen.queryByText(EMPTY)).not.toBeNull();
+    expect(panelZone()?.contains(document.activeElement)).toBe(true);
+
+    act(() => {
+      appStore.set(activePanelViewAtom, null);
+      appStore.set(focusZoneAtom, "terminal");
+    });
+    await settle();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    await user.click(button);
+    await settle();
+    expect(within(panelZone() as HTMLElement).queryByText(EMPTY)).not.toBeNull();
+  });
+
+  it("An agent opens the panel without taking focus", async () => {
+    renderShell();
+    await settle();
+    const terminal = screen.getByLabelText("terminal input");
+    act(() => terminal.focus());
+    const action = appStore.get(resolvedShortcutsAtom).find((a) => a.label === ACTION);
+    expect(action).toBeDefined();
+
+    act(() => runAgentInitiated(() => action!.handler()));
+    await settle();
+
+    expect(screen.queryByText(EMPTY)).not.toBeNull();
+    expect(document.activeElement).toBe(terminal);
+  });
+});

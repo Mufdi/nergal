@@ -91,7 +91,7 @@ The Artifacts panel SHALL list each artifact that the current Claude Code conver
 
 ### Requirement: Only claude.ai links can be opened
 
-An entry SHALL offer "Open" only for a link with scheme `https`, host `claude.ai`, no user info and no port. "Open" SHALL send that link to the external browser.
+An entry SHALL offer "Open" only for a link with scheme `https`, host `claude.ai`, no user info and no port but the default one. "Open" SHALL send that link to the external browser.
 
 #### Scenario: Foreign links are dropped
 
@@ -108,7 +108,7 @@ An entry SHALL offer "Open" only for a link with scheme `https`, host `claude.ai
 
 ### Requirement: A local page is offered for preview
 
-An entry SHALL offer a preview only when its page is a local regular file, with extension `.html` or `.htm`, of at most 16 MiB (16777216 bytes). Any other entry SHALL offer only its link. A later publish that changes the page without naming a local file SHALL remove the preview. The local path MUST be absolute. A secondary page SHALL NOT replace the entry page of an artifact. A preview request SHALL name a listed artifact, never a path. A failed read SHALL show a message that differs from the empty list, and the user SHALL be able to return to the list. A reply to a closed preview SHALL change nothing.
+An entry SHALL offer a preview only when its page is a local regular file, with extension `.html` or `.htm`, of at most 16 MiB (16777216 bytes). Any other entry SHALL offer only its link. A later publish that changes the page without naming a local file SHALL remove the preview. The local path MUST be absolute. A secondary page SHALL NOT replace the entry page of an artifact, whichever route sent it. A preview request SHALL name a listed artifact, never a path. A failed read SHALL show a message that differs from the empty list, and the user SHALL be able to return to the list. A reply to a closed preview SHALL change nothing.
 
 #### Scenario: Preview availability follows the local file
 
@@ -128,6 +128,13 @@ An entry SHALL offer a preview only when its page is a local regular file, with 
 - **GIVEN** artifact `c3` was published from local `index.html`
 - **WHEN** a later file publish of `c3` names only `about.html`
 - **THEN** the preview of `c3` shows the content of `index.html`
+
+#### Scenario: A part sent by the built-in tool is not the page
+
+- **GIVEN** the built-in tool published artifact `d4` in parts, and the last result serves only `cards/one.html` from a local file
+- **WHEN** the panel loads
+- **THEN** `d4` offers no preview
+- **AND** an artifact `e5` whose result serves only `index.html`, followed by a result that serves only `about.html`, previews the content of `index.html`
 
 #### Scenario: A failed read shows a message
 
@@ -171,6 +178,12 @@ The top bar and the command palette SHALL open the panel. The panel SHALL move w
 - **WHEN** the top bar renders and the user runs "Open Artifacts Panel" from the palette
 - **THEN** the top bar lists an "Artifacts" button
 - **AND** the right panel shows the Artifacts view
+
+#### Scenario: Enter previews after the mouse opened a link
+
+- **GIVEN** the panel lists `A` and `B`, both with link and preview, and the user clicked "Open" on `A`
+- **WHEN** the user presses `ArrowDown` and `Enter`
+- **THEN** the page of `B` is previewed and the browser received only the link of `A`, once
 
 #### Scenario: Keyboard moves, previews and opens
 

@@ -1,0 +1,352 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useAtomValue } from "jotai";
+import { open as openShell } from "@tauri-apps/plugin-shell";
+import { AppWindow, ArrowLeft, ExternalLink } from "lucide-react";
+import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { focusIfPanelZone } from "@/lib/panelFocus";
+import type { SidebarRowHint } from "@/lib/sidebarHints";
+import { invoke, subscribe } from "@/lib/tauri";
+import { activityTimeLabel } from "@/stores/agentActivity";
+import { appStore } from "@/stores/jotaiStore";
+import { leaderPendingAtom } from "@/stores/leader";
+import { activeSessionAtom } from "@/stores/workspace";
+import { previewDocument } from "./previewDocument";
+
+interface ArtifactEntry {
+  id: string;
+  title: string;
+  version: string;
+  published_at: string;
+  url: string | null;
+  has_page: boolean;
+}
+
+interface ArtifactList {
+  conversation: string | null;
+  entries: ArtifactEntry[];
+}
+
+interface Preview {
+  entry: ArtifactEntry;
+  conversation: string | null;
+  page: string | null;
+  failed: boolean;
+}
+
+const RELOAD_EVENTS = ["stop", "subagent_stop", "session_start"];
+
+const LIST_HINTS: SidebarRowHint[] = [
+  { keys: ["arrowup", "arrowdown"], label: "move" },
+  { keys: ["enter"], label: "preview" },
+  { keys: ["o"], label: "open link" },
+];
+
+const PREVIEW_HINTS: SidebarRowHint[] = [
+  { keys: ["escape"], label: "back" },
+  { keys: ["o"], label: "open link" },
+];
+
+const ICON_BUTTON =
+  "flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground";
+
+function openLink(url: string) {
+  openShell(url).catch((err) => console.error("[artifacts] open link failed:", err));
+}
+
+function publishedLabel(publishedAt: string): string {
+  const ts = Date.parse(publishedAt);
+  return Number.isNaN(ts) ? "" : activityTimeLabel(ts, Date.now());
+}
+
+function Message({ text }: { text: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+      <AppWindow size={20} className="opacity-50" />
+      <p className="text-[11px]">{text}</p>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-muted-foreground">
+      <ProgressBar className="max-w-32" />
+      <p className="text-[11px]">Loading…</p>
+    </div>
+  );
+}
+
+export function ArtifactsPanel() {
+  const session = useAtomValue(activeSessionAtom);
+  if (!session) return <Message text="No artifacts published in this conversation." />;
+  return <SessionArtifacts key={session.id} sessionId={session.id} isClaude={session.agent_id === "claude-code"} />;
+}
+
+function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude: boolean }) {
+  const [list, setList] = useState<ArtifactList | null>(null);
+  const [listFailed, setListFailed] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRequest = useRef(0);
+  const previewRequest = useRef(0);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const entries = list?.entries ?? [];
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const conversationRef = useRef<string | null>(null);
+  conversationRef.current = list?.conversation ?? null;
+  const rememberedId = useRef<string | null>(null);
+
+  const keepKeyboard = useCallback(() => {
+    const root = rootRef.current;
+    if (root?.contains(document.activeElement)) root.focus({ preventScroll: true });
+  }, []);
+
+  const closePreview = useCallback(() => {
+    previewRequest.current += 1;
+    keepKeyboard();
+    setPreview(null);
+  }, [keepKeyboard]);
+
+  const load = useCallback(() => {
+    const request = ++listRequest.current;
+    invoke<ArtifactList>("list_published_artifacts", { sessionId })
+      .then((reply) => {
+        if (request !== listRequest.current) return;
+        const open = previewRef.current;
+        if (open && open.conversation !== reply.conversation) closePreview();
+        setList(reply);
+        setListFailed(false);
+      })
+      .catch((err) => {
+        if (request !== listRequest.current) return;
+        console.error("[artifacts] list failed:", err);
+        setListFailed(true);
+      });
+  }, [sessionId, closePreview]);
+
+  useEffect(() => {
+    if (!isClaude) return;
+    load();
+    return subscribe<{ event_type: string; nergal_session_id?: string }>("hook:event", (event) => {
+      if (event.nergal_session_id === sessionId && RELOAD_EVENTS.includes(event.event_type)) load();
+    });
+  }, [isClaude, sessionId, load]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const root = rootRef.current;
+      if (root && !root.contains(document.activeElement)) focusIfPanelZone(root);
+    }, 50);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // React never writes the cursor attribute: global list navigation moves it in the DOM, so a
+  // value from state would undo the user's move on the next render.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || root.querySelector("[data-nav-selected='true']")) return;
+    const items = Array.from(root.querySelectorAll<HTMLElement>("[data-nav-item]"));
+    const item = items.find((el) => el.dataset.artifactId === rememberedId.current) ?? items[0];
+    item?.setAttribute("data-nav-selected", "true");
+  });
+
+  function rows(): HTMLElement[] {
+    return Array.from(rootRef.current?.querySelectorAll<HTMLElement>("[data-nav-item]") ?? []);
+  }
+
+  function select(row: HTMLElement) {
+    for (const other of rows()) other.removeAttribute("data-nav-selected");
+    row.setAttribute("data-nav-selected", "true");
+    row.scrollIntoView({ block: "nearest" });
+    rememberedId.current = row.dataset.artifactId ?? null;
+  }
+
+  function selectedEntry(): ArtifactEntry | undefined {
+    const row = rows().find((el) => el.dataset.navSelected === "true");
+    return entriesRef.current.find((e) => e.id === row?.dataset.artifactId);
+  }
+
+  function openPreview(entry: ArtifactEntry) {
+    if (!entry.has_page) return;
+    const request = ++previewRequest.current;
+    rememberedId.current = entry.id;
+    keepKeyboard();
+    setPreview({ entry, conversation: conversationRef.current, page: null, failed: false });
+    const settle = (result: Pick<Preview, "page" | "failed">) => {
+      if (request !== previewRequest.current) return;
+      setPreview((current) => current && { ...current, ...result });
+    };
+    invoke<string>("read_published_artifact", { sessionId, artifactId: entry.id })
+      .then((page) => settle({ page, failed: false }))
+      .catch((err) => {
+        console.error("[artifacts] read failed:", err);
+        settle({ page: null, failed: true });
+      });
+  }
+
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyRef.current = (e) => {
+    if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest("[data-focus-zone='panel']")) return;
+    if (target.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='listbox']")) return;
+    const open = previewRef.current;
+
+    if (e.code === "KeyO") {
+      const url = (open ? open.entry : selectedEntry())?.url;
+      if (!url) return;
+      e.preventDefault();
+      openLink(url);
+      return;
+    }
+    if (open) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      closePreview();
+      return;
+    }
+    if (e.key === "Enter") {
+      const entry = selectedEntry();
+      if (!entry || target.closest("button, [role='button']")) return;
+      e.preventDefault();
+      openPreview(entry);
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = rows();
+    if (items.length === 0) return;
+    e.preventDefault();
+    const index = items.findIndex((el) => el.dataset.navSelected === "true");
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    select(items[Math.min(Math.max(index + step, 0), items.length - 1)]);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function renderBody() {
+    if (!isClaude) return <Message text="Artifacts come from Claude Code sessions." />;
+    if (preview) return renderPreview(preview);
+    if (listFailed) return <Message text="Could not read the artifacts." />;
+    if (!list) return <Loading />;
+    if (entries.length === 0) return <Message text="No artifacts published in this conversation." />;
+    return (
+      <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+        {entries.map((entry) => (
+          <li key={entry.id} className="mx-1.5 my-0.5 flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <div
+                    data-nav-item
+                    data-artifact-id={entry.id}
+                    onClick={(e) => {
+                      select(e.currentTarget);
+                      openPreview(entry);
+                    }}
+                    className={`min-w-0 flex-1 rounded-lg px-2.5 py-1.5 ${entry.has_page ? "cursor-pointer" : ""}`}
+                  />
+                }
+              >
+                <div className="truncate text-xs font-medium">{entry.title}</div>
+                <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 tabular-nums">{entry.version}</span>
+                  <span className="shrink-0 tabular-nums">{publishedLabel(entry.published_at)}</span>
+                  {!entry.has_page && <span className="truncate">No preview</span>}
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="left" className="max-w-xs break-all">
+                {entry.title}
+              </TooltipContent>
+            </Tooltip>
+            {entry.url && <OpenButton url={entry.url} onOpened={keepKeyboard} />}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  function renderPreview({ entry, page, failed }: Preview) {
+    return (
+      <>
+        <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border px-2">
+          <Tooltip>
+            <TooltipTrigger
+              render={<button type="button" aria-label="Back" onClick={closePreview} className={ICON_BUTTON} />}
+            >
+              <ArrowLeft size={13} />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Back</TooltipContent>
+          </Tooltip>
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{entry.title}</span>
+          {entry.url && <OpenButton url={entry.url} onOpened={keepKeyboard} />}
+        </div>
+        <p className="shrink-0 border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
+          Scripts, fonts, media and remote content are off. Open the link for the live page.
+        </p>
+        {failed ? (
+          <Message text="Could not read this page." />
+        ) : page === null ? (
+          <Loading />
+        ) : (
+          <div className="min-h-0 flex-1">
+            <iframe
+              title={entry.title}
+              sandbox=""
+              srcDoc={previewDocument(page)}
+              className="h-full w-full border-0 bg-white"
+              // A focused frame swallows every key, so leaving it hands the keyboard back.
+              onMouseLeave={(e) => {
+                if (document.activeElement !== e.currentTarget) return;
+                e.currentTarget.blur();
+                rootRef.current?.focus({ preventScroll: true });
+              }}
+            />
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <TooltipProvider delay={0}>
+      <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col bg-card text-foreground outline-none">
+        {renderBody()}
+        {isClaude && <PanelHintFooter hints={preview ? PREVIEW_HINTS : LIST_HINTS} />}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function OpenButton({ url, onOpened }: { url: string; onOpened: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Open"
+            onClick={() => {
+              openLink(url);
+              // A button that keeps the focus would open this link again on Enter.
+              onOpened();
+            }}
+            className={ICON_BUTTON}
+          />
+        }
+      >
+        <ExternalLink size={12} />
+      </TooltipTrigger>
+      <TooltipContent side="left">Open in browser (O)</TooltipContent>
+    </Tooltip>
+  );
+}

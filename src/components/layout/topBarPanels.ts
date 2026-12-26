@@ -14,6 +14,7 @@ export const PANEL_BUTTON_TYPES = [
   "spec",
   "git",
   "browser",
+  "artifacts",
   "obsidiannote",
   "clickup",
   "linear",

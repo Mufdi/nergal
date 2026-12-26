@@ -81,6 +81,7 @@ import {
   SquareTerminal,
   SquareSplitHorizontal,
   Bot,
+  AppWindow,
 } from "lucide-react";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
@@ -210,6 +211,7 @@ const PANEL_BUTTONS: Record<
   spec: { label: "Spec", shortcut: "Ctrl+Shift+S", icon: ClipboardList },
   git: { label: "Git", shortcut: "Ctrl+Shift+G", icon: GitBranch },
   browser: { label: "Browser", shortcut: "Ctrl+Space B", icon: Globe },
+  artifacts: { label: "Artifacts", shortcut: "", icon: AppWindow },
   obsidiannote: { label: "Obsidian", shortcut: "Ctrl+Shift+O", icon: ObsidianIcon },
   clickup: { label: "ClickUp", shortcut: "Ctrl+Space C", icon: ClickUpIcon },
   linear: { label: "Linear", shortcut: "Ctrl+Space L", icon: LinearIcon },
@@ -827,7 +829,7 @@ export function TopBar({ onOpenSettings, rightPanelVisible = true }: TopBarProps
                 <Icon size={14} />
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {btn.label} ({btn.shortcut})
+                {btn.shortcut ? `${btn.label} (${btn.shortcut})` : btn.label}
               </TooltipContent>
             </Tooltip>
           );

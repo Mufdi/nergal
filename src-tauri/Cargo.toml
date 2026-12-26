@@ -93,8 +93,8 @@ vtparse = { git = "https://github.com/wezterm/wezterm.git", tag = "20240203-1108
 # toml_edit preserves formatting (used by codex theme sync). plain `toml`
 # is used by obsidian-bridge for the optional global override file — kept
 # explicit instead of leaning on the transitive dep.
-toml_edit = "0.22"
-toml = "0.8"
+toml_edit = "0.25"
+toml = "1"
 
 # obsidian-bridge: tauri-plugin-deep-link registers `nergal://`;
 # tauri-plugin-single-instance forwards URI launches to the running app

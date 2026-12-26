@@ -393,6 +393,21 @@ mod tests {
     }
 
     #[test]
+    fn codex_register_keeps_the_users_file_byte_for_byte() {
+        let user = "# mine\nmodel   = 'm'  # inline\n\n[mcp_servers.other]\ncommand = \"x\"\nenv = { A = \"1\" }\n";
+        let mut doc: toml_edit::DocumentMut = user.parse().unwrap();
+        assert!(apply_codex_registration(&mut doc, "/usr/bin/nergal", true));
+        assert_eq!(
+            doc.to_string(),
+            format!(
+                "{user}\n[mcp_servers.nergal]\ncommand = \"/usr/bin/nergal\"\nargs = [\"mcp\"]\ntool_timeout_sec = {CODEX_TOOL_TIMEOUT_SECS}\n"
+            )
+        );
+        assert!(apply_codex_registration(&mut doc, "/usr/bin/nergal", false));
+        assert_eq!(doc.to_string(), user);
+    }
+
+    #[test]
     fn codex_register_is_idempotent() {
         let mut doc: toml_edit::DocumentMut = String::new().parse().unwrap();
         assert!(apply_codex_registration(&mut doc, "/usr/bin/nergal", true));

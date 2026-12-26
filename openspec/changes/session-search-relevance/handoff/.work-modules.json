@@ -1,0 +1,28 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "cross-session-messaging",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-774",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "engine": "FTS5 only. No sqlite-vec, no embeddings, no new dependency.",
+    "index": "The index is additive: it never changes or replaces session_summaries. If it can be rebuilt from that table, the plan says how and when."
+  },
+  "events": [
+    {
+      "ts": "2026-12-26T08:55:45-03:00",
+      "type": "validated",
+      "note": "iprev round 2 APPROVED, no open finding"
+    }
+  ]
+}

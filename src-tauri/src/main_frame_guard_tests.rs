@@ -1,4 +1,4 @@
-use super::frame_load_allowed;
+use super::{failed_load_keeps_page, frame_load_allowed};
 use url::Url;
 
 fn url(value: &str) -> Url {
@@ -66,4 +66,30 @@ fn embedded_frames_keep_loading() {
     ] {
         assert!(allowed(target, false, false), "{target}");
     }
+}
+
+#[test]
+fn a_link_that_cannot_be_reached_leaves_the_app() {
+    let dev = url("http://localhost:1420/");
+    for target in [
+        "https://example.invalid/page",
+        "http://localhost:3000/",
+        "nergal://session/new",
+        "not a url",
+        "",
+    ] {
+        assert!(failed_load_keeps_page(target, Some(&dev), true), "{target}");
+        assert!(failed_load_keeps_page(target, None, false), "{target}");
+    }
+}
+
+#[test]
+fn a_failed_load_of_the_app_page_shows_its_error() {
+    let dev = url("http://localhost:1420/");
+    assert!(!failed_load_keeps_page(
+        "http://localhost:1420/",
+        Some(&dev),
+        true
+    ));
+    assert!(!failed_load_keeps_page("tauri://localhost", None, false));
 }

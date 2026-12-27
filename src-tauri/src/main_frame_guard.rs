@@ -26,6 +26,13 @@ fn frame_load_allowed(
     app_origin && matches!(url.path(), "" | "/" | "/index.html")
 }
 
+/// A main-frame load that fails before any response never reaches the policy check. The app page's
+/// own failure still shows, or a dead dev server would leave a blank window.
+#[cfg(any(target_os = "linux", test))]
+fn failed_load_keeps_page(uri: &str, dev_url: Option<&url::Url>, is_dev: bool) -> bool {
+    !url::Url::parse(uri).is_ok_and(|url| frame_load_allowed(&url, true, dev_url, is_dev))
+}
+
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("main-frame-guard")
         .on_webview_ready(|webview| {
@@ -50,33 +57,37 @@ fn guard<R: Runtime>(webview: &tauri::Webview<R>) {
     let dev_url = webview.config().build.dev_url.clone();
     let is_dev = tauri::is_dev();
     let connected = webview.with_webview(move |platform| {
-        platform
-            .inner()
-            .connect_decide_policy(move |_, decision, kind| {
-                if kind != PolicyDecisionType::Response {
-                    return false;
-                }
-                let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() else {
-                    return false;
-                };
-                let allowed = response
-                    .request()
-                    .and_then(|request| request.uri())
-                    .and_then(|uri| url::Url::parse(&uri).ok())
-                    .is_some_and(|url| {
-                        frame_load_allowed(
-                            &url,
-                            response.is_main_frame_main_resource(),
-                            dev_url.as_ref(),
-                            is_dev,
-                        )
-                    });
-                if allowed {
-                    return false;
-                }
-                decision.ignore();
-                true
-            });
+        let view = platform.inner();
+        let failed_dev_url = dev_url.clone();
+        // Unhandled, WebKit replaces the page with its own error page.
+        view.connect_load_failed(move |_, _, uri, _| {
+            failed_load_keeps_page(uri, failed_dev_url.as_ref(), is_dev)
+        });
+        view.connect_decide_policy(move |_, decision, kind| {
+            if kind != PolicyDecisionType::Response {
+                return false;
+            }
+            let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() else {
+                return false;
+            };
+            let allowed = response
+                .request()
+                .and_then(|request| request.uri())
+                .and_then(|uri| url::Url::parse(&uri).ok())
+                .is_some_and(|url| {
+                    frame_load_allowed(
+                        &url,
+                        response.is_main_frame_main_resource(),
+                        dev_url.as_ref(),
+                        is_dev,
+                    )
+                });
+            if allowed {
+                return false;
+            }
+            decision.ignore();
+            true
+        });
     });
     if let Err(err) = connected {
         tracing::error!("main frame guard: not installed: {err}");

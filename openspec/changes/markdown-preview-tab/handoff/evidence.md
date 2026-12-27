@@ -59,3 +59,9 @@ Walk tasks 13.4 to 13.8.
 - Annotations saved on a document with a bare fence or an indented block keep their anchor, by reading: it is the parent tag of the text (`code`) and its index among those tags, which do not change, and a text search is the fallback. No test covers it.
 - `text-text` is also not a token (body text inherits its colour); left as it is. The dead classes `bg-surface`, `bg-surface-raised` and `text-text-muted` appeared only in the two markdown views.
 
+
+## Failed loads replaced the app (walk of 13.8)
+
+- Walk: "Open Link" on a link whose host does not resolve replaced the whole app with the WebKit error page, with no way back. The window rule only saw responses, and this load fails before any response.
+- Isolated check on an offscreen WebKit view: with the failure unhandled the page is lost; with it handled the page and its state stay.
+- `cargo test --lib main_frame_guard` 6 passed; clippy `--all-targets` and fmt clean. The installed-build check is part of 13.8.

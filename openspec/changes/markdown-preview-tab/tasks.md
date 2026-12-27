@@ -74,11 +74,11 @@
 - [x] 13.1 `npx tsc --noEmit` and `pnpm test`
 - [x] 13.2 `cargo test --lib ctl`, `cargo test --lib obsidian`, `cargo test --lib config_misc` and `cargo clippy -- -D warnings`, through the batch wrapper
 - [x] 13.3 `rtk proxy cargo fmt --check`
-- [ ] 13.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
-- [ ] 13.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
-- [ ] 13.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
-- [ ] 13.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
-- [ ] 13.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work
+- [x] 13.4 Walk: scroll to the middle of a long markdown file, toggle twice; the editor scroll does not move
+- [x] 13.5 Walk: in Preview, arrow keys scroll, typing changes nothing, and text size and reading mode apply
+- [x] 13.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
+- [x] 13.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
+- [x] 13.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work
 
 ## 14. Failed loads (found in the walk of 13.8)
 

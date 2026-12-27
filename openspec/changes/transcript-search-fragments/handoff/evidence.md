@@ -63,3 +63,5 @@ Under the 45 s limit. A cold cache was not measured.
 ## Second security round
 
 The rewritten mask left two leaks around backticks and one path rule. Three tests seen red, then green; 169 affected tests and clippy pass. A year of real transcripts, counts only: 15 to 17 s, 820 conversations.
+
+Gate 6b warns about one `#[ignore]`: the measurement test of task 4.4, which needs a folder given by hand.

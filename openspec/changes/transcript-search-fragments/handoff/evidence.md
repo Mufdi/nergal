@@ -65,3 +65,13 @@ Under the 45 s limit. A cold cache was not measured.
 The rewritten mask left two leaks around backticks and one path rule. Three tests seen red, then green; 169 affected tests and clippy pass. A year of real transcripts, counts only: 15 to 17 s, 820 conversations.
 
 Gate 6b warns about one `#[ignore]`: the measurement test of task 4.4, which needs a folder given by hand.
+
+## Walk (task 4.6)
+
+Installed build, isolated profile, invented transcripts, 2026-12-26:
+
+- Fragments for user text, assistant text and a Bash command, three per conversation at most.
+- From a session of one project: only its own hits. From outside a session without `all_projects`: `invalid_args`.
+- A tool result, a thinking block, a password, a database password and an invented key never show; a search for each value gives 0.
+- A conversation of 30 days ago shows only with `days_back` 60. An archived workspace shows nothing, with `all_projects` too.
+- The window's search panel has only the vault scope, so it never shows transcripts; it still lists the vault notes.

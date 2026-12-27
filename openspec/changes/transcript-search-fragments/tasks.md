@@ -39,7 +39,7 @@
 - [x] 4.3 `openspec validate transcript-search-fragments`
 - [x] 4.4 Measure real transcripts with an ignored test that reads the folder from an environment variable. Print counts and seconds only: matches, withheld, masked, conversations. Never print text, paths or values. Run it with `days_back` 365.
 - [x] 4.5 Compare the filters with `gitleaks` on invented samples in a temporary folder. Record which formats each one finds. Nergal does not call `gitleaks`.
-- [ ] 4.6 Walk in an isolated profile with invented transcripts: run `nergal ctl search.global` on the transcript scope. Confirm fragments, masking, the project scope and `days_back`. Confirm that the window search panel shows the same hits as before. Never use the real profile.
+- [x] 4.6 Walk in an isolated profile with invented transcripts: run `nergal ctl search.global` on the transcript scope. Confirm fragments, masking, the project scope and `days_back`. Confirm that the window search panel shows the same hits as before. Never use the real profile.
 
 ## 5. Review fixes
 

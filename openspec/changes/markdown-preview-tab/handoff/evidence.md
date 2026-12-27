@@ -47,10 +47,6 @@ Valid, with one warning (`--strict` fails on it): the text of "Open file or URL 
 - The cost limit has its own notice, `This file would take too long to preview.`.
 - A table or list over 50,000 characters without a blank line that holds `[` is not previewed, although it would render quickly.
 
-## Open
-
-Walk tasks 13.4 to 13.8.
-
 ## Frontend review fixes (I1, N1 to N4, N6, N7)
 
 - vitest, 3 shards: 1235 + 1175 + 1038 = 3448 passed, 0 failed; `tsc --noEmit` clean; no Rust changed. scenario-trace 54/60 (the same 6).
@@ -65,3 +61,7 @@ Walk tasks 13.4 to 13.8.
 - Walk: "Open Link" on a link whose host does not resolve replaced the whole app with the WebKit error page, with no way back. The window rule only saw responses, and this load fails before any response.
 - Isolated check on an offscreen WebKit view: with the failure unhandled the page is lost; with it handled the page and its state stay.
 - `cargo test --lib main_frame_guard` 6 passed; clippy `--all-targets` and fmt clean. The installed-build check is part of 13.8.
+
+## Walk (13.4 to 13.8)
+
+Installed build, isolated profile, 2026-12-26. 13.4 to 13.7 pass. In 13.8 the first build lost the app on a link that does not resolve; with the fix the app stays, with its state, for: a host that does not resolve (twice), a refused port, a blocked port, a self-signed HTTPS page, a middle click and a reachable link. Reload, the browser panel and an artifact preview still work.

@@ -45,9 +45,9 @@ The SessionEnd arm in `hooks/server.rs` and the PTY end of file in `pty.rs`.
 
 `inherit_vault_config` reads rows with `get_obsidian_config` only. It calls neither `resolve` nor `resolve_with`.
 
-## Open
+## Walk (8.3 and 8.4)
 
-Walks 8.3 and 8.4.
+Installed build, isolated profile, 2026-12-26. The seeded vault and the marker keep their hashes and no file is new. No snapshot toast shows. The worktree and the shells are gone, and the fake docker log holds one `compose stop`. Settings shows no log, MOC or backlinks control. Adding a workspace opens no dialog, and before any save its Settings shows the shared vault; its quick capture note starts empty. Quick capture appends in the workspace that has it set.
 
 ## openspec validate
 

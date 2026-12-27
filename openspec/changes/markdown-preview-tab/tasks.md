@@ -79,3 +79,8 @@
 - [ ] 13.6 Walk: after `leader shift+m` from the editor, typed letters do not reach the file or the terminal
 - [ ] 13.7 Walk: a wikilink opens its note in Obsidian; a `[x](obsidian://new?vault=v&name=walk)` link shows the notice and creates no note
 - [ ] 13.8 Walk (installed build): a middle click and the "Open Link" menu entry on a web link in Preview leave the app on screen; the browser panel, an artifact preview and a reload still work
+
+## 14. Failed loads (found in the walk of 13.8)
+
+- [x] 14.1 Test: "A link that cannot be reached leaves the app", "A failed load of the app page shows its error"
+- [x] 14.2 Keep the app page when a load of another page fails before any response

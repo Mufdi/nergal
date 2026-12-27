@@ -2,13 +2,25 @@
 
 ### Requirement: The app window stays on the app
 
-On Linux the app window SHALL NOT replace the app with any other page. It SHALL allow only the app page, at the root or `index.html` of the app origin (in a dev build also of the dev server), and `about:blank`, `about:srcdoc` and `blob:` documents. Frames embedded in the app SHALL load as before. A middle click on a link in a markdown view SHALL do nothing.
+On Linux the app window SHALL NOT replace the app with any other page. It SHALL allow only the app page, at the root or `index.html` of the app origin (in a dev build also of the dev server), and `about:blank`, `about:srcdoc` and `blob:` documents. Frames embedded in the app SHALL load as before. A middle click on a link in a markdown view SHALL do nothing. A load of any other page that fails SHALL NOT replace the app with an error page.
 
 #### Scenario: Loads away from the app page are refused
 
 - **GIVEN** the app window on the app page
 - **WHEN** a load of `https://example.com/`, `tauri://localhost/other.md`, `file:///etc/hosts`, `data:text/html,x` or `nergal://session/new` targets the window itself
 - **THEN** the app page stays
+
+#### Scenario: A link that cannot be reached leaves the app
+
+- **GIVEN** the app window on the app page
+- **WHEN** a load of `https://example.invalid/page` in the window itself fails because the host does not resolve
+- **THEN** the app page stays, with its state
+
+#### Scenario: A failed load of the app page shows its error
+
+- **GIVEN** a dev build whose dev server is `http://localhost:1420/`
+- **WHEN** the load of `http://localhost:1420/` fails
+- **THEN** the window shows the load error
 
 #### Scenario: The app page and its reload are allowed
 

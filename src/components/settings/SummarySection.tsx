@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { useSetAtom } from "jotai";
+import { useEffect, useRef, useState } from "react";
+import { useAtom, useSetAtom } from "jotai";
 import { invoke } from "@/lib/tauri";
+import { translationLanguageRequestAtom } from "@/stores/markdownTranslation";
 import { toastsAtom } from "@/stores/toast";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,15 @@ export function SummarySection() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [language, setLanguage] = useState("");
+  const languageRef = useRef<HTMLInputElement>(null);
+  const [languageRequested, setLanguageRequested] = useAtom(translationLanguageRequestAtom);
+
+  useEffect(() => {
+    if (!loaded || !languageRequested) return;
+    setLanguageRequested(false);
+    languageRef.current?.focus();
+    languageRef.current?.scrollIntoView({ block: "center" });
+  }, [loaded, languageRequested, setLanguageRequested]);
 
   useEffect(() => {
     invoke<SummarySettings>("summary_get_settings")
@@ -226,8 +236,13 @@ export function SummarySection() {
         <label htmlFor="translation-language" className="text-sm font-medium">
           Translation language
         </label>
+        <p className="text-xs text-muted-foreground">
+          The language that markdown views are translated into. Write any language, for example
+          French or Brazilian Portuguese.
+        </p>
         <div className="flex items-center gap-2">
           <Input
+            ref={languageRef}
             id="translation-language"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}

@@ -4,6 +4,8 @@ import { backend } from "@/test/translationBackend";
 import { SummarySection } from "./SummarySection";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { getDefaultStore } from "jotai";
+import { translationLanguageRequestAtom } from "@/stores/markdownTranslation";
 
 async function section() {
   await createWorld();
@@ -37,6 +39,14 @@ function saveOf(field: HTMLElement): HTMLButtonElement {
 }
 
 describe("translation language setting", () => {
+  it("Change language opens the settings at the field", async () => {
+    getDefaultStore().set(translationLanguageRequestAtom, true);
+    await section();
+
+    expect(document.activeElement).toBe(languageField());
+    expect(getDefaultStore().get(translationLanguageRequestAtom)).toBe(false);
+  });
+
   it("The saved language is used", async () => {
     await section();
     await type(screen.getByRole("textbox", { name: "Override summary binary" }), "unsaved-binary");

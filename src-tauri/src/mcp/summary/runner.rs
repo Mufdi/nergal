@@ -25,7 +25,7 @@ const DEBOUNCE: Duration = Duration::from_secs(60);
 
 /// Max concurrent summary generations across all sessions — caps the cost a
 /// `get_session` loop over many dirty sessions can amplify.
-const MAX_CONCURRENT: usize = 2;
+const MAX_CONCURRENT: usize = 4;
 
 fn last_run() -> &'static DashMap<String, Instant> {
     static M: OnceLock<DashMap<String, Instant>> = OnceLock::new();

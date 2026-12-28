@@ -4,7 +4,7 @@ import { generateId, invoke } from "@/lib/tauri";
 import { sessionScopedMapAtom } from "./sessionScope";
 
 const MEMORY_LIMIT = 20;
-const CONCURRENT_REQUESTS = 2;
+const CONCURRENT_REQUESTS = 4;
 
 export interface TranslationError {
   code: string;
@@ -17,6 +17,9 @@ interface Job {
   requestIds: Set<string>;
   cancelled: boolean;
 }
+
+/// Set by "Change language" so the settings open at the language field.
+export const translationLanguageRequestAtom = atom(false);
 
 /// Absent means the original shows.
 export type TranslationEntry =

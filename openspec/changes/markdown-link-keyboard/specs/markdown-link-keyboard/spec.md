@@ -1,0 +1,153 @@
+## ADDED Requirements
+
+### Requirement: Tab moves between the links of a view
+
+In a markdown view, `Tab` and `Shift+Tab` SHALL move the focus along its links and image placeholders, in document order, across all its blocks. `Tab` from the view itself SHALL go to the first one. At either end, and in a view with none, the key SHALL do what it does without this capability. Text fields and dialogs SHALL keep their own `Tab`. The focused one SHALL show a 2 px inset ring in the theme's ring color.
+
+#### Scenario: Tab enters the links from the view
+
+- **GIVEN** a plan `[a](https://a.example) and [b](https://b.example)` in the right panel, with the focus on the panel
+- **WHEN** the user presses `Tab`, `Tab` and `Shift+Tab`
+- **THEN** the focus is on `a`, then on `b`, then on `a`
+
+#### Scenario: Tab at either end does what the panel did before
+
+- **GIVEN** the same plan
+- **WHEN** the user presses `Tab` with the focus on `b`, and `Shift+Tab` with the focus on `a`
+- **THEN** each time the focus does not move, the key is cancelled and the terminal receives nothing
+- **AND** `Shift+Tab` with the focus on the panel leaves the focus on the panel
+
+#### Scenario: All blocks of one view form one sequence
+
+- **GIVEN** a Linear issue tab with the description `[d](https://d.example)` and one comment `[c](https://c.example)`, with the focus on `d`
+- **WHEN** the user presses `Tab`
+- **THEN** the focus is on `c`
+
+#### Scenario: Placeholders and note links are stops
+
+- **GIVEN** a file preview of `![logo](https://e.example/a.png) [[Note]]` with note links enabled, with the focus on the preview
+- **WHEN** the user presses `Tab` and `Tab`
+- **THEN** the focus is on the button `[image: logo — click to load]`, then on the link `Note`
+
+#### Scenario: A view with no links behaves as before
+
+- **GIVEN** a plan `# Title` with the focus on the panel
+- **WHEN** the user presses `Tab`
+- **THEN** the focus stays on the panel and the key is cancelled
+
+#### Scenario: A text field keeps its Tab
+
+- **GIVEN** a Linear issue tab with a description link, with the focus in the comment field
+- **WHEN** the user presses `Tab`
+- **THEN** the key is not cancelled and the focus does not go to the description link
+
+### Requirement: Enter activates the focused link or placeholder
+
+`Enter` or numpad `Enter` without modifiers on a focused link or placeholder SHALL do what a click on it does, once per key press. No other key handler of the view SHALL act on that press or on its repeats, wherever the focus went. The focus SHALL stay on the link. An activation on a link SHALL NOT start an annotation. It SHALL open through the same checks as a click and through no other path.
+
+#### Scenario: Enter opens the focused link once
+
+- **GIVEN** the plan `[a](https://a.example)` with the focus on `a`
+- **WHEN** the user presses `Enter` and holds it until it repeats twice
+- **THEN** `https://a.example` opens exactly 1 time and the focus is on `a`
+
+#### Scenario: Enter on a refused link behaves as a click
+
+- **GIVEN** the plan `[x](irc://example.com/a)` with the focus on `x`
+- **WHEN** the user presses `Enter`
+- **THEN** nothing opens and the link-not-opened notice that a click shows appears 1 time
+
+#### Scenario: Enter loads an image and the next Tab goes on
+
+- **GIVEN** a file preview of `![logo](https://e.example/a.png) [b](https://b.example)` with the focus on the placeholder of `logo`
+- **WHEN** the user presses `Enter`
+- **THEN** the image `logo` shows, nothing opens and the focus is on the image
+- **WHEN** the user presses `Tab`
+- **THEN** the focus is on `b`
+
+#### Scenario: Enter keeps the link focused in a Linear issue
+
+- **GIVEN** a Linear issue tab with the description `[d](https://d.example)`, the cursor on `Open in Linear` and the focus on `d`
+- **WHEN** the user presses `Enter`
+- **THEN** only `https://d.example` opens and the focus is on `d`
+
+#### Scenario: Enter on a link in annotation mode only follows the link
+
+- **GIVEN** a plan with `[a](https://a.example)` in annotation mode, with the focus on `a`
+- **WHEN** the user presses `Enter`
+- **THEN** `https://a.example` opens 1 time and no annotation toolbar shows
+- **WHEN** the key repeats twice before the release
+- **THEN** both repeats are cancelled, nothing else opens and no annotation toolbar shows
+
+#### Scenario: A held Enter on a placeholder does nothing more in a vault issue
+
+- **GIVEN** an editable vault issue tab with the description `![logo](https://e.example/a.png) [b](https://b.example)`, the cursor on `Edit body` and the focus on the placeholder
+- **WHEN** the user presses `Enter` and holds it until it repeats twice
+- **THEN** the image `logo` shows with the focus on it, the note stays in view mode and nothing opens
+- **AND** both repeats are cancelled
+- **WHEN** the user releases the key and presses `Tab`
+- **THEN** the focus is on `b`
+
+### Requirement: A popup of the view owns its keys
+
+While a picker or dropdown of the view is open, `Tab`, `Enter` and `Escape` SHALL act as without this capability, so they belong to it. The annotation toolbar is not one: the first `Escape` returns to the view and the second closes the toolbar.
+
+#### Scenario: A popup of the view takes Enter and Escape
+
+- **GIVEN** a Linear issue tab with a description link `d` focused and the status picker open on the option `In Progress`
+- **WHEN** the user presses `Enter`
+- **THEN** the issue takes the state `In Progress`, no link opens and the focus is on the issue body
+- **WHEN** the user focuses `d`, opens the picker again and presses `Escape`
+- **THEN** the picker closes, no link opens and the focus is on the issue body
+
+### Requirement: Escape gives the focus back to the view
+
+`Escape` inside a markdown view SHALL move the focus to the view itself and SHALL do nothing else. The next `Escape` SHALL act as without this capability.
+
+#### Scenario: Escape returns to the view
+
+- **GIVEN** the plan `[a](https://a.example) [b](https://b.example)` with the focus on `b`
+- **WHEN** the user presses `Escape`
+- **THEN** the focus is on the panel
+- **WHEN** the user presses `Tab`
+- **THEN** the focus is on `a`
+
+#### Scenario: Escape in a floating detail closes it on the second press
+
+- **GIVEN** a floating Linear issue detail with a description link that has the focus
+- **WHEN** the user presses `Escape`
+- **THEN** the detail stays open and its body has the focus
+- **WHEN** the user presses `Escape` again
+- **THEN** the detail closes
+
+### Requirement: The keys of the view keep working
+
+While a link or placeholder has the focus, the keys of its view SHALL act as with the focus on the view, except `Enter` and `Escape`. A key that moves the cursor of the view, and a render of the surrounding panel that does not reload the content, SHALL keep the same link focused.
+
+#### Scenario: A review letter works from a link
+
+- **GIVEN** a plan that waits for review, with `[a](https://a.example)` focused
+- **WHEN** the user presses `a`
+- **THEN** the plan is approved exactly 1 time
+
+#### Scenario: Arrows move the issue cursor and the link keeps the focus
+
+- **GIVEN** a Linear issue tab with a description link `d` that has the focus
+- **WHEN** the user presses `ArrowDown`
+- **THEN** the issue cursor moves to the next action and the focus is still on `d`
+
+#### Scenario: A panel refresh keeps the transcript link focused
+
+- **GIVEN** a transcript with an assistant message `[t](https://t.example)` and the focus on `t`
+- **WHEN** the panel renders again with the same messages
+- **THEN** `t` is the same element and keeps the focus
+
+### Requirement: A note link that opens another note keeps the focus in the panel
+
+When a link with the focus opens another note in the same tab, the focus SHALL go to the panel.
+
+#### Scenario: A note link that opens another note
+
+- **GIVEN** a vault note tab with `[[Other]]` focused, where `Other` exists
+- **WHEN** the user presses `Enter`
+- **THEN** the tab shows `Other` and the focus is on the panel

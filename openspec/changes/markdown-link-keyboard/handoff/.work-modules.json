@@ -1,0 +1,42 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "markdown-link-keyboard",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-789",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 4,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "defaults": "Tab/Shift+Tab move between links and placeholders, Enter activates, Esc returns to the view, no wrap, one shared mechanism (orchestrator, reversible, 2026-12-28)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "iprev",
+      "note": "round 1 REVISE: 1 high, 4 medium, 1 low, all fixed"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "iprev",
+      "note": "round 2 REVISE at the cap: 2 medium, 2 low, all fixed after the round, not re-reviewed"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "scope-cut",
+      "note": "observer and focus recovery removed (orchestrator, size S issue); renderer memo kept"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev APPROVED in round 4; 3 lows fixed"
+    }
+  ]
+}

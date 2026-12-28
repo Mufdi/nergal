@@ -74,13 +74,13 @@ function getLanguageExtension(filePath: string) {
   }
 }
 
-function applyFileText(view: EditorView, text: string) {
+function applyFileText(view: EditorView, text: string, undoable: boolean) {
   if (view.state.doc.toString() === text) return;
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
   const column = head - line.from;
   const scrollTop = view.scrollDOM.scrollTop;
-  applyStoreText(view, text);
+  applyStoreText(view, text, undoable);
   const target = view.state.doc.line(Math.min(line.number, view.state.doc.lines));
   view.dispatch({ selection: { anchor: Math.min(target.from + column, target.to) } });
   view.scrollDOM.scrollTop = scrollTop;
@@ -139,8 +139,11 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
 
   // The text lives in the store, so a view rebuilt for a theme or `gotoLine` change loses nothing.
   useEffect(() => {
+    let conflicted = false;
     const handle = attachFile({ owner, tabId, sessionId, path: filePath }, (state) => {
-      if (state.record && viewRef.current) applyFileText(viewRef.current, state.record.text);
+      // Only `Load disk version` replaces the text of a file in conflict.
+      if (state.record && viewRef.current) applyFileText(viewRef.current, state.record.text, conflicted);
+      conflicted = !!state.record?.conflict;
       setFile(state);
     });
     handleRef.current = handle;

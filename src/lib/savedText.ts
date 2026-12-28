@@ -126,8 +126,8 @@ export function createSavedText({ read, write, delayMs, onChange, onMissing }: S
 
   function startWrite(request: SaveWrite | null = record && nextWrite(record)): void {
     if (dropped || !record) return;
-    clearTimer();
     if (!request || running) return;
+    clearTimer();
     if (reading !== 0) rereadWanted = true;
     reading = 0;
     revision += 1;

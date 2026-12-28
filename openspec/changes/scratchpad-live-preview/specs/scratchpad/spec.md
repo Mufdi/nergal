@@ -74,7 +74,7 @@ The system SHALL watch the scratchpad folder, not its subfolders, and SHALL repo
 
 ### Requirement: The user picks the version of a conflict
 
-While the text of a note and its file conflict, the system SHALL NOT write the note until the user picks a version. `Keep mine` SHALL write the text of the editor over the version of the disk that the conflict reported. `Load disk version` SHALL show the text of the disk. For a deleted file the choices SHALL be `Keep mine` and `Discard note`. After a choice, the keyboard focus SHALL be in the editor. Two equal texts SHALL NOT be a conflict.
+While the text of a note and its file conflict, the system SHALL NOT write the note until the user picks a version. `Keep mine` SHALL write the text of the editor over the version of the disk that the conflict reported. `Load disk version` SHALL show the text of the disk, and one undo SHALL bring back exactly the text that it replaced. For a deleted file the choices SHALL be `Keep mine` and `Discard note`. After a choice, the keyboard focus SHALL be in the editor. Two equal texts SHALL NOT be a conflict.
 
 #### Scenario: Keep mine writes the editor text
 
@@ -87,6 +87,12 @@ While the text of a note and its file conflict, the system SHALL NOT write the n
 - **GIVEN** a conflict between the editor text `one mine` and the disk text `one theirs`
 - **WHEN** the user clicks `Load disk version`
 - **THEN** the editor shows `one theirs`, the notice is gone, the editor has the focus and the application writes nothing
+
+#### Scenario: Undo after Load disk version
+
+- **GIVEN** the user typed ` mine` after `one` in `t1`, the disk text is `one theirs`, and the user clicked `Load disk version`
+- **WHEN** the user undoes once
+- **THEN** the editor holds `one mine`, and one redo shows `one theirs` again
 
 #### Scenario: The disk changes again before the choice
 
@@ -112,6 +118,24 @@ While the text of a note and its file conflict, the system SHALL NOT write the n
 - **GIVEN** the notice of a deleted note shows for `t1`, and the note `t2` exists
 - **WHEN** the user clicks `Discard note`
 - **THEN** the tab of `t1` is gone, the editor of `t2` has the focus and no file of `t1` exists
+
+#### Scenario: Discard note on the only note
+
+- **GIVEN** the notice of a deleted note shows for `t1`, which is the only note
+- **WHEN** the user clicks `Discard note`
+- **THEN** exactly one new empty note exists, and it is the active one
+
+#### Scenario: A conflict after a failed save
+
+- **GIVEN** the notice `Not saved: disk full` shows for `t1`, whose editor holds `one mine`
+- **WHEN** an outside tool writes `one theirs`
+- **THEN** the conflict notice shows, and `Not saved: disk full` does not
+
+#### Scenario: Keep mine after the conflict is gone
+
+- **GIVEN** the disk went back to the known text, so `t1` has no conflict, and its unsaved text `one mine` waits for its save
+- **WHEN** a late `Keep mine` arrives, and 300 ms pass
+- **THEN** the file holds `one mine`
 
 ### Requirement: A write never replaces unseen text
 
@@ -243,6 +267,12 @@ The system SHALL save the unsaved text of a note, into that note, before its edi
 - **THEN** the tab stays, it is the active one, and its notice now has the button `Close without saving`
 - **AND** a second close request changes nothing, and a click on the button moves the note with `one theirs` to the trash
 
+#### Scenario: Close without saving on the only note
+
+- **GIVEN** `t1` is the only note, has a conflict, and its close was refused
+- **WHEN** the user clicks `Close without saving`
+- **THEN** exactly one new empty note exists, and it is the active one
+
 #### Scenario: Closing a tab after a failed save asks
 
 - **GIVEN** the notice `Not saved: disk full` shows for `t1`, whose file holds `one` and whose editor holds `one more`
@@ -283,6 +313,12 @@ The editor of a note SHALL appear only after its text was read. A text added fro
 - **GIVEN** reading `t1` fails with `permission denied`
 - **WHEN** the user opens `t1`
 - **THEN** `Could not open the note: permission denied` shows, no editor shows and the application writes nothing
+
+#### Scenario: The reason of a failed read
+
+- **GIVEN** the file of `t1` is not valid UTF-8
+- **WHEN** the application reads `t1`
+- **THEN** the error names the cause `stream did not contain valid UTF-8`, not only the path
 
 #### Scenario: A citation into a note that was never opened
 

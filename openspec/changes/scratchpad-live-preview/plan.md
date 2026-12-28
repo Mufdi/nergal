@@ -54,7 +54,7 @@ stateDiagram-v2
 ### Rules of the controller
 
 - **R1.** The document of the view and the text of the record are equal after every synchronous step. A refresh changes the record and the view in the same step. If the view were updated later, the next key would send old text as an edit of the new disk text, and the compare would accept it.
-- **R2.** The edit listener of the view ignores transactions that carry the store annotation. Those transactions stay out of the undo history.
+- **R2.** The edit listener of the view ignores transactions that carry the store annotation. Those transactions stay out of the undo history. The exception is `Load disk version`: it replaces text of the user by a choice of the user, so it is one undo step of its own.
 - **R3.** Each read and each save bumps a revision when it starts, so only the newest read can apply. A read answer from another revision is thrown away. When a save made it stale, the note is read again once no save runs. Typing does not bump it: the answer is then judged against the current text.
 - **R4.** A watcher report during a save only sets a flag, and the note is read again after the save ends.
 - **R5.** One pure function judges every disk text (from a read or from a `changed` answer) against the record, in this order. Equal to the known disk text: drop a stale conflict. If there is unsaved text and neither a timer nor a save runs, start the timer. A running timer is never restarted, because each own save produces such a report. Equal to the editor text: adopt, clean. No unsaved text: show it. Otherwise: conflict with that text. A missing file (`null`) with unsaved text is the conflict "deleted". Without unsaved text, or at the first open, the store reads the list again. `null` never opens as an empty note.
@@ -99,12 +99,12 @@ Frontend:
 - `loadRecord`, `editRecord`, `nextWrite`, `keepMineWrite`, `startSave` and `endSave` are pure (`src/lib/fileAutosaveRules.ts:47-110`). Only `sessionId`, `path` and `target` of `FileRecord` belong to files. The rules keep the dominant line ending (`src/lib/fileAutosaveRules.ts:39-45`); a note with mixed endings gets the dominant one on the first edit.
 - `endSave` answers a conflict for every `changed` (`src/lib/fileAutosaveRules.ts:103-104`), equal texts included. The controller applies R5 to that answer. The file store does not change.
 - `applyStoreText` of the file editor restores line and column, not the mapped position (`src/components/editor/CodeEditor.tsx:77-96`). A line added above would move the cursor to other text.
-- The conflict notice and its focus rule are in `src/components/editor/CodeEditor.tsx:223-283`.
+- The conflict notice and its focus rule are in `src/components/editor/CodeEditor.tsx`.
 - `leader shift+m` calls `toggleMarkdownPreview` (`src/stores/shortcuts.ts:663`), which knows only file tabs (`src/lib/markdownPreview.ts:87-92`). `isAgentInitiated` tells an agent run (`src/stores/shortcuts.ts:214`). The answer for agents depends on the file tab only (`src/lib/ctl/uiAction.ts:23-24`).
 - The scratchpad is found in the DOM with `[data-floating-panel-id="scratchpad"]` (`src/hooks/useKeyboardShortcuts.ts:210`). `FloatingPanel` has a `toolbar` slot (`src/components/floating/FloatingPanel.tsx:35`, `src/components/floating/FloatingPanel.tsx:239`).
 - Settings that belong to one view go to `localStorage`, not to the config (`src/stores/onboarding.ts:6-8`).
-- `ExternalMarkdownLink` holds the address rules: `http`, `https`, `mailto` and `tel` open, `javascript`, `data` and `file` do nothing, other schemes show a toast (`src/components/ui/ExternalMarkdownLink.tsx:20-24`). Obsidian addresses go through `openObsidianHref` (`src/lib/markdown/obsidianMarkdown.ts:39`).
-- The wikilink click works on the text of the line, so hidden symbols do not affect it (`src/components/scratchpad/obsidianWikilinkExtension.ts:25-37`).
+- `ExternalMarkdownLink` holds the address rules: `http`, `https`, `mailto` and `tel` open, `javascript`, `data` and `file` do nothing, other schemes show a toast (`src/components/ui/ExternalMarkdownLink.tsx:20-24`). Obsidian addresses go through `openObsidianHref` (`src/lib/markdown/obsidianMarkdown.ts`).
+- The wikilink click works on the text of the line, so hidden symbols do not affect it (`src/components/scratchpad/obsidianWikilinkExtension.ts`).
 
 CodeMirror, read in the sources and tried in a script:
 - `markdown()` defaults to the CommonMark parser (`node_modules/@codemirror/lang-markdown/dist/index.js:407`). `extensions` accepts `{ remove: [...] }`, applied over the base (`node_modules/@codemirror/lang-markdown/dist/index.js:410-425`). All variants share the language data (`node_modules/@codemirror/lang-markdown/dist/index.js:56-58`), so list continuation and paste as link behave as today.

@@ -36,6 +36,7 @@ export function ScratchpadPanel() {
   const setFocusSignal = useSetAtom(scratchpadFocusSignalAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
   const lastOpenRef = useRef(false);
+  const creatingRef = useRef(false);
   const [focused, setFocused] = useState(false);
 
   // One-shot bootstrap: load tabs + geometry + subscribe watcher events.
@@ -65,7 +66,13 @@ export function ScratchpadPanel() {
     const justOpened = !lastOpenRef.current;
     lastOpenRef.current = true;
     if (tabs.length === 0) {
-      void createNewScratchTab();
+      // Closing the only note publishes the empty list twice.
+      if (!creatingRef.current) {
+        creatingRef.current = true;
+        void createNewScratchTab().finally(() => {
+          creatingRef.current = false;
+        });
+      }
     } else if (!activeTabId) {
       setActiveTabId(tabs[0].tab_id);
     }

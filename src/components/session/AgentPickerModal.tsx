@@ -390,9 +390,9 @@ export function AgentPickerModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="!max-w-fit">
+      <DialogContent showCloseButton={false} className="min-w-[min(30rem,calc(100%-2rem))] !max-w-[min(40rem,calc(100%-2rem))]">
         <DialogHeader>
-          <DialogTitle className="text-[13px]">
+          <DialogTitle className="text-[13px] wrap-anywhere">
             Choose agent <span className="text-muted-foreground/70">— "{sessionName}"</span>
           </DialogTitle>
         </DialogHeader>
@@ -400,7 +400,7 @@ export function AgentPickerModal({
           ref={listRef}
           tabIndex={0}
           onKeyDown={handleKeyDown}
-          className="flex w-[28rem] max-w-full flex-col gap-2 outline-none rounded p-0.5"
+          className="flex w-0 min-w-full flex-col gap-2 outline-none rounded p-0.5"
         >
           <div className="flex flex-row items-stretch gap-2 overflow-x-auto">
             {agents.map((a, i) => {

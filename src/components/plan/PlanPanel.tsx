@@ -11,6 +11,7 @@ import { confirm } from "@/lib/confirm";
 import { AnnotatableMarkdownView } from "./AnnotatableMarkdownView";
 import { MarkdownView } from "./MarkdownView";
 import { TranslateButton, TranslationNotice } from "./TranslationControls";
+import { SHOW_ANNOTATION_EVENT, scrollToAnnotation } from "./AnnotationsDrawer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { appStore } from "@/stores/jotaiStore";
@@ -73,6 +74,25 @@ export function PlanPanel({ path }: PlanPanelProps) {
   });
   const { translation } = translationView;
   const canToggleAnnotationMode = annotatable && !translation;
+  const scrollTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!translation) return;
+    function onShow(e: Event) {
+      e.preventDefault();
+      scrollTargetRef.current = (e as CustomEvent<string>).detail;
+      translationView.cancel();
+    }
+    document.addEventListener(SHOW_ANNOTATION_EVENT, onShow);
+    return () => document.removeEventListener(SHOW_ANNOTATION_EVENT, onShow);
+  });
+
+  // The mark can only be scrolled to once the original is no longer hidden.
+  useEffect(() => {
+    if (translation || !scrollTargetRef.current) return;
+    scrollToAnnotation(scrollTargetRef.current);
+    scrollTargetRef.current = null;
+  });
 
   // Claim plan scope while mounted; release on unmount so other panels' scope
   // (null → plan fallback) isn't confused by a stale spec scope.

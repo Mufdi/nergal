@@ -30,6 +30,8 @@ const PASSAGES_LABEL: &str = "PASSAGES";
 
 #[async_trait]
 pub trait TranslateEnv: Send + Sync {
+    /// Runs before every check, so the reads below answer with the state of that moment.
+    async fn refresh(&self, _session_id: &str) {}
     fn config(&self) -> Config;
     /// `None` when the session does not exist.
     fn session_project(&self, session_id: &str) -> Option<PathBuf>;
@@ -172,34 +174,23 @@ fn is_tool_free(command: &HeadlessPrintCommand) -> bool {
         == Some("claude")
 }
 
-pub async fn translate_with(
-    env: &dyn TranslateEnv,
-    request_id: &str,
-    session_id: &str,
-    language: &str,
-    passages: &[String],
-) -> Result<Vec<Option<String>>, TranslateError> {
-    let registration = Registration::new(request_id);
-    translate_registered(env, &registration, session_id, language, passages)
-        .await
-        .inspect_err(|e| tracing::warn!(code = e.code, "translation request refused or failed"))
+/// What one passed check allows: the settings to call with and the default agent's command.
+struct Grant {
+    cfg: Config,
+    agent_cmd: Option<HeadlessPrintCommand>,
 }
 
-async fn translate_registered(
+/// Every consent check, against the state of this moment.
+async fn authorize(
     env: &dyn TranslateEnv,
     registration: &Registration,
     session_id: &str,
-    language: &str,
-    passages: &[String],
-) -> Result<Vec<Option<String>>, TranslateError> {
-    let text = numbered_object(passages);
-    if text.len() > INPUT_MAX_BYTES {
-        return Err(failed("Too much text for one request."));
+) -> Result<Grant, TranslateError> {
+    tokio::select! {
+        biased;
+        () = registration.cancel.notified() => return Err(error("cancelled")),
+        () = env.refresh(session_id) => {}
     }
-    if language.trim().is_empty() || !valid_language(language) {
-        return Err(error("bad_language"));
-    }
-    // One copy for the checks and for the call.
     let cfg = env.config();
     let project = env
         .session_project(session_id)
@@ -230,7 +221,38 @@ async fn translate_registered(
             }
         }
     }
+    Ok(Grant { cfg, agent_cmd })
+}
 
+pub async fn translate_with(
+    env: &dyn TranslateEnv,
+    request_id: &str,
+    session_id: &str,
+    language: &str,
+    passages: &[String],
+) -> Result<Vec<Option<String>>, TranslateError> {
+    let registration = Registration::new(request_id);
+    translate_registered(env, &registration, session_id, language, passages)
+        .await
+        .inspect_err(|e| tracing::warn!(code = e.code, "translation request refused or failed"))
+}
+
+async fn translate_registered(
+    env: &dyn TranslateEnv,
+    registration: &Registration,
+    session_id: &str,
+    language: &str,
+    passages: &[String],
+) -> Result<Vec<Option<String>>, TranslateError> {
+    let text = numbered_object(passages);
+    if text.len() > INPUT_MAX_BYTES {
+        return Err(failed("Too much text for one request."));
+    }
+    if language.trim().is_empty() || !valid_language(language) {
+        return Err(error("bad_language"));
+    }
+    // Refuses at once, without waiting for a slot.
+    authorize(env, registration, session_id).await?;
     let _slot = tokio::select! {
         biased;
         () = registration.cancel.notified() => return Err(error("cancelled")),
@@ -239,29 +261,30 @@ async fn translate_registered(
             _ => return Err(error("busy")),
         },
     };
+    // The wait can be long, and the user may have withdrawn consent or moved the model since.
+    let grant = authorize(env, registration, session_id).await?;
     let instruction = instruction(language);
     // The timer goes before the call, so the inner limit of the CLI never decides the message.
     let reply = tokio::select! {
         biased;
         () = registration.cancel.notified() => return Err(error("cancelled")),
         () = tokio::time::sleep(WAIT_LIMIT) => return Err(error("timeout")),
-        reply = env.call(&cfg.summary, agent_cmd, &instruction, &text) => {
+        reply = env.call(&grant.cfg.summary, grant.agent_cmd, &instruction, &text) => {
             reply.map_err(|e| failed(&format!("{e:#}")))?
         }
     };
     parse_answer(&reply, passages.len()).ok_or_else(|| error("bad_answer"))
 }
 
-/// Everything a request reads from disk, the database and the keyring, loaded off the async
-/// threads before the checks run.
-struct AppTranslateEnv {
+/// One read of disk, database and keyring, taken off the async threads.
+#[derive(Default)]
+struct Snapshot {
     cfg: Config,
     project: Option<PathBuf>,
-    default_cmd: Option<HeadlessPrintCommand>,
-    key: Mutex<Option<Result<Option<String>>>>,
+    key: Option<Result<Option<String>>>,
 }
 
-impl AppTranslateEnv {
+impl Snapshot {
     fn load(app: &AppHandle, session_id: &str) -> Self {
         let cfg = Config::load_read_only();
         let project = app.try_state::<SharedDb>().and_then(|db| {
@@ -271,39 +294,50 @@ impl AppTranslateEnv {
                 .find(|w| w.sessions.iter().any(|s| s.id == session_id))
                 .map(|w| w.repo_path)
         });
-        let default_cmd = app.try_state::<AgentRuntimeState>().and_then(|agents| {
-            agents.headless_print_command(cfg.default_agent.as_deref().unwrap_or("claude-code"))
-        });
         let key = (cfg.summary.backend == SummaryBackend::ApiKey).then(super::load_api_key);
-        Self {
-            cfg,
-            project,
-            default_cmd,
-            key: Mutex::new(key),
-        }
+        Self { cfg, project, key }
+    }
+}
+
+struct AppTranslateEnv {
+    app: AppHandle,
+    last: Mutex<Snapshot>,
+}
+
+impl AppTranslateEnv {
+    /// The default has summaries off, so a snapshot that cannot be read refuses.
+    fn last(&self) -> std::sync::MutexGuard<'_, Snapshot> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
 #[async_trait]
 impl TranslateEnv for AppTranslateEnv {
+    async fn refresh(&self, session_id: &str) {
+        let app = self.app.clone();
+        let session = session_id.to_string();
+        let next = tokio::task::spawn_blocking(move || Snapshot::load(&app, &session)).await;
+        *self.last() = next.unwrap_or_default();
+    }
+
     fn config(&self) -> Config {
-        self.cfg.clone()
+        self.last().cfg.clone()
     }
 
     fn session_project(&self, _session_id: &str) -> Option<PathBuf> {
-        self.project.clone()
+        self.last().project.clone()
     }
 
-    fn default_agent_command(&self, _cfg: &Config) -> Option<HeadlessPrintCommand> {
-        self.default_cmd.clone()
+    fn default_agent_command(&self, cfg: &Config) -> Option<HeadlessPrintCommand> {
+        self.app
+            .try_state::<AgentRuntimeState>()
+            .and_then(|agents| {
+                agents.headless_print_command(cfg.default_agent.as_deref().unwrap_or("claude-code"))
+            })
     }
 
     fn api_key(&self) -> Result<Option<String>> {
-        self.key
-            .lock()
-            .ok()
-            .and_then(|mut key| key.take())
-            .unwrap_or(Ok(None))
+        self.last().key.take().unwrap_or(Ok(None))
     }
 
     fn slots(&self) -> &Semaphore {
@@ -338,15 +372,11 @@ pub async fn translate_passages(
     language: String,
     passages: Vec<String>,
 ) -> Result<Vec<Option<String>>, TranslateError> {
-    // Registered before the first await, so a cancel sent while loading still lands.
-    let registration = Registration::new(&request_id);
-    let session = session_id.clone();
-    let env = tokio::task::spawn_blocking(move || AppTranslateEnv::load(&app, &session))
-        .await
-        .map_err(|e| failed(&e.to_string()))?;
-    translate_registered(&env, &registration, &session_id, &language, &passages)
-        .await
-        .inspect_err(|e| tracing::warn!(code = e.code, "translation request refused or failed"))
+    let env = AppTranslateEnv {
+        app,
+        last: Mutex::default(),
+    };
+    translate_with(&env, &request_id, &session_id, &language, &passages).await
 }
 
 #[tauri::command]
@@ -360,3 +390,7 @@ pub async fn translation_language() -> Result<String, String> {
 #[allow(clippy::type_complexity)]
 #[path = "translate_tests.rs"]
 mod translate_tests;
+
+#[cfg(test)]
+#[path = "translate_review_tests.rs"]
+mod translate_review_tests;

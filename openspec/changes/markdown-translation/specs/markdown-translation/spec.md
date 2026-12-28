@@ -34,7 +34,7 @@ The header of the plan view, the spec view, the vault note view and the Preview 
 
 ### Requirement: Structure never depends on the model
 
-Nergal SHALL send only passages: the text of paragraphs, headings and table cells. A text inside bold, emphasis or a link counts as text of its passage. A passage with no letter outside code and other protected parts SHALL NOT be sent. Equal passages SHALL be sent once. Code blocks, inline code, link and image targets, frontmatter, task boxes, raw HTML, wikilinks, bare URLs, `www.` addresses, email addresses and image descriptions SHALL come from the original document and SHALL NOT be replaced by any answer. Inline elements inside a passage SHALL be sent as numbered marks without their content, except the text of links and emphasis. An inline element of an unknown kind SHALL stay as in the original. An answer SHALL be shown as plain text, never read as markdown.
+Nergal SHALL send only passages: the text of paragraphs, headings and table cells. A text inside bold, emphasis or a link counts as text of its passage. A passage with no letter outside code and other protected parts SHALL NOT be sent. Equal passages SHALL be sent once. Code blocks, inline code, link and image targets, frontmatter, task boxes, raw HTML, wikilinks, bare URLs, `www.` addresses, email addresses and image descriptions SHALL come from the original document and SHALL NOT be replaced by any answer. Inline elements inside a passage SHALL be sent as numbered marks without their content, except the text of links and emphasis. A link or emphasis with no text SHALL count as an element without content. An inline element of an unknown kind SHALL stay as in the original. An answer SHALL be shown as plain text, never read as markdown.
 
 #### Scenario: Protected parts are identical after the translation
 
@@ -71,9 +71,21 @@ Nergal SHALL send only passages: the text of paragraphs, headings and table cell
 - **THEN** the notice reads "Nothing to translate in this document."
 - **AND** no model call starts
 
+#### Scenario: A link without text does not block the document
+
+- **GIVEN** in turn the headings `## [](#install)Install` and `## [ ](#install)Install`
+- **WHEN** each is translated and the model answers `⟦1⟧Instalar`
+- **THEN** the view shows `Instalar`, and the link keeps the target `#install`
+
+#### Scenario: Two rules are not frontmatter
+
+- **GIVEN** a document with the lines `---`, an empty line, `First part.`, `---`, `Second part.`
+- **WHEN** it is translated in a plan
+- **THEN** the request held `First part.` and `Second part.`
+
 ### Requirement: An answer is checked before it shows
 
-A passage SHALL be accepted only when its answer is not blank, holds every mark of the passage exactly once with the same nesting, holds no other mark, leaves no link or emphasis empty, and is at most 4 times the length of the passage plus 200 characters. The translation SHALL show only when every passage is accepted. Otherwise the original SHALL stay with an error, and a new press SHALL send only the passages that are missing. The counts in the error SHALL count different passages. When one of two running requests fails, the other SHALL finish and its accepted passages SHALL be kept.
+A passage SHALL be accepted only when its answer has at least one letter outside its marks, holds every mark of the passage exactly once with the same nesting, holds no other mark, leaves no link or emphasis empty, and is at most 4 times the length of the passage plus 200 characters. The translation SHALL show only when every passage is accepted. Otherwise the original SHALL stay with an error, and a new press SHALL send only the passages that are missing. The counts in the error SHALL count different passages. When one of two running requests fails, the other SHALL finish and its accepted passages SHALL be kept.
 
 #### Scenario: A lost mark keeps the original
 
@@ -90,6 +102,12 @@ A passage SHALL be accepted only when its answer is not blank, holds every mark 
 - **WHEN** the answer is in turn blank, `Ve ⟦1⟧esto⟦/1⟧`, `Ve ⟦1⟧esto⟦/1⟧ y ⟦2⟧ ⟦2⟧`, `Ve ⟦1⟧esto ⟦2⟧⟦/1⟧`, `Ve ⟦1⟧⟦/1⟧ esto y ⟦2⟧`, `Ve ⟦1⟧esto⟦/1⟧ y ⟦2⟧ ⟦3⟧`, and 1,000 characters that hold the right marks
 - **THEN** each answer is rejected
 
+#### Scenario: An answer with only marks is rejected
+
+- **GIVEN** the passage `Do not run ⟦1⟧ on production`
+- **WHEN** the model answers `⟦1⟧`
+- **THEN** the answer is rejected
+
 #### Scenario: An answer that is not the requested format is an error
 
 - **GIVEN** a request with two passages
@@ -98,7 +116,7 @@ A passage SHALL be accepted only when its answer is not blank, holds every mark 
 
 ### Requirement: Nothing is sent without consent
 
-Each request SHALL check, in the backend and at the time of the call, that AI summaries are on, that they are not disabled for the project of the session, and that the backend can run without tools. An agent CLI SHALL qualify only when its command is Claude Code. When a check fails, no process SHALL start, no network call SHALL happen, and the notice SHALL give the reason with an "Open Settings" button. Only a user action SHALL start a translation.
+Each request SHALL check, in the backend and at the time of the call, that AI summaries are on, that they are not disabled for the project of the session, and that the backend can run without tools. A request that waited for a slot SHALL repeat every check after the wait, and SHALL use the settings of that moment for the call. An agent CLI SHALL qualify only when its command is Claude Code. When a check fails, no process SHALL start, no network call SHALL happen, and the notice SHALL give the reason with an "Open Settings" button. Only a user action SHALL start a translation.
 
 #### Scenario: Summaries off sends nothing
 
@@ -113,6 +131,12 @@ Each request SHALL check, in the backend and at the time of the call, that AI su
 - **WHEN** a translation is requested for that session, and again for a session id that does not exist
 - **THEN** both are refused and no process starts
 - **AND** the first notice reads "AI summaries are disabled for this project."
+
+#### Scenario: Consent withdrawn while a request waits
+
+- **GIVEN** both slots are busy and a request waits for one
+- **WHEN** the user turns summaries off, or in a second case off for the project, and a slot gets free
+- **THEN** the request ends with the notice of that reason, and no model call starts
 
 #### Scenario: An agent that keeps tools is refused
 
@@ -184,7 +208,7 @@ A translation that is already in memory SHALL show again without a request. At m
 
 ### Requirement: Annotations stay on the original
 
-While the translation shows, annotation mode SHALL be off and SHALL NOT turn on, and the annotate button SHALL be disabled. A translation that finishes while its own document is in annotation mode, or has an open annotation toolbar, SHALL NOT replace the view until the user presses translate, and that press SHALL start no request. The notice SHALL read "Translation ready. Press translate to show it.", and typed annotation text SHALL stay. Existing annotations SHALL stay stored and SHALL show again on the original. Approve and Revise SHALL act on the original plan with the stored annotations.
+While the translation shows, annotation mode SHALL be off and SHALL NOT turn on, and the annotate button SHALL be disabled. A translation that finishes while its own document is in annotation mode, or has an open annotation toolbar, SHALL NOT replace the view until the user presses translate, and that press SHALL start no request. The notice SHALL read "Translation ready. Press translate to show it.", and typed annotation text SHALL stay. Existing annotations SHALL stay stored and SHALL show again on the original. A press on an annotation in the annotation list SHALL return to the original and show its text. Approve and Revise SHALL act on the original plan with the stored annotations.
 
 #### Scenario: Translating leaves annotation mode
 
@@ -224,6 +248,12 @@ While the translation shows, annotation mode SHALL be off and SHALL NOT turn on,
 - **THEN** the feedback that is sent equals the feedback sent from the original view
 - **WHEN** another plan in review shows its translation and the user presses Approve
 - **THEN** that plan is approved with no other data
+
+#### Scenario: The annotation list leads back to the original
+
+- **GIVEN** a plan with 1 annotation whose translation shows, and the annotation list is open
+- **WHEN** the user presses the annotation in the list
+- **THEN** the original shows and the marked text is scrolled into view
 
 #### Scenario: A translated spec cannot be annotated
 

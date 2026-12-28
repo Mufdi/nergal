@@ -13,6 +13,8 @@ const MAX_REQUEST_PASSAGES = 80;
 const PAIR_TYPES = new Set(["link", "linkReference", "emphasis", "strong", "delete"]);
 const LITERAL = new RegExp(`${WIKILINK_PATTERN}|[⟦⟧]`, "g");
 const MARK = /⟦(\/?)(\d+)⟧/g;
+// Frontmatter starts on the line after its opening rule; a blank one makes it a plain rule.
+const RULE_THEN_BLANK = /^\uFEFF?---[ \t]*\r?\n[ \t]*\r?\n/;
 
 interface Passage {
   text: string;
@@ -39,6 +41,8 @@ function linkTargets(tree: Root): Map<string, string> {
 
 function isPair(node: RootContent, targets: Map<string, string>): boolean {
   if (!PAIR_TYPES.has(node.type)) return false;
+  // With nothing inside, no answer could leave the pair filled.
+  if (!(node as Parent).children.some((child) => child.type !== "text" || child.value.trim())) return false;
   if (node.type !== "link" && node.type !== "linkReference") return true;
   const url = node.type === "link" ? node.url : (targets.get(node.identifier) ?? "");
   const text = plainText(node);
@@ -76,7 +80,7 @@ function serialize(children: RootContent[], targets: Map<string, string>): Passa
 }
 
 function forEachPassage(tree: Root, source: string, use: (node: Parent, passage: Passage) => void): void {
-  const frontmatterEnd = FRONTMATTER_PATTERN.exec(source)?.[0].length ?? 0;
+  const frontmatterEnd = RULE_THEN_BLANK.test(source) ? 0 : (FRONTMATTER_PATTERN.exec(source)?.[0].length ?? 0);
   const targets = linkTargets(tree);
   const walk = (node: Nodes) => {
     if (frontmatterEnd && node.type !== "root" && (node.position?.start.offset ?? frontmatterEnd) < frontmatterEnd) return;
@@ -131,7 +135,7 @@ function parseMarks(text: string, pairs: Set<number>): { tree: Piece[]; parents:
 }
 
 function parseAnswer(passage: string, answer: string): Piece[] | null {
-  if (!answer.trim() || answer.length > passage.length * 4 + 200) return null;
+  if (!/\p{L}/u.test(answer.replace(MARK, "")) || answer.length > passage.length * 4 + 200) return null;
   const pairs = new Set<number>();
   for (const match of passage.matchAll(MARK)) if (match[1]) pairs.add(Number(match[2]));
   const sent = parseMarks(passage, pairs);

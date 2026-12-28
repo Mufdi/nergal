@@ -48,10 +48,19 @@
 - [x] 6.3 Test (Red), new `src/components/spec/SpecPanel.translation.test.tsx`: "A translated spec cannot be annotated"
 - [x] 6.4 Block annotation mode while the translation shows, in both panels, add the ready notice and close the hidden toolbar
 
-## 7. Verification
+## 7. Review fixes, round 1
 
-- [x] 7.1 `npx tsc --noEmit` and `npx vitest run`
-- [x] 7.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 7.3 Manual, isolated profile, summaries on with Claude Code: translate a real plan of about 10 KB. Tables, code and links look like the original and the Spanish is neutral
-- [ ] 7.4 Manual: cancel a run. The `claude` process is gone from the process list
-- [ ] 7.5 Manual: the button and the notice fit in a narrow right panel in all four views
+- [x] 7.1 Test (Red), new `src-tauri/src/mcp/summary/translate_review_tests.rs`: "Consent withdrawn while a request waits", both cases with 0 calls. Extra case: another API address after the wait is the one that gets the call
+- [x] 7.2 `src-tauri/src/mcp/summary/translate.rs`: one function for all checks, called before the wait and again after it. The app env reads the config, the project and the key each time
+- [x] 7.3 Test (Red), new `src/lib/markdown/translationReview.test.tsx`: "A link without text does not block the document", "An answer with only marks is rejected", "Two rules are not frontmatter"
+- [x] 7.4 `src/lib/markdown/translation.ts`: a leaf mark for an empty pair, a letter outside the marks, and no frontmatter when the line after the opening `---` is empty
+- [x] 7.5 Test (Red), new `src/components/plan/translationDrawer.test.tsx`: "The annotation list leads back to the original"
+- [x] 7.6 `src/components/plan/PlanPanel.tsx`: the annotation list returns to the original before it scrolls
+
+## 8. Verification
+
+- [x] 8.1 `npx tsc --noEmit` and `npx vitest run`
+- [x] 8.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 8.3 Manual, isolated profile, summaries on with Claude Code: translate a real plan of about 10 KB. Tables, code and links look like the original and the Spanish is neutral
+- [ ] 8.4 Manual: cancel a run. The `claude` process is gone from the process list
+- [ ] 8.5 Manual: the button and the notice fit in a narrow right panel in all four views

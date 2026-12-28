@@ -19,6 +19,7 @@ import { activeSessionIdAtom } from "@/stores/workspace";
 import { DiffView } from "@/components/plan/DiffView";
 import { ConflictsPanel } from "@/components/git/ConflictsPanel";
 import { PrViewer } from "@/components/git/PrViewer";
+import { setPrViewModeAtom } from "@/stores/prGuide";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 
 /// Full-screen diff review overlay with git sidebar.
@@ -339,6 +340,11 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
   const files = filesCache[key] ?? [];
   const selected = selectedMap[key] ?? null;
   const [cursor, setCursor] = useState(0);
+  const setViewMode = useSetAtom(setPrViewModeAtom);
+  const pickFile = useCallback((path: string) => {
+    setSelectedMap((prev) => ({ ...prev, [key]: path }));
+    setViewMode({ key, view: "diff" });
+  }, [key, setSelectedMap, setViewMode]);
 
   // Snap cursor to the active file whenever the user enters the sidebar zone
   // so j/k starts from "where the viewer is" rather than the top of the list.
@@ -375,13 +381,13 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
         e.preventDefault();
         e.stopPropagation();
         const pick = files[cursor];
-        if (pick) setSelectedMap((prev) => ({ ...prev, [key]: pick.path }));
+        if (pick) pickFile(pick.path);
         return;
       }
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [sidebarActive, files, cursor, key, setSelectedMap]);
+  }, [sidebarActive, files, cursor, pickFile]);
 
   return (
     <>
@@ -410,7 +416,7 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
                 key={f.path}
                 type="button"
                 onMouseEnter={() => { if (sidebarActive) setCursor(i); }}
-                onClick={() => setSelectedMap((prev) => ({ ...prev, [key]: f.path }))}
+                onClick={() => pickFile(f.path)}
                 ref={(el) => { if (el && (isCursor || (!sidebarActive && isCurrent))) el.scrollIntoView({ block: "nearest" }); }}
                 className={`flex w-full flex-col gap-0 px-3 py-1 text-left transition-colors border-l-2 ${
                   isCursor

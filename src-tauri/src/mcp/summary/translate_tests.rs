@@ -500,6 +500,8 @@ impl std::io::Write for Log {
 async fn failures_leave_no_document_text_in_the_log() {
     let log = Log::default();
     let writer = log.clone();
+    // With only one subscriber alive, a parallel test that logs first turns the warning off for all.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)

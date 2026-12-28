@@ -23,3 +23,18 @@ The vitest run prints a happy-dom `NotSupportedError` for iframe page loading. I
 - If a continuation appears while the stamp of an earlier conversation is taken, the stored stamp is empty, so the next list reads it again. The plan does not name this case.
 - `SessionStart` with an unchanged id remembers that id and returns nothing to scan.
 - The walk tasks 7.3 and 7.4 are open.
+
+## Gates (work-gates.sh)
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | WARN | manifest changed (package.json pnpm-lock.yaml ); no auditor for it — compare with the base before blocking |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | WARN | 2 suppression/skip line(s) — justify each in evidence.md |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 7 locked file(s), 0 edited by a later change |
+
+
+The base covers the later changes of the branch: the manifest change is FRI-797 (parser already in the lockfile) and both suppressions are in the uncommitted backend of FRI-803. Walk (7.3, 7.4): seen in the GUI sandbox, with a stub agent and a fake browser.

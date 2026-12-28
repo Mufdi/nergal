@@ -10,6 +10,7 @@
 
 mod agent_cli;
 mod api_key;
+pub mod isolated;
 pub mod runner;
 mod secret;
 pub mod thread;
@@ -555,3 +556,7 @@ mod isolation_tests;
 #[cfg(test)]
 #[path = "codex_isolation_tests.rs"]
 mod codex_isolation_tests;
+
+#[cfg(all(test, unix))]
+#[path = "mention_tests.rs"]
+mod mention_tests;

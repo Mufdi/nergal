@@ -38,19 +38,22 @@ src/                              # React frontend
 │   ├── plan/      # PlanPanel + AnnotatableMarkdownView
 │   ├── spec/      # SpecPanel (OpenSpec artifacts)
 │   ├── tasks/ · activity/ · session/
-│   ├── git/       # GitPanel + chips/ (Files, History, Stashes, PRs, Conflicts, Branches) + PrViewer + ConflictsPanel + ShipDialog
+│   ├── git/       # GitPanel + chips/ (Files, History, Stashes, PRs, Conflicts, Branches) + PrViewer (Diff view) + PrGuide (Guide view) + PrDiffRow + ConflictsPanel + ShipDialog
 │   ├── files/ · panel/ · zen/ · command/
 │   ├── ui/ · settings/
 ├── stores/        # Jotai atoms — workspace, rightPanel, hooks, shortcuts,
 │                  # plan, tasks, git, annotations, conflict, ship, zenMode,
 │                  # layout, files, activity, askUser, toast, session, config,
-│                  # agent
-├── hooks/ · lib/
+│                  # agent, prGuide (guide per pull request, its run and view)
+├── hooks/ · lib/    # lib/prDiff (PR diff parser), lib/prGuide (chunk sorting, pages, Diff view lookup)
 
 src-tauri/src/                    # Rust backend
 ├── main.rs        # CLI entry (clap)
 ├── lib.rs         # Tauri builder + setup
 ├── commands.rs    # ~110 invoke handlers
+│                  # commands/pr_guide.rs: the PR review guide (reads with gh, bounds the model input)
+├── mcp/summary/   # AI summaries; isolated.rs: one tool-free prompt over untrusted text, with consent,
+│                  # shared by markdown translation and the PR guide
 ├── pty.rs · worktree.rs · db.rs · config.rs · setup.rs · models.rs
 ├── plan_state.rs  # FIFO state for blocking hooks
 ├── hooks/         # cli.rs, server.rs, events.rs, state.rs

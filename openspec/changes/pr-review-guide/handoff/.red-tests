@@ -1,0 +1,11 @@
+855403f2b69b137e5e0ac4f4697ddfc75ac36330  src/components/git/prGuideView.test.tsx
+fd77c87b0a9b510cc538112b51011866abc32f78  src/components/git/prGuideViewKeys.test.tsx
+bde336b7c677f679d957bee9e62070a2cca9bb66  src/components/git/prGuideViewRuns.test.tsx
+c0da7c330b2f8c6668c40595b263d91dc0af9e9f  src/test/prGuideWorld.tsx
+69c1d4163e6574ffc875d279a898378d8ebf899f  src/test/prGuideTauri.ts
+9db8b8a237abe867af04fed21d73adbcb5199531  src-tauri/src/commands/pr_guide_tests.rs
+29d93075406e851db80b62e7a34182559bdc555b  src-tauri/src/commands/ship_pr_list_tests.rs
+1704cffcd4534f059e51d06efe4fe153dde9da06  src/components/git/prGuideReview.test.tsx
+d08c4ff1ebb2d640ce3eeff50c8c3e144dc21c01  src-tauri/src/mcp/summary/mention_tests.rs
+df638a41d7a94ed00bc00ed9563c5930de38faba  src-tauri/src/commands/pr_guide_description_tests.rs
+af13306ba0d6b9184a7199323bb9036744b56c2f  src/components/git/prGuideReviewTwo.test.tsx

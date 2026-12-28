@@ -19,6 +19,14 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 - **THEN** the view shows `Write guide` and "Sends the title, description and diff of this pull request to your AI summaries model."
 - **AND** no run starts
 
+#### Scenario: The view buttons stay when the diff cannot load
+
+- **GIVEN** a guide is open and the diff request of the pull request fails with `boom`
+- **WHEN** the user clicks `Diff`
+- **THEN** `boom` and `Retry` show below the buttons `Diff` and `Guide`
+- **WHEN** the user clicks `Guide`
+- **THEN** the guide shows again
+
 #### Scenario: The guide has no annotations
 
 - **GIVEN** an annotation on chunk 3, and the Guide view with chunk 3 active
@@ -76,6 +84,12 @@ In the Guide view `j` and `k` SHALL move through the chunks in the order of the 
 - **THEN** the active chunks are 1, 2, 2, 1 and 3 in turn, and `Core` is open
 - **WHEN** the user presses `Ctrl+ArrowRight`, `Ctrl+ArrowRight` and `Ctrl+ArrowLeft`
 - **THEN** the active chunks are 1, 1 and 3 in turn
+
+#### Scenario: Space presses a button that the keyboard reached
+
+- **GIVEN** a guide with an active chunk, and the keyboard focus on the title of another section, reached with `Tab`
+- **WHEN** the user presses `Space`
+- **THEN** that section opens, and the first active chunk was not folded
 
 #### Scenario: The end of a run leaves the focus alone
 
@@ -170,7 +184,7 @@ Only a press of the guide button SHALL start a run. Before Nergal reads the pull
 
 ### Requirement: The model reads a bounded part
 
-The model SHALL get at most 300 characters of the title, 4,000 bytes of the description, 12,000 bytes of chunks per file and 80,000 bytes of chunks in total. Files SHALL be filled from the smallest to the largest and cut at a line end. The input SHALL name the chunks that are cut or missing. The guide SHALL say how many chunks the model read in full, and mark each other one. A diff over 1 MiB SHALL be refused. A run SHALL end after 60 seconds of reading from GitHub, and after 120 seconds without a free model slot or without an answer. The user SHALL be able to cancel a run.
+The model SHALL get at most 300 characters of the title, 4,000 bytes of the description, 12,000 bytes of chunks per file and 80,000 bytes of chunks in total. Files SHALL be filled from the smallest to the largest and cut at a line end. The input SHALL name the chunks that are cut or missing. The guide SHALL say how many chunks the model read in full, and mark each other one. When the description is cut, the input and the guide SHALL say so. A diff over 1 MiB SHALL be refused. A run SHALL end after 60 seconds of reading from GitHub, and after 120 seconds without a free model slot or without an answer. The user SHALL be able to cancel a run.
 
 #### Scenario: The input is cut by file and in total
 
@@ -179,6 +193,14 @@ The model SHALL get at most 300 characters of the title, 4,000 bytes of the desc
 - **THEN** the model got chunks 1 to 6 and 9 in full, 7,900 bytes of chunk 7, only the file name of chunk 8, and a note about chunks 7 and 8
 - **WHEN** the only file has 3 chunks of 5,000 bytes in lines of 50 bytes
 - **THEN** the model got chunks 1 and 2 in full, 2,000 bytes of chunk 3 and a note about chunk 3
+
+#### Scenario: A cut description is named
+
+- **GIVEN** a description of 4,001 bytes
+- **WHEN** the guide is written
+- **THEN** the input says "The description was cut short." and the view reads "The description was too long: the model read only its start."
+- **WHEN** the description has 4,000 bytes
+- **THEN** neither text shows
 
 #### Scenario: Chunks that the model did not read are marked
 

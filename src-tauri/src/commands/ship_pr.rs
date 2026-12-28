@@ -16,9 +16,14 @@ pub struct PrSummary {
     pub base_ref_name: String,
     pub head_ref_name: String,
     pub updated_at: String,
+    /// Empty when `gh` sends none, so the row still shows.
+    pub head_ref_oid: String,
 }
 
-fn workspace_repo(db: &SharedDb, workspace_id: &str) -> Result<std::path::PathBuf, String> {
+pub(super) fn workspace_repo(
+    db: &SharedDb,
+    workspace_id: &str,
+) -> Result<std::path::PathBuf, String> {
     let db = db.lock().map_err(|e| e.to_string())?;
     db.workspace_repo_path(workspace_id)
         .map_err(|e| e.to_string())?
@@ -53,7 +58,7 @@ pub(crate) fn list_prs_blocking(
                 "--limit",
                 "20",
                 "--json",
-                "number,title,state,url,baseRefName,headRefName,updatedAt",
+                "number,title,state,url,baseRefName,headRefName,updatedAt,headRefOid",
             ],
             &repo_path,
         )
@@ -79,6 +84,11 @@ pub(crate) fn list_prs_blocking(
                 base_ref_name: v.get("baseRefName")?.as_str()?.to_owned(),
                 head_ref_name: v.get("headRefName")?.as_str()?.to_owned(),
                 updated_at: v.get("updatedAt")?.as_str()?.to_owned(),
+                head_ref_oid: v
+                    .get("headRefOid")
+                    .and_then(|head| head.as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
             })
         })
         .collect();
@@ -599,3 +609,7 @@ pub(crate) fn git_ship_core(
 #[cfg(test)]
 #[path = "ship_pr_core_tests.rs"]
 mod ship_pr_core_tests;
+
+#[cfg(all(test, unix))]
+#[path = "ship_pr_list_tests.rs"]
+mod ship_pr_list_tests;

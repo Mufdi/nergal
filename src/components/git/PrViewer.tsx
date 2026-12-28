@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@/lib/tauri";
 import { useStaleGuard } from "@/hooks/useStaleGuard";
@@ -13,6 +13,7 @@ import {
   prFilesCacheAtom,
   selectedPrFileAtom,
   prDiffCacheMapAtom,
+  prsCacheMapAtom,
   PR_DIFF_CACHE_MAX,
   PR_DIFF_TTL_MS,
   prDraftMapAtom,
@@ -61,125 +62,23 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
+import { diffFiles, fileLineCounts, parsePrDiff, type DiffLine, type Hunk } from "@/lib/prDiff";
+import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
+import { PrDiffRow } from "@/components/git/PrDiffRow";
+import { PrGuide } from "@/components/git/PrGuide";
+import {
+  prGuideErrorMapAtom,
+  prGuideJobMapAtom,
+  prGuideMapAtom,
+  prViewModeMapAtom,
+  selectGuideChunkAtom,
+  setPrViewModeAtom,
+  stepGuideChunkAtom,
+  stepGuideSectionAtom,
+  toggleGuideChunkAtom,
+  type PrViewMode,
+} from "@/stores/prGuide";
 import { withHint } from "@/lib/shortcutHint";
-
-type LineType = "add" | "remove" | "context" | "header" | "file";
-
-interface DiffLine {
-  type: LineType;
-  content: string;
-  oldNum: number | null;
-  newNum: number | null;
-  hunkIndex: number;
-  filePath?: string;
-}
-
-interface Hunk {
-  index: number;
-  filePath: string;
-  label: string;
-  startLine: number;
-}
-
-/// Parse a multi-file unified diff (the format `gh pr diff` returns) into a
-/// flat line list and a hunk index. File boundaries are emitted as `file`
-/// rows so the renderer can show "── path/to/file.ts ──" separators.
-function parsePrDiff(text: string): { lines: DiffLine[]; hunks: Hunk[] } {
-  const lines: DiffLine[] = [];
-  const hunks: Hunk[] = [];
-  let oldNum = 0;
-  let newNum = 0;
-  let hunkIndex = -1;
-  let currentFile = "";
-
-  for (const raw of text.split("\n")) {
-    if (raw.startsWith("diff --git ")) {
-      const match = raw.match(/diff --git a\/(.+?) b\/(.+)/);
-      if (match) {
-        currentFile = match[2];
-        lines.push({
-          type: "file",
-          content: currentFile,
-          oldNum: null,
-          newNum: null,
-          hunkIndex: -1,
-          filePath: currentFile,
-        });
-      }
-      continue;
-    }
-    if (
-      raw.startsWith("index ") ||
-      raw.startsWith("--- ") ||
-      raw.startsWith("+++ ") ||
-      raw.startsWith("new file") ||
-      raw.startsWith("deleted file") ||
-      raw.startsWith("old mode") ||
-      raw.startsWith("new mode") ||
-      raw.startsWith("similarity index") ||
-      raw.startsWith("rename from") ||
-      raw.startsWith("rename to") ||
-      raw.startsWith("Binary files")
-    ) {
-      continue;
-    }
-
-    if (raw.startsWith("@@")) {
-      hunkIndex++;
-      const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/);
-      if (match) {
-        oldNum = parseInt(match[1], 10);
-        newNum = parseInt(match[2], 10);
-      }
-      const label = match?.[3]?.trim() ?? "";
-      hunks.push({
-        index: hunkIndex,
-        filePath: currentFile,
-        label,
-        startLine: lines.length,
-      });
-      lines.push({
-        type: "header",
-        content: label ? `@@ ${label}` : `@@ Line ${oldNum}`,
-        oldNum: null,
-        newNum: null,
-        hunkIndex,
-        filePath: currentFile,
-      });
-    } else if (raw.startsWith("+")) {
-      lines.push({ type: "add", content: raw.slice(1), oldNum: null, newNum, hunkIndex, filePath: currentFile });
-      newNum++;
-    } else if (raw.startsWith("-")) {
-      lines.push({ type: "remove", content: raw.slice(1), oldNum, newNum: null, hunkIndex, filePath: currentFile });
-      oldNum++;
-    } else {
-      const content = raw.startsWith(" ") ? raw.slice(1) : raw;
-      if (oldNum > 0 || newNum > 0) {
-        lines.push({ type: "context", content, oldNum, newNum, hunkIndex, filePath: currentFile });
-        oldNum++;
-        newNum++;
-      }
-    }
-  }
-
-  return { lines, hunks };
-}
-
-const LINE_BG: Record<LineType, string> = {
-  add: "bg-green-500/10",
-  remove: "bg-red-500/10",
-  context: "",
-  header: "",
-  file: "",
-};
-
-const LINE_TEXT: Record<LineType, string> = {
-  add: "text-green-400",
-  remove: "text-red-400",
-  context: "text-foreground/70",
-  header: "text-muted-foreground",
-  file: "text-foreground/90",
-};
 
 interface PrTabData {
   workspaceId: string;
@@ -243,7 +142,23 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     [setSelectedPrMap, prKey],
   );
   const setPrFilesCache = useSetAtom(prFilesCacheAtom);
-  const [pickerOpen, setPickerOpen] = useState(defaultPickerOpen);
+  const view = useAtomValue(prViewModeMapAtom)[prKey] ?? "diff";
+  const inGuide = view === "guide";
+  const setViewMode = useSetAtom(setPrViewModeAtom);
+  const guideEntry = useAtomValue(prGuideMapAtom)[prKey];
+  const guideRunning = !!useAtomValue(prGuideJobMapAtom)[prKey];
+  const guideError = useAtomValue(prGuideErrorMapAtom)[prKey];
+  const prList = useAtomValue(prsCacheMapAtom)[workspaceId];
+  const listedHead = prList?.data.find((p) => p.number === prNumber)?.head_ref_oid;
+  const guideEarlier = !!guideEntry && isEarlierGuide(guideEntry.guide, listedHead, prList?.fetchedAt ?? 0);
+  const selectGuideChunk = useSetAtom(selectGuideChunkAtom);
+  const stepGuideChunk = useSetAtom(stepGuideChunkAtom);
+  const stepGuideSection = useSetAtom(stepGuideSectionAtom);
+  const toggleGuideChunk = useSetAtom(toggleGuideChunkAtom);
+  const [pickerOpen, setPickerOpen] = useState(defaultPickerOpen && !inGuide);
+  const pickerShown = pickerOpen && !inGuide;
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+  const shownViewRef = useRef(view);
   const [pickerCursor, setPickerCursor] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -343,34 +258,11 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       });
   }, [workspaceId, prNumber, setPrDiffCacheMap, capture]);
 
-  /// Unique file paths the PR touches, in the order the diff parser emitted
-  /// them. Drives the file picker and the per-file filter that hides
-  /// non-selected hunks/lines from the render pass.
-  const prFiles = useMemo<string[]>(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    for (const h of hunks) {
-      if (!seen.has(h.filePath)) {
-        seen.add(h.filePath);
-        list.push(h.filePath);
-      }
-    }
-    return list;
-  }, [hunks]);
+  const prFiles = useMemo(() => diffFiles(hunks), [hunks]);
 
   /// +/- counts per file, derived once from the parsed lines so the picker
   /// can show "M src/foo.ts +12 -3" badges without re-walking on every key.
-  const fileStats = useMemo<Record<string, { adds: number; removes: number }>>(() => {
-    const stats: Record<string, { adds: number; removes: number }> = {};
-    for (const line of lines) {
-      const fp = line.filePath;
-      if (!fp || (line.type !== "add" && line.type !== "remove")) continue;
-      if (!stats[fp]) stats[fp] = { adds: 0, removes: 0 };
-      if (line.type === "add") stats[fp].adds += 1;
-      else stats[fp].removes += 1;
-    }
-    return stats;
-  }, [lines]);
+  const fileStats = useMemo(() => fileLineCounts(lines), [lines]);
 
   const visibleHunks = useMemo<Hunk[]>(
     () => (selectedFile ? hunks.filter((h) => h.filePath === selectedFile) : []),
@@ -640,6 +532,36 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       .finally(() => setMerging(false));
   }, [workspaceId, prNumber, baseRefName, owningSessionId, addToast, setChipModeMap, setSelectedConflictMap, transitionAfterCleanup, refreshPrInfo]);
 
+  function showView(next: PrViewMode) {
+    setViewMode({ key: prKey, view: next });
+  }
+
+  function openInDiff(chunk: number | undefined) {
+    showView("diff");
+    if (!guideEntry || chunk === undefined) return;
+    selectGuideChunk({ key: prKey, chunk });
+    const target = locateChunk(guideEntry.guide.hunks, chunk, hunks);
+    if (!target) return;
+    setSelectedFile(target.filePath);
+    setActiveHunk(target.index);
+  }
+
+  // The rows of the Diff view are mounted only after the view changes.
+  useEffect(() => {
+    if (shownViewRef.current === view) return;
+    shownViewRef.current = view;
+    if (view === "guide") setPickerOpen(false);
+    else hunkRefs.current.get(activeHunk)?.scrollIntoView({ block: "center" });
+  }, [view, activeHunk]);
+
+  // A removed control leaves the focus on the body, where the panel's keys no longer reach.
+  useLayoutEffect(() => {
+    const last = lastFocusRef.current;
+    if (!last || last.isConnected || document.activeElement !== document.body) return;
+    lastFocusRef.current = null;
+    scrollRef.current?.focus();
+  });
+
   stateRef.current = state;
   mergingRef.current = merging;
   performMergeRef.current = performMerge;
@@ -689,12 +611,16 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         || !!target?.closest(".cm-editor")
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;
+      // A button that the mouse left focused must not take Space away from the chunk.
+      if (e.code === "Space" && target?.matches("button:focus-visible")) return;
       if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
 
+      const guide = guideEntry?.guide;
       const action = prViewerKeyAction(e, {
-        pickerOpen,
-        hunkCount: visibleHunks.length,
-        fileCount: prFiles.length,
+        view,
+        pickerOpen: pickerShown,
+        hunkCount: inGuide ? guide?.order.length ?? 0 : visibleHunks.length,
+        fileCount: inGuide ? guide?.sections.filter((s) => s.chunks.length > 0).length ?? 0 : prFiles.length,
         canMerge: stateRef.current === "OPEN"
           && !mergingRef.current
           && !appStore.get(prDraftMapAtom)[prKey],
@@ -721,14 +647,21 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           }
           return;
         }
+        case "toggle-view":
+          if (inGuide) openInDiff(guideEntry?.active);
+          else showView("guide");
+          return;
         case "hunk-next":
-          navigateHunk(1);
+          if (inGuide) stepGuideChunk({ key: prKey, step: 1 });
+          else navigateHunk(1);
           return;
         case "hunk-prev":
-          navigateHunk(-1);
+          if (inGuide) stepGuideChunk({ key: prKey, step: -1 });
+          else navigateHunk(-1);
           return;
         case "toggle-collapse":
-          toggleCollapse(activeHunk);
+          if (!inGuide) toggleCollapse(activeHunk);
+          else if (guideEntry) toggleGuideChunk({ key: prKey, chunk: guideEntry.active });
           return;
         case "annotate":
           startAnnotating();
@@ -741,6 +674,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           return;
         case "file-prev":
         case "file-next": {
+          if (inGuide) {
+            stepGuideSection({ key: prKey, step: action === "file-next" ? 1 : -1 });
+            return;
+          }
           if (!selectedFile) return;
           const idx = prFiles.indexOf(selectedFile);
           if (idx === -1) return;
@@ -756,13 +693,14 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerOpen, prFiles, pickerCursor, selectedFile, setSelectedFile]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideEntry, hunks]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
   useEffect(() => {
     if (!isActive || !listenerActive) return;
     function onToggle() {
+      if (view === "guide") setViewMode({ key: prKey, view: "diff" });
       setPickerOpen((open) => {
         if (!open) {
           const idx = selectedFile ? prFiles.indexOf(selectedFile) : -1;
@@ -773,19 +711,19 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     }
     document.addEventListener("nergal:toggle-file-picker", onToggle);
     return () => document.removeEventListener("nergal:toggle-file-picker", onToggle);
-  }, [isActive, listenerActive, selectedFile, prFiles]);
+  }, [isActive, listenerActive, selectedFile, prFiles, view, prKey, setViewMode]);
 
   // Ctrl+Shift+R routes here when the user is on the PRs chip (see the
   // revise-or-resolve handler in shortcuts.ts). applyWithAgent is the same
   // path the footer button uses; it no-ops when there are no annotations or
   // the owning session isn't active, so the shortcut is safe to fire blind.
   useEffect(() => {
-    if (!isActive || !listenerActive) return;
+    if (!isActive || !listenerActive || inGuide) return;
     function onApply() { applyRef.current(); }
     document.addEventListener("nergal:apply-pr-annotations", onApply);
     return () => document.removeEventListener("nergal:apply-pr-annotations", onApply);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, listenerActive, annotations.length, owningSessionId, isOwningSessionActive]);
+  }, [isActive, listenerActive, inGuide, annotations.length, owningSessionId, isOwningSessionActive]);
 
   // Steal focus when the panel zone wrapper gets focused (Alt+Left/Right).
   useEffect(() => {
@@ -809,32 +747,13 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     }
   }, [isActive, prNumber]);
 
-  if (loading && lines.length === 0) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
-        <ProgressBar className="max-w-32" />
-        <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
-        <AlertTriangle size={20} className="text-red-400" />
-        <span className="text-[11px] text-red-400 text-center">{error}</span>
-        <button
-          onClick={() => fetchDiff()}
-          className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div ref={containerRef} tabIndex={-1} className="flex h-full flex-col outline-none">
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      onFocus={(e) => { lastFocusRef.current = e.target; }}
+      className="flex h-full flex-col outline-none"
+    >
       {/* Header */}
       <div className="flex shrink-0 flex-col gap-1 border-b border-border/50 px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -880,12 +799,13 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           {checks && checks.total > 0 && (
             <CiPill checks={checks} />
           )}
+          <ViewStrip active={view} onSelect={showView} />
         </div>
         {/* File-picker bar — mirrors the Diff panel: one file at a time, swap
             via Ctrl+Shift+K. Without this, multi-file PRs stack `diff --git`
             sticky headers on collapse and the user can't tell which chunk
             belongs to which file. */}
-        {selectedFile && (
+        {!inGuide && selectedFile && (
           <div className="flex items-center gap-1.5 text-[10px]">
             {prFiles.length > 1 && (
               <>
@@ -989,7 +909,34 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         tabIndex={-1}
         data-scrollable
       >
-        {lines.length === 0 ? (
+        {inGuide ? (
+          <PrGuide
+            prKey={prKey}
+            workspaceId={workspaceId}
+            prNumber={prNumber}
+            entry={guideEntry}
+            running={guideRunning}
+            error={guideError}
+            earlier={guideEarlier}
+            onOpenInDiff={openInDiff}
+          />
+        ) : loading && lines.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
+            <ProgressBar className="max-w-32" />
+            <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
+          </div>
+        ) : error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
+            <AlertTriangle size={20} className="text-red-400" />
+            <span className="text-[11px] text-red-400 text-center">{error}</span>
+            <button
+              onClick={() => fetchDiff()}
+              className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
+            >
+              Retry
+            </button>
+          </div>
+        ) : lines.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <span className="text-[11px] text-muted-foreground">No diff content</span>
           </div>
@@ -1106,28 +1053,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 );
               }
 
-              const numColor = line.type === "add"
-                ? "text-green-400/50"
-                : line.type === "remove"
-                  ? "text-red-400/50"
-                  : "text-muted-foreground/30";
-
-              return (
-                <div key={i} className={`flex ${LINE_BG[line.type]}`}>
-                  <span className={`inline-block w-10 shrink-0 select-none pr-1 text-right ${numColor}`}>
-                    {line.oldNum ?? ""}
-                  </span>
-                  <span className={`inline-block w-10 shrink-0 select-none pr-1 text-right ${numColor}`}>
-                    {line.newNum ?? ""}
-                  </span>
-                  <span className={`inline-block w-4 shrink-0 select-none text-center ${LINE_TEXT[line.type]}`}>
-                    {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
-                  </span>
-                  <span className={`flex-1 whitespace-pre ${LINE_TEXT[line.type]}`}>
-                    {line.content}
-                  </span>
-                </div>
-              );
+              return <PrDiffRow key={i} line={line} />;
             })}
           </div>
         )}
@@ -1135,7 +1061,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         {/* File picker overlay — backdrop dims the diff, picker floats over
             it with j/k+Enter nav. Mirrors the Diff panel's FilePickerOverlay
             shape so muscle memory carries over from one panel to the other. */}
-        {pickerOpen && prFiles.length > 0 && (
+        {pickerShown && prFiles.length > 0 && (
           <>
             <div
               className="absolute inset-0 z-30 bg-scrim nergal-blur-sm"
@@ -1190,23 +1116,24 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       </div>
 
       <HintBar>
-        {visibleHunks.length > 0 && <Hint keys={["j", "k"]}>hunk</Hint>}
-        {visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
-        <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>file</Hint>
+        {(inGuide ? !!guideEntry?.guide.order.length : visibleHunks.length > 0) && <Hint keys={["j", "k"]}>hunk</Hint>}
+        {!inGuide && visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
+        <Hint keys="g">{inGuide ? "diff" : "guide"}</Hint>
+        <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>{inGuide ? "section" : "file"}</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
         {!owningSessionId && <Hint keys="o">open session</Hint>}
-        {state === "OPEN" && <Hint keys="m">merge</Hint>}
+        {state === "OPEN" && !draft && <Hint keys="m">merge</Hint>}
       </HintBar>
 
       {/* Footer */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border/50 px-3 py-1.5">
-        {annotations.length > 0 && (
+        {!inGuide && annotations.length > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-amber-400">
             <MessageSquare size={10} />
             {annotations.length} annotation{annotations.length === 1 ? "" : "s"}
           </span>
         )}
-        {annotations.length > 0 && (
+        {!inGuide && annotations.length > 0 && (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -1222,7 +1149,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           </Tooltip>
         )}
 
-        {annotations.length > 0 && (
+        {!inGuide && annotations.length > 0 && (
           <Tooltip>
             <TooltipTrigger>
               <span className={!isOwningSessionActive ? "inline-block" : "inline-block"}>
@@ -1292,6 +1219,39 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         </div>
       </div>
     </div>
+  );
+}
+
+const VIEWS: { view: PrViewMode; label: string }[] = [
+  { view: "diff", label: "Diff" },
+  { view: "guide", label: "Guide" },
+];
+
+function ViewStrip({ active, onSelect }: { active: PrViewMode; onSelect: (view: PrViewMode) => void }) {
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1 font-sans">
+      {VIEWS.map(({ view, label }) => (
+        <Tooltip key={view}>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={() => onSelect(view)}
+                className={`flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] whitespace-nowrap transition-colors ${
+                  active === view
+                    ? "bg-secondary text-foreground"
+                    : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground/80"
+                }`}
+                aria-pressed={active === view}
+              />
+            }
+          >
+            {label}
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-[10px]">{`${label} (G)`}</TooltipContent>
+        </Tooltip>
+      ))}
+    </span>
   );
 }
 

@@ -12,6 +12,14 @@ use crate::db::Database;
 use crate::mcp::{CallerInfo, DaemonContext};
 use crate::search::transcripts::{self, LinkedSession, TranscriptRequest};
 
+/// Whether each database was free when the engine started: the engine runs on another thread,
+/// so a test cannot time that moment from outside. `Weak` keeps the address of a dropped
+/// database from being reused by a parallel test.
+#[cfg(test)]
+pub(in crate::ctl::commands) static DB_FREE_AT_ENGINE_START: std::sync::Mutex<
+    Vec<(std::sync::Weak<std::sync::Mutex<Database>>, bool)>,
+> = std::sync::Mutex::new(Vec::new());
+
 pub(super) async fn run(
     name: &str,
     ctx: &DaemonContext,
@@ -211,6 +219,11 @@ async fn global(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
         // Taken first: the engine gets the transcripts folder as one more denied root.
         let denied = context.denied_roots.clone();
         let folder = close_to_the_engine(&mut context);
+        #[cfg(test)]
+        DB_FREE_AT_ENGINE_START
+            .lock()
+            .unwrap()
+            .push((std::sync::Arc::downgrade(&db), db.try_lock().is_ok()));
         let hits = crate::search::SearchEngine::search(&query, &context)
             .map_err(|e| failed(e.to_string()))?;
         let hits = json!(hits);

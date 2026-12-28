@@ -22,6 +22,8 @@ mod stash;
 pub(crate) mod util;
 
 pub use rows::GIT_FILES_REGISTRY as REGISTRY;
+#[cfg(test)]
+pub(super) use search::DB_FREE_AT_ENGINE_START;
 
 fn selector_error(command: &str, why: &str) -> CtlError {
     CtlError::new("invalid_args", format!("`{command}` {why}"))

@@ -83,21 +83,24 @@ async fn the_db_lock_is_free_while_the_engine_runs() {
     let s = setup();
     std::fs::write(s.repo.join("README.md"), "deploy\n").unwrap();
 
-    let who = caller("S1");
-    let (out, free) = tokio::join!(
+    let out =
         s.gf.run(
-            &who,
+            &caller("S1"),
             "search.global",
             json!({"text": "deploy", "scopes": [{"kind": "workspaceFiles", "workspaceId": "W1"}]}),
-        ),
-        async {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-            s.gf.env.ctx.db.try_lock().is_ok()
-        }
-    );
+        )
+        .await;
 
     assert_eq!(out["ok"], true, "{out}");
-    assert!(free);
+    let db = std::sync::Arc::downgrade(&s.gf.env.ctx.db);
+    let seen: Vec<bool> = super::git_files::DB_FREE_AT_ENGINE_START
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(of, _)| of.ptr_eq(&db))
+        .map(|(_, free)| *free)
+        .collect();
+    assert_eq!(seen, [true]);
 }
 
 #[tokio::test]

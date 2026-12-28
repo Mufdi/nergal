@@ -1,0 +1,31 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "scratchpad",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-790",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "interview_answers": {
+    "live-preview": "Typing `## TEXT` shows it at once as an H2; live preview, not a static one (user, 2026-12-28)",
+    "marks": "Markup symbols show only on the line of the cursor or selection; the file stays plain markdown, not one character changes (user)",
+    "toggle": "`leader Shift+M` (same key as the file preview) and a visible control switch between live and plain source (user)",
+    "no-overwrite invariant": "When the file changed on disk and there is unsaved text, nothing is overwritten: the app says so and the user chooses which version stays; with no unsaved text, the editor shows the new text. It holds for any interleaving of typing, autosave (300 ms debounce), tab switch, unmount flush, theme remount and watcher events, and on the backend write too (user)",
+    "reuse": "Vault notes (FRI-791) and openspec artifacts (FRI-792) will use the same live preview extension and the same conflict handling next: reusable pieces with a small interface, nothing built for those surfaces here (user)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev round 1 REVISE (2 high, 2 medium, 3 low), round 2 REVISE (2 medium, 4 low), round 3 APPROVED (3 low). All 16 findings fixed"
+    }
+  ],
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  }
+}

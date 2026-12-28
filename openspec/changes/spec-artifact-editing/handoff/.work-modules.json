@@ -1,0 +1,36 @@
+{
+  "tier": "L",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "spec-artifact-editing",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-792",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "interview_answers": {
+    "no-overwrite invariant": "The agent may write the same file at any time; its text is never overwritten without an explicit choice of the user (user)",
+    "read-only": "Consolidated specs and archived changes stay read-only (user)",
+    "annotations": "Edit is blocked while the artifact has unsent annotations; annotation mode does not start in the editor (orchestrator default, user away)",
+    "reuse": "Everything of vault-note-editing is reused: store of documents, view, button, key, exit flush (user)",
+    "plans": "Plan files keep their own edit path, untouched (user)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "iprev-converge",
+      "note": "Round 2 CONVERGE on annotation-edit-gate; the gate was simplified to one test when the user opens the editor"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev APPROVED in round 3; 12 findings, all fixed except the hand move to an undated archive folder (accepted)"
+    }
+  ],
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  }
+}

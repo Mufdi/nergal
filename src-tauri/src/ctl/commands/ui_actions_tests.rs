@@ -331,3 +331,16 @@ async fn listing_returns_one_entry_per_shortcut_with_its_rule() {
     let excluded = entries.iter().find(|e| e["id"] == "nav-down").unwrap();
     assert!(excluded.get("reason").is_some() || excluded.get("replaced_by").is_some());
 }
+
+#[tokio::test]
+async fn an_agent_cannot_start_a_translation() {
+    for (mode, control) in [("free mode off", ON), ("free mode on", FREE)] {
+        let sl = world(control);
+
+        let out = act(&sl, json!({"id": "toggle-translation"})).await;
+
+        assert_eq!(reason(&out), "not_agent_facing", "{mode}: {out}");
+        assert!(sl.fake().confirm_prompts().is_empty(), "{mode}");
+        assert!(sl.fake().calls_to("ui.action").is_empty(), "{mode}");
+    }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ExternalLink, Pin, PinOff } from "lucide-react";
 import { activeWorkspaceAtom, activeSessionIdAtom } from "@/stores/workspace";
@@ -9,6 +9,8 @@ import { setTabPathAction } from "@/stores/rightPanel";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
 import { MarkdownView } from "@/components/plan/MarkdownView";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { openInObsidian } from "@/lib/obsidian";
 import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { invoke } from "@/lib/tauri";
@@ -41,9 +43,17 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
   const setToasts = useSetAtom(toastsAtom);
   const focusZone = useAtomValue(focusZoneAtom);
 
-  const [body, setBody] = useState("");
+  const [read, setRead] = useState<{ path: string; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const isPinned = pinned.includes(path);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const docId = sessionId ? `note:${sessionId}:${path}` : null;
+  const translationView = useTranslation({
+    docId,
+    loaded: docId && !loading && read?.path === path ? { docId, text: read.text } : null,
+    sessionId,
+    fallbackRef: scrollRef,
+  });
 
   // Contextual single-key verbs (`p` pin/unpin, `o` open in Obsidian), like the
   // conflict panel's o/t/b letters — only while the panel holds focus, never
@@ -77,9 +87,9 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
     if (!workspace) return;
     setLoading(true);
     invoke<string>("read_vault_note", { workspaceId: workspace.id, path })
-      .then(setBody)
+      .then((text) => setRead({ path, text }))
       .catch((err) => {
-        setBody("");
+        setRead(null);
         setToasts({ message: "Read note failed", description: String(err), type: "error" });
       })
       .finally(() => setLoading(false));
@@ -113,6 +123,7 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
           {noteName(path)}
         </span>
+        <TranslateButton view={translationView} />
         <Tooltip>
           <TooltipTrigger
             render={
@@ -151,14 +162,19 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
           <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
         </Tooltip>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <TranslationNotice view={translationView} />
+      <div ref={scrollRef} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-2 px-6 py-6">
             <ProgressBar className="max-w-32" />
             <span className="text-xs text-muted-foreground">Loading…</span>
           </div>
         ) : (
-          <MarkdownView content={body} onWikilinkNavigate={onWikilinkNavigate} />
+          <MarkdownView
+            content={read?.text ?? ""}
+            onWikilinkNavigate={onWikilinkNavigate}
+            translation={translationView.translation}
+          />
         )}
       </div>
     </div>

@@ -9,6 +9,7 @@ import { MARKDOWN_CONTAINER_CLASS, markdownWidthClass } from "./readingWidth";
 import { ReadingTable } from "./ReadingTable";
 import { CodeBlock, MarkdownCode } from "./markdownElements";
 import { cn } from "@/lib/utils";
+import { remarkTranslation } from "@/lib/markdown/translation";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
@@ -28,6 +29,7 @@ interface MarkdownViewProps {
   /// and rendered inline — a bare <img src> to that CDN 401s. First-party CDN,
   /// so these auto-load; every other remote host still obeys `gateRemoteImages`.
   linearAssets?: boolean;
+  translation?: ReadonlyMap<string, string>;
 }
 
 function isLinearUpload(src?: string): boolean {
@@ -111,14 +113,14 @@ function GatedImage({ src, alt }: { src?: string; alt?: string }) {
   );
 }
 
-export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false }: MarkdownViewProps) {
+export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false, translation }: MarkdownViewProps) {
   const obsidianPlugin = useObsidianRemarkPlugin();
   const reading = useAtomValue(readingMarkdownAtom);
   return (
     <div className={MARKDOWN_CONTAINER_CLASS}>
       <div className={`prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text [overflow-wrap:anywhere]`}>
         <Markdown
-          remarkPlugins={[remarkGfm, obsidianPlugin]}
+          remarkPlugins={[remarkGfm, obsidianPlugin, ...(translation ? [[remarkTranslation, translation] as [typeof remarkTranslation, ReadonlyMap<string, string>]] : [])]}
           urlTransform={obsidianUrlTransform}
           components={{
             h1: (props: ComponentPropsWithoutRef<"h1">) => (

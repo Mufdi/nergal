@@ -38,6 +38,7 @@ interface Props {
   content: string;
   annotationsEnabled?: boolean;
   annotationMode?: boolean;
+  hidden?: boolean;
 }
 
 /**
@@ -145,7 +146,7 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
   );
 });
 
-export function AnnotatableMarkdownView({ content, annotationsEnabled = true, annotationMode = false }: Props) {
+export function AnnotatableMarkdownView({ content, annotationsEnabled = true, annotationMode = false, hidden = false }: Props) {
   const reading = useAtomValue(readingMarkdownAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const highlighterRef = useRef<Highlighter | null>(null);
@@ -206,6 +207,10 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
     pendingSourceRef.current = null;
     setToolbar(null);
   }, []);
+
+  useEffect(() => {
+    if (hidden) closeToolbar();
+  }, [hidden, closeToolbar]);
 
   const navIndexRef = useRef(-1);
 

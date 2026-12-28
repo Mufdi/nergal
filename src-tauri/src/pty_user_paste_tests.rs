@@ -130,3 +130,25 @@ fn bracketed_user_paste_keeps_unrelated_escape_sequences() {
         "\x1b[200~\x1b[31mred\x1b[0m\x1b[201~"
     );
 }
+
+#[test]
+fn bracketed_paste_off_copies_instead() {
+    let mut s = session();
+    assert!(require_bracketed_payload(&s, "> a\n", true).is_err());
+    assert_eq!(
+        require_bracketed_payload(&s, "a\nb", false),
+        Ok("a\rb".to_string())
+    );
+    s.advance_bytes(b"\x1b[?2004h");
+    assert_eq!(
+        require_bracketed_payload(&s, "> a\n", true),
+        Ok("\x1b[200~> a\n\x1b[201~".to_string())
+    );
+}
+
+#[test]
+fn the_only_newline_after_the_quote_is_inside_the_paste() {
+    let mut s = session();
+    s.advance_bytes(b"\x1b[?2004h");
+    assert_eq!(user_paste_payload(&s, "> a\n"), "\x1b[200~> a\n\x1b[201~");
+}

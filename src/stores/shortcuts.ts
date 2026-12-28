@@ -884,6 +884,9 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
       document.dispatchEvent(new CustomEvent("nergal:revise-plan"));
     }
   }},
+  { id: "toggle-translation", label: "Translate Document", keys: "leader j", category: "panel", group: "surfaces", keywords: ["translate", "translation", "language", "spanish", "plan", "spec", "note", "preview"], handler: () => {
+    document.dispatchEvent(new CustomEvent("nergal:toggle-translation"));
+  }},
   { id: "toggle-annotation-mode", label: "Toggle Annotation Mode", keys: "ctrl+shift+h", category: "action", keywords: ["annotate", "annotation", "keyboard", "plan", "review", "highlight"], handler: () => {
     document.dispatchEvent(new CustomEvent("nergal:toggle-annotation-mode"));
   }},

@@ -10,7 +10,15 @@ const MODES: { mode: MarkdownMode; label: string }[] = [
   { mode: "preview", label: "Preview" },
 ];
 
-export function MarkdownModeStrip({ active, onSelect }: { active: MarkdownMode; onSelect: (mode: MarkdownMode) => void }) {
+export function MarkdownModeStrip({
+  active,
+  onSelect,
+  children,
+}: {
+  active: MarkdownMode;
+  onSelect: (mode: MarkdownMode) => void;
+  children?: ReactNode;
+}) {
   const { hint } = useShortcutHints();
   const toggleHint = hint("toggle-markdown-preview");
   return (
@@ -38,6 +46,7 @@ export function MarkdownModeStrip({ active, onSelect }: { active: MarkdownMode; 
           </TooltipContent>
         </Tooltip>
       ))}
+      <div className="ml-auto flex shrink-0 items-center">{children}</div>
     </div>
   );
 }
@@ -67,12 +76,24 @@ class PreviewErrorBoundary extends Component<{ text: string; children: ReactNode
   }
 }
 
-export function MarkdownPreview({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
+export function MarkdownPreview({
+  text,
+  ref,
+  translation,
+}: {
+  text: string;
+  ref: Ref<HTMLDivElement>;
+  translation?: ReadonlyMap<string, string>;
+}) {
   // Saves and notices re-render the editor; a new element would reset an image the user revealed.
   const content = useMemo(() => {
     const refusal = previewRefusal(text);
-    return refusal ? <PreviewNotice text={refusal} /> : <MarkdownView content={fenceFrontmatter(text)} gateRemoteImages />;
-  }, [text]);
+    return refusal ? (
+      <PreviewNotice text={refusal} />
+    ) : (
+      <MarkdownView content={fenceFrontmatter(text)} translation={translation} gateRemoteImages />
+    );
+  }, [text, translation]);
   return (
     <div
       ref={ref}

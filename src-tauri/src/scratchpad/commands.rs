@@ -1,6 +1,6 @@
 //! Tauri command handlers for the scratchpad feature.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -104,11 +104,13 @@ pub(crate) async fn scratchpad_read_tab(
     state: State<'_, ScratchpadState>,
 ) -> Result<Option<String>, String> {
     let root = state.current_root();
-    tokio::task::spawn_blocking(move || {
-        read_note_if_present(&root, &tab_id).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || read_tab_text(&root, &tab_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn read_tab_text(root: &Path, tab_id: &str) -> Result<Option<String>, String> {
+    read_note_if_present(root, tab_id).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -194,4 +196,24 @@ pub async fn scratchpad_reveal_in_file_manager(
     tokio::task::spawn_blocking(move || crate::platform_spawn::open_folder(&app, &root))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reason_of_a_failed_read() {
+        let root =
+            std::env::temp_dir().join(format!("nergal-scratch-read-{}", uuid::Uuid::new_v4()));
+        let tab = create_note(&root).unwrap();
+        std::fs::write(root.join(format!("scratch-{tab}.md")), [0xff, 0xfe]).unwrap();
+
+        let error = read_tab_text(&root, &tab).expect_err("invalid UTF-8 was read");
+
+        assert!(
+            error.contains("stream did not contain valid UTF-8"),
+            "{error}"
+        );
+    }
 }

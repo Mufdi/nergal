@@ -11,3 +11,4 @@ c2868cff4d7526910daf34f8e48f812892bd69ef  src/lib/livePreview/linkClicks.test.ts
 21dfd6f1c2aa2deffec838cdc2428f92cb49fa11  src/components/scratchpad/scratchpadReview.test.tsx
 c448cfed55148dd4909c068d0512e0900f078535  src/components/editor/loadDiskUndo.test.tsx
 dc8f8d4527673ae6aa4aa99d7a3f4f27b80b5e06  src/lib/livePreview/dragSelection.test.ts
+a4edf466ceaa98f9a2eb9451fd258914c31bb16e  src/components/scratchpad/scratchpadOnlyNote.test.tsx

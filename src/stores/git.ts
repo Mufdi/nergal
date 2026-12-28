@@ -15,6 +15,8 @@ import { readShortcutHint } from "./shortcutHintSource";
 import { pruneSessionStateAction, sessionScopedMapAtom } from "./sessionScope";
 import { pruneConflictSessionAction } from "./conflict";
 import { copyFilesBeforePrune, saveSessionFiles } from "@/lib/fileWork";
+import { withBoundedEntry } from "@/lib/boundedRecord";
+import { fetchPrDiff } from "@/lib/prDiffFetch";
 import type { LocalBranchRow } from "@/lib/localBranches";
 
 export interface GitInfo {
@@ -280,6 +282,23 @@ export const prDiffCacheMapAtom = atom<Record<string, PrDiffCacheEntry>>({});
 export const PR_DIFF_TTL_MS = 60_000;
 /// Diffs run to several MB each; keep only the most recently opened PRs.
 export const PR_DIFF_CACHE_MAX = 8;
+
+export const prefetchPrDiffAtom = atom(
+  null,
+  async (get, set, { workspaceId, prNumber }: { workspaceId: string; prNumber: number }) => {
+    const key = `${workspaceId}:${prNumber}`;
+    const cached = get(prDiffCacheMapAtom)[key];
+    if (cached && Date.now() - cached.fetchedAt < PR_DIFF_TTL_MS) return;
+    try {
+      const text = await fetchPrDiff(workspaceId, prNumber);
+      set(prDiffCacheMapAtom, (prev) =>
+        withBoundedEntry(prev, key, { text, fetchedAt: Date.now() }, PR_DIFF_CACHE_MAX),
+      );
+    } catch {
+      // The viewer asks again when the pull request opens, and shows the error there.
+    }
+  },
+);
 
 /// Per-workspace memory of "which PR was open in the chip". When the user
 /// navigates away from the PRs chip and returns, restore the previously

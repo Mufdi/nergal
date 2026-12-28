@@ -35,7 +35,7 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 
 ### Requirement: G opens the active chunk in the other view
 
-`G` without a modifier SHALL switch the view, except in a text field, in the file picker or on a held key. From the Guide view, `G` and the control `Open in Diff` of a chunk SHALL open that chunk in the Diff view, found by its file and lines, also at other line numbers. When the chunk is gone, its file SHALL open at its first chunk. When the Diff view lists no file of that name, or no guide shows, only the view SHALL change. From the Diff view, `G` SHALL show the last active chunk of the guide. A pick of a file and the file picker key SHALL show the Diff view.
+`G` without a modifier SHALL switch the view, except in a text field or on a held key. With the file picker open, also before the files load, `G` SHALL close it and show the guide. From the Guide view, `G` and the control `Open in Diff` of a chunk SHALL open that chunk in the Diff view, found by its file and lines, also at other line numbers. When the chunk is gone, its file SHALL open at its first chunk. When the Diff view lists no file of that name, or no guide shows, only the view SHALL change. From the Diff view, `G` SHALL show the last active chunk of the guide. A pick of a file and the file picker key SHALL show the Diff view.
 
 #### Scenario: G opens the chunk in the Diff view and comes back
 
@@ -46,6 +46,12 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 - **THEN** the Guide view shows chunk 2 active
 - **WHEN** the user presses `Open in Diff` on chunk 1
 - **THEN** the Diff view shows `a.ts` with chunk 1 active
+
+#### Scenario: G shows the guide while the file picker is open
+
+- **GIVEN** a pull request with 2 files, opened from the list with `Enter`, so its file picker is open
+- **WHEN** the user presses `g`
+- **THEN** the picker closes and the Guide view shows
 
 #### Scenario: A chunk is found in a newer diff
 
@@ -72,6 +78,22 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 - **THEN** the Diff view shows with the file picker open
 - **WHEN** the user opens the full view, presses `g` and closes the full view
 - **THEN** the right panel shows the guide without a file picker, and `j` moves to the next chunk of the guide
+
+### Requirement: A pull request opens without a wait that the list could avoid
+
+Reading a pull request SHALL NOT block the rest of the app. When the cursor of the list rests on a row for 200 ms, its diff SHALL be read, so that opening it shows the diff at once. A row that the cursor only passes SHALL NOT be read. Opening a pull request while its diff is being read SHALL use that read.
+
+#### Scenario: The diff of the row under the cursor is read before it opens
+
+- **GIVEN** a list with pull requests 12 and 15, and the cursor on 12 for 300 ms
+- **WHEN** the user presses `Enter`
+- **THEN** the diff of 12 shows, and it was read 1 time
+
+#### Scenario: Rows that the cursor only passes are not read
+
+- **GIVEN** the same list, with the cursor on 12 for 50 ms
+- **WHEN** the user presses `ArrowDown` and waits 300 ms
+- **THEN** only the diff of 15 is read
 
 ### Requirement: The guide keys follow the reading order
 

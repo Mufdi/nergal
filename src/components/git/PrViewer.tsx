@@ -63,6 +63,7 @@ import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { diffFiles, fileLineCounts, parsePrDiff, type DiffLine, type Hunk } from "@/lib/prDiff";
+import { fetchPrDiff } from "@/lib/prDiffFetch";
 import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
 import { PrDiffRow } from "@/components/git/PrDiffRow";
 import { PrGuide } from "@/components/git/PrGuide";
@@ -237,7 +238,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     if (!opts.background) setLoading(true);
     setError(null);
     const fresh = capture();
-    invoke<string>("get_pr_diff", { workspaceId, prNumber })
+    fetchPrDiff(workspaceId, prNumber)
       .then((text) => {
         const cacheKey = `${workspaceId}:${prNumber}`;
         // Cache write stays unguarded — it's per-PR keyed and safe to apply
@@ -1107,6 +1108,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 <HintBar className="sticky bottom-0">
                   <Hint keys={["j", "k"]}>move</Hint>
                   <Hint keys="enter">pick</Hint>
+                  <Hint keys="g">guide</Hint>
                   <Hint keys="esc">close</Hint>
                 </HintBar>
               </div>

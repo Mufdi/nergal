@@ -35,6 +35,7 @@ export function prViewerKeyAction(
   if (ctx.pickerOpen) {
     if (e.code === "Escape") return "picker-close";
     if (mods) return null;
+    if (e.code === "KeyG") return !e.shiftKey && !e.repeat ? "toggle-view" : null;
     if (e.code === "Enter") return "picker-pick";
     if (ctx.fileCount === 0) return null;
     if (e.code === "KeyJ" || e.code === "ArrowDown") return "picker-next";

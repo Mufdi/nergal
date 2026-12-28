@@ -18,3 +18,18 @@
 - `previewMarkdown()` replaces `markdown()`, always on.
 - `livePreview()` goes in the mode compartment; it brings its theme.
 - `markdownLinkClicks({ openHref: openMarkdownHref, openWikilink })` replaces `obsidianWikilinkClickExtension()`. `openWikilink(note, heading, block)` resolves the vault name and calls `openObsidianHref(buildObsidianUri(...))`. The click is consumed even without a vault.
+
+## Group 12: wiring
+
+- Red: the lead reported 8 failing tests in `scratchpadPreviewWiring.test.tsx` before this block; it was not run here before the change.
+- `pnpm vitest run src/components/scratchpad src/lib/livePreview src/stores/scratchpad`: 10 files, 90 tests passed.
+- `npx vitest run`: 444 files, 3572 tests passed, no unhandled errors. `npx tsc --noEmit`: clean. `pnpm build`: passed.
+- A first full run had 2 unhandled rejections from `externalMarkdownLink.test.ts`: the change of task 11.2 made `ExternalMarkdownLink` load `stores/obsidian` through `openMarkdownHref`. The two Obsidian address functions moved to `src/lib/markdown/obsidianHref.ts`, and `obsidianMarkdown.ts` re-exports them.
+- The mode is `livePreviewAtom` in `src/stores/livePreview.ts`, and `LivePreviewToggle` takes `live` and `onToggle`, so vault notes and spec artifacts can use both.
+- `toggleMarkdownPreview` recognizes only the scratchpad panel; another editor with live preview has to be added there.
+
+## Only a walk can prove
+
+- Scroll position and selection across a mode switch, and a drag selection over hidden symbols.
+- The button: focus kept in WebKitGTK, no drag of the panel, the tooltip with the key above the panel.
+- `leader Shift+M` with the real keyboard, accents and `ñ` in styled text, up and down through headings, and every theme.

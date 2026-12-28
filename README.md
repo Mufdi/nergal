@@ -66,7 +66,7 @@ The result is a keyboard-first HUD where the agent stays in the centerpiece term
 ### Session UX
 
 - **Quake shell** — A drop-down terminal overlay (`Ctrl+}`) with per-session extra shells plus environment shells seeded by per-workspace suggestions, each remembering its own working directory across reopen. Configurable per session via launch options (agent, permission preset, startup command, env shells).
-- **Floating scratchpad** — Multi-tab notes anchored to a configurable directory. Semi-transparent floating panel that survives across sessions, with content-hash own-write tracking so the watcher does not echo.
+- **Floating scratchpad** — Multi-tab notes anchored to a configurable directory. Semi-transparent floating panel that survives across sessions, with live markdown preview. The watcher reports every change of a note, and the editor compares it with the last text it read or wrote.
 - **Activity timeline + DAG graph** — Timeline strip, event list (thinking blocks expandable inline), and an interactive DAG of tool calls for the active session.
 - **Theme system** — 13 built-in themes (v1-dark, gothic, dracula, monokai, tokyo-night, …) plus a custom theme editor with live preview.
 

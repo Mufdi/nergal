@@ -1,6 +1,6 @@
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import { showLinkNotOpened } from "./linkNotice";
-import { isObsidianHref, openObsidianHref } from "./obsidianMarkdown";
+import { isObsidianHref, openObsidianHref } from "./obsidianHref";
 
 export function openMarkdownHref(href: string): void {
   if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {

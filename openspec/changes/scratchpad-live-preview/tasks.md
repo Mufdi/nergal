@@ -81,13 +81,13 @@
 
 ## 12. Wiring: the editor and the switch
 
-- [ ] 12.1 Test (Red): "A heading shows while it is typed", "Viewing never writes", "Ctrl+click opens a wikilink". All three use the real editor of the scratchpad
-- [ ] 12.2 Mode atom, with live as the default. `src/components/scratchpad/ScratchpadEditor.tsx`: `previewMarkdown()` and `markdownLinkClicks` are always on, and only `livePreview()` goes in the mode compartment. The click handler of `src/components/scratchpad/obsidianWikilinkExtension.ts` becomes the `openWikilink` of `markdownLinkClicks`
-- [ ] 12.3 Test (Red): "The key switches the scratchpad", "The key outside the scratchpad", "An agent does not switch the scratchpad"
-- [ ] 12.4 `src/lib/markdownPreview.ts`: when `document.activeElement` is inside the scratchpad panel and no agent runs the action, switch the scratchpad mode. The focus is read live, never from focus events
-- [ ] 12.5 Test (Red): "The button switches the mode", "The mode survives a restart"
-- [ ] 12.6 Keep the mode atom in `localStorage` (an unknown value means live), `src/components/editor/LivePreviewToggle.tsx` in the `toolbar` of `src/components/scratchpad/ScratchpadPanel.tsx`, with the key in its tooltip
-- [ ] 12.7 `docs/shortcuts.md:182` and `docs/patterns.md:92`: the key also acts in the scratchpad. Line 69 of the root README: the watcher reports every change, and the editor compares it with the last text it read or wrote. No hashes of own writes
+- [x] 12.1 Test (Red): "A heading shows while it is typed", "Viewing never writes", "Ctrl+click opens a wikilink". All three use the real editor of the scratchpad
+- [x] 12.2 Mode atom, with live as the default. `src/components/scratchpad/ScratchpadEditor.tsx`: `previewMarkdown()` and `markdownLinkClicks` are always on, and only `livePreview()` goes in the mode compartment. The click handler of `src/components/scratchpad/obsidianWikilinkExtension.ts` becomes the `openWikilink` of `markdownLinkClicks`
+- [x] 12.3 Test (Red): "The key switches the scratchpad", "The key outside the scratchpad", "An agent does not switch the scratchpad"
+- [x] 12.4 `src/lib/markdownPreview.ts`: when `document.activeElement` is inside the scratchpad panel and no agent runs the action, switch the scratchpad mode. The focus is read live, never from focus events
+- [x] 12.5 Test (Red): "The button switches the mode", "The mode survives a restart"
+- [x] 12.6 Keep the mode atom in `localStorage` (an unknown value means live), `src/components/editor/LivePreviewToggle.tsx` in the `toolbar` of `src/components/scratchpad/ScratchpadPanel.tsx`, with the key in its tooltip
+- [x] 12.7 `docs/shortcuts.md:182` and `docs/patterns.md:92`: the key also acts in the scratchpad. Line 69 of the root README: the watcher reports every change, and the editor compares it with the last text it read or wrote. No hashes of own writes
 
 ## 13. Verification
 

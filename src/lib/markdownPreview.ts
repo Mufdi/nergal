@@ -1,5 +1,6 @@
 import { isAgentInitiated, focusZoneAtom } from "@/stores/shortcuts";
 import { appStore } from "@/stores/jotaiStore";
+import { toggleLivePreview } from "@/stores/livePreview";
 import { activeTabAtom, setTabSubTabAction, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 
@@ -85,6 +86,11 @@ function focusShownViewAfterRender(): void {
 }
 
 export function toggleMarkdownPreview(): boolean {
+  // Read live: an agent has no focus of its own, so it never switches the scratchpad.
+  if (!isAgentInitiated() && document.activeElement?.closest('[data-floating-panel-id="scratchpad"]')) {
+    toggleLivePreview();
+    return true;
+  }
   const tab = appStore.get(activeTabAtom);
   if (!isMarkdownTab(tab)) return false;
   setMarkdownMode(tab.id, tab.data?.subTab === "preview" ? "source" : "preview");

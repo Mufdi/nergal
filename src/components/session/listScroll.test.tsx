@@ -22,8 +22,9 @@ let scrolled: (string | null)[] = [];
 
 beforeEach(() => {
   scrolled = [];
-  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
-    scrolled.push(this.textContent);
+  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element, options) {
+    // Any other alignment moves rows that are already visible.
+    if (JSON.stringify(options) === '{"block":"nearest"}') scrolled.push(this.textContent);
   });
 });
 

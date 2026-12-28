@@ -1,8 +1,8 @@
 ## 1. The shared prompt and the diff reader
 
 - [ ] 1.1 Extract `isolated.rs` from the merged translation code (plan step 1). Refactor without a new test: the locked tests of FRI-797 stay unchanged and green
-- [ ] 1.2 Test (Red), new `src/components/git/prGuideView.test.tsx` through the viewer: "A changed line that looks like a header shows" (the Guide half passes after 4.2)
-- [ ] 1.3 Move the parser to `src/lib/prDiff.ts` and fix it (plan step 2)
+- [x] 1.2 Test (Red), new `src/components/git/prGuideView.test.tsx` through the viewer: "A changed line that looks like a header shows" (the Guide half passes after 4.2)
+- [x] 1.3 Move the parser to `src/lib/prDiff.ts` and fix it (plan step 2)
 
 ## 2. Backend: consent and reading
 
@@ -22,35 +22,35 @@
 
 ## 4. The Guide view
 
-- [ ] 4.1 Test (Red), `src/components/git/prGuideView.test.tsx`, with the Tauri boundary mocked: "The guide shows sections in reading order", "Opening the guide costs nothing", "The guide has no annotations"
-- [ ] 4.2 Write `src/lib/prGuide.ts`, `src/stores/prGuide.ts`, `PrGuide.tsx`, the view strip and the switch with `G`
-- [ ] 4.3 Test (Red), same file: "Unknown, repeated and missing chunks", "Every file is named"
-- [ ] 4.4 Complete the sorting and `Other changes`
-- [ ] 4.5 Test (Red), same file: "The keys cross sections", "The hint bar follows the view", "PR viewer shows its keys"
-- [ ] 4.6 Wire the keys, the scroll after mount and the hint bar
-- [ ] 4.7 Test (Red), same file: "Explanations pass the markdown rules", "Each refusal shows its reason", "Chunks that the model did not read are marked"
-- [ ] 4.8 Wire the explanations, the notices with `Open Settings` and the reading marks
+- [x] 4.1 Test (Red), `src/components/git/prGuideView.test.tsx`, with the Tauri boundary mocked: "The guide shows sections in reading order", "Opening the guide costs nothing", "The guide has no annotations"
+- [x] 4.2 Write `src/lib/prGuide.ts`, `src/stores/prGuide.ts`, `PrGuide.tsx`, the view strip and the switch with `G`
+- [x] 4.3 Test (Red), same file: "Unknown, repeated and missing chunks", "Every file is named"
+- [x] 4.4 Complete the sorting and `Other changes`
+- [x] 4.5 Test (Red), same file: "The keys cross sections", "The hint bar follows the view", "PR viewer shows its keys"
+- [x] 4.6 Wire the keys, the scroll after mount and the hint bar
+- [x] 4.7 Test (Red), same file: "Explanations pass the markdown rules", "Each refusal shows its reason", "Chunks that the model did not read are marked"
+- [x] 4.8 Wire the explanations, the notices with `Open Settings` and the reading marks
 
 ## 5. Between the two views
 
-- [ ] 5.1 Test (Red), `src/components/git/prGuideView.test.tsx`: "G opens the chunk in the Diff view and comes back", "A chunk is found in a newer diff", "A quoted file only changes the view"
-- [ ] 5.2 Write the lookup, and `Open in Diff`. Extra cases: the last chunk of the older diff that is no longer last; two equal chunks in one file; the Diff view failed to load while the guide shows
-- [ ] 5.3 Test (Red), same file: "A file opens in the Diff view", "The file picker opens in the Diff view", "A guide in memory costs nothing" (through the rows of the pull request list)
-- [ ] 5.4 Wire the file list of the full view, the picker rules and the mount from the list
-- [ ] 5.5 Test (Red), same file: "The end of a run leaves the focus alone", "A run does not touch the Diff view"
-- [ ] 5.6 Write the focus rule
+- [x] 5.1 Test (Red), `src/components/git/prGuideView.test.tsx`: "G opens the chunk in the Diff view and comes back", "A chunk is found in a newer diff", "A quoted file only changes the view"
+- [x] 5.2 Write the lookup, and `Open in Diff`. Extra cases: the last chunk of the older diff that is no longer last; two equal chunks in one file; the Diff view failed to load while the guide shows
+- [x] 5.3 Test (Red), same file: "A file opens in the Diff view", "The file picker opens in the Diff view", "A guide in memory costs nothing" (through the rows of the pull request list)
+- [x] 5.4 Wire the file list of the full view, the picker rules and the mount from the list
+- [x] 5.5 Test (Red), same file: "The end of a run leaves the focus alone", "A run does not touch the Diff view"
+- [x] 5.6 Write the focus rule
 
 ## 6. Head commits, memory and size
 
-- [ ] 6.1 Test (Red), `src/components/git/prGuideView.test.tsx`: "A new head marks the guide as earlier", "A failed update keeps the guide"
+- [x] 6.1 Test (Red), `src/components/git/prGuideView.test.tsx`: "A new head marks the guide as earlier", "A failed update keeps the guide"
 - [ ] 6.2 Add `head_ref_oid` to the list, and the notice with `Update guide`
-- [ ] 6.3 Test (Red), same file: "A large section starts collapsed", "A section with many chunks has pages"
-- [ ] 6.4 Add the start state of collapsed chunks and the pages
+- [x] 6.3 Test (Red), same file: "A large section starts collapsed", "A section with many chunks has pages"
+- [x] 6.4 Add the start state of collapsed chunks and the pages
 
 ## 7. Verification
 
-- [ ] 7.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
-- [ ] 7.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
+- [x] 7.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
+- [x] 7.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
 - [ ] 7.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [ ] 7.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
 - [ ] 7.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view

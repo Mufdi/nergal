@@ -40,6 +40,7 @@ export interface PrSummary {
   url: string;
   base_ref_name: string;
   head_ref_name: string;
+  head_ref_oid?: string;
   updated_at: string;
 }
 

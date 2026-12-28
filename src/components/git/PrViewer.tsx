@@ -15,7 +15,6 @@ import {
   prDiffCacheMapAtom,
   PR_DIFF_CACHE_MAX,
   PR_DIFF_TTL_MS,
-  activePrInChipMapAtom,
   prDraftMapAtom,
   prOpenBusyMapAtom,
   refreshGitInfoAtom,
@@ -26,18 +25,12 @@ import {
 import {
   activeSessionIdAtom,
   workspacesAtom,
-  type Session,
 } from "@/stores/workspace";
 import { gitInfoMapAtom, refreshPrInfoAction } from "@/stores/git";
-import { addAndActivateSessionAtom } from "@/stores/sessionActivation";
-import { rightPanelCollapsedMapAtom } from "@/stores/panelCollapse";
-import { openPanel } from "@/stores/shortcuts";
-import { useOpenSession } from "@/components/layout/useSidebarController";
-import { isZenCovering } from "@/lib/zenCover";
 import type { Tab } from "@/stores/rightPanel";
 import { toastsAtom } from "@/stores/toast";
 import { selectedConflictFileMapAtom, conflictsZenOpenAtom } from "@/stores/conflict";
-import { zenModeAtom, zenActiveZoneAtom, prZenAtom, closeZenModeAtom } from "@/stores/zenMode";
+import { zenModeAtom, zenActiveZoneAtom, prZenAtom } from "@/stores/zenMode";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ChevronUp,
@@ -58,6 +51,7 @@ import {
 } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
+import { owningSession, usePrBranchOpen } from "@/components/git/prBranchSession";
 import { confirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
 import { mergeAfterConfirm, prViewerKeyAction } from "@/lib/prViewerKeys";
@@ -215,37 +209,6 @@ interface PrViewerProps {
   defaultPickerOpen?: boolean;
 }
 
-interface LaunchFiles {
-  branch: string;
-  commit: string;
-  files: string[];
-}
-
-type PrBranchOpen = { session: Session; created: boolean } | LaunchFiles;
-
-const LAUNCH_FILES_SHOWN = 8;
-
-function launchFilesBody({ branch, files }: LaunchFiles): string {
-  const items = files.slice(0, LAUNCH_FILES_SHOWN).map((file) => `<li>${escapeHtml(file)}</li>`);
-  if (files.length > LAUNCH_FILES_SHOWN) items.push(`<li>and ${files.length - LAUNCH_FILES_SHOWN} more</li>`);
-  return [
-    `<strong>${escapeHtml(branch)}</strong> changes files that can run commands on your computer:`,
-    `<ul class="list-disc pl-4 break-all">${items.join("")}</ul>`,
-    '<p class="mt-2">Open it only if you trust these changes.</p>',
-  ].join("");
-}
-
-function confirmLaunchFiles(ask: LaunchFiles): Promise<boolean> {
-  return confirm({
-    title: "Open a session on this branch?",
-    body: launchFilesBody(ask),
-    confirmLabel: "Open session",
-    kind: "warning",
-    enterConfirms: false,
-    confirmDelayMs: 700,
-  });
-}
-
 export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOpen = false }: PrViewerProps) {
   const { hint, keys: shortcutKeys } = useShortcutHints();
   const pickerKeys = shortcutKeys("toggle-file-picker");
@@ -305,7 +268,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const draft = useAtomValue(prDraftMapAtom)[prKey];
   const opening = useAtomValue(prOpenBusyMapAtom)[prKey] ?? false;
   const refreshGitInfo = useSetAtom(refreshGitInfoAtom);
-  const openExistingSession = useOpenSession();
+  const openSessionOnBranch = usePrBranchOpen();
   const addToast = useSetAtom(toastsAtom);
   const setSelectedConflictMap = useSetAtom(selectedConflictFileMapAtom);
   const setChipModeMap = useSetAtom(gitChipModeAtom);
@@ -332,15 +295,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   /// Find the session in the workspace whose worktree branch matches the PR's
   /// head ref. Used to gate Apply with Agent (so we don't write a prompt
   /// into a session whose worktree has nothing to do with the PR).
-  const owningSessionId = useMemo<string | null>(() => {
-    const ws = workspaces.find((w) => w.id === workspaceId);
-    if (!ws) return null;
-    const owners = ws.sessions.filter((s) => gitInfoMap[s.id]?.branch === headRefName);
-    const owner =
-      owners.find((s) => s.id === activeSessionId) ??
-      [...owners].sort((a, b) => b.updated_at - a.updated_at)[0];
-    return owner?.id ?? null;
-  }, [workspaces, workspaceId, headRefName, gitInfoMap, activeSessionId]);
+  const owningSessionId = useMemo(
+    () => owningSession(workspaces, workspaceId, headRefName, gitInfoMap, activeSessionId),
+    [workspaces, workspaceId, headRefName, gitInfoMap, activeSessionId],
+  );
 
   const isOwningSessionActive = owningSessionId !== null && owningSessionId === activeSessionId;
 
@@ -557,60 +515,6 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     cancelAnnotating();
   }
 
-  function setOpening(value: boolean) {
-    appStore.set(prOpenBusyMapAtom, (prev) => ({ ...prev, [prKey]: value }));
-  }
-
-  function showPullRequestIn(session: Session, created: boolean) {
-    // Closed first, so no session is ever switched behind a full view.
-    if (isZenCovering(
-      appStore.get(zenModeAtom),
-      appStore.get(conflictsZenOpenAtom),
-      appStore.get(prZenAtom),
-    )) {
-      appStore.set(conflictsZenOpenAtom, false);
-      appStore.set(closeZenModeAtom);
-    }
-    appStore.set(activePrInChipMapAtom, (prev) => ({ ...prev, [workspaceId]: prNumber }));
-    appStore.set(gitChipModeAtom, (prev) => ({ ...prev, [session.id]: "prs" }));
-    appStore.set(rightPanelCollapsedMapAtom, (prev) => ({ ...prev, [session.id]: false }));
-    if (created) {
-      appStore.set(addAndActivateSessionAtom, session);
-    } else {
-      openExistingSession(session);
-    }
-    openPanel("git", { focus: false });
-    void refreshGitInfo(session.id);
-  }
-
-  async function openSessionOnBranch() {
-    if (appStore.get(prOpenBusyMapAtom)[prKey]) return;
-    setOpening(true);
-    try {
-      const request = { workspaceId, prNumber, activeSessionId: appStore.get(activeSessionIdAtom) };
-      let result = await invoke<PrBranchOpen>("open_pr_branch_session", request);
-      // Asked again if the branch moves while the dialog is open.
-      while ("files" in result) {
-        if (!(await confirmLaunchFiles(result))) return;
-        result = await invoke<PrBranchOpen>("open_pr_branch_session", {
-          ...request,
-          acceptedCommit: result.commit,
-        });
-      }
-      const { session, created } = result;
-      const listed = appStore.get(workspacesAtom).some((w) => w.sessions.some((s) => s.id === session.id));
-      // The backend keeps the row of a deleted session until its undo window ends.
-      if (!created && !listed) {
-        throw `Session ${session.name} is on this branch and is being deleted. Try again in a few seconds.`;
-      }
-      showPullRequestIn(session, created);
-    } catch (err) {
-      addToast({ message: "Could not open session", description: String(err), type: "error" });
-    } finally {
-      setOpening(false);
-    }
-  }
-
   function deleteAnnotation(id: string) {
     setAnnotationsMap((prev) => {
       const list = prev[annotationsKey] ?? [];
@@ -768,7 +672,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     performMergeRef.current();
   }
   requestMergeRef.current = requestMergeConfirm;
-  openSessionRef.current = openSessionOnBranch;
+  openSessionRef.current = () => openSessionOnBranch(workspaceId, prNumber);
 
   // Keyboard handling at window level, gated by `isActive` and Zen state.
   // State-based gating (no DOM focus dependency): exactly one PrViewer
@@ -1348,7 +1252,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
               render={
                 <button
                   type="button"
-                  onClick={() => void openSessionOnBranch()}
+                  onClick={() => void openSessionOnBranch(workspaceId, prNumber)}
                   disabled={opening}
                   className="flex h-6 items-center gap-1.5 rounded bg-secondary px-2 text-[10px] font-medium text-foreground/90 hover:bg-secondary/70 disabled:cursor-not-allowed disabled:opacity-50"
                 />

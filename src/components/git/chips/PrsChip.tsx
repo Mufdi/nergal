@@ -1,11 +1,23 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { chipKeysActive } from "@/lib/gitChipKeys";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { invoke } from "@/lib/tauri";
 import { open as openShell } from "@tauri-apps/plugin-shell";
 import type { PrSummary } from "@/stores/git";
-import { prsCacheMapAtom, PRS_CACHE_TTL_MS, activePrInChipMapAtom } from "@/stores/git";
+import {
+  prsCacheMapAtom,
+  PRS_CACHE_TTL_MS,
+  activePrInChipMapAtom,
+  gitInfoMapAtom,
+  prAnnotationsKey,
+  prOpenBusyMapAtom,
+  refreshGitInfoAtom,
+} from "@/stores/git";
+import { appStore } from "@/stores/jotaiStore";
+import { leaderPendingAtom } from "@/stores/leader";
+import { activeSessionIdAtom, workspacesAtom } from "@/stores/workspace";
+import { owningSession, usePrBranchOpen } from "@/components/git/prBranchSession";
 import { PrViewer } from "@/components/git/PrViewer";
 import { Kbd } from "@/components/ui/kbd";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
@@ -140,41 +152,6 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
     if (cursor >= prs.length) setCursor(Math.max(0, prs.length - 1));
   }, [cursor, prs.length]);
 
-  // Picker keyboard nav. Disabled when a PR is selected (viewer takes over).
-  useEffect(() => {
-    if (selected) return;
-    if (prs.length === 0) return;
-    if (!listenerActive) return;
-    function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      const inField = target?.tagName === "INPUT"
-        || target?.tagName === "TEXTAREA"
-        || !!target?.closest(".cm-editor")
-        || target?.getAttribute("contenteditable") === "true";
-      if (inField) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (e.code === "ArrowDown" || e.code === "KeyJ") {
-        e.preventDefault();
-        setCursor((i) => (i + 1) % prs.length);
-        return;
-      }
-      if (e.code === "ArrowUp" || e.code === "KeyK") {
-        e.preventDefault();
-        setCursor((i) => (i - 1 + prs.length) % prs.length);
-        return;
-      }
-      if (e.code === "Enter") {
-        const pr = prs[cursor];
-        if (!pr) return;
-        e.preventDefault();
-        setSelected(pr);
-        setOpenPickerOnSelect(true);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selected, prs, cursor, listenerActive]);
-
   // Backspace in viewer mode returns to picker. Captured at window level
   // because the viewer's scrollRef has tabIndex=-1 and handles its own keys.
   useEffect(() => {
@@ -252,6 +229,100 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
   }
 
   return (
+    <PrList
+      key={workspaceId}
+      workspaceId={workspaceId}
+      prs={prs}
+      cursor={cursor}
+      setCursor={setCursor}
+      listenerActive={listenerActive}
+      onSelect={(pr) => { setSelected(pr); setOpenPickerOnSelect(true); }}
+    />
+  );
+}
+
+/// A set of requested ids, never an effect on `gitInfoMapAtom`: each read
+/// writes that map, so it would read again without end.
+function useSessionBranches(workspaceId: string) {
+  const sessions = useAtomValue(workspacesAtom).find((w) => w.id === workspaceId)?.sessions;
+  const gitInfoMap = useAtomValue(gitInfoMapAtom);
+  const refreshGitInfo = useSetAtom(refreshGitInfoAtom);
+  const requested = useRef(new Set<string>());
+  const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    for (const { id } of sessions ?? []) {
+      if (requested.current.has(id)) continue;
+      requested.current.add(id);
+      void refreshGitInfo(id).finally(() => setSettled((prev) => new Set(prev).add(id)));
+    }
+  }, [sessions, refreshGitInfo]);
+
+  const waiting = (sessions ?? []).some((s) => !gitInfoMap[s.id] && !settled.has(s.id));
+  return { gitInfoMap, waiting };
+}
+
+interface PrListProps {
+  workspaceId: string;
+  prs: PrSummary[];
+  cursor: number;
+  setCursor: Dispatch<SetStateAction<number>>;
+  listenerActive: boolean;
+  onSelect: (pr: PrSummary) => void;
+}
+
+function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect }: PrListProps) {
+  const workspaces = useAtomValue(workspacesAtom);
+  const activeSessionId = useAtomValue(activeSessionIdAtom);
+  const busy = useAtomValue(prOpenBusyMapAtom);
+  const { gitInfoMap, waiting } = useSessionBranches(workspaceId);
+  const openSessionOnBranch = usePrBranchOpen();
+
+  const isOpening = (pr: PrSummary) => busy[prAnnotationsKey(workspaceId, pr.number)] ?? false;
+  const lacksSession = (pr: PrSummary) =>
+    !waiting && !owningSession(workspaces, workspaceId, pr.head_ref_name, gitInfoMap, activeSessionId);
+  const current = prs[cursor];
+  const canOpen = !!current && lacksSession(current) && !isOpening(current);
+
+  useEffect(() => {
+    if (!listenerActive) return;
+    function onKey(e: KeyboardEvent) {
+      if (document.querySelector('[data-slot="dialog-content"]')) return;
+      const target = e.target as HTMLElement | null;
+      const inField = target?.tagName === "INPUT"
+        || target?.tagName === "TEXTAREA"
+        || !!target?.closest(".cm-editor")
+        || target?.getAttribute("contenteditable") === "true";
+      if (inField) return;
+      if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.code === "ArrowDown" || e.code === "KeyJ") {
+        e.preventDefault();
+        setCursor((i) => (i + 1) % prs.length);
+        return;
+      }
+      if (e.code === "ArrowUp" || e.code === "KeyK") {
+        e.preventDefault();
+        setCursor((i) => (i - 1 + prs.length) % prs.length);
+        return;
+      }
+      if (e.code === "KeyO") {
+        if (e.repeat || !canOpen) return;
+        e.preventDefault();
+        void openSessionOnBranch(workspaceId, current.number);
+        return;
+      }
+      if (e.code === "Enter") {
+        if (!current) return;
+        e.preventDefault();
+        onSelect(current);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listenerActive, prs.length, current, canOpen, workspaceId, setCursor, onSelect, openSessionOnBranch]);
+
+  return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-3 py-1">
         <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -266,7 +337,7 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
             <button
               key={pr.number}
               onMouseEnter={() => setCursor(i)}
-              onClick={() => { setSelected(pr); setOpenPickerOnSelect(true); }}
+              onClick={() => onSelect(pr)}
               ref={(el) => { if (el && isCursor) el.scrollIntoView({ block: "nearest" }); }}
               className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors border-l-2 ${
                 isCursor
@@ -289,6 +360,11 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
               <span className="shrink-0 font-mono text-[9px] text-muted-foreground/60">
                 {pr.head_ref_name} → {pr.base_ref_name}
               </span>
+              {(isOpening(pr) || lacksSession(pr)) && (
+                <span className="shrink-0 rounded bg-secondary px-1.5 text-[9px] text-muted-foreground">
+                  {isOpening(pr) ? "Opening…" : "No session"}
+                </span>
+              )}
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -314,6 +390,7 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
       <HintBar>
         <Hint keys={["arrowup", "arrowdown", "j", "k"]}>move</Hint>
         <Hint keys="enter">open</Hint>
+        {canOpen && <Hint keys="o">open session</Hint>}
         <Hint keys="backspace">back</Hint>
       </HintBar>
     </div>

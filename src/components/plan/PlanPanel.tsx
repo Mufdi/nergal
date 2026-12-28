@@ -10,7 +10,7 @@ import { invoke } from "@/lib/tauri";
 import { confirm } from "@/lib/confirm";
 import { AnnotatableMarkdownView } from "./AnnotatableMarkdownView";
 import { MarkdownView } from "./MarkdownView";
-import { TranslateButton, TranslationNotice } from "./TranslationControls";
+import { TRANSLATED_REASON, TranslateButton, TranslationNotice } from "./TranslationControls";
 import { SHOW_ANNOTATION_EVENT, scrollToAnnotation } from "./AnnotationsDrawer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
@@ -332,17 +332,22 @@ export function PlanPanel({ path }: PlanPanelProps) {
   return (
     <div className="flex h-full flex-col">
       {/* Header: annotation toggle + review actions */}
-      <div className="flex h-8 shrink-0 items-center border-b border-border/50 px-2">
+      <div className="flex min-h-8 shrink-0 items-center border-b border-border/50 px-2 py-1">
         <TooltipProvider delay={0}>
-        <div className="flex flex-1 items-center justify-end gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
           <TranslateButton view={translationView} />
           {canAnnotate && (
             <Tooltip>
-              <TooltipTrigger>
+              {/* The wrapper takes the hover: a disabled button gets none. */}
+              <TooltipTrigger render={<span className="flex" />}>
                 <button
+                  type="button"
                   onClick={() => setAnnotationMode((prev) => !prev)}
                   disabled={!!translation}
-                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  aria-label="Annotate"
+                  aria-pressed={annotationMode}
+                  aria-description={translation ? TRANSLATED_REASON : undefined}
+                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                     annotationMode
                       ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -352,7 +357,9 @@ export function PlanPanel({ path }: PlanPanelProps) {
                   {annotationMode && <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>}
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">{withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">
+                {translation ? TRANSLATED_REASON : withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
+              </TooltipContent>
             </Tooltip>
           )}
 

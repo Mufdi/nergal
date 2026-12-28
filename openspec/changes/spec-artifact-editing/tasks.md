@@ -61,6 +61,6 @@
 
 - [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 8.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 8.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
-- [ ] 8.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes
+- [x] 8.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
+- [x] 8.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes
 - [x] 8.5 `/frontend-review` on the spec panel

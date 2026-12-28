@@ -14,7 +14,11 @@ export function acceptWrites(write: (cmd: string, content: string, args: Record<
   };
 }
 
-export function restoreBackend(): void {
+/// Waits for the autosave first: text left unsaved is held, and the next test would get it.
+export async function restoreBackend(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
   backend.invoke = invoke;
 }
 

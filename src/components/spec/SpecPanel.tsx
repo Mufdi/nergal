@@ -35,7 +35,7 @@ import { toastsAtom } from "@/stores/toast";
 import { confirm } from "@/lib/confirm";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownView";
-import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { TRANSLATED_REASON, TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
@@ -81,7 +81,6 @@ function formatDate(dateStr: string): string {
 }
 
 const UNSENT_REASON = "Send or clear the annotations to edit.";
-const TRANSLATED_REASON = "Show the original to annotate.";
 const TOOLBAR_BUTTON =
   "flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring";
 const UNREAD: DocViewState = { record: null, loadError: null, gone: false };

@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
 import { blockHistoryButtons } from "@/lib/historyButtons";
 import { applyCachedTheme } from "@/lib/themes";
+import { installEditorSelectionGuard } from "@/lib/editorSelectionGuard";
 import { installToastKeyGuard } from "@/lib/toastKeyGuard";
 import { installMarkdownLinkKeys } from "@/lib/markdownLinkKeys";
 import "./styles/globals.css";
@@ -20,6 +21,7 @@ document.documentElement.classList.remove("dark");
 // re-apply if it diverges from the cache.
 applyCachedTheme();
 installToastKeyGuard();
+installEditorSelectionGuard();
 installMarkdownLinkKeys();
 blockHistoryButtons();
 

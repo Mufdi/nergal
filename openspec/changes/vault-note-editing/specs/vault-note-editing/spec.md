@@ -201,6 +201,16 @@ Leaving a note SHALL save it. A closed tab whose text cannot be saved SHALL keep
 - **WHEN** the user quits
 - **THEN** the file holds `theirs`, and a recovery copy of that path holds `mine`
 
+### Requirement: Keys go only to the focused surface
+
+When the focus leaves a text editor of the app for another element, the keys SHALL change no text of that editor, whatever the last click was on.
+
+#### Scenario: Keys never reach an editor that lost the focus
+
+- **GIVEN** the user pressed the `Edit` button with the mouse and typed one letter
+- **WHEN** the user opens the file picker with its shortcut and types `abc`
+- **THEN** the text of the editor and the file do not change
+
 ### Requirement: What can be edited in the vault
 
 The system SHALL edit only files with the extension `.md` whose real location is inside the vault configured for the workspace. A save SHALL NOT create a folder. Issue notes, `FRI-<number>.md` in a folder named `Linear`, SHALL be read-only in this view. A note whose line endings are mixed SHALL be read-only in this view. When a note is read-only, the `Edit` button SHALL be disabled and SHALL give the reason, and the key SHALL show that reason in a message. A note that could not be read SHALL NOT be editable.

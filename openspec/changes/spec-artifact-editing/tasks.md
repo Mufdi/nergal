@@ -55,7 +55,7 @@
 - [x] 9.2 Keep the focus in the panel across artifacts and when the comment box closes; the panel leaves the keys of a text field and a Backspace of the drawer
 - [x] 9.3 Test (Red): "Annotate says why it is off during a translation"
 - [x] 9.4 `aria-disabled` reason of the annotate button and message of its key
-- [ ] 9.5 Screenshot check (copy, labels and classes): spec panel header and toolbar (names, sizes, focus rings, contrast, wrapping, name tooltip) against `docs/design.md`
+- [x] 9.5 Screenshot check (copy, labels and classes): spec panel header and toolbar (names, sizes, focus rings, contrast, wrapping, name tooltip) against `docs/design.md`
 
 ## 8. Verification
 

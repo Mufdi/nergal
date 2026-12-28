@@ -449,6 +449,10 @@ Contract:
 **Exception: text inside a CodeMirror editor.** A live preview link carries its
 address in `title`, because a decoration cannot hold a React tooltip.
 
+**Keys follow the DOM selection in WebKit, not the focus.** `src/lib/editorSelectionGuard.ts`
+clears the selection of a CodeMirror editor when the focus leaves it, so an overlay
+or the terminal does not type into the text behind it.
+
 **Tab inside an editor indents.** To reach the buttons of a save notice with the
 keyboard, press `Ctrl+M` (CodeMirror's tab focus mode), then `Shift+Tab`. The
 button group of the notice keeps native `Tab`, so a second `Shift+Tab` goes from

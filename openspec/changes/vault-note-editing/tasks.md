@@ -69,7 +69,7 @@
 - [x] 11.2 Fence the frontmatter in the reading view and for the translation; native `Tab` in the save notice and a way into it from the reading view
 - [x] 11.3 Test (Red): "The editor opens where the reader was", "The reading view keeps its position"
 - [x] 11.4 The first Edit opens at the first visible block; the reading view keeps its scroll; a notice does not move the text
-- [ ] 11.5 Screenshot check (copy, labels and classes): header of the note view (names, sizes, focus rings, wrapping, name tooltip) against `docs/design.md`
+- [x] 11.5 Screenshot check (copy, labels and classes): header of the note view (names, sizes, focus rings, wrapping, name tooltip) against `docs/design.md`
 
 ## 12. Walk fixes
 
@@ -78,12 +78,15 @@
 
 - [x] 12.3 `@codemirror/view` 6.44.5: 6.44.4 has an endless loop when a key is typed with the cursor line off screen (FRI-833, walk finding). No unit test: the test DOM has no rendered viewport. Checked in 12.5
 - [x] 12.4 `src/components/editor/SavedDocView.tsx`: focus through the editor, which puts its selection back; the raw element made WebKit scroll to the top
-- [ ] 12.5 Walk with a memory limit: `Keep mine` and `Load disk version` by keyboard in a long note, and a key typed after scrolling away from the cursor in a note, a file and the scratchpad
+- [x] 12.5 Test (Red), new `src/lib/editorSelectionGuard.test.ts`: "Keys never reach an editor that lost the focus" (walk finding: the keys of the file picker went into the spec behind it)
+- [x] 12.6 `src/lib/editorSelectionGuard.ts`, installed in `src/main.tsx`: an editor that loses the focus loses the DOM selection
+- [ ] 12.7 Walk of 12.6: the file picker over a spec, a note and a file after `Edit` with the mouse, and the terminal after a click on a panel button
+- [x] 12.8 Walk with a memory limit: `Keep mine` and `Load disk version` by keyboard in a long note, and a key typed after scrolling away from the cursor in a note, a file and the scratchpad
 
 ## 10. Verification
 
-- [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
+- [x] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 10.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 10.3 Walk in an isolated profile with a temporary vault: edit a note, change the file from a terminal with and without unsaved text, delete it, close the tab in conflict and quit in conflict
-- [ ] 10.4 Walk in WebKitGTK: focus after the key and the button, text scale of the panel, header at the smallest panel width, both themes
+- [x] 10.3 Walk in an isolated profile with a temporary vault: edit a note, change the file from a terminal with and without unsaved text, delete it, close the tab in conflict and quit in conflict
+- [x] 10.4 Walk in WebKitGTK: focus after the key and the button, text scale of the panel, header at the smallest panel width, both themes
 - [x] 10.5 `/frontend-review` on the note view

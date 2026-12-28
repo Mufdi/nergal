@@ -119,7 +119,7 @@ In the reading view, `Edit` SHALL be disabled while the artifact has loaded anno
 
 ### Requirement: Unsaved text of an artifact survives every way out
 
-Leaving an artifact SHALL save it, as `vault-note-editing` defines for a note. The unsaved text SHALL belong to the session of the panel. Before that session is deleted or its worktree is removed, the system SHALL try the save for up to 2 seconds. It SHALL keep a recovery copy of the text that was not saved before the session goes, and SHALL say so.
+Leaving an artifact SHALL save it, as `vault-note-editing` defines for a note. The unsaved text SHALL belong to the session of the panel. Before that session is deleted or its worktree is removed, the system SHALL try the save for up to 2 seconds. It SHALL keep one recovery copy of the text that was not saved before the session goes, and SHALL say so. While an artifact has unsaved text, the panel SHALL offer it, also when its change was archived or its file was deleted.
 
 #### Scenario: Switching sessions saves the artifact
 
@@ -144,3 +144,22 @@ Leaving an artifact SHALL save it, as `vault-note-editing` defines for a note. T
 - **GIVEN** `mine` in the editor of `plan.md`, and `agent` in the file
 - **WHEN** the user quits
 - **THEN** the file holds `agent`, and a recovery copy of that path holds `mine`
+
+#### Scenario: Coming back to an artifact of an archived change
+
+- **GIVEN** `mine` unsaved in `proposal.md` of the change `demo`, which an agent moved to the archive
+- **WHEN** the user switches to session B and back
+- **THEN** the panel shows `mine` in the editor with `Keep mine` and `Discard file`, and not `File not found`
+- **AND** after `Discard file` it shows `File not found`
+
+#### Scenario: Coming back to a deleted artifact
+
+- **GIVEN** `mine` unsaved in `plan.md`, which an agent deleted, and the change is still active
+- **WHEN** the user opens another panel tab and comes back
+- **THEN** the Plan tab is still offered, and it shows `mine` and the choice
+
+#### Scenario: One copy when an exit starts during a delete
+
+- **GIVEN** session A with `mine` in the editor of `plan.md` and `agent` in the file, and A is being deleted
+- **WHEN** the application quits before the recovery copy ends
+- **THEN** exactly one recovery copy of that path holds `mine`

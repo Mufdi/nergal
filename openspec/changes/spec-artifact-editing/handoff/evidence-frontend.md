@@ -32,3 +32,10 @@ The locked tests were not edited. The tab tests of the panel, the vault note tes
 - `loaded` is `null` while the editor shows, else the text of the document store. Tests: `specArtifactTranslation.test.tsx` and `vaultNoteTranslation.test.tsx`; the "never takes the text of the editor" case of each fails when `!editing` is removed from `loaded`.
 - The plan scroll area carries `data-focus-fallback`, which the link keys skip. Without it the focus fallback of the translation took the place of the panel as the view, and the locked scenario "Escape returns to the view" failed.
 - After the merge: `npx tsc --noEmit` clean, `npx vitest run` 477 files and 3776 tests passed, `pnpm build` built.
+
+## Review round 1 (group 7)
+
+- `heldArtifactsAtom` of `savedDocs.ts` names the artifacts with unsaved text. `SpecPanel` adds them to what the change list says (`heldChange.ts`), and `SpecListView` lists a change that the backend no longer has while it holds text.
+- A tab offered for held text stays while the panel is mounted, so a save that lands does not take it away.
+- The exit waits for the running prune copies, skips dropped documents, and a prune copy marks the text as copied.
+- `npx tsc --noEmit` clean, `npx vitest run` 478 files and 3784 tests passed, `pnpm build` built.

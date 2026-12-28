@@ -96,3 +96,43 @@ describe("A session that goes while the app quits", () => {
     expect(w.copies.map((copy) => copy.content)).toEqual(["one mine"]);
   });
 });
+
+describe("An archived change with a spec file that holds unsaved text", () => {
+  it("is offered again with that file", async () => {
+    world = await launch({ "demo/proposal.md": "# Why", "demo/specs/alpha/spec.md": "old" });
+    await world.openChange("demo");
+    await world.choose("Specs");
+    await world.press(/alpha/);
+    await world.tick(50);
+    await world.edit();
+    await world.type(" mine");
+    world.archive("demo", "2026-01-02-demo");
+    await world.tick(1000);
+
+    await world.openChange("other");
+    await world.openChange("demo");
+    await world.press(/alpha/);
+    await world.tick(50);
+
+    expect(world.text()).toBe("old mine");
+    expect(world.hasButton("Keep mine")).toBe(true);
+  });
+});
+
+describe("The list of changes", () => {
+  it("offers a change that the backend lost while it holds unsaved text", async () => {
+    world = await launch({ "demo/proposal.md": "old" });
+    await world.openChange("demo");
+    await world.edit();
+    await world.type(" mine");
+    world.archive("demo", "2026-01-02-demo");
+    await world.tick(1000);
+    const { SpecListView } = await import("@/components/panel/SpecListView");
+    const { createElement } = await import("react");
+    const list = world.mount(createElement(SpecListView));
+    await world.tick(50);
+
+    const names = () => [...list.container.querySelectorAll("[data-nav-item]")].map((item) => item.textContent);
+    expect(names()).toContain("demo");
+  });
+});

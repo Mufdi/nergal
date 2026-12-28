@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { heldPaths, withHeld } from "@/components/spec/heldChange";
 import { EditToggle } from "@/components/editor/EditToggle";
 import { LivePreviewToggle } from "@/components/editor/LivePreviewToggle";
 import { SavedDocView } from "@/components/editor/SavedDocView";
 import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
 import { TOGGLE_DOC_EDIT_EVENT } from "@/lib/markdownPreview";
 import { livePreviewAtom, toggleLivePreview } from "@/stores/livePreview";
-import { attachDoc, specDocKey, specDocSource, type DocViewState } from "@/stores/savedDocs";
+import { attachDoc, heldArtifactsAtom, specDocKey, specDocSource, type DocViewState } from "@/stores/savedDocs";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -112,8 +113,16 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const contentRef = useRef<HTMLDivElement>(null);
   const panelTabs = useAtomValue(activeTabsAtom);
   const setTabSubTab = useSetAtom(setTabSubTabAction);
-  const [change, setChange] = useState<OpenSpecChange | null>(null);
+  const [listed, setListed] = useState<OpenSpecChange | null>(null);
   const [listSettled, setListSettled] = useState(false);
+  const held = heldPaths(useAtomValue(heldArtifactsAtom), sessionId, changeName);
+  // Offered for as long as the panel lives: a save that lands must not take the tab away.
+  const [offered, setOffered] = useState<string[]>([]);
+  if (held.some((path) => !offered.includes(path))) setOffered([...new Set([...offered, ...held])]);
+  const change = useMemo(
+    () => (listSettled ? withHeld(listed, changeName, offered) : null),
+    [listSettled, listed, changeName, offered],
+  );
   const tabKeys = change?.tabs ?? [];
   const chosenTab = singleSpec
     ? (panelTabs.find((t) => t.id === tabId)?.data?.subTab as string | undefined)
@@ -154,8 +163,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   useEffect(() => {
     invoke<OpenSpecChange[]>("list_openspec_changes", { sessionId })
-      .then((changes) => setChange(changes.find((c) => c.name === changeName) ?? null))
-      .catch(() => setChange(null))
+      .then((changes) => setListed(changes.find((c) => c.name === changeName) ?? null))
+      .catch(() => setListed(null))
       .finally(() => setListSettled(true));
   }, [changeName, sessionId]);
 

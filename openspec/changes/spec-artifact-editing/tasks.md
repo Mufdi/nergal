@@ -42,10 +42,17 @@
 - [x] 6.1 If the translation change is merged: `loaded: null` while the editor shows, with a test. If not, write this task in the handoff of that change
 - [x] 6.2 `docs/shortcuts.md` and `docs/patterns.md`: the key also switches an artifact between reading and editing
 
-## 7. Verification
+## 7. Review fixes, round 1
 
-- [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
-- [x] 7.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 7.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
-- [ ] 7.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes
-- [ ] 7.5 `/frontend-review` on the spec panel
+- [x] 7.1 Test (Red): "Coming back to an artifact of an archived change", "Coming back to a deleted artifact"
+- [x] 7.2 The panel offers the documents of the store with unsaved text, whatever the change list says (`src/components/spec/SpecPanel.tsx`, `src/stores/savedDocs.ts`)
+- [x] 7.3 Test (Red): "One copy when an exit starts during a delete"
+- [x] 7.4 `src/stores/savedDocs.ts`: the exit waits for the running copies before it chooses what to copy, and skips dropped documents, as `src/stores/fileAutosave.ts` does
+
+## 8. Verification
+
+- [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
+- [x] 8.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
+- [ ] 8.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
+- [ ] 8.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes
+- [ ] 8.5 `/frontend-review` on the spec panel

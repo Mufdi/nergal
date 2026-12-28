@@ -41,9 +41,12 @@ export async function copyForExit<T extends HeldText>(
   targets: T[],
   place: (held: T) => { sessionId: string; path: string },
   scope: string,
+  /// `running`: the copies of a removal under way, waited for so that one text gets one copy.
+  prune?: { running: Iterable<Promise<void>>; isHeld: (held: T) => boolean },
 ): Promise<void> {
-  await saveWithinLimit(targets);
-  const copies = targets.filter(needsExitCopy).map(async (held) => {
+  await Promise.all([saveWithinLimit(targets), ...(prune?.running ?? [])]);
+  const live = prune ? targets.filter(prune.isHeld) : targets;
+  const copies = live.filter(needsExitCopy).map(async (held) => {
     const record = held.saved.record!;
     await writeRecoveryCopy({ ...place(held), content: diskContent(record) }, false);
     held.exitCopy = record.text;
@@ -65,11 +68,14 @@ export async function copyForPrune<T extends HeldText>(
   const lost: [string, RecoveryItem][] = [];
   await Promise.all(
     targets.filter(needsExitCopy).map(async (held) => {
-      const item = { ...place(held), content: diskContent(held.saved.record!) };
+      const { record } = held.saved;
+      const item = { ...place(held), content: diskContent(record!) };
       // A toast would die with the app; an unannounced copy is shown by the next launch.
       const announced = !exiting();
       try {
         await writeRecoveryCopy(item, announced);
+        // An exit that waited for this copy may run before the document is dropped.
+        held.exitCopy = record!.text;
         dropFailedCopy(failedKey(held));
         if (announced) saved.push(item.path);
       } catch (err) {

@@ -1,7 +1,9 @@
 import { invoke } from "@/lib/tauri";
 import { createSavedText, type SavedText } from "@/lib/savedText";
 import { isPending, type SaveOutcome, type SaveWrite, type TextRecord } from "@/lib/fileAutosaveRules";
+import { atom } from "jotai";
 import { registerNoteWork } from "@/lib/fileWork";
+import { appStore } from "./jotaiStore";
 import { noteName } from "./obsidian";
 import { onSessionPruned } from "./sessionScope";
 import {
@@ -44,6 +46,7 @@ export interface DocSource {
   key: string;
   /// Session whose removal ends the document, `null` for a file that belongs to none.
   owner: string | null;
+  artifact?: { changeName: string; artifactPath: string };
   name: string;
   subject: "note" | "file";
   recoveryPath: string;
@@ -76,6 +79,7 @@ export function specDocSource(sessionId: string, changeName: string, artifactPat
   return {
     key: specDocKey(sessionId, changeName, artifactPath),
     owner: sessionId,
+    artifact: { changeName, artifactPath },
     name: `${changeName}/${artifactPath}`,
     subject: "file",
     // With an openspec folder outside the repository the path is only a label.
@@ -98,6 +102,23 @@ interface Doc extends HeldText {
 
 const docs = new Map<string, Doc>();
 
+export interface HeldArtifact {
+  sessionId: string;
+  changeName: string;
+  artifactPath: string;
+}
+
+export const heldArtifactsAtom = atom<HeldArtifact[]>([]);
+
+function refreshHeld(): void {
+  const next = [...docs.values()].flatMap(({ source, saved }) =>
+    source.owner !== null && source.artifact && saved.record && isPending(saved.record)
+      ? [{ sessionId: source.owner, ...source.artifact }]
+      : [],
+  );
+  if (JSON.stringify(next) !== JSON.stringify(appStore.get(heldArtifactsAtom))) appStore.set(heldArtifactsAtom, next);
+}
+
 const toastId = (key: string) => `saved-doc-${key}`;
 const failedCopyKey = (doc: Doc) => `doc:${doc.source.key}`;
 const isHeld = (doc: Doc) => docs.get(doc.source.key) === doc;
@@ -110,6 +131,7 @@ function viewState(doc: Doc): DocViewState {
 
 function publish(doc: Doc): void {
   if (!isHeld(doc)) return;
+  refreshHeld();
   const state = viewState(doc);
   for (const listener of doc.listeners) listener(state);
   const { key, name, subject } = doc.source;
@@ -129,6 +151,7 @@ function drop(doc: Doc): void {
   doc.saved.drop();
   clearUnseenToast(doc, toastId(doc.source.key));
   docs.delete(doc.source.key);
+  refreshHeld();
 }
 
 function dropIfIdle(doc: Doc): void {
@@ -283,8 +306,7 @@ function flushForExit(): Promise<void> | null {
   exitRunning = true;
   const targets = [...docs.values()].filter(needsExitCopy);
   if (targets.length === 0 && copiesInFlight.size === 0) return null;
-  exiting = Promise.all([copyForExit(targets, recoveryPlace, "saved document"), ...copiesInFlight])
-    .then(() => {})
+  exiting = copyForExit(targets, recoveryPlace, "saved document", { running: copiesInFlight, isHeld })
     .catch((err: unknown) => console.error("[savedDocs] exit flush failed:", err))
     .finally(() => {
       exiting = null;

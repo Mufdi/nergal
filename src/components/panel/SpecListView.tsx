@@ -3,6 +3,8 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { invoke, subscribe } from "@/lib/tauri";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { activeSessionIdAtom } from "@/stores/workspace";
+import { heldPaths, withHeld } from "@/components/spec/heldChange";
+import { heldArtifactsAtom } from "@/stores/savedDocs";
 import { openTabAction } from "@/stores/rightPanel";
 import { ClipboardList, Archive, ChevronRight, ChevronDown, BookOpen } from "lucide-react";
 
@@ -22,7 +24,8 @@ interface OpenSpecChange {
 export function SpecListView() {
   const sessionId = useAtomValue(activeSessionIdAtom);
   const openTab = useSetAtom(openTabAction);
-  const [changes, setChanges] = useState<OpenSpecChange[]>([]);
+  const held = useAtomValue(heldArtifactsAtom);
+  const [listed, setChanges] = useState<OpenSpecChange[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(() => {
@@ -71,6 +74,11 @@ export function SpecListView() {
       </div>
     );
   }
+
+  const lost = [...new Set(held.filter((h) => h.sessionId === sessionId).map((h) => h.changeName))]
+    .filter((name) => !listed.some((change) => change.name === name))
+    .map((name) => withHeld(null, name, heldPaths(held, sessionId ?? "", name)) as OpenSpecChange);
+  const changes = [...listed, ...lost];
 
   if (changes.length === 0) {
     return (

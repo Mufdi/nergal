@@ -8,6 +8,8 @@ import { withHint } from "@/lib/shortcutHint";
 import { settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
 import type { TranslationError } from "@/stores/markdownTranslation";
 
+export const TRANSLATED_REASON = "Show the original to annotate.";
+
 export function TranslateButton({ view }: { view: TranslationView }) {
   const { hint } = useShortcutHints();
   if (!view.available) return null;

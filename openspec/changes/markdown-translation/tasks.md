@@ -57,10 +57,14 @@
 - [x] 7.5 Test (Red), new `src/components/plan/translationDrawer.test.tsx`: "The annotation list leads back to the original"
 - [x] 7.6 `src/components/plan/PlanPanel.tsx`: the annotation list returns to the original before it scrolls
 
-## 8. Verification
+## 8. Walk fixes
 
-- [x] 8.1 `npx tsc --noEmit` and `npx vitest run`
-- [x] 8.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 8.3 Manual, isolated profile, summaries on with Claude Code: translate a real plan of about 10 KB. Tables, code and links look like the original and the Spanish is neutral
-- [ ] 8.4 Manual: cancel a run. The `claude` process is gone from the process list
-- [ ] 8.5 Manual: the button and the notice fit in a narrow right panel in all four views
+- [x] 8.1 `src/components/plan/PlanPanel.tsx`: the header wraps, so `Revise` shows at the smallest panel width, and the disabled annotate button says why. Classes and copy only, checked on a screenshot in 9.5
+
+## 9. Verification
+
+- [x] 9.1 `npx tsc --noEmit` and `npx vitest run`
+- [x] 9.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 9.3 Manual, isolated profile, summaries on with Claude Code: translate a real plan of about 10 KB. Tables, code and links look like the original and the Spanish is neutral
+- [x] 9.4 Manual: cancel a run. The `claude` process is gone from the process list
+- [ ] 9.5 Manual: the button and the notice fit in a narrow right panel in all four views

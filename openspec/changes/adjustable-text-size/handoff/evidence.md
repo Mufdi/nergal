@@ -74,3 +74,17 @@ Commands and results:
 ## Walk
 
 7.3: US layout in the isolated profile (2026-12-26); the user confirmed the chords on their own keyboard on the installed build (2026-12-27). 7.4 stays open: the computed sizes of the commit box and a small button were not measured.
+
+## Gates (work-gates.sh)
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | SKIP | no critical risk, auth/session/crypto/config path, env read, raw SQL or outbound fetch in the diff |
+| 2. Red locks | PASS | 13 locked file(s), 0 edited by a later change |
+
+Walk (task 7.4): Git panel at 100 and 150 seen in the GUI sandbox, nothing clipped.

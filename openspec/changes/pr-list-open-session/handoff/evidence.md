@@ -62,3 +62,17 @@ Locked test unchanged: `git hash-object src/components/git/prListOpenSession.tes
 ```
 
 `npx tsc --noEmit`: no output, no type errors. Locked tests unchanged.
+
+## Gates (work-gates.sh)
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | REQUIRED | risk_tier critical — run the security reviewer and gate 4 (insecure-defaults) |
+| 2. Red locks | PASS | 2 locked file(s), 0 edited by a later change |
+
+Walk (tasks 4.1, 4.2): seen in the GUI sandbox with three pull requests of a fake GitHub CLI.

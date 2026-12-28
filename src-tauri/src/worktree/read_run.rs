@@ -32,6 +32,12 @@ impl Git {
         self
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
+        self.0.env(key, value);
+        self
+    }
+
     pub fn output(&mut self) -> std::io::Result<Output> {
         output_of(&mut self.0)
     }

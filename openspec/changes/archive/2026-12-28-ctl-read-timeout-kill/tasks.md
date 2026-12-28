@@ -35,4 +35,4 @@ Tests go in `src-tauri/src/ctl/commands/blocking_kill_tests.rs` (`cfg(all(test, 
 
 - [x] 7.1 Full Rust suite (`wtcargo.sh ctl-timeout full-test`), with `blocking_tests.rs` unchanged and `worktree_env_tests.rs` green (only one assertion message changed)
 - [x] 7.2 `cargo clippy -- -D warnings` through `wtcargo.sh`, `rtk proxy cargo fmt --check`, `npx tsc --noEmit`
-- [ ] 7.3 CI `windows-check` and `macos-cross-check` pass on the PR
+- [x] 7.3 CI `windows-check` and `macos-cross-check` pass on the PR

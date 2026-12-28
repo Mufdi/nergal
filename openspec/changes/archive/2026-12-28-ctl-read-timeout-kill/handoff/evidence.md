@@ -46,3 +46,7 @@ Base: `9ba05e3a`. Nothing committed.
 - Ruling: `worktree_env_tests.rs` changed one assertion message, because `run_bounded` no longer exists. The assertion itself is the same.
 - After the fixes: `clippy --all-targets -- -D warnings` clean, full Rust suite 5078 passed, 0 failed, 6 ignored, `tsc --noEmit` clean.
 - Open: 7.3, CI on the pull request.
+
+## CI
+
+`macos-cross-check` and `windows-check` are green on `main` at 0d789fef (2026-12-28).

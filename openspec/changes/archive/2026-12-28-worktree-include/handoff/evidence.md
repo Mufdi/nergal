@@ -87,6 +87,10 @@ A sonnet agent checked the 12 fixes: 11 closed, security finding 2 partly. All f
 
 - `clippy --all-targets -- -D warnings` clean; full Rust suite 5132 passed (5129 + 3 in the other binaries), 0 failed, 6 ignored.
 - Gate 4 (insecure defaults): PASS, by the security reviewer.
-- Open: 9.4 (CI) and 9.5 (walk).
+- 9.4 (CI): see "CI" below. 9.5 (walk): done.
 
 Gate 6b hits: three are `Iterator::skip`; the two `too_many_arguments` allowances are on the blocking halves of two Tauri commands, which keep the parameters of the command. Gate 5 warnings are the same as on the base.
+
+## CI
+
+`macos-cross-check` and `windows-check` are green on `main` at 0d789fef (2026-12-28).

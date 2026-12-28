@@ -3031,14 +3031,30 @@ pub fn terminal_paste(
     state: State<'_, PtyManager>,
     session_id: String,
     text: String,
+    require_bracketed: Option<bool>,
 ) -> Result<(), String> {
-    terminal_paste_inner(&state, &session_id, &text)
+    paste_user_text(
+        &state,
+        &session_id,
+        &text,
+        require_bracketed.unwrap_or(false),
+    )
 }
 
+#[cfg(test)]
 pub fn terminal_paste_inner(
     state: &PtyManager,
     session_id: &str,
     text: &str,
+) -> Result<(), String> {
+    paste_user_text(state, session_id, text, false)
+}
+
+fn paste_user_text(
+    state: &PtyManager,
+    session_id: &str,
+    text: &str,
+    require_bracketed: bool,
 ) -> Result<(), String> {
     let pty_id = {
         let session_ptys = state.session_ptys.lock().map_err(|e| e.to_string())?;
@@ -3060,7 +3076,7 @@ pub fn terminal_paste_inner(
     let (bracketed, cursor_col, payload) = (
         s.bracketed_paste_enabled(),
         s.cursor_col(),
-        user_paste_payload(&s, text),
+        require_bracketed_payload(&s, text, require_bracketed)?,
     );
     let snapped = !payload.is_empty() && snap_to_live_bottom(&mut s);
     drop(s);
@@ -3130,6 +3146,17 @@ fn encode_user_paste(text: &str, bracketed: bool) -> String {
 
 fn user_paste_payload(session: &TerminalSession, text: &str) -> String {
     encode_user_paste(text, session.bracketed_paste_enabled())
+}
+
+fn require_bracketed_payload(
+    session: &TerminalSession,
+    text: &str,
+    require_bracketed: bool,
+) -> Result<String, String> {
+    if require_bracketed && !session.bracketed_paste_enabled() {
+        return Err("bracketed paste is off".to_string());
+    }
+    Ok(user_paste_payload(session, text))
 }
 
 /// A plain multi-line paste runs its lines as typed Enters, so the prompt

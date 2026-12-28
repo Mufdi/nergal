@@ -28,6 +28,10 @@ import { configLoadedAtom } from "@/stores/config";
 import { readingTerminalAtom } from "@/stores/readingMode";
 import { terminalFontSizeAtom } from "@/stores/textSizeAtoms";
 import { toastsAtom } from "@/stores/toast";
+import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
+import { planReviewStatusMapAtom } from "@/stores/plan";
+import { programStatusMapAtom } from "@/stores/programStatus";
+import { quoteRoute } from "./quoteSelection";
 import { FREE_SHELL_OWNER, freeShellKey, freeShellSpawnArgs, isShellAssigned } from "@/lib/shellPane";
 import { imageLayers } from "./imageLayers";
 
@@ -153,6 +157,7 @@ interface Entry {
   // unrelated content.
   selectionVisible: boolean;
   isDragging: boolean;
+  quoteArmed: boolean;
   wrapped: boolean[];
   linkHover: LinkHover | null;
   lastPointer: { cell: CellCoord; ctrl: boolean } | null;
@@ -277,6 +282,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("blur", () => {
     for (const entry of entries.values()) {
       entry.auxHeld = auxReduce(entry.auxHeld, { type: "blur" }).held;
+      entry.quoteArmed = false;
       reconcileBlink(entry);
       applyHoverExit(entry, "blur");
     }
@@ -463,6 +469,8 @@ export function setRegionVisible(region: Region, visible: boolean): void {
 function hideEntry(entry: Entry): void {
   if (entry.container.style.display === "none") return;
   reportUnfocused(entry);
+  // The release of a held drag can still arrive, and must not type into a hidden terminal.
+  entry.quoteArmed = false;
   entry.find?.controller.releaseFocus();
   entry.container.style.display = "none";
   hideResources(entry);
@@ -856,6 +864,7 @@ async function showTerminal(opts: {
           selectionAnchorText: null,
           selectionVisible: true,
           isDragging: false,
+          quoteArmed: false,
           wrapped: new Array<boolean>(rows).fill(false),
           linkHover: null,
           lastPointer: null,
@@ -1313,6 +1322,10 @@ function wireInput(entry: Entry): void {
     if (e.button !== 0) return;
     e.preventDefault();
     focusCanvas(entry);
+    // First press only: a double click starts every triple click, so a later press would paste twice.
+    // Never a shell pane: Enter on a `> word` line at a shell prompt truncates a file.
+    entry.quoteArmed =
+      e.detail === 1 && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !entry.sessionId.includes("::");
     entry.suppressRelease = suppressReleaseOnPress(e.detail);
     const cell = mouseToCell(entry, e);
     if (!cell) return;
@@ -1386,6 +1399,10 @@ function wireInput(entry: Entry): void {
     // commit-session globally, intercepted in capture phase before the canvas).
     const text = serializeSelection(entry);
     if (!text) return;
+    if (entry.quoteArmed && e.button === 0) {
+      quoteIntoPrompt(entry, text);
+      return;
+    }
 
     // The toast mounts a focusable <button> at the viewport edge; in WebKitGTK a
     // layout-triggered paint can momentarily steal focus from our textarea.
@@ -1519,8 +1536,33 @@ function wireInput(entry: Entry): void {
   );
 }
 
-function copyWithToast(entry: Entry, text: string): void {
-  appStore.set(toastsAtom, { message: "Copied to clipboard", type: "success" });
+function quoteIntoPrompt(entry: Entry, text: string): void {
+  const owner = entry.ownerSessionId;
+  const route = quoteRoute(text, {
+    planReview: appStore.get(planReviewStatusMapAtom)[owner],
+    pendingAsk: Boolean(appStore.get(pendingAsksAtom)[owner]),
+    pendingAttention: Boolean(appStore.get(pendingAttentionAtom)[owner]),
+    root: appStore.get(programStatusMapAtom)[owner],
+  });
+  if (route.kind === "waiting") {
+    copyWithToast(entry, text, "Session may be waiting for an answer. Copied to clipboard instead", "info");
+  } else if (route.kind === "paste") {
+    invoke("terminal_paste", { sessionId: entry.sessionId, text: route.quote, requireBracketed: true }).catch(
+      (err: unknown) => {
+        console.error("quote paste failed", err);
+        copyWithToast(entry, text, "Could not quote. Copied to clipboard instead", "info");
+      },
+    );
+  }
+}
+
+function copyWithToast(
+  entry: Entry,
+  text: string,
+  message = "Copied to clipboard",
+  type: "success" | "info" = "success",
+): void {
+  appStore.set(toastsAtom, { message, type });
   invoke("terminal_clipboard_write", { text }).catch((err: unknown) => {
     console.error("auto-copy failed", err);
   });

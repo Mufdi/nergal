@@ -1,0 +1,34 @@
+{
+  "tier": "S",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "terminal-wezterm",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-796",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 4,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "plain drag": "Plain left drag in the terminal selects and copies, unchanged (user)",
+    "shift drag": "Shift plus left drag selects and pastes the text into the prompt of that session as a quote, `> ` before each line, through terminal_paste (user)",
+    "no extra step": "Direct, with no extra key, confirmation or menu; it never sends (user)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "iprev-converge",
+      "note": "Round 1 REVISE, round 2 CONVERGE on codex-pending-state; validation stays pending"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev APPROVED in round 4; the one open low (F14) fixed after"
+    }
+  ]
+}

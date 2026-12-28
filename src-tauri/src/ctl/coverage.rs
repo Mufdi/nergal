@@ -507,6 +507,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ),
     ("read_vault_note", Coverage::Covered("obsidian.read-note")),
     (
+        "save_vault_note",
+        Coverage::NotAgentFacing("autosave of the note editor; agents edit the vault file"),
+    ),
+    (
         "resolve_vault_note",
         Coverage::Covered("obsidian.resolve-note"),
     ),

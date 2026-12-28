@@ -712,6 +712,7 @@ pub fn run() {
             commands::list_workspace_default_pins,
             commands::get_context_injection_tier,
             commands::read_vault_note,
+            commands::save_vault_note,
             commands::resolve_vault_note,
             pty::reinject_pinned_note,
             commands::drain_pending_deeplinks,

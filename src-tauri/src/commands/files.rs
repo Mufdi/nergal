@@ -695,7 +695,7 @@ pub(crate) fn save_target(
 
 /// The resolved root and the file a save writes: links are followed, also dangling ones, and the end
 /// of the chain has to be inside the root. `None` when its folder does not exist.
-fn resolve_save_target(
+pub(crate) fn resolve_save_target(
     root: &std::path::Path,
     path: &str,
 ) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, String> {
@@ -764,7 +764,7 @@ fn refuse_change_to_protected(
     Ok(())
 }
 
-fn is_gone(error: &std::io::Error) -> bool {
+pub(crate) fn is_gone(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory

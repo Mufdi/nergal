@@ -17,10 +17,11 @@ export function formatQuote(selection: string): string {
   if (first < 0) return "";
   let end = rows.length;
   while (rows[end - 1] === "") end -= 1;
-  return rows
+  const quote = rows
     .slice(first, end)
-    .map((row) => `> ${row}\n`)
-    .join("");
+    .map((row) => `> ${row}`)
+    .join("\n");
+  return `${quote} `;
 }
 
 export interface SessionSignals {

@@ -1,7 +1,7 @@
 import { atom, type getDefaultStore } from "jotai";
 import { invoke, listen } from "@/lib/tauri";
 import type { ObsidianConfig, ResolvedObsidianConfig } from "@/lib/types";
-import { activeWorkspaceAtom, sessionNameMapAtom } from "./workspace";
+import { activeWorkspaceAtom, sessionNameMapAtom, workspacesAtom } from "./workspace";
 import {
   loadObsidianTemplates,
   obsidianTemplatesAtom,
@@ -9,7 +9,7 @@ import {
 } from "./obsidianTemplates";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { toastsAtom } from "./toast";
-import { loadWorkspaceDefaultPinsAtom } from "./pinnedNotes";
+import { loadWorkspaceDefaultPinsAtom, pinnedNotesMapAtom } from "./pinnedNotes";
 import { liveSessionIdsAtom } from "./sessionColors";
 
 export interface PinnedNoteChangedPayload {
@@ -118,6 +118,80 @@ export const saveObsidianConfigAtom = atom(
   },
 );
 
+/// Longer than the watcher groups its events, so the report of the last save is in.
+const WATCHER_SETTLE_MS = 1_000;
+
+interface OfferHold {
+  editors: number;
+  /// Bumped by each change of `editors`, so that only the newest release applies.
+  generation: number;
+  offers: Map<string, () => void>;
+}
+
+const holds = new Map<string, OfferHold>();
+
+/// Holds the re-inject offers of a note while an editor of it is on screen: each autosave would
+/// raise one. Call the answer when the editor leaves, with its last save.
+export function holdNoteOffers(path: string): (saved: Promise<unknown>) => void {
+  const hold = holds.get(path) ?? { editors: 0, generation: 0, offers: new Map() };
+  holds.set(path, hold);
+  hold.editors += 1;
+  hold.generation += 1;
+  return (saved) => {
+    hold.editors -= 1;
+    const generation = ++hold.generation;
+    if (hold.editors > 0) return;
+    void saved.finally(() => {
+      setTimeout(() => {
+        if (hold.generation !== generation) return;
+        holds.delete(path);
+        for (const show of hold.offers.values()) show();
+      }, WATCHER_SETTLE_MS);
+    });
+  };
+}
+
+function isStillPinned(store: Store, { session_id, path }: PinnedNoteChangedPayload): boolean {
+  const pins =
+    store.get(pinnedNotesMapAtom)[session_id] ??
+    store
+      .get(workspacesAtom)
+      .flatMap((workspace) => workspace.sessions)
+      .find((session) => session.id === session_id)?.pinned_note_paths;
+  return pins?.includes(path) ?? false;
+}
+
+function offerReinject(store: Store, payload: PinnedNoteChangedPayload): void {
+  // A stopped session reads its pins again at its next launch.
+  if (!store.get(liveSessionIdsAtom).has(payload.session_id)) return;
+  const sessionName = store.get(sessionNameMapAtom).get(payload.session_id) ?? payload.session_id;
+  // Route through toastsAtom so it also lands in the
+  // notification history — an action toast the user may want to re-find.
+  store.set(toastsAtom, {
+    // Replaced on each change: an agent rewriting a note must not stack toasts over the ones
+    // that hold unsaved text.
+    id: `pinned-note:${payload.session_id}:${payload.path}`,
+    message: "Pinned note updated",
+    description: `${noteName(payload.path)} changed in Obsidian. Session "${sessionName}".`,
+    type: "info",
+    action: {
+      label: "Re-inject updated version",
+      onClick: () => {
+        void invoke("reinject_pinned_note", {
+          sessionId: payload.session_id,
+          path: payload.path,
+        }).catch((err) => {
+          store.set(toastsAtom, {
+            message: "Re-inject failed",
+            description: String(err),
+            type: "error",
+          });
+        });
+      },
+    },
+  });
+}
+
 export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]> {
   const unlisteners: UnlistenFn[] = [];
 
@@ -146,33 +220,11 @@ export async function setupObsidianListeners(store: Store): Promise<UnlistenFn[]
   // never automatic, so a running agent isn't surprised mid-turn.
   unlisteners.push(
     await listen<PinnedNoteChangedPayload>("vault:pinned-note-changed", (payload) => {
-      // A stopped session reads its pins again at its next launch.
-      if (!store.get(liveSessionIdsAtom).has(payload.session_id)) return;
-      const sessionName = store.get(sessionNameMapAtom).get(payload.session_id) ?? payload.session_id;
-      // Route through toastsAtom so it also lands in the
-      // notification history — an action toast the user may want to re-find.
-      store.set(toastsAtom, {
-        // Replaced on each change: an agent rewriting a note must not stack toasts over the ones
-        // that hold unsaved text.
-        id: `pinned-note:${payload.session_id}:${payload.path}`,
-        message: "Pinned note updated",
-        description: `${noteName(payload.path)} changed in Obsidian. Session "${sessionName}".`,
-        type: "info",
-        action: {
-          label: "Re-inject updated version",
-          onClick: () => {
-            void invoke("reinject_pinned_note", {
-              sessionId: payload.session_id,
-              path: payload.path,
-            }).catch((err) => {
-              store.set(toastsAtom, {
-                message: "Re-inject failed",
-                description: String(err),
-                type: "error",
-              });
-            });
-          },
-        },
+      const hold = holds.get(payload.path);
+      if (!hold) return offerReinject(store, payload);
+      // Checked again when shown: the session may stop or unpin the note meanwhile.
+      hold.offers.set(payload.session_id, () => {
+        if (isStillPinned(store, payload)) offerReinject(store, payload);
       });
     }),
   );

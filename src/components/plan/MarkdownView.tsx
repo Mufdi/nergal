@@ -9,6 +9,7 @@ import { MARKDOWN_CONTAINER_CLASS, markdownWidthClass } from "./readingWidth";
 import { ReadingTable } from "./ReadingTable";
 import { CodeBlock, MarkdownCode } from "./markdownElements";
 import { cn } from "@/lib/utils";
+import { remarkTranslation } from "@/lib/markdown/translation";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
@@ -28,6 +29,7 @@ interface MarkdownViewProps {
   /// and rendered inline — a bare <img src> to that CDN 401s. First-party CDN,
   /// so these auto-load; every other remote host still obeys `gateRemoteImages`.
   linearAssets?: boolean;
+  translation?: ReadonlyMap<string, string>;
 }
 
 function isLinearUpload(src?: string): boolean {
@@ -126,12 +128,19 @@ const MarkdownBody = memo(function MarkdownBody({
   onWikilinkNavigate,
   gateRemoteImages,
   linearAssets,
+  translation,
 }: Required<Pick<MarkdownViewProps, "content" | "gateRemoteImages" | "linearAssets">> &
-  Pick<MarkdownViewProps, "onWikilinkNavigate">) {
+  Pick<MarkdownViewProps, "onWikilinkNavigate" | "translation">) {
   const obsidianPlugin = useObsidianRemarkPlugin();
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, obsidianPlugin]}
+      remarkPlugins={[
+        remarkGfm,
+        obsidianPlugin,
+        ...(translation
+          ? [[remarkTranslation, translation] as [typeof remarkTranslation, ReadonlyMap<string, string>]]
+          : []),
+      ]}
       urlTransform={obsidianUrlTransform}
       components={{
         h1: (props: ComponentPropsWithoutRef<"h1">) => (
@@ -225,7 +234,7 @@ const MarkdownBody = memo(function MarkdownBody({
   );
 });
 
-export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false }: MarkdownViewProps) {
+export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false, translation }: MarkdownViewProps) {
   const reading = useAtomValue(readingMarkdownAtom);
   return (
     <div className={MARKDOWN_CONTAINER_CLASS} data-markdown-view>
@@ -235,6 +244,7 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
           onWikilinkNavigate={onWikilinkNavigate}
           gateRemoteImages={gateRemoteImages}
           linearAssets={linearAssets}
+          translation={translation}
         />
       </div>
     </div>

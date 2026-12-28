@@ -3,11 +3,19 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@/lib/tauri";
 import { pushBounded } from "@/lib/boundedRecord";
 import { appStore } from "./jotaiStore";
-import { dismissToast, toastsAtom } from "./toast";
+import { toastsAtom } from "./toast";
 import { createSavedText, type SavedText } from "@/lib/savedText";
-import { diskContent, isPending, type SaveOutcome, type TextRecord } from "@/lib/fileAutosaveRules";
+import { isPending, type SaveOutcome, type TextRecord } from "@/lib/fileAutosaveRules";
 import { registerNoteWork } from "@/lib/fileWork";
-import { writeRecoveryCopy } from "./fileRecovery";
+import {
+  announceUnseen,
+  clearUnseenToast,
+  copyForExit,
+  isHeldPending,
+  needsExitCopy,
+  saveWithinLimit,
+  type HeldText,
+} from "./savedTextWork";
 
 /// Backend payload returned by `scratchpad_list_tabs`.
 export interface ScratchTab {
@@ -86,7 +94,6 @@ export function displayNameFor(tab: ScratchTab): string {
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 300;
-const SAVE_LIMIT_MS = 2_000;
 const UNSAVED_REFUSAL = "A scratchpad note has unsaved text. Resolve it first.";
 
 export interface NoteViewState {
@@ -106,7 +113,7 @@ export interface NoteHandle {
   detach: () => void;
 }
 
-interface Note {
+interface Note extends HeldText {
   tabId: string;
   saved: SavedText;
   listeners: Set<(state: NoteViewState) => void>;
@@ -114,14 +121,10 @@ interface Note {
   closing: boolean;
   /// Last tab entry the list held, to keep the tab of a note whose file is gone.
   tab: ScratchTab | null;
-  toast: string | null;
-  /// Text that the current exit already copied.
-  exitCopy: string | null;
 }
 
 const notes = new Map<string, Note>();
 
-const isNotePending = (note: Note) => note.saved.record !== null && isPending(note.saved.record);
 const toastId = (tabId: string) => `scratchpad-note-${tabId}`;
 
 function viewState(note: Note): NoteViewState {
@@ -149,27 +152,16 @@ function setEntry<T>(prev: Record<string, T>, key: string, value: T): Record<str
 }
 
 function clearNoteToast(note: Note): void {
-  if (note.toast === null) return;
-  note.toast = null;
-  dismissToast(toastId(note.tabId));
+  clearUnseenToast(note, toastId(note.tabId));
 }
 
-/// A note without an editor has no place for its notice.
 function announce(note: Note): void {
-  const record = note.saved.record;
-  const problem = record?.conflict?.kind ?? record?.error ?? null;
-  if (problem === null || note.listeners.size > 0) return clearNoteToast(note);
-  if (note.toast === problem) return;
-  note.toast = problem;
-  const tab = appStore.get(scratchpadTabsAtom).find((t) => t.tab_id === note.tabId) ?? note.tab;
-  const name = tab ? displayNameFor(tab) : "A scratchpad note";
-  appStore.set(toastsAtom, {
+  announceUnseen(note, {
     id: toastId(note.tabId),
-    type: "error",
-    message: record?.conflict
-      ? `${name} ${record.conflict.kind === "changed" ? "changed on disk" : "was deleted"}`
-      : `${name} was not saved`,
-    description: record?.conflict ? "Autosave is paused. Open the note to choose a version." : problem,
+    name: () => {
+      const tab = appStore.get(scratchpadTabsAtom).find((t) => t.tab_id === note.tabId) ?? note.tab;
+      return tab ? displayNameFor(tab) : "A scratchpad note";
+    },
   });
 }
 
@@ -177,14 +169,14 @@ function publish(note: Note): void {
   if (notes.get(note.tabId) !== note) return;
   const { tabId } = note;
   const record = note.saved.record;
-  if (!isNotePending(note)) note.closeRefused = false;
+  if (!isHeldPending(note)) note.closeRefused = false;
   if (record) {
     appStore.set(scratchpadContentAtom, (prev) => setEntry(prev, tabId, record.text));
     appStore.set(scratchpadDirtyAtom, (prev) => setEntry(prev, tabId, isPending(record)));
     appStore.set(scratchpadConflictAtom, (prev) => setEntry(prev, tabId, record.conflict !== null));
   }
   // Typed after the list dropped the tab: the tab comes back, or the text would have no place.
-  if (isNotePending(note) && !isListed(tabId) && note.tab) {
+  if (isHeldPending(note) && !isListed(tabId) && note.tab) {
     const tab = note.tab;
     appStore.set(scratchpadTabsAtom, (prev) => insertTab(prev, tab));
   }
@@ -206,7 +198,7 @@ function drop(note: Note): void {
 
 /// An attached note stays even when its tab left the list: its editor still takes keys.
 function dropIfGone(note: Note): void {
-  if (note.tab && note.listeners.size === 0 && !isNotePending(note) && !isListed(note.tabId)) drop(note);
+  if (note.tab && note.listeners.size === 0 && !isHeldPending(note) && !isListed(note.tabId)) drop(note);
 }
 
 function noteOf(tabId: string): Note {
@@ -248,21 +240,30 @@ export function attachNote(tabId: string, listener: (state: NoteViewState) => vo
     detach: () => {
       if (!note.listeners.delete(listener)) return;
       void note.saved.save();
+      // A conflict has nothing to save, so no change would raise its message.
+      announce(note);
       dropIfGone(note);
     },
   };
 }
 
+let listsAsked = 0;
+let listShown = 0;
+
 /// Refresh the tab list from disk via Tauri. Resolves the active tab id if
 /// the previous one was deleted externally.
 export async function reloadTabsFromBackend(): Promise<void> {
+  const asked = (listsAsked += 1);
   try {
     let tabs = await invoke<ScratchTab[]>("scratchpad_list_tabs");
+    // Answers can cross: an older list would bring back a folder that has changed since.
+    if (asked < listShown) return;
+    listShown = asked;
     const orphaned: Note[] = [];
     for (const note of notes.values()) {
       const listed = tabs.find((t) => t.tab_id === note.tabId);
       if (listed) note.tab = listed;
-      else if (isNotePending(note) && note.tab) orphaned.push(note);
+      else if (isHeldPending(note) && note.tab) orphaned.push(note);
     }
     for (const note of orphaned.sort((a, b) => a.tab!.position - b.tab!.position)) {
       tabs = insertTab(tabs, note.tab!);
@@ -290,6 +291,19 @@ export async function createNewScratchTab(): Promise<string | null> {
   } catch (err) {
     pushToast("error", `Failed to create scratchpad tab: ${err}`);
     return null;
+  }
+}
+
+let creatingFirst = false;
+
+/// Asks the store, because a render can still hold the empty list that led to the last create.
+export async function ensureOneNote(): Promise<void> {
+  if (creatingFirst || appStore.get(scratchpadTabsAtom).length > 0) return;
+  creatingFirst = true;
+  try {
+    await createNewScratchTab();
+  } finally {
+    creatingFirst = false;
   }
 }
 
@@ -400,31 +414,20 @@ export async function appendLineToNote(tabId: string, line: string): Promise<voi
 }
 
 export function hasPendingNoteWork(): boolean {
-  return [...notes.values()].some(isNotePending);
-}
-
-async function saveNotes(targets: Note[]): Promise<void> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    Promise.all(targets.map((note) => note.saved.save())),
-    new Promise<void>((resolve) => {
-      limit = setTimeout(resolve, SAVE_LIMIT_MS);
-    }),
-  ]);
-  clearTimeout(limit);
+  return [...notes.values()].some(isHeldPending);
 }
 
 /// Saves every note into the current folder before `change` moves to another one. Answers `false`,
 /// with nothing changed, when a note keeps unsaved text.
 export async function changeScratchpadFolder(change: () => Promise<string>): Promise<boolean> {
-  await saveNotes([...notes.values()].filter(isNotePending));
+  await saveWithinLimit([...notes.values()].filter(isHeldPending));
   if (hasPendingNoteWork()) {
     pushToast("error", UNSAVED_REFUSAL);
     return false;
   }
   appStore.set(scratchpadPathAtom, await change());
   for (const note of [...notes.values()]) {
-    if (note.listeners.size === 0 && !isNotePending(note)) drop(note);
+    if (note.listeners.size === 0 && !isHeldPending(note)) drop(note);
   }
   await reloadTabsFromBackend();
   for (const note of notes.values()) {
@@ -433,29 +436,17 @@ export async function changeScratchpadFolder(change: () => Promise<string>): Pro
   return true;
 }
 
-const needsCopy = (note: Note) => isNotePending(note) && note.exitCopy !== note.saved.record?.text;
-
-async function copyForExit(targets: Note[]): Promise<void> {
-  await saveNotes(targets);
-  const folder = appStore.get(scratchpadPathAtom);
-  const copies = targets.filter(needsCopy).map(async (note) => {
-    const record = note.saved.record!;
-    await writeRecoveryCopy(
-      { sessionId: "scratchpad", path: `${folder}/scratch-${note.tabId}.md`, content: diskContent(record) },
-      false,
-    );
-    note.exitCopy = record.text;
-  });
-  for (const result of await Promise.allSettled(copies)) {
-    if (result.status === "rejected") console.error("[scratchpad] recovery copy failed at exit:", result.reason);
-  }
-}
-
 registerNoteWork({
   flushForExit: () => {
-    const targets = [...notes.values()].filter(needsCopy);
+    const targets = [...notes.values()].filter(needsExitCopy);
     if (targets.length === 0) return null;
-    return copyForExit(targets).catch((err: unknown) => console.error("[scratchpad] exit flush failed:", err));
+    const place = (note: Note) => ({
+      sessionId: "scratchpad",
+      path: `${appStore.get(scratchpadPathAtom)}/scratch-${note.tabId}.md`,
+    });
+    return copyForExit(targets, place, "scratchpad").catch((err: unknown) =>
+      console.error("[scratchpad] exit flush failed:", err),
+    );
   },
   clearExitMarks: () => {
     for (const note of notes.values()) note.exitCopy = null;

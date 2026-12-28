@@ -503,6 +503,9 @@ pub struct SummaryConfig {
     /// API-key mode: model id (e.g. `gpt-4o-mini`).
     #[serde(default)]
     pub api_model: Option<String>,
+    /// Language the markdown views are translated into; empty means Spanish.
+    #[serde(default)]
+    pub translation_language: Option<String>,
     /// Canonicalized project paths where summaries are disabled even when a
     /// backend is enabled globally (per-project override).
     #[serde(default)]
@@ -525,6 +528,7 @@ impl Default for SummaryConfig {
             agent_command: None,
             api_base_url: None,
             api_model: None,
+            translation_language: None,
             disabled_projects: Vec::new(),
             history_window_days: default_history_window_days(),
         }

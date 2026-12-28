@@ -1,6 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
-import { type EditorSelection, type Extension, type Range, StateEffect } from "@codemirror/state";
+import { EditorSelection, type Extension, Facet, type Range, StateEffect } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
+import { frontmatterEnd } from "./frontmatter";
 import { addressOf } from "./linkClicks";
 import { bareUrlsIn, wikilinksIn } from "./patterns";
 import { previewTheme } from "./theme";
@@ -42,6 +43,8 @@ const INLINE_STYLES: Record<string, [mark: string, style: string]> = {
   InlineCode: ["CodeMark", "code"],
 };
 
+const skipsFrontmatter = Facet.define<boolean, boolean>({ combine: (values) => values.includes(true) });
+
 const linkMark = (address: string) =>
   Decoration.mark({ class: "cm-lp-link", attributes: { title: `${address}\nCtrl+click to open` } });
 
@@ -52,6 +55,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
   const tree = syntaxTree(state);
   const seenNodes = new Set<string>();
   const seenLinks = new Set<number>();
+  const sourceEnd = state.facet(skipsFrontmatter) ? frontmatterEnd(state) : 0;
 
   const touched = (from: number, to: number) => {
     const start = doc.lineAt(from).from;
@@ -61,7 +65,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
   // A view plugin may not replace a line break.
   const hide = (from: number, to: number, widget?: WidgetType) => {
     if (from >= to || to > doc.lineAt(from).to || touched(from, to)) return;
-    ranges.push(Decoration.replace({ widget }).range(from, to));
+    ranges.push(Decoration.replace({ widget, isHiddenSymbol: !widget }).range(from, to));
   };
   const mark = (from: number, to: number, decoration: Decoration) => {
     if (from < to) ranges.push(decoration.range(from, to));
@@ -89,6 +93,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
       pos = line.to + 1;
       // One huge line can hold thousands of links outside the visible part.
       const shown = (link: { from: number; to: number }) => {
+        if (link.from < sourceEnd) return false;
         if (link.to < visible.from || link.from > visible.to || seenLinks.has(link.from)) return false;
         seenLinks.add(link.from);
         return true;
@@ -114,6 +119,8 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
       enter: (ref) => {
         const { name, from, to } = ref;
         if (name === "Document") return;
+        // A node that reaches past the block still has children to decorate after it.
+        if (from < sourceEnd) return to <= sourceEnd ? false : undefined;
         if (name === "InlineCode" || name === "FencedCode" || name === "CodeBlock" || /^(HTML|Comment)/.test(name)) {
           dropCovered(from, to);
         }
@@ -201,6 +208,28 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
 
 const released = StateEffect.define<null>();
 
+// The pointer lands behind a hidden symbol, so a drag over a whole line would leave its symbols out.
+function withHiddenEdges({ state }: EditorView, decorations: DecorationSet): EditorSelection {
+  const hiddenBetween = (from: number, to: number) => {
+    let reached = from;
+    decorations.between(from, to, (start, end, { spec }) => {
+      if (end > start && spec.isHiddenSymbol && start <= reached) reached = Math.max(reached, end);
+    });
+    return reached >= to;
+  };
+  return EditorSelection.create(
+    state.selection.ranges.map((range) => {
+      if (range.empty) return range;
+      const first = state.doc.lineAt(range.from).from;
+      const last = state.doc.lineAt(range.to).to;
+      const from = hiddenBetween(first, range.from) ? first : range.from;
+      const to = hiddenBetween(range.to, last) ? last : range.to;
+      return range.head < range.anchor ? EditorSelection.range(to, from) : EditorSelection.range(from, to);
+    }),
+    state.selection.mainIndex,
+  );
+}
+
 const livePreviewPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -226,14 +255,17 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       }
     }
 
-    press() {
+    press(isSingle: boolean) {
       if (this.held) return;
       this.held = this.view.state.selection;
       const win = this.view.dom.ownerDocument.defaultView!;
       const release = () => {
         this.stopListening?.();
         this.held = null;
-        this.view.dispatch({ effects: released.of(null) });
+        this.view.dispatch({
+          effects: released.of(null),
+          selection: isSingle ? withHiddenEdges(this.view, this.decorations) : undefined,
+        });
       };
       const move = (event: MouseEvent) => {
         if (event.buttons === 0) release();
@@ -258,12 +290,17 @@ const livePreviewPlugin = ViewPlugin.fromClass(
     decorations: (plugin) => plugin.decorations,
     eventHandlers: {
       mousedown(event) {
-        if (event.button === 0) this.press();
+        if (event.button === 0) this.press(event.detail === 1);
       },
     },
   },
 );
 
-export function livePreview(): Extension {
-  return [livePreviewPlugin, previewTheme];
+export interface LivePreviewOptions {
+  /// Shows a frontmatter block at the start as source.
+  frontmatter?: boolean;
+}
+
+export function livePreview({ frontmatter = false }: LivePreviewOptions = {}): Extension {
+  return [livePreviewPlugin, previewTheme, skipsFrontmatter.of(frontmatter)];
 }

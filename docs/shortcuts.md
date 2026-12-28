@@ -179,8 +179,14 @@ part of the nergal/agent dispute this switch arbitrates:
   only while an agent action runs and it stops every session with an indicator.
   On Wayland the grab may not fire, so the pill, the chip and `leader k` are the
   guaranteed paths.
+- **Translate document**: `leader j` (`toggle-translation`) switches the shown plan,
+  spec artifact, vault note or markdown preview between the original and its
+  translation. It does nothing in other views, and agents cannot run it.
 - **Markdown preview**: `leader shift+m` (`toggle-markdown-preview`) switches the
-  active markdown file tab between Source and Preview. It does nothing on other
+  active markdown file tab between Source and Preview, and a vault note tab
+  between its reading view and its editor (a read-only note says why instead; an
+  agent never opens the editor). A spec tab switches the shown artifact between
+  reading and editing under the same rules. It does nothing on other
   tabs. While the keyboard focus is in the scratchpad panel, it switches the
   scratchpad between live preview and source instead. One chord for both directions: `Shift+←/→`, the chip pattern, selects
   text in the editor.

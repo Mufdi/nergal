@@ -1,0 +1,12 @@
+98605687a6644b958938dd8ec0aa0b93d25d5a6f  src/test/vaultNoteDisk.ts
+aed5737d940d571d588eabe86d3ab3842f401b2b  src/test/vaultNoteWorld.tsx
+fbe86495bded9a513e1e3ad5f68484784c8286a2  src/components/obsidian/vaultNoteDisk.test.tsx
+7e9b406cb0f1247636dda16db77114e83b4a0a74  src/components/obsidian/vaultNoteExit.test.tsx
+7d012018a66638268b55c6e3f55723ddf703550b  src/components/obsidian/vaultNoteLivePreview.test.tsx
+fbbe057e31a77e9a88dd266b1fd396740323dcce  src/components/obsidian/vaultNotePanel.test.tsx
+824487078abb47004e15331a8799f3dfaedd4d72  src/components/obsidian/vaultNoteSaving.test.tsx
+4baa1ed4da9599213c86938e6fb133c814097a7a  src/components/obsidian/vaultNoteViews.test.tsx
+52edf571718ef266e5df51ee18836db0a67298bb  src-tauri/src/commands/obsidian_note_tests.rs
+84f2c547ca4a3ace2db10ed4fc2079ad450b4ac5  src/components/obsidian/vaultNoteReview.test.tsx
+f1635567dccb9cba241d96fff7b7dd1fb823b9cb  src/components/scratchpad/scratchpadUnseen.test.tsx
+364fca2156e7ce646c841a8abd67b4da0c53d47c  src/components/obsidian/vaultNoteTranslation.test.tsx

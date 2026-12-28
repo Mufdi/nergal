@@ -143,6 +143,7 @@ pub static SETTABLE: &[SettableKey] = &[
         &["off"],
     ),
     key("summary.api_model", StringOrNull, false, Plain),
+    key("summary.translation_language", StringOrNull, false, Plain),
     bounded("summary.history_window_days", Int, false, (0, 365)),
     bounded("cross_session.max_hops", Int, true, (1, 20)),
     bounded("cross_session.deadline_secs", Int, true, (60, 604_800)),

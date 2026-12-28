@@ -36,6 +36,7 @@ import { flushBeforeExit } from "./lib/flushBeforeExit";
 import { listenBeforeRestart } from "./lib/restartListener";
 import { hasPendingFileWork } from "./stores/fileAutosave";
 import { hasPendingNoteWork } from "./stores/scratchpad";
+import { hasPendingDocWork } from "./stores/savedDocs";
 import { announceRecoveredFiles } from "./stores/fileRecovery";
 import { applyTheme, extractPaletteFromComputedStyle } from "./lib/themes";
 import type { ThemePalette } from "./lib/types";
@@ -143,7 +144,11 @@ export function App() {
           return;
         }
         const pending =
-          hasPendingDeletes() || hasPendingLayoutSave() || hasPendingFileWork() || hasPendingNoteWork();
+          hasPendingDeletes() ||
+          hasPendingLayoutSave() ||
+          hasPendingFileWork() ||
+          hasPendingNoteWork() ||
+          hasPendingDocWork();
         if (!pending) return;
         flushStarted = true;
         event.preventDefault();

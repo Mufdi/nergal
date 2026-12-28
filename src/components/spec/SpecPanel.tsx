@@ -1,4 +1,12 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { heldPaths, withHeld } from "@/components/spec/heldChange";
+import { EditToggle } from "@/components/editor/EditToggle";
+import { LivePreviewToggle } from "@/components/editor/LivePreviewToggle";
+import { SavedDocView } from "@/components/editor/SavedDocView";
+import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
+import { TOGGLE_DOC_EDIT_EVENT } from "@/lib/markdownPreview";
+import { livePreviewAtom, toggleLivePreview } from "@/stores/livePreview";
+import { attachDoc, heldArtifactsAtom, specDocKey, specDocSource, type DocViewState } from "@/stores/savedDocs";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -8,6 +16,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   activeTabsAtom,
   currentSpecArtifactAtom,
+  setTabEditingAction,
   setTabSubTabAction,
   specSubTabMapAtom,
 } from "@/stores/rightPanel";
@@ -26,6 +35,8 @@ import { toastsAtom } from "@/stores/toast";
 import { confirm } from "@/lib/confirm";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownView";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Route, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
@@ -69,6 +80,22 @@ function formatDate(dateStr: string): string {
   return dateStr;
 }
 
+const UNSENT_REASON = "Send or clear the annotations to edit.";
+const UNREAD: DocViewState = { record: null, loadError: null, gone: false };
+
+/// Why the file of the artifact cannot be edited, annotations aside.
+function fileReadOnlyReason(changeName: string, status: string, { record, loadError, gone }: DocViewState): string | null {
+  // Unsaved text always keeps its editor.
+  if (record && isPending(record)) return null;
+  if (changeName === "_master") return "Consolidated specs are read-only.";
+  if (status !== "active") return "Archived changes are read-only.";
+  if (gone) return "This file no longer exists.";
+  if (!record) return loadError === null ? null : "This file could not be read.";
+  // A save writes one line ending everywhere, which would rewrite lines the user did not edit.
+  if (diskContent(loadText(record.disk)) !== record.disk) return "This file mixes line endings. Edit it in another editor.";
+  return null;
+}
+
 interface SpecPanelProps {
   tabId: string;
   changeName: string;
@@ -83,13 +110,19 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const specSubTabMap = useAtomValue(specSubTabMapAtom);
   const setSpecSubTabMap = useSetAtom(specSubTabMapAtom);
   const singleSpec = initialSpecPath !== undefined;
+  const contentRef = useRef<HTMLDivElement>(null);
   const panelTabs = useAtomValue(activeTabsAtom);
   const setTabSubTab = useSetAtom(setTabSubTabAction);
-  const [content, setContent] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [change, setChange] = useState<OpenSpecChange | null>(null);
+  const [listed, setListed] = useState<OpenSpecChange | null>(null);
   const [listSettled, setListSettled] = useState(false);
+  const held = heldPaths(useAtomValue(heldArtifactsAtom), sessionId, changeName);
+  // Offered for as long as the panel lives: a save that lands must not take the tab away.
+  const [offered, setOffered] = useState<string[]>([]);
+  if (held.some((path) => !offered.includes(path))) setOffered([...new Set([...offered, ...held])]);
+  const change = useMemo(
+    () => (listSettled ? withHeld(listed, changeName, offered) : null),
+    [listSettled, listed, changeName, offered],
+  );
   const tabKeys = change?.tabs ?? [];
   const chosenTab = singleSpec
     ? (panelTabs.find((t) => t.id === tabId)?.data?.subTab as string | undefined)
@@ -112,7 +145,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const annotations = useAtomValue(activeAnnotationsAtom);
   const clearAnnotations = useSetAtom(clearAnnotationsAtom);
   const addAnnotation = useSetAtom(addAnnotationAtom);
-  const setSpecAnnotationMap = useSetAtom(specAnnotationMapAtom);
+  const [specAnnotations, setSpecAnnotationMap] = useAtom(specAnnotationMapAtom);
   const addToast = useSetAtom(toastsAtom);
   const [showGlobalInput, setShowGlobalInput] = useState(false);
   const [commentDrafts, setCommentDrafts] = useAtom(specCommentDraftMapAtom);
@@ -130,8 +163,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   useEffect(() => {
     invoke<OpenSpecChange[]>("list_openspec_changes", { sessionId })
-      .then((changes) => setChange(changes.find((c) => c.name === changeName) ?? null))
-      .catch(() => setChange(null))
+      .then((changes) => setListed(changes.find((c) => c.name === changeName) ?? null))
+      .catch(() => setListed(null))
       .finally(() => setListSettled(true));
   }, [changeName, sessionId]);
 
@@ -144,6 +177,63 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const isAnnotatingThis =
     annotationMode && scope?.kind === "spec" && scope.specPath === specScopeKey;
   const isEditable = change?.status === "active";
+
+  // Never `activeAnnotationsAtom`: with no scope it answers the annotations of the session's plan.
+  const ownAnnotations = specScopeKey ? specAnnotations[specScopeKey]?.length : undefined;
+
+  const docKey = currentArtifactPath ? specDocKey(sessionId, changeName, currentArtifactPath) : null;
+  const [doc, setDoc] = useState<{ key: string | null; state: DocViewState }>({ key: null, state: UNREAD });
+  const docState = doc.key === docKey ? doc.state : UNREAD;
+  const editing = docKey !== null && panelTabs.find((t) => t.id === tabId)?.data?.editing === docKey;
+  const setTabEditing = useSetAtom(setTabEditingAction);
+  const [switched, setSwitched] = useState(0);
+  const live = useAtomValue(livePreviewAtom);
+  const fileReason = fileReadOnlyReason(changeName, change?.status ?? "", docState);
+  const editReason = editing ? null : (fileReason ?? (ownAnnotations ? UNSENT_REASON : null));
+  const closeEditor = useCallback(() => setTabEditing({ tabId, editing: null }), [setTabEditing, tabId]);
+
+  const showingContent = activeTab !== "specs" || activeSpec !== null;
+  const docId = specScopeKey ? `spec:${sessionId}:${specScopeKey}` : null;
+  const translationView = useTranslation({
+    docId,
+    // None while the editor shows: an edited text is never translated.
+    loaded:
+      docId && showingContent && !editing && docState.record && !docState.gone
+        ? { docId, text: docState.record.text }
+        : null,
+    sessionId,
+    annotating: isAnnotatingThis,
+    fallbackRef: contentRef,
+  });
+  const { translation } = translationView;
+  const translated = !!translation;
+
+  // The scope stays, so the drawer keeps listing this spec's annotations.
+  useEffect(() => {
+    if (!translated) return;
+    setAnnotationMode(false);
+    setShowGlobalInput(false);
+  }, [translated, setAnnotationMode]);
+
+  function toggleEditing() {
+    if (!editing) {
+      if (editReason !== null) return void addToast({ message: editReason, type: "info" });
+      if (!docState.record) return;
+      if (isAnnotatingThis) endAnnotationMode();
+    }
+    setTabEditing({ tabId, editing: editing ? null : docKey });
+    setSwitched((n) => n + 1);
+  }
+
+  useEffect(() => {
+    if (!docKey) return;
+    function onToggle(event: Event) {
+      event.preventDefault();
+      toggleEditing();
+    }
+    document.addEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
+    return () => document.removeEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
+  });
 
   // The global-comment textarea only mounts while annotating this spec; pass
   // that condition so the picker's listener re-attaches when it appears.
@@ -171,13 +261,13 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   // Keep the current file's count in sync with the local annotation list
   useEffect(() => {
-    if (!specScopeKey) return;
+    if (!specScopeKey || ownAnnotations === undefined) return;
     setFileCounts((prev) =>
-      prev[specScopeKey] === annotations.length
+      prev[specScopeKey] === ownAnnotations
         ? prev
-        : { ...prev, [specScopeKey]: annotations.length },
+        : { ...prev, [specScopeKey]: ownAnnotations },
     );
-  }, [annotations.length, specScopeKey]);
+  }, [ownAnnotations, specScopeKey]);
 
   const totalAnnotations = Object.values(fileCounts).reduce((a, b) => a + b, 0);
 
@@ -244,17 +334,6 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   // Listen for global shortcut events — dispatched by stores/shortcuts.ts
   useEffect(() => {
-    function handleToggleAnnotation() {
-      if (!isEditable || !specScopeKey) return;
-      if (isAnnotatingThis) {
-        setAnnotationMode(false);
-        setScope(null);
-        setShowGlobalInput(false);
-      } else {
-        setScope({ kind: "spec", specPath: specScopeKey });
-        setAnnotationMode(true);
-      }
-    }
     function handleToggleGlobal() {
       if (isAnnotatingThis) setShowGlobalInput((prev) => !prev);
     }
@@ -265,18 +344,18 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       if (isAnnotatingThis && annotations.length > 0) handleSendToAgent();
     }
 
-    document.addEventListener("nergal:toggle-annotation-mode", handleToggleAnnotation);
+    document.addEventListener("nergal:toggle-annotation-mode", toggleAnnotationMode);
     document.addEventListener("nergal:toggle-global-comment", handleToggleGlobal);
     document.addEventListener("nergal:clear-annotations", handleClear);
     document.addEventListener("nergal:revise-plan", handleRevise);
     return () => {
-      document.removeEventListener("nergal:toggle-annotation-mode", handleToggleAnnotation);
+      document.removeEventListener("nergal:toggle-annotation-mode", toggleAnnotationMode);
       document.removeEventListener("nergal:toggle-global-comment", handleToggleGlobal);
       document.removeEventListener("nergal:clear-annotations", handleClear);
       document.removeEventListener("nergal:revise-plan", handleRevise);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditable, specScopeKey, isAnnotatingThis, annotations.length]);
+  }, [isEditable, editing, specScopeKey, isAnnotatingThis, annotations.length, translated]);
 
   // Bare-letter verbs scoped to the spec surface (patterns.md §1/§8): while
   // annotating with the panel zone focused, C/R/X act without a modifier and
@@ -324,14 +403,16 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
     return () => window.removeEventListener("keydown", onKey);
   }, [isAnnotatingThis, annotations.length]);
 
+  function endAnnotationMode() {
+    setAnnotationMode(false);
+    setScope(null);
+    setShowGlobalInput(false);
+  }
+
   function toggleAnnotationMode() {
-    if (!isEditable || !specScopeKey) return;
-    if (isAnnotatingThis) {
-      setAnnotationMode(false);
-      setScope(null);
-      setShowGlobalInput(false);
-      return;
-    }
+    if (!isEditable || !specScopeKey || translated) return;
+    if (editing) return void addToast({ message: "Return to the reading view to annotate.", type: "info" });
+    if (isAnnotatingThis) return endAnnotationMode();
     setScope({ kind: "spec", specPath: specScopeKey });
     setAnnotationMode(true);
   }
@@ -382,36 +463,6 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
     addToast({ message: "Cleared", description: "All annotations removed", type: "info" });
   }
 
-  const waitingForChange = !change;
-  useEffect(() => {
-    if (!currentArtifactPath) {
-      setContent("");
-      setError(null);
-      setLoading(waitingForChange);
-      return;
-    }
-    let replaced = false;
-    setLoading(true);
-    setError(null);
-    invoke<string>("read_openspec_artifact", {
-      sessionId,
-      changeName,
-      artifactPath: currentArtifactPath,
-    })
-      .then((text) => {
-        if (!replaced) setContent(text);
-      })
-      .catch((err: unknown) => {
-        if (!replaced) setError(String(err));
-      })
-      .finally(() => {
-        if (!replaced) setLoading(false);
-      });
-    return () => {
-      replaced = true;
-    };
-  }, [sessionId, changeName, currentArtifactPath, waitingForChange]);
-
   function handleSpecClick(specPath: string) {
     setActiveSpec(specPath);
     setActiveTab("specs");
@@ -419,8 +470,6 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   function handleBackToSpecs() {
     setActiveSpec(null);
-    setContent("");
-    setLoading(false);
   }
 
   function handleTabSwitch(key: string) {
@@ -431,13 +480,14 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const tabs = tabKeys.map((key) => ({ key, label: artifactLabel(key), icon: artifactIcon(key) }));
 
   const displayName = isMaster ? "Consolidated Specs" : changeName;
-  const showingContent = activeTab !== "specs" || activeSpec !== null;
 
   // Keyboard navigation: Backspace to go back, Shift+Left/Right to cycle sub-tabs
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const active = document.activeElement;
       if (active?.tagName === "INPUT" || active?.tagName === "TEXTAREA") return;
+      // The body of the artifact is focused after its editor closed by itself, while the user was typing.
+      if (active?.closest(".cm-editor") || active?.hasAttribute("data-saved-doc")) return;
 
       if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && activeTab === "specs" && activeSpec) {
         e.preventDefault();
@@ -479,103 +529,109 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
           <span className="text-[10px] text-muted-foreground shrink-0">{formatDate(change.created)}</span>
         )}
 
-        {isEditable && showingContent && (
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {totalAnnotations > 0 && (
-              <Tooltip>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <TranslateButton view={translationView} />
+          {docKey && showingContent && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
+              <EditToggle editing={editing} readOnlyReason={editReason} onToggle={toggleEditing} />
+              {isEditable && totalAnnotations > 0 && (
+                <Tooltip>
+                  <TooltipTrigger>
+                    <span className="flex h-5 items-center gap-1 rounded bg-secondary/60 px-1.5 text-[10px] text-muted-foreground">
+                      <MessageSquare size={10} />
+                      <span className="tabular-nums">{totalAnnotations}</span>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="text-[10px]">
+                    {totalAnnotations} annotation{totalAnnotations !== 1 ? "s" : ""} across this change
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {isEditable && <Tooltip>
                 <TooltipTrigger>
-                  <span className="flex h-5 items-center gap-1 rounded bg-secondary/60 px-1.5 text-[10px] text-muted-foreground">
-                    <MessageSquare size={10} />
-                    <span className="tabular-nums">{totalAnnotations}</span>
-                  </span>
+                  <button
+                    onClick={toggleAnnotationMode}
+                    disabled={translated}
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isAnnotatingThis
+                        ? "bg-primary/15 text-primary"
+                        : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    <Highlighter size={11} className={isAnnotatingThis ? "animate-pulse" : ""} />
+                    {isAnnotatingThis && (
+                      <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>
+                    )}
+                  </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="text-[10px]">
-                  {totalAnnotations} annotation{totalAnnotations !== 1 ? "s" : ""} across this change
+                  {withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
                 </TooltipContent>
-              </Tooltip>
-            )}
-            <Tooltip>
-              <TooltipTrigger>
-                <button
-                  onClick={toggleAnnotationMode}
-                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors ${
-                    isAnnotatingThis
-                      ? "bg-primary/15 text-primary"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
-                >
-                  <Highlighter size={11} className={isAnnotatingThis ? "animate-pulse" : ""} />
-                  {isAnnotatingThis && (
-                    <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">
-                {withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
-              </TooltipContent>
-            </Tooltip>
+              </Tooltip>}
 
-            {isAnnotatingThis && (
-              <>
-                <span className="text-[10px] text-muted-foreground tabular-nums">
-                  {annotations.length}
-                </span>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={handleGlobalComment}
-                      className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                    >
-                      <MessageSquare size={11} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Global comment (C)
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={() => {
-                        void confirm({
-                          kind: "warning",
-                          destructive: true,
-                          title: "Clear annotations?",
-                          body: `Remove all ${annotations.length} annotation${annotations.length === 1 ? "" : "s"} on this spec?`,
-                          confirmLabel: "Clear",
-                        }).then((ok) => { if (ok) handleClearAnnotations(); });
-                      }}
-                      className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Clear all (X)
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={handleSendToAgent}
-                      disabled={annotations.length === 0}
-                      className={`h-5 rounded px-2 text-[10px] font-medium transition-colors ${
-                        annotations.length > 0
-                          ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                          : "bg-secondary text-muted-foreground cursor-not-allowed"
-                      }`}
-                    >
-                      Send to Agent
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Queue feedback for next prompt (R)
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
-          </div>
-        )}
+              {isAnnotatingThis && (
+                <>
+                  <span className="text-[10px] text-muted-foreground tabular-nums">
+                    {annotations.length}
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={handleGlobalComment}
+                        className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                      >
+                        <MessageSquare size={11} />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Global comment (C)
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={() => {
+                          void confirm({
+                            kind: "warning",
+                            destructive: true,
+                            title: "Clear annotations?",
+                            body: `Remove all ${annotations.length} annotation${annotations.length === 1 ? "" : "s"} on this spec?`,
+                            confirmLabel: "Clear",
+                          }).then((ok) => { if (ok) handleClearAnnotations(); });
+                        }}
+                        className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Clear all (X)
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={handleSendToAgent}
+                        disabled={annotations.length === 0}
+                        className={`h-5 rounded px-2 text-[10px] font-medium transition-colors ${
+                          annotations.length > 0
+                            ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                            : "bg-secondary text-muted-foreground cursor-not-allowed"
+                        }`}
+                      >
+                        Send to Agent
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Queue feedback for next prompt (R)
+                    </TooltipContent>
+                  </Tooltip>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Artifact tab bar */}
@@ -620,6 +676,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
         </div>
       )}
 
+      <TranslationNotice view={translationView} />
+
       {/* Global comment input */}
       {isAnnotatingThis && showGlobalInput && (
         <div className="border-b border-border/50 p-2">
@@ -663,45 +721,63 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden">
+      <div ref={contentRef} tabIndex={-1} className="flex-1 overflow-hidden outline-none">
         {!change && listSettled ? (
           <NotFound />
         ) : change && activeTab === "specs" && !activeSpec ? (
           <div className="h-full overflow-y-auto">
             <SpecsList specs={change.specs} onSelect={handleSpecClick} />
           </div>
-        ) : !change || loading ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-2 px-6">
-            <ProgressBar className="max-w-32" />
-            <span className="text-[11px] text-muted-foreground">Loading...</span>
-          </div>
-        ) : error ? (
-          <NotFound />
+        ) : !change || !docKey || !currentArtifactPath ? (
+          <Loading />
         ) : (
-          <div className="h-full overflow-y-auto">
-            {activeTab === "specs" && activeSpec && showingContent && (
+          <div className="flex h-full flex-col">
+            {activeTab === "specs" && activeSpec && (
               <button
                 onClick={handleBackToSpecs}
-                className="flex items-center gap-1 px-4 pt-2 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                className="flex shrink-0 items-center gap-1 self-start px-4 pt-2 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
               >
                 <ArrowLeft size={12} />
                 All specs
               </button>
             )}
-            {isAnnotatingThis ? (
-              <AnnotatableMarkdownView
-                content={content}
-                annotationsEnabled
-                annotationMode
-              />
-            ) : (
-              <MarkdownView content={content} />
-            )}
+            <SavedDocView
+              key={docKey}
+              docKey={docKey}
+              attach={(listener) => attachDoc(specDocSource(sessionId, changeName, currentArtifactPath), listener)}
+              editing={editing}
+              readOnlyReason={(state) => fileReadOnlyReason(changeName, change.status, state)}
+              onEditorRefused={closeEditor}
+              switched={switched}
+              onState={(state) => setDoc({ key: docKey, state })}
+              subject="file"
+              goneView={<NotFound />}
+              failedView={() => <NotFound />}
+              loadingView={<Loading />}
+              paused={isAnnotatingThis}
+            >
+              {(text) =>
+                isAnnotatingThis ? (
+                  <AnnotatableMarkdownView content={text} annotationsEnabled annotationMode />
+                ) : (
+                  <MarkdownView content={text} translation={translation} />
+                )
+              }
+            </SavedDocView>
           </div>
         )}
       </div>
     </div>
     </TooltipProvider>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex h-32 flex-col items-center justify-center gap-2 px-6">
+      <ProgressBar className="max-w-32" />
+      <span className="text-[11px] text-muted-foreground">Loading...</span>
+    </div>
   );
 }
 

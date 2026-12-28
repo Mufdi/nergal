@@ -54,6 +54,7 @@
 - [x] 9.1 Test (Red): "Enter on a footnote link keeps the focus on the link", "A note link to the note already open keeps its focus".
 - [x] 9.2 Follow a `#` link by scrolling its target into view, without a native fragment navigation (WebKitGTK clears the focus when that navigation ends). Resolve the target inside the same markdown view.
 - [x] 9.3 Move the focus to the panel only when the note link resolves to another note.
+- [x] 9.4 The number of a footnote gets a box, so its ring shows (walk finding). Screenshot check in 10.3.
 
 ## 10. Verification
 

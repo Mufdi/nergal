@@ -1,9 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::commands::files::{SaveOutcome, is_gone, resolve_save_target, save_if_unchanged};
 use crate::db::SharedDb;
+use crate::linear::vault_notes::is_note_shaped;
 use crate::obsidian::paths::url_encode;
 
 #[tauri::command]
@@ -453,6 +455,50 @@ fn read_note_guarded(vault_root: &std::path::Path, path: &str) -> Result<String,
     std::fs::read_to_string(&canon_path).map_err(|e| e.to_string())
 }
 
+fn resolve_in_vault(vault_root: &Path, path: &str) -> Result<PathBuf, String> {
+    // First, so an unreachable vault is never reported as a path outside it.
+    std::fs::canonicalize(vault_root).map_err(|e| format!("cannot read the vault folder: {e}"))?;
+    crate::fs_guard::resolve_within_base(vault_root, path)
+        .map_err(|_| "note is outside the configured vault".to_string())
+}
+
+/// `Ok(None)` only for a file that is not there: the panel takes it as a deleted note.
+fn read_note_if_present(vault_root: &Path, path: &str) -> Result<Option<String>, String> {
+    let target = resolve_in_vault(vault_root, path)?;
+    match read_note_guarded(vault_root, &target.to_string_lossy()) {
+        Ok(text) => Ok(Some(text)),
+        // Asked after the read, so a file deleted in between is not an error.
+        Err(e) => match std::fs::metadata(&target) {
+            Err(io) if is_gone(&io) => Ok(None),
+            _ => Err(e),
+        },
+    }
+}
+
+fn save_note_guarded(
+    vault_root: &Path,
+    path: &str,
+    content: &str,
+    expected: Option<&str>,
+) -> Result<SaveOutcome, String> {
+    let markdown = |p: &Path| p.extension().is_some_and(|e| e == "md");
+    let refused = || "only Markdown notes can be saved".to_string();
+    resolve_in_vault(vault_root, path)?;
+    if !markdown(Path::new(path)) {
+        return Err(refused());
+    }
+    // Both checks look at the end of the link chain: a link may carry any name.
+    if let Some((_, target)) = resolve_save_target(vault_root, path)? {
+        if !markdown(&target) {
+            return Err(refused());
+        }
+        if is_note_shaped(&target) {
+            return Err("Issue notes are edited in the Linear panel.".to_string());
+        }
+    }
+    save_if_unchanged(vault_root, path, content, expected, None)
+}
+
 /// Resolve a wikilink target to the first matching `.md` under `vault_root`:
 /// a vault-relative path match (when the name is path-qualified) else a
 /// case-insensitive filename-stem match. Pure core for `resolve_vault_note`.
@@ -506,13 +552,35 @@ pub(crate) fn resolve_note_in_vault(vault_root: &std::path::Path, name: &str) ->
 /// Read a vault note's body for the #P panel. Guarded under the workspace's
 /// vault_root — do NOT use `read_file_content` (it is cwd/workspace-relative).
 #[tauri::command]
-pub fn read_vault_note(
+pub async fn read_vault_note(
     db: State<'_, SharedDb>,
     workspace_id: String,
     path: String,
-) -> Result<String, String> {
-    let vault_root = resolve_vault_root(&db, &workspace_id)?;
-    read_note_guarded(&vault_root, &path)
+) -> Result<Option<String>, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let vault_root = resolve_vault_root(&db, &workspace_id)?;
+        read_note_if_present(&vault_root, &path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn save_vault_note(
+    db: State<'_, SharedDb>,
+    workspace_id: String,
+    path: String,
+    content: String,
+    expected: Option<String>,
+) -> Result<SaveOutcome, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let vault_root = resolve_vault_root(&db, &workspace_id)?;
+        save_note_guarded(&vault_root, &path, &content, expected.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Resolve a wikilink `[[name]]` to an absolute path under vault_root (vault-
@@ -608,3 +676,7 @@ mod uri_utf8_tests;
 #[cfg(test)]
 #[path = "obsidian_inherit_tests.rs"]
 mod inherit_tests;
+
+#[cfg(test)]
+#[path = "obsidian_note_tests.rs"]
+mod note_tests;

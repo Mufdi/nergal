@@ -139,6 +139,22 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ),
     ("has_summary_api_key", Coverage::Covered("summary.get")),
     (
+        "summary_set_translation_language",
+        Coverage::Covered("settings.set"),
+    ),
+    (
+        "translate_passages",
+        Coverage::NotAgentFacing("sends a document to the user's model for the view"),
+    ),
+    (
+        "cancel_translation",
+        Coverage::NotAgentFacing("the user's cancel of a running translation"),
+    ),
+    (
+        "translation_language",
+        Coverage::NotAgentFacing("webview read; agents use summary.get"),
+    ),
+    (
         "cross_session_set_enabled",
         Coverage::Covered("settings.set"),
     ),
@@ -506,6 +522,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         Coverage::Covered("obsidian.injection-tier"),
     ),
     ("read_vault_note", Coverage::Covered("obsidian.read-note")),
+    (
+        "save_vault_note",
+        Coverage::NotAgentFacing("autosave of the note editor; agents edit the vault file"),
+    ),
     (
         "resolve_vault_note",
         Coverage::Covered("obsidian.resolve-note"),
@@ -989,6 +1009,10 @@ pub const SHORTCUT_ACTIONS: &[(&str, Coverage)] = &[
     ("obsidian-vault-search", Coverage::Covered("ui.action")),
     ("toggle-annotations", Coverage::Covered("ui.action")),
     ("revise-or-resolve", Coverage::Covered("ui.action")),
+    (
+        "toggle-translation",
+        Coverage::NotAgentFacing("spends the user's model quota"),
+    ),
     ("toggle-annotation-mode", Coverage::Covered("ui.action")),
     ("expand-zen", Coverage::Covered("ui.action")),
     ("fullscreen-terminal", Coverage::Covered("ui.action")),

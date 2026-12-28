@@ -300,3 +300,25 @@ async fn delete_asks() {
 
     ask_then_allow(&ig, "theme.custom-delete", json!({"id": "c1"})).await;
 }
+
+#[tokio::test]
+async fn rebinding_toggle_translation_asks() {
+    for command in ["keymap.set", "keymap.reset"] {
+        let ig = Ig::new(ON);
+        ig.gf.deny();
+
+        let out = match command {
+            "keymap.set" => rebind(&ig, "toggle-translation", "ctrl+alt+y").await,
+            _ => reset(&ig, "toggle-translation").await,
+        };
+
+        assert_eq!(reason(&out), "confirmation_denied", "{command}: {out}");
+        assert_eq!(ig.gf.prompts(), 1, "{command}");
+        assert!(ig.gf.host().calls_to(command).is_empty(), "{command}");
+        let prompt = ig.gf.host().confirm_prompts().remove(0);
+        assert!(
+            prompt.args_pretty.contains("toggle-translation"),
+            "{prompt:?}"
+        );
+    }
+}

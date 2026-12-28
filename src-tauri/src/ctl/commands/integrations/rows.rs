@@ -132,10 +132,11 @@ fn keymap_set_args() -> Value {
     )
 }
 
-/// `browser-agent-stop` has rule `Never` in `ui.action` but is the user's stop chord for the
-/// browser agent, so moving it needs the same consent as a guarded action.
+/// These two have rule `Never` in `ui.action`, but one is the user's stop chord for the browser
+/// agent and the other sends a document to the user's model, so moving them needs consent.
 fn keymap_action_is_protected(id: &str) -> bool {
-    id == "browser-agent-stop" || crate::ctl::commands::ui_actions::guarded_by_rule(id)
+    matches!(id, "browser-agent-stop" | "toggle-translation")
+        || crate::ctl::commands::ui_actions::guarded_by_rule(id)
 }
 
 fn keymap_set_is_destructive(args: &Value, _: &crate::config::AgentControlConfig) -> bool {
@@ -774,7 +775,7 @@ pub static ROWS: &[CommandSpec] = &[
         "Rebind a shortcut after the same checks as the Settings keymap editor; rebinding an action that ui.action would ask about asks too",
         keymap_set_args,
         DestructiveRule::Depends {
-            when: "the shortcut belongs to a protected action: one that ui.action asks about (push, merge, clear tasks and the like), or the browser agent stop shortcut",
+            when: "the shortcut belongs to a protected action: one that ui.action asks about (push, merge, clear tasks and the like), the browser agent stop shortcut or the translate shortcut",
             predicate: keymap_set_is_destructive,
         },
         false,
@@ -784,7 +785,7 @@ pub static ROWS: &[CommandSpec] = &[
         "Restore the default binding of one shortcut; restoring a protected action asks",
         keymap_reset_args,
         DestructiveRule::Depends {
-            when: "the shortcut belongs to a protected action: one that ui.action asks about, or the browser agent stop shortcut",
+            when: "the shortcut belongs to a protected action: one that ui.action asks about, the browser agent stop shortcut or the translate shortcut",
             predicate: keymap_set_is_destructive,
         },
         false,

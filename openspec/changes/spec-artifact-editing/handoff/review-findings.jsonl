@@ -1,0 +1,6 @@
+{"type": "finding", "id": "ADV1-1", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T05:53:24", "severity": "important", "title": "`src/components/spec/SpecPanel.tsx:160-162` and `src/components/spec/SpecPanel.tsx:119-121`, `:685-686` - Held unsaved text cannot be reached again once the change was archived or its file was deleted", "plan_covered": false}
+{"type": "finding", "id": "ADV1-2", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T05:53:24", "severity": "nit", "title": "`src/stores/savedDocs.ts:282-287` - An exit that starts while the copy of a deleted session runs writes two recovery copies of one text (probe: 2 equal copies, also with a stuck save, where the window", "plan_covered": true}
+{"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T05:53:24", "verdict": "FAIL", "findings": 2}
+{"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T05:53:24", "verdict": "PASS", "findings": 0}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "09342cf9", "at": "2026-12-28T06:01:58"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "09342cf9", "at": "2026-12-28T06:01:58"}

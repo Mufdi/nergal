@@ -852,6 +852,13 @@ body,
   box-shadow: inset 0 0 0 2px var(--ring);
 }
 
+/* A `sup` has `line-height: 0`, which leaves a footnote link no box to draw its ring in. */
+[data-markdown-view] sup a {
+  display: inline-block;
+  padding-inline: 0.3em;
+  line-height: 1.2;
+}
+
 /* ── Panel header-action buttons (ClickUp/Linear toolbars: sort, expand-all,
    filters, label/tag popover triggers) are advanced via programmatic `.focus()`
    during ←/→ keyboard nav. Pin the same box-shadow ring as `.nergal-focus-ring`

@@ -531,6 +531,13 @@ pub const ACTIONS: &[ActionRow] = &[
         replaced_by: None,
     },
     ActionRow {
+        id: "toggle-translation",
+        label: "Translate Document",
+        class: ActionClass::Excluded,
+        rule: ActionRule::Never,
+        replaced_by: None,
+    },
+    ActionRow {
         id: "toggle-annotation-mode",
         label: "Toggle Annotation Mode",
         class: ActionClass::View,
@@ -684,7 +691,7 @@ pub fn list() -> Value {
             let reason = if entry.id == FROZEN_ID {
                 Some("frozen: ClickUp is not supported")
             } else if entry.class == ActionClass::Excluded && entry.replaced_by.is_none() {
-                Some("moves keyboard focus or a list cursor only")
+                Some("for the user only")
             } else {
                 None
             };
@@ -717,7 +724,7 @@ pub async fn run(ctx: &DaemonContext, args: &Value) -> Result<Value, CtlError> {
     if entry.class == ActionClass::Excluded {
         let hint = match entry.replaced_by {
             Some(command) => format!("use `{command}` instead"),
-            None => "this action only moves keyboard focus or a list cursor".to_string(),
+            None => "this action is for the user only".to_string(),
         };
         return Err(CtlError::new(
             "not_agent_facing",

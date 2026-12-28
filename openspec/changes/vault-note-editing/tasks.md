@@ -80,7 +80,7 @@
 - [x] 12.4 `src/components/editor/SavedDocView.tsx`: focus through the editor, which puts its selection back; the raw element made WebKit scroll to the top
 - [x] 12.5 Test (Red), new `src/lib/editorSelectionGuard.test.ts`: "Keys never reach an editor that lost the focus" (walk finding: the keys of the file picker went into the spec behind it)
 - [x] 12.6 `src/lib/editorSelectionGuard.ts`, installed in `src/main.tsx`: an editor that loses the focus loses the DOM selection
-- [ ] 12.7 Walk of 12.6: the file picker over a spec, a note and a file after `Edit` with the mouse, and the terminal after a click on a panel button
+- [x] 12.7 Walk of 12.6: the file picker over a spec, a note and a file after `Edit` with the mouse, and the terminal after a click on a panel button
 - [x] 12.8 Walk with a memory limit: `Keep mine` and `Load disk version` by keyboard in a long note, and a key typed after scrolling away from the cursor in a note, a file and the scratchpad
 
 ## 10. Verification

@@ -45,3 +45,19 @@ Done during the merge of the translation change. The note view passes `loaded: n
 - With a real vault: an edit from Obsidian, quit in conflict and the recovery copy.
 
 Tasks 9.3 to 9.5 are open.
+
+# Evidence: frontend review, walks and gates (2026-12-28)
+
+- Whole Rust suite on the integration branch: 5485 passed, 0 failed, 8 ignored; clippy with `--all-targets` clean; format clean. `npx vitest run`: 485 files, 3805 tests, all passed.
+- Walks C, D and E in WebKitGTK with an isolated profile and a temporary vault. No text was lost in any run. The first one froze the app in a long note (4 of 4): an endless loop of `@codemirror/view` 6.44.4. With 6.44.5 and `view.focus()`: 0 of 22 runs froze.
+- Tests cannot cover the freeze, the jump to the top or typing at the DOM selection: happy-dom has no layout and no native editing.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | WARN | `@codemirror/view` 6.44.4 to 6.44.5, whose changelog names the loop; the other manifest change belongs to `markdown-translation` |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | WARN | `clippy::type_complexity` on a test module of the translation, for its tuple fixtures |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PASS | round 1, no open finding |
+| 2. Red locks | PASS | 0 locked files edited by a later change |

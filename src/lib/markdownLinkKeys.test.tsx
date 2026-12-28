@@ -497,6 +497,21 @@ describe("The keys of the view keep working", () => {
     expect(focused()).toBe(d);
   });
 
+  it("Arrows leave an empty comment field and stay in one with text", async () => {
+    await showLinearTab("[d](https://d.example)");
+    const field = panel().querySelector("textarea")!;
+    await focus(field);
+
+    await press("ArrowUp");
+    expect(focused()).toBe(issueBody());
+    expect(navCursor()).toBe("open");
+
+    await run(() => void fireEvent.change(field, { target: { value: "draft" } }));
+    await focus(field);
+    expect(await press("ArrowUp")).toBe(true);
+    expect(focused()).toBe(field);
+  });
+
   it("A panel refresh keeps the transcript link focused", async () => {
     fake.handlers.set("get_transcript", () => [{ role: "assistant", content: "[t](https://t.example)" }]);
     const host = () => (

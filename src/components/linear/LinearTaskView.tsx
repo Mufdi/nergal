@@ -473,13 +473,22 @@ export function useLinearIssueController({
     // own window-capture handler; don't let the cursor steal those keys.
     if (statusPickerOpen || cyclePickerOpen) return;
     const target = e.target as HTMLElement | null;
-    if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return;
-    if (e.code === "ArrowDown" || e.code === "ArrowUp") {
+    const arrow = e.code === "ArrowDown" || e.code === "ArrowUp";
+    // `Tab` lands in the comment field right after the last link. While it is empty there is no
+    // caret to move, so the arrows go back to the cursor instead of doing nothing.
+    const leavesComment =
+      arrow &&
+      target === commentRef.current &&
+      !commentRef.current?.value &&
+      !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey);
+    if (!leavesComment && (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT")) return;
+    if (arrow) {
       const keys = navKeysInOrder();
       if (keys.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
-      setNavKey(nextNavKey(keys, navKey, e.code === "ArrowDown" ? "down" : "up"));
+      if (leavesComment) contentRef.current?.focus({ preventScroll: true });
+      setNavKey(nextNavKey(keys, leavesComment ? "comment" : navKey, e.code === "ArrowDown" ? "down" : "up"));
     } else if ((e.code === "Enter" || e.code === "Space") && navKey) {
       e.preventDefault();
       e.stopPropagation();

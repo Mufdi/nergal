@@ -167,6 +167,14 @@ While a link or placeholder has the focus, the keys of its view SHALL act as wit
 - **WHEN** the user presses `ArrowDown`
 - **THEN** the issue cursor moves to the next action and the focus is still on `d`
 
+#### Scenario: Arrows leave an empty comment field and stay in one with text
+
+- **GIVEN** a Linear issue with an empty comment field that has the focus, as after `Tab` from the last link
+- **WHEN** the user presses `ArrowUp`
+- **THEN** the issue cursor moves to the action before the field and the focus is on the issue
+- **WHEN** the field holds `draft`, has the focus, and the user presses `ArrowUp`
+- **THEN** the focus stays in the field
+
 #### Scenario: A panel refresh keeps the transcript link focused
 
 - **GIVEN** a transcript with an assistant message `[t](https://t.example)` and the focus on `t`

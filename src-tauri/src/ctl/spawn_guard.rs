@@ -2,7 +2,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_AGENT_WORKTREE_CAP: u32 = 8;
 pub const MIN_FREE_DISK: u64 = 2 * 1024 * 1024 * 1024;
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const RATE_MAX: usize = 6;
@@ -77,12 +76,7 @@ impl Inner {
         if req.kind == SpawnKind::Create {
             let count = req.worktree_count.ok_or(SpawnLimit::CountUnavailable)?;
             let building = self.building.get(req.workspace_id).copied().unwrap_or(0);
-            let cap = if req.soft_cap > 0 {
-                req.soft_cap
-            } else {
-                DEFAULT_AGENT_WORKTREE_CAP
-            } as usize;
-            if count + building >= cap {
+            if req.soft_cap > 0 && count + building >= req.soft_cap as usize {
                 return Err(SpawnLimit::WorktreeCap);
             }
             if req.free_disk != 0 && req.free_disk < MIN_FREE_DISK {

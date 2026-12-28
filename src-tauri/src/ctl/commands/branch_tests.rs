@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::git_files_support::*;
-use crate::ctl::fake_host::session_row;
+use crate::ctl::fake_host::{read_config, session_row, write_config};
 
 fn setup() -> (Gf, std::path::PathBuf) {
     let gf = Gf::new(ON);
@@ -227,6 +227,9 @@ async fn open_session_with_the_window_not_ready() {
 #[tokio::test]
 async fn open_session_at_the_worktree_cap_is_refused_before_any_build() {
     let (gf, _repo) = setup();
+    let mut cfg = read_config(&gf.env.config_path);
+    cfg.agent_spawned_worktrees.soft_worktree_cap = 8;
+    write_config(&gf.env.config_path, &cfg);
     gf.host().set_worktree_count(Some(8));
 
     let out = gf

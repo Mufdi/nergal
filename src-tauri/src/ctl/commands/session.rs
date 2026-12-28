@@ -67,7 +67,7 @@ pub(super) fn limit_error(limit: SpawnLimit) -> CtlError {
             "worktree_limit",
             "this workspace is at its worktree cap",
         )
-        .with_hint("close or delete a worktree session, or raise agent_spawned_worktrees.soft_worktree_cap"),
+        .with_hint("close or delete a worktree session, or raise agent_spawned_worktrees.soft_worktree_cap (0 removes the cap)"),
         SpawnLimit::LowDisk => {
             CtlError::new("worktree_limit", "less than 2 GiB of disk space is free")
         }
@@ -77,7 +77,7 @@ pub(super) fn limit_error(limit: SpawnLimit) -> CtlError {
         ),
         SpawnLimit::CountUnavailable => CtlError::new(
             "failed",
-            "the worktree count could not be read, so the limit cannot be checked",
+            "the git worktrees of this workspace could not be read",
         ),
     }
 }

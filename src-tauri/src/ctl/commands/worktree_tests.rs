@@ -1,4 +1,4 @@
-use crate::ctl::fake_host::{ConfirmStep, session_row};
+use crate::ctl::fake_host::{ConfirmStep, read_config, session_row, write_config};
 use crate::ctl::host::ConfirmOutcome;
 use crate::ctl::sessions_layout_support::*;
 use serde_json::json;
@@ -245,6 +245,9 @@ async fn a_confirmed_approval_does_not_hit_the_auto_cap_but_a_free_one_does() {
 #[tokio::test]
 async fn approving_at_the_worktree_cap_is_refused_before_anything_is_built() {
     let sl = world(FREE);
+    let mut cfg = read_config(&sl.env.config_path);
+    cfg.agent_spawned_worktrees.soft_worktree_cap = 8;
+    write_config(&sl.env.config_path, &cfg);
     sl.pending_request("R1", "A", "W1");
     sl.fake().set_worktree_count(Some(99));
 
@@ -263,6 +266,9 @@ async fn approving_at_the_worktree_cap_is_refused_before_anything_is_built() {
 #[tokio::test]
 async fn approve_obeys_the_spawn_guard() {
     let sl = world(ON);
+    let mut cfg = read_config(&sl.env.config_path);
+    cfg.agent_spawned_worktrees.soft_worktree_cap = 8;
+    write_config(&sl.env.config_path, &cfg);
     sl.pending_request("R1", "A", "W1");
     allow(&sl);
     sl.fake().set_worktree_count(Some(99));

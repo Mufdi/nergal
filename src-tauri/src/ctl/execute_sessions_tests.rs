@@ -1,6 +1,6 @@
 use super::sessions_layout_support::*;
 use super::*;
-use crate::ctl::fake_host::ConfirmStep;
+use crate::ctl::fake_host::{ConfirmStep, read_config, write_config};
 use crate::ctl::host::ConfirmOutcome;
 use crate::mcp::worktree_sessions::RequestKind;
 use crate::models::{LaunchOptions, PermissionPreset};
@@ -27,6 +27,9 @@ fn options(preset: PermissionPreset) -> Option<LaunchOptions> {
 async fn create_obeys_the_spawn_limits_before_any_dialog() {
     let sl = SlEnv::new(ON);
     workspace_with_caller(&sl);
+    let mut cfg = read_config(&sl.env.config_path);
+    cfg.agent_spawned_worktrees.soft_worktree_cap = 8;
+    write_config(&sl.env.config_path, &cfg);
     sl.fake().set_worktree_count(Some(8));
 
     let out = sl

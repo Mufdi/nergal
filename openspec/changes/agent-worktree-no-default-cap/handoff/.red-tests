@@ -1,0 +1,6 @@
+171f59fcc1b6dc49c1dc3bec22fc5c5951098376  src-tauri/src/ctl/spawn_guard_tests.rs
+6f9eac6304ba78259e6ce92e3f9a61d81acd642e  src-tauri/src/ctl/commands/session_tests.rs
+97f7fd0878f80ba7acc8b8b9baafee47527db256  src-tauri/src/mcp/worktree_sessions_auto_tests.rs
+e3d8c1587eaa37fa302519683111560a69c3b09e  src-tauri/src/ctl/commands/branch_tests.rs
+499de8168fd2654bf637c6d0815144f99a1351f8  src-tauri/src/ctl/execute_sessions_tests.rs
+896235d404e2001ffb45e44d25538e488c9ff067  src-tauri/src/ctl/commands/worktree_tests.rs

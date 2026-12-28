@@ -237,6 +237,60 @@ async fn worktree_cap_reached() {
 }
 
 #[tokio::test]
+async fn no_cap_by_default() {
+    let env = env();
+    env.host.set_worktree_count(Some(40));
+    env.host
+        .script_frontend("session.activate-new", vec![Ok(json!({}))]);
+
+    let result = create_worktree(&env.ctx, &session_caller(), &create_args(json!({}))).await;
+
+    assert_eq!(result.err().map(|e| e.reason), None);
+    assert_eq!(env.host.build_calls().len(), 1);
+}
+
+#[tokio::test]
+async fn cap_refusal_says_how_to_remove_it() {
+    let env = env_with(Config {
+        agent_control: ON,
+        agent_spawned_worktrees: AgentWorktreesConfig {
+            soft_worktree_cap: 3,
+            ..Default::default()
+        },
+        ..Config::default()
+    });
+    env.host.set_worktree_count(Some(3));
+
+    let err = create_worktree(&env.ctx, &session_caller(), &create_args(json!({})))
+        .await
+        .unwrap_err();
+
+    let hint = err.hint.unwrap_or_default();
+    assert!(
+        hint.contains("agent_spawned_worktrees.soft_worktree_cap"),
+        "hint: {hint}"
+    );
+    assert!(hint.contains("0 removes the cap"), "hint: {hint}");
+}
+
+#[tokio::test]
+async fn unreadable_worktree_list_refuses_the_call_without_a_cap() {
+    let env = env();
+    env.host.set_worktree_count(None);
+
+    let err = create_worktree(&env.ctx, &session_caller(), &create_args(json!({})))
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.reason, "failed");
+    assert_eq!(
+        err.message,
+        "the git worktrees of this workspace could not be read"
+    );
+    assert!(env.host.build_calls().is_empty());
+}
+
+#[tokio::test]
 async fn spawn_rate_limit() {
     let env = env();
     env.host.script_frontend(

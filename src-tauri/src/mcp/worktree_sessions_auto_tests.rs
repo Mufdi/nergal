@@ -207,6 +207,27 @@ fn the_worktree_cap_sends_the_request_to_the_gate() {
 }
 
 #[test]
+fn many_worktrees_without_a_cap_are_approved_at_once() {
+    let f = fixture();
+    let repo = f.env.dir.path().join("repo-w1");
+    for n in 1..9 {
+        let added = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(f.env.dir.path().join(format!("wt-{n}")))
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(added.status.success(), "git worktree add failed");
+    }
+    assert_eq!(crate::worktree::list_worktrees(&repo).unwrap().len(), 9);
+
+    let v = create(&f, &CONTROL_ON, None);
+
+    assert_eq!(v["auto_approve"], true);
+    assert!(f.ctx.worktree_gate.list_pending().is_empty());
+}
+
+#[test]
 fn spawn_rate_sends_the_request_to_the_gate() {
     let f = fixture();
 

@@ -32,24 +32,23 @@ fn a_count_at_the_cap_is_refused() {
 }
 
 #[test]
-fn a_zero_soft_cap_uses_the_default_of_eight() {
+fn no_cap_by_default() {
     let guard = SpawnGuard::default();
     let now = Instant::now();
 
-    let seven = SpawnRequest {
-        worktree_count: Some(7),
-        ..req("S1", "W1", now)
-    };
     let eight = SpawnRequest {
         worktree_count: Some(8),
         ..req("S1", "W1", now)
     };
+    let forty = SpawnRequest {
+        worktree_count: Some(40),
+        ..req("S2", "W1", now)
+    };
 
-    assert!(guard.try_acquire(&seven).is_ok());
-    assert_eq!(
-        guard.try_acquire(&eight).err(),
-        Some(SpawnLimit::WorktreeCap)
-    );
+    assert_eq!(guard.check(&eight), Ok(()));
+    assert_eq!(guard.try_acquire(&eight).err(), None);
+    assert_eq!(guard.check(&forty), Ok(()));
+    assert_eq!(guard.try_acquire(&forty).err(), None);
 }
 
 #[test]

@@ -408,8 +408,8 @@ pub struct AgentWorktreesConfig {
     /// Per-session cap on concurrent pending requests (keeps the gate usable).
     #[serde(default = "default_max_pending_per_session")]
     pub max_pending_per_session: u32,
-    /// Soft cap on total worktrees: the gate UI WARNS when the count meets/
-    /// exceeds it (never blocks). 0 → no warning.
+    /// Cap on the worktrees of a workspace. At the cap an agent's create is
+    /// refused or waits in the gate, which only warns the human. 0 → no cap.
     #[serde(default)]
     pub soft_worktree_cap: u32,
 }

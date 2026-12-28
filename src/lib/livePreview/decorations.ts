@@ -51,7 +51,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   const tree = syntaxTree(state);
   const seenNodes = new Set<string>();
-  const seenLines = new Set<number>();
+  const seenLinks = new Set<number>();
 
   const touched = (from: number, to: number) => {
     const start = doc.lineAt(from).from;
@@ -87,11 +87,15 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
     for (let pos = visible.from; pos <= visible.to; ) {
       const line = doc.lineAt(pos);
       pos = line.to + 1;
-      if (seenLines.has(line.from)) continue;
-      seenLines.add(line.from);
+      // One huge line can hold thousands of links outside the visible part.
+      const shown = (link: { from: number; to: number }) => {
+        if (link.to < visible.from || link.from > visible.to || seenLinks.has(link.from)) return false;
+        seenLinks.add(link.from);
+        return true;
+      };
       // `![[x]]` embeds another note, which the preview does not render.
-      wikilinks.push(...wikilinksIn(line.text, line.from).filter((w) => line.text[w.from - line.from - 1] !== "!"));
-      urls.push(...bareUrlsIn(line.text, line.from));
+      wikilinks.push(...wikilinksIn(line.text, line.from).filter((w) => line.text[w.from - line.from - 1] !== "!" && shown(w)));
+      urls.push(...bareUrlsIn(line.text, line.from).filter(shown));
     }
 
     const dropCovered = (from: number, to: number) => {

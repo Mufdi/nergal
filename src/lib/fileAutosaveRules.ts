@@ -117,8 +117,8 @@ export function endSave<R extends TextRecord>(record: R, write: SaveWrite, outco
 /// is gone and nothing is unsaved.
 export function judgeDisk<R extends TextRecord>(record: R, disk: string | null): R | null {
   if (disk === record.disk) return record.conflict === null ? record : { ...record, conflict: null };
-  if (disk === null) return isDirty(record) ? { ...record, conflict: { kind: "deleted" } } : null;
+  if (disk === null) return isDirty(record) ? { ...record, conflict: { kind: "deleted" }, error: null } : null;
   const text = normalize(disk);
-  if (text !== record.text && isDirty(record)) return { ...record, conflict: { kind: "changed", disk } };
+  if (text !== record.text && isDirty(record)) return { ...record, conflict: { kind: "changed", disk }, error: null };
   return { ...record, text, disk, base: text, eol: dominantEnding(disk), conflict: null, error: null };
 }

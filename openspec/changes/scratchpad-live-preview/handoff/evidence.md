@@ -57,3 +57,9 @@ The fix for the harness: return the world with accessors that forward those thre
 - A folder change made by an agent saves nothing first; the compare turns a difference into a conflict (accepted in plan.md).
 
 Orchestrator, after the Builder: the locked helper `src/test/scratchpadWorld.tsx` returned a copy of the fake disk, so `failWrites`, `reportWrites` and `onText` set by a test had no effect. One change (the helper returns the same object) and a new hash. No assertion changed.
+
+## Review round 1 (group 13)
+
+- The new TS tests failed first on their findings; `scratchpadReview.test.tsx` and `loadDiskUndo.test.tsx` are locked. The Rust test of `read_tab_text` shares its file with production code, so it has no lock.
+- `Load disk version` is undoable instead of a reset of the history: one undo gives the text of the user back.
+- 13.7 has no test: the test DOM has no layout, so its visible part is the whole note.

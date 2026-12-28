@@ -89,10 +89,22 @@
 - [x] 12.6 Keep the mode atom in `localStorage` (an unknown value means live), `src/components/editor/LivePreviewToggle.tsx` in the `toolbar` of `src/components/scratchpad/ScratchpadPanel.tsx`, with the key in its tooltip
 - [x] 12.7 `docs/shortcuts.md:182` and `docs/patterns.md:92`: the key also acts in the scratchpad. Line 69 of the root README: the watcher reports every change, and the editor compares it with the last text it read or wrote. No hashes of own writes
 
-## 13. Verification
+## 13. Review fixes, round 1
 
-- [ ] 13.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
-- [ ] 13.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 13.3 Walk in an isolated profile with its own scratchpad folder, never the notes of the user: type `## TEXT`, move through each construct, and change the file from a terminal with and without unsaved text
-- [ ] 13.4 Walk in WebKitGTK, which the tests do not cover: accents and `ñ` inside bold and in a heading, a drag selection over hidden symbols, up and down through headings, `leader Shift+M` and the button with the focus kept and no drag of the panel, the tooltip of a link, and both themes
-- [ ] 13.5 `/frontend-review` on the panel
+- [x] 13.1 Test (Red): "Discard note on the only note", "Close without saving on the only note". Both with commands that answer after 5 ms
+- [x] 13.2 `src/components/scratchpad/ScratchpadPanel.tsx`: the panel starts at most one automatic create at a time
+- [x] 13.3 Test (Red): "The reason of a failed read"
+- [x] 13.4 `src-tauri/src/scratchpad/commands.rs`: the read command answers the whole error chain, through `read_tab_text(root, tab_id)`
+- [x] 13.5 Test (Red): "Undo after Load disk version", "A conflict after a failed save", "Keep mine after the conflict is gone"
+- [x] 13.6 `src/lib/storeText.ts` and `src/components/scratchpad/ScratchpadEditor.tsx`: the text of `Load disk version` is its own undo step. `src/lib/fileAutosaveRules.ts`: a conflict clears the save error. `src/lib/savedText.ts`: only a write that starts clears the timer
+- [x] 13.7 `src/lib/livePreview/decorations.ts`: keep only the wikilinks and addresses that touch the visible part. Measured with a 154 KB line, no layout in the tests
+- [x] 13.8 Test (Red): "Undo after Load disk version in a file tab". `src/components/editor/CodeEditor.tsx` has the same defect through the same helper
+- [x] 13.9 `CodeEditor.tsx`: the same option as the scratchpad editor
+
+## 14. Verification
+
+- [x] 14.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
+- [x] 14.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
+- [ ] 14.3 Walk in an isolated profile with its own scratchpad folder, never the notes of the user: type `## TEXT`, move through each construct, and change the file from a terminal with and without unsaved text
+- [ ] 14.4 Walk in WebKitGTK, which the tests do not cover: accents and `ñ` inside bold and in a heading, a drag selection over hidden symbols, up and down through headings, `leader Shift+M` and the button with the focus kept and no drag of the panel, the tooltip of a link, and both themes
+- [ ] 14.5 `/frontend-review` on the panel

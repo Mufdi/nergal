@@ -83,9 +83,12 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
 
   useEffect(() => {
     const releaseMounted = registerMountedEditor(tabId);
+    let conflicted = false;
     const handle = attachNote(tabId, (state) => {
       // In the same step as the store: a key typed into an old view would pass as an edit of the new text.
-      if (state.record && viewRef.current) applyStoreText(viewRef.current, state.record.text);
+      // Only `Load disk version` replaces the text of a note in conflict.
+      if (state.record && viewRef.current) applyStoreText(viewRef.current, state.record.text, conflicted);
+      conflicted = !!state.record?.conflict;
       setNote(state);
     });
     handleRef.current = handle;

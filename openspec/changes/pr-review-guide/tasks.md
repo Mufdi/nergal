@@ -47,11 +47,17 @@
 - [x] 6.3 Test (Red), same file: "A large section starts collapsed", "A section with many chunks has pages"
 - [x] 6.4 Add the start state of collapsed chunks and the pages
 
-## 7. Verification
+## 7. Frontend review fixes
 
-- [x] 7.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
-- [x] 7.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
-- [ ] 7.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 7.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
-- [ ] 7.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
-- [ ] 7.6 Manual: cancel a run. The `claude` process is gone from the process list
+- [x] 7.1 Test (Red), new `src/components/git/prGuideReview.test.tsx`: "The view buttons stay when the diff cannot load", "Space presses a button that the keyboard reached"
+- [x] 7.2 `src/components/git/PrViewer.tsx`: loading and error states inside the body, and `Space` left to a focused button
+- [x] 7.3 `src/components/git/PrGuide.tsx`: notices readable in the light theme, `role="alert"` on a failed run, a click does not center its chunk, no button for a section without chunks
+
+## 8. Verification
+
+- [x] 8.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
+- [x] 8.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
+- [ ] 8.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 8.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
+- [ ] 8.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
+- [ ] 8.6 Manual: cancel a run. The `claude` process is gone from the process list

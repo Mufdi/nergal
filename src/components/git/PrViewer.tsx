@@ -707,6 +707,8 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         || !!target?.closest(".cm-editor")
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;
+      // A button that the mouse left focused must not take Space away from the chunk.
+      if (e.code === "Space" && target?.matches("button:focus-visible")) return;
       if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
 
       const guide = guideEntry?.guide;
@@ -840,30 +842,6 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       containerRef.current?.focus();
     }
   }, [isActive, prNumber]);
-
-  if (!inGuide && loading && lines.length === 0) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
-        <ProgressBar className="max-w-32" />
-        <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
-      </div>
-    );
-  }
-
-  if (!inGuide && error) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
-        <AlertTriangle size={20} className="text-red-400" />
-        <span className="text-[11px] text-red-400 text-center">{error}</span>
-        <button
-          onClick={() => fetchDiff()}
-          className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -1038,6 +1016,22 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
             earlier={guideEarlier}
             onOpenInDiff={openInDiff}
           />
+        ) : loading && lines.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
+            <ProgressBar className="max-w-32" />
+            <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
+          </div>
+        ) : error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
+            <AlertTriangle size={20} className="text-red-400" />
+            <span className="text-[11px] text-red-400 text-center">{error}</span>
+            <button
+              onClick={() => fetchDiff()}
+              className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
+            >
+              Retry
+            </button>
+          </div>
         ) : lines.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <span className="text-[11px] text-muted-foreground">No diff content</span>

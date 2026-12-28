@@ -84,8 +84,8 @@ export function PrGuide({ prKey, workspaceId, prNumber, entry, running, error, e
         </div>
       )}
       {errorWords && (
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <span className="text-red-400 [overflow-wrap:anywhere]">{errorWords}</span>
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-foreground">
+          <span role="alert" className="[overflow-wrap:anywhere]">{errorWords}</span>
           {error && SETTINGS_CODES.has(error.code) && (
             <button
               type="button"
@@ -128,8 +128,8 @@ export function PrGuide({ prKey, workspaceId, prNumber, entry, running, error, e
     <div className="text-[11px]">
       <div className="flex flex-col items-start gap-1.5 border-b border-border/50 px-3 py-2">
         {earlier && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-yellow-400">This guide is for an earlier version.</span>
+          <div className="flex flex-wrap items-center gap-2 rounded border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-foreground">
+            <span>This guide is for an earlier version.</span>
             {!running && (
               <button key="update" type="button" onClick={() => void write({ workspaceId, prNumber })} className={BUTTON}>
                 Update guide
@@ -186,17 +186,19 @@ function GuideSectionView({ guide, section, active, collapsed, ...actions }: Gui
   return (
     <div role="region" aria-label={section.title} className="border-b border-border/50">
       <div className="px-3 pt-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
-            if (total > 0) actions.onSelect(section.chunks[0]);
-          }}
-          className="flex w-full items-center gap-1 rounded text-left text-[12px] font-medium text-foreground/90 hover:bg-secondary/50"
-        >
-          <ChevronRight size={10} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          <span className="[overflow-wrap:anywhere]">{section.title}</span>
-        </button>
+        {total === 0 ? (
+          <span className="text-[12px] font-medium text-foreground/90 [overflow-wrap:anywhere]">{section.title}</span>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => actions.onSelect(section.chunks[0])}
+            className="flex w-full items-center gap-1 rounded text-left text-[12px] font-medium text-foreground/90 hover:bg-secondary/50"
+          >
+            <ChevronRight size={10} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+            <span className="[overflow-wrap:anywhere]">{section.title}</span>
+          </button>
+        )}
       </div>
       {section.explanation && <Explanation text={section.explanation} />}
       <div className="flex flex-wrap items-center gap-x-2 px-3 pb-2 pt-1 font-mono text-[10px]">
@@ -268,8 +270,11 @@ const GuideChunk = memo(function GuideChunk({
   onOpen,
 }: GuideChunkProps) {
   const headerRef = useRef<HTMLDivElement>(null);
+  const clickedRef = useRef(false);
   useEffect(() => {
-    if (active) headerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // Centering a clicked chunk would move it away from the pointer.
+    if (active) headerRef.current?.scrollIntoView({ behavior: "smooth", block: clickedRef.current ? "nearest" : "center" });
+    clickedRef.current = false;
   }, [active]);
   const lineCount = hunk.body.length;
 
@@ -283,7 +288,10 @@ const GuideChunk = memo(function GuideChunk({
       <div role="group" aria-label={`Chunk ${number}`} aria-current={active ? "true" : undefined}>
         <div
           ref={headerRef}
-          onClick={() => onSelect(number)}
+          onClick={() => {
+            clickedRef.current = !active;
+            onSelect(number);
+          }}
           style={{ scrollMarginTop: "8px" }}
           className={`flex cursor-pointer items-center gap-1 border-t px-2 py-0.5 font-mono transition-colors ${
             active
@@ -318,7 +326,7 @@ const GuideChunk = memo(function GuideChunk({
               {lineCount} {lineCount === 1 ? "line" : "lines"}
             </span>
           )}
-          {mark && <span className="shrink-0 font-sans text-[10px] text-yellow-400">{mark}</span>}
+          {mark && <span className="shrink-0 rounded bg-yellow-500/20 px-1 font-sans text-[10px] text-foreground">{mark}</span>}
           <Tooltip>
             <TooltipTrigger
               render={
@@ -334,7 +342,7 @@ const GuideChunk = memo(function GuideChunk({
             >
               Open in Diff
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">Open this chunk in the Diff view (G)</TooltipContent>
+            <TooltipContent side="bottom" className="text-[10px]">Open this chunk in the Diff view{active && " (G)"}</TooltipContent>
           </Tooltip>
         </div>
         {!collapsed && (

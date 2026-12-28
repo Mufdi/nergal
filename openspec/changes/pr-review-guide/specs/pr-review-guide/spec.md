@@ -19,6 +19,14 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 - **THEN** the view shows `Write guide` and "Sends the title, description and diff of this pull request to your AI summaries model."
 - **AND** no run starts
 
+#### Scenario: The view buttons stay when the diff cannot load
+
+- **GIVEN** a guide is open and the diff request of the pull request fails with `boom`
+- **WHEN** the user clicks `Diff`
+- **THEN** `boom` and `Retry` show below the buttons `Diff` and `Guide`
+- **WHEN** the user clicks `Guide`
+- **THEN** the guide shows again
+
 #### Scenario: The guide has no annotations
 
 - **GIVEN** an annotation on chunk 3, and the Guide view with chunk 3 active
@@ -76,6 +84,12 @@ In the Guide view `j` and `k` SHALL move through the chunks in the order of the 
 - **THEN** the active chunks are 1, 2, 2, 1 and 3 in turn, and `Core` is open
 - **WHEN** the user presses `Ctrl+ArrowRight`, `Ctrl+ArrowRight` and `Ctrl+ArrowLeft`
 - **THEN** the active chunks are 1, 1 and 3 in turn
+
+#### Scenario: Space presses a button that the keyboard reached
+
+- **GIVEN** a guide with an active chunk, and the keyboard focus on the title of another section, reached with `Tab`
+- **WHEN** the user presses `Space`
+- **THEN** that section opens, and the first active chunk was not folded
 
 #### Scenario: The end of a run leaves the focus alone
 

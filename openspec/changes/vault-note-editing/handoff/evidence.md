@@ -30,9 +30,9 @@ The held offer of a stopped session and of an unpinned note (task 8.2) is covere
 - The frontmatter color is `var(--secondary-foreground, currentColor)`. The fallback matters only without the theme variables: happy-dom drops a declaration whose variable is not defined, and the highlighter color then shows.
 - `plan.md`: two line anchors moved from `ScratchpadEditor.tsx` to `useMarkdownEditor.ts`, because the refactor of step 2 shortened the file.
 
-## Left for the translation change (task 8.5, D7)
+## Translation wiring (task 8.5, D7)
 
-The translation change is not merged here. Whoever merges second does this: in the vault note view, pass `loaded: null` to the translation hook while the editor is on screen, so its button and notice hide, and add a test. Returning to the reading view brings the translation back when the text is the same. Header order: name, Translate, live preview button, Edit, Pin, Open in Obsidian. `SavedDocView` passes the document state to `header`, and the editor shows when the tab is in editing mode, the record exists and the note is not read-only.
+Done during the merge of the translation change. The note view passes `loaded: null` while the editor shows, else the text of the document store. Header order: name, Translate, live preview button (only while editing), Edit, Pin, Open in Obsidian. Test: `src/components/obsidian/vaultNoteTranslation.test.tsx`; its first case fails when `!editing` is removed from `loaded`.
 
 ## Only a walk can prove
 

@@ -89,7 +89,8 @@ Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 (`leader s` scratchpad, `leader o` ports, `leader k` stop the browser agent, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
-`leader g` focus the worktree-request popup, `leader shift+m` switch a markdown file tab between Source and Preview, a vault note or a spec artifact between reading and editing, or the scratchpad between live preview and source while the focus is in it), and session panes
+`leader g` focus the worktree-request popup, `leader shift+m` switch a markdown file tab between Source and Preview, a vault note or a spec artifact between reading and editing, or the scratchpad between live preview and source while the focus is in it, `leader j` translate the shown
+document), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
 tab in a new pane, `leader u` close the focused pane, which is also how a pane
 session goes back to a tab).
@@ -715,6 +716,15 @@ switch makes the snapshot stale. The bar's own keys (`Enter`, `Shift+Enter`, `Es
 `Tab`) stay inside it and never reach the PTY. A triple click selects and copies
 the whole logical line (the chain of wrapped rows) and is not reported to a
 mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts`.
+
+### 15.2 Quote by Shift drag
+
+In an agent terminal, a left drag that starts with Shift alone, on the first press
+of a click series, pastes the selection into that terminal's prompt with `> ` before
+each row. It never submits. While the session may be waiting for an answer, or when
+bracketed paste is off, the unquoted selection goes to the clipboard with a toast.
+Shell panes and every other drag or click keep the plain copy. Canonical:
+`quoteSelection.ts`, `require_bracketed_payload` in `pty.rs`.
 
 ## 16. Browser page views: overlay marker and no toasts over the page
 

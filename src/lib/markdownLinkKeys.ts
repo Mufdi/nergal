@@ -22,7 +22,9 @@ let handledPress = false;
 
 const isStop = (element: Element) => element.matches(STOPS) && element.closest(BLOCK) !== null;
 
-const homeOf = (block: Element) => block.parentElement?.closest<HTMLElement>("[tabindex]") ?? null;
+// A focus fallback is focusable only to catch a lost focus, so it is not the view.
+const homeOf = (block: Element) =>
+  block.parentElement?.closest<HTMLElement>("[tabindex]:not([data-focus-fallback])") ?? null;
 
 function stopsOf(blocks: Iterable<Element>): HTMLElement[] {
   return Array.from(blocks).flatMap((block) => Array.from(block.querySelectorAll<HTMLElement>(STOPS)));

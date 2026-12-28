@@ -15,6 +15,8 @@ import { holdNoteOffers, noteName } from "@/stores/obsidian";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
 import { MarkdownView } from "@/components/plan/MarkdownView";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { openInObsidian } from "@/lib/obsidian";
 import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
@@ -77,9 +79,18 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
   const editing = useAtomValue(activeTabStateAtom).tabs.find((t) => t.id === tabId)?.data?.editing === docKey;
 
   const [switched, setSwitched] = useState(0);
-  const stateRef = useRef<DocViewState>({ record: null, loadError: null, gone: false });
+  const [docState, setDocState] = useState<DocViewState>({ record: null, loadError: null, gone: false });
   const rootRef = useRef<HTMLDivElement>(null);
   const isPinned = pinned.includes(path);
+  const docId = sessionId ? `note:${sessionId}:${path}` : null;
+  const translationView = useTranslation({
+    docId,
+    // None while the editor shows: an edited text is never translated.
+    loaded:
+      docId && !editing && docState.record && !docState.gone ? { docId, text: docState.record.text } : null,
+    sessionId,
+    fallbackRef: rootRef,
+  });
 
   const toggleEditing = useCallback(() => {
     setTabEditing({ tabId, editing: editing ? null : docKey });
@@ -91,14 +102,13 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
   useEffect(() => {
     function onToggle(event: Event) {
       event.preventDefault();
-      const state = stateRef.current;
-      const reason = readOnlyReason(path, state);
+      const reason = readOnlyReason(path, docState);
       if (reason !== null) setToasts({ message: reason, type: "info" });
-      else if (state.record) toggleEditing();
+      else if (docState.record) toggleEditing();
     }
     document.addEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
     return () => document.removeEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
-  }, [path, toggleEditing, setToasts]);
+  }, [path, docState, toggleEditing, setToasts]);
 
   // Contextual single-key verbs (`p` pin/unpin, `o` open in Obsidian), like the
   // conflict panel's o/t/b letters — only while the panel holds focus, never
@@ -161,7 +171,7 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
   );
 
   return (
-    <div ref={rootRef} className="flex h-full flex-col">
+    <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none">
       <SavedDocView
         docKey={docKey}
         attach={(listener) => attachDoc(vaultDocSource(workspaceId, path), listener)}
@@ -189,14 +199,15 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
         readOnlyReason={(state) => readOnlyReason(path, state)}
         onEditorRefused={closeEditor}
         switched={switched}
+        onState={setDocState}
         holdWhileEditing={() => holdNoteOffers(path)}
-        header={(state) => {
-          stateRef.current = state;
-          return (
+        header={(state) => (
+          <>
             <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
               <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
                 {noteName(path)}
               </span>
+              <TranslateButton view={translationView} />
               {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
               <EditToggle editing={editing} readOnlyReason={readOnlyReason(path, state)} onToggle={toggleEditing} />
               <Tooltip>
@@ -236,10 +247,17 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
                 <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
               </Tooltip>
             </div>
-          );
-        }}
+            <TranslationNotice view={translationView} />
+          </>
+        )}
       >
-        {(text) => <MarkdownView content={text} onWikilinkNavigate={onWikilinkNavigate} />}
+        {(text) => (
+          <MarkdownView
+            content={text}
+            onWikilinkNavigate={onWikilinkNavigate}
+            translation={translationView.translation}
+          />
+        )}
       </SavedDocView>
     </div>
   );

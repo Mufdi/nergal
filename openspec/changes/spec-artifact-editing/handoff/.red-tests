@@ -5,3 +5,4 @@
 a3de16eff5f8f861f38aedb3314315bbeea87ea2  src/components/spec/specArtifactReading.test.tsx
 c9775f54118102ef32eb283e1316e2c6b13510ad  src/test/specArtifactWorld.tsx
 a781b86803e3c5ad96a19972401b364ad73adfc1  src/test/specDisk.ts
+67e049906a77e073c831c4a5db715161d350aced  src/components/spec/specArtifactTranslation.test.tsx

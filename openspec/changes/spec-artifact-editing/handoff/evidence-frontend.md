@@ -25,5 +25,10 @@ The locked tests were not edited. The tab tests of the panel, the vault note tes
 
 ## Open
 
-- 6.1: the translation change is not merged in this worktree. The coordinator does the wiring after the merge.
 - Only a walk can show: focus after the key and the button in WebKitGTK, the header at the smallest panel width with the annotation toolbar open, both themes (7.3 to 7.5).
+
+## Translation wiring (task 6.1 here, 8.5 of vault-note-editing), during the merge
+
+- `loaded` is `null` while the editor shows, else the text of the document store. Tests: `specArtifactTranslation.test.tsx` and `vaultNoteTranslation.test.tsx`; the "never takes the text of the editor" case of each fails when `!editing` is removed from `loaded`.
+- The plan scroll area carries `data-focus-fallback`, which the link keys skip. Without it the focus fallback of the translation took the place of the panel as the view, and the locked scenario "Escape returns to the view" failed.
+- After the merge: `npx tsc --noEmit` clean, `npx vitest run` 477 files and 3776 tests passed, `pnpm build` built.

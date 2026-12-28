@@ -34,6 +34,8 @@ import { toastsAtom } from "@/stores/toast";
 import { confirm } from "@/lib/confirm";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownView";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Route, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
@@ -107,6 +109,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const specSubTabMap = useAtomValue(specSubTabMapAtom);
   const setSpecSubTabMap = useSetAtom(specSubTabMapAtom);
   const singleSpec = initialSpecPath !== undefined;
+  const contentRef = useRef<HTMLDivElement>(null);
   const panelTabs = useAtomValue(activeTabsAtom);
   const setTabSubTab = useSetAtom(setTabSubTabAction);
   const [change, setChange] = useState<OpenSpecChange | null>(null);
@@ -179,6 +182,29 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const fileReason = fileReadOnlyReason(changeName, change?.status ?? "", docState);
   const editReason = editing ? null : (fileReason ?? (ownAnnotations ? UNSENT_REASON : null));
   const closeEditor = useCallback(() => setTabEditing({ tabId, editing: null }), [setTabEditing, tabId]);
+
+  const showingContent = activeTab !== "specs" || activeSpec !== null;
+  const docId = specScopeKey ? `spec:${sessionId}:${specScopeKey}` : null;
+  const translationView = useTranslation({
+    docId,
+    // None while the editor shows: an edited text is never translated.
+    loaded:
+      docId && showingContent && !editing && docState.record && !docState.gone
+        ? { docId, text: docState.record.text }
+        : null,
+    sessionId,
+    annotating: isAnnotatingThis,
+    fallbackRef: contentRef,
+  });
+  const { translation } = translationView;
+  const translated = !!translation;
+
+  // The scope stays, so the drawer keeps listing this spec's annotations.
+  useEffect(() => {
+    if (!translated) return;
+    setAnnotationMode(false);
+    setShowGlobalInput(false);
+  }, [translated, setAnnotationMode]);
 
   function toggleEditing() {
     if (!editing) {
@@ -320,7 +346,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       document.removeEventListener("nergal:revise-plan", handleRevise);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditable, editing, specScopeKey, isAnnotatingThis, annotations.length]);
+  }, [isEditable, editing, specScopeKey, isAnnotatingThis, annotations.length, translated]);
 
   // Bare-letter verbs scoped to the spec surface (patterns.md §1/§8): while
   // annotating with the panel zone focused, C/R/X act without a modifier and
@@ -375,7 +401,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   }
 
   function toggleAnnotationMode() {
-    if (!isEditable || !specScopeKey) return;
+    if (!isEditable || !specScopeKey || translated) return;
     if (editing) return void addToast({ message: "Return to the reading view to annotate.", type: "info" });
     if (isAnnotatingThis) return endAnnotationMode();
     setScope({ kind: "spec", specPath: specScopeKey });
@@ -445,7 +471,6 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const tabs = tabKeys.map((key) => ({ key, label: artifactLabel(key), icon: artifactIcon(key) }));
 
   const displayName = isMaster ? "Consolidated Specs" : changeName;
-  const showingContent = activeTab !== "specs" || activeSpec !== null;
 
   // Keyboard navigation: Backspace to go back, Shift+Left/Right to cycle sub-tabs
   useEffect(() => {
@@ -495,105 +520,109 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
           <span className="text-[10px] text-muted-foreground shrink-0">{formatDate(change.created)}</span>
         )}
 
-        {docKey && showingContent && (
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
-            <EditToggle editing={editing} readOnlyReason={editReason} onToggle={toggleEditing} />
-            {isEditable && totalAnnotations > 0 && (
-              <Tooltip>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <TranslateButton view={translationView} />
+          {docKey && showingContent && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
+              <EditToggle editing={editing} readOnlyReason={editReason} onToggle={toggleEditing} />
+              {isEditable && totalAnnotations > 0 && (
+                <Tooltip>
+                  <TooltipTrigger>
+                    <span className="flex h-5 items-center gap-1 rounded bg-secondary/60 px-1.5 text-[10px] text-muted-foreground">
+                      <MessageSquare size={10} />
+                      <span className="tabular-nums">{totalAnnotations}</span>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="text-[10px]">
+                    {totalAnnotations} annotation{totalAnnotations !== 1 ? "s" : ""} across this change
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {isEditable && <Tooltip>
                 <TooltipTrigger>
-                  <span className="flex h-5 items-center gap-1 rounded bg-secondary/60 px-1.5 text-[10px] text-muted-foreground">
-                    <MessageSquare size={10} />
-                    <span className="tabular-nums">{totalAnnotations}</span>
-                  </span>
+                  <button
+                    onClick={toggleAnnotationMode}
+                    disabled={translated}
+                    className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isAnnotatingThis
+                        ? "bg-primary/15 text-primary"
+                        : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    <Highlighter size={11} className={isAnnotatingThis ? "animate-pulse" : ""} />
+                    {isAnnotatingThis && (
+                      <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>
+                    )}
+                  </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="text-[10px]">
-                  {totalAnnotations} annotation{totalAnnotations !== 1 ? "s" : ""} across this change
+                  {withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
                 </TooltipContent>
-              </Tooltip>
-            )}
-            {isEditable && <Tooltip>
-              <TooltipTrigger>
-                <button
-                  onClick={toggleAnnotationMode}
-                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors ${
-                    isAnnotatingThis
-                      ? "bg-primary/15 text-primary"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
-                >
-                  <Highlighter size={11} className={isAnnotatingThis ? "animate-pulse" : ""} />
-                  {isAnnotatingThis && (
-                    <span className="text-[9px] font-medium uppercase tracking-wider">Annotate</span>
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">
-                {withHint("Toggle annotation mode", hint("toggle-annotation-mode"))}
-              </TooltipContent>
-            </Tooltip>}
+              </Tooltip>}
 
-            {isAnnotatingThis && (
-              <>
-                <span className="text-[10px] text-muted-foreground tabular-nums">
-                  {annotations.length}
-                </span>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={handleGlobalComment}
-                      className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                    >
-                      <MessageSquare size={11} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Global comment (C)
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={() => {
-                        void confirm({
-                          kind: "warning",
-                          destructive: true,
-                          title: "Clear annotations?",
-                          body: `Remove all ${annotations.length} annotation${annotations.length === 1 ? "" : "s"} on this spec?`,
-                          confirmLabel: "Clear",
-                        }).then((ok) => { if (ok) handleClearAnnotations(); });
-                      }}
-                      className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Clear all (X)
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <button
-                      onClick={handleSendToAgent}
-                      disabled={annotations.length === 0}
-                      className={`h-5 rounded px-2 text-[10px] font-medium transition-colors ${
-                        annotations.length > 0
-                          ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                          : "bg-secondary text-muted-foreground cursor-not-allowed"
-                      }`}
-                    >
-                      Send to Agent
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-[10px]">
-                    Queue feedback for next prompt (R)
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
-          </div>
-        )}
+              {isAnnotatingThis && (
+                <>
+                  <span className="text-[10px] text-muted-foreground tabular-nums">
+                    {annotations.length}
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={handleGlobalComment}
+                        className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                      >
+                        <MessageSquare size={11} />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Global comment (C)
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={() => {
+                          void confirm({
+                            kind: "warning",
+                            destructive: true,
+                            title: "Clear annotations?",
+                            body: `Remove all ${annotations.length} annotation${annotations.length === 1 ? "" : "s"} on this spec?`,
+                            confirmLabel: "Clear",
+                          }).then((ok) => { if (ok) handleClearAnnotations(); });
+                        }}
+                        className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Clear all (X)
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger>
+                      <button
+                        onClick={handleSendToAgent}
+                        disabled={annotations.length === 0}
+                        className={`h-5 rounded px-2 text-[10px] font-medium transition-colors ${
+                          annotations.length > 0
+                            ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                            : "bg-secondary text-muted-foreground cursor-not-allowed"
+                        }`}
+                      >
+                        Send to Agent
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="text-[10px]">
+                      Queue feedback for next prompt (R)
+                    </TooltipContent>
+                  </Tooltip>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Artifact tab bar */}
@@ -638,6 +667,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
         </div>
       )}
 
+      <TranslationNotice view={translationView} />
+
       {/* Global comment input */}
       {isAnnotatingThis && showGlobalInput && (
         <div className="border-b border-border/50 p-2">
@@ -681,7 +712,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden">
+      <div ref={contentRef} tabIndex={-1} className="flex-1 overflow-hidden outline-none">
         {!change && listSettled ? (
           <NotFound />
         ) : change && activeTab === "specs" && !activeSpec ? (
@@ -720,7 +751,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
                 isAnnotatingThis ? (
                   <AnnotatableMarkdownView content={text} annotationsEnabled annotationMode />
                 ) : (
-                  <MarkdownView content={text} />
+                  <MarkdownView content={text} translation={translation} />
                 )
               }
             </SavedDocView>

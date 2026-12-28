@@ -9,6 +9,10 @@ import { toastsAtom } from "@/stores/toast";
 import { invoke } from "@/lib/tauri";
 import { confirm } from "@/lib/confirm";
 import { AnnotatableMarkdownView } from "./AnnotatableMarkdownView";
+import { MarkdownView } from "./MarkdownView";
+import { TranslateButton, TranslationNotice } from "./TranslationControls";
+import { SHOW_ANNOTATION_EVENT, scrollToAnnotation } from "./AnnotationsDrawer";
+import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -51,7 +55,7 @@ export function PlanPanel({ path }: PlanPanelProps) {
   const sessionPlan = sessionId ? planStateMap[sessionId] : undefined;
   const canAnnotate = isLiveReview(docPlan, sessionPlan, reviewStatus);
   const showAnnotations = showReviewAnnotations(docPlan, sessionPlan, reviewStatus);
-  const canToggleAnnotationMode = canEnterAnnotationMode && isReviewDocument(docPlan, sessionPlan);
+  const annotatable = canEnterAnnotationMode && isReviewDocument(docPlan, sessionPlan);
   const isSubmitted = reviewStatus === "submitted";
   const isUndelivered = reviewStatus === "undelivered";
   const isAnswered = reviewStatus === "answered";
@@ -59,6 +63,36 @@ export function PlanPanel({ path }: PlanPanelProps) {
   const [annotationMode, setAnnotationMode] = useAtom(annotationModeAtom);
   const setScope = useSetAtom(annotationScopeAtom);
   const setSettingsOpen = useSetAtom(settingsOpenAtom);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const docId = sessionId ? `plan:${sessionId}:${path}` : null;
+  const translationView = useTranslation({
+    docId,
+    loaded: supportsPlanReview && docId && plan.content ? { docId, text: plan.content } : null,
+    sessionId,
+    annotating: annotationMode && annotatable,
+    fallbackRef: scrollRef,
+  });
+  const { translation } = translationView;
+  const canToggleAnnotationMode = annotatable && !translation;
+  const scrollTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!translation) return;
+    function onShow(e: Event) {
+      e.preventDefault();
+      scrollTargetRef.current = (e as CustomEvent<string>).detail;
+      translationView.cancel();
+    }
+    document.addEventListener(SHOW_ANNOTATION_EVENT, onShow);
+    return () => document.removeEventListener(SHOW_ANNOTATION_EVENT, onShow);
+  });
+
+  // The mark can only be scrolled to once the original is no longer hidden.
+  useEffect(() => {
+    if (translation || !scrollTargetRef.current) return;
+    scrollToAnnotation(scrollTargetRef.current);
+    scrollTargetRef.current = null;
+  });
 
   // Claim plan scope while mounted; release on unmount so other panels' scope
   // (null → plan fallback) isn't confused by a stale spec scope.
@@ -301,12 +335,14 @@ export function PlanPanel({ path }: PlanPanelProps) {
       <div className="flex h-8 shrink-0 items-center border-b border-border/50 px-2">
         <TooltipProvider delay={0}>
         <div className="flex flex-1 items-center justify-end gap-1.5">
+          <TranslateButton view={translationView} />
           {canAnnotate && (
             <Tooltip>
               <TooltipTrigger>
                 <button
                   onClick={() => setAnnotationMode((prev) => !prev)}
-                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors ${
+                  disabled={!!translation}
+                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     annotationMode
                       ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -409,6 +445,8 @@ export function PlanPanel({ path }: PlanPanelProps) {
         </TooltipProvider>
       </div>
 
+      <TranslationNotice view={translationView} />
+
       {/* Global comment input */}
       {showGlobalInput && canAnnotate && (
         <div className="border-b border-border/50 p-2">
@@ -439,12 +477,17 @@ export function PlanPanel({ path }: PlanPanelProps) {
         </div>
       )}
 
-      <div className="relative flex-1 overflow-y-auto">
-        <AnnotatableMarkdownView
-          content={plan.content}
-          annotationsEnabled={showAnnotations}
-          annotationMode={annotationMode}
-        />
+      <div ref={scrollRef} tabIndex={-1} data-focus-fallback className="relative flex-1 overflow-y-auto outline-none">
+        {/* Hidden, not unmounted: the marks and the "Plan updated" toast have to survive the translation. */}
+        <div className={translation ? "hidden" : undefined}>
+          <AnnotatableMarkdownView
+            content={plan.content}
+            annotationsEnabled={showAnnotations}
+            annotationMode={annotationMode && !translation}
+            hidden={!!translation}
+          />
+        </div>
+        {translation && <MarkdownView content={plan.content} translation={translation} />}
       </div>
     </div>
   );

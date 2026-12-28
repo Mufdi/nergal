@@ -107,6 +107,15 @@ pub fn validate(args: &Value) -> Result<(&'static settable::SettableKey, Value),
             format!("`{key}` must be between {low} and {high}"),
         ));
     }
+    if setting.path == "summary.translation_language"
+        && let Some(language) = value.as_str()
+        && !crate::mcp::summary::translate::valid_language(language.trim())
+    {
+        return Err(CtlError::new(
+            "invalid_args",
+            crate::mcp::summary::translate::BAD_LANGUAGE,
+        ));
+    }
     if setting.path == "scratchpad_path"
         && let Some(path) = value.as_str()
     {

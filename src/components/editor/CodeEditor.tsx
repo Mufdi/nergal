@@ -1,7 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue } from "jotai";
 import { MarkdownModeStrip, MarkdownPreview } from "@/components/editor/MarkdownPreview";
-import { FOCUS_FILE_VIEW_EVENT, isMarkdownPath, setMarkdownMode } from "@/lib/markdownPreview";
+import {
+  FOCUS_FILE_VIEW_EVENT,
+  fenceFrontmatter,
+  isMarkdownPath,
+  previewRefusal,
+  setMarkdownMode,
+} from "@/lib/markdownPreview";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { tabStateMapAtom } from "@/stores/rightPanel";
 import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -111,6 +119,18 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
     [owner, tabId],
   );
   const preview = useAtomValue(previewAtom) && isMarkdown;
+  const previewText = preview ? record?.text : undefined;
+  const translatable = useMemo(
+    () => (previewText === undefined || previewRefusal(previewText) ? null : fenceFrontmatter(previewText)),
+    [previewText],
+  );
+  const docId = `file:${sessionId}:${filePath}`;
+  const translationView = useTranslation({
+    docId,
+    loaded: translatable === null ? null : { docId, text: translatable },
+    sessionId,
+    fallbackRef: previewRef,
+  });
 
   function focusShownView() {
     if (previewRef.current) previewRef.current.focus();
@@ -238,8 +258,11 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
         </div>
       )}
       {isMarkdown && (
-        <MarkdownModeStrip active={preview ? "preview" : "source"} onSelect={(mode) => setMarkdownMode(tabId, mode)} />
+        <MarkdownModeStrip active={preview ? "preview" : "source"} onSelect={(mode) => setMarkdownMode(tabId, mode)}>
+          <TranslateButton view={translationView} />
+        </MarkdownModeStrip>
       )}
+      <TranslationNotice view={translationView} />
       {record && (
         <SaveNotices
           subject="file"
@@ -253,7 +276,9 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
       <div className="relative min-h-0 w-full flex-1">
         {/* Hidden, not unmounted or `display: none`: undo, cursor and scroll have to survive the preview. */}
         <div ref={containerRef} className={preview ? "invisible absolute inset-0" : "absolute inset-0"} />
-        {preview && record && <MarkdownPreview ref={previewRef} text={record.text} />}
+        {preview && record && (
+          <MarkdownPreview ref={previewRef} text={record.text} translation={translationView.translation} />
+        )}
       </div>
     </div>
   );

@@ -75,6 +75,7 @@ fn patch_of(args: &Value) -> Result<SummaryPatch, CtlError> {
         agent_command: optional_text(args, "agent_command")?,
         api_base_url: optional_text(args, "api_base_url")?,
         api_model: optional_text(args, "api_model")?,
+        translation_language: None,
     })
 }
 

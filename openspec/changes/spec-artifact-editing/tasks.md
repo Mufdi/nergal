@@ -39,12 +39,12 @@
 
 ## 6. Around the editor
 
-- [ ] 6.1 If the translation change is merged: `loaded: null` while the editor shows, with a test. If not, write this task in the handoff of that change
+- [x] 6.1 If the translation change is merged: `loaded: null` while the editor shows, with a test. If not, write this task in the handoff of that change
 - [x] 6.2 `docs/shortcuts.md` and `docs/patterns.md`: the key also switches an artifact between reading and editing
 
 ## 7. Verification
 
-- [ ] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
+- [x] 7.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 7.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [ ] 7.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
 - [ ] 7.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes

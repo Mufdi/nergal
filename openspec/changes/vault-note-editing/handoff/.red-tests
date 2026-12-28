@@ -9,3 +9,4 @@ fbbe057e31a77e9a88dd266b1fd396740323dcce  src/components/obsidian/vaultNotePanel
 52edf571718ef266e5df51ee18836db0a67298bb  src-tauri/src/commands/obsidian_note_tests.rs
 84f2c547ca4a3ace2db10ed4fc2079ad450b4ac5  src/components/obsidian/vaultNoteReview.test.tsx
 f1635567dccb9cba241d96fff7b7dd1fb823b9cb  src/components/scratchpad/scratchpadUnseen.test.tsx
+364fca2156e7ce646c841a8abd67b4da0c53d47c  src/components/obsidian/vaultNoteTranslation.test.tsx

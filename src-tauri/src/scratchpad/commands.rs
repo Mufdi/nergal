@@ -216,4 +216,17 @@ mod tests {
             "{error}"
         );
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_a_missing_note() {
+        let root =
+            std::env::temp_dir().join(format!("nergal-scratch-file-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&root, "a file where the folder should be").unwrap();
+
+        let read = read_tab_text(&root, "note");
+
+        std::fs::remove_file(&root).unwrap();
+        assert!(read.is_err(), "{read:?}");
+    }
 }

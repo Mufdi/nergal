@@ -67,5 +67,5 @@
 - [x] 9.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
 - [x] 9.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [ ] 9.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
-- [ ] 9.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
-- [ ] 9.6 Manual: cancel a run. The `claude` process is gone from the process list
+- [x] 9.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
+- [x] 9.6 Manual: cancel a run. The `claude` process is gone from the process list

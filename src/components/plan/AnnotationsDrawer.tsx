@@ -13,7 +13,15 @@ const TYPE_BADGE: Record<Annotation["type"], { label: string; bg: string; text: 
   insert: { label: "INSERT", bg: "bg-green-500/15", text: "text-green-400" },
 };
 
-function scrollToAnnotation(id: string) {
+/// A view that hides the marked text cancels this, shows the text and then scrolls.
+export const SHOW_ANNOTATION_EVENT = "nergal:show-annotation";
+
+function showAnnotation(id: string) {
+  const event = new CustomEvent(SHOW_ANNOTATION_EVENT, { detail: id, cancelable: true });
+  if (document.dispatchEvent(event)) scrollToAnnotation(id);
+}
+
+export function scrollToAnnotation(id: string) {
   const mark = document.querySelector(`.annotatable-plan mark[data-highlight-id="${id}"]`) as HTMLElement | null;
   if (mark) {
     mark.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -209,7 +217,7 @@ export function AnnotationsDrawer({ open, onToggle }: AnnotationsDrawerProps) {
                 key={ann.id}
                 type="button"
                 data-nav-item
-                onClick={() => { if (!isGlobal) scrollToAnnotation(ann.id); }}
+                onClick={() => { if (!isGlobal) showAnnotation(ann.id); }}
                 className={`group relative w-full rounded p-2 text-left transition-colors ${isGlobal ? "bg-secondary/30" : "bg-secondary/30 hover:bg-secondary/50 cursor-pointer"}`}
               >
                 <div className="mb-1 flex items-center justify-between">

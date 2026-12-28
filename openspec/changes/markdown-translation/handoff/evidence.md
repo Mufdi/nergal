@@ -29,6 +29,18 @@ The locked test files of this change and of `shift-select-quote` keep their reco
 - The settings sentence and the production `TranslateEnv`.
 - Manual tasks 7.3 to 7.5.
 
-## Note
+## Review fixes, round 1
 
-A request that waits for a slot keeps the config copy it loaded, as the plan says: consent turned off during that wait (up to 120 s) does not stop that one request.
+| Command | Result |
+|---|---|
+| `npx tsc --noEmit` | clean |
+| `npx vitest run` | 3539 tests passed |
+| cargo `test summary` | 117 passed |
+| `cargo clippy --all-targets -- -D warnings` | clean |
+| cargo full test | 5409 passed, 8 ignored in the main test binary; the other binaries passed |
+| `cargo fmt --check` | clean |
+
+- `authorize` in `translate.rs` holds every consent check. It runs before the wait and again with the slot, and its result is what the call gets. It does not touch the passages.
+- `TranslateEnv` gained `refresh`, a no-op by default. The app env loads config, project and key there in `spawn_blocking`, and a cancel wins over that load.
+- The annotation list sends a cancelable `nergal:show-annotation`; a plan that shows a translation takes it, returns to the original and then scrolls.
+- Unchanged: in API key mode `run_backend` still reads the keyring on an async thread, as summaries do.

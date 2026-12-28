@@ -19,5 +19,5 @@
 
 ## 4. Verification
 
-- [ ] 4.1 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 4.2 Walk: label, hint and key in the list of a workspace with pull requests, and `O` inside the viewer still works
+- [x] 4.1 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
+- [x] 4.2 Walk: label, hint and key in the list of a workspace with pull requests, and `O` inside the viewer still works

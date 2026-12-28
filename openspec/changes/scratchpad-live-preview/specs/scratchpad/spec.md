@@ -403,6 +403,13 @@ In live preview the editor SHALL style headings, bold, italic, strikethrough, in
 - **WHEN** the user presses the mouse button on line 1 and releases it
 - **THEN** line 1 shows `T` until the release and `## T` after it
 
+#### Scenario: A drag over a whole line takes its hidden symbols
+
+- **GIVEN** line 1 holds `## Title`, shown as `Title`, and the cursor is on line 3
+- **WHEN** the user drags with the mouse from the start to the end of line 1 and releases
+- **THEN** the selection is `## Title`
+- **AND** a drag over a part of a line, or a double click on `Title`, selects only what it covered
+
 ### Requirement: Switch between live preview and source
 
 Live preview SHALL be on by default. One mode SHALL apply to all notes and SHALL survive a restart. `leader Shift+M` SHALL switch it while the keyboard focus is in the scratchpad panel, and SHALL keep switching the markdown file tab from any other place. A button in the header of the panel SHALL show the mode and switch it. A switch SHALL keep the text, the cursor, the undo history and the focus of the editor. A switch started by an agent SHALL NOT change the scratchpad.

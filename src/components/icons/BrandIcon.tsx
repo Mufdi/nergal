@@ -26,7 +26,6 @@ export const BrandIcon = forwardRef<SVGSVGElement, BrandIconProps>(
       aria-label={icon.title}
       {...props}
     >
-      <title>{icon.title}</title>
       <path d={icon.path} />
     </svg>
   ),

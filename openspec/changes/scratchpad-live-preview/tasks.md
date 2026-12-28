@@ -100,6 +100,7 @@
 - [x] 13.7 `src/lib/livePreview/decorations.ts`: keep only the wikilinks and addresses that touch the visible part. Measured with a 154 KB line, no layout in the tests
 - [x] 13.8 Test (Red): "Undo after Load disk version in a file tab". `src/components/editor/CodeEditor.tsx` has the same defect through the same helper
 - [x] 13.9 `CodeEditor.tsx`: the same option as the scratchpad editor
+- [x] 13.10 Test (Red): "A drag over a whole line takes its hidden symbols" (walk finding), then `src/lib/livePreview/decorations.ts`
 
 ## 14. Verification
 

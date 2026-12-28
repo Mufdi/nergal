@@ -105,3 +105,20 @@ fn plain_tickets_do_not_spend_the_auto_budget() {
             .is_ok()
     );
 }
+
+#[test]
+fn the_disk_limit_is_two_gib() {
+    let now = Instant::now();
+    let with = |free_disk| {
+        SpawnGuard::default()
+            .try_acquire(&SpawnRequest {
+                kind: SpawnKind::Create,
+                free_disk,
+                ..req("S1", now)
+            })
+            .err()
+    };
+
+    assert_eq!(with(2 * GIB - 1), Some(SpawnLimit::LowDisk));
+    assert_eq!(with(2 * GIB), None);
+}

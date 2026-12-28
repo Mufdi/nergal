@@ -10,4 +10,4 @@
 
 - [x] 2.1 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [x] 2.2 Test (Red) from the earlier change, unchanged and still green: "Enter previews after the mouse opened a link", "Keyboard moves, previews and opens", "Leaving the preview with the mouse keeps the keys", "An agent opens the panel without taking focus"
-- [ ] 2.3 Walk: the button, the tooltip, the tab and the empty state. Hold the pointer on the button for 5 seconds: no second tooltip "Claude" from the title of the SVG
+- [x] 2.3 Walk: the button, the tooltip, the tab and the empty state. Hold the pointer on the button for 5 seconds: no second tooltip "Claude" from the title of the SVG

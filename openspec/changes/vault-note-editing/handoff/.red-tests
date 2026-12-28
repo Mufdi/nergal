@@ -12,3 +12,4 @@ f1635567dccb9cba241d96fff7b7dd1fb823b9cb  src/components/scratchpad/scratchpadUn
 364fca2156e7ce646c841a8abd67b4da0c53d47c  src/components/obsidian/vaultNoteTranslation.test.tsx
 c93e78bdb9a7454961b5c7641de82d926990e973  src/components/obsidian/vaultNoteFrontend.test.tsx
 8d39fe58bd26a88f281b661e5216d0eda3f1f3e8  src/components/obsidian/vaultNoteGoneKeys.test.tsx
+9d61b55d12bab341636c6797a0d16faa8a9c8c2c  src/lib/editorSelectionGuard.test.ts

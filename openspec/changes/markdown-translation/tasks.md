@@ -67,4 +67,4 @@
 - [x] 9.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [ ] 9.3 Manual, isolated profile, summaries on with Claude Code: translate a real plan of about 10 KB. Tables, code and links look like the original and the Spanish is neutral
 - [x] 9.4 Manual: cancel a run. The `claude` process is gone from the process list
-- [ ] 9.5 Manual: the button and the notice fit in a narrow right panel in all four views
+- [x] 9.5 Manual: the button and the notice fit in a narrow right panel in all four views

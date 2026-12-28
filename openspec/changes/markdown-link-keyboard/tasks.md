@@ -38,7 +38,7 @@
 
 ## 7. Ring and docs
 
-- [ ] 7.1 Screenshot check: a focused link, a focused placeholder and a focused loaded image show the inset ring in WebKitGTK, in a dark and a light theme.
+- [x] 7.1 Screenshot check: a focused link, a focused placeholder and a focused loaded image show the inset ring in WebKitGTK, in a dark and a light theme.
 - [x] 7.2 Add the ring rule to `src/styles/globals.css`.
 - [x] 7.3 Add a section to `docs/patterns.md` with `Tab`, `Shift+Tab`, `Enter` and `Escape` in markdown views.
 - [x] 7.4 Add one entry to `docs/shortcuts.md`, under "Mode-independent exceptions".

@@ -1,3 +1,4 @@
+import { FRONTMATTER_PATTERN } from "@/lib/markdown/frontmatter";
 import { isAgentInitiated, focusZoneAtom } from "@/stores/shortcuts";
 import { appStore } from "@/stores/jotaiStore";
 import { activeTabAtom, setTabSubTabAction, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
@@ -52,7 +53,7 @@ export function previewRefusal(text: string): string | null {
 }
 
 export function fenceFrontmatter(text: string): string {
-  const match = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??---[ \t]*(?=\r?\n|$)/.exec(text);
+  const match = FRONTMATTER_PATTERN.exec(text);
   if (!match) return text;
   const block = match[1] ?? "";
   // A fence longer than any tilde run inside cannot be closed by the block itself.

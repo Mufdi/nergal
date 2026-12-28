@@ -26,6 +26,8 @@ import { toastsAtom } from "@/stores/toast";
 import { confirm } from "@/lib/confirm";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { AnnotatableMarkdownView } from "@/components/plan/AnnotatableMarkdownView";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { useObsidianMentionPicker } from "@/hooks/useObsidianMentionPicker";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { FileText, Pencil, CheckSquare, ClipboardList, Wrench, Route, Cog, ArrowLeft, Highlighter, MessageSquare, Trash2 } from "lucide-react";
@@ -85,7 +87,9 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const singleSpec = initialSpecPath !== undefined;
   const panelTabs = useAtomValue(activeTabsAtom);
   const setTabSubTab = useSetAtom(setTabSubTabAction);
-  const [content, setContent] = useState("");
+  const [read, setRead] = useState<{ path: string; text: string } | null>(null);
+  const content = read?.text ?? "";
+  const contentRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [change, setChange] = useState<OpenSpecChange | null>(null);
@@ -144,6 +148,27 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const isAnnotatingThis =
     annotationMode && scope?.kind === "spec" && scope.specPath === specScopeKey;
   const isEditable = change?.status === "active";
+  const showingContent = activeTab !== "specs" || activeSpec !== null;
+  const docId = specScopeKey ? `spec:${sessionId}:${specScopeKey}` : null;
+  const translationView = useTranslation({
+    docId,
+    loaded:
+      docId && !loading && !error && showingContent && read?.path === specScopeKey
+        ? { docId, text: content }
+        : null,
+    sessionId,
+    annotating: isAnnotatingThis,
+    fallbackRef: contentRef,
+  });
+  const { translation } = translationView;
+  const translated = !!translation;
+
+  // The scope stays, so the drawer keeps listing this spec's annotations.
+  useEffect(() => {
+    if (!translated) return;
+    setAnnotationMode(false);
+    setShowGlobalInput(false);
+  }, [translated, setAnnotationMode]);
 
   // The global-comment textarea only mounts while annotating this spec; pass
   // that condition so the picker's listener re-attaches when it appears.
@@ -245,7 +270,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   // Listen for global shortcut events — dispatched by stores/shortcuts.ts
   useEffect(() => {
     function handleToggleAnnotation() {
-      if (!isEditable || !specScopeKey) return;
+      if (!isEditable || !specScopeKey || translated) return;
       if (isAnnotatingThis) {
         setAnnotationMode(false);
         setScope(null);
@@ -276,7 +301,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       document.removeEventListener("nergal:revise-plan", handleRevise);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditable, specScopeKey, isAnnotatingThis, annotations.length]);
+  }, [isEditable, specScopeKey, isAnnotatingThis, annotations.length, translated]);
 
   // Bare-letter verbs scoped to the spec surface (patterns.md §1/§8): while
   // annotating with the panel zone focused, C/R/X act without a modifier and
@@ -325,7 +350,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   }, [isAnnotatingThis, annotations.length]);
 
   function toggleAnnotationMode() {
-    if (!isEditable || !specScopeKey) return;
+    if (!isEditable || !specScopeKey || translated) return;
     if (isAnnotatingThis) {
       setAnnotationMode(false);
       setScope(null);
@@ -385,7 +410,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const waitingForChange = !change;
   useEffect(() => {
     if (!currentArtifactPath) {
-      setContent("");
+      setRead(null);
       setError(null);
       setLoading(waitingForChange);
       return;
@@ -399,7 +424,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       artifactPath: currentArtifactPath,
     })
       .then((text) => {
-        if (!replaced) setContent(text);
+        if (!replaced) setRead({ path: `${changeName}/${currentArtifactPath}`, text });
       })
       .catch((err: unknown) => {
         if (!replaced) setError(String(err));
@@ -419,7 +444,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
 
   function handleBackToSpecs() {
     setActiveSpec(null);
-    setContent("");
+    setRead(null);
     setLoading(false);
   }
 
@@ -431,7 +456,6 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
   const tabs = tabKeys.map((key) => ({ key, label: artifactLabel(key), icon: artifactIcon(key) }));
 
   const displayName = isMaster ? "Consolidated Specs" : changeName;
-  const showingContent = activeTab !== "specs" || activeSpec !== null;
 
   // Keyboard navigation: Backspace to go back, Shift+Left/Right to cycle sub-tabs
   useEffect(() => {
@@ -479,8 +503,10 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
           <span className="text-[10px] text-muted-foreground shrink-0">{formatDate(change.created)}</span>
         )}
 
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <TranslateButton view={translationView} />
         {isEditable && showingContent && (
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {totalAnnotations > 0 && (
               <Tooltip>
                 <TooltipTrigger>
@@ -498,7 +524,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
               <TooltipTrigger>
                 <button
                   onClick={toggleAnnotationMode}
-                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors ${
+                  disabled={translated}
+                  className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     isAnnotatingThis
                       ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -576,6 +603,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Artifact tab bar */}
@@ -620,6 +648,8 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
         </div>
       )}
 
+      <TranslationNotice view={translationView} />
+
       {/* Global comment input */}
       {isAnnotatingThis && showGlobalInput && (
         <div className="border-b border-border/50 p-2">
@@ -663,7 +693,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden">
+      <div ref={contentRef} tabIndex={-1} className="flex-1 overflow-hidden outline-none">
         {!change && listSettled ? (
           <NotFound />
         ) : change && activeTab === "specs" && !activeSpec ? (
@@ -695,7 +725,7 @@ export function SpecPanel({ tabId, changeName, sessionId, initialSpecPath, onDir
                 annotationMode
               />
             ) : (
-              <MarkdownView content={content} />
+              <MarkdownView content={content} translation={translation} />
             )}
           </div>
         )}

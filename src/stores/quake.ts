@@ -164,19 +164,20 @@ function splitTermId(termId: string): { sessionId: string; shellId: string } | n
 /// PTY EOF (user typed `exit`, process died). The backend only signals;
 /// frontend retires the tab and asks it to clean its maps so a later shell
 /// with the same id can respawn.
-void listen<string>("shell:exited", (termId) => {
+// A host without the event bridge rejects the registration, which must not go unhandled.
+void Promise.resolve(listen<string>("shell:exited", (termId) => {
   if (parseFreeShellKey(termId) !== null) return;
   const ids = splitTermId(termId);
   if (!ids) return;
   // Unseeded after a reload: retiring the tab would save an empty set over the stored one.
   if (ids.sessionId in appStore.get(quakeShellsAtom)) removeShell(ids.sessionId, ids.shellId, true);
   else invoke("kill_aux_shell", { sessionId: ids.sessionId, shellId: ids.shellId }).catch(() => {});
-});
+})).catch(console.error);
 
 /// A command was submitted in an aux shell — remember it (and the shell's
 /// working directory, when it differs from the session cwd) on the tab def
 /// so re-open pre-fills both.
-void listen<{ termId: string; command: string; cwd: string | null }>(
+void Promise.resolve(listen<{ termId: string; command: string; cwd: string | null }>(
   "shell:command",
   ({ termId, command, cwd }) => {
     const ids = splitTermId(termId);
@@ -193,4 +194,4 @@ void listen<{ termId: string; command: string; cwd: string | null }>(
     }));
     persistShells(ids.sessionId);
   },
-);
+)).catch(console.error);

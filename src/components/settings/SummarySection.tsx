@@ -15,6 +15,7 @@ interface SummarySettings {
   api_model: string | null;
   has_api_key: boolean;
   disabled_projects: string[];
+  translation_language: string | null;
 }
 
 // Opt-in AI session summaries (phase 6). Two mutually-exclusive backends; the
@@ -28,6 +29,7 @@ export function SummarySection() {
   const [hasApiKey, setHasApiKey] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [language, setLanguage] = useState("");
 
   useEffect(() => {
     invoke<SummarySettings>("summary_get_settings")
@@ -37,6 +39,7 @@ export function SummarySection() {
         setApiBaseUrl(s.api_base_url ?? "");
         setApiModel(s.api_model ?? "");
         setHasApiKey(s.has_api_key);
+        setLanguage(s.translation_language ?? "");
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
@@ -76,6 +79,16 @@ export function SummarySection() {
     }
   }
 
+  // Its own command: an invalid language must never block the backend switches.
+  async function saveLanguage() {
+    try {
+      await invoke("summary_set_translation_language", { language: language.trim() || null });
+      setToasts({ message: "Summaries", description: "Translation language saved.", type: "success" });
+    } catch (e) {
+      setToasts({ message: "Summaries", description: String(e), type: "error" });
+    }
+  }
+
   async function saveApiKey() {
     const key = apiKeyInput.trim();
     if (!key) return;
@@ -108,7 +121,8 @@ export function SummarySection() {
         <p className="text-xs text-muted-foreground">
           Generate a short recap of each session, surfaced in the directory's{" "}
           <code className="text-[11px]">summary</code> field. Off by default. Pick one backend —
-          the two are mutually exclusive.
+          the two are mutually exclusive. Translating a plan, spec, note or markdown preview sends
+          the document to the same model.
         </p>
       </div>
 
@@ -207,6 +221,24 @@ export function SummarySection() {
           </Button>
         </div>
       )}
+
+      <div className="space-y-1">
+        <label htmlFor="translation-language" className="text-sm font-medium">
+          Translation language
+        </label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="translation-language"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            placeholder="Spanish"
+            className="max-w-[260px]"
+          />
+          <Button variant="outline" size="sm" onClick={saveLanguage}>
+            Save
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

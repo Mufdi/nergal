@@ -1,0 +1,9 @@
+ab1c96a1a041a9082da21a1bc398977bffdb608a  src/test/translationBackend.ts
+16e3175dae8014db31a96d85b5cb6f00b29d9936  src/test/translationWorld.tsx
+24c7a9153cce48ed38d22fe94fa5e6e8b3414766  src/lib/markdown/translation.test.tsx
+9b68540a1d9b47a212553380bf6b939b608db50c  src/stores/markdownTranslation.test.tsx
+460a0fc0fb0d4e0a6cff0e407e9c0e172f084961  src/components/translationViews.test.tsx
+ac0a4667b05652fc5a0cd69dd9d845d7ec5e5c99  src/components/plan/translationAnnotations.test.tsx
+6ef598fb6a72c9c3c09132876767271fb1725a80  src/components/spec/SpecPanel.translation.test.tsx
+1986b254069ef51f95410554c9978b1bf7c8a571  src/components/settings/summaryTranslation.test.tsx
+dda5ce0276c8e720ca6bade504b55acade2c1465  src-tauri/src/mcp/summary/translate_tests.rs

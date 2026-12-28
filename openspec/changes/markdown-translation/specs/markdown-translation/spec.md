@@ -147,9 +147,9 @@ A translation SHALL show only for the exact content and language it was made fro
 
 #### Scenario: A change during the run stops it
 
-- **GIVEN** a document with 3 requests, where request 1 is done and request 2 runs
+- **GIVEN** a document with 4 requests, where request 1 is done and requests 2 and 3 run
 - **WHEN** the document changes
-- **THEN** request 2 is cancelled, request 3 never starts and the original shows with the changed notice
+- **THEN** requests 2 and 3 are cancelled, request 4 never starts and the original shows with the changed notice
 
 #### Scenario: Looking at another document changes nothing
 

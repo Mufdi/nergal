@@ -13,6 +13,7 @@ mod api_key;
 pub mod runner;
 mod secret;
 pub mod thread;
+pub mod translate;
 
 use std::path::Path;
 
@@ -106,6 +107,21 @@ pub async fn summarize_text(
     run_backend(backend, cfg, agent_cmd, instruction, label, text).await
 }
 
+/// The explicit summary command wins over the default agent's verified headless command.
+fn resolve_agent_command(
+    cfg: &SummaryConfig,
+    default: Option<HeadlessPrintCommand>,
+) -> Option<HeadlessPrintCommand> {
+    match cfg.agent_command.as_deref().map(str::trim) {
+        Some(bin) if !bin.is_empty() => Some(HeadlessPrintCommand {
+            binary: bin.to_string(),
+            args: vec!["-p".to_string()],
+            output: HeadlessOutput::Stdout,
+        }),
+        _ => default,
+    }
+}
+
 async fn run_backend(
     backend: SummaryBackend,
     cfg: &SummaryConfig,
@@ -117,22 +133,13 @@ async fn run_backend(
     match backend {
         SummaryBackend::Off => bail!("summaries are disabled for this session"),
         SummaryBackend::AgentCli => {
-            // Explicit per-summary override wins; otherwise the caller passes
-            // the default agent's verified headless command.
-            let cmd = match cfg.agent_command.as_deref().map(str::trim) {
-                Some(bin) if !bin.is_empty() => HeadlessPrintCommand {
-                    binary: bin.to_string(),
-                    args: vec!["-p".to_string()],
-                    output: HeadlessOutput::Stdout,
-                },
-                _ => agent_cmd.ok_or_else(|| {
-                    anyhow!(
-                        "the default agent has no verified headless summary mode — \
-                         set a summary command, switch the default agent, \
-                         or use API-key mode"
-                    )
-                })?,
-            };
+            let cmd = resolve_agent_command(cfg, agent_cmd).ok_or_else(|| {
+                anyhow!(
+                    "the default agent has no verified headless summary mode — \
+                     set a summary command, switch the default agent, \
+                     or use API-key mode"
+                )
+            })?;
             AgentCliBackend::new(cmd)
                 .summarize(instruction, label, content)
                 .await
@@ -169,6 +176,7 @@ pub struct SummarySettings {
     pub api_model: Option<String>,
     pub has_api_key: bool,
     pub disabled_projects: Vec<String>,
+    pub translation_language: Option<String>,
 }
 
 impl SummarySettings {
@@ -180,6 +188,7 @@ impl SummarySettings {
             api_model: cfg.api_model,
             has_api_key,
             disabled_projects: cfg.disabled_projects,
+            translation_language: cfg.translation_language,
         }
     }
 }
@@ -199,6 +208,7 @@ pub struct SummaryPatch {
     pub agent_command: Option<Option<String>>,
     pub api_base_url: Option<Option<String>>,
     pub api_model: Option<Option<String>>,
+    pub translation_language: Option<Option<String>>,
 }
 
 pub fn summary_set_core(handle: &ConfigHandle, patch: SummaryPatch) -> Result<(), String> {
@@ -215,6 +225,9 @@ pub fn summary_set_core(handle: &ConfigHandle, patch: SummaryPatch) -> Result<()
         }
         if let Some(value) = patch.api_model {
             summary.api_model = value;
+        }
+        if let Some(value) = patch.translation_language {
+            summary.translation_language = value;
         }
         Ok(())
     })
@@ -237,8 +250,36 @@ pub fn summary_set_settings(
             agent_command: Some(agent_command),
             api_base_url: Some(api_base_url),
             api_model: Some(api_model),
+            translation_language: None,
         },
     )
+}
+
+pub fn summary_set_translation_language_core(
+    handle: &ConfigHandle,
+    language: Option<String>,
+) -> Result<(), String> {
+    let language = language
+        .map(|language| language.trim().to_string())
+        .filter(|language| !language.is_empty());
+    if language
+        .as_deref()
+        .is_some_and(|l| !translate::valid_language(l))
+    {
+        return Err(translate::BAD_LANGUAGE.to_string());
+    }
+    summary_set_core(
+        handle,
+        SummaryPatch {
+            translation_language: Some(language),
+            ..SummaryPatch::default()
+        },
+    )
+}
+
+#[tauri::command]
+pub fn summary_set_translation_language(language: Option<String>) -> Result<(), String> {
+    summary_set_translation_language_core(&ConfigHandle::app(), language)
 }
 
 pub fn summary_set_project_disabled_core(

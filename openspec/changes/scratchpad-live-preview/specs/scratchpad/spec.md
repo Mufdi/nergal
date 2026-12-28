@@ -119,6 +119,12 @@ While the text of a note and its file conflict, the system SHALL NOT write the n
 - **WHEN** the user clicks `Discard note`
 - **THEN** the tab of `t1` is gone, the editor of `t2` has the focus and no file of `t1` exists
 
+#### Scenario: A discarded note leaves no message
+
+- **GIVEN** a note with unsaved text whose file was deleted
+- **WHEN** the user presses `Discard note`
+- **THEN** no message about that note shows
+
 #### Scenario: Discard note on the only note
 
 - **GIVEN** the notice of a deleted note shows for `t1`, which is the only note

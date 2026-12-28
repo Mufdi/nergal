@@ -102,11 +102,12 @@
 - [x] 13.9 `CodeEditor.tsx`: the same option as the scratchpad editor
 - [x] 13.10 Test (Red): "A drag over a whole line takes its hidden symbols" (walk finding), then `src/lib/livePreview/decorations.ts`
 - [x] 13.11 Test (Red): "An old list never adds a second note" (walk finding: 4 of 8 runs left two notes). `src/stores/scratchpad.ts`: an older list answer never replaces a newer one, and the store, not the render, decides whether a first note is needed
+- [x] 13.12 Test (Red): "A discarded note leaves no message" (walk finding), then `src/stores/scratchpad.ts`: a view that closes announces only a note that still exists
 
 ## 14. Verification
 
 - [x] 14.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 14.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [x] 14.3 Walk in an isolated profile with its own scratchpad folder, never the notes of the user: type `## TEXT`, move through each construct, and change the file from a terminal with and without unsaved text
-- [ ] 14.4 Walk in WebKitGTK, which the tests do not cover: accents and `ñ` inside bold and in a heading, a drag selection over hidden symbols, up and down through headings, `leader Shift+M` and the button with the focus kept and no drag of the panel, the tooltip of a link, and both themes
+- [x] 14.4 Walk in WebKitGTK, which the tests do not cover: accents and `ñ` inside bold and in a heading, a drag selection over hidden symbols, up and down through headings, `leader Shift+M` and the button with the focus kept and no drag of the panel, the tooltip of a link, and both themes
 - [x] 14.5 `/frontend-review` on the panel

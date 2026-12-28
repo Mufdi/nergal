@@ -71,6 +71,15 @@
 - [x] 11.4 The first Edit opens at the first visible block; the reading view keeps its scroll; a notice does not move the text
 - [ ] 11.5 Screenshot check (copy, labels and classes): header of the note view (names, sizes, focus rings, wrapping, name tooltip) against `docs/design.md`
 
+## 12. Walk fixes
+
+- [x] 12.1 Test (Red): "An editor off screen takes no text" (walk finding: after a deletion the keys still went into the hidden editor and raised a false conflict)
+- [x] 12.2 `src/components/editor/SavedDocView.tsx`: the hidden editor is not editable
+
+- [x] 12.3 `@codemirror/view` 6.44.5: 6.44.4 has an endless loop when a key is typed with the cursor line off screen (FRI-833, walk finding). No unit test: the test DOM has no rendered viewport. Checked in 12.5
+- [x] 12.4 `src/components/editor/SavedDocView.tsx`: focus through the editor, which puts its selection back; the raw element made WebKit scroll to the top
+- [ ] 12.5 Walk with a memory limit: `Keep mine` and `Load disk version` by keyboard in a long note, and a key typed after scrolling away from the cursor in a note, a file and the scratchpad
+
 ## 10. Verification
 
 - [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`

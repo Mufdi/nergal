@@ -139,6 +139,12 @@ The system SHALL notice an outside change of the shown note within 2 seconds. Af
 - **AND** the keys `p`, `o` and `x` that the user types then change no text, no pin, and open nothing
 - **AND** when the file returns with the text `back`, the reading view shows `back` within 2 seconds
 
+#### Scenario: An editor off screen takes no text
+
+- **GIVEN** a note in the editor
+- **WHEN** the user returns to the reading view, or the file is deleted
+- **THEN** the hidden editor is not editable, and it is again once the editor shows
+
 #### Scenario: A deleted note with unsaved text
 
 - **GIVEN** the editor holds the unsaved text `mine`, and the file is deleted

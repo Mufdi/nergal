@@ -6,3 +6,9 @@
 {"type": "finding", "id": "ADV1-6", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T04:29:44", "severity": "nit", "title": "[Nit] `src/lib/savedText.ts:129` — a `Keep mine` that arrives when the conflict is already gone cancels the save timer and starts no write, so the text stays unsaved until the next key, tab switch or ", "plan_covered": false}
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T04:29:44", "verdict": "FAIL", "findings": 6}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T04:29:44", "verdict": "PASS", "findings": 0}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}
+{"type": "verdict", "id": "ADV1-4", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}
+{"type": "verdict", "id": "ADV1-5", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}
+{"type": "verdict", "id": "ADV1-6", "verdict": "fixed", "note": "", "commit": "5936c4d7", "at": "2026-12-28T04:51:30"}

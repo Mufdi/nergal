@@ -21,9 +21,8 @@ import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/comp
 import * as terminalService from "@/components/terminal/terminalService";
 import {
   scratchpadActiveTabIdAtom,
-  scratchpadContentAtom,
   scratchpadOpenAtom,
-  persistTabContent,
+  appendLineToNote,
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
@@ -161,10 +160,12 @@ export function VaultSearchModal() {
       });
       return;
     }
-    const current = appStore.get(scratchpadContentAtom)[tabId] ?? "";
-    const sep = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
-    const updated = `${current}${sep}> Source: [[${noteWikiName(hit)}]]\n`;
-    await persistTabContent(tabId, updated);
+    try {
+      await appendLineToNote(tabId, `> Source: [[${noteWikiName(hit)}]]`);
+    } catch (err) {
+      setToasts({ message: "Cite in scratchpad", description: String(err), type: "error" });
+      return;
+    }
     appStore.set(scratchpadOpenAtom, true);
     close();
   }

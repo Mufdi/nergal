@@ -2,11 +2,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::scratchpad::write_checked;
 use super::support::Ig;
 use crate::config::AgentControlConfig;
 use crate::ctl::CtlError;
 use crate::ctl::commands::git_files_support::{FREE, ON, caller, reason};
-use crate::scratchpad::{create_note, read_note, sha256, write_note};
+use crate::scratchpad::{create_note, read_note, save_note, write_note};
 
 const EDITORS: &str = "scratchpad.editors";
 
@@ -151,15 +152,6 @@ async fn a_write_to_a_cached_closed_tab_shows_after_reopening() {
 
     assert_eq!(appended["ok"], true, "{appended}");
     assert_eq!(replaced["ok"], true, "{replaced}");
-    for text in ["ab", "c"] {
-        assert!(
-            !ig.fake
-                .app
-                .own_writes
-                .contains(&tab, &sha256(text.as_bytes())),
-            "the ctl write of `{text}` was recorded as the editor's own write, so the watcher would swallow the event the cached tab needs"
-        );
-    }
 }
 
 #[tokio::test]
@@ -399,4 +391,36 @@ async fn path_returns_the_active_and_default_paths() {
             .as_ref(),
         "{out}"
     );
+}
+
+/// Runs the agent's append of `b` to a note holding `a`, with `outside` acting between the read
+/// and the write.
+fn append_after(outside: impl FnOnce(&Path)) -> (PathBuf, String, Result<(), &'static str>) {
+    let root = std::env::temp_dir().join(format!("nergal-scratch-agent-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let tab = note(&root, "a");
+    let file = root.join(format!("scratch-{tab}.md"));
+    let answer = write_checked(&root, &tab, "b", true, None, |root, tab, text, expected| {
+        outside(&file);
+        save_note(root, tab, text, expected)
+    })
+    .unwrap();
+    let answer = answer.map(|_| ()).map_err(|error| error.reason);
+    (root, tab, answer)
+}
+
+#[test]
+fn an_agent_write_meets_a_change_after_its_read() {
+    let (root, tab, answer) = append_after(|file| std::fs::write(file, "ax").unwrap());
+
+    assert_eq!(read_note(&root, &tab).unwrap(), "ax");
+    assert_eq!(answer, Err("tab_changed"));
+}
+
+#[test]
+fn an_agent_write_meets_a_deletion_after_its_read() {
+    let (root, tab, answer) = append_after(|file| std::fs::remove_file(file).unwrap());
+
+    assert!(!root.join(format!("scratch-{tab}.md")).exists());
+    assert_eq!(answer, Err("tab_changed"));
 }

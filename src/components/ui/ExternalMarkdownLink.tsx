@@ -1,6 +1,5 @@
 import type { ComponentProps } from "react";
-import { open as openShell } from "@tauri-apps/plugin-shell";
-import { showLinkNotOpened } from "@/lib/markdown/linkNotice";
+import { openMarkdownHref } from "@/lib/markdown/openMarkdownHref";
 
 /// Matches the fragment as written first and then decoded, as a browser does.
 function findAnchor(root: ParentNode, fragment: string): Element | undefined {
@@ -39,12 +38,7 @@ export function ExternalMarkdownLink({
           return;
         }
         e.preventDefault();
-        if (!href) return;
-        if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
-          openShell(href).catch((err) => console.error("[markdown] open link failed:", err));
-        } else if (/^(?!(javascript|data|file):)[a-z][a-z0-9+.-]*:/i.test(href)) {
-          showLinkNotOpened();
-        }
+        if (href) openMarkdownHref(href);
       }}
       // A middle click fires `auxclick`, not `click`, and would load the address over the app.
       onAuxClick={(e) => e.preventDefault()}

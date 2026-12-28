@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
@@ -8,22 +8,20 @@ import { syntaxHighlighting } from "@codemirror/language";
 import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 import { searchKeymap } from "@codemirror/search";
 import { indentWithTab } from "@codemirror/commands";
+import { applyStoreText, fromStore } from "@/lib/storeText";
+import { SaveNotices } from "@/components/editor/SaveNotices";
 import {
+  attachNote,
   currentScratchpadSelectionAtom,
-  loadTabContentIfNeeded,
-  persistTabContent,
-  scratchpadContentAtom,
   scratchpadCursorAtom,
-  scratchpadDirtyAtom,
-  scratchpadConflictAtom,
   scratchpadFocusSignalAtom,
+  type NoteHandle,
+  type NoteViewState,
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
 import { useCodeMirrorMentionPicker } from "@/hooks/useCodeMirrorMentionPicker";
 import { obsidianWikilinkClickExtension } from "./obsidianWikilinkExtension";
 import { registerMountedEditor } from "./mountedEditors";
-
-const AUTOSAVE_DEBOUNCE_MS = 300;
 
 const editorTheme = EditorView.theme({
   "&": {
@@ -63,111 +61,91 @@ interface ScratchpadEditorProps {
 export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const tabIdRef = useRef(tabId);
-  const autosaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleRef = useRef<NoteHandle | null>(null);
+  const [{ record, loadError, closeRefused }, setNote] = useState<NoteViewState>({
+    record: null,
+    loadError: null,
+    closeRefused: false,
+  });
+  const ready = record !== null;
   const setSelection = useSetAtom(currentScratchpadSelectionAtom);
-  const conflictMap = useAtomValue(scratchpadConflictAtom);
-  const conflict = conflictMap[tabId] ?? false;
   const focusSignal = useAtomValue(scratchpadFocusSignalAtom);
   const theme = useThemeName();
+  const [highlight] = useState(() => new Compartment());
   const { extension: mentionExtension, overlay: mentionOverlay } = useCodeMirrorMentionPicker();
-  // Read live at view creation without adding the (stable) extension to the
-  // effect deps — keeps tab/theme the only triggers for a remount.
+  // Read live at view creation: the extension must not rebuild the view.
   const mentionExtRef = useRef(mentionExtension);
   mentionExtRef.current = mentionExtension;
 
-  // Keep an up-to-date ref so the autosave closure (created once) sees the
-  // current tab — important when the user switches tabs without unmounting.
-  tabIdRef.current = tabId;
-
-  // (Re)mount editor whenever the tab id changes.
   useEffect(() => {
-    if (!containerRef.current) return;
-
-    let cancelled = false;
-    const container = containerRef.current;
     const releaseMounted = registerMountedEditor(tabId);
+    const handle = attachNote(tabId, (state) => {
+      // In the same step as the store: a key typed into an old view would pass as an edit of the new text.
+      if (state.record && viewRef.current) applyStoreText(viewRef.current, state.record.text);
+      setNote(state);
+    });
+    handleRef.current = handle;
+    return () => {
+      releaseMounted();
+      handle.detach();
+    };
+  }, [tabId]);
 
-    (async () => {
-      await loadTabContentIfNeeded(tabId);
-      if (cancelled) return;
-      const initial = appStore.get(scratchpadContentAtom)[tabId] ?? "";
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !ready) return;
 
-      const updateListener = EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          appStore.set(scratchpadDirtyAtom, (prev) => ({ ...prev, [tabId]: true }));
-          if (autosaveRef.current) clearTimeout(autosaveRef.current);
-          autosaveRef.current = setTimeout(() => {
-            const view = viewRef.current;
-            if (!view) return;
-            const content = view.state.doc.toString();
-            void persistTabContent(tabIdRef.current, content);
-          }, AUTOSAVE_DEBOUNCE_MS);
-        }
-        if (update.selectionSet || update.docChanged) {
-          const sel = update.state.selection.main;
-          const text = update.state.sliceDoc(sel.from, sel.to);
-          setSelection(text);
-        }
-      });
+    const updateListener = EditorView.updateListener.of((update) => {
+      if (update.docChanged && !update.transactions.some((tr) => tr.annotation(fromStore))) {
+        handleRef.current?.edit(update.state.doc.toString());
+      }
+      if (update.selectionSet || update.docChanged) {
+        const sel = update.state.selection.main;
+        setSelection(update.state.sliceDoc(sel.from, sel.to));
+      }
+    });
 
-      const state = EditorState.create({
-        doc: initial,
-        extensions: [
-          basicSetup,
-          popupTheme,
-          editorTheme,
-          markdown(),
-          syntaxHighlighting(currentHighlightStyle()),
-          keymap.of([indentWithTab, ...searchKeymap]),
-          mentionExtRef.current,
-          obsidianWikilinkClickExtension(),
-          updateListener,
-          EditorView.lineWrapping,
-        ],
-      });
+    const state = EditorState.create({
+      doc: handleRef.current?.text() ?? "",
+      extensions: [
+        basicSetup,
+        popupTheme,
+        editorTheme,
+        markdown(),
+        highlight.of(syntaxHighlighting(currentHighlightStyle())),
+        keymap.of([indentWithTab, ...searchKeymap]),
+        mentionExtRef.current,
+        obsidianWikilinkClickExtension(),
+        updateListener,
+        EditorView.lineWrapping,
+      ],
+    });
 
-      const view = new EditorView({ state, parent: container });
-      viewRef.current = view;
-      const savedCursor = appStore.get(scratchpadCursorAtom)[tabId];
-      const docLen = view.state.doc.length;
-      const target = savedCursor !== undefined ? Math.min(savedCursor, docLen) : docLen;
-      view.dispatch({
-        selection: { anchor: target, head: target },
-        scrollIntoView: true,
-      });
-      view.focus();
-    })();
+    const view = new EditorView({ state, parent: container });
+    viewRef.current = view;
+    const savedCursor = appStore.get(scratchpadCursorAtom)[tabId];
+    const docLen = view.state.doc.length;
+    const target = savedCursor !== undefined ? Math.min(savedCursor, docLen) : docLen;
+    view.dispatch({
+      selection: { anchor: target, head: target },
+      scrollIntoView: true,
+    });
+    view.focus();
 
     return () => {
-      cancelled = true;
-      releaseMounted();
-      if (autosaveRef.current) {
-        clearTimeout(autosaveRef.current);
-        autosaveRef.current = null;
-      }
-      if (viewRef.current) {
-        // Flush any pending edits synchronously to avoid losing the last
-        // few keystrokes when the user switches tab mid-typing or toggles
-        // the theme (which forces a remount). We seed the in-memory buffer
-        // immediately so the next mount can read the live doc without
-        // racing the async persistTabContent disk round-trip.
-        const view = viewRef.current;
-        const content = view.state.doc.toString();
-        const id = tabIdRef.current;
-        const dirty = appStore.get(scratchpadDirtyAtom)[id] ?? false;
-        if (dirty) {
-          appStore.set(scratchpadContentAtom, (prev) => ({ ...prev, [id]: content }));
-          void persistTabContent(id, content);
-        }
-        const cursor = view.state.selection.main.head;
-        appStore.set(scratchpadCursorAtom, (prev) => ({ ...prev, [id]: cursor }));
-        view.destroy();
-        viewRef.current = null;
-      }
+      const cursor = view.state.selection.main.head;
+      appStore.set(scratchpadCursorAtom, (prev) => ({ ...prev, [tabId]: cursor }));
+      view.destroy();
+      viewRef.current = null;
       setSelection("");
     };
-  }, [tabId, theme, setSelection]);
+  }, [tabId, ready, highlight, setSelection]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: highlight.reconfigure(syntaxHighlighting(currentHighlightStyle())),
+    });
+  }, [theme, highlight]);
 
   // Re-focus the editor when the panel signals it (open, restored, etc.).
   // Skips the initial render — the mount effect already focused the view.
@@ -178,11 +156,34 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
     view.focus();
   }, [focusSignal]);
 
+  // The notice unmounts with the choice, which would leave the focus on nothing.
+  function choose(how: "keepMine" | "loadDisk") {
+    handleRef.current?.[how]();
+    viewRef.current?.focus();
+  }
+
+  const closeWithoutSaving = () => handleRef.current?.closeWithoutSaving();
+
   return (
     <div className="relative flex h-full flex-col">
-      {conflict && (
-        <div className="bg-yellow-500/10 border-b border-yellow-500/30 px-3 py-1 text-[10px] text-yellow-400 flex items-center justify-between">
-          <span>External change detected — save will overwrite the disk version.</span>
+      {record && (
+        <SaveNotices
+          subject="note"
+          conflict={record.conflict}
+          loadDiskError={record.loadDiskError}
+          error={record.error}
+          onKeepMine={() => choose("keepMine")}
+          onLoadDisk={() => choose("loadDisk")}
+          onDiscard={closeWithoutSaving}
+          onCloseWithoutSaving={closeRefused ? closeWithoutSaving : undefined}
+        />
+      )}
+      {!record && loadError !== null && (
+        <div
+          role="alert"
+          className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
+        >
+          Could not open the note: {loadError}
         </div>
       )}
       <div ref={containerRef} className="flex-1 min-h-0 overflow-auto" />

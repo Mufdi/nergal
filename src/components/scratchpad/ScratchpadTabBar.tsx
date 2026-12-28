@@ -6,6 +6,7 @@ import {
   displayNameFor,
   MAX_TABS_SOFT,
   scratchpadActiveTabIdAtom,
+  scratchpadConflictAtom,
   scratchpadDirtyAtom,
   scratchpadTabsAtom,
 } from "@/stores/scratchpad";
@@ -15,6 +16,7 @@ export function ScratchpadTabBar() {
   const activeId = useAtomValue(scratchpadActiveTabIdAtom);
   const setActiveId = useSetAtom(scratchpadActiveTabIdAtom);
   const dirty = useAtomValue(scratchpadDirtyAtom);
+  const conflicts = useAtomValue(scratchpadConflictAtom);
   const overSoftCap = tabs.length >= MAX_TABS_SOFT;
 
   return (
@@ -22,6 +24,7 @@ export function ScratchpadTabBar() {
       {tabs.map((tab) => {
         const isActive = tab.tab_id === activeId;
         const isDirty = dirty[tab.tab_id] ?? false;
+        const inConflict = conflicts[tab.tab_id] ?? false;
         return (
           <div
             key={tab.tab_id}
@@ -35,11 +38,10 @@ export function ScratchpadTabBar() {
             <span className="whitespace-nowrap tabular-nums">
               {displayNameFor(tab)}
             </span>
-            {isDirty && (
-              <span
-                aria-label="unsaved"
-                className="size-1 rounded-full bg-foreground/70"
-              />
+            {inConflict ? (
+              <span aria-label="changed on disk" className="size-1.5 rounded-full bg-yellow-500" />
+            ) : (
+              isDirty && <span aria-label="unsaved" className="size-1 rounded-full bg-foreground/70" />
             )}
             <button
               type="button"

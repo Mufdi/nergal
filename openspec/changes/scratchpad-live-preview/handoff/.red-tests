@@ -1,0 +1,10 @@
+d07d5fb7152cbd371fac76c7e451e196ba22561f  src/test/scratchpadWorld.tsx
+d487ee5bb7f2bf26cb2ab55af24c7d8a379b54b3  src/components/scratchpad/scratchpadDisk.test.tsx
+8594ba3bc1b53d3467d585183f85d139795c5398  src/components/scratchpad/scratchpadChoice.test.tsx
+f1304e3fcf7363a714a85e81d909c7405ade8e90  src/components/scratchpad/scratchpadExit.test.tsx
+d1f7e0b6cb7dd5fad179ca157d3d3311c2697d4b  src/components/scratchpad/scratchpadInvariant.test.tsx
+36d2482ce96d5d7c70f0c52400f1c26479c02ab4  src/lib/livePreview/harness.ts
+3cf67872c653b7fe058185b6a76de1e7d5affa28  src/lib/livePreview/livePreview.test.ts
+c2868cff4d7526910daf34f8e48f812892bd69ef  src/lib/livePreview/linkClicks.test.ts
+35403a30f58deeb9f5d6d54683285f3d79234201  src/lib/livePreview/invariant.test.ts
+035af1adf62eb854350ccf846b9b216916cb4cb4  src/components/scratchpad/scratchpadPreviewWiring.test.tsx

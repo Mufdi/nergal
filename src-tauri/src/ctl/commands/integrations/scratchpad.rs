@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::commands::SaveOutcome;
 use crate::ctl::CtlError;
 use crate::ctl::commands::common::{FRONTEND_WAIT, detail, multiline_detail};
 use crate::ctl::commands::git_files::emit_domain;
@@ -11,10 +12,9 @@ use crate::ctl::commands::git_files::util::{
 use crate::ctl::confine::ConfinementDirs;
 use crate::ctl::precheck::PrecheckOutcome;
 use crate::mcp::{CallerInfo, DaemonContext};
-use crate::scratchpad::commands::scratchpad_write_core;
 use crate::scratchpad::{
     MAX_NOTE_BYTES, create_note, default_scratchpad_dir, list_notes, read_note, restore_from_trash,
-    sha256, soft_delete, tab_id_from_filename,
+    save_note, sha256, soft_delete, tab_id_from_filename,
 };
 
 const EDITORS: &str = "scratchpad.editors";
@@ -135,14 +135,12 @@ async fn close(ctx: &DaemonContext, caller: &CallerInfo, args: &Value) -> Out {
     })
     .await??;
     refuse_if_open(ctx, &tab).await?;
-    let own_writes = ctx.ctl.ports.app.scratchpad_own_writes();
     let id = tab.clone();
     effect(None, move || {
         if let Err(refusal) = existing_tab(&root, &id) {
             return Ok(Err(refusal));
         }
         soft_delete(&root, &id).map_err(failed)?;
-        own_writes.forget(&id);
         Ok(Ok(()))
     })
     .await??;
@@ -309,33 +307,16 @@ async fn write(ctx: &DaemonContext, args: &Value) -> Out {
     })
     .await??;
     refuse_if_open(ctx, &tab).await?;
-    let own_writes = ctx.ctl.ports.app.scratchpad_own_writes();
     let written = effect(None, move || {
-        let current = read_note(&root, &tab).map_err(failed)?;
-        if expected.is_some_and(|hash| hash != hash_text(&current)) {
-            return Ok(Err(CtlError::new(
-                "tab_changed",
-                "the note changed since it was read",
-            )
-            .with_hint(
-                "read it again with `scratchpad.read` and pass the new `hash`",
-            )));
-        }
-        let size = if append {
-            current.len() + content.len()
-        } else {
-            content.len()
-        };
-        if u64::try_from(size).unwrap_or(u64::MAX) > MAX_NOTE_BYTES {
-            return Ok(Err(CtlError::new(
-                "invalid_args",
-                "the note would be larger than the 1 MiB the Scratchpad shows",
-            )
-            .with_hint("write a shorter text or create another note")));
-        }
-        let hash = scratchpad_write_core(&root, &tab, &content, append, None).map_err(failed)?;
-        own_writes.forget(&tab);
-        Ok(Ok((tab, hash)))
+        let hash = write_checked(
+            &root,
+            &tab,
+            &content,
+            append,
+            expected.as_deref(),
+            save_note,
+        )?;
+        Ok(hash.map(|hash| (tab, hash)))
     })
     .await??;
     let (tab, hash) = written;
@@ -344,6 +325,46 @@ async fn write(ctx: &DaemonContext, args: &Value) -> Out {
         "mode": if append { "append" } else { "replace" },
         "hash": hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
     }))
+}
+
+fn note_changed() -> CtlError {
+    CtlError::new("tab_changed", "the note changed since it was read")
+        .with_hint("read it again with `scratchpad.read` and pass the new `hash`")
+}
+
+pub(super) fn write_checked(
+    root: &Path,
+    tab: &str,
+    content: &str,
+    append: bool,
+    expected_hash: Option<&str>,
+    write: impl FnOnce(&Path, &str, &str, Option<&str>) -> anyhow::Result<SaveOutcome>,
+) -> Result<Result<[u8; 32], CtlError>, String> {
+    let current = read_note(root, tab).map_err(failed)?;
+    if expected_hash.is_some_and(|hash| hash != hash_text(&current)) {
+        return Ok(Err(note_changed()));
+    }
+    let size = if append {
+        current.len() + content.len()
+    } else {
+        content.len()
+    };
+    if u64::try_from(size).unwrap_or(u64::MAX) > MAX_NOTE_BYTES {
+        return Ok(Err(CtlError::new(
+            "invalid_args",
+            "the note would be larger than the 1 MiB the Scratchpad shows",
+        )
+        .with_hint("write a shorter text or create another note")));
+    }
+    let text = if append {
+        format!("{current}{content}")
+    } else {
+        content.to_string()
+    };
+    match write(root, tab, &text, Some(&current)).map_err(failed)? {
+        SaveOutcome::Written => Ok(Ok(sha256(text.as_bytes()))),
+        SaveOutcome::Changed { .. } | SaveOutcome::Missing => Ok(Err(note_changed())),
+    }
 }
 
 const AGENT_CONFIG_DIRS: [&str; 3] = [".claude", ".codex", ".agents"];

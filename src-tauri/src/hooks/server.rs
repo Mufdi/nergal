@@ -1257,10 +1257,22 @@ pub(crate) fn record_cc_conversation_id(
             tracing::warn!(session_id = %nergal_session_id, "remembering conversation failed: {e:#}");
         }
     };
-    remember(session_id);
     if ended {
+        // An end carries no process chain, so a nested headless run gets here too. Its start did not.
+        let known = row.agent_internal_session_id.as_deref() == Some(session_id.as_str())
+            || db
+                .remembers_conversation(nergal_session_id, session_id)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(session_id = %nergal_session_id, "reading conversations failed: {e:#}");
+                    false
+                });
+        if !known {
+            return Vec::new();
+        }
+        remember(session_id);
         return vec![session_id.clone()];
     }
+    remember(session_id);
     if row.agent_internal_session_id.as_deref() == Some(session_id.as_str()) {
         return Vec::new();
     }

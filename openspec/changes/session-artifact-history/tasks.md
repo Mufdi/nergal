@@ -38,9 +38,15 @@
 - [x] 5.6 The `All account artifacts` control (plan step 7)
 - [x] 5.7 Update item 8 of `docs/architecture.md`
 
-## 6. Verification
+## 6. Review fixes
 
-- [x] 6.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check && cd .. && npx tsc --noEmit`
-- [x] 6.2 `npx vitest run` and `pnpm build`; the existing artifacts tests stay unchanged and green
-- [ ] 6.3 Walk: publish a page, run `/clear`, and see it under `Earlier in this session` with its preview. Open the panel first only after `/clear`, to cover the hook wiring
-- [ ] 6.4 Walk: `All account artifacts` opens the gallery in the external browser and the prompt stays untouched
+- [x] 6.1 Test (Red): "A nested headless run is not a conversation of the session", "The first row brings its heading into view"
+- [x] 6.2 On the end of a conversation, index it only when the session already knows its id (the stored one or a remembered one)
+- [x] 6.3 Scroll the list to its top when the first row is selected
+
+## 7. Verification
+
+- [x] 7.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check && cd .. && npx tsc --noEmit`
+- [x] 7.2 `npx vitest run` and `pnpm build`; the existing artifacts tests stay unchanged and green
+- [ ] 7.3 Walk: publish a page, run `/clear`, and see it under `Earlier in this session` with its preview. Open the panel first only after `/clear`, to cover the hook wiring
+- [ ] 7.4 Walk: `All account artifacts` opens the gallery in the external browser and the prompt stays untouched

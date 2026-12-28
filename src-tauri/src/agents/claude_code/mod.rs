@@ -28,6 +28,10 @@ pub(crate) mod artifacts_tests;
 pub(crate) mod artifact_history_tests;
 
 #[cfg(test)]
+#[path = "artifact_history_review_tests.rs"]
+mod artifact_history_review_tests;
+
+#[cfg(test)]
 #[path = "conversation_tests.rs"]
 mod conversation_tests;
 

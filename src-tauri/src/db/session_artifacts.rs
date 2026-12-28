@@ -43,6 +43,19 @@ impl Database {
         Ok(())
     }
 
+    pub(crate) fn remembers_conversation(
+        &self,
+        session_id: &str,
+        conversation_id: &str,
+    ) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM session_conversations
+             WHERE session_id = ?1 AND conversation_id = ?2)",
+            params![session_id, conversation_id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(crate) fn session_memory(&self, session_id: &str) -> Result<SessionMemory> {
         let conversations = self
             .conn

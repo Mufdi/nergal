@@ -205,6 +205,9 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
     for (const other of rows()) other.removeAttribute("data-nav-selected");
     row.setAttribute("data-nav-selected", "true");
     row.scrollIntoView({ block: "nearest" });
+    // The heading above the first row takes no selection, so it would stay out of view.
+    const list = row.closest("ul");
+    if (list && row === rows()[0]) list.scrollTop = 0;
     rememberedId.current = row.dataset.artifactId ?? null;
   }
 

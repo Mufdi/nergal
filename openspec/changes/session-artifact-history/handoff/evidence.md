@@ -22,4 +22,4 @@ The vitest run prints a happy-dom `NotSupportedError` for iframe page loading. I
 - The gallery control sits in a header row of the panel, shown in every state but the preview.
 - If a continuation appears while the stamp of an earlier conversation is taken, the stored stamp is empty, so the next list reads it again. The plan does not name this case.
 - `SessionStart` with an unchanged id remembers that id and returns nothing to scan.
-- The walk tasks 6.3 and 6.4 are open.
+- The walk tasks 7.3 and 7.4 are open.

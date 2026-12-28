@@ -41,6 +41,12 @@ The system SHALL remember each conversation identifier that a Claude Code sessio
 - **WHEN** `c1` ends, then its transcript is deleted, then the list is requested
 - **THEN** it holds one entry, `a1`, marked as earlier
 
+#### Scenario: A nested headless run is not a conversation of the session
+
+- **GIVEN** a Claude Code session in conversation `c1`, where the agent runs a headless Claude Code process with conversation `n1` that publishes one artifact
+- **WHEN** `n1` ends and the list is requested
+- **THEN** the artifact of `n1` is not listed and the session does not remember `n1`
+
 #### Scenario: Deleting removes the memory
 
 - **GIVEN** sessions `s1` and `s2` of one workspace each remember conversation `c1` and publish `a1`
@@ -131,6 +137,12 @@ The list SHALL hold the publishes of the current conversation first, then the re
 - **GIVEN** the panel lists current entry `A` and earlier entry `B`, both with preview, and `A` is selected
 - **WHEN** the user presses `ArrowDown` and `Enter`
 - **THEN** the page of `B` is previewed
+
+#### Scenario: The first row brings its heading into view
+
+- **GIVEN** the two groups in a list longer than the panel, scrolled down, with the second row selected
+- **WHEN** the user presses `ArrowUp`
+- **THEN** the first row is selected and the list is scrolled to its top, so `This conversation` is visible
 
 #### Scenario: An unreadable earlier transcript keeps its entries
 

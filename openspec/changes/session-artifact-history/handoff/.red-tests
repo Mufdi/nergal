@@ -3,3 +3,5 @@
 3afbf110f6eb0b638a0dc07659417d9ce9b1fcad  src/components/artifacts/ArtifactsHistory.test.tsx
 0f7e594e8a7b4f98d504eade22c87da8f8a76a9e  src/test/artifactsBackend.ts
 35686cf9fd8303e493dc7ef00cd7771c58f23974  src-tauri/src/agents/claude_code/artifacts_tests.rs
+7d5e01649664011b63342bedf1a246e7ba66115b  src-tauri/src/agents/claude_code/artifact_history_review_tests.rs
+5f579f0ac2c333f38bce1f45e02e9deffab41c07  src/components/artifacts/ArtifactsHistory.review.test.tsx

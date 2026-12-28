@@ -247,11 +247,18 @@ export function attachNote(tabId: string, listener: (state: NoteViewState) => vo
   };
 }
 
+let listsAsked = 0;
+let listShown = 0;
+
 /// Refresh the tab list from disk via Tauri. Resolves the active tab id if
 /// the previous one was deleted externally.
 export async function reloadTabsFromBackend(): Promise<void> {
+  const asked = (listsAsked += 1);
   try {
     let tabs = await invoke<ScratchTab[]>("scratchpad_list_tabs");
+    // Answers can cross: an older list would bring back a folder that has changed since.
+    if (asked < listShown) return;
+    listShown = asked;
     const orphaned: Note[] = [];
     for (const note of notes.values()) {
       const listed = tabs.find((t) => t.tab_id === note.tabId);
@@ -284,6 +291,19 @@ export async function createNewScratchTab(): Promise<string | null> {
   } catch (err) {
     pushToast("error", `Failed to create scratchpad tab: ${err}`);
     return null;
+  }
+}
+
+let creatingFirst = false;
+
+/// Asks the store, because a render can still hold the empty list that led to the last create.
+export async function ensureOneNote(): Promise<void> {
+  if (creatingFirst || appStore.get(scratchpadTabsAtom).length > 0) return;
+  creatingFirst = true;
+  try {
+    await createNewScratchTab();
+  } finally {
+    creatingFirst = false;
   }
 }
 

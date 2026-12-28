@@ -21,6 +21,7 @@ export function ProjectPickerModal({ open, onOpenChange, workspaces, preselected
   const addWorkspaceHint = useShortcutHints().hint("add-workspace");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -28,6 +29,13 @@ export function ProjectPickerModal({ open, onOpenChange, workspaces, preselected
     setSelectedIdx(idx >= 0 ? idx : 0);
     requestAnimationFrame(() => listRef.current?.focus());
   }, [open, preselectedId, workspaces]);
+
+  // The dialog mounts its rows after `open` flips, so the opening scroll waits a frame.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => itemRefs.current[selectedIdx]?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [open, selectedIdx, workspaces]);
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (workspaces.length === 0) return;
@@ -75,6 +83,7 @@ export function ProjectPickerModal({ open, onOpenChange, workspaces, preselected
           {workspaces.map((w, i) => (
             <button
               key={w.id}
+              ref={(el) => { itemRefs.current[i] = el; }}
               onClick={() => { onPick(w.id); onOpenChange(false); }}
               className={`flex items-center gap-2 rounded-md px-3 py-2 text-left text-[11px] transition-colors ${
                 i === selectedIdx

@@ -102,7 +102,7 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
         if (resolved) {
           // The loader replaces the focused link, which would drop the focus out of the panel.
           const root = rootRef.current;
-          if (root?.contains(document.activeElement)) {
+          if (resolved !== path && root?.contains(document.activeElement)) {
             root.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
           }
           setTabPath({ tabId, path: resolved });
@@ -111,7 +111,7 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
         openObsidianHref(href);
       }
     },
-    [workspace, tabId, setTabPath],
+    [workspace, tabId, path, setTabPath],
   );
 
   return (

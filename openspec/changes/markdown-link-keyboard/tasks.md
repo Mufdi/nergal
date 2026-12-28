@@ -43,9 +43,21 @@
 - [x] 7.3 Add a section to `docs/patterns.md` with `Tab`, `Shift+Tab`, `Enter` and `Escape` in markdown views.
 - [x] 7.4 Add one entry to `docs/shortcuts.md`, under "Mode-independent exceptions".
 
-## 8. Verification
+## 8. Review fixes: popups outside the view
 
-- [x] 8.1 `npx tsc --noEmit`
-- [x] 8.2 `pnpm test`
-- [ ] 8.3 Walk: plan, spec, vault note, file preview, Linear tab, floating detail and transcript. Check `Tab`, `Enter`, `Escape` and the ring. Press `Enter` on a footnote link and check where the focus goes. Press `Enter` on a placeholder and on a link in annotation mode.
-- [ ] 8.4 Walk: with a link focused, check `Ctrl+Enter`, the leader key and `Space` in a Linear issue.
+- [x] 8.1 Test (Red): "The notification history takes Enter and Escape", "The ports list takes Enter", "A palette opened by an agent closes with one Escape".
+- [x] 8.2 Pass the key when one of those surfaces is open, the provider status detail included.
+- [x] 8.3 The ports list reads the process of the selected port when `Enter` is pressed. Today its key handler keeps the empty process list from the moment it opened, so `Enter` cannot free a port until the selection changes.
+
+## 9. Review fixes: focus after an activation
+
+- [x] 9.1 Test (Red): "Enter on a footnote link keeps the focus on the link", "A note link to the note already open keeps its focus".
+- [x] 9.2 Follow a `#` link by scrolling its target into view, without a native fragment navigation (WebKitGTK clears the focus when that navigation ends). Resolve the target inside the same markdown view.
+- [x] 9.3 Move the focus to the panel only when the note link resolves to another note.
+
+## 10. Verification
+
+- [x] 10.1 `npx tsc --noEmit`
+- [x] 10.2 `pnpm test`
+- [ ] 10.3 Walk: plan, spec, vault note, file preview, Linear tab, floating detail and transcript. Check `Tab`, `Enter`, `Escape` and the ring. Press `Enter` on a footnote link and check where the focus goes. Press `Enter` on a placeholder and on a link in annotation mode.
+- [ ] 10.4 Walk: with a link focused, check `Ctrl+Enter`, the leader key and `Space` in a Linear issue.

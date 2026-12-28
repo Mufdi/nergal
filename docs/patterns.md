@@ -788,7 +788,9 @@ on the root of its rendered markdown; no view handles these keys itself.
   Repeats of that press are swallowed.
 - **`Escape`**: gives the focus back to the view; the next one acts as usual.
 - **Passes untouched**: text fields, dialogs, a pending leader, keymap capture,
-  `Ctrl`/`Alt`/`Meta`, and a view with an open `data-floating-popup` (§7).
+  `Ctrl`/`Alt`/`Meta`, a view with an open `data-floating-popup` (§7), and the
+  notification history, ports list, provider status detail and command palette
+  (a new popup that keeps the focus where it was joins `outsidePopupAtoms`).
 - **Ring**: plain `:focus`, 2 px inset, in `globals.css`.
 - **A new view**: mark the block, give a link without `href` `tabIndex={0}`,
   and keep the element renderers stable (module scope or a `memo` component),

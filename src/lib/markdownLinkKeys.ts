@@ -1,10 +1,22 @@
+import type { Atom } from "jotai";
 import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
-import { keymapCaptureActiveAtom } from "@/stores/shortcuts";
+import { commandPaletteOpenAtom, keymapCaptureActiveAtom } from "@/stores/shortcuts";
+import { portsPopoverOpenAtom } from "@/stores/browser";
+import { notificationHistoryOpenAtom } from "@/stores/notifications";
+import { providerStatusOpenAtom } from "@/stores/statusFeed";
 
 const BLOCK = "[data-markdown-view]";
 const STOPS = 'a[href], a[role="link"], button[data-markdown-placeholder]';
 const TEXT_FIELD = 'input, textarea, [contenteditable="true"], .cm-editor';
+
+// These own their keys from a later listener while the focus stays on the link.
+const outsidePopupAtoms: Atom<unknown>[] = [
+  notificationHistoryOpenAtom,
+  portsPopoverOpenAtom,
+  providerStatusOpenAtom,
+  commandPaletteOpenAtom,
+];
 
 let handledPress = false;
 
@@ -31,6 +43,7 @@ function belongsElsewhere(event: KeyboardEvent, target: Element): boolean {
     appStore.get(leaderPendingAtom) !== null ||
     appStore.get(keymapCaptureActiveAtom) ||
     !!target.closest(TEXT_FIELD) ||
+    outsidePopupAtoms.some((popup) => !!appStore.get(popup)) ||
     document.querySelector('[data-slot="dialog-content"]') !== null ||
     hasOpenPopup(target)
   );

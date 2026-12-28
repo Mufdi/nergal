@@ -88,6 +88,13 @@ In a markdown view, `Tab` and `Shift+Tab` SHALL move the focus along its links a
 - **WHEN** the user releases the key and presses `Tab`
 - **THEN** the focus is on `b`
 
+#### Scenario: Enter on a footnote link keeps the focus on the link
+
+- **GIVEN** the plan `text[^1] [b](https://b.example)` with its footnote and the focus on the footnote link
+- **WHEN** the user presses `Enter`
+- **THEN** the footnote scrolls into view, nothing opens and the browser does not navigate
+- **AND** the focus is on the footnote link, and the next `Tab` moves it to `b`
+
 ### Requirement: A popup of the view owns its keys
 
 While a picker or dropdown of the view is open, `Tab`, `Enter` and `Escape` SHALL act as without this capability, so they belong to it. The annotation toolbar is not one: the first `Escape` returns to the view and the second closes the toolbar.
@@ -99,6 +106,30 @@ While a picker or dropdown of the view is open, `Tab`, `Enter` and `Escape` SHAL
 - **THEN** the issue takes the state `In Progress`, no link opens and the focus is on the issue body
 - **WHEN** the user focuses `d`, opens the picker again and presses `Escape`
 - **THEN** the picker closes, no link opens and the focus is on the issue body
+
+### Requirement: An open popup outside the view owns its keys
+
+While the notification history, the ports list, the provider status detail or the command palette is open, `Tab`, `Enter` and `Escape` SHALL act as without this capability, also when a link still has the focus.
+
+#### Scenario: The notification history takes Enter and Escape
+
+- **GIVEN** a plan with `[a](https://a.example)` focused and the notification history open with 1 notification
+- **WHEN** the user presses `Enter`
+- **THEN** the text of the notification is copied 1 time and no link opens
+- **WHEN** the user presses `Escape` 1 time
+- **THEN** the history closes
+
+#### Scenario: The ports list takes Enter
+
+- **GIVEN** a plan with `[a](https://a.example)` focused and the ports list open with 1 port selected
+- **WHEN** the user presses `Enter`
+- **THEN** the list asks to confirm freeing the port and no link opens
+
+#### Scenario: A palette opened by an agent closes with one Escape
+
+- **GIVEN** a plan with `[a](https://a.example)` focused and the command palette opened by an agent
+- **WHEN** the user presses `Escape` 1 time
+- **THEN** the palette closes and no link opens
 
 ### Requirement: Escape gives the focus back to the view
 
@@ -144,10 +175,16 @@ While a link or placeholder has the focus, the keys of its view SHALL act as wit
 
 ### Requirement: A note link that opens another note keeps the focus in the panel
 
-When a link with the focus opens another note in the same tab, the focus SHALL go to the panel.
+When a link with the focus opens another note in the same tab, the focus SHALL go to the panel. When the link points to the note that is already open, the focus SHALL stay on the link.
 
 #### Scenario: A note link that opens another note
 
 - **GIVEN** a vault note tab with `[[Other]]` focused, where `Other` exists
 - **WHEN** the user presses `Enter`
 - **THEN** the tab shows `Other` and the focus is on the panel
+
+#### Scenario: A note link to the note already open keeps its focus
+
+- **GIVEN** the vault note `This` open in a tab, with its link `[[This#Heading]]` focused
+- **WHEN** the user presses `Enter`
+- **THEN** the tab still shows `This` and the focus is on the same link

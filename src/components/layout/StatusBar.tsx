@@ -967,7 +967,7 @@ function LocalhostPortChips() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ports, activeIdx]);
+  }, [open, ports, activeIdx, procInfo]);
 
   // Scroll the keyboard cursor into view as it moves past the fold (mirrors the
   // notifications popover). scroll-mt on rows + a sticky hints header keep the

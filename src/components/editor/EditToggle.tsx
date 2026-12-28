@@ -25,13 +25,13 @@ export function EditToggle({ editing, readOnlyReason, onToggle }: EditToggleProp
             aria-description={readOnlyReason ?? undefined}
             onClick={() => !disabled && onToggle()}
             className={cn(
-              "rounded p-1 hover:bg-secondary hover:text-foreground aria-disabled:opacity-50",
+              "flex size-5 items-center justify-center rounded hover:bg-secondary hover:text-foreground aria-disabled:opacity-70 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring",
               editing ? "bg-secondary text-foreground" : "text-muted-foreground",
             )}
           />
         }
       >
-        <Pencil size={13} />
+        <Pencil size={12} />
       </TooltipTrigger>
       <TooltipContent side="bottom" className="text-[10px]">
         {readOnlyReason ?? (

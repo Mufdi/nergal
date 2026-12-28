@@ -23,15 +23,15 @@ export function TranslateButton({ view }: { view: TranslationView }) {
               onClick={view.press}
               aria-label="Translate"
               aria-pressed={pressed}
-              className={`flex h-5 shrink-0 items-center rounded px-1.5 transition-colors focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring ${
+              className={`flex size-5 shrink-0 items-center justify-center rounded transition-colors focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring ${
                 pressed
-                  ? "bg-primary/15 text-primary"
+                  ? "bg-secondary text-foreground"
                   : "text-muted-foreground hover:bg-secondary hover:text-foreground"
               }`}
             />
           }
         >
-          <Languages size={11} />
+          <Languages size={12} />
         </TooltipTrigger>
         <TooltipContent side="bottom" className="text-[10px]">
           {withHint("Translate with your AI summaries model", hint("toggle-translation"))}

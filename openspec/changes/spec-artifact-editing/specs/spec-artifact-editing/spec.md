@@ -163,3 +163,35 @@ Leaving an artifact SHALL save it, as `vault-note-editing` defines for a note. T
 - **GIVEN** session A with `mine` in the editor of `plan.md` and `agent` in the file, and A is being deleted
 - **WHEN** the application quits before the recovery copy ends
 - **THEN** exactly one recovery copy of that path holds `mine`
+
+### Requirement: The keyboard stays with the spec panel
+
+The focus SHALL stay in the panel when another artifact or spec shows and when the global comment box closes. In a text field of the panel, the arrow keys, `Home`, `End` and the page keys SHALL act on the field. A `Backspace` that the annotations drawer takes SHALL NOT leave the open spec. While a translation shows, the annotate button and its key SHALL answer `Show the original to annotate.`. The first time the editor of an artifact opens, its cursor SHALL follow the rule of a vault note.
+
+#### Scenario: Another artifact keeps the focus in the panel
+
+- **GIVEN** the proposal of a change with tasks and a spec, with the focus in the reading view
+- **WHEN** the user presses `Shift+ArrowLeft`
+- **THEN** the tasks show and the focus is in the panel
+- **WHEN** the user opens the list of specs and presses `Enter` on one
+- **THEN** that spec shows and the focus is in the panel
+
+#### Scenario: The global comment box keeps its keys and gives the focus back
+
+- **GIVEN** the global comment box open over a long artifact
+- **WHEN** the user presses `ArrowUp`, `ArrowDown`, `Home` or `End` in it
+- **THEN** the panel does not take the key
+- **WHEN** the user presses `Escape`, or `Ctrl+Enter` with a comment
+- **THEN** the box closes and the focus is in the panel
+
+#### Scenario: Deleting an annotation from the drawer keeps the spec open
+
+- **GIVEN** an open spec with one annotation and the focus in the annotations drawer
+- **WHEN** the user presses `Backspace`
+- **THEN** the spec stays open
+
+#### Scenario: Annotate says why it is off during a translation
+
+- **GIVEN** the translation of a proposal shows
+- **WHEN** the user presses `Ctrl+Shift+H`
+- **THEN** a message says `Show the original to annotate.` and annotation mode stays off

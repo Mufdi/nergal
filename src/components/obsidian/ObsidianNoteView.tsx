@@ -20,8 +20,11 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { openInObsidian } from "@/lib/obsidian";
 import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
-import { TOGGLE_DOC_EDIT_EVENT } from "@/lib/markdownPreview";
+import { fenceFrontmatter, TOGGLE_DOC_EDIT_EVENT } from "@/lib/markdownPreview";
 import { invoke } from "@/lib/tauri";
+
+const HEADER_BUTTON =
+  "flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring";
 
 const ISSUE_NOTE = /(^|[\\/])Linear[\\/]FRI-\d+\.md$/;
 
@@ -87,7 +90,9 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
     docId,
     // None while the editor shows: an edited text is never translated.
     loaded:
-      docId && !editing && docState.record && !docState.gone ? { docId, text: docState.record.text } : null,
+      docId && !editing && docState.record && !docState.gone
+        ? { docId, text: fenceFrontmatter(docState.record.text) }
+        : null,
     sessionId,
     fallbackRef: rootRef,
   });
@@ -203,10 +208,15 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
         holdWhileEditing={() => holdNoteOffers(path)}
         header={(state) => (
           <>
-            <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
-                {noteName(path)}
-              </span>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border/50 px-3 py-1.5">
+              <Tooltip>
+                <TooltipTrigger
+                  render={<span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80" />}
+                >
+                  {noteName(path)}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-[10px]">{path}</TooltipContent>
+              </Tooltip>
               <TranslateButton view={translationView} />
               {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
               <EditToggle editing={editing} readOnlyReason={readOnlyReason(path, state)} onToggle={toggleEditing} />
@@ -220,11 +230,12 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
                         (isPinned ? unpinNote({ sessionId, path }) : pinNote({ sessionId, path }))
                       }
                       disabled={!sessionId}
-                      className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                      aria-label={isPinned ? "Unpin from session" : "Pin to session"}
+                      className={`${HEADER_BUTTON} disabled:opacity-50`}
                     />
                   }
                 >
-                  {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
+                  {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="text-[10px]">{isPinned ? "Unpin from session (P)" : "Pin to session (P)"}</TooltipContent>
               </Tooltip>
@@ -238,11 +249,12 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
                           setToasts({ message: "Open in Obsidian failed", description: String(err), type: "error" }),
                         )
                       }
-                      className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      aria-label="Open in Obsidian"
+                      className={HEADER_BUTTON}
                     />
                   }
                 >
-                  <ExternalLink size={13} />
+                  <ExternalLink size={12} />
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
               </Tooltip>
@@ -253,7 +265,7 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
       >
         {(text) => (
           <MarkdownView
-            content={text}
+            content={fenceFrontmatter(text)}
             onWikilinkNavigate={onWikilinkNavigate}
             translation={translationView.translation}
           />

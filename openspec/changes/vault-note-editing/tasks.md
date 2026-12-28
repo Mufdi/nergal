@@ -63,10 +63,18 @@
 - [x] 9.1 Test (Red): "Closing a note after its choice showed keeps the message"
 - [x] 9.2 `src/stores/savedDocs.ts`: the last detach raises the message of a conflict that was already on screen. Same defect and fix in `src/stores/scratchpad.ts`, with `src/components/scratchpad/scratchpadUnseen.test.tsx`
 
+## 11. Frontend review fixes
+
+- [x] 11.1 Test (Red): "Frontmatter does not show as a heading", "Keep mine is reachable with the keyboard"
+- [x] 11.2 Fence the frontmatter in the reading view and for the translation; native `Tab` in the save notice and a way into it from the reading view
+- [x] 11.3 Test (Red): "The editor opens where the reader was", "The reading view keeps its position"
+- [x] 11.4 The first Edit opens at the first visible block; the reading view keeps its scroll; a notice does not move the text
+- [ ] 11.5 Screenshot check (copy, labels and classes): header of the note view (names, sizes, focus rings, wrapping, name tooltip) against `docs/design.md`
+
 ## 10. Verification
 
 - [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 10.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [ ] 10.3 Walk in an isolated profile with a temporary vault: edit a note, change the file from a terminal with and without unsaved text, delete it, close the tab in conflict and quit in conflict
 - [ ] 10.4 Walk in WebKitGTK: focus after the key and the button, text scale of the panel, header at the smallest panel width, both themes
-- [ ] 10.5 `/frontend-review` on the note view
+- [x] 10.5 `/frontend-review` on the note view

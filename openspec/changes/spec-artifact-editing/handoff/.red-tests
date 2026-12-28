@@ -7,3 +7,5 @@ c9775f54118102ef32eb283e1316e2c6b13510ad  src/test/specArtifactWorld.tsx
 a781b86803e3c5ad96a19972401b364ad73adfc1  src/test/specDisk.ts
 67e049906a77e073c831c4a5db715161d350aced  src/components/spec/specArtifactTranslation.test.tsx
 7cc8a32d397389eb824104c45bc3671a34ea64de  src/components/spec/specArtifactReview.test.tsx
+696e4b5eb4ac592e1db81c8f2d806eb5f911aa38  src/components/spec/specAnnotateTranslated.test.tsx
+4b912fe9e0ef21a371190e0448654134bbd7d0f2  src/components/spec/specArtifactFrontend.test.tsx

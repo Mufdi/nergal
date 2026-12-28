@@ -8,6 +8,7 @@ export interface Entry {
   published_at: string;
   url: string | null;
   has_page: boolean;
+  earlier?: boolean;
 }
 
 export interface Listing {

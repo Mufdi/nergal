@@ -21,7 +21,15 @@ pub mod transcript;
 
 #[cfg(test)]
 #[path = "artifacts_tests.rs"]
-mod artifacts_tests;
+pub(crate) mod artifacts_tests;
+
+#[cfg(test)]
+#[path = "artifact_history_tests.rs"]
+pub(crate) mod artifact_history_tests;
+
+#[cfg(test)]
+#[path = "artifact_history_review_tests.rs"]
+mod artifact_history_review_tests;
 
 #[cfg(test)]
 #[path = "conversation_tests.rs"]

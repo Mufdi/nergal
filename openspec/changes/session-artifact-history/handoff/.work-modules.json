@@ -1,0 +1,25 @@
+{
+  "tier": "M",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "claude-artifacts-panel",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-801",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {},
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev APPROVED in round 3; its four low findings are fixed in the artifacts"
+    }
+  ]
+}

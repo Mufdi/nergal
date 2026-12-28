@@ -310,6 +310,7 @@ impl Database {
             include_str!("../../migrations/038_agent_activity_peer.sql"),
             include_str!("../../migrations/039_workspace_archived.sql"),
             include_str!("../../migrations/040_session_summaries_fts.sql"),
+            include_str!("../../migrations/041_session_artifact_history.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -401,6 +402,8 @@ pub use cross_session::{CrossSessionSendInput, CrossSessionSendOutcome};
 mod obsidian;
 mod panels_misc;
 mod scratchpad;
+mod session_artifacts;
+pub(crate) use session_artifacts::{ConversationMemory, SessionMemory, StoredPublish};
 mod session_layout;
 mod session_search;
 pub use session_layout::SessionLayout;
@@ -409,6 +412,10 @@ mod tasks_costs;
 mod transcripts;
 mod workspace_archive;
 mod workspaces;
+
+#[cfg(test)]
+#[path = "session_artifacts_tests.rs"]
+mod session_artifacts_tests;
 
 #[cfg(test)]
 mod tests {
@@ -909,7 +916,7 @@ mod tests {
             .conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 40);
+        assert_eq!(version, 41);
 
         let has_transcripts: i64 = db
             .conn

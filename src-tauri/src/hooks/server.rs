@@ -1225,33 +1225,67 @@ pub(crate) fn is_top_level_chain(chain: Option<&AgentChain>, shell_pid: Option<u
     runs < 2
 }
 
+/// Remembers the conversations of a Claude Code session and keeps the stored id on the
+/// live one. Returns the conversations the session left or that ended, to be indexed.
 pub(crate) fn record_cc_conversation_id(
     db: &crate::db::Database,
     nergal_session_id: &str,
     event: &HookEvent,
-) {
-    let HookEvent::SessionStart { session_id } = event else {
-        return;
+) -> Vec<String> {
+    use crate::agents::claude_code::conversation::is_valid_conversation_id;
+    let (session_id, ended) = match event {
+        HookEvent::SessionStart { session_id } => (session_id, false),
+        HookEvent::SessionEnd { session_id, .. } => (session_id, true),
+        _ => return Vec::new(),
     };
-    if !crate::agents::claude_code::conversation::is_valid_conversation_id(session_id) {
-        return;
+    if !is_valid_conversation_id(session_id) {
+        return Vec::new();
     }
     let row = match db.find_session(nergal_session_id) {
         Ok(Some(row)) => row,
-        Ok(None) => return,
+        Ok(None) => return Vec::new(),
         Err(e) => {
             tracing::warn!(session_id = %nergal_session_id, "reading session for conversation id failed: {e:#}");
-            return;
+            return Vec::new();
         }
     };
-    if row.agent_id != AgentId::claude_code().as_str()
-        || row.agent_internal_session_id.as_deref() == Some(session_id.as_str())
-    {
-        return;
+    if row.agent_id != AgentId::claude_code().as_str() {
+        return Vec::new();
+    }
+    let remember = |conversation: &str| {
+        if let Err(e) = db.remember_conversation(nergal_session_id, conversation) {
+            tracing::warn!(session_id = %nergal_session_id, "remembering conversation failed: {e:#}");
+        }
+    };
+    if ended {
+        // An end carries no process chain, so a nested headless run gets here too. Its start did not.
+        let known = row.agent_internal_session_id.as_deref() == Some(session_id.as_str())
+            || db
+                .remembers_conversation(nergal_session_id, session_id)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(session_id = %nergal_session_id, "reading conversations failed: {e:#}");
+                    false
+                });
+        if !known {
+            return Vec::new();
+        }
+        remember(session_id);
+        return vec![session_id.clone()];
+    }
+    remember(session_id);
+    if row.agent_internal_session_id.as_deref() == Some(session_id.as_str()) {
+        return Vec::new();
+    }
+    let left = row
+        .agent_internal_session_id
+        .filter(|id| is_valid_conversation_id(id));
+    if let Some(left) = &left {
+        remember(left);
     }
     if let Err(e) = db.update_agent_internal_session_id(nergal_session_id, session_id) {
         tracing::warn!(session_id = %nergal_session_id, "persisting conversation id failed: {e:#}");
     }
+    left.into_iter().collect()
 }
 
 /// Binds a Codex session to the thread its rollout reported. Skips a thread
@@ -1494,11 +1528,27 @@ fn process_event(
         );
     }
 
-    if top_level
-        && let Some(csid) = nergal_session_id
-        && let Ok(guard) = db.lock()
-    {
-        record_cc_conversation_id(&guard, csid, event);
+    if top_level && let Some(csid) = nergal_session_id {
+        // The guard drops here: indexing reads transcripts and locks the database itself.
+        let to_index = db
+            .lock()
+            .map(|guard| record_cc_conversation_id(&guard, csid, event))
+            .unwrap_or_default();
+        if !to_index.is_empty() {
+            let db = db.clone();
+            let csid = csid.to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let dirs = crate::agents::claude_code::conversation::projects_dirs(None);
+                for conversation in to_index {
+                    crate::commands::artifacts::index_conversation(
+                        &db,
+                        &csid,
+                        &conversation,
+                        &dirs,
+                    );
+                }
+            });
+        }
     }
 
     // Resolve the owning adapter for this session (cache → DB-fallback path

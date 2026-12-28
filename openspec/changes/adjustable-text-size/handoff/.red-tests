@@ -4,7 +4,7 @@ b80f7805d74c197571aedffbca8884d3e3d7d6af  src/hooks/textSizeShortcuts.test.tsx
 6f0c5a75e3784436bcac2fcf5620b3354b79f688  src/lib/keymapMigration.test.ts
 33e6980f7b8fe957c1a3c0528372bb48cc431646  src-tauri/src/ctl/commands/settings_text_size_tests.rs
 8703b22dc7fa929abd82655a3a64621091e01449  src/components/terminal/terminalTextSize.test.ts
-d87d0bd2886a11997c7488ffaa79581b06304880  src/styles/panelTextScale.test.tsx
+93928e495cfc095238b9bed46e6f791d3856d06f  src/styles/panelTextScale.test.tsx
 9d45d0ceb494121c29e00f8fd681b2657e61f13c  src/stores/textSizeSave.test.ts
 d7eedc3b6279cc8973c9bff339225f36464e41c6  src/hooks/textSizeModal.test.tsx
 894391b236db3b6e78af7e1fe749dd5867dd6077  src/components/editor/textScaleMeasure.test.ts

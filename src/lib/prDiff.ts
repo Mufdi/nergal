@@ -7,6 +7,7 @@ export interface DiffLine {
   newNum: number | null;
   hunkIndex: number;
   filePath?: string;
+  noNewline?: boolean;
 }
 
 export interface Hunk {
@@ -18,7 +19,20 @@ export interface Hunk {
   label: string;
   heading: string;
   startLine: number;
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
   body: DiffLine[];
+}
+
+export type NoChunkReason = "binary" | "rename" | "empty-new" | "empty-deleted" | "mode";
+
+export interface DiffSection {
+  ownFile: string;
+  renamedFrom: string | null;
+  /// Why a file has no chunk; null for a file with chunks or without a known reason.
+  reason: NoChunkReason | null;
 }
 
 export interface ParsedDiff {
@@ -26,6 +40,18 @@ export interface ParsedDiff {
   hunks: Hunk[];
   /// Files that change without a chunk, by own name.
   bareFiles: string[];
+  /// One per `diff --git` line, in diff order.
+  sections: DiffSection[];
+}
+
+function noChunkReason(header: string[], renamedFrom: string | null): NoChunkReason | null {
+  const has = (prefix: string) => header.some((line) => line.startsWith(prefix));
+  if (has("Binary files")) return "binary";
+  if (renamedFrom !== null) return "rename";
+  if (has("new file")) return "empty-new";
+  if (has("deleted file")) return "empty-deleted";
+  if (has("old mode") || has("new mode")) return "mode";
+  return null;
 }
 
 /// Parse a multi-file unified diff (the format `gh pr diff` returns) into a
@@ -43,6 +69,15 @@ export function parsePrDiff(text: string): ParsedDiff {
   // Header prefixes such as `--- ` are also valid changed lines once a chunk has started.
   let inHunk = false;
   let fileHasHunk = true;
+  const sections: DiffSection[] = [];
+  let header: string[] = [];
+
+  function closeSection() {
+    if (fileHasHunk) return;
+    bareFiles.push(ownFile);
+    const section = sections[sections.length - 1];
+    section.reason = noChunkReason(header, section.renamedFrom);
+  }
 
   function push(line: DiffLine) {
     lines.push(line);
@@ -51,11 +86,13 @@ export function parsePrDiff(text: string): ParsedDiff {
 
   for (const raw of text.split("\n")) {
     if (raw.startsWith("diff --git ")) {
-      if (!fileHasHunk) bareFiles.push(ownFile);
+      closeSection();
+      header = [];
       inHunk = false;
       fileHasHunk = false;
       const match = raw.match(/diff --git a\/(.+?) b\/(.+)/);
       ownFile = match ? match[2] : raw.slice("diff --git ".length);
+      sections.push({ ownFile, renamedFrom: null, reason: null });
       if (match) {
         currentFile = match[2];
         lines.push({
@@ -83,17 +120,20 @@ export function parsePrDiff(text: string): ParsedDiff {
         raw.startsWith("rename to") ||
         raw.startsWith("Binary files"))
     ) {
+      header.push(raw);
+      const section = sections[sections.length - 1];
+      if (section && raw.startsWith("rename from ")) section.renamedFrom = raw.slice("rename from ".length);
       continue;
     }
 
     if (raw.startsWith("@@")) {
       hunkIndex++;
-      const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/);
+      const match = raw.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/);
       if (match) {
         oldNum = parseInt(match[1], 10);
-        newNum = parseInt(match[2], 10);
+        newNum = parseInt(match[3], 10);
       }
-      const label = match?.[3]?.trim() ?? "";
+      const label = match?.[5]?.trim() ?? "";
       const heading = label ? `@@ ${label}` : `@@ Line ${oldNum}`;
       hunks.push({
         index: hunkIndex,
@@ -102,11 +142,18 @@ export function parsePrDiff(text: string): ParsedDiff {
         label,
         heading,
         startLine: lines.length,
+        oldStart: oldNum,
+        oldCount: parseInt(match?.[2] ?? "1", 10),
+        newStart: newNum,
+        newCount: parseInt(match?.[4] ?? "1", 10),
         body: [],
       });
       lines.push({ type: "header", content: heading, oldNum: null, newNum: null, hunkIndex, filePath: currentFile });
       inHunk = true;
       fileHasHunk = true;
+    } else if (inHunk && raw.startsWith("\\")) {
+      const body = hunks[hunkIndex].body;
+      if (body.length > 0) body[body.length - 1].noNewline = true;
     } else if (raw.startsWith("+")) {
       push({ type: "add", content: raw.slice(1), oldNum: null, newNum, hunkIndex, filePath: currentFile });
       newNum++;
@@ -122,9 +169,9 @@ export function parsePrDiff(text: string): ParsedDiff {
       }
     }
   }
-  if (!fileHasHunk) bareFiles.push(ownFile);
+  closeSection();
 
-  return { lines, hunks, bareFiles };
+  return { lines, hunks, bareFiles, sections };
 }
 
 export function diffFiles(hunks: Hunk[]): string[] {

@@ -487,7 +487,7 @@ function FileRow({
         </button>
       </div>
       {expanded && (
-        <div className="mx-2 mb-1 max-h-64 overflow-hidden rounded border border-border/30">
+        <div className="mx-2 mb-1 flex max-h-64 flex-col overflow-hidden rounded border border-border/30">
           <DiffView filePath={path} sessionId={sessionId} onOpenZen={onOpenZen} />
         </div>
       )}

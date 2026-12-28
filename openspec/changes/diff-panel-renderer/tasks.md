@@ -1,22 +1,22 @@
 ## 1. Model
 
-- [ ] 1.1 Test (Red): "Missing final newline", "Separator content"
-- [ ] 1.2 Extend the parser in `src/lib/prDiff.ts`: chunk ranges, the no-newline mark, the no-chunk reasons (binary, rename, empty new or deleted file, mode).
-- [ ] 1.3 Add `src/lib/diffModel.ts`: trailing newline, CRLF, split pairs, gaps, chunk mapping by `ownFile` (active and collapsed, merge and split), per-section raw text. Delete `parseDiff` from `DiffView.tsx`.
+- [x] 1.1 Test (Red): "Missing final newline", "Separator content"
+- [x] 1.2 Extend the parser in `src/lib/prDiff.ts`: chunk ranges, the no-newline mark, the no-chunk reasons (binary, rename, empty new or deleted file, mode).
+- [x] 1.3 Add `src/lib/diffModel.ts`: trailing newline, CRLF, split pairs, gaps, chunk mapping by `ownFile` (active and collapsed, merge and split), per-section raw text. Delete `parseDiff` from `DiffView.tsx`.
 
 ## 2. Virtual rows in the diff panel
 
-- [ ] 2.1 Test (Red): "A very large diff mounts few rows", "A view that grows with its content stays bounded"
-- [ ] 2.2 Add `diffLayout.ts`, `diffMetrics.ts`, `DiffRows.tsx` and `DiffRow.tsx` with today's colours; unified and split; sticky separators; unified `min-width`.
-- [ ] 2.3 Use the list in `DiffView.tsx`; make the Files list wrapper a flex column so the inline diff scrolls.
-- [ ] 2.4 Update the filler guard in `panelTextScale.test.tsx` (split cells stretch) and record the new hash and ruling in `adjustable-text-size/handoff/.red-tests`.
+- [x] 2.1 Test (Red): "A very large diff mounts few rows", "A view that grows with its content stays bounded"
+- [x] 2.2 Add `diffLayout.ts`, `diffMetrics.ts`, `DiffRows.tsx` and `DiffRow.tsx` with today's colours; unified and split; sticky separators; unified `min-width`.
+- [x] 2.3 Use the list in `DiffView.tsx`; make the Files list wrapper a flex column so the inline diff scrolls.
+- [x] 2.4 Update the filler guard in `panelTextScale.test.tsx` (split cells stretch) and record the new hash and ruling in `adjustable-text-size/handoff/.red-tests`.
 
 ## 3. Keys and collapse
 
-- [ ] 3.1 Test (Red): "Keys move between chunks", "Only the full view answers while it is open", "Collapse from the middle of a huge chunk"
-- [ ] 3.2 Move chunk navigation to the height table; collapse restores the separator; keep the gating code.
-- [ ] 3.3 Test (Red): "A chunk key renders no other block again"
-- [ ] 3.4 Memoize blocks and add `diffProbe.blockRendered`.
+- [x] 3.1 Test (Red): "Keys move between chunks", "Only the full view answers while it is open", "Collapse from the middle of a huge chunk"
+- [x] 3.2 Move chunk navigation to the height table; collapse restores the separator; keep the gating code.
+- [x] 3.3 Test (Red): "A chunk key renders no other block again"
+- [x] 3.4 Memoize blocks and add `diffProbe.blockRendered`.
 
 ## 4. Refresh and states
 

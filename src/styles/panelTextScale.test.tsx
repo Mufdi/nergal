@@ -316,9 +316,10 @@ describe("guard: size classes used by panel components", () => {
     const rowSources = Object.values(componentSources).filter((source) => source.includes("leading-[18px]"));
     const fillers = rowSources.flatMap((source) => source.match(/(?<=[\s"'`])h-\[18px\](?=[\s"'`])/g) ?? []);
     if (fillers.length === 0) {
-      // The class itself carries the variable instead of a rule.
-      const diffView = componentSources["/src/components/plan/DiffView.tsx"];
-      expect(diffView).toContain("h-[calc(18px*var(--panel-text-scale,1))]");
+      // Split cells stretch to their row, so a fixed height there would stop following the text.
+      const diffRow = componentSources["/src/components/diff/DiffRow.tsx"];
+      expect(diffRow).toBeDefined();
+      expect(diffRow).not.toMatch(/(?<![\w-])h-\[/);
       return;
     }
     const filler = dom(scope('<div id="filler" class="h-[18px]"></div>'))("filler");

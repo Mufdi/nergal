@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { open as openShell } from "@tauri-apps/plugin-shell";
-import { AppWindow, ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ClaudeIcon } from "@/components/icons/ClaudeIcon";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -64,7 +65,7 @@ function publishedLabel(publishedAt: string): string {
 function Message({ text }: { text: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-      <AppWindow size={20} className="opacity-50" />
+      <ClaudeIcon size={20} className="opacity-50" />
       <p className="text-[11px]">{text}</p>
     </div>
   );

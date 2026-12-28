@@ -2,6 +2,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "jotai";
+import { siClaude } from "simple-icons";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) =>
@@ -26,8 +27,13 @@ vi.mock("@/components/terminal/terminalService", () => ({
 import { CommandPalette } from "@/components/command/CommandPalette";
 import { RightPanel } from "@/components/layout/RightPanel";
 import { TopBar } from "@/components/layout/TopBar";
+import { linearSyncStatusAtom } from "@/stores/linear";
+import { clickupSyncStatusAtom } from "@/stores/clickup";
+import { configAtom } from "@/stores/config";
 import { appStore } from "@/stores/jotaiStore";
-import { activePanelViewAtom } from "@/stores/rightPanel";
+import { obsidianConfigAtom, obsidianDefaultConfig } from "@/stores/obsidian";
+import { planCapabilityMapAtom } from "@/stores/plan";
+import { activePanelViewAtom, activeTabIdAtom, openTabAction } from "@/stores/rightPanel";
 import { commandPaletteOpenAtom, focusZoneAtom, resolvedShortcutsAtom, runAgentInitiated } from "@/stores/shortcuts";
 import { setArtifactsBackend } from "@/test/artifactsBackend";
 import { seedSession } from "@/test/artifactsWorld";
@@ -37,6 +43,7 @@ const EMPTY = "No artifacts published in this conversation.";
 const ACTION = "Open Artifacts Panel";
 
 const panelZone = () => document.querySelector("[data-focus-zone='panel']");
+const iconPath = (root: Element | null | undefined) => root?.querySelector("svg path")?.getAttribute("d");
 
 function renderShell() {
   return render(
@@ -61,9 +68,13 @@ beforeEach(() => {
 describe("entry points", () => {
   it("Top bar and palette reach the panel", async () => {
     const user = userEvent.setup();
+    // The panel only has a tab bar, and so a panel tab, while a document tab is open.
+    appStore.set(openTabAction, { tab: { id: "file:a", type: "file", label: "a.ts" }, activate: false });
+    appStore.set(activeTabIdAtom, null);
     renderShell();
     await settle();
-    const button = screen.getByRole("button", { name: "Artifacts" });
+    const button = screen.queryByRole("button", { name: "Claude Artifacts" });
+    expect(button).not.toBeNull();
 
     act(() => appStore.set(commandPaletteOpenAtom, true));
     await settle();
@@ -79,9 +90,50 @@ describe("entry points", () => {
     });
     await settle();
     expect(screen.queryByText(EMPTY)).toBeNull();
-    await user.click(button);
+    await user.click(button!);
     await settle();
-    expect(within(panelZone() as HTMLElement).queryByText(EMPTY)).not.toBeNull();
+    const panel = within(panelZone() as HTMLElement);
+    expect({
+      button: iconPath(button),
+      tab: iconPath(panel.getByText("Artifacts").closest("[data-tab-active]")),
+      emptyState: iconPath(panel.getByText(EMPTY).parentElement),
+    }).toEqual({ button: siClaude.path, tab: siClaude.path, emptyState: siClaude.path });
+  });
+
+  it("Each right panel has its own icon", async () => {
+    appStore.set(planCapabilityMapAtom, { s1: { kind: "FileBased", dir: "/repo/.claude/plans", label: "Plans" } });
+    appStore.set(obsidianConfigAtom, { ...obsidianDefaultConfig, vault_root: "/vault" });
+    appStore.set(clickupSyncStatusAtom, { state: "ok" } as never);
+    appStore.set(linearSyncStatusAtom, { state: "ok" } as never);
+    const config = appStore.get(configAtom);
+    appStore.set(configAtom, {
+      ...config,
+      cross_session: { ...config.cross_session, enabled: true },
+      agent_control: { ...config.agent_control, enabled: true },
+    } as typeof config);
+    renderShell();
+    await settle();
+
+    const names = [
+      "Plan",
+      "Files",
+      "Diff",
+      "Spec",
+      "Git",
+      "Browser",
+      "Claude Artifacts",
+      "Obsidian",
+      "ClickUp",
+      "Linear",
+      "Cross-session",
+      "Agent activity",
+    ];
+    const buttons = names.map((name) => ({ name, button: screen.queryByRole("button", { name }) }));
+    expect(buttons.filter((b) => !b.button).map((b) => b.name)).toEqual([]);
+    expect(new Set(buttons.map((b) => b.button!.querySelector("svg")!.innerHTML)).size).toBe(12);
+    expect(buttons.filter((b) => iconPath(b.button) === siClaude.path).map((b) => b.name)).toEqual([
+      "Claude Artifacts",
+    ]);
   });
 
   it("An agent opens the panel without taking focus", async () => {

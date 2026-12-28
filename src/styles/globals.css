@@ -859,6 +859,13 @@ body,
   line-height: 1.2;
 }
 
+/* One small glyph: an inset ring of 2px would cover it. */
+[data-markdown-view] sup a:focus,
+[data-markdown-view] a[data-footnote-backref]:focus {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--background), 0 0 0 2px var(--ring);
+}
+
 /* ── Panel header-action buttons (ClickUp/Linear toolbars: sort, expand-all,
    filters, label/tag popover triggers) are advanced via programmatic `.focus()`
    during ←/→ keyboard nav. Pin the same box-shadow ring as `.nergal-focus-ring`

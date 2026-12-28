@@ -63,3 +63,18 @@ Orchestrator, after the Builder: the locked helper `src/test/scratchpadWorld.tsx
 - The new TS tests failed first on their findings; `scratchpadReview.test.tsx` and `loadDiskUndo.test.tsx` are locked. The Rust test of `read_tab_text` shares its file with production code, so it has no lock.
 - `Load disk version` is undoable instead of a reset of the history: one undo gives the text of the user back.
 - 13.7 has no test: the test DOM has no layout, so its visible part is the whole note.
+
+## Walk fixes and gates (2026-12-28)
+
+- "A discarded note leaves no message" failed first: one message about the discarded note.
+- The walk in WebKitGTK of 14.4 passed on every item of its list.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | WARN | the manifest change belongs to `markdown-translation`, on the same branch |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | WARN | `clippy::type_complexity` on a test module of the translation, for its tuple fixtures |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PASS | round 1 done, findings in `review-findings.jsonl` |
+| 2. Red locks | PASS | 15 locked files, 0 edited by a later change |

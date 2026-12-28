@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Compartment } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { SaveNotices } from "@/components/editor/SaveNotices";
 import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
@@ -99,7 +100,9 @@ export function SavedDocView({
   }, [docKey]);
 
   const save = () => void handleRef.current?.save();
+  const [editable] = useState(() => new Compartment());
   const [extensions] = useState(() => [
+    editable.of([]),
     frontmatterSource,
     remeasureOnTextScale,
     keymap.of([
@@ -166,13 +169,15 @@ export function SavedDocView({
     handleRef.current?.setPaused(paused);
   }, [paused]);
 
-  // No key may reach an editor that is not on screen.
+  // No key may reach an editor that is not on screen. Moving the focus is not enough: WebKit types
+  // at its last selection, which stays inside an editable element.
   useLayoutEffect(() => {
+    viewRef.current?.dispatch({ effects: editable.reconfigure(EditorView.editable.of(showEditor)) });
     const focused = document.activeElement;
     if (showEditor || !(focused instanceof HTMLElement) || !containerRef.current?.contains(focused)) return;
     focused.blur();
     focusBody(bodyRef.current);
-  }, [showEditor, containerRef]);
+  }, [showEditor, containerRef, editable]);
 
   // A switch waits here until its view exists: the editor needs the text first.
   const handled = useRef(switched);
@@ -180,7 +185,7 @@ export function SavedDocView({
     if (switched === handled.current) return;
     if (editing && !showEditor) return;
     handled.current = switched;
-    focusIfPanelZone(showEditor ? viewRef.current?.contentDOM : readingRef.current);
+    focusIfPanelZone(showEditor ? viewRef.current : readingRef.current);
   }, [switched, editing, showEditor]);
 
   useEffect(() => {
@@ -192,7 +197,7 @@ export function SavedDocView({
   // The notice unmounts with the choice, which would leave the focus on nothing.
   function choose(how: "keepMine" | "loadDisk") {
     handleRef.current?.[how]();
-    focusIfPanelZone(showEditor ? viewRef.current?.contentDOM : readingRef.current);
+    focusIfPanelZone(showEditor ? viewRef.current : readingRef.current);
   }
 
   function discard() {

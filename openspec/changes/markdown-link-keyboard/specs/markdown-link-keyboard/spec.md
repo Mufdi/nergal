@@ -2,7 +2,7 @@
 
 ### Requirement: Tab moves between the links of a view
 
-In a markdown view, `Tab` and `Shift+Tab` SHALL move the focus along its links and image placeholders, in document order, across all its blocks. `Tab` from the view itself SHALL go to the first one. At either end, and in a view with none, the key SHALL do what it does without this capability. Text fields and dialogs SHALL keep their own `Tab`. The focused one SHALL show a 2 px inset ring in the theme's ring color.
+In a markdown view, `Tab` and `Shift+Tab` SHALL move the focus along its links and image placeholders, in document order, across all its blocks. `Tab` from the view itself SHALL go to the first one. At either end, and in a view with none, the key SHALL do what it does without this capability. Text fields and dialogs SHALL keep their own `Tab`. The focused one SHALL show a 2 px inset ring in the theme's ring color; the number and the return arrow of a footnote SHALL show it outside the glyph, which stays readable.
 
 #### Scenario: Tab enters the links from the view
 

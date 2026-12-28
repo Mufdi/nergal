@@ -3,3 +3,6 @@
 {"type": "finding", "id": "ADV1-3", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T03:54:14", "severity": "nit", "title": "[Nit] `src/components/artifacts/ArtifactsPanel.tsx:207` — `scrollIntoView({ block: \"nearest\" })` stops at the row, so in a list longer than the panel `ArrowUp` to the first row leaves `This conversati", "plan_covered": false}
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T03:54:14", "verdict": "FAIL", "findings": 3}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T03:54:14", "verdict": "PASS", "findings": 0}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "2ea4633e", "at": "2026-12-28T04:14:08"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "fixed", "note": "", "commit": "2ea4633e", "at": "2026-12-28T04:14:08"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "accepted", "note": "One extra read per /clear, no wrong result; the list settles when its own scan ends.", "commit": "", "at": "2026-12-28T04:14:08"}

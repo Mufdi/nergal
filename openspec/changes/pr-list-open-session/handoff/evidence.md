@@ -38,3 +38,27 @@ Locked test unchanged: `git hash-object src/components/git/prListOpenSession.tes
 - The ownership function and the open hook share one module, `prBranchSession.ts`. `openSessionOnBranch`, `setOpening` and `showPullRequestIn` now take `workspaceId` and `prNumber` as arguments instead of reading the viewer props.
 - The list knows which reads finished (`settled`) instead of which are running, so a session without a known branch holds the labels back from the first frame, before its read starts.
 - The empty state ("No PRs yet") stays in `PrsChip`: with no rows, the list component does not mount and reads no branch.
+
+## Group 3: review fixes (3.1 to 3.3, fix round 1)
+
+- ADV1-1: the list keeps the last branch it saw of each session, so a closed tab does not lose the owner.
+- ADV1-2: the cursor is a pull request number, with the last row as fallback when that pull request leaves the list. `Enter`, `O` and `nergal:expand-zen-pr` use it.
+- ADV1-3: the list does not render while the full view of a pull request is open, so closing it mounts the list again.
+- ADV1-4: the hint `open session` shows only while the keys of the list act.
+- ADV1-5: the reason in `src-tauri/src/ctl/coverage.rs` names the list key. No test pins that text. Cargo was not run.
+
+`pnpm vitest run src/components/git`
+
+```
+ Test Files  8 passed (8)
+      Tests  62 passed (62)
+```
+
+`pnpm vitest run`
+
+```
+ Test Files  436 passed (436)
+      Tests  3485 passed (3485)
+```
+
+`npx tsc --noEmit`: no output, no type errors. Locked tests unchanged.

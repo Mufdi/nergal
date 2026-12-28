@@ -1,10 +1,10 @@
-import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { chipKeysActive } from "@/lib/gitChipKeys";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { invoke } from "@/lib/tauri";
 import { open as openShell } from "@tauri-apps/plugin-shell";
-import type { PrSummary } from "@/stores/git";
+import type { GitInfo, PrSummary } from "@/stores/git";
 import {
   prsCacheMapAtom,
   PRS_CACHE_TTL_MS,
@@ -73,7 +73,12 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
   const cached = workspaceId ? prsCacheMap[workspaceId] : null;
   const prs: PrSummary[] = cached?.data ?? [];
   const loading = !cached;
-  const [cursor, setCursor] = useState(0);
+  // A number, not a row: each refresh sorts the list again, and `O` must not move to another PR.
+  const [cursor, setCursor] = useState<number | null>(null);
+  const cursorRow = useRef(0);
+  const cursorIndex = prs.findIndex((p) => p.number === cursor);
+  const cursorPr: PrSummary | undefined =
+    prs[cursorIndex >= 0 ? cursorIndex : Math.min(cursorRow.current, prs.length - 1)];
   /// Selected PR rehydrated from a workspace-scoped atom: switching to
   /// another chip and back, or reopening the panel, restores whichever PR
   /// the user was viewing. The `selectedPrFileAtom` (per-PR) remembers
@@ -117,13 +122,13 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
     function onExpand(ev: Event) {
       const detail = (ev as CustomEvent<{ workspaceId: string }>).detail;
       if (!detail || detail.workspaceId !== workspaceId) return;
-      const target = selected ?? prs[cursor] ?? null;
+      const target = selected ?? cursorPr ?? null;
       if (!target || !workspaceId) return;
       setPrZen(summaryToData(workspaceId, target));
     }
     document.addEventListener("nergal:expand-zen-pr", onExpand);
     return () => document.removeEventListener("nergal:expand-zen-pr", onExpand);
-  }, [workspaceId, selected, prs, cursor, setPrZen]);
+  }, [workspaceId, selected, cursorPr, setPrZen]);
 
   /// Revalidate on mount only when the cache is absent or stale. GitPanel's
   /// own workspace effect keeps the cache fresh in the background; this
@@ -149,8 +154,10 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
   }, [workspaceId, refresh]);
 
   useEffect(() => {
-    if (cursor >= prs.length) setCursor(Math.max(0, prs.length - 1));
-  }, [cursor, prs.length]);
+    if (!cursorPr) return;
+    cursorRow.current = prs.indexOf(cursorPr);
+    if (cursorPr.number !== cursor) setCursor(cursorPr.number);
+  }, [prs, cursorPr, cursor]);
 
   // Backspace in viewer mode returns to picker. Captured at window level
   // because the viewer's scrollRef has tabIndex=-1 and handles its own keys.
@@ -228,12 +235,15 @@ export function PrsChip({ sessionId: _sessionId, workspaceId }: PrsChipProps) {
     );
   }
 
+  // Unmounted under the full view, so closing it reads the session branches again.
+  if (prZen !== null) return null;
+
   return (
     <PrList
       key={workspaceId}
       workspaceId={workspaceId}
       prs={prs}
-      cursor={cursor}
+      cursor={cursorPr ?? prs[0]}
       setCursor={setCursor}
       listenerActive={listenerActive}
       onSelect={(pr) => { setSelected(pr); setOpenPickerOnSelect(true); }}
@@ -249,6 +259,11 @@ function useSessionBranches(workspaceId: string) {
   const refreshGitInfo = useSetAtom(refreshGitInfoAtom);
   const requested = useRef(new Set<string>());
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
+  // Closing a tab drops the session from `gitInfoMapAtom` while it stays in the workspace.
+  const seen = useRef<Record<string, GitInfo>>({});
+  for (const { id } of sessions ?? []) {
+    if (gitInfoMap[id]) seen.current[id] = gitInfoMap[id];
+  }
 
   useEffect(() => {
     for (const { id } of sessions ?? []) {
@@ -258,15 +273,15 @@ function useSessionBranches(workspaceId: string) {
     }
   }, [sessions, refreshGitInfo]);
 
-  const waiting = (sessions ?? []).some((s) => !gitInfoMap[s.id] && !settled.has(s.id));
-  return { gitInfoMap, waiting };
+  const waiting = (sessions ?? []).some((s) => !seen.current[s.id] && !settled.has(s.id));
+  return { branches: seen.current, waiting };
 }
 
 interface PrListProps {
   workspaceId: string;
   prs: PrSummary[];
-  cursor: number;
-  setCursor: Dispatch<SetStateAction<number>>;
+  cursor: PrSummary;
+  setCursor: (prNumber: number) => void;
   listenerActive: boolean;
   onSelect: (pr: PrSummary) => void;
 }
@@ -275,14 +290,13 @@ function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect 
   const workspaces = useAtomValue(workspacesAtom);
   const activeSessionId = useAtomValue(activeSessionIdAtom);
   const busy = useAtomValue(prOpenBusyMapAtom);
-  const { gitInfoMap, waiting } = useSessionBranches(workspaceId);
+  const { branches, waiting } = useSessionBranches(workspaceId);
   const openSessionOnBranch = usePrBranchOpen();
 
   const isOpening = (pr: PrSummary) => busy[prAnnotationsKey(workspaceId, pr.number)] ?? false;
   const lacksSession = (pr: PrSummary) =>
-    !waiting && !owningSession(workspaces, workspaceId, pr.head_ref_name, gitInfoMap, activeSessionId);
-  const current = prs[cursor];
-  const canOpen = !!current && lacksSession(current) && !isOpening(current);
+    !waiting && !owningSession(workspaces, workspaceId, pr.head_ref_name, branches, activeSessionId);
+  const canOpen = lacksSession(cursor) && !isOpening(cursor);
 
   useEffect(() => {
     if (!listenerActive) return;
@@ -298,29 +312,28 @@ function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect 
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (e.code === "ArrowDown" || e.code === "KeyJ") {
         e.preventDefault();
-        setCursor((i) => (i + 1) % prs.length);
+        setCursor(prs[(prs.indexOf(cursor) + 1) % prs.length].number);
         return;
       }
       if (e.code === "ArrowUp" || e.code === "KeyK") {
         e.preventDefault();
-        setCursor((i) => (i - 1 + prs.length) % prs.length);
+        setCursor(prs[(prs.indexOf(cursor) - 1 + prs.length) % prs.length].number);
         return;
       }
       if (e.code === "KeyO") {
         if (e.repeat || !canOpen) return;
         e.preventDefault();
-        void openSessionOnBranch(workspaceId, current.number);
+        void openSessionOnBranch(workspaceId, cursor.number);
         return;
       }
       if (e.code === "Enter") {
-        if (!current) return;
         e.preventDefault();
-        onSelect(current);
+        onSelect(cursor);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [listenerActive, prs.length, current, canOpen, workspaceId, setCursor, onSelect, openSessionOnBranch]);
+  }, [listenerActive, prs, cursor, canOpen, workspaceId, setCursor, onSelect, openSessionOnBranch]);
 
   return (
     <div className="flex h-full flex-col">
@@ -331,12 +344,12 @@ function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect 
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {prs.map((pr, i) => {
-          const isCursor = cursor === i;
+        {prs.map((pr) => {
+          const isCursor = cursor === pr;
           return (
             <button
               key={pr.number}
-              onMouseEnter={() => setCursor(i)}
+              onMouseEnter={() => setCursor(pr.number)}
               onClick={() => onSelect(pr)}
               ref={(el) => { if (el && isCursor) el.scrollIntoView({ block: "nearest" }); }}
               className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors border-l-2 ${
@@ -390,7 +403,7 @@ function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect 
       <HintBar>
         <Hint keys={["arrowup", "arrowdown", "j", "k"]}>move</Hint>
         <Hint keys="enter">open</Hint>
-        {canOpen && <Hint keys="o">open session</Hint>}
+        {listenerActive && canOpen && <Hint keys="o">open session</Hint>}
         <Hint keys="backspace">back</Hint>
       </HintBar>
     </div>

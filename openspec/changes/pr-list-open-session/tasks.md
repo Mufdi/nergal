@@ -11,7 +11,13 @@
 - [x] 2.3 `src/components/git/chips/PrsChip.tsx`: `KeyO` in the list listener, by `event.code`. The listener gets the three guards of the viewer listener (`src/components/git/PrViewer.tsx:780` and `:788`): open dialog, `defaultPrevented`, pending leader
 - [x] 2.4 `docs/patterns.md`: the list key in the two places that name the viewer key (`docs/patterns.md:123` and `:469`). `docs/shortcuts.md` does not list the keys of the PR viewer, so it does not change
 
-## 3. Verification
+## 3. Review fixes
 
-- [ ] 3.1 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 3.2 Walk: label, hint and key in the list of a workspace with pull requests, and `O` inside the viewer still works
+- [x] 3.1 Test (Red): "The list reads the branches again after the full view", "Closing the tab of the owner keeps the ownership", "The cursor follows its pull request when the order changes"
+- [x] 3.2 `src/components/git/chips/PrsChip.tsx`: the list unmounts while the full view of a pull request covers it, keeps the last branch it saw of each session, and the cursor is a pull request number
+- [x] 3.3 `src/components/git/chips/PrsChip.tsx`: the hint `open session` shows only while the keys of the list act. `src-tauri/src/ctl/coverage.rs:441`: the reason names the PR list too
+
+## 4. Verification
+
+- [ ] 4.1 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
+- [ ] 4.2 Walk: label, hint and key in the list of a workspace with pull requests, and `O` inside the viewer still works

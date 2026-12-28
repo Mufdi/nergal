@@ -2,7 +2,7 @@
 
 ### Requirement: The PR list offers a session on the pull request branch
 
-The PR list SHALL show the label `No session` on each row whose branch no session of the workspace owns, with the ownership rule of the PR viewer. It SHALL read the branch of every session of the workspace once each time the list appears, a return from the PR viewer and a switch between workspaces included, and the branch of a session that joins the workspace once when it joins. It SHALL NOT show the label while a session has no known branch and its read is running. A read that fails SHALL keep the branch known before; a session with none SHALL own nothing.
+The PR list SHALL show the label `No session` on each row whose branch no session of the workspace owns, with the ownership rule of the PR viewer. It SHALL read the branch of every session of the workspace once each time the list appears, a return from the PR viewer or from the full view and a switch between workspaces included, and the branch of a session that joins the workspace once when it joins. It SHALL NOT show the label while a session has no known branch and its read is running. A read that fails SHALL keep the branch known before; a session with none SHALL own nothing. A session whose tab closes while the list shows SHALL keep its branch. The cursor SHALL stay on its pull request when the order of the list changes.
 
 `O` SHALL act on the pull request under the cursor as "Open session on branch" does in the PR viewer, with the same confirmation for files that can run commands. The row SHALL show `Opening…` instead of the label while the request runs. After a success the panel SHALL show the pull request in its session; after a failure or a cancel the list SHALL stay with its label. `O` SHALL do nothing on a row without the label, when held, with a modifier, as the second key of a leader chord, and when another handler took the key. No key of the list SHALL act while a dialog is open. The footer SHALL show the hint `open session` only when `O` can act on the row under the cursor.
 
@@ -95,6 +95,24 @@ The PR list SHALL show the label `No session` on each row whose branch no sessio
 - **GIVEN** PR #12 and PR #13 in that order, with the cursor on PR #13
 - **WHEN** the user opens PR #13 with `Enter` and returns with `Backspace`
 - **THEN** the cursor is on PR #13
+
+#### Scenario: The list reads the branches again after the full view
+
+- **GIVEN** the PR list shows, `S1` was read on `nergal/toast`, and the full view of PR #12 covers the list
+- **WHEN** the user closes the full view
+- **THEN** the branch of `S1` is read exactly once after the return
+
+#### Scenario: Closing the tab of the owner keeps the ownership
+
+- **GIVEN** the PR list shows and `S1` owns PR #12, on `nergal/toast`
+- **WHEN** the user closes the tab of `S1`, which stays in the workspace
+- **THEN** the row of PR #12 has no label and the branch of `S1` is not read again
+
+#### Scenario: The cursor follows its pull request when the order changes
+
+- **GIVEN** the cursor is on PR #13, the second of 2 rows, and neither pull request has a session
+- **WHEN** a refresh puts PR #13 first and the user presses `O`
+- **THEN** the cursor is on PR #13 and 1 session is requested, for PR #13
 
 #### Scenario: A failed second read keeps the known branch
 

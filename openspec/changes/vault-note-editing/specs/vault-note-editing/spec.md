@@ -177,6 +177,12 @@ Leaving a note SHALL save it. A closed tab whose text cannot be saved SHALL keep
 - **THEN** a message says `Plan changed on disk` after the close, and it stays until the note opens
 - **AND** the reopened note shows `mine` and the choice, and the file still holds `theirs`
 
+#### Scenario: Closing a note after its choice showed keeps the message
+
+- **GIVEN** the note `Plan` with `mine` in the editor, `theirs` in the file and the choice already on screen
+- **WHEN** the user closes the tab
+- **THEN** a message says `Plan changed on disk` and stays until the note opens
+
 #### Scenario: Quitting right after an edit of a note
 
 - **GIVEN** a note with the text `one` in the editor

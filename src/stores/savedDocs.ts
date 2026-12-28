@@ -196,7 +196,8 @@ export function attachVaultDoc(workspaceId: string, path: string, listener: List
       if (!doc?.listeners.delete(listener)) return;
       if (doc.listeners.size === 0) stopPoll(doc);
       void doc.saved.save();
-      dropIfIdle(doc);
+      // A conflict has nothing to save, so no change would raise its message.
+      publish(doc);
     },
   };
 }

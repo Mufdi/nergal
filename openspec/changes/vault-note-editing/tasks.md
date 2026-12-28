@@ -1,6 +1,6 @@
 ## 1. Backend write and read
 
-- [ ] 1.1 Test (Red): "A write compares the file first", "A write outside the vault is refused"
+- [x] 1.1 Test (Red): "A write compares the file first", "A write outside the vault is refused"
 - [x] 1.2 `src-tauri/src/commands/obsidian.rs`: `save_vault_note` (plan, step 1), registration in `src-tauri/src/lib.rs`, coverage row `NotAgentFacing`
 - [x] 1.3 The write refuses the resolved target of an issue note. Unit test: the file itself and a link to it
 - [x] 1.4 `read_vault_note`: async, `null` only for a missing file (R8). Unit tests: missing file, missing vault root, path outside, bytes that are not UTF-8
@@ -58,10 +58,15 @@
 - [x] 8.5 If the translation change is merged: `loaded: null` while the editor shows (D7), with a test. If not, write this task in the handoff of that change
 - [x] 8.6 `docs/shortcuts.md` and `docs/patterns.md`: the key also switches a vault note between reading and editing
 
-## 9. Verification
+## 9. Review fixes, round 1
 
-- [ ] 9.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
-- [x] 9.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
-- [ ] 9.3 Walk in an isolated profile with a temporary vault: edit a note, change the file from a terminal with and without unsaved text, delete it, close the tab in conflict and quit in conflict
-- [ ] 9.4 Walk in WebKitGTK: focus after the key and the button, text scale of the panel, header at the smallest panel width, both themes
-- [ ] 9.5 `/frontend-review` on the note view
+- [x] 9.1 Test (Red): "Closing a note after its choice showed keeps the message"
+- [x] 9.2 `src/stores/savedDocs.ts`: the last detach raises the message of a conflict that was already on screen. Same defect and fix in `src/stores/scratchpad.ts`, with `src/components/scratchpad/scratchpadUnseen.test.tsx`
+
+## 10. Verification
+
+- [ ] 10.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
+- [x] 10.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
+- [ ] 10.3 Walk in an isolated profile with a temporary vault: edit a note, change the file from a terminal with and without unsaved text, delete it, close the tab in conflict and quit in conflict
+- [ ] 10.4 Walk in WebKitGTK: focus after the key and the button, text scale of the panel, header at the smallest panel width, both themes
+- [ ] 10.5 `/frontend-review` on the note view

@@ -240,6 +240,8 @@ export function attachNote(tabId: string, listener: (state: NoteViewState) => vo
     detach: () => {
       if (!note.listeners.delete(listener)) return;
       void note.saved.save();
+      // A conflict has nothing to save, so no change would raise its message.
+      announce(note);
       dropIfGone(note);
     },
   };

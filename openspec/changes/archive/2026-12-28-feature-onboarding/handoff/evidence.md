@@ -69,3 +69,7 @@ FRI-776 adds a right panel, and the list must cover every right panel, so it now
 ## Shift+Tab in Settings
 
 The walk on the final build found that Shift+Tab stayed on a "Try it" button. WebKitGTK names that key differently (`ISO_Left_Tab`), and the focus order of Settings compared the name; it now compares the physical key, as the project convention asks. The Ship dialog had the same line and the same fix. `settingsBackTab.test.tsx` covers Settings.
+
+## Walk
+
+10.6: the line waited in the prompt and Enter sent it without a click (isolated profile, stub agent, 2026-12-26). The user then checked the lesson with a real agent on the installed build (2026-12-27).

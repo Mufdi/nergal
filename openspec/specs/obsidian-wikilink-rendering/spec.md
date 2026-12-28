@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change obsidian-bridge. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Wikilink rendering via remark plugin
 The system SHALL provide a `remark` plugin `remarkObsidianLinks` that walks the markdown AST of every message rendered through `react-markdown` and replaces wikilink text matches with `link` AST nodes pointing at `obsidian://` URIs. The plugin MUST be plugged into the existing `remarkPlugins` arrays of `TranscriptViewer`, `MarkdownView`, and `AnnotatableMarkdownView`. The plugin MUST skip nodes whose parent is `code` or `inlineCode` so wikilinks inside fenced blocks or backticks remain literal.
 
@@ -93,7 +95,7 @@ The plugin SHALL no-op when `render_wikilinks = false` in the resolved Obsidian 
 - **THEN** the rendered output SHALL show the literal characters
 
 ### Requirement: Surfaces in scope
-The plugin SHALL be active in: `TranscriptViewer` (assistant messages), `MarkdownView` (plan panel), `AnnotatableMarkdownView` (spec annotations), and any future MOC/log preview panel that uses the same `react-markdown` setup. The plugin SHALL apply to both agent-authored and user-authored message bodies. The terminal pane is explicitly out of scope.
+The plugin SHALL be active in: `TranscriptViewer` (assistant messages), `MarkdownView` (plan panel), `AnnotatableMarkdownView` (spec annotations), and any future preview panel that uses the same `react-markdown` setup. The plugin SHALL apply to both agent-authored and user-authored message bodies. The terminal pane is explicitly out of scope.
 
 #### Scenario: User-typed wikilink in transcript history
 
@@ -106,4 +108,3 @@ The plugin SHALL be active in: `TranscriptViewer` (assistant messages), `Markdow
 - **AND** that output is rendered into the wezterm-term canvas glyph atlas
 - **THEN** the canvas SHALL display the literal characters
 - **AND** no link affordance SHALL be available in the terminal pane
-

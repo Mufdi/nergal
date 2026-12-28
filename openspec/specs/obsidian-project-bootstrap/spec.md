@@ -2,75 +2,95 @@
 
 ## Purpose
 TBD - created by archiving change obsidian-bridge. Update Purpose after archive.
+
 ## Requirements
-### Requirement: Post-workspace-create prompt
-The system SHALL, immediately after `create_workspace` resolves successfully, present a one-time modal prompt offering to create a matching vault note. The prompt MUST only appear when the resolved `obsidian_config.vault_root` for the new workspace is non-null. The prompt MUST be dismissible without side effects.
-
-The prompt SHALL contain a checkbox "Apply suggested layout" (default unchecked) that, when checked, also populates per-workspace channel paths to project-scoped defaults.
-
-#### Scenario: Workspace created with vault configured globally
-
-- **WHEN** the user adds a new workspace
-- **AND** `~/.config/nergal/obsidian.toml` provides `vault_root = /home/user/Obsidian`
-- **THEN** after `create_workspace` resolves, a modal SHALL appear titled "Create matching vault note?"
-- **AND** the modal SHALL show the target path `/home/user/Obsidian/Projects/<workspace name>/index.md`
-- **AND** the modal SHALL include the "Apply suggested layout" checkbox
-
-#### Scenario: Workspace created with no vault
-
-- **WHEN** the user adds a new workspace
-- **AND** the resolved `vault_root` is null
-- **THEN** no prompt SHALL appear
-- **AND** the workspace SHALL be added silently as before
-
-#### Scenario: User declines the prompt
-
-- **WHEN** the user dismisses the prompt without confirming
-- **THEN** no vault file SHALL be written
-- **AND** no per-workspace config changes SHALL be applied
 
 ### Requirement: Index note template
-On confirmation, the system SHALL write a markdown file at `<vault_root>/Projects/<workspace name>/index.md` (creating intermediate directories if needed). The file MUST contain:
+When an agent asks for a project note, the system SHALL write a markdown file at the target path inside the vault, `<vault_root>/Projects/<workspace name>/index.md` by convention (creating intermediate directories if needed). The file MUST contain:
 
 - A `# <workspace name>` heading.
-- A `## Links` section with a bullet pointing back at the workspace via `nergal://open-workspace?path=<abs path>`.
+- A `## Workspace` section with a link to `nergal://open-workspace?path=<abs path>`, percent-encoded, and the plain path below it.
 - A `## Decisions` section (empty placeholder).
 - A `## Log` section (empty placeholder).
 
-The system SHALL NOT overwrite an existing `index.md` at that path; instead, the prompt SHALL offer an "Open existing" action and SHALL NOT write.
+The system SHALL NOT overwrite an existing file at that path.
 
 #### Scenario: Confirm writes a fresh template
 
-- **WHEN** the user confirms the prompt for workspace "foo"
+- **WHEN** an agent asks for the project note of the workspace "foo"
 - **AND** `<vault_root>/Projects/foo/index.md` does not exist
 - **THEN** the file SHALL be written with the template body
 - **AND** intermediate directories SHALL be created as needed
 
 #### Scenario: Existing index.md is not overwritten
 
-- **WHEN** the user confirms the prompt
+- **WHEN** an agent asks for the project note
 - **AND** `<vault_root>/Projects/foo/index.md` already exists
 - **THEN** no write SHALL occur
-- **AND** the prompt SHALL show an "Open existing in Obsidian" action that opens the existing file via `obsidian://`
+- **AND** the result SHALL say that the note was not created
 
-### Requirement: Suggested layout easter egg
-When the user checks "Apply suggested layout" and confirms the prompt, the system SHALL additionally write the following to the workspace's `obsidian_config`:
+### Requirement: A new workspace shares the vault
+When the user adds a folder that is not a workspace yet, from the sidebar or through a deep link that they confirm, and the active workspaces with a stored vault all have the same one, the system SHALL store that `vault_root`, `vault_name` and `render_wikilinks` for the new workspace, and nothing else from it. An archived workspace shares nothing. When the active workspaces have different vaults, nothing SHALL be stored. A vault that comes only from the global override file SHALL NOT be stored, because the file already applies to every workspace. It SHALL write no file in the vault and SHALL show no dialog. A failure to store them SHALL NOT stop the workspace from being added. A workspace that an agent adds through agent control SHALL NOT get the vault of another workspace.
 
-- `session_log_path` ← `<vault_root>/Projects/<name>/log.md`
-- `moc_path` ← `<vault_root>/Projects/<name>/MOCs/`
+#### Scenario: A new workspace inherits the shared vault only
 
-The system SHALL leave `templates_path` and `quick_capture_path` unchanged (those are vault-wide concerns, not per-project).
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes`, `vault_name` `notes`, `render_wikilinks` `false` and a quick capture note
+- **WHEN** the user adds the workspace `B`, which has no stored settings
+- **THEN** the settings of `B` SHALL hold `/srv/notes`, `notes` and `render_wikilinks` `false`
+- **AND** `B` SHALL hold no quick capture path, no templates path and no default pins
 
-#### Scenario: Suggested layout populates channels
+#### Scenario: A workspace with its own settings inherits nothing
 
-- **WHEN** the user confirms with "Apply suggested layout" checked
-- **THEN** the workspace's `obsidian_config.session_log_path` SHALL be set to `<vault_root>/Projects/<name>/log.md`
-- **AND** `obsidian_config.moc_path` SHALL be set to `<vault_root>/Projects/<name>/MOCs/`
-- **AND** `quick_capture_path` and `templates_path` SHALL retain their prior values (or remain null)
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes` and `vault_name` `notes`
+- **AND** workspace `B` with the stored `vault_root` `/srv/own` and no `vault_name`
+- **WHEN** the vault of another workspace is offered to `B`
+- **THEN** the settings of `B` SHALL still hold `/srv/own` and no `vault_name`
 
-#### Scenario: Suggested layout does not clobber existing settings
+#### Scenario: The vault reaches a workspace that the user adds
 
-- **WHEN** the user previously configured `session_log_path = <somewhere else>` for this workspace
-- **AND** later they accept "Apply suggested layout" on a different workspace
-- **THEN** the existing workspace's `session_log_path` SHALL NOT be modified (the easter egg only affects the new workspace's row)
+- **GIVEN** workspace `A` with the stored `vault_root` `/srv/notes`
+- **WHEN** the user adds a folder that is no workspace yet
+- **THEN** the stored settings of the new workspace SHALL hold `/srv/notes`
 
+#### Scenario: Adding an existing workspace again stores nothing
+
+- **GIVEN** workspace `A` with the stored `vault_root` `/srv/notes` and workspace `C` with no stored settings
+- **WHEN** the user adds the folder of `C` again
+- **THEN** `C` SHALL still have no stored Obsidian settings
+
+#### Scenario: An archived workspace shares no vault
+
+- **GIVEN** the archived workspace `A` with `vault_root` `/srv/notes` and the active workspace `C` with `vault_root` `/srv/active`
+- **WHEN** the user adds the workspace `B`
+- **THEN** the settings of `B` SHALL hold `/srv/active`
+
+#### Scenario: Different vaults share nothing
+
+- **GIVEN** the active workspaces `A` with `vault_root` `/srv/notes` and `C` with `vault_root` `/srv/other`
+- **WHEN** the user adds the workspace `B`
+- **THEN** `B` SHALL have no stored Obsidian settings
+
+#### Scenario: A vault from the override file only is not stored
+
+- **GIVEN** workspace `A` with stored settings and no stored `vault_root`
+- **AND** a global override file that sets `vault_root`
+- **WHEN** the user adds the workspace `B`
+- **THEN** `B` SHALL have no stored Obsidian settings
+
+#### Scenario: A failure to store the vault does not stop the workspace
+
+- **GIVEN** the settings of the new workspace cannot be stored
+- **WHEN** the user adds the folder
+- **THEN** the workspace SHALL be added
+
+#### Scenario: Adding a workspace shows no dialog
+
+- **GIVEN** a workspace with a vault
+- **WHEN** the user adds another folder as a workspace
+- **THEN** the workspace SHALL appear in the sidebar and no dialog SHALL open
+
+#### Scenario: A workspace that an agent adds gets no vault
+
+- **GIVEN** workspace `A` with `vault_root` `/srv/notes`
+- **WHEN** an agent adds the workspace `B` through agent control
+- **THEN** `B` SHALL have no stored Obsidian settings

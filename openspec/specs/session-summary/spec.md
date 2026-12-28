@@ -27,7 +27,7 @@ The summarizer backend SHALL be one of three user-chosen states, surfaced in set
 - **Agent CLI (subscription, key-free).** Invoke an agent CLI in headless mode using the user's existing **subscription auth** — NO API key required. Verified key-free for all four adapters: `claude -p` / `pi -p` (clean stdout), `codex exec --output-last-message <file>` (banner on stdout, answer read from the file), `opencode run --format json` (JSONL, text parts concatenated + token totals summed). The runner SHALL resolve the binary + verified headless flags + output-extraction strategy from the **agent marked default in Settings** (`config.default_agent`, falling back to Claude Code), via a per-adapter `headless_print_command()`; an optional per-summary command overrides it. An agent without a verified headless mode produces no summary (logged). Documented tradeoff: summarization consumes the user's subscription quota/rate-limits.
 - **API key (provider-agnostic).** Call a **provider-agnostic** HTTP endpoint (base URL + model + key) — NOT Anthropic-locked (OpenAI-compatible / any provider / local). The key SHALL be stored in the **OS keyring**, never in `config.json` plaintext.
 
-The two modes SHALL NOT be active simultaneously. The runner SHALL NOT silently reuse a session's own per-session agent process (that would conflate the user's active turn). There SHALL be a single summarization entrypoint that M4's post-session MOC summary can later reuse.
+The two modes SHALL NOT be active simultaneously. The runner SHALL NOT silently reuse a session's own per-session agent process (that would conflate the user's active turn). There SHALL be a single summarization entrypoint.
 
 #### Scenario: Both switches off is a no-op
 
@@ -344,3 +344,30 @@ The summarizer SHALL read at most the last 2 MiB of a Codex rollout by seeking, 
 - **GIVEN** a rollout tail with three `function_call` items named `exec_command`, their outputs, and no user or assistant message
 - **WHEN** a summary is requested for the Codex session
 - **THEN** the request SHALL fail as an empty transcript and no backend SHALL be invoked
+
+### Requirement: The search index follows the stored summaries
+
+The system SHALL keep a search index derived from the stored summaries. Creating, regenerating or deleting a summary SHALL update the index in the same transaction, whichever path made the change, cascades included. The index SHALL never change a stored summary.
+
+The first start after an upgrade SHALL fill the index from every stored summary.
+
+#### Scenario: A regenerated summary replaces the indexed text
+
+- **GIVEN** session `s1` with the summary `Fixed the toast`, which a search for `toast fixed` returns
+- **WHEN** its summary is regenerated as `Built the quake terminal`
+- **THEN** a search for `terminal quake`, a word order that only the index matches, returns exactly `s1`
+- **AND** a search for `toast` returns an empty result list
+
+#### Scenario: Deleting sessions empties their index entries
+
+- **GIVEN** sessions `s1`, `s2` and `s3` with one summary each, where `s3` is the only session of workspace `ws2`
+- **WHEN** session `s1` is deleted, and then workspace `ws2` is deleted
+- **THEN** the index holds exactly one entry, for `s2`
+
+#### Scenario: An upgrade indexes existing summaries
+
+- **GIVEN** a database from before the index, where `s1` has the summary `Fixed the toast` with model `m1`, token cost 12 and covered activity time 100
+- **WHEN** the upgrade runs, and then runs a second time
+- **THEN** a search for `toast fixed` returns exactly `s1`
+- **AND** the index holds exactly one entry
+- **AND** the stored summary, model, token cost and time of `s1` are unchanged

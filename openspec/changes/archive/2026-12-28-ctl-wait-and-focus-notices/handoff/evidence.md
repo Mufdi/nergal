@@ -46,4 +46,8 @@ Commands:
 - Whole Rust suite, run before the review fixes on a machine at load 25 to 30: 5056 passed, 4 failed. The 4 are timing or real-shell tests in `branches`, `git` and `pty`; run alone they pass (4 passed in 1.34 s).
 - After the review fixes only `mcp/mod.rs` and `ctl/client.rs` changed: `ctl` and `mcp` tests 1791 passed, clippy clean. The whole suite runs again on the integration build, so task 6.1 stays open until then.
 - Gates script: PASS. Scenario trace: 16 of 16. No mutation tool in the repository.
-- Walk: pending, on the integration build.
+- Walk: see "Walk" below.
+
+## Walk
+
+6.3: installed build, isolated profile, 2026-12-26. `session.delete --timeout 10` printed the wait line on stderr, and the next call named the cooldown.

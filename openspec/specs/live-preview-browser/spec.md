@@ -424,7 +424,7 @@ The panel SHALL push, inside the complete desired state, the rectangle of the ac
 - **THEN** every child webview of every session SHALL be hidden
 
 ### Requirement: React overlays hide the page
-Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the browser's own floating panel, whatever id it stores its geometry under, are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible the toaster SHALL sit at the bottom-left, outside the right dock, and SHALL return to the bottom-right when none is visible; the card that shows agents' worktree and session-resume requests SHALL follow the same rule. An overlay that does not intersect the slot SHALL NOT hide the page.
+Because a child webview is a native widget, React elements cannot draw over it. While any visible overlay element intersects the slot rectangle, the panel SHALL hide the active child webview, and SHALL show it again within one animation frame after the last intersecting overlay closes. Overlays are modals, the command palette, the search modal, confirm dialogs, popovers, menus, floating panels other than the browser's own, and the which-key hint, identified by the selector list in `src/lib/browser/overlayBlock.ts`. Only elements inside the page slot and the browser's own floating panel, whatever id it stores its geometry under, are excluded from the scan; the toolbar and tab strip are scanned, because their menus open over the page. Tooltips of the toolbar and tab strip open upward and are not scanned, so hovering tabs never hides the page. Toasts are not scanned either; while any child webview is visible, toasts and the card of agents' worktree and session-resume requests SHALL sit at the browser corner setting (default bottom-left, outside the right dock), and SHALL return to the other corner setting (default bottom-right) when none is visible. An overlay that does not intersect the slot SHALL NOT hide the page.
 
 #### Scenario: Command palette hides the page
 - **GIVEN** the browser panel is visible with an active child webview
@@ -444,12 +444,12 @@ Because a child webview is a native widget, React elements cannot draw over it. 
 - **AND** a scratchpad floating panel opened over the same slot SHALL hide the child
 
 #### Scenario: Toasts stay visible beside the dock
-- **GIVEN** a child webview is visible in the right dock
+- **GIVEN** a child webview is visible in the right dock and the corner settings have their defaults
 - **WHEN** a toast such as "Session closed" with an Undo button is shown
 - **THEN** it SHALL render at the bottom-left of the window, not under the page
 
 #### Scenario: Worktree and resume requests stay visible beside the dock
-- **GIVEN** a child webview is visible in the right dock
+- **GIVEN** a child webview is visible in the right dock and the corner settings have their defaults
 - **WHEN** an agent asks for a new worktree session or to resume a session
 - **THEN** the request card SHALL render at the bottom-left of the window, not under the page
 - **AND** with no visible child webview the card SHALL render at the bottom-right

@@ -78,3 +78,7 @@ Final gates (6b is the deleted `besideDock.test.ts`, ruled above):
 - Tests: `requestCardLevel.test.tsx`, red before the change. The locked stack tests pass unchanged.
 - `plan-gate` reports one anchor to `besideDock.ts`: this change deleted that file.
 - Walk of the built app: 8.3 passes, by mouse and keyboard. The opening of the confirm dialog was seen in stills only, and the top corner on the right side only.
+
+## Walk
+
+7.5: isolated profile, 2026-12-26. With a docked page the toast showed in the browser corner, fully visible. The request card was not raised with a docked page.

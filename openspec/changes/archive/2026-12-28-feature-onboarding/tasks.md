@@ -56,4 +56,4 @@
 - [x] 10.3 Walk W1: with the isolated profile, skip the wizard: Getting started opens, has focus, Esc closes it, a relaunch does not reopen it. After a later Esc from Settings the focus returns to where it was
 - [x] 10.4 Walk W2: keyboard only, reach every row, "Try it" and `Done`; the list scrolls in a short window
 - [x] 10.5 Walk W3: "Try it" on Command palette, Leader key (press a letter at once), Git, Scratchpad and Quake shows each one with the keyboard on it
-- [ ] 10.6 Walk W4: open Getting started from the command palette and ask a Claude Code session: the line waits in the prompt, Enter sends it without a click, and the agent reads the file and teaches
+- [x] 10.6 Walk W4: open Getting started from the command palette and ask a Claude Code session: the line waits in the prompt, Enter sends it without a click, and the agent reads the file and teaches

@@ -606,7 +606,7 @@ When `NERGAL_SESSION_ID` is missing, the socket exists and the call carries an `
 
 ### Requirement: Events of another agent are dropped before processing
 
-In `handle_hook_line`, before `process_event`, the server SHALL drop an event whose `nergal_agent` tag differs from the `agent_id` of the session row. The pure helper `is_foreign_agent_event(tag: Option<&str>, session_agent: Option<&str>) -> bool` SHALL return `true` only when both values exist and differ. A dropped event SHALL NOT emit `hook:event`, write the session log, record a conversation id, update turn state, finalize or disarm the session, or trigger a cross-session drain. A Codex run nested inside a Codex session cannot be told apart and is an accepted limit.
+In `handle_hook_line`, before `process_event`, the server SHALL drop an event whose `nergal_agent` tag differs from the `agent_id` of the session row. The pure helper `is_foreign_agent_event(tag: Option<&str>, session_agent: Option<&str>) -> bool` SHALL return `true` only when both values exist and differ. A dropped event SHALL NOT emit `hook:event`, record a conversation id, update turn state, run the session-end cleanup, disarm the session, or trigger a cross-session drain. A Codex run nested inside a Codex session cannot be told apart and is an accepted limit.
 
 #### Scenario: Helper truth table
 
@@ -623,13 +623,13 @@ In `handle_hook_line`, before `process_event`, the server SHALL drop an event wh
 
 - **GIVEN** a session row with `agent_id` `claude-code` and a `session_end` event tagged `nergal_agent: codex`
 - **WHEN** the server handles the line
-- **THEN** the session SHALL NOT be finalized and its turn-end owner SHALL NOT be disarmed
+- **THEN** the session-end cleanup SHALL NOT run and its turn-end owner SHALL NOT be disarmed
 
 #### Scenario: A nested SessionStart opens no log entry
 
 - **GIVEN** a session row with `agent_id` `claude-code` and a `session_start` event tagged `nergal_agent: codex`
 - **WHEN** the server handles the line
-- **THEN** no session log entry SHALL be opened and no conversation id SHALL be recorded
+- **THEN** no conversation id SHALL be recorded
 
 ### Requirement: The Stop notification names the agent
 

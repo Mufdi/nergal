@@ -49,5 +49,5 @@
 
 - [x] 7.1 `npx tsc --noEmit` and the frontend tests (`pnpm test`).
 - [x] 7.2 In `src-tauri`: `cargo clippy -- -D warnings`, `GIT_CONFIG_GLOBAL=/dev/null cargo test`, `cargo fmt --check`.
-- [ ] 7.3 Walk, Latam and US layout: chords in terminal, shell pane, quake and right panel; quake over a full view; fullscreen terminal with a full view behind; Ctrl+Shift+`-` undo in the agent; `leader .` then Ctrl+`-`.
+- [x] 7.3 Walk, Latam and US layout: chords in terminal, shell pane, quake and right panel; quake over a full view; fullscreen terminal with a full view behind; Ctrl+Shift+`-` undo in the agent; `leader .` then Ctrl+`-`.
 - [ ] 7.4 Walk: the items of "Measure in the walk" in plan.md, plus both sizes after a restart.

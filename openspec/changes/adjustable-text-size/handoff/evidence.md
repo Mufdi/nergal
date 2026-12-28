@@ -68,5 +68,9 @@ Commands and results:
 - Gates script: PASS. Scenario trace: 41 of 41.
 - Security reviewer: the gate asks for it because `config.rs` changed. The adversarial reviewer covered that pass: the change adds two numeric settings, clamped on read, with no new input that triggers a system action.
 - Mutation: the repository has no mutation tool, so it did not run.
-- Walk: pending, on the integration build.
+- Walk: see "Walk" below.
 - The failed test passes alone: 1 passed in 0.43 s. The cause was the machine load.
+
+## Walk
+
+7.3: US layout in the isolated profile (2026-12-26); the user confirmed the chords on their own keyboard on the installed build (2026-12-27). 7.4 stays open: the computed sizes of the commit box and a small button were not measured.

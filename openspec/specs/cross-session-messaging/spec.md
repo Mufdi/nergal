@@ -228,12 +228,82 @@ Cross-session relayed context SHALL be treated as carrying no user authority, sc
 
 ### Requirement: search_sessions tool (read-only over active and inactive)
 
-The system SHALL expose a `search_sessions(query)` MCP tool that searches across both active and inactive sessions by name, summary, and transcript content using the existing `search/mod.rs` engine with its `transcripts_dir` scope (ripgrep-backed; performance is ripgrep-bounded, not indexed). It SHALL return read-only descriptors, marking inactive sessions as not messageable.
+The system SHALL expose a `search_sessions(query)` MCP tool that searches active and recently ended sessions by name and by AI summary. It SHALL return read-only descriptors, marking inactive sessions as not messageable.
+
+A session SHALL match when at least one of these is true:
+
+1. Its name contains the whole query, ignoring case.
+2. Its summary contains every word of the query, in any order. A query word SHALL match the start of a summary word, ignoring case and accents. A query word that ends in punctuation SHALL match whole summary words only. Next to other words, a query word without letters or digits SHALL be ignored.
+3. Its summary contains the whole query as text, ignoring case, also inside a word.
+
+Results SHALL be in that order of rule, using the first rule that each session meets. Within rule 2, summaries that contain the query as written SHALL come first. Then a more relevant summary SHALL come first, and a session without summary relevance SHALL come after those that have it. With equal relevance, or with none, the session with the most recent activity SHALL come first. The activity time of an ended session SHALL be the end of its last turn, which survives an app restart. A running session SHALL use the later of that time and its current activity time.
+
+Rule 2 SHALL use the first 32 different words of the first 1,024 bytes of the query and SHALL ignore the rest. The query SHALL be plain text: quotes, operators and punctuation SHALL have no special meaning and SHALL never cause an error. An empty query SHALL return every visible session in directory order.
 
 #### Scenario: Find an inactive session read-only
 
-- **WHEN** an agent calls `search_sessions` with a query matching an inactive session's transcript or summary
-- **THEN** the tool SHALL return that session marked as inactive/read-only
+- **GIVEN** an ended session `s1`, whose last turn ended one minute ago, with the summary `Built the quake terminal`
+- **WHEN** an agent calls `search_sessions` with `quake`
+- **THEN** the results are exactly `s1`, with `is_live` false and `messageable` false
+
+#### Scenario: The most relevant summary comes first
+
+- **GIVEN** session `s1` with the summary `Fixed the sidebar toast once`, listed before session `s2` with the summary `toast toast toast sidebar`
+- **WHEN** an agent calls `search_sessions` with `toast`
+- **THEN** the results are `s2`, `s1`, in that order
+
+#### Scenario: Name, word and inner text matches keep their order
+
+- **GIVEN** `s1` named `alpha` with the summary `Moved the sidebar to the left`, `s2` named `beta` with the summary `Added a bar chart`, and `s3` named `toolbar` with no summary
+- **WHEN** an agent calls `search_sessions` with `bar`
+- **THEN** the results are `s3`, `s2`, `s1`, in that order
+- **AND** the `summary` of `s3` is `null`
+
+#### Scenario: Words match in any order and all are required
+
+- **GIVEN** `s1` with the summary `Fixed login after the auth change` and `s2` with the summary `Fixed login styles`
+- **WHEN** an agent calls `search_sessions` with `auth login`
+- **THEN** the results are exactly `s1`
+
+#### Scenario: A word that ends in punctuation does not match other words
+
+- **GIVEN** `s1` with the summary `Fixed the C# build`, `s2` with `Changed the CSS colors` and `s3` with `Ported the C++ parser to Rust`, listed in that order
+- **WHEN** an agent calls `search_sessions` with `C++`
+- **THEN** the results are `s3`, `s1`, in that order
+
+#### Scenario: Accents and word prefixes match
+
+- **GIVEN** `s1` with the summary `Migración de la base de datos`
+- **WHEN** an agent calls `search_sessions` with `migracion`, then `MIGRA`, then `migración`
+- **THEN** each call returns exactly `s1`
+
+#### Scenario: Search syntax is plain text
+
+- **GIVEN** `s1` named `alpha` with the summary `Fixed FRI-774 near the auth:token parser`, and `s2` named `beta` with the summary `Unrelated login work`
+- **WHEN** an agent calls `search_sessions` once with each of these queries: `fri-774`, `auth:token`, `"auth`, `auth*`, `(auth`, `NEAR`, `-`, and `auth` and `token` joined by a NUL character
+- **THEN** each call returns exactly `s1`
+- **AND** the query `login -` returns exactly `s2`
+- **AND** the queries `login OR parser`, `summary:login`, `*` and `"` each return an empty result list and no error
+
+#### Scenario: A very long query uses its first words only
+
+- **GIVEN** `s1` with the summary `Fixed the toast`
+- **WHEN** an agent calls `search_sessions` with `toast` repeated 200,000 times, and then with `toast` followed by 1,100 spaces and `missing`
+- **THEN** each call returns exactly `s1` and no error
+
+#### Scenario: Equal relevance puts recent activity first
+
+- **GIVEN** ended sessions `s1` and `s2`, listed in that order, both with the summary `Fixed the toast`, after an app restart
+- **AND** the last turn of `s1` ended two hours ago, and `s1` was renamed one minute ago
+- **AND** the last turn of `s2` ended one hour ago, and its session record last changed three hours ago
+- **WHEN** an agent calls `search_sessions` with `toast`
+- **THEN** the results are `s2`, `s1`, in that order
+
+#### Scenario: An empty query lists every session
+
+- **GIVEN** `s1` with the summary `Fixed the toast` and `s2` with no summary, listed in that order
+- **WHEN** an agent calls `search_sessions` with an empty query, then with three spaces
+- **THEN** each call returns `s1`, `s2`, in that order
 
 ### Requirement: list_threads tool
 
@@ -767,3 +837,85 @@ With agent control on, the history that the cross-session panel reads (threads, 
 - **GIVEN** a thread already at its hop cap
 - **WHEN** an agent in session `A` runs `nergal ctl crosssession.send to=B text=hi thread_id=T1`
 - **THEN** the call SHALL fail with the same reason as `send_to_session` and nothing SHALL be stored
+
+### Requirement: search_sessions looks further back on request
+
+`search_sessions` SHALL accept an optional `days_back` argument, an integer from 1 to 365. Any other value SHALL fail as invalid parameters with the message `` `days_back` must be an integer from 1 to 365 ``. With `days_back`, the history window of the call SHALL be the larger of `days_back` and the history window setting. A setting of 0 SHALL stay 0. Without `days_back`, the call SHALL find and order the same sessions as before. The tool SHALL declare `days_back`, and its text SHALL tell the agent to search without it first.
+
+A result of a call with `days_back` SHALL hold at most 20 sessions, `total` (the number of matches), `window_days` (the window used) and `skipped_without_summary` (visible sessions without a summary that the query did not match). The cap SHALL apply after the order. Its `note` SHALL be the note of a call without `days_back`. With a setting of 0, the note SHALL also hold `The history window is 0 (live sessions only), so days_back was ignored.`
+
+For a call with `days_back` and an empty query, this order and this cap replace the rule that an empty query returns every visible session in directory order: the most recent activity SHALL come first. The activity time of an ended session is the end of its last turn. A running session uses the later of that time and its current activity time.
+
+#### Scenario: A wider window finds an older session
+
+- **GIVEN** a history window of 7 days and a session `s1`, ended 30 days ago, with the summary `Built the quake terminal`
+- **WHEN** an agent calls `search_sessions` with `quake`, and then with `quake` and `days_back` 60
+- **THEN** the first result list is empty, and that result has no `total` and no `window_days`
+- **AND** the second result holds exactly `s1`, `total` 1, `window_days` 60 and `skipped_without_summary` 0
+
+#### Scenario: days_back never narrows the window
+
+- **GIVEN** a history window of 7 days and a session `s1`, ended 5 days ago, with the summary `Fixed the toast`
+- **WHEN** an agent calls `search_sessions` with `toast` and `days_back` 1
+- **THEN** the result holds exactly `s1` and `window_days` 7
+
+#### Scenario: A window of 0 stays live only
+
+- **GIVEN** a history window of 0, a live session `s1` and a session `s2` ended one hour ago, both with the summary `Fixed the toast`
+- **WHEN** an agent calls `search_sessions` with `toast` and `days_back` 30
+- **THEN** the result holds exactly `s1` and `window_days` 0
+- **AND** its `note` holds `The history window is 0 (live sessions only), so days_back was ignored.`
+
+#### Scenario: An out of range days_back is refused
+
+- **WHEN** an agent calls the `search_sessions` tool with `days_back` 0, -1, 366, 1.5 or `"30"`
+- **THEN** each call fails with `` `days_back` must be an integer from 1 to 365 ``
+
+#### Scenario: A widened answer is capped and counts sessions without a summary
+
+- **GIVEN** 25 ended sessions named `toast-01` to `toast-25` with summaries, and 3 ended sessions named `other-1` to `other-3` without a summary
+- **WHEN** an agent calls `search_sessions` with `toast` and `days_back` 30
+- **THEN** the result holds 20 sessions, `total` 25 and `skipped_without_summary` 3
+
+#### Scenario: A widened empty query keeps the most recent sessions
+
+- **GIVEN** 25 ended sessions `s01` to `s25`, created in that order, where `sN` ended its last turn (26 minus N) hours ago and its record changed N minutes ago
+- **WHEN** an agent calls `search_sessions` with an empty query and `days_back` 30
+- **THEN** the results are `s25`, `s24` and so on down to `s06`, and `total` is 25
+
+#### Scenario: The tools take days_back through a call
+
+- **GIVEN** a history window of 7 days and a session `s1`, ended 30 days ago, with the summary `Fixed the toast`
+- **WHEN** an agent calls the tool `search_sessions` with `toast` and `days_back` 60, and then the tool `get_session` for `s1` with `days_back` 60
+- **THEN** both return `s1`
+- **AND** the tool list declares `days_back` for both tools
+- **AND** the text of `search_sessions` says `Search without days_back first` and that of `get_session` says `Pass the same days_back that found the session`
+
+### Requirement: The server instructions name the wider window
+
+The instructions that the directory server gives to agents SHALL say that `search_sessions` and `get_session` reach older sessions with `days_back`.
+
+#### Scenario: The instructions name days_back
+
+- **WHEN** an agent initialises the directory server
+- **THEN** one sentence of the instructions holds `days_back`, `search_sessions` and `get_session`
+
+### Requirement: search_sessions points to the transcript search
+
+The tool text of `search_sessions` SHALL name the transcript search. A call that finds no session SHALL add to its `note`, after the note of today and one space: `To find a command or a message inside transcripts, run the ctl tool: search.global with scopes [{"kind":"sessionTranscripts"}] (needs Agent control).` The results SHALL NOT change.
+
+#### Scenario: Nothing found points to the transcript search
+
+- **GIVEN** no session whose name or summary holds `quake`
+- **WHEN** an agent calls `search_sessions` with `quake`
+- **THEN** the result list is empty, and the `note` starts with the note of today and ends with the pointer sentence
+
+### Requirement: The installed skill allows the transcript search
+
+The skill that Nergal installs for agents SHALL name the transcript search as a read that is allowed without the user asking for it, in its description and in both rules that limit its use, with one example that names the scope. Changing another session SHALL still need the user.
+
+#### Scenario: The skill names the transcript search
+
+- **WHEN** the skill text is read
+- **THEN** its description holds `past conversations`, and it holds an example with `search.global` and `{"kind": "sessionTranscripts"}`
+- **AND** it holds `Changing another session still needs the user`

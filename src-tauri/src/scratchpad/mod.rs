@@ -592,6 +592,42 @@ mod tests {
     }
 
     #[test]
+    fn a_note_at_the_size_limit_is_written() {
+        let (dir, tab) = note_holding("one");
+
+        save_note(&dir, &tab, &"x".repeat(1_048_576), Some("one")).unwrap();
+
+        assert_eq!(read_note(&dir, &tab).unwrap().len(), 1_048_576);
+    }
+
+    #[test]
+    fn a_note_without_a_file_reads_as_missing() {
+        let dir = tmpdir();
+
+        assert_eq!(read_note_if_present(&dir, "gone").unwrap(), None);
+    }
+
+    #[test]
+    fn the_cleanup_keeps_files_that_match_only_half_of_a_temporary_name() {
+        let dir = tmpdir();
+        let kept = [
+            ".scratch-draft.md",
+            ".other.md.tmp",
+            ".nergal-save-draft.md",
+            "a.tmp",
+        ];
+        for name in kept {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+
+        assert_eq!(cleanup_orphan_tmps(&dir).unwrap(), 0);
+
+        for name in kept {
+            assert!(dir.join(name).exists(), "{name} was deleted");
+        }
+    }
+
+    #[test]
     fn crash_recovery() {
         let (dir, tab) = note_holding("kept");
         for name in [

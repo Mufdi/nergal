@@ -78,3 +78,9 @@ Orchestrator, after the Builder: the locked helper `src/test/scratchpadWorld.tsx
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | PASS | round 1 done, findings in `review-findings.jsonl` |
 | 2. Red locks | PASS | 15 locked files, 0 edited by a later change |
+
+## Rust mutation of the block (2026-12-28)
+
+55 mutants of the changed lines (whole block against main), run with the tests of the changed modules only: 34 caught, 8 did not compile, 13 missed. An earlier partial run had found one more, a read error taken for a missing note; it was fixed with `a_folder_that_cannot_be_read_is_not_a_missing_note` before this run. Five of the missed ones now have a test (size limit in `save_note` and `write_checked`, a missing note, the temporary file cleanup): a second run of those functions caught 18 of 18 that compile.
+
+The 8 left have no unit test, because they need a running Tauri app: `ScratchpadState::rewatch`, the commands `scratchpad_read_tab` (3) and `scratchpad_close_tab`, and `handle_event` of the watcher (3).

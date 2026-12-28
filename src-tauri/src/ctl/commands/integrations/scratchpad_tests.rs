@@ -168,6 +168,18 @@ async fn an_append_over_the_size_limit_is_refused() {
 }
 
 #[tokio::test]
+async fn an_append_up_to_the_size_limit_is_written() {
+    let (ig, root) = world(ON);
+    let tab = note(&root, &"x".repeat(1_047_576));
+    answer_editors(&ig, &[], &[]);
+
+    let out = write(&ig, &tab, &"y".repeat(1_000), None).await;
+
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(read_note(&root, &tab).unwrap().len(), 1_048_576);
+}
+
+#[tokio::test]
 async fn a_stale_hash_is_refused() {
     let (ig, root) = world(FREE);
     let tab = note(&root, "a");

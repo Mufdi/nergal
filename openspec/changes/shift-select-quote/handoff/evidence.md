@@ -52,4 +52,4 @@ The frontend commands ran before the last Rust edit (`#[cfg(test)]` in `pty.rs`)
 
 ## Not done
 
-Tasks 5.3 to 5.5 are manual checks in the running app.
+Tasks 6.3 to 6.5 are manual checks in the running app.

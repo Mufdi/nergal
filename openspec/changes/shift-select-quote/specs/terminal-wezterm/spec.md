@@ -70,6 +70,14 @@ In an agent terminal, a left drag that starts with Shift held and no Ctrl, Alt o
 - **THEN** nothing is pasted
 - **AND** the clipboard holds `abc` with the toast "Copied to clipboard"
 
+#### Scenario: Another session shown during the drag cancels the quote
+
+- **GIVEN** a Shift drag in progress in the terminal of session `s1`
+- **WHEN** the pane shows session `s2` and the user then releases the button
+- **THEN** nothing is pasted into `s1` or `s2`
+- **WHEN** the pane shows `s1` again and the user clicks elsewhere in the app
+- **THEN** nothing is pasted
+
 ### Requirement: The quote has a fixed shape
 
 The quote SHALL hold the rows that a plain drag would copy. Characters are removed and replaced first. Then each row loses its trailing spaces, and blank rows at both ends are dropped. Each row SHALL be prefixed with `> ` and followed by one LF, so the last row ends with exactly one LF. That LF SHALL be inside the bracketed paste. The PTY SHALL receive no byte after the end of the paste, so the quote SHALL NOT submit.
@@ -120,10 +128,16 @@ A quote SHALL reach a PTY only as a bracketed paste into an agent terminal. It S
 
 ### Requirement: A quote carries no control or invisible characters
 
-Before the paste, the quote SHALL lose every C0 control except LF, DEL, every C1 control, every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and every tag character (U+E0000 to U+E007F). A tab SHALL become one space. CR LF, CR, U+2028 and U+2029 SHALL become LF, and each resulting line SHALL get its own `> `.
+Before the paste, the quote SHALL lose every C0 control except LF, DEL, every C1 control, every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), every tag character (U+E0000 to U+E007F) and every supplementary variation selector (U+E0100 to U+E01EF). A tab SHALL become one space. CR LF, CR, U+2028 and U+2029 SHALL become LF, and each resulting line SHALL get its own `> `.
 
 #### Scenario: Hostile characters cannot leave the paste
 
 - **GIVEN** a selected row holding `a`, ESC, `[201~b`, BEL, U+009B, `c`, U+202E, `d`, U+E0041, tab, `e`, CR, `rm x`
 - **WHEN** the user drags over it with Shift
 - **THEN** the pasted text is `> a[201~bcd e` LF `> rm x` LF
+
+#### Scenario: Supplementary variation selectors are removed
+
+- **GIVEN** a selected row `a`, U+E0100, U+E01EF, `b`
+- **WHEN** the user makes the Shift drag over it
+- **THEN** the paste is `> ab` and one newline

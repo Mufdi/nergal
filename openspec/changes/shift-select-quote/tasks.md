@@ -25,10 +25,15 @@
 - [x] 4.1 Test (Red), in `shiftQuote.test.ts`, through the real drag: "Hostile characters cannot leave the paste"
 - [x] 4.2 Remove the characters in the formatter, before it trims rows and drops blank ones
 
-## 5. Verification
+## 5. Review fixes
 
-- [x] 5.1 `npx tsc --noEmit` and `npx vitest run src/components/terminal`
-- [x] 5.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 5.3 Manual, running app with Claude Code: Shift drag over output puts the quote in the prompt and sends nothing
-- [ ] 5.4 Manual: in Claude Code, Shift drag in the WebKitGTK window opens no native menu and keeps the keyboard in the terminal
-- [ ] 5.5 Manual: during a Codex approval where the session shows the attention state (root `blocked`), Shift drag copies and pastes nothing. A paste without that state is the accepted gap: tell the user if an ordinary approval shows no attention state
+- [x] 5.1 Test (Red): "Another session shown during the drag cancels the quote", "Supplementary variation selectors are removed"
+- [x] 5.2 Disarm the quote when its terminal is hidden, and remove U+E0100 to U+E01EF in the formatter
+
+## 6. Verification
+
+- [x] 6.1 `npx tsc --noEmit` and `npx vitest run src/components/terminal`
+- [x] 6.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 6.3 Manual, running app with Claude Code: Shift drag over output puts the quote in the prompt and sends nothing
+- [ ] 6.4 Manual: in Claude Code, Shift drag in the WebKitGTK window opens no native menu and keeps the keyboard in the terminal
+- [ ] 6.5 Manual: during a Codex approval where the session shows the attention state (root `blocked`), Shift drag copies and pastes nothing. A paste without that state is the accepted gap: tell the user if an ordinary approval shows no attention state

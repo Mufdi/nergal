@@ -469,6 +469,8 @@ export function setRegionVisible(region: Region, visible: boolean): void {
 function hideEntry(entry: Entry): void {
   if (entry.container.style.display === "none") return;
   reportUnfocused(entry);
+  // The release of a held drag can still arrive, and must not type into a hidden terminal.
+  entry.quoteArmed = false;
   entry.find?.controller.releaseFocus();
   entry.container.style.display = "none";
   hideResources(entry);

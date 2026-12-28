@@ -1,0 +1,49 @@
+{
+  "tier": "L",
+  "ceremony": "deep",
+  "risk_tier": "medium",
+  "spec_target": "diff-view",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-826",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 2,
+    "verdict": "REVISE at the cap (0 high, 2 medium, 3 low); all five fixed and checked by the orchestrator"
+  },
+  "interview_answers": {
+    "dependencies": "No new dependency. Syntax colours use @lezer/highlight and the installed CodeMirror parsers; languages without a parser stay plain.",
+    "virtualization": "Only blocks of rows near the viewport are mounted, with computed heights for the rest, as in the spike. No per-row positioning.",
+    "backend": "No backend change: chunks are coloured as fragments with the prefix trick. Expanding unchanged context is out of scope.",
+    "sharing": "One parser and one row component for DiffView and the PrViewer Diff view. The Guide view keeps its behaviour and shows the same row look.",
+    "parity": "j/k and arrows by chunk, Space, Ctrl+arrows between files, Zen gating, PR annotations (one per chunk, inline editor), PR keys, mouse selection and copy, horizontal scroll in unified, wrapping in split, panel text size keep working. Conflicts out of scope.",
+    "copy": "Copying a selection gives code without line numbers or signs; in split only the side where it started. A Copy diff button in the header copies the whole diff of the file; no new shortcut.",
+    "refresh": "While the agent edits and the diff refreshes, scroll position and active chunk are kept when that chunk still exists.",
+    "look": "As in the spike: neutral code text, syntax colours as CSS variables, soft row backgrounds, tinted gutter, change bar, word marks, one separator row with function context and unchanged count, active chunk in --primary, header with dimmed folder and proportion bar, diagonal pattern on the empty split side. No Viewed button.",
+    "contrast": "Colours reach 4.5:1 on added and removed rows in every built-in theme; adjust the word marks of v9-dracula and v10-monokai.",
+    "copy_language": "UI copy in English.",
+    "limits": "With 20,000 lines the mounted rows stay bounded and a j/k press does not re-render the rows of other blocks. Paint under 200 ms and no scroll frame over 100 ms are a gui-sandbox check, not a unit test.",
+    "jump animation": "j/k jumps are instant, not smooth",
+    "annotation identity": "PR annotations keep their PR-wide chunk number; moving on refresh is tracked in its own issue",
+    "binary and renamed-only PR files": "stay out of the PR file picker, as today",
+    "risk": "medium: clipboard writes happen only on a user action and PR text renders as text nodes",
+    "split copy side": "the cell where the selection starts, else the new side",
+    "collapsed chunks in a PR": "kept across files and refreshes",
+    "collapsed lines in a selection": "not copied; Copy diff includes them"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "iprev-cap",
+      "note": "2 rounds, medium risk; F12 to F16 applied with rules settled by the orchestrator"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "validate and plan-gate pass"
+    }
+  ]
+}

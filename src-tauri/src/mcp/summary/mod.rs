@@ -514,3 +514,7 @@ mod isolation_tests;
 #[cfg(test)]
 #[path = "codex_isolation_tests.rs"]
 mod codex_isolation_tests;
+
+#[cfg(all(test, unix))]
+#[path = "mention_tests.rs"]
+mod mention_tests;

@@ -112,7 +112,7 @@ export function ScratchpadPanel() {
         <ScratchpadTabBar />
         <div className="flex-1 min-h-0">
           {activeTabId ? (
-            <ScratchpadEditor tabId={activeTabId} />
+            <ScratchpadEditor key={activeTabId} tabId={activeTabId} />
           ) : (
             <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
               <button

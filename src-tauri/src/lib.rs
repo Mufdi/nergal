@@ -1269,7 +1269,6 @@ pub fn run() {
             let scratchpad_state = app.state::<ScratchpadState>();
             match scratchpad::watcher::ScratchpadWatcher::spawn(
                 scratchpad_root.clone(),
-                scratchpad_state.own_writes.clone(),
                 app_handle.clone(),
             ) {
                 Ok(watcher) => {

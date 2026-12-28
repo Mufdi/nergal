@@ -1,15 +1,14 @@
 //! Filesystem watcher for the scratchpad directory.
 //!
 //! Emits Tauri events:
-//! - `scratchpad:tab-changed` `{ tab_id, hash_hex }` when a note's content
-//!   on disk has a hash NOT in the per-file own-write ring buffer (i.e. the
-//!   change came from outside nergal).
+//! - `scratchpad:tab-changed` `{ tab_id, hash_hex }` on every change of a
+//!   note, writes of the app included: the editor compares with the text it
+//!   holds.
 //! - `scratchpad:tab-deleted` `{ tab_id }` when a tracked note disappears.
 //! - `scratchpad:dir-missing` when the watched root itself is removed.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -18,7 +17,7 @@ use notify_debouncer_full::{Debouncer, RecommendedCache, new_debouncer};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use super::{MAX_NOTE_BYTES, OwnWriteHashes, sha256, tab_id_from_filename};
+use super::{MAX_NOTE_BYTES, sha256, tab_id_from_filename};
 
 #[derive(Debug, Clone, Serialize)]
 struct TabChangedPayload {
@@ -42,13 +41,8 @@ impl ScratchpadWatcher {
     }
 
     /// Spawn a debounced watcher on `scratchpad_root`. Events are filtered
-    /// against the canonical `scratch-{uuid}.md` pattern; own-writes (whose
-    /// content hash is in the ring buffer) are ignored.
-    pub fn spawn(
-        scratchpad_root: PathBuf,
-        own_writes: Arc<OwnWriteHashes>,
-        app: AppHandle,
-    ) -> Result<Self> {
+    /// against the canonical `scratch-{uuid}.md` pattern.
+    pub fn spawn(scratchpad_root: PathBuf, app: AppHandle) -> Result<Self> {
         let root_for_handler = scratchpad_root.clone();
         let mut debouncer = new_debouncer(
             Duration::from_millis(200),
@@ -64,7 +58,7 @@ impl ScratchpadWatcher {
                     }
                 };
                 for ev in events {
-                    handle_event(&ev.event, &root_for_handler, own_writes.as_ref(), &app);
+                    handle_event(&ev.event, &root_for_handler, &app);
                 }
             },
         )
@@ -81,7 +75,7 @@ impl ScratchpadWatcher {
     }
 }
 
-fn handle_event(event: &notify::Event, root: &Path, own_writes: &OwnWriteHashes, app: &AppHandle) {
+fn handle_event(event: &notify::Event, root: &Path, app: &AppHandle) {
     if !root.exists() {
         let _ = app.emit("scratchpad:dir-missing", ());
         return;
@@ -107,7 +101,6 @@ fn handle_event(event: &notify::Event, root: &Path, own_writes: &OwnWriteHashes,
         };
 
         if matches!(kind, EventKind::Remove(_)) || !path.exists() {
-            own_writes.forget(&tab_id);
             let _ = app.emit("scratchpad:tab-deleted", TabDeletedPayload { tab_id });
             continue;
         }
@@ -129,11 +122,6 @@ fn handle_event(event: &notify::Event, root: &Path, own_writes: &OwnWriteHashes,
             Err(_) => continue,
         };
         let hash = sha256(&bytes);
-        if own_writes.contains(&tab_id, &hash) {
-            // It's our own recent write; suppress.
-            continue;
-        }
-
         let hash_hex = hex_lower(&hash);
         let _ = app.emit(
             "scratchpad:tab-changed",

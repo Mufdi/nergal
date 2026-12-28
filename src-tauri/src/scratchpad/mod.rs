@@ -3,21 +3,21 @@
 //! (`scratch-{uuid}.md`) so metadata in SQLite is stable across path/rename.
 //!
 //! This module owns the filesystem layer: read/write/list/create/soft-delete,
-//! atomic writes via `tmp + rename` in the same directory, soft-delete with
-//! epoch-in-filename for a deterministic 30-day purge, path traversal +
-//! symlink rejection on every op, and a per-file ring buffer of last 8
-//! self-write hashes for own-write tracking against the watcher.
+//! writes that replace a note only when it holds the expected text, soft-delete
+//! with epoch-in-filename for a deterministic 30-day purge, and path traversal +
+//! symlink rejection on every op.
 
-use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+use crate::commands::{SaveOutcome, save_if_unchanged};
 
 pub mod commands;
 pub mod purge;
@@ -32,9 +32,8 @@ pub const TRASH_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// blocking the loop.
 pub const MAX_NOTE_BYTES: u64 = 1024 * 1024;
 
-/// Ring buffer depth for own-write hash tracking. Eight is enough to absorb
-/// rapid autosaves with reorder/coalesce on FUSE filesystems.
-const OWN_WRITE_RING_DEPTH: usize = 8;
+/// Held over the compare and the publish, so that two writers inside the app cannot both pass it.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Canonical filename pattern: `scratch-{uuid v4}.md`. Lowercase hex with
 /// hyphens. Version-nibble is NOT enforced to keep the filter laxer than
@@ -81,43 +80,6 @@ pub struct ScratchTab {
     pub tab_id: String,
     pub position: i64,
     pub last_modified_ms: i64,
-}
-
-/// Per-file ring buffer of last N self-write SHA-256 hashes. Used by the
-/// watcher to filter out own-writes regardless of notify timing.
-#[derive(Default)]
-pub struct OwnWriteHashes {
-    inner: Mutex<HashMap<String, VecDeque<[u8; 32]>>>,
-}
-
-impl OwnWriteHashes {
-    pub fn record(&self, tab_id: &str, hash: [u8; 32]) {
-        let mut guard = self.inner.lock().expect("own-write mutex");
-        let ring = guard.entry(tab_id.to_string()).or_default();
-        if ring.len() >= OWN_WRITE_RING_DEPTH {
-            ring.pop_front();
-        }
-        ring.push_back(hash);
-    }
-
-    pub fn contains(&self, tab_id: &str, hash: &[u8; 32]) -> bool {
-        let guard = self.inner.lock().expect("own-write mutex");
-        match guard.get(tab_id) {
-            Some(ring) => ring.iter().any(|h| h == hash),
-            None => false,
-        }
-    }
-
-    pub fn forget(&self, tab_id: &str) {
-        let mut guard = self.inner.lock().expect("own-write mutex");
-        guard.remove(tab_id);
-    }
-
-    /// Drop all tracked hashes. Used on path change.
-    pub fn clear(&self) {
-        let mut guard = self.inner.lock().expect("own-write mutex");
-        guard.clear();
-    }
 }
 
 /// Compute SHA-256 of a byte slice.
@@ -280,10 +242,22 @@ pub fn read_note(scratchpad_root: &Path, tab_id: &str) -> Result<String> {
     fs::read_to_string(&target).with_context(|| format!("read_to_string: {}", target.display()))
 }
 
-/// Atomically write `content` to the note at `tab_id`. Tmp file lives in the
-/// same directory as the target so `rename(2)` is atomic regardless of the
-/// filesystem `scratchpadPath` lives on. Returns the SHA-256 of the bytes
-/// written so the caller can stamp the own-write ring buffer.
+/// `None` when the note has no file.
+pub(crate) fn read_note_if_present(scratchpad_root: &Path, tab_id: &str) -> Result<Option<String>> {
+    match read_note(scratchpad_root, tab_id) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) => {
+            let target = scratchpad_root.join(note_filename_for(tab_id));
+            match fs::symlink_metadata(target) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err(error),
+            }
+        }
+    }
+}
+
+/// Writes without a compare: test setup only.
+#[cfg(test)]
 pub fn write_note(scratchpad_root: &Path, tab_id: &str, content: &str) -> Result<[u8; 32]> {
     let root = ensure_dir(scratchpad_root)?;
     let target = root.join(note_filename_for(tab_id));
@@ -293,6 +267,25 @@ pub fn write_note(scratchpad_root: &Path, tab_id: &str, content: &str) -> Result
     fs::rename(&tmp, &target)
         .with_context(|| format!("rename {} → {}", tmp.display(), target.display()))?;
     Ok(sha256(content.as_bytes()))
+}
+
+/// Replaces the note atomically, but only while it holds `expected` (`None`: only where no file
+/// is).
+pub(crate) fn save_note(
+    scratchpad_root: &Path,
+    tab_id: &str,
+    content: &str,
+    expected: Option<&str>,
+) -> Result<SaveOutcome> {
+    if u64::try_from(content.len()).unwrap_or(u64::MAX) > MAX_NOTE_BYTES {
+        // A larger note would leave the tab list.
+        bail!("the note is larger than 1 MB");
+    }
+    let root = ensure_dir(scratchpad_root)?;
+    let name = note_filename_for(tab_id);
+    validate_target(&root, &root.join(&name))?;
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    save_if_unchanged(&root, &name, content, expected, None).map_err(|e| anyhow!(e))
 }
 
 /// Create a new empty note. Returns the freshly minted tab_id (UUID v4).
@@ -382,7 +375,9 @@ pub fn cleanup_orphan_tmps(scratchpad_root: &Path) -> Result<usize> {
         let Some(name_str) = name.to_str() else {
             continue;
         };
-        if name_str.starts_with(".scratch-") && name_str.ends_with(".md.tmp") {
+        let ours = (name_str.starts_with(".scratch-") && name_str.ends_with(".md.tmp"))
+            || (name_str.starts_with(".nergal-save-") && name_str.ends_with(".tmp"));
+        if ours {
             let _ = fs::remove_file(entry.path());
             removed += 1;
         }
@@ -513,30 +508,108 @@ mod tests {
         assert!(res.is_err(), "expected path-escape rejection");
     }
 
-    #[test]
-    fn own_write_ring_absorbs_recent_hashes() {
-        let ring = OwnWriteHashes::default();
-        let h1 = sha256(b"a");
-        let h2 = sha256(b"b");
-        ring.record("t1", h1);
-        ring.record("t1", h2);
-        assert!(ring.contains("t1", &h1));
-        assert!(ring.contains("t1", &h2));
-        assert!(!ring.contains("t1", &sha256(b"c")));
+    fn note_holding(content: &str) -> (PathBuf, String) {
+        let dir = tmpdir();
+        let tab_id = create_note(&dir).unwrap();
+        write_note(&dir, &tab_id, content).unwrap();
+        (dir, tab_id)
     }
 
     #[test]
-    fn own_write_ring_evicts_oldest_after_8() {
-        let ring = OwnWriteHashes::default();
-        let hashes: Vec<_> = (0..10).map(|i| sha256(&[i as u8])).collect();
-        for h in &hashes {
-            ring.record("t", *h);
+    fn a_write_with_stale_expected_text_leaves_the_file() {
+        let (dir, tab) = note_holding("new");
+        let outcome = save_note(&dir, &tab, "mine", Some("old")).unwrap();
+        assert_eq!(read_note(&dir, &tab).unwrap(), "new");
+        assert_eq!(
+            outcome,
+            SaveOutcome::Changed {
+                disk: "new".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_write_to_a_missing_note_creates_nothing() {
+        let (dir, tab) = note_holding("old");
+        let file = dir.join(note_filename_for(&tab));
+        fs::remove_file(&file).unwrap();
+        let outcome = save_note(&dir, &tab, "mine", Some("old")).unwrap();
+        assert!(!file.exists(), "the write recreated a deleted note");
+        assert_eq!(outcome, SaveOutcome::Missing);
+    }
+
+    #[test]
+    fn two_writes_at_once_keep_both_intentions() {
+        // One round can pass by luck of the scheduler.
+        for round in 0..50 {
+            let (dir, tab) = note_holding("a");
+            let start = std::sync::Barrier::new(2);
+            let outcomes: Vec<(&str, Result<SaveOutcome, String>)> = std::thread::scope(|scope| {
+                let writers = ["ab", "ac"].map(|text| {
+                    let (dir, tab, start) = (&dir, &tab, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        let outcome = save_note(dir, tab, text, Some("a"));
+                        (text, outcome.map_err(|error| format!("{error:#}")))
+                    })
+                });
+                writers
+                    .into_iter()
+                    .map(|writer| writer.join().unwrap())
+                    .collect()
+            });
+            let on_disk = read_note(&dir, &tab).unwrap();
+            let written: Vec<_> = outcomes
+                .iter()
+                .filter(|(_, outcome)| *outcome == Ok(SaveOutcome::Written))
+                .map(|(text, _)| *text)
+                .collect();
+            assert_eq!(
+                written,
+                vec![on_disk.as_str()],
+                "round {round}: {outcomes:?}"
+            );
+            assert!(
+                outcomes.iter().any(|(_, outcome)| *outcome
+                    == Ok(SaveOutcome::Changed {
+                        disk: on_disk.clone()
+                    })),
+                "round {round}: {outcomes:?}"
+            );
         }
-        // The first two should have been evicted.
-        assert!(!ring.contains("t", &hashes[0]));
-        assert!(!ring.contains("t", &hashes[1]));
-        assert!(ring.contains("t", &hashes[2]));
-        assert!(ring.contains("t", &hashes[9]));
+    }
+
+    #[test]
+    fn a_note_over_the_size_limit_is_not_written() {
+        let (dir, tab) = note_holding("one");
+        let result = save_note(&dir, &tab, &"x".repeat(1_048_577), Some("one"));
+        assert_eq!(read_note(&dir, &tab).ok().as_deref(), Some("one"));
+        let error = result.expect_err("a note over the limit was accepted");
+        assert!(
+            format!("{error:#}").contains("the note is larger than 1 MB"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn crash_recovery() {
+        let (dir, tab) = note_holding("kept");
+        for name in [
+            ".scratch-deadbeef.md.tmp",
+            ".nergal-save-0123.tmp",
+            "notes.tmp",
+        ] {
+            fs::write(dir.join(name), "stale").unwrap();
+        }
+        cleanup_orphan_tmps(&dir).unwrap();
+        let left = [
+            ".scratch-deadbeef.md.tmp",
+            ".nergal-save-0123.tmp",
+            "notes.tmp",
+        ]
+        .map(|name| dir.join(name).exists());
+        assert_eq!(left, [false, false, true]);
+        assert_eq!(read_note(&dir, &tab).unwrap(), "kept");
     }
 
     #[test]

@@ -42,7 +42,7 @@ import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import { relaunchAfterFlush } from "@/lib/relaunchApp";
 import { HexColorPicker } from "react-colorful";
-import { scratchpadPathAtom, reloadTabsFromBackend } from "@/stores/scratchpad";
+import { changeScratchpadFolder, scratchpadPathAtom } from "@/stores/scratchpad";
 import {
   obsidianApplyBusyAtom,
   obsidianDefaultConfig,
@@ -206,7 +206,7 @@ function ValidatedPathField({
 }
 
 function ScratchpadPathField() {
-  const [path, setPath] = useAtom(scratchpadPathAtom);
+  const path = useAtomValue(scratchpadPathAtom);
   const [draft, setDraft] = useState(path);
   const [busy, setBusy] = useState(false);
 
@@ -218,9 +218,7 @@ function ScratchpadPathField() {
     if (!draft || draft === path) return;
     setBusy(true);
     try {
-      const canonical = await invoke<string>("scratchpad_set_path", { newPath: draft });
-      setPath(canonical);
-      await reloadTabsFromBackend();
+      await changeScratchpadFolder(() => invoke<string>("scratchpad_set_path", { newPath: draft }));
     } catch (err) {
       console.error("[settings] scratchpad_set_path failed:", err);
     } finally {
@@ -240,10 +238,11 @@ function ScratchpadPathField() {
     setBusy(true);
     try {
       const def = await invoke<string>("scratchpad_default_path");
-      const canonical = await invoke<string>("scratchpad_set_path", { newPath: def });
-      setPath(canonical);
-      setDraft(canonical);
-      await reloadTabsFromBackend();
+      const changed = await changeScratchpadFolder(() =>
+        invoke<string>("scratchpad_set_path", { newPath: def }),
+      );
+      // The default may already be the folder in use, and then the path does not change.
+      if (changed) setDraft(appStore.get(scratchpadPathAtom));
     } catch (err) {
       console.error("[settings] reset default failed:", err);
     } finally {

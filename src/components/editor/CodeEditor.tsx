@@ -7,7 +7,9 @@ import { appStore } from "@/stores/jotaiStore";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { EditorView, keymap } from "@codemirror/view";
 import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
-import { Annotation, EditorState, Transaction } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
+import { applyStoreText, fromStore } from "@/lib/storeText";
+import { SaveNotices } from "@/components/editor/SaveNotices";
 import { basicSetup } from "codemirror";
 import { syntaxHighlighting } from "@codemirror/language";
 import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
@@ -72,31 +74,17 @@ function getLanguageExtension(filePath: string) {
   }
 }
 
-const fromStore = Annotation.define<boolean>();
-
-function applyStoreText(view: EditorView, text: string) {
-  const current = view.state.doc.toString();
-  if (current === text) return;
+function applyFileText(view: EditorView, text: string) {
+  if (view.state.doc.toString() === text) return;
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
   const column = head - line.from;
   const scrollTop = view.scrollDOM.scrollTop;
-  const shortest = Math.min(current.length, text.length);
-  let start = 0;
-  while (start < shortest && current[start] === text[start]) start += 1;
-  let end = 0;
-  while (end < shortest - start && current[current.length - 1 - end] === text[text.length - 1 - end]) end += 1;
-  view.dispatch({
-    changes: { from: start, to: current.length - end, insert: text.slice(start, text.length - end) },
-    annotations: [fromStore.of(true), Transaction.addToHistory.of(false)],
-  });
+  applyStoreText(view, text);
   const target = view.state.doc.line(Math.min(line.number, view.state.doc.lines));
   view.dispatch({ selection: { anchor: Math.min(target.from + column, target.to) } });
   view.scrollDOM.scrollTop = scrollTop;
 }
-
-const noticeButton =
-  "rounded border border-current/40 px-1.5 py-0.5 hover:bg-current/10 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-current";
 
 interface CodeEditorProps {
   owner: string;
@@ -152,7 +140,7 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
   // The text lives in the store, so a view rebuilt for a theme or `gotoLine` change loses nothing.
   useEffect(() => {
     const handle = attachFile({ owner, tabId, sessionId, path: filePath }, (state) => {
-      if (state.record && viewRef.current) applyStoreText(viewRef.current, state.record.text);
+      if (state.record && viewRef.current) applyFileText(viewRef.current, state.record.text);
       setFile(state);
     });
     handleRef.current = handle;
@@ -249,37 +237,15 @@ export function CodeEditor({ owner, tabId, filePath, sessionId, readOnly = false
       {isMarkdown && (
         <MarkdownModeStrip active={preview ? "preview" : "source"} onSelect={(mode) => setMarkdownMode(tabId, mode)} />
       )}
-      {record?.conflict && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
-        >
-          <span>
-            {record.conflict.kind === "changed"
-              ? "This file changed on disk. Autosave is paused."
-              : "This file was deleted. Autosave is paused."}
-          </span>
-          <span className="flex gap-1">
-            <button type="button" className={noticeButton} onClick={() => resolveConflict("keepMine")}>
-              Keep mine
-            </button>
-            {record.conflict.kind === "changed" && (
-              <button type="button" className={noticeButton} onClick={() => resolveConflict("loadDisk")}>
-                Load disk version
-              </button>
-            )}
-          </span>
-        </div>
-      )}
-      {record?.loadDiskError && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
-          Could not load the disk version: {record.loadDiskError}
-        </div>
-      )}
-      {record?.error && (
-        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]">
-          Not saved: {record.error}
-        </div>
+      {record && (
+        <SaveNotices
+          subject="file"
+          conflict={record.conflict}
+          loadDiskError={record.loadDiskError}
+          error={record.error}
+          onKeepMine={() => resolveConflict("keepMine")}
+          onLoadDisk={() => resolveConflict("loadDisk")}
+        />
       )}
       <div className="relative min-h-0 w-full flex-1">
         {/* Hidden, not unmounted or `display: none`: undo, cursor and scroll have to survive the preview. */}

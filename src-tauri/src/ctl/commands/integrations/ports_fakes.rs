@@ -536,7 +536,6 @@ pub(crate) struct FakeApp {
     pub trust_refreshes: AtomicUsize,
     pub assets: Mutex<Vec<CheckedAsset>>,
     pub emitted: Mutex<Vec<(String, Value)>>,
-    pub own_writes: Arc<crate::scratchpad::OwnWriteHashes>,
     pub template_watches: Mutex<Vec<Option<PathBuf>>>,
     pub templates_bound: Mutex<Option<String>>,
     pub restarts: AtomicUsize,
@@ -607,10 +606,6 @@ impl AppPort for FakeApp {
             .lock()
             .unwrap()
             .push((event.to_string(), payload));
-    }
-
-    fn scratchpad_own_writes(&self) -> Arc<crate::scratchpad::OwnWriteHashes> {
-        self.own_writes.clone()
     }
 
     fn rewatch_templates(&self, dir: Option<PathBuf>) -> Result<(), String> {

@@ -3,7 +3,6 @@ import { keymap, type EditorView } from "@codemirror/view";
 import { SaveNotices } from "@/components/editor/SaveNotices";
 import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
 import { storeTextFollower, useMarkdownEditor } from "@/components/editor/useMarkdownEditor";
-import { ProgressBar } from "@/components/ui/ProgressBar";
 import { frontmatterSource } from "@/lib/livePreview";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import type { DocHandle, DocViewState } from "@/stores/savedDocs";
@@ -28,11 +27,18 @@ export interface SavedDocViewProps {
   onEditorRefused: () => void;
   /// Bumped by each view switch of the user, which moves the focus to the shown view.
   switched: number;
-  header: (state: DocViewState) => ReactNode;
+  header?: (state: DocViewState) => ReactNode;
+  onState?: (state: DocViewState) => void;
+  subject: "note" | "file";
+  goneView: ReactNode;
+  failedView: (error: string) => ReactNode;
+  loadingView: ReactNode;
+  /// Keeps the shown text still while the view works on its elements.
+  paused?: boolean;
   /// The reading view.
   children: (text: string) => ReactNode;
   /// Called while the editor is on screen. The answer is called once it is not.
-  holdWhileEditing: () => (saved: Promise<unknown>) => void;
+  holdWhileEditing?: () => (saved: Promise<unknown>) => void;
 }
 
 export function SavedDocView({
@@ -43,6 +49,12 @@ export function SavedDocView({
   onEditorRefused,
   switched,
   header,
+  onState,
+  subject,
+  goneView,
+  failedView,
+  loadingView,
+  paused = false,
   children,
   holdWhileEditing,
 }: SavedDocViewProps) {
@@ -71,6 +83,7 @@ export function SavedDocView({
       if ((text !== shown || next.gone) && reading?.contains(document.activeElement)) focusIfPanelZone(reading);
       shown = text;
       setState(next);
+      onState?.(next);
     });
     handleRef.current = handle;
     return () => handle.detach();
@@ -111,6 +124,10 @@ export function SavedDocView({
     if (editing && finishedRead && reason !== null) onEditorRefused();
   }, [editing, finishedRead, reason, onEditorRefused]);
 
+  useEffect(() => {
+    handleRef.current?.setPaused(paused);
+  }, [paused]);
+
   // No key may reach an editor that is not on screen.
   useLayoutEffect(() => {
     const focused = document.activeElement;
@@ -129,7 +146,7 @@ export function SavedDocView({
   }, [switched, editing, showEditor]);
 
   useEffect(() => {
-    if (!showEditor) return;
+    if (!showEditor || !holdWhileEditing) return;
     const release = holdWhileEditing();
     return () => release(handleRef.current?.save() ?? Promise.resolve());
   }, [showEditor]);
@@ -147,11 +164,11 @@ export function SavedDocView({
 
   return (
     <>
-      {header(state)}
+      {header?.(state)}
       <div ref={bodyRef} data-saved-doc className="flex min-h-0 flex-1 flex-col outline-none">
         {record && (
           <SaveNotices
-            subject="note"
+            subject={subject}
             conflict={record.conflict}
             loadDiskError={record.loadDiskError}
             error={record.error}
@@ -167,25 +184,13 @@ export function SavedDocView({
           )}
           {!showEditor && (
             <div ref={readingRef} tabIndex={-1} data-scrollable className="absolute inset-0 overflow-y-auto outline-none">
-              {gone ? (
-                <p role="status" className="px-4 py-6 text-center text-xs text-secondary-foreground">
-                  This note no longer exists.
-                </p>
-              ) : record ? (
-                children(record.text)
-              ) : loadError !== null ? (
-                <div
-                  role="alert"
-                  className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
-                >
-                  Could not open the note: {loadError}
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center gap-2 px-6 py-6">
-                  <ProgressBar className="max-w-32" />
-                  <span className="text-xs text-muted-foreground">Loading…</span>
-                </div>
-              )}
+              {gone
+                ? goneView
+                : record
+                  ? children(record.text)
+                  : loadError !== null
+                    ? failedView(loadError)
+                    : loadingView}
             </div>
           )}
         </div>

@@ -37,14 +37,27 @@ fn the_ctl_write_refuses_a_dangling_symlink() {
 fn the_webview_openspec_write_still_follows_a_symlink_and_the_ctl_one_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
-    std::fs::write(base.join("real.md"), "old").unwrap();
-    std::os::unix::fs::symlink("real.md", base.join("link.md")).unwrap();
+    let change = base.join("changes/demo");
+    std::fs::create_dir_all(&change).unwrap();
+    std::fs::write(change.join("real.md"), "old").unwrap();
+    std::os::unix::fs::symlink("real.md", change.join("link.md")).unwrap();
 
-    let refused = crate::commands::openspec::write_artifact_with(&base.join("link.md"), "x", true);
-    crate::commands::openspec::write_artifact_file(&base.join("link.md"), "y").unwrap();
+    let refused =
+        crate::commands::openspec::write_artifact_with(&change.join("link.md"), "x", true);
+    let saved = crate::commands::openspec::write_artifact_guarded(
+        &base,
+        "demo",
+        "link.md",
+        "y",
+        Some("old"),
+    );
 
     assert!(refused.is_err());
-    assert_eq!(std::fs::read_to_string(base.join("real.md")).unwrap(), "y");
+    assert_eq!(saved, Ok(SaveOutcome::Written));
+    assert_eq!(
+        std::fs::read_to_string(change.join("real.md")).unwrap(),
+        "y"
+    );
 }
 
 const ESCAPE: &str = "path escapes the session directory";

@@ -2,7 +2,13 @@ import type { SavedText } from "@/lib/savedText";
 import { diskContent, isPending } from "@/lib/fileAutosaveRules";
 import { appStore } from "./jotaiStore";
 import { dismissToast, toastsAtom } from "./toast";
-import { writeRecoveryCopy } from "./fileRecovery";
+import {
+  addFailedCopies,
+  announceRecovered,
+  dropFailedCopy,
+  writeRecoveryCopy,
+  type RecoveryItem,
+} from "./fileRecovery";
 
 const SAVE_LIMIT_MS = 2_000;
 
@@ -47,6 +53,35 @@ export async function copyForExit<T extends HeldText>(
   }
 }
 
+/// Before a session goes: saves what it can, and announces a recovery copy of the rest.
+export async function copyForPrune<T extends HeldText>(
+  targets: T[],
+  place: (held: T) => { sessionId: string; path: string },
+  failedKey: (held: T) => string,
+  exiting: () => boolean,
+): Promise<void> {
+  await saveWithinLimit(targets);
+  const saved: string[] = [];
+  const lost: [string, RecoveryItem][] = [];
+  await Promise.all(
+    targets.filter(needsExitCopy).map(async (held) => {
+      const item = { ...place(held), content: diskContent(held.saved.record!) };
+      // A toast would die with the app; an unannounced copy is shown by the next launch.
+      const announced = !exiting();
+      try {
+        await writeRecoveryCopy(item, announced);
+        dropFailedCopy(failedKey(held));
+        if (announced) saved.push(item.path);
+      } catch (err) {
+        console.error("[recovery] copy failed:", err);
+        lost.push([failedKey(held), item]);
+      }
+    }),
+  );
+  announceRecovered(saved);
+  addFailedCopies(lost);
+}
+
 export function clearUnseenToast(held: HeldText, id: string): void {
   if (held.toast === null) return;
   held.toast = null;
@@ -56,7 +91,7 @@ export function clearUnseenToast(held: HeldText, id: string): void {
 /// A text without a view has no place for its notice.
 export function announceUnseen(
   held: HeldText,
-  { id, name, duration }: { id: string; name: () => string; duration?: null },
+  { id, name, duration, subject = "note" }: { id: string; name: () => string; duration?: null; subject?: "note" | "file" },
 ): void {
   const record = held.saved.record;
   const problem = record?.conflict?.kind ?? record?.error ?? null;
@@ -70,6 +105,6 @@ export function announceUnseen(
     message: record?.conflict
       ? `${name()} ${record.conflict.kind === "changed" ? "changed on disk" : "was deleted"}`
       : `${name()} was not saved`,
-    description: record?.conflict ? "Autosave is paused. Open the note to choose a version." : problem,
+    description: record?.conflict ? `Autosave is paused. Open the ${subject} to choose a version.` : problem,
   });
 }

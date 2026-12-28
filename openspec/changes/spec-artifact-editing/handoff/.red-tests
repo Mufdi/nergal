@@ -1,0 +1,7 @@
+1828fed08e00ebabd5beecee910b5a620bd5af22  src-tauri/src/commands/openspec_artifact_tests.rs
+7bb49d334e3d3c5b28c3630522594d0d0600abd2  src/components/spec/specArtifactAnnotations.test.tsx
+68d83058ded0489113e389da338dcb3f65eac5ab  src/components/spec/specArtifactEditing.test.tsx
+29e86293580964fef8c81c38f12304351fc65b51  src/components/spec/specArtifactExit.test.tsx
+a3de16eff5f8f861f38aedb3314315bbeea87ea2  src/components/spec/specArtifactReading.test.tsx
+c9775f54118102ef32eb283e1316e2c6b13510ad  src/test/specArtifactWorld.tsx
+a781b86803e3c5ad96a19972401b364ad73adfc1  src/test/specDisk.ts

@@ -9,7 +9,8 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { activeSessionPinnedNotesAtom, pinNoteAtom, unpinNoteAtom } from "@/stores/pinnedNotes";
 import { activeTabStateAtom, setTabEditingAction, setTabPathAction } from "@/stores/rightPanel";
 import { livePreviewAtom, toggleLivePreview } from "@/stores/livePreview";
-import { attachVaultDoc, vaultDocKey, type DocViewState } from "@/stores/savedDocs";
+import { attachDoc, vaultDocKey, vaultDocSource, type DocViewState } from "@/stores/savedDocs";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { holdNoteOffers, noteName } from "@/stores/obsidian";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
@@ -17,7 +18,7 @@ import { MarkdownView } from "@/components/plan/MarkdownView";
 import { openInObsidian } from "@/lib/obsidian";
 import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
 import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
-import { TOGGLE_NOTE_EDIT_EVENT } from "@/lib/markdownPreview";
+import { TOGGLE_DOC_EDIT_EVENT } from "@/lib/markdownPreview";
 import { invoke } from "@/lib/tauri";
 
 const ISSUE_NOTE = /(^|[\\/])Linear[\\/]FRI-\d+\.md$/;
@@ -95,8 +96,8 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
       if (reason !== null) setToasts({ message: reason, type: "info" });
       else if (state.record) toggleEditing();
     }
-    document.addEventListener(TOGGLE_NOTE_EDIT_EVENT, onToggle);
-    return () => document.removeEventListener(TOGGLE_NOTE_EDIT_EVENT, onToggle);
+    document.addEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
+    return () => document.removeEventListener(TOGGLE_DOC_EDIT_EVENT, onToggle);
   }, [path, toggleEditing, setToasts]);
 
   // Contextual single-key verbs (`p` pin/unpin, `o` open in Obsidian), like the
@@ -163,7 +164,27 @@ function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
     <div ref={rootRef} className="flex h-full flex-col">
       <SavedDocView
         docKey={docKey}
-        attach={(listener) => attachVaultDoc(workspaceId, path, listener)}
+        attach={(listener) => attachDoc(vaultDocSource(workspaceId, path), listener)}
+        subject="note"
+        goneView={
+          <p role="status" className="px-4 py-6 text-center text-xs text-secondary-foreground">
+            This note no longer exists.
+          </p>
+        }
+        failedView={(error) => (
+          <div
+            role="alert"
+            className="border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-[10px] text-foreground [overflow-wrap:anywhere]"
+          >
+            Could not open the note: {error}
+          </div>
+        )}
+        loadingView={
+          <div className="flex flex-col items-center justify-center gap-2 px-6 py-6">
+            <ProgressBar className="max-w-32" />
+            <span className="text-xs text-muted-foreground">Loading…</span>
+          </div>
+        }
         editing={editing}
         readOnlyReason={(state) => readOnlyReason(path, state)}
         onEditorRefused={closeEditor}

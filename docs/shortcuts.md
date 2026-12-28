@@ -182,7 +182,8 @@ part of the nergal/agent dispute this switch arbitrates:
 - **Markdown preview**: `leader shift+m` (`toggle-markdown-preview`) switches the
   active markdown file tab between Source and Preview, and a vault note tab
   between its reading view and its editor (a read-only note says why instead; an
-  agent never opens the editor). It does nothing on other
+  agent never opens the editor). A spec tab switches the shown artifact between
+  reading and editing under the same rules. It does nothing on other
   tabs. While the keyboard focus is in the scratchpad panel, it switches the
   scratchpad between live preview and source instead. One chord for both directions: `Shift+←/→`, the chip pattern, selects
   text in the editor.

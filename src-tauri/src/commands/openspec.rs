@@ -1,5 +1,8 @@
+use std::path::{Component, Path};
+
 use tauri::State;
 
+use super::files::{SaveOutcome, is_gone, resolve_save_target, save_if_unchanged};
 use super::shared::resolve_openspec_dir;
 use crate::db::SharedDb;
 
@@ -310,19 +313,109 @@ fn resolve_artifact_path(
     crate::fs_guard::resolve_within_base(&change_dir, artifact_path)
 }
 
+/// An unreadable folder is an error, never a missing one: the panel takes "missing" as a deletion.
+fn is_missing(path: &Path) -> Result<bool, String> {
+    match std::fs::metadata(path) {
+        Ok(_) => Ok(false),
+        Err(e) if is_gone(&e) => Ok(true),
+        Err(e) => Err(format!("failed to read {}: {e}", path.display())),
+    }
+}
+
+/// For a change that has no folder, where there is no base to resolve the artifact against.
+fn refuse_climbing(artifact_path: &str) -> Result<(), String> {
+    let plain = Path::new(artifact_path)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if plain {
+        Ok(())
+    } else {
+        Err("path escapes the change folder".into())
+    }
+}
+
+/// `Ok(None)` only for a file or a change that is not there.
+fn read_artifact_if_present(
+    openspec_dir: &Path,
+    change_name: &str,
+    artifact_path: &str,
+) -> Result<Option<String>, String> {
+    if change_name != "_master" {
+        let changes_dir = openspec_dir.join("changes");
+        let active_dir = crate::fs_guard::resolve_within_base(&changes_dir, change_name)?;
+        // Asked here because `resolve_artifact_path` fails for a change with no folder at all.
+        if is_missing(&active_dir)? && is_missing(&changes_dir.join("archive").join(change_name))? {
+            refuse_climbing(artifact_path)?;
+            return Ok(None);
+        }
+    }
+    let file_path = resolve_artifact_path(openspec_dir, change_name, artifact_path)?;
+    match std::fs::read_to_string(&file_path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if is_gone(&e) => Ok(None),
+        Err(e) => Err(format!("failed to read {}: {e}", file_path.display())),
+    }
+}
+
+/// The window save: only over `expected`, only a `.md` file of an active change, no new folder.
+pub(crate) fn write_artifact_guarded(
+    openspec_dir: &Path,
+    change_name: &str,
+    artifact_path: &str,
+    content: &str,
+    expected: Option<&str>,
+) -> Result<SaveOutcome, String> {
+    let markdown = |p: &Path| p.extension().is_some_and(|e| e == "md");
+    let refused = || "only Markdown artifacts can be saved".to_string();
+    if change_name == "_master" {
+        return Err("master specs are read-only".into());
+    }
+    if !markdown(Path::new(artifact_path)) {
+        return Err(refused());
+    }
+
+    // Judged after resolution: a name can spell the archive, or all of `changes`, in many ways.
+    let changes_dir = openspec_dir.join("changes");
+    let change_dir = crate::fs_guard::resolve_within_base(&changes_dir, change_name)?;
+    let changes_dir = dunce::canonicalize(&changes_dir)
+        .map_err(|e| format!("failed to read the changes folder: {e}"))?;
+    if change_dir.parent() != Some(changes_dir.as_path())
+        || change_dir.file_name().is_none_or(|name| name == "archive")
+    {
+        return Err("only an active change can be edited".into());
+    }
+
+    if is_missing(&change_dir)? {
+        refuse_climbing(artifact_path)?;
+        return match expected {
+            Some(_) => Ok(SaveOutcome::Missing),
+            None => Err("the folder of the change no longer exists".into()),
+        };
+    }
+    // The end of a link chain may carry another extension than its name.
+    if let Some((_, target)) = resolve_save_target(&change_dir, artifact_path)?
+        && !markdown(&target)
+    {
+        return Err(refused());
+    }
+    save_if_unchanged(&change_dir, artifact_path, content, expected, None)
+}
+
 /// Read a specific artifact file from an OpenSpec change.
 #[tauri::command]
-pub fn read_openspec_artifact(
+pub async fn read_openspec_artifact(
     db: State<'_, SharedDb>,
     session_id: String,
     change_name: String,
     artifact_path: String,
-) -> Result<String, String> {
-    let openspec_dir = openspec_dir_of(db.inner(), &session_id)?;
-    let file_path = resolve_artifact_path(&openspec_dir, &change_name, &artifact_path)?;
-
-    std::fs::read_to_string(&file_path)
-        .map_err(|e| format!("failed to read {}: {e}", file_path.display()))
+) -> Result<Option<String>, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let openspec_dir = openspec_dir_of(&db, &session_id)?;
+        read_artifact_if_present(&openspec_dir, &change_name, &artifact_path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn openspec_dir_of(
@@ -367,14 +460,8 @@ pub(crate) fn read_artifact_path(
     resolve_artifact_path(openspec_dir, change_name, artifact_path)
 }
 
-pub(crate) fn write_artifact_file(
-    file_path: &std::path::Path,
-    content: &str,
-) -> Result<(), String> {
-    write_artifact_with(file_path, content, false)
-}
-
-/// `no_follow` is the ctl form; the webview command passes false and keeps its plain write.
+/// The agent write. It creates the missing folders, which a new capability spec needs, and compares
+/// nothing. `no_follow` is the ctl form.
 pub(crate) fn write_artifact_with(
     file_path: &std::path::Path,
     content: &str,
@@ -389,19 +476,27 @@ pub(crate) fn write_artifact_with(
 }
 
 #[tauri::command]
-pub fn write_openspec_artifact(
+pub(crate) async fn write_openspec_artifact(
     db: State<'_, SharedDb>,
     session_id: String,
     change_name: String,
     artifact_path: String,
     content: String,
-) -> Result<(), String> {
-    if change_name == "_master" {
-        return Err("master specs are read-only".into());
-    }
-    let openspec_dir = openspec_dir_of(db.inner(), &session_id)?;
-    let file_path = writable_artifact_path(&openspec_dir, &change_name, &artifact_path)?;
-    write_artifact_file(&file_path, &content)
+    expected: Option<String>,
+) -> Result<SaveOutcome, String> {
+    let db = db.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let openspec_dir = openspec_dir_of(&db, &session_id)?;
+        write_artifact_guarded(
+            &openspec_dir,
+            &change_name,
+            &artifact_path,
+            &content,
+            expected.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The OpenSpec dir override for a workspace, plus the computed default
@@ -520,6 +615,10 @@ pub fn watch_openspec_for_session(
 #[cfg(test)]
 #[path = "openspec_tabs_tests.rs"]
 mod tabs_tests;
+
+#[cfg(test)]
+#[path = "openspec_artifact_tests.rs"]
+mod artifact_tests;
 
 #[cfg(test)]
 mod tests {

@@ -63,3 +63,9 @@ Orchestrator, after the Builder: the locked helper `src/test/scratchpadWorld.tsx
 - The new TS tests failed first on their findings; `scratchpadReview.test.tsx` and `loadDiskUndo.test.tsx` are locked. The Rust test of `read_tab_text` shares its file with production code, so it has no lock.
 - `Load disk version` is undoable instead of a reset of the history: one undo gives the text of the user back.
 - 13.7 has no test: the test DOM has no layout, so its visible part is the whole note.
+
+## Rust mutation of the block (2026-12-28)
+
+55 mutants of the changed lines (whole block against main), run with the tests of the changed modules only: 34 caught, 8 did not compile, 13 missed. An earlier partial run had found one more, a read error taken for a missing note; it was fixed with `a_folder_that_cannot_be_read_is_not_a_missing_note` before this run. Five of the missed ones now have a test (size limit in `save_note` and `write_checked`, a missing note, the temporary file cleanup): a second run of those functions caught 18 of 18 that compile.
+
+The 8 left have no unit test, because they need a running Tauri app: `ScratchpadState::rewatch`, the commands `scratchpad_read_tab` (3) and `scratchpad_close_tab`, and `handle_event` of the watcher (3).

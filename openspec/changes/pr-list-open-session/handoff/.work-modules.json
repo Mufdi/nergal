@@ -1,1 +1,28 @@
-{"tier": "S", "ceremony": "quick-fix", "risk_tier": "critical", "spec_target": "pr-branch-session", "tracker": {"system": "linear", "id": "FRI-794", "pending": []}, "validation": "pending", "planning_only": false, "iprev": {"rounds": 2, "verdict": "CONVERGE"}, "interview_answers": {"scope": "O works in the PR list with the same confirmation as in the viewer, a visible label marks each PR without a session, the hint shows in the footer (user, 2026-12-27)", "owner-reread invariant": "Each time the PR list appears, a return from a PR included, the branch of every session of the workspace is read exactly once (user, 2026-12-28)"}, "events": []}
+{
+  "tier": "S",
+  "ceremony": "quick-fix",
+  "risk_tier": "critical",
+  "spec_target": "pr-branch-session",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-794",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "iprev": {
+    "rounds": 4,
+    "verdict": "APPROVED"
+  },
+  "interview_answers": {
+    "scope": "O works in the PR list with the same confirmation as in the viewer, a visible label marks each PR without a session, the hint shows in the footer (user, 2026-12-27)",
+    "owner-reread invariant": "Each time the PR list appears, a return from a PR included, the branch of every session of the workspace is read exactly once (user, 2026-12-28)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "validated",
+      "note": "iprev APPROVED in round 4"
+    }
+  ]
+}

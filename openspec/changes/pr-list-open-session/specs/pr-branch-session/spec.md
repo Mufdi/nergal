@@ -2,7 +2,7 @@
 
 ### Requirement: The PR list offers a session on the pull request branch
 
-The PR list SHALL show the label `No session` on each row whose branch no session of the workspace owns, with the ownership rule of the PR viewer. It SHALL read the branch of every session of the workspace once each time the list appears, a return from the PR viewer included, and the branch of a session that joins the workspace once when it joins. It SHALL NOT show the label while a session has no known branch and its read is running. A read that fails SHALL keep the branch known before; a session with none SHALL own nothing.
+The PR list SHALL show the label `No session` on each row whose branch no session of the workspace owns, with the ownership rule of the PR viewer. It SHALL read the branch of every session of the workspace once each time the list appears, a return from the PR viewer and a switch between workspaces included, and the branch of a session that joins the workspace once when it joins. It SHALL NOT show the label while a session has no known branch and its read is running. A read that fails SHALL keep the branch known before; a session with none SHALL own nothing.
 
 `O` SHALL act on the pull request under the cursor as "Open session on branch" does in the PR viewer, with the same confirmation for files that can run commands. The row SHALL show `Opening…` instead of the label while the request runs. After a success the panel SHALL show the pull request in its session; after a failure or a cancel the list SHALL stay with its label. `O` SHALL do nothing on a row without the label, when held, with a modifier, as the second key of a leader chord, and when another handler took the key. No key of the list SHALL act while a dialog is open. The footer SHALL show the hint `open session` only when `O` can act on the row under the cursor.
 
@@ -83,6 +83,18 @@ The PR list SHALL show the label `No session` on each row whose branch no sessio
 - **GIVEN** the PRs chip opened with PR #13 already open in the viewer, `S1` was last read on `nergal/toast`, the branch of PR #12, and its folder was deleted since
 - **WHEN** the user presses `Backspace` to return to the list
 - **THEN** the branch of `S1` is read exactly once after the return and the row of PR #12 gets the label `No session`
+
+#### Scenario: The list reads the branches again after a workspace switch
+
+- **GIVEN** the PR list of workspace A showed, with `S1` on `nergal/toast`, the branch of PR #12, then the PR list of workspace B showed, and the folder of `S1` was deleted meanwhile
+- **WHEN** the user returns to workspace A and its PR list shows again
+- **THEN** the branch of `S1` is read exactly once after the return and the row of PR #12 gets the label `No session`
+
+#### Scenario: The cursor survives a visit to the viewer
+
+- **GIVEN** PR #12 and PR #13 in that order, with the cursor on PR #13
+- **WHEN** the user opens PR #13 with `Enter` and returns with `Backspace`
+- **THEN** the cursor is on PR #13
 
 #### Scenario: A failed second read keeps the known branch
 

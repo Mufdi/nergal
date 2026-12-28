@@ -21,7 +21,7 @@ Linear: FRI-794
 
 - The list and the viewer share one ownership rule and one open action. Two copies would drift, and the confirmation is a safety step.
 - The label waits only for a session with no known branch. A session with a known branch counts with it while its new read runs. Waiting for every read was discarded: the labels would blink each time the list opens.
-- The list becomes a component of its own, so it mounts each time it appears, also after the viewer closes. Every session of the workspace is read once per mount, and once when it joins the workspace while the list shows. That finds a cached branch whose folder was deleted, and it keeps the number of reads finite.
+- The list becomes a component of its own with one instance per workspace. It mounts each time it appears: after the viewer closes, and after a switch to another workspace. Every session of the workspace is read once per mount, and once when it joins the workspace while the list shows. That finds a cached branch whose folder was deleted, and it keeps the number of reads finite.
 - A read that fails keeps the branch that was known before, in the list and in the viewer. A failure that passes must not offer a second session on an owned branch.
 - After a successful open, the panel shows the pull request in its session, and the keyboard goes where it goes after an open from the viewer. The list does not return on its own.
 - No list key acts while a dialog is open, arrows included. Today the arrows move the hidden cursor behind the confirmation.

@@ -181,7 +181,8 @@ part of the nergal/agent dispute this switch arbitrates:
   guaranteed paths.
 - **Markdown preview**: `leader shift+m` (`toggle-markdown-preview`) switches the
   active markdown file tab between Source and Preview. It does nothing on other
-  tabs. One chord for both directions: `Shift+←/→`, the chip pattern, selects
+  tabs. While the keyboard focus is in the scratchpad panel, it switches the
+  scratchpad between live preview and source instead. One chord for both directions: `Shift+←/→`, the chip pattern, selects
   text in the editor.
 - **Markdown view links**: `Tab`, `Shift+Tab`, `Enter` and `Escape` on the
   links and image placeholders of a rendered markdown view, handled by

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { FloatingPanel } from "@/components/floating/FloatingPanel";
+import { LivePreviewToggle } from "@/components/editor/LivePreviewToggle";
+import { livePreviewAtom, toggleLivePreview } from "@/stores/livePreview";
 import * as terminalService from "@/components/terminal/terminalService";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { ScratchpadTabBar } from "./ScratchpadTabBar";
@@ -30,6 +32,7 @@ export function ScratchpadPanel() {
   const geometry = useAtomValue(scratchpadGeometryAtom);
   const setGeometry = useSetAtom(scratchpadGeometryAtom);
   const opacity = useAtomValue(scratchpadOpacityAtom);
+  const live = useAtomValue(livePreviewAtom);
   const setFocusSignal = useSetAtom(scratchpadFocusSignalAtom);
   const setFocusZone = useSetAtom(focusZoneAtom);
   const lastOpenRef = useRef(false);
@@ -95,6 +98,7 @@ export function ScratchpadPanel() {
       opacity={opacity}
       zIndex={55}
       accent={focused}
+      toolbar={<LivePreviewToggle live={live} onToggle={toggleLivePreview} />}
       title={
         <>
           <span className="font-medium">Scratchpad</span>

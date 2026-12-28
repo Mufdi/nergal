@@ -3,13 +3,15 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { markdown } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { currentHighlightStyle, useThemeName, popupTheme } from "@/lib/codemirrorHighlight";
 import { searchKeymap } from "@codemirror/search";
 import { indentWithTab } from "@codemirror/commands";
 import { applyStoreText, fromStore } from "@/lib/storeText";
 import { SaveNotices } from "@/components/editor/SaveNotices";
+import { livePreview, markdownLinkClicks, previewMarkdown } from "@/lib/livePreview";
+import { openMarkdownHref } from "@/lib/markdown/openMarkdownHref";
+import { livePreviewAtom } from "@/stores/livePreview";
 import {
   attachNote,
   currentScratchpadSelectionAtom,
@@ -20,7 +22,7 @@ import {
 } from "@/stores/scratchpad";
 import { appStore } from "@/stores/jotaiStore";
 import { useCodeMirrorMentionPicker } from "@/hooks/useCodeMirrorMentionPicker";
-import { obsidianWikilinkClickExtension } from "./obsidianWikilinkExtension";
+import { openVaultWikilink } from "./obsidianWikilinkExtension";
 import { registerMountedEditor } from "./mountedEditors";
 
 const editorTheme = EditorView.theme({
@@ -72,6 +74,8 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
   const focusSignal = useAtomValue(scratchpadFocusSignalAtom);
   const theme = useThemeName();
   const [highlight] = useState(() => new Compartment());
+  const live = useAtomValue(livePreviewAtom);
+  const [mode] = useState(() => new Compartment());
   const { extension: mentionExtension, overlay: mentionOverlay } = useCodeMirrorMentionPicker();
   // Read live at view creation: the extension must not rebuild the view.
   const mentionExtRef = useRef(mentionExtension);
@@ -111,11 +115,12 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
         basicSetup,
         popupTheme,
         editorTheme,
-        markdown(),
+        previewMarkdown(),
+        mode.of(appStore.get(livePreviewAtom) ? livePreview() : []),
         highlight.of(syntaxHighlighting(currentHighlightStyle())),
         keymap.of([indentWithTab, ...searchKeymap]),
         mentionExtRef.current,
-        obsidianWikilinkClickExtension(),
+        markdownLinkClicks({ openHref: openMarkdownHref, openWikilink: openVaultWikilink }),
         updateListener,
         EditorView.lineWrapping,
       ],
@@ -139,7 +144,11 @@ export function ScratchpadEditor({ tabId }: ScratchpadEditorProps) {
       viewRef.current = null;
       setSelection("");
     };
-  }, [tabId, ready, highlight, setSelection]);
+  }, [tabId, ready, highlight, mode, setSelection]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: mode.reconfigure(live ? livePreview() : []) });
+  }, [live, mode]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

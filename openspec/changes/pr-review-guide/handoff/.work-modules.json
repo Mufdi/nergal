@@ -1,0 +1,38 @@
+{
+  "tier": "L",
+  "ceremony": "standard",
+  "risk_tier": "critical",
+  "spec_target": "pr-review-guide",
+  "tracker": {
+    "system": "linear",
+    "id": "FRI-803",
+    "pending": []
+  },
+  "validation": "validated",
+  "planning_only": false,
+  "interview_answers": {
+    "surface": "Built on the current PR viewer. The Guide view is read-only and owns a frozen snapshot (head, diff, guide); it never writes the diff cache of the Diff view (orchestrator decision, user away)",
+    "switch": "G and a control on each chunk open the same chunk in the Diff view by file plus typed lines, else the file, else only the view changes (orchestrator decision)",
+    "earlier_version": "A new head shows a notice with Update guide; the old snapshot stays readable until the new one replaces it at once (orchestrator decision)",
+    "diff_view": "The Diff view does not change except the parser fix for lines that look like file headers. Annotations that move on a refresh are a separate issue (orchestrator decision)",
+    "backend": "Model backend, settings and consent of AI summaries, isolated and without tools, only on a button. This change extracts isolated.rs from translate.rs of FRI-797 without editing its locked tests (orchestrator decision)",
+    "trust": "The model returns titles, explanations and chunk numbers; Nergal checks them and shows its own diff (orchestrator decision)",
+    "cache": "In memory, one guide per pull request with its head SHA (orchestrator preference, planner default)"
+  },
+  "events": [
+    {
+      "ts": "2026-12-28",
+      "type": "iprev-cap",
+      "note": "Cap of 5 rounds reached. Round 5 left one medium (guide-hold-condition) and one low (read-start-on-retry); both were fixed in the artifacts afterwards and no evaluator has read that fix"
+    },
+    {
+      "ts": "2026-12-28",
+      "type": "redesign",
+      "note": "The orchestrator replaced the waiting-version rules (old D10) with a frozen snapshot. The 5 rounds above reviewed the old design; the new one gets a fresh review"
+    }
+  ],
+  "iprev": {
+    "rounds": 3,
+    "verdict": "APPROVED"
+  }
+}

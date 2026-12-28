@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { invoke } from "@/lib/tauri";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -15,6 +15,44 @@ interface TranscriptEntry {
 interface TranscriptViewerProps {
   sessionId: string;
 }
+
+// Module scope: a renderer defined in the component would remount the links on each panel render.
+const MARKDOWN_COMPONENTS: Components = {
+  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+  a: ({ href, children, ...props }) => {
+    if (isObsidianHref(href)) {
+      return (
+        <a
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openObsidianHref(href!);
+          }}
+          className="text-accent underline cursor-pointer"
+          role="link"
+          tabIndex={0}
+        >
+          {children}
+        </a>
+      );
+    }
+    return (
+      <ExternalMarkdownLink {...props} href={href} className="text-accent underline">
+        {children}
+      </ExternalMarkdownLink>
+    );
+  },
+  code: ({ children }) => (
+    <code className="rounded bg-background/50 px-1 py-0.5 text-[10px] font-mono">
+      {children}
+    </code>
+  ),
+  pre: ({ children }) => (
+    <pre className="mb-2 overflow-x-auto rounded bg-background/50 p-2 text-[10px] last:mb-0">
+      {children}
+    </pre>
+  ),
+};
 
 export function TranscriptViewer({ sessionId }: TranscriptViewerProps) {
   const [entries, setEntries] = useState<TranscriptEntry[] | null>(null);
@@ -45,7 +83,7 @@ export function TranscriptViewer({ sessionId }: TranscriptViewerProps) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto p-3">
+    <div data-markdown-view className="flex h-full flex-col gap-3 overflow-y-auto p-3">
       {entries.map((entry, i) => (
         <div
           key={i}
@@ -62,41 +100,7 @@ export function TranscriptViewer({ sessionId }: TranscriptViewerProps) {
               <ReactMarkdown
                 remarkPlugins={[remarkGfm, obsidianPlugin]}
                 urlTransform={obsidianUrlTransform}
-                components={{
-                  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                  a: ({ href, children, ...props }) => {
-                    if (isObsidianHref(href)) {
-                      return (
-                        <a
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            openObsidianHref(href!);
-                          }}
-                          className="text-accent underline cursor-pointer"
-                          role="link"
-                        >
-                          {children}
-                        </a>
-                      );
-                    }
-                    return (
-                      <ExternalMarkdownLink {...props} href={href} className="text-accent underline">
-                        {children}
-                      </ExternalMarkdownLink>
-                    );
-                  },
-                  code: ({ children }) => (
-                    <code className="rounded bg-background/50 px-1 py-0.5 text-[10px] font-mono">
-                      {children}
-                    </code>
-                  ),
-                  pre: ({ children }) => (
-                    <pre className="mb-2 overflow-x-auto rounded bg-background/50 p-2 text-[10px] last:mb-0">
-                      {children}
-                    </pre>
-                  ),
-                }}
+                components={MARKDOWN_COMPONENTS}
               >
                 {entry.content}
               </ReactMarkdown>

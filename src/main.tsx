@@ -7,6 +7,7 @@ import { App } from "./App";
 import { blockHistoryButtons } from "@/lib/historyButtons";
 import { applyCachedTheme } from "@/lib/themes";
 import { installToastKeyGuard } from "@/lib/toastKeyGuard";
+import { installMarkdownLinkKeys } from "@/lib/markdownLinkKeys";
 import "./styles/globals.css";
 
 // data-theme drives both CSS tokens and the `dark:` Tailwind variant.
@@ -19,6 +20,7 @@ document.documentElement.classList.remove("dark");
 // re-apply if it diverges from the cache.
 applyCachedTheme();
 installToastKeyGuard();
+installMarkdownLinkKeys();
 blockHistoryButtons();
 
 createRoot(document.getElementById("root")!).render(

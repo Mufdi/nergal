@@ -183,6 +183,10 @@ part of the nergal/agent dispute this switch arbitrates:
   active markdown file tab between Source and Preview. It does nothing on other
   tabs. One chord for both directions: `Shift+←/→`, the chip pattern, selects
   text in the editor.
+- **Markdown view links**: `Tab`, `Shift+Tab`, `Enter` and `Escape` on the
+  links and image placeholders of a rendered markdown view, handled by
+  `src/lib/markdownLinkKeys.ts` ahead of the dispatcher. Not registry entries
+  and not rebindable; `docs/patterns.md` §18 has the contract.
 
 ## Leader mechanics summary
 

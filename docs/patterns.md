@@ -772,6 +772,30 @@ at import time, or it would run before the guard.
 
 ---
 
+## 18. Links in markdown views
+
+Canonical: `src/lib/markdownLinkKeys.ts`, installed in `src/main.tsx` after the
+toast guard and before React renders. A view opts in with `data-markdown-view`
+on the root of its rendered markdown; no view handles these keys itself.
+
+- **Stops**: links, note links and image placeholders, in document order,
+  across all marked blocks under the same focusable ancestor (the view).
+- **`Tab` / `Shift+Tab`**: move between stops; `Tab` from the view goes to the
+  first one. At either end, and in a view with no stop, the key keeps its usual
+  route. There is no wrap.
+- **`Enter`**: clicks the focused stop once and keeps the focus on it. The
+  click handler of the element decides what opens, with its own URL checks.
+  Repeats of that press are swallowed.
+- **`Escape`**: gives the focus back to the view; the next one acts as usual.
+- **Passes untouched**: text fields, dialogs, a pending leader, keymap capture,
+  `Ctrl`/`Alt`/`Meta`, and a view with an open `data-floating-popup` (§7).
+- **Ring**: plain `:focus`, 2 px inset, in `globals.css`.
+- **A new view**: mark the block, give a link without `href` `tabIndex={0}`,
+  and keep the element renderers stable (module scope or a `memo` component),
+  or a parent render remounts the link and drops the focus.
+
+---
+
 ## Maintenance
 
 When you add an interaction pattern used in 2+ places, document it here with:

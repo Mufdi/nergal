@@ -113,6 +113,7 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
                 }}
                 className="text-accent underline cursor-pointer"
                 role="link"
+                tabIndex={0}
               >
                 {children}
               </a>
@@ -321,6 +322,9 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
     function handleClick(e: MouseEvent) {
       if (!container) return;
       if (!annotationsEnabled || !annotationModeRef.current) return;
+
+      // `detail` 0 is a keyboard activation: it follows the link and must not annotate its block too.
+      if (e.detail === 0 && (e.target as Element).closest("a")) return;
 
       // If toolbar just opened via CREATE (mouseup → CREATE → click), skip
       if (justCreatedRef.current) return;
@@ -631,6 +635,7 @@ export function AnnotatableMarkdownView({ content, annotationsEnabled = true, an
       <div className={MARKDOWN_CONTAINER_CLASS}>
         <div
           ref={containerRef}
+          data-markdown-view
           className={`annotatable-plan prose-invert ${markdownWidthClass(reading)} px-4 py-3 text-[12px] text-text [overflow-wrap:anywhere] ${annotationMode ? "annotation-mode-active" : ""}`}
         >
           <PlanMarkdown content={content} />

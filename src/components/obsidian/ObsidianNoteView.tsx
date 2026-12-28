@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ExternalLink, Pin, PinOff } from "lucide-react";
 import { activeWorkspaceAtom, activeSessionIdAtom } from "@/stores/workspace";
@@ -43,6 +43,7 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
 
   const [body, setBody] = useState("");
   const [loading, setLoading] = useState(true);
+  const rootRef = useRef<HTMLDivElement>(null);
   const isPinned = pinned.includes(path);
 
   // Contextual single-key verbs (`p` pin/unpin, `o` open in Obsidian), like the
@@ -98,8 +99,14 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
           workspaceId: workspace.id,
           name,
         });
-        if (resolved) setTabPath({ tabId, path: resolved });
-        else openObsidianHref(href);
+        if (resolved) {
+          // The loader replaces the focused link, which would drop the focus out of the panel.
+          const root = rootRef.current;
+          if (root?.contains(document.activeElement)) {
+            root.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+          }
+          setTabPath({ tabId, path: resolved });
+        } else openObsidianHref(href);
       } catch {
         openObsidianHref(href);
       }
@@ -108,7 +115,7 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={rootRef} className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
           {noteName(path)}

@@ -4,3 +4,7 @@
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T03:47:27", "verdict": "PASS", "findings": 3}
 {"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T03:47:27", "severity": "nit", "title": "[Nit] `src/components/terminal/quoteSelection.ts:7`: variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) are not removed. Expectation broken: the requirement \"A quote carries no control or invi", "plan_covered": false}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T03:47:27", "verdict": "PASS", "findings": 1}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "abcb7fae", "at": "2026-12-28T03:48:54"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "abcb7fae", "at": "2026-12-28T03:48:54"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "accepted", "note": "Conservative by design: the text goes to the clipboard with a toast. Told to the user.", "commit": "", "at": "2026-12-28T03:48:54"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "accepted", "note": "No Enter is written and the text stays on the screen to select again; the dialog's reaction goes to the walk (6.3).", "commit": "", "at": "2026-12-28T03:48:55"}

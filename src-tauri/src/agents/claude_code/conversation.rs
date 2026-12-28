@@ -179,6 +179,15 @@ pub fn continuation_ids(id: &str, projects_dirs: &[PathBuf]) -> Vec<String> {
     ids
 }
 
+/// Continuation targets of `ids` that have no transcript.
+pub(crate) fn missing_continuations(ids: &[String], projects_dirs: &[PathBuf]) -> Vec<String> {
+    ids.iter()
+        .filter_map(|id| find_transcript(id, projects_dirs))
+        .filter_map(|path| continued_in(&path))
+        .filter(|next| is_valid_conversation_id(next) && !transcript_exists(next, projects_dirs))
+        .collect()
+}
+
 pub fn pick_resume_id(c: &ResumeCandidates, projects_dirs: &[PathBuf]) -> Option<String> {
     if let Some(id) = &c.stored_id {
         return (is_valid_conversation_id(id) && transcript_exists(id, projects_dirs))
@@ -209,6 +218,11 @@ pub fn projects_dirs(transcript_path: Option<&Path>) -> Vec<PathBuf> {
         Some(base) => dirs.push(base.join("projects")),
         None => tracing::warn!("no home directory: Claude Code projects dir unresolved"),
     }
+    add_transcript_dir(&mut dirs, transcript_path);
+    dirs
+}
+
+pub(crate) fn add_transcript_dir(dirs: &mut Vec<PathBuf>, transcript_path: Option<&Path>) {
     if let Some(extra) = transcript_path
         .and_then(Path::parent)
         .and_then(Path::parent)
@@ -217,5 +231,4 @@ pub fn projects_dirs(transcript_path: Option<&Path>) -> Vec<PathBuf> {
     {
         dirs.push(extra);
     }
-    dirs
 }

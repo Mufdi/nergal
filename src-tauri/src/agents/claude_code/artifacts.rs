@@ -1,3 +1,4 @@
+use crate::db::StoredPublish;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::BufRead;
@@ -15,6 +16,8 @@ pub(crate) struct Artifact {
     pub published_at: String,
     pub url: Option<String>,
     pub page: Option<PathBuf>,
+    /// Some publish of it comes from the current conversation.
+    pub current: bool,
 }
 
 enum Call {
@@ -23,13 +26,16 @@ enum Call {
     Server(Option<Option<PathBuf>>),
 }
 
-struct Publish {
-    id: String,
-    title: Option<String>,
-    version: Option<String>,
-    at: String,
-    url: Option<String>,
-    page: Option<Option<PathBuf>>,
+pub(crate) struct Publish {
+    pub id: String,
+    pub title: Option<String>,
+    pub version: Option<String>,
+    pub at: String,
+    pub url: Option<String>,
+    pub page: Option<Option<PathBuf>>,
+    /// Tells apart the publishes of one scan that share id and time.
+    pub ordinal: u32,
+    pub current: bool,
 }
 
 struct Merged {
@@ -38,23 +44,41 @@ struct Merged {
     artifact: Artifact,
 }
 
-/// Newest first. Fails only when one of `transcripts` cannot be read.
-pub(crate) fn collect(transcripts: &[PathBuf]) -> Result<Vec<Artifact>, String> {
-    let mut publishes = Vec::new();
+#[derive(Default)]
+pub(crate) struct Scanned {
+    pub publishes: Vec<Publish>,
+    /// A transcript of the chain that could not be read.
+    pub failure: Option<String>,
+    /// Some file, subagent ones included, was skipped.
+    pub incomplete: bool,
+}
+
+pub(crate) fn scan_transcripts(transcripts: &[PathBuf]) -> Scanned {
+    let mut scanned = Scanned::default();
     for transcript in transcripts {
-        scan(transcript, &mut publishes)
-            .map_err(|e| format!("failed to read the transcript: {e}"))?;
+        if let Err(e) = scan(transcript, &mut scanned.publishes) {
+            scanned.failure = Some(format!("failed to read the transcript: {e}"));
+            scanned.incomplete = true;
+        }
         for file in subagent_files(transcript) {
-            if let Err(e) = scan(&file, &mut publishes) {
+            if let Err(e) = scan(&file, &mut scanned.publishes) {
                 tracing::warn!("skipped an unreadable subagent transcript: {e}");
+                scanned.incomplete = true;
             }
         }
     }
-    publishes.sort_by(|a, b| a.at.cmp(&b.at));
-    Ok(merge(publishes))
+    let mut seen: HashMap<(String, String), u32> = HashMap::new();
+    for publish in &mut scanned.publishes {
+        let count = seen
+            .entry((publish.id.clone(), publish.at.clone()))
+            .or_default();
+        publish.ordinal = *count;
+        *count += 1;
+    }
+    scanned
 }
 
-fn subagent_files(transcript: &Path) -> Vec<PathBuf> {
+pub(crate) fn subagent_files(transcript: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut dirs = vec![(transcript.with_extension("").join("subagents"), 0)];
     while let Some((dir, depth)) = dirs.pop() {
@@ -176,6 +200,8 @@ fn publish(call: Call, result: &Value, at: &str) -> Option<Publish> {
         at: at.to_string(),
         url: text_of("url").and_then(claude_link),
         page,
+        ordinal: 0,
+        current: false,
     })
 }
 
@@ -194,10 +220,47 @@ fn built_in_sends_entry(result: &Value) -> bool {
 }
 
 fn local_path(value: &Value) -> Option<PathBuf> {
-    value
-        .as_str()
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
+    value.as_str().and_then(absolute_path)
+}
+
+fn absolute_path(path: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(path)).filter(|path| path.is_absolute())
+}
+
+impl Publish {
+    pub(crate) fn to_stored(&self) -> StoredPublish {
+        StoredPublish {
+            artifact_id: self.id.clone(),
+            published_at: self.at.clone(),
+            title: self.title.clone(),
+            version: self.version.clone(),
+            url: self.url.clone(),
+            page_named: self.page.is_some(),
+            page_path: self
+                .page
+                .as_ref()
+                .and_then(Option::as_ref)
+                .and_then(|path| path.to_str())
+                .map(str::to_owned),
+            ordinal: self.ordinal,
+        }
+    }
+
+    /// The stored values came from a transcript, so they pass the parsing checks again.
+    pub(crate) fn from_stored(stored: &StoredPublish) -> Self {
+        Publish {
+            id: stored.artifact_id.clone(),
+            title: stored.title.clone(),
+            version: stored.version.clone(),
+            at: stored.published_at.clone(),
+            url: stored.url.as_deref().and_then(claude_link),
+            page: stored
+                .page_named
+                .then(|| stored.page_path.as_deref().and_then(absolute_path)),
+            ordinal: stored.ordinal,
+            current: false,
+        }
+    }
 }
 
 fn claude_link(link: &str) -> Option<String> {
@@ -210,7 +273,9 @@ fn claude_link(link: &str) -> Option<String> {
     accepted.then(|| url.to_string())
 }
 
-fn merge(publishes: Vec<Publish>) -> Vec<Artifact> {
+/// Newest first.
+pub(crate) fn merge(mut publishes: Vec<Publish>) -> Vec<Artifact> {
+    publishes.sort_by(|a, b| (&a.at, a.ordinal).cmp(&(&b.at, b.ordinal)));
     let mut merged: Vec<Merged> = Vec::new();
     for publish in publishes {
         let mut entry = Merged {
@@ -223,6 +288,7 @@ fn merge(publishes: Vec<Publish>) -> Vec<Artifact> {
                 published_at: String::new(),
                 url: None,
                 page: None,
+                current: publish.current,
             },
         };
         // One publish can join two earlier entries: its id names one and its link the other.
@@ -238,6 +304,7 @@ fn merge(publishes: Vec<Publish>) -> Vec<Artifact> {
             artifact.version = earlier.artifact.version;
             artifact.url = earlier.artifact.url.or(artifact.url.take());
             artifact.page = earlier.artifact.page.or(artifact.page.take());
+            artifact.current |= earlier.artifact.current;
         }
         let artifact = &mut entry.artifact;
         artifact.title = publish.title.unwrap_or_else(|| artifact.title.clone());

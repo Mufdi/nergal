@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const SESSION: &str = "s1";
 const INDEX: (&str, &str) = ("index.html", "/nowhere/index.html");
-const LINK: &str = "https://claude.ai/code/artifact/x1";
+pub(crate) const LINK: &str = "https://claude.ai/code/artifact/x1";
 const MAX_PAGE_BYTES: u64 = 16 * 1024 * 1024;
 
 struct World {
@@ -110,13 +110,13 @@ impl World {
     }
 }
 
-fn write_rows(path: &Path, rows: &[Value]) {
+pub(crate) fn write_rows(path: &Path, rows: &[Value]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let lines: Vec<String> = rows.iter().map(Value::to_string).collect();
     std::fs::write(path, lines.join("\n") + "\n").unwrap();
 }
 
-fn time(hm: &str) -> String {
+pub(crate) fn time(hm: &str) -> String {
     format!("2026-12-01T{hm}:00.000Z")
 }
 
@@ -143,7 +143,7 @@ fn result(at: &str, call_id: &str, tool_use_result: Value, is_error: bool) -> Va
 }
 
 /// A publish by the built-in tool: the call and its result.
-fn built_in(
+pub(crate) fn built_in(
     at: &str,
     id: &str,
     title: &str,
@@ -166,7 +166,7 @@ fn built_in(
 }
 
 /// A publish through the `claude-artifacts` server; `files` are (served name, local path).
-fn server(
+pub(crate) fn server(
     at: &str,
     tool: &str,
     id: &str,
@@ -207,7 +207,7 @@ fn server(
     ]
 }
 
-fn user_turn() -> Value {
+pub(crate) fn user_turn() -> Value {
     json!({"type": "user", "timestamp": time("09:00"),
            "message": {"role": "user", "content": "publish it"}})
 }
@@ -222,7 +222,7 @@ fn sorted_ids(entries: &[ArtifactEntry]) -> Vec<&str> {
     ids
 }
 
-fn entry<'a>(entries: &'a [ArtifactEntry], id: &str) -> &'a ArtifactEntry {
+pub(crate) fn entry<'a>(entries: &'a [ArtifactEntry], id: &str) -> &'a ArtifactEntry {
     entries
         .iter()
         .find(|e| e.id == id)

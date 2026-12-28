@@ -23,6 +23,7 @@ interface ArtifactEntry {
   published_at: string;
   url: string | null;
   has_page: boolean;
+  earlier: boolean;
 }
 
 interface ArtifactList {
@@ -36,6 +37,10 @@ interface Preview {
   document: string | null;
   error: string | null;
 }
+
+const GALLERY_URL = "https://claude.ai/code/artifacts";
+
+const EMPTY_TEXT = "No artifacts published in this conversation.";
 
 const RELOAD_EVENTS = ["stop", "subagent_stop", "session_start"];
 
@@ -80,9 +85,48 @@ function Loading() {
   );
 }
 
+function keepFocusInside(root: HTMLElement | null) {
+  if (root?.contains(document.activeElement)) root.focus({ preventScroll: true });
+}
+
+function GalleryHeader({ onOpened }: { onOpened: () => void }) {
+  return (
+    <div className="flex h-8 shrink-0 items-center justify-end border-b border-border px-2">
+      <button
+        type="button"
+        onClick={() => {
+          openLink(GALLERY_URL);
+          // A button that keeps the focus would open the gallery again on Enter.
+          onOpened();
+        }}
+        className="flex h-6 cursor-pointer items-center gap-1.5 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+      >
+        All account artifacts
+        <ExternalLink size={12} />
+      </button>
+    </div>
+  );
+}
+
+function GroupHeading({ text }: { text: string }) {
+  return (
+    <li className="px-4 pt-1.5 pb-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+      {text}
+    </li>
+  );
+}
+
 export function ArtifactsPanel() {
   const session = useAtomValue(activeSessionAtom);
-  if (!session) return <Message text="No artifacts published in this conversation." />;
+  const emptyRef = useRef<HTMLDivElement>(null);
+  if (!session) {
+    return (
+      <div ref={emptyRef} tabIndex={-1} className="flex h-full flex-col bg-card text-foreground outline-none">
+        <GalleryHeader onOpened={() => keepFocusInside(emptyRef.current)} />
+        <Message text={EMPTY_TEXT} />
+      </div>
+    );
+  }
   return <SessionArtifacts key={session.id} sessionId={session.id} isClaude={session.agent_id === "claude-code"} />;
 }
 
@@ -102,10 +146,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
   conversationRef.current = list?.conversation ?? null;
   const rememberedId = useRef<string | null>(null);
 
-  const keepKeyboard = useCallback(() => {
-    const root = rootRef.current;
-    if (root?.contains(document.activeElement)) root.focus({ preventScroll: true });
-  }, []);
+  const keepKeyboard = useCallback(() => keepFocusInside(rootRef.current), []);
 
   const closePreview = useCallback(() => {
     previewRequest.current += 1;
@@ -245,40 +286,58 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
     if (preview) return renderPreview(preview);
     if (listFailed) return <Message text="Could not read the artifacts." />;
     if (!list) return <Loading />;
-    if (entries.length === 0) return <Message text="No artifacts published in this conversation." />;
+    if (entries.length === 0) return <Message text={EMPTY_TEXT} />;
+    const current = entries.filter((entry) => !entry.earlier);
+    const earlier = entries.filter((entry) => entry.earlier);
+    // One array of siblings keeps a row's DOM node, and its selection, when it changes group.
+    const items =
+      earlier.length === 0
+        ? current.map(renderRow)
+        : [
+            <GroupHeading key="heading:current" text="This conversation" />,
+            ...(current.length > 0
+              ? current.map(renderRow)
+              : [
+                  <li key="empty:current" className="px-4 py-1.5 text-[11px] text-muted-foreground">
+                    {EMPTY_TEXT}
+                  </li>,
+                ]),
+            <GroupHeading key="heading:earlier" text="Earlier in this session" />,
+            ...earlier.map(renderRow),
+          ];
+    return <ul className="min-h-0 flex-1 overflow-y-auto py-1">{items}</ul>;
+  }
+
+  function renderRow(entry: ArtifactEntry) {
     return (
-      <ul className="min-h-0 flex-1 overflow-y-auto py-1">
-        {entries.map((entry) => (
-          <li key={entry.id} className="mx-1.5 my-0.5 flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <div
-                    data-nav-item
-                    data-artifact-id={entry.id}
-                    onClick={(e) => {
-                      select(e.currentTarget);
-                      openPreview(entry);
-                    }}
-                    className={`min-w-0 flex-1 rounded-lg px-2.5 py-1.5 ${entry.has_page ? "cursor-pointer" : ""}`}
-                  />
-                }
-              >
-                <div className="truncate text-xs font-medium">{entry.title}</div>
-                <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
-                  <span className="shrink-0 tabular-nums">{entry.version}</span>
-                  <span className="shrink-0 tabular-nums">{publishedLabel(entry.published_at)}</span>
-                  {!entry.has_page && <span className="truncate">No preview</span>}
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="left" className="max-w-xs break-all">
-                {entry.title}
-              </TooltipContent>
-            </Tooltip>
-            {entry.url && <OpenButton title={entry.title} url={entry.url} onOpened={keepKeyboard} />}
-          </li>
-        ))}
-      </ul>
+      <li key={`row:${entry.id}`} className="mx-1.5 my-0.5 flex items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <div
+                data-nav-item
+                data-artifact-id={entry.id}
+                onClick={(e) => {
+                  select(e.currentTarget);
+                  openPreview(entry);
+                }}
+                className={`min-w-0 flex-1 rounded-lg px-2.5 py-1.5 ${entry.has_page ? "cursor-pointer" : ""}`}
+              />
+            }
+          >
+            <div className="truncate text-xs font-medium">{entry.title}</div>
+            <div className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+              <span className="shrink-0 tabular-nums">{entry.version}</span>
+              <span className="shrink-0 tabular-nums">{publishedLabel(entry.published_at)}</span>
+              {!entry.has_page && <span className="truncate">No preview</span>}
+            </div>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="max-w-xs break-all">
+            {entry.title}
+          </TooltipContent>
+        </Tooltip>
+        {entry.url && <OpenButton title={entry.title} url={entry.url} onOpened={keepKeyboard} />}
+      </li>
     );
   }
 
@@ -328,6 +387,7 @@ function SessionArtifacts({ sessionId, isClaude }: { sessionId: string; isClaude
   return (
     <TooltipProvider delay={0}>
       <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col bg-card text-foreground outline-none">
+        {preview === null && <GalleryHeader onOpened={keepKeyboard} />}
         {renderBody()}
         {isClaude && (preview !== null || entries.length > 0) && <PanelHintFooter hints={preview ? PREVIEW_HINTS : LIST_HINTS} />}
       </div>

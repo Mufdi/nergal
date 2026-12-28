@@ -2,7 +2,7 @@
 
 ### Requirement: The panel is reachable and keyboard driven
 
-The top bar and the command palette SHALL open the panel. The top bar button SHALL be named "Claude Artifacts" and SHALL show the Claude mark, and so SHALL the panel tab and the empty state; no other right panel SHALL use that icon. The panel SHALL move with `ArrowUp` and `ArrowDown`, preview with `Enter`, return with `Escape` and open the link with `O`. It SHALL take keyboard focus only when the user opened it. The keys SHALL keep working after the mouse used the preview.
+The top bar and the command palette SHALL open the panel. The top bar button SHALL be named "Claude Artifacts" and SHALL show the Claude mark, and so SHALL the panel tab and the empty state; no other right panel SHALL use that icon. The mark SHALL NOT add a tooltip of its own. The panel SHALL move with `ArrowUp` and `ArrowDown`, preview with `Enter`, return with `Escape` and open the link with `O`. It SHALL take keyboard focus only when the user opened it. The keys SHALL keep working after the mouse used the preview.
 
 #### Scenario: Top bar and palette reach the panel
 
@@ -40,3 +40,9 @@ The top bar and the command palette SHALL open the panel. The top bar button SHA
 - **GIVEN** every optional panel is enabled and the agent of the active session supports plans
 - **WHEN** the top bar renders
 - **THEN** it shows 12 panel buttons with 12 different icons, and only "Claude Artifacts" has the Claude mark
+
+#### Scenario: Holding the pointer shows one tooltip
+
+- **GIVEN** the Artifacts view is open next to a document tab
+- **WHEN** the user holds the pointer for 5 seconds on the "Claude Artifacts" button, and then on the panel tab
+- **THEN** the only tooltip shown is the one of the app, and no "Claude" tooltip of the mark covers it

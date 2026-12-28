@@ -136,6 +136,21 @@ describe("entry points", () => {
     ]);
   });
 
+  it("Holding the pointer shows one tooltip", async () => {
+    appStore.set(openTabAction, { tab: { id: "file:a", type: "file", label: "a.ts" }, activate: false });
+    appStore.set(activeTabIdAtom, null);
+    renderShell();
+    await settle();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Claude Artifacts" }));
+    await settle();
+
+    const marks = [...document.querySelectorAll("svg")].filter((svg) => iconPath(svg.parentElement) === siClaude.path);
+    expect(marks.length).toBeGreaterThanOrEqual(3);
+    // WebKitGTK draws an SVG title element as a native tooltip.
+    expect(marks.filter((svg) => svg.querySelector("title"))).toEqual([]);
+    expect(marks.map((svg) => svg.getAttribute("aria-label"))).toEqual(marks.map(() => "Claude"));
+  });
+
   it("An agent opens the panel without taking focus", async () => {
     renderShell();
     await settle();

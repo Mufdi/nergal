@@ -184,7 +184,7 @@ Only a press of the guide button SHALL start a run. Before Nergal reads the pull
 
 ### Requirement: The model reads a bounded part
 
-The model SHALL get at most 300 characters of the title, 4,000 bytes of the description, 12,000 bytes of chunks per file and 80,000 bytes of chunks in total. Files SHALL be filled from the smallest to the largest and cut at a line end. The input SHALL name the chunks that are cut or missing. The guide SHALL say how many chunks the model read in full, and mark each other one. A diff over 1 MiB SHALL be refused. A run SHALL end after 60 seconds of reading from GitHub, and after 120 seconds without a free model slot or without an answer. The user SHALL be able to cancel a run.
+The model SHALL get at most 300 characters of the title, 4,000 bytes of the description, 12,000 bytes of chunks per file and 80,000 bytes of chunks in total. Files SHALL be filled from the smallest to the largest and cut at a line end. The input SHALL name the chunks that are cut or missing. The guide SHALL say how many chunks the model read in full, and mark each other one. When the description is cut, the input and the guide SHALL say so. A diff over 1 MiB SHALL be refused. A run SHALL end after 60 seconds of reading from GitHub, and after 120 seconds without a free model slot or without an answer. The user SHALL be able to cancel a run.
 
 #### Scenario: The input is cut by file and in total
 
@@ -193,6 +193,14 @@ The model SHALL get at most 300 characters of the title, 4,000 bytes of the desc
 - **THEN** the model got chunks 1 to 6 and 9 in full, 7,900 bytes of chunk 7, only the file name of chunk 8, and a note about chunks 7 and 8
 - **WHEN** the only file has 3 chunks of 5,000 bytes in lines of 50 bytes
 - **THEN** the model got chunks 1 and 2 in full, 2,000 bytes of chunk 3 and a note about chunk 3
+
+#### Scenario: A cut description is named
+
+- **GIVEN** a description of 4,001 bytes
+- **WHEN** the guide is written
+- **THEN** the input says "The description was cut short." and the view reads "The description was too long: the model read only its start."
+- **WHEN** the description has 4,000 bytes
+- **THEN** neither text shows
 
 #### Scenario: Chunks that the model did not read are marked
 

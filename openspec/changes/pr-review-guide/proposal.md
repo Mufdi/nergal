@@ -56,7 +56,8 @@ Defaults taken by the planner (reversible):
 
 - New: `pr-review-guide`.
 - Modified: `git-panel-v2`, requirement "The PR viewer lists its keys".
-- Checked and unchanged: `session-summary`, `pr-branch-session`, `ship-flow`, `zen-mode`, `keyboard-shortcuts`.
+- Added to `session-summary`: "Text for a model never attaches a local file", found by the security review (FRI-832).
+- Checked and unchanged: `pr-branch-session`, `ship-flow`, `zen-mode`, `keyboard-shortcuts`.
 
 ## Risk
 

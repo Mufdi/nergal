@@ -26,7 +26,7 @@ Existing PR viewer tests are unedited and green. No mistake was found in the loc
 
 ## Open
 
-- Tasks 8.4 to 8.6 need a walk.
+- Tasks 9.4 to 9.6 need a walk.
 - Only a walk can prove: the scroll to the active chunk, the fit of the view strip, notices and chunk headers in a narrow panel and the full view, `event.code` of `G` under WebKitGTK, focus rings, and the cost of a page of 100 chunks.
 
 # Evidence: backend of pr-review-guide
@@ -81,3 +81,26 @@ A real `gh` and a real model: the usefulness of the guide, `gh pr view --json ti
 ```
 
 6b: `type_complexity` is allowed in two test modules only, for the result type of the fake command runner. 5: `package.json` comes from FRI-797.
+
+# Evidence: review fixes, round 1 and 2
+
+| Command | Result |
+|---|---|
+| Whole Rust suite | 5456 passed, 0 failed, 8 ignored |
+| `cargo clippy -- -D warnings`, `cargo fmt --check` | clean |
+| `npx tsc --noEmit`, `pnpm build` | clean, built |
+| `npx vitest run` | 453 files, 3593 tests, all passed |
+| scenario-trace | 40 of 40 |
+
+- `a_path_in_the_text_attaches_no_file` failed before the fix (the variable was not set).
+- The reviewer proved with the real CLI, an empty home and a local fake API that the variable alone stops every form. The mark alone missed a mention after four CJK punctuation marks. The mark now follows every `@` that does not come after a letter or a digit.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 5. Deps | WARN | the manifest change comes from the base branch, none here |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | WARN | `clippy::type_complexity` on two test modules, for their tuple fixtures |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PASS | round 1 and 2, findings fixed |
+| 2. Red locks | PASS | 11 locked files, 0 edited by a later change |

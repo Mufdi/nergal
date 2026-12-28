@@ -1218,7 +1218,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>{inGuide ? "section" : "file"}</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
         {!owningSessionId && <Hint keys="o">open session</Hint>}
-        {state === "OPEN" && <Hint keys="m">merge</Hint>}
+        {state === "OPEN" && !draft && <Hint keys="m">merge</Hint>}
       </HintBar>
 
       {/* Footer */}

@@ -142,6 +142,9 @@ export function PrGuide({ prKey, workspaceId, prNumber, entry, running, error, e
         <span className="text-muted-foreground">
           The model read {readInFull(guide)} of {guide.order.length} chunks in full.
         </span>
+        {guide.descriptionCut && (
+          <span className="text-muted-foreground">The description was too long: the model read only its start.</span>
+        )}
       </div>
       {guide.sections.map((section, i) => (
         <GuideSectionView

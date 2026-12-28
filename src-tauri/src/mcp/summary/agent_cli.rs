@@ -119,9 +119,34 @@ pub(super) fn spawn_plan(
     })
 }
 
+/// Invisible and never part of a real path.
+const MENTION_BREAK: char = '\u{2060}';
+
+/// Claude Code attaches the file of an `@path` before the model runs, with no tool call, so
+/// untrusted text could send any local file. The variable set on the child stops that too, but it
+/// is undocumented and a later version may drop it.
+fn break_mentions(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut in_word = false;
+    for c in content.chars() {
+        out.push(c);
+        if c == '@' && !in_word {
+            out.push(MENTION_BREAK);
+        }
+        // Wider than the CLI's own list (white space and some CJK marks), which can grow.
+        in_word = c.is_alphanumeric();
+    }
+    out
+}
+
+fn restore_mentions(answer: &str) -> String {
+    answer.replace(&format!("@{MENTION_BREAK}"), "@")
+}
+
 #[async_trait]
 impl Summarizer for AgentCliBackend {
     async fn summarize(&self, instruction: &str, label: &str, content: &str) -> Result<Summary> {
+        let content = break_mentions(content);
         let prompt = format!("{instruction}\n\n---\n{label}:\n{content}");
         tracing::info!(binary = %self.cmd.binary, "running agent-CLI summarizer");
 
@@ -138,6 +163,7 @@ impl Summarizer for AgentCliBackend {
         let child = cmd
             .args(&plan.args)
             .current_dir(&cwd)
+            .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -192,7 +218,7 @@ impl Summarizer for AgentCliBackend {
             bail!("summarizer agent produced no output");
         }
         Ok(Summary {
-            text,
+            text: restore_mentions(&text),
             // The binary stands in for the model: the headless CLI reports no
             // machine-readable model id.
             model: Some(self.cmd.binary.clone()),

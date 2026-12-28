@@ -15,6 +15,7 @@ export interface GuideResult {
   sections: GuideSection[];
   partly_read: number[];
   not_read: number[];
+  description_cut?: boolean;
 }
 
 export interface ShownSection extends GuideSection {
@@ -31,6 +32,7 @@ export interface Guide {
   order: number[];
   partlyRead: Set<number>;
   notRead: Set<number>;
+  descriptionCut: boolean;
   arrivedAt: number;
 }
 
@@ -74,6 +76,7 @@ export function buildGuide(result: GuideResult, arrivedAt: number): Guide {
     order: sections.flatMap((s) => s.chunks),
     partlyRead: new Set(result.partly_read),
     notRead,
+    descriptionCut: result.description_cut === true,
     arrivedAt,
   };
 }

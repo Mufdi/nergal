@@ -56,6 +56,8 @@ pub struct PrGuide {
     sections: Vec<GuideSection>,
     partly_read: Vec<usize>,
     not_read: Vec<usize>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    description_cut: bool,
 }
 
 pub type PrGuideError = IsolatedError;
@@ -236,6 +238,7 @@ struct ModelInput {
     content: String,
     partly_read: Vec<usize>,
     not_read: Vec<usize>,
+    description_cut: bool,
 }
 
 fn marker(number: usize) -> String {
@@ -340,10 +343,9 @@ fn model_input(pull: &PullRequest, files: &[DiffFile]) -> ModelInput {
         .take(TITLE_MAX_CHARS)
         .collect();
     let description = printable(&pull.description);
-    let mut content = format!(
-        "Title: {title}\n\nDescription:\n{}\n\nChanges:\n",
-        prefix(&description, DESCRIPTION_MAX_BYTES)
-    );
+    let shown = prefix(&description, DESCRIPTION_MAX_BYTES);
+    let description_cut = shown.len() < description.len();
+    let mut content = format!("Title: {title}\n\nDescription:\n{shown}\n\nChanges:\n");
     let listed = listed_files(files);
     let taken = taken_lines(files, &listed);
     let mut partly_read = Vec::new();
@@ -370,6 +372,9 @@ fn model_input(pull: &PullRequest, files: &[DiffFile]) -> ModelInput {
     if files.len() > listed.len() {
         content.push_str(&format!("and {} more files\n", files.len() - listed.len()));
     }
+    if description_cut {
+        content.push_str("The description was cut short.\n");
+    }
     if !partly_read.is_empty() {
         content.push_str(&format!("Chunks cut short: {}\n", ranges(&partly_read)));
     }
@@ -380,6 +385,7 @@ fn model_input(pull: &PullRequest, files: &[DiffFile]) -> ModelInput {
         content,
         partly_read,
         not_read,
+        description_cut,
     }
 }
 
@@ -490,6 +496,7 @@ async fn generate_registered(
         sections,
         partly_read: input.partly_read,
         not_read: input.not_read,
+        description_cut: input.description_cut,
     })
 }
 
@@ -521,3 +528,7 @@ pub async fn cancel_pr_guide(request_id: String) {
 #[allow(clippy::type_complexity)]
 #[path = "pr_guide_tests.rs"]
 mod pr_guide_tests;
+
+#[cfg(test)]
+#[path = "pr_guide_description_tests.rs"]
+mod pr_guide_description_tests;

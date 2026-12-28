@@ -1,6 +1,6 @@
 ## 1. The shared prompt and the diff reader
 
-- [x] 1.1 Extract `isolated.rs` from the merged translation code (plan step 1). Refactor without a new test: the locked tests of FRI-797 stay unchanged and green
+- [x] 1.1 Extract `isolated.rs` from the merged translation code (plan step 1). Refactor without a new test: the locked tests of FRI-797 stay green. Their only change is the second log subscriber that ends a false failure in parallel runs, with the lock renewed
 - [x] 1.2 Test (Red), new `src/components/git/prGuideView.test.tsx` through the viewer: "A changed line that looks like a header shows" (the Guide half passes after 4.2)
 - [x] 1.3 Move the parser to `src/lib/prDiff.ts` and fix it (plan step 2)
 
@@ -53,11 +53,19 @@
 - [x] 7.2 `src/components/git/PrViewer.tsx`: loading and error states inside the body, and `Space` left to a focused button
 - [x] 7.3 `src/components/git/PrGuide.tsx`: notices readable in the light theme, `role="alert"` on a failed run, a click does not center its chunk, no button for a section without chunks
 
-## 8. Verification
+## 8. Review fixes, round 1
 
-- [x] 8.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
-- [x] 8.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
-- [x] 8.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 8.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
-- [ ] 8.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
-- [ ] 8.6 Manual: cancel a run. The `claude` process is gone from the process list
+- [x] 8.1 Test (Red), new `src-tauri/src/mcp/summary/mention_tests.rs`: "A path in the text attaches no file", "Other at signs reach the model unchanged"
+- [x] 8.2 `src-tauri/src/mcp/summary/agent_cli.rs`: attachments disabled in the child, mentions broken in the content and restored in the answer (FRI-832)
+- [x] 8.3 Test, new `src-tauri/src/commands/pr_guide_description_tests.rs` and `src/components/git/prGuideReviewTwo.test.tsx`: "A cut description is named"
+- [x] 8.4 `src-tauri/src/commands/pr_guide.rs` and `src/components/git/PrGuide.tsx`: the note and the notice of a cut description
+- [x] 8.5 `src/components/git/PrViewer.tsx`: the `M` hint hides on a draft
+
+## 9. Verification
+
+- [x] 9.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
+- [x] 9.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
+- [x] 9.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 9.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
+- [ ] 9.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
+- [ ] 9.6 Manual: cancel a run. The `claude` process is gone from the process list

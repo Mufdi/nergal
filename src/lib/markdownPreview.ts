@@ -1,6 +1,7 @@
 import { isAgentInitiated, focusZoneAtom } from "@/stores/shortcuts";
 import { appStore } from "@/stores/jotaiStore";
 import { toggleLivePreview } from "@/stores/livePreview";
+import { FRONTMATTER_PATTERN } from "@/lib/markdown/frontmatter";
 import { activeTabAtom, setTabSubTabAction, tabStateMapAtom, type Tab } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 
@@ -12,6 +13,8 @@ export const PREVIEW_LIMIT = 262_144;
 // characters) the worst log and URL shapes render in 0.9 to 1.9 s with production React in node.
 export const PREVIEW_COST_BUDGET = 2_500_000_000;
 export const FOCUS_FILE_VIEW_EVENT = "nergal:focus-file-view";
+/// Cancelled by the mounted note view that takes the switch.
+export const TOGGLE_NOTE_EDIT_EVENT = "nergal:toggle-note-edit";
 
 export function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
@@ -53,7 +56,7 @@ export function previewRefusal(text: string): string | null {
 }
 
 export function fenceFrontmatter(text: string): string {
-  const match = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??---[ \t]*(?=\r?\n|$)/.exec(text);
+  const match = FRONTMATTER_PATTERN.exec(text);
   if (!match) return text;
   const block = match[1] ?? "";
   // A fence longer than any tilde run inside cannot be closed by the block itself.
@@ -92,6 +95,11 @@ export function toggleMarkdownPreview(): boolean {
     return true;
   }
   const tab = appStore.get(activeTabAtom);
+  if (tab?.type === "obsidiannote") {
+    // An agent never opens an editor over the notes of the user.
+    if (isAgentInitiated()) return false;
+    return !document.dispatchEvent(new CustomEvent(TOGGLE_NOTE_EDIT_EVENT, { cancelable: true }));
+  }
   if (!isMarkdownTab(tab)) return false;
   setMarkdownMode(tab.id, tab.data?.subTab === "preview" ? "source" : "preview");
   return true;

@@ -1,6 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
-import { type EditorSelection, type Extension, type Range, StateEffect } from "@codemirror/state";
+import { type EditorSelection, type Extension, Facet, type Range, StateEffect } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
+import { frontmatterEnd } from "./frontmatter";
 import { addressOf } from "./linkClicks";
 import { bareUrlsIn, wikilinksIn } from "./patterns";
 import { previewTheme } from "./theme";
@@ -42,6 +43,8 @@ const INLINE_STYLES: Record<string, [mark: string, style: string]> = {
   InlineCode: ["CodeMark", "code"],
 };
 
+const skipsFrontmatter = Facet.define<boolean, boolean>({ combine: (values) => values.includes(true) });
+
 const linkMark = (address: string) =>
   Decoration.mark({ class: "cm-lp-link", attributes: { title: `${address}\nCtrl+click to open` } });
 
@@ -52,6 +55,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
   const tree = syntaxTree(state);
   const seenNodes = new Set<string>();
   const seenLinks = new Set<number>();
+  const sourceEnd = state.facet(skipsFrontmatter) ? frontmatterEnd(state) : 0;
 
   const touched = (from: number, to: number) => {
     const start = doc.lineAt(from).from;
@@ -89,6 +93,7 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
       pos = line.to + 1;
       // One huge line can hold thousands of links outside the visible part.
       const shown = (link: { from: number; to: number }) => {
+        if (link.from < sourceEnd) return false;
         if (link.to < visible.from || link.from > visible.to || seenLinks.has(link.from)) return false;
         seenLinks.add(link.from);
         return true;
@@ -114,6 +119,8 @@ function decorate(view: EditorView, selection: EditorSelection): DecorationSet {
       enter: (ref) => {
         const { name, from, to } = ref;
         if (name === "Document") return;
+        // A node that reaches past the block still has children to decorate after it.
+        if (from < sourceEnd) return to <= sourceEnd ? false : undefined;
         if (name === "InlineCode" || name === "FencedCode" || name === "CodeBlock" || /^(HTML|Comment)/.test(name)) {
           dropCovered(from, to);
         }
@@ -264,6 +271,11 @@ const livePreviewPlugin = ViewPlugin.fromClass(
   },
 );
 
-export function livePreview(): Extension {
-  return [livePreviewPlugin, previewTheme];
+export interface LivePreviewOptions {
+  /// Shows a frontmatter block at the start as source.
+  frontmatter?: boolean;
+}
+
+export function livePreview({ frontmatter = false }: LivePreviewOptions = {}): Extension {
+  return [livePreviewPlugin, previewTheme, skipsFrontmatter.of(frontmatter)];
 }

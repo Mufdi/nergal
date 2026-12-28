@@ -107,4 +107,4 @@
 - [x] 14.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [ ] 14.3 Walk in an isolated profile with its own scratchpad folder, never the notes of the user: type `## TEXT`, move through each construct, and change the file from a terminal with and without unsaved text
 - [ ] 14.4 Walk in WebKitGTK, which the tests do not cover: accents and `ñ` inside bold and in a heading, a drag selection over hidden symbols, up and down through headings, `leader Shift+M` and the button with the focus kept and no drag of the panel, the tooltip of a link, and both themes
-- [ ] 14.5 `/frontend-review` on the panel
+- [x] 14.5 `/frontend-review` on the panel

@@ -72,14 +72,14 @@ Order: name, Translate, live preview button (only while editing), Edit, Pin, Ope
 - `src/lib/fileWork.ts:15-19` holds one note slot. A second registration replaces the first.
 - The window close asks each store for pending work: `src/App.tsx:145-146`. The cap of the flush is 5 s, over the 2 s of the save.
 - A recovery copy with an unknown session id keeps the path as given: `src-tauri/src/recovery.rs:40-43`.
-- `ScratchpadEditor` builds its view in one effect with highlight and mode compartments, and applies store text in the same step as the store: `src/components/scratchpad/ScratchpadEditor.tsx:84-157`. It always takes the focus at mount: line 138 there.
+- `ScratchpadEditor` builds its view in one effect with highlight and mode compartments, and applies store text in the same step as the store: `src/components/editor/useMarkdownEditor.ts:95-156` (moved there from `ScratchpadEditor` by this change). The scratchpad always takes the focus at mount: `src/components/scratchpad/ScratchpadEditor.tsx:58`.
 - `invisible` does not take the focus away: `src/components/editor/CodeEditor.tsx:120-124`.
 - Panel text scale needs a new measure in CodeMirror: `src/components/editor/textScaleMeasure.ts:8-11`.
 - `Ctrl+S` outside an editor arrives as the event `nergal:save-file`: `src/stores/shortcuts.ts:706-707`.
 - The bare `P` and `O` keys already ignore the editor: `src/components/obsidian/ObsidianNoteView.tsx:52-61`.
 - Only the active tab is mounted, keyed by its id: `src/components/layout/RightPanel.tsx:516-520`. Tab state is not saved across a restart.
 - `toggleMarkdownPreview` tests the scratchpad first, then file tabs: `src/lib/markdownPreview.ts:88-98`. The answer to an agent depends on `isMarkdownTab` alone: `src/lib/ctl/uiAction.ts:23-24`. Both stay true for an agent when the new branch asks `isAgentInitiated()`.
-- The highlighter styles a frontmatter as a heading by itself, in both modes: the last two lines parse as a setext heading, and `src/lib/codemirrorHighlight.ts:78` makes them bold. It sits outside `livePreview()`: `src/components/scratchpad/ScratchpadEditor.tsx:118-120`.
+- The highlighter styles a frontmatter as a heading by itself, in both modes: the last two lines parse as a setext heading, and `src/lib/codemirrorHighlight.ts:78` makes them bold. It sits outside `livePreview()`: `src/components/editor/useMarkdownEditor.ts:117-118`.
 - `livePreview()` takes no option today: `src/lib/livePreview/decorations.ts:263`. All nodes pass one `enter`: `src/lib/livePreview/decorations.ts:107-112`. Wikilinks and addresses come from the text, before the tree: `src/lib/livePreview/decorations.ts:87-95`.
 - The frontmatter pattern is in `src/lib/markdownPreview.ts:56`. The parallel change moves it to `src/lib/markdown/frontmatter.ts` as `FRONTMATTER_PATTERN`. Use that name and place.
 - `Ctrl+click` on a wikilink of an editor opens Obsidian: `src/components/scratchpad/obsidianWikilinkExtension.ts:14-17`.

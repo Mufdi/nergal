@@ -180,7 +180,9 @@ part of the nergal/agent dispute this switch arbitrates:
   On Wayland the grab may not fire, so the pill, the chip and `leader k` are the
   guaranteed paths.
 - **Markdown preview**: `leader shift+m` (`toggle-markdown-preview`) switches the
-  active markdown file tab between Source and Preview. It does nothing on other
+  active markdown file tab between Source and Preview, and a vault note tab
+  between its reading view and its editor (a read-only note says why instead; an
+  agent never opens the editor). It does nothing on other
   tabs. While the keyboard focus is in the scratchpad panel, it switches the
   scratchpad between live preview and source instead. One chord for both directions: `Shift+←/→`, the chip pattern, selects
   text in the editor.

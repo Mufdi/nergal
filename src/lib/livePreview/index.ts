@@ -1,7 +1,8 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 
-export { livePreview } from "./decorations";
+export { livePreview, type LivePreviewOptions } from "./decorations";
+export { frontmatterSource } from "./frontmatter";
 export { markdownLinkClicks, type MarkdownLinkOpeners } from "./linkClicks";
 
 export function previewMarkdown(): Extension {

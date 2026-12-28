@@ -8,14 +8,14 @@ export interface FileWork {
   clearExitMarks: () => void;
 }
 
-/// The scratchpad's share of the exit flush, registered the same way.
+/// A note store's share of the exit flush, registered the same way.
 export type NoteWork = Pick<FileWork, "flushForExit" | "clearExitMarks">;
 
 let registered: FileWork | null = null;
-let noteWork: NoteWork | null = null;
+const noteWork: NoteWork[] = [];
 
 export function registerNoteWork(work: NoteWork): void {
-  noteWork = work;
+  noteWork.push(work);
 }
 
 export function registerFileWork(work: FileWork): void {
@@ -24,9 +24,9 @@ export function registerFileWork(work: FileWork): void {
 
 export function flushFilesForExit(): Promise<void> | null {
   const files = registered?.flushForExit() ?? null;
-  const notes = noteWork?.flushForExit() ?? null;
-  if (files && notes) return Promise.all([files, notes]).then(() => {});
-  return files ?? notes;
+  const work = [files, ...noteWork.map((note) => note.flushForExit())].filter((flush) => flush !== null);
+  if (work.length === 0) return null;
+  return work.length === 1 ? work[0] : Promise.all(work).then(() => {});
 }
 
 export function copyFilesBeforePrune(sessionIds: string[]): Promise<void> | null {
@@ -39,5 +39,5 @@ export function saveSessionFiles(sessionId: string): Promise<void> | null {
 
 export function clearFileExitMarks(): void {
   registered?.clearExitMarks();
-  noteWork?.clearExitMarks();
+  for (const note of noteWork) note.clearExitMarks();
 }

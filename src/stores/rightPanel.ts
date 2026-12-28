@@ -337,8 +337,21 @@ export const setTabPathAction = atom(null, (get, set, params: { tabId: string; p
     const state = prev[sessionId] ?? defaultTabState;
     const tabs = state.tabs.map((t) =>
       t.id === params.tabId
-        ? { ...t, data: { ...(t.data ?? {}), path: params.path } }
+        ? { ...t, data: { ...(t.data ?? {}), path: params.path, editing: undefined } }
         : t,
+    );
+    return { ...prev, [sessionId]: { ...state, tabs } };
+  });
+});
+
+/// `editing` is the key of the document whose editor the tab shows, `null` for the reading view.
+export const setTabEditingAction = atom(null, (get, set, params: { tabId: string; editing: string | null }) => {
+  const sessionId = get(activeSessionIdAtom);
+  if (!sessionId) return;
+  set(tabStateMapAtom, (prev) => {
+    const state = prev[sessionId] ?? defaultTabState;
+    const tabs = state.tabs.map((t) =>
+      t.id === params.tabId ? { ...t, data: { ...t.data, editing: params.editing ?? undefined } } : t,
     );
     return { ...prev, [sessionId]: { ...state, tabs } };
   });
@@ -369,8 +382,9 @@ export const reopenTabAction = atom(null, (get, set): Tab | null => {
   if (at < 0) return null;
 
   const closed = stack[at];
-  const { subTab, ...fileData } = closed.data ?? {};
-  const tab = { ...closed, data: closed.type === "file" ? fileData : closed.data, dirty: false };
+  const { editing, ...data } = closed.data ?? {};
+  const { subTab, ...fileData } = data;
+  const tab = { ...closed, data: closed.type === "file" ? fileData : closed.data && data, dirty: false };
   set(closedTabsStackAtom, stack.filter((_, i) => i !== at));
   set(tabStateMapAtom, (prev) => {
     const state = prev[sessionId] ?? defaultTabState;

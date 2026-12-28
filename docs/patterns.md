@@ -89,7 +89,7 @@ Surfaces slot: integrations (ClickUp `leader c`, Linear `leader l`, browser
 lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 (`leader s` scratchpad, `leader o` ports, `leader k` stop the browser agent, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
-`leader g` focus the worktree-request popup, `leader shift+m` switch a markdown file tab between Source and Preview, or the scratchpad between live preview and source while the focus is in it), and session panes
+`leader g` focus the worktree-request popup, `leader shift+m` switch a markdown file tab between Source and Preview, a vault note between reading and editing, or the scratchpad between live preview and source while the focus is in it), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
 tab in a new pane, `leader u` close the focused pane, which is also how a pane
 session goes back to a tab).
@@ -444,6 +444,12 @@ Contract:
   truncated text it's just the full value.
 - Native `title` is reserved ONLY for non-hover a11y labels (e.g. an `<iframe
   title>` accessibility name) — never as a visible hover tooltip.
+
+**Exception: text inside a CodeMirror editor.** A live preview link carries its
+address in `title`, because a decoration cannot hold a React tooltip.
+
+**Tab inside an editor indents.** To reach the buttons of a save notice with the
+keyboard, press `Ctrl+M` (CodeMirror's tab focus mode), then `Shift+Tab`.
 
 ## 7. Nested popups own Escape
 

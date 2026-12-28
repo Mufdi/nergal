@@ -2,20 +2,36 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ExternalLink, Pin, PinOff } from "lucide-react";
 import { activeWorkspaceAtom, activeSessionIdAtom } from "@/stores/workspace";
-import { ProgressBar } from "@/components/ui/ProgressBar";
+import { EditToggle } from "@/components/editor/EditToggle";
+import { LivePreviewToggle } from "@/components/editor/LivePreviewToggle";
+import { SavedDocView } from "@/components/editor/SavedDocView";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { activeSessionPinnedNotesAtom, pinNoteAtom, unpinNoteAtom } from "@/stores/pinnedNotes";
-import { setTabPathAction } from "@/stores/rightPanel";
+import { activeTabStateAtom, setTabEditingAction, setTabPathAction } from "@/stores/rightPanel";
+import { livePreviewAtom, toggleLivePreview } from "@/stores/livePreview";
+import { attachVaultDoc, vaultDocKey, type DocViewState } from "@/stores/savedDocs";
+import { holdNoteOffers, noteName } from "@/stores/obsidian";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { toastsAtom } from "@/stores/toast";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { openInObsidian } from "@/lib/obsidian";
 import { openObsidianHref } from "@/lib/markdown/obsidianMarkdown";
+import { diskContent, isPending, loadText } from "@/lib/fileAutosaveRules";
+import { TOGGLE_NOTE_EDIT_EVENT } from "@/lib/markdownPreview";
 import { invoke } from "@/lib/tauri";
 
-function noteName(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  return base.replace(/\.md$/i, "");
+const ISSUE_NOTE = /(^|[\\/])Linear[\\/]FRI-\d+\.md$/;
+
+function readOnlyReason(path: string, { record, loadError, gone }: DocViewState): string | null {
+  // Unsaved text always keeps its editor.
+  if (record && isPending(record)) return null;
+  if (gone) return "This note no longer exists.";
+  if (!record) return loadError === null ? null : "This note could not be read.";
+  if (!path.endsWith(".md")) return "Only Markdown notes can be edited.";
+  if (ISSUE_NOTE.test(path)) return "Issue notes are edited in the Linear panel.";
+  // A save writes one line ending everywhere, which would rewrite lines the user did not edit.
+  if (diskContent(loadText(record.disk)) !== record.disk) return "This note mixes line endings. Edit it in Obsidian.";
+  return null;
 }
 
 /// Pull the `file` param out of an `obsidian://open?...&file=…` href.
@@ -28,11 +44,25 @@ function wikilinkTarget(href: string): string | null {
   }
 }
 
-/// Reading view for a single vault note, rendered inside an `obsidiannote`
-/// document tab. Wikilinks navigate by swapping the tab's own path (stays in
-/// the same tab), Ctrl/Cmd+click opens Obsidian.
+/// A single vault note inside an `obsidiannote` document tab: a reading view and an editor.
+/// Wikilinks navigate by swapping the tab's own path (stays in the same tab), Ctrl/Cmd+click
+/// opens Obsidian.
 export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string }) {
-  const workspace = useAtomValue(activeWorkspaceAtom);
+  const workspaceId = useAtomValue(activeWorkspaceAtom)?.id;
+  if (!workspaceId) return null;
+  const docKey = vaultDocKey(workspaceId, path);
+  // One view per document: its editor, history and cursor never pass to another one.
+  return <NoteDocument key={docKey} docKey={docKey} workspaceId={workspaceId} tabId={tabId} path={path} />;
+}
+
+interface NoteDocumentProps {
+  docKey: string;
+  workspaceId: string;
+  tabId: string;
+  path: string;
+}
+
+function NoteDocument({ docKey, workspaceId, tabId, path }: NoteDocumentProps) {
   const sessionId = useAtomValue(activeSessionIdAtom);
   const pinned = useAtomValue(activeSessionPinnedNotesAtom);
   const pinNote = useSetAtom(pinNoteAtom);
@@ -41,10 +71,33 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
   const setToasts = useSetAtom(toastsAtom);
   const focusZone = useAtomValue(focusZoneAtom);
 
-  const [body, setBody] = useState("");
-  const [loading, setLoading] = useState(true);
+  const setTabEditing = useSetAtom(setTabEditingAction);
+  const live = useAtomValue(livePreviewAtom);
+  const editing = useAtomValue(activeTabStateAtom).tabs.find((t) => t.id === tabId)?.data?.editing === docKey;
+
+  const [switched, setSwitched] = useState(0);
+  const stateRef = useRef<DocViewState>({ record: null, loadError: null, gone: false });
   const rootRef = useRef<HTMLDivElement>(null);
   const isPinned = pinned.includes(path);
+
+  const toggleEditing = useCallback(() => {
+    setTabEditing({ tabId, editing: editing ? null : docKey });
+    setSwitched((n) => n + 1);
+  }, [setTabEditing, tabId, editing, docKey]);
+
+  const closeEditor = useCallback(() => setTabEditing({ tabId, editing: null }), [setTabEditing, tabId]);
+
+  useEffect(() => {
+    function onToggle(event: Event) {
+      event.preventDefault();
+      const state = stateRef.current;
+      const reason = readOnlyReason(path, state);
+      if (reason !== null) setToasts({ message: reason, type: "info" });
+      else if (state.record) toggleEditing();
+    }
+    document.addEventListener(TOGGLE_NOTE_EDIT_EVENT, onToggle);
+    return () => document.removeEventListener(TOGGLE_NOTE_EDIT_EVENT, onToggle);
+  }, [path, toggleEditing, setToasts]);
 
   // Contextual single-key verbs (`p` pin/unpin, `o` open in Obsidian), like the
   // conflict panel's o/t/b letters — only while the panel holds focus, never
@@ -53,7 +106,13 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
     function onKey(e: KeyboardEvent) {
       if (focusZone !== "panel") return;
       const target = e.target as HTMLElement | null;
-      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.closest(".cm-editor")) {
+      // The body of the note is focused only after it closed by itself, while the user was typing.
+      if (
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.hasAttribute("data-saved-doc") ||
+        target?.closest(".cm-editor")
+      ) {
         return;
       }
       const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
@@ -64,31 +123,17 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
         else pinNote({ sessionId, path });
       } else if (e.code === "KeyO" && bare) {
         e.preventDefault();
-        if (!workspace) return;
-        openInObsidian(workspace.id, path).catch((err) =>
+        openInObsidian(workspaceId, path).catch((err) =>
           setToasts({ message: "Open in Obsidian failed", description: String(err), type: "error" }),
         );
       }
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [focusZone, sessionId, isPinned, path, pinNote, unpinNote, workspace, setToasts]);
-
-  useEffect(() => {
-    if (!workspace) return;
-    setLoading(true);
-    invoke<string>("read_vault_note", { workspaceId: workspace.id, path })
-      .then(setBody)
-      .catch((err) => {
-        setBody("");
-        setToasts({ message: "Read note failed", description: String(err), type: "error" });
-      })
-      .finally(() => setLoading(false));
-  }, [workspace, path, setToasts]);
+  }, [focusZone, sessionId, isPinned, path, pinNote, unpinNote, workspaceId, setToasts]);
 
   const onWikilinkNavigate = useCallback(
     async (href: string) => {
-      if (!workspace) return;
       const name = wikilinkTarget(href);
       if (!name) {
         openObsidianHref(href);
@@ -96,11 +141,11 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
       }
       try {
         const resolved = await invoke<string | null>("resolve_vault_note", {
-          workspaceId: workspace.id,
+          workspaceId,
           name,
         });
         if (resolved) {
-          // The loader replaces the focused link, which would drop the focus out of the panel.
+          // The next note replaces the focused link, which would drop the focus out of the panel.
           const root = rootRef.current;
           if (resolved !== path && root?.contains(document.activeElement)) {
             root.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
@@ -111,63 +156,70 @@ export function ObsidianNoteView({ tabId, path }: { tabId: string; path: string 
         openObsidianHref(href);
       }
     },
-    [workspace, tabId, path, setTabPath],
+    [workspaceId, tabId, path, setTabPath],
   );
 
   return (
     <div ref={rootRef} className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
-          {noteName(path)}
-        </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={() =>
-                  sessionId &&
-                  (isPinned ? unpinNote({ sessionId, path }) : pinNote({ sessionId, path }))
-                }
-                disabled={!sessionId}
-                className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
-              />
-            }
-          >
-            {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">{isPinned ? "Unpin from session (P)" : "Pin to session (P)"}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={() =>
-                  workspace &&
-                  openInObsidian(workspace.id, path).catch((err) =>
-                    setToasts({ message: "Open in Obsidian failed", description: String(err), type: "error" }),
-                  )
-                }
-                className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
-              />
-            }
-          >
-            <ExternalLink size={13} />
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
-        </Tooltip>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-6 py-6">
-            <ProgressBar className="max-w-32" />
-            <span className="text-xs text-muted-foreground">Loading…</span>
-          </div>
-        ) : (
-          <MarkdownView content={body} onWikilinkNavigate={onWikilinkNavigate} />
-        )}
-      </div>
+      <SavedDocView
+        docKey={docKey}
+        attach={(listener) => attachVaultDoc(workspaceId, path, listener)}
+        editing={editing}
+        readOnlyReason={(state) => readOnlyReason(path, state)}
+        onEditorRefused={closeEditor}
+        switched={switched}
+        holdWhileEditing={() => holdNoteOffers(path)}
+        header={(state) => {
+          stateRef.current = state;
+          return (
+            <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground/80">
+                {noteName(path)}
+              </span>
+              {editing && <LivePreviewToggle live={live} onToggle={toggleLivePreview} shortcut={false} />}
+              <EditToggle editing={editing} readOnlyReason={readOnlyReason(path, state)} onToggle={toggleEditing} />
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sessionId &&
+                        (isPinned ? unpinNote({ sessionId, path }) : pinNote({ sessionId, path }))
+                      }
+                      disabled={!sessionId}
+                      className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                    />
+                  }
+                >
+                  {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-[10px]">{isPinned ? "Unpin from session (P)" : "Pin to session (P)"}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openInObsidian(workspaceId, path).catch((err) =>
+                          setToasts({ message: "Open in Obsidian failed", description: String(err), type: "error" }),
+                        )
+                      }
+                      className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    />
+                  }
+                >
+                  <ExternalLink size={13} />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
+              </Tooltip>
+            </div>
+          );
+        }}
+      >
+        {(text) => <MarkdownView content={text} onWikilinkNavigate={onWikilinkNavigate} />}
+      </SavedDocView>
     </div>
   );
 }

@@ -48,5 +48,5 @@
 
 - [x] 7.1 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check && cd .. && npx tsc --noEmit`
 - [x] 7.2 `npx vitest run` and `pnpm build`; the existing artifacts tests stay unchanged and green
-- [ ] 7.3 Walk: publish a page, run `/clear`, and see it under `Earlier in this session` with its preview. Open the panel first only after `/clear`, to cover the hook wiring
-- [ ] 7.4 Walk: `All account artifacts` opens the gallery in the external browser and the prompt stays untouched
+- [x] 7.3 Walk: publish a page, run `/clear`, and see it under `Earlier in this session` with its preview. Open the panel first only after `/clear`, to cover the hook wiring
+- [x] 7.4 Walk: `All account artifacts` opens the gallery in the external browser and the prompt stays untouched

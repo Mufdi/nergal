@@ -10,6 +10,7 @@
 
 mod agent_cli;
 mod api_key;
+pub mod isolated;
 pub mod runner;
 mod secret;
 pub mod thread;

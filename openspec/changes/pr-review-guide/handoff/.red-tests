@@ -3,6 +3,6 @@ fd77c87b0a9b510cc538112b51011866abc32f78  src/components/git/prGuideViewKeys.tes
 bde336b7c677f679d957bee9e62070a2cca9bb66  src/components/git/prGuideViewRuns.test.tsx
 c0da7c330b2f8c6668c40595b263d91dc0af9e9f  src/test/prGuideWorld.tsx
 69c1d4163e6574ffc875d279a898378d8ebf899f  src/test/prGuideTauri.ts
-6fad070eb05087dd92ae5a6f21441ff0dc69c30e  src-tauri/src/commands/pr_guide_tests.rs
+9db8b8a237abe867af04fed21d73adbcb5199531  src-tauri/src/commands/pr_guide_tests.rs
 29d93075406e851db80b62e7a34182559bdc555b  src-tauri/src/commands/ship_pr_list_tests.rs
 1704cffcd4534f059e51d06efe4fe153dde9da06  src/components/git/prGuideReview.test.tsx

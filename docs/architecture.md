@@ -51,6 +51,9 @@ src-tauri/src/                    # Rust backend
 ├── main.rs        # CLI entry (clap)
 ├── lib.rs         # Tauri builder + setup
 ├── commands.rs    # ~110 invoke handlers
+│                  # commands/pr_guide.rs: the PR review guide (reads with gh, bounds the model input)
+├── mcp/summary/   # AI summaries; isolated.rs: one tool-free prompt over untrusted text, with consent,
+│                  # shared by markdown translation and the PR guide
 ├── pty.rs · worktree.rs · db.rs · config.rs · setup.rs · models.rs
 ├── plan_state.rs  # FIFO state for blocking hooks
 ├── hooks/         # cli.rs, server.rs, events.rs, state.rs

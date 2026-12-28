@@ -326,6 +326,14 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ("list_branches", Coverage::Covered("git.branches")),
     ("list_prs", Coverage::Covered("pr.list")),
     ("get_pr_diff", Coverage::Covered("pr.diff")),
+    (
+        "generate_pr_guide",
+        Coverage::NotAgentFacing("the user's click spends their quota"),
+    ),
+    (
+        "cancel_pr_guide",
+        Coverage::NotAgentFacing("the user's click spends their quota"),
+    ),
     ("get_pr_checks", Coverage::Covered("pr.checks")),
     ("gh_pr_merge", Coverage::Covered("pr.merge")),
     ("merge_session", Coverage::Covered("git.merge")),

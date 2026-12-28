@@ -4,28 +4,24 @@
 //! request. Passages and answers are never logged or stored.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::Mutex;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use dashmap::DashMap;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager};
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::Semaphore;
 
+use super::isolated::{self, AppEnv, IsolatedEnv, error, failed};
 use crate::agents::HeadlessPrintCommand;
-use crate::agents::state::AgentRuntimeState;
-use crate::config::{Config, SummaryBackend, SummaryConfig};
+use crate::config::{Config, SummaryConfig};
 use crate::db::SharedDb;
+
+pub use super::isolated::IsolatedError as TranslateError;
 
 const DEFAULT_LANGUAGE: &str = "Spanish";
 const LANGUAGE_MAX_CHARS: usize = 40;
 pub const BAD_LANGUAGE: &str = "Use letters, spaces, hyphens and parentheses, up to 40 characters.";
-/// The prompt is one argv item, which Linux limits to 131,072 bytes.
-const INPUT_MAX_BYTES: usize = 100_000;
-const WAIT_LIMIT: Duration = Duration::from_secs(120);
-const ERROR_MAX_CHARS: usize = 200;
 const PASSAGES_LABEL: &str = "PASSAGES";
 
 #[async_trait]
@@ -48,60 +44,9 @@ pub trait TranslateEnv: Send + Sync {
     ) -> Result<String>;
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TranslateError {
-    pub code: &'static str,
-    pub message: String,
-}
-
-fn error(code: &'static str) -> TranslateError {
-    TranslateError {
-        code,
-        message: String::new(),
-    }
-}
-
-fn failed(message: &str) -> TranslateError {
-    TranslateError {
-        code: "failed",
-        message: message.chars().take(ERROR_MAX_CHARS).collect(),
-    }
-}
-
-fn running() -> &'static DashMap<String, Arc<Notify>> {
-    static M: OnceLock<DashMap<String, Arc<Notify>>> = OnceLock::new();
-    M.get_or_init(DashMap::new)
-}
-
-/// Makes a request cancellable for as long as it lives.
-struct Registration {
-    id: String,
-    cancel: Arc<Notify>,
-}
-
-impl Registration {
-    fn new(id: &str) -> Self {
-        let cancel = Arc::new(Notify::new());
-        running().insert(id.to_string(), cancel.clone());
-        Self {
-            id: id.to_string(),
-            cancel,
-        }
-    }
-}
-
-impl Drop for Registration {
-    fn drop(&mut self) {
-        running().remove_if(&self.id, |_, cancel| Arc::ptr_eq(cancel, &self.cancel));
-    }
-}
-
 #[tauri::command]
 pub async fn cancel_translation(request_id: String) {
-    if let Some(cancel) = running().get(&request_id) {
-        // Stores a permit, so a cancel that arrives before the wait is not lost.
-        cancel.notify_one();
-    }
+    isolated::cancel(&request_id);
 }
 
 pub fn valid_language(language: &str) -> bool {
@@ -149,11 +94,7 @@ fn numbered_object(passages: &[String]) -> String {
 }
 
 fn parse_answer(reply: &str, count: usize) -> Option<Vec<Option<String>>> {
-    let mut body = reply.trim();
-    if let Some(fenced) = body.strip_prefix("```") {
-        body = fenced.split_once('\n')?.1.trim_end().strip_suffix("```")?;
-    }
-    let object: Map<String, Value> = serde_json::from_str(body.trim()).ok()?;
+    let object: Map<String, Value> = serde_json::from_str(isolated::unfence(reply)?).ok()?;
     Some(
         (1..=count)
             .map(|i| {
@@ -166,62 +107,43 @@ fn parse_answer(reply: &str, count: usize) -> Option<Vec<Option<String>>> {
     )
 }
 
-/// The same rule as the flags of `spawn_plan`: only this file name is started with no tools.
-fn is_tool_free(command: &HeadlessPrintCommand) -> bool {
-    std::path::Path::new(&command.binary)
-        .file_name()
-        .and_then(|name| name.to_str())
-        == Some("claude")
+struct Adapter<'a> {
+    env: &'a dyn TranslateEnv,
+    session_id: &'a str,
 }
 
-/// What one passed check allows: the settings to call with and the default agent's command.
-struct Grant {
-    cfg: Config,
-    agent_cmd: Option<HeadlessPrintCommand>,
-}
+#[async_trait]
+impl IsolatedEnv for Adapter<'_> {
+    async fn refresh(&self) {
+        self.env.refresh(self.session_id).await;
+    }
 
-/// Every consent check, against the state of this moment.
-async fn authorize(
-    env: &dyn TranslateEnv,
-    registration: &Registration,
-    session_id: &str,
-) -> Result<Grant, TranslateError> {
-    tokio::select! {
-        biased;
-        () = registration.cancel.notified() => return Err(error("cancelled")),
-        () = env.refresh(session_id) => {}
+    fn config(&self) -> Config {
+        self.env.config()
     }
-    let cfg = env.config();
-    let project = env
-        .session_project(session_id)
-        .ok_or_else(|| error("no_session"))?;
-    if cfg.summary.backend == SummaryBackend::Off {
-        return Err(error("off"));
+
+    fn default_agent_command(&self, cfg: &Config) -> Option<HeadlessPrintCommand> {
+        self.env.default_agent_command(cfg)
     }
-    let mut agent_cmd = None;
-    match cfg.effective_summary_backend(&project) {
-        SummaryBackend::Off => return Err(error("project_off")),
-        SummaryBackend::AgentCli => {
-            let default = env.default_agent_command(&cfg);
-            let command = super::resolve_agent_command(&cfg.summary, default.clone());
-            if !command.as_ref().is_some_and(is_tool_free) {
-                return Err(error("needs_tool_free"));
-            }
-            agent_cmd = default;
-        }
-        SummaryBackend::ApiKey => {
-            let set =
-                |field: &Option<String>| field.as_deref().is_some_and(|v| !v.trim().is_empty());
-            if !set(&cfg.summary.api_base_url) || !set(&cfg.summary.api_model) {
-                return Err(error("not_configured"));
-            }
-            let key = env.api_key().map_err(|e| failed(&format!("{e:#}")))?;
-            if key.is_none_or(|key| key.is_empty()) {
-                return Err(error("not_configured"));
-            }
-        }
+
+    fn api_key(&self) -> Result<Option<String>> {
+        self.env.api_key()
     }
-    Ok(Grant { cfg, agent_cmd })
+
+    fn slots(&self) -> &Semaphore {
+        self.env.slots()
+    }
+
+    async fn call(
+        &self,
+        cfg: &SummaryConfig,
+        agent_cmd: Option<HeadlessPrintCommand>,
+        instruction: &str,
+        _label: &str,
+        content: &str,
+    ) -> Result<String> {
+        self.env.call(cfg, agent_cmd, instruction, content).await
+    }
 }
 
 pub async fn translate_with(
@@ -231,117 +153,94 @@ pub async fn translate_with(
     language: &str,
     passages: &[String],
 ) -> Result<Vec<Option<String>>, TranslateError> {
-    let registration = Registration::new(request_id);
-    translate_registered(env, &registration, session_id, language, passages)
+    let guard = isolated::begin(request_id);
+    translate_registered(env, &guard, session_id, language, passages)
         .await
         .inspect_err(|e| tracing::warn!(code = e.code, "translation request refused or failed"))
 }
 
 async fn translate_registered(
     env: &dyn TranslateEnv,
-    registration: &Registration,
+    guard: &isolated::Guard,
     session_id: &str,
     language: &str,
     passages: &[String],
 ) -> Result<Vec<Option<String>>, TranslateError> {
     let text = numbered_object(passages);
-    if text.len() > INPUT_MAX_BYTES {
+    if text.len() > isolated::INPUT_MAX_BYTES {
         return Err(failed("Too much text for one request."));
     }
     if language.trim().is_empty() || !valid_language(language) {
         return Err(error("bad_language"));
     }
+    let adapter = Adapter { env, session_id };
+    let project = || {
+        env.session_project(session_id)
+            .ok_or_else(|| error("no_session"))
+    };
     // Refuses at once, without waiting for a slot.
-    authorize(env, registration, session_id).await?;
-    let _slot = tokio::select! {
-        biased;
-        () = registration.cancel.notified() => return Err(error("cancelled")),
-        slot = tokio::time::timeout(WAIT_LIMIT, env.slots().acquire()) => match slot {
-            Ok(Ok(slot)) => slot,
-            _ => return Err(error("busy")),
-        },
-    };
-    // The wait can be long, and the user may have withdrawn consent or moved the model since.
-    let grant = authorize(env, registration, session_id).await?;
-    let instruction = instruction(language);
-    // The timer goes before the call, so the inner limit of the CLI never decides the message.
-    let reply = tokio::select! {
-        biased;
-        () = registration.cancel.notified() => return Err(error("cancelled")),
-        () = tokio::time::sleep(WAIT_LIMIT) => return Err(error("timeout")),
-        reply = env.call(&grant.cfg.summary, grant.agent_cmd, &instruction, &text) => {
-            reply.map_err(|e| failed(&format!("{e:#}")))?
-        }
-    };
+    isolated::check(&adapter, guard, &project).await?;
+    let reply = isolated::run_isolated_prompt(
+        &adapter,
+        guard,
+        &project,
+        &instruction(language),
+        PASSAGES_LABEL,
+        &text,
+    )
+    .await?;
     parse_answer(&reply, passages.len()).ok_or_else(|| error("bad_answer"))
 }
 
-/// One read of disk, database and keyring, taken off the async threads.
-#[derive(Default)]
-struct Snapshot {
-    cfg: Config,
-    project: Option<PathBuf>,
-    key: Option<Result<Option<String>>>,
-}
-
-impl Snapshot {
-    fn load(app: &AppHandle, session_id: &str) -> Self {
-        let cfg = Config::load_read_only();
-        let project = app.try_state::<SharedDb>().and_then(|db| {
-            let workspaces = db.lock().ok()?.get_workspaces().ok()?;
-            workspaces
-                .into_iter()
-                .find(|w| w.sessions.iter().any(|s| s.id == session_id))
-                .map(|w| w.repo_path)
-        });
-        let key = (cfg.summary.backend == SummaryBackend::ApiKey).then(super::load_api_key);
-        Self { cfg, project, key }
-    }
+fn workspace_of(app: &AppHandle, session_id: &str) -> Option<PathBuf> {
+    let db = app.try_state::<SharedDb>()?;
+    let workspaces = db.lock().ok()?.get_workspaces().ok()?;
+    workspaces
+        .into_iter()
+        .find(|w| w.sessions.iter().any(|s| s.id == session_id))
+        .map(|w| w.repo_path)
 }
 
 struct AppTranslateEnv {
-    app: AppHandle,
-    last: Mutex<Snapshot>,
+    shared: AppEnv,
+    project: Mutex<Option<PathBuf>>,
 }
 
 impl AppTranslateEnv {
-    /// The default has summaries off, so a snapshot that cannot be read refuses.
-    fn last(&self) -> std::sync::MutexGuard<'_, Snapshot> {
-        self.last.lock().unwrap_or_else(|e| e.into_inner())
+    fn project(&self) -> std::sync::MutexGuard<'_, Option<PathBuf>> {
+        self.project.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
 #[async_trait]
 impl TranslateEnv for AppTranslateEnv {
     async fn refresh(&self, session_id: &str) {
-        let app = self.app.clone();
         let session = session_id.to_string();
-        let next = tokio::task::spawn_blocking(move || Snapshot::load(&app, &session)).await;
-        *self.last() = next.unwrap_or_default();
+        let project = self
+            .shared
+            .reload(move |app| workspace_of(app, &session))
+            .await;
+        *self.project() = project;
     }
 
     fn config(&self) -> Config {
-        self.last().cfg.clone()
+        self.shared.config()
     }
 
     fn session_project(&self, _session_id: &str) -> Option<PathBuf> {
-        self.last().project.clone()
+        self.project().clone()
     }
 
     fn default_agent_command(&self, cfg: &Config) -> Option<HeadlessPrintCommand> {
-        self.app
-            .try_state::<AgentRuntimeState>()
-            .and_then(|agents| {
-                agents.headless_print_command(cfg.default_agent.as_deref().unwrap_or("claude-code"))
-            })
+        self.shared.default_agent_command(cfg)
     }
 
     fn api_key(&self) -> Result<Option<String>> {
-        self.last().key.take().unwrap_or(Ok(None))
+        self.shared.api_key()
     }
 
     fn slots(&self) -> &Semaphore {
-        super::runner::gen_semaphore()
+        self.shared.slots()
     }
 
     async fn call(
@@ -351,16 +250,9 @@ impl TranslateEnv for AppTranslateEnv {
         instruction: &str,
         text: &str,
     ) -> Result<String> {
-        let summary = super::summarize_text(
-            cfg.backend,
-            cfg,
-            agent_cmd,
-            instruction,
-            PASSAGES_LABEL,
-            text,
-        )
-        .await?;
-        Ok(summary.text)
+        self.shared
+            .call(cfg, agent_cmd, instruction, PASSAGES_LABEL, text)
+            .await
     }
 }
 
@@ -373,8 +265,8 @@ pub async fn translate_passages(
     passages: Vec<String>,
 ) -> Result<Vec<Option<String>>, TranslateError> {
     let env = AppTranslateEnv {
-        app,
-        last: Mutex::default(),
+        shared: AppEnv::new(app),
+        project: Mutex::default(),
     };
     translate_with(&env, &request_id, &session_id, &language, &passages).await
 }

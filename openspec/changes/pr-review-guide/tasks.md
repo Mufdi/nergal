@@ -1,24 +1,24 @@
 ## 1. The shared prompt and the diff reader
 
-- [ ] 1.1 Extract `isolated.rs` from the merged translation code (plan step 1). Refactor without a new test: the locked tests of FRI-797 stay unchanged and green
+- [x] 1.1 Extract `isolated.rs` from the merged translation code (plan step 1). Refactor without a new test: the locked tests of FRI-797 stay unchanged and green
 - [x] 1.2 Test (Red), new `src/components/git/prGuideView.test.tsx` through the viewer: "A changed line that looks like a header shows" (the Guide half passes after 4.2)
 - [x] 1.3 Move the parser to `src/lib/prDiff.ts` and fix it (plan step 2)
 
 ## 2. Backend: consent and reading
 
-- [ ] 2.1 Test (Red), new `src-tauri/src/commands/pr_guide_tests.rs`, with a fake `gh` and a model that counts calls: "A refused run sends nothing", "Consent withdrawn during a run stops it"
-- [ ] 2.2 Write `generate_pr_guide` with `check` before any read, and register the commands with their coverage rows
-- [ ] 2.3 Test (Red), same file: "The pull request moves while it is read", "Pull requests that cannot have a guide"
-- [ ] 2.4 Write the read with its deadline, retry and refusals
-- [ ] 2.5 Test (Red), same file: "The input is cut by file and in total", "The model gets data and no tools" (spawn plan and prompt text)
-- [ ] 2.6 Write the input builder and the instruction. Extra cases: a NUL byte, a first line longer than the room, 3,000 files
+- [x] 2.1 Test (Red), new `src-tauri/src/commands/pr_guide_tests.rs`, with a fake `gh` and a model that counts calls: "A refused run sends nothing", "Consent withdrawn during a run stops it"
+- [x] 2.2 Write `generate_pr_guide` with `check` before any read, and register the commands with their coverage rows
+- [x] 2.3 Test (Red), same file: "The pull request moves while it is read", "Pull requests that cannot have a guide"
+- [x] 2.4 Write the read with its deadline, retry and refusals
+- [x] 2.5 Test (Red), same file: "The input is cut by file and in total", "The model gets data and no tools" (spawn plan and prompt text)
+- [x] 2.6 Write the input builder and the instruction. Extra cases: a NUL byte, a first line longer than the room, 3,000 files
 
 ## 3. Backend: answer and limits
 
-- [ ] 3.1 Test (Red), `src-tauri/src/commands/pr_guide_tests.rs`: "Bad answers are rejected", "A long answer is cut to its limits", "A failure leaves no pull request text in the log" (captured log and message length)
-- [ ] 3.2 Write the answer parser, its limits and the error codes
-- [ ] 3.3 Test (Red), same file: "A run without an answer ends" (paused clock, the slot is free after), "Cancel stops the run" (both moments, and a wait for a slot; a unix fake `claude` proves that the process ends)
-- [ ] 3.4 Wire `cancel_pr_guide` and the time limits
+- [x] 3.1 Test (Red), `src-tauri/src/commands/pr_guide_tests.rs`: "Bad answers are rejected", "A long answer is cut to its limits", "A failure leaves no pull request text in the log" (captured log and message length)
+- [x] 3.2 Write the answer parser, its limits and the error codes
+- [x] 3.3 Test (Red), same file: "A run without an answer ends" (paused clock, the slot is free after), "Cancel stops the run" (both moments, and a wait for a slot; a unix fake `claude` proves that the process ends)
+- [x] 3.4 Wire `cancel_pr_guide` and the time limits
 
 ## 4. The Guide view
 
@@ -43,7 +43,7 @@
 ## 6. Head commits, memory and size
 
 - [x] 6.1 Test (Red), `src/components/git/prGuideView.test.tsx`: "A new head marks the guide as earlier", "A failed update keeps the guide"
-- [ ] 6.2 Add `head_ref_oid` to the list, and the notice with `Update guide`
+- [x] 6.2 Add `head_ref_oid` to the list, and the notice with `Update guide`
 - [x] 6.3 Test (Red), same file: "A large section starts collapsed", "A section with many chunks has pages"
 - [x] 6.4 Add the start state of collapsed chunks and the pages
 
@@ -57,7 +57,7 @@
 
 - [x] 8.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
 - [x] 8.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
-- [ ] 8.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [x] 8.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [ ] 8.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
 - [ ] 8.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
 - [ ] 8.6 Manual: cancel a run. The `claude` process is gone from the process list

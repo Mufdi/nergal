@@ -49,10 +49,18 @@
 - [x] 7.3 Test (Red): "One copy when an exit starts during a delete"
 - [x] 7.4 `src/stores/savedDocs.ts`: the exit waits for the running copies before it chooses what to copy, and skips dropped documents, as `src/stores/fileAutosave.ts` does
 
+## 9. Frontend review fixes
+
+- [x] 9.1 Test (Red): "Another artifact keeps the focus in the panel", "The global comment box keeps its keys and gives the focus back", "Deleting an annotation from the drawer keeps the spec open"
+- [x] 9.2 Keep the focus in the panel across artifacts and when the comment box closes; the panel leaves the keys of a text field and a Backspace of the drawer
+- [x] 9.3 Test (Red): "Annotate says why it is off during a translation"
+- [x] 9.4 `aria-disabled` reason of the annotate button and message of its key
+- [ ] 9.5 Screenshot check (copy, labels and classes): spec panel header and toolbar (names, sizes, focus rings, contrast, wrapping, name tooltip) against `docs/design.md`
+
 ## 8. Verification
 
 - [x] 8.1 `cd src-tauri && cargo clippy --all-targets -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && rtk proxy cargo fmt --check`
 - [x] 8.2 `npx tsc --noEmit`, `npx vitest run`, `pnpm build`
 - [ ] 8.3 Walk in an isolated profile with a temporary repository: edit an artifact while a terminal writes the same file, with and without unsaved text. Archive the change during an edit, switch sessions, and delete the session in conflict
 - [ ] 8.4 Walk in WebKitGTK: focus after the key and the button, header at the smallest panel width with the annotation toolbar open, both themes
-- [ ] 8.5 `/frontend-review` on the spec panel
+- [x] 8.5 `/frontend-review` on the spec panel

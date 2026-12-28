@@ -25,7 +25,7 @@ export function LivePreviewToggle({ live, onToggle, shortcut = true }: LivePrevi
             // The focus stays in the editor.
             onMouseDown={(e) => e.preventDefault()}
             className={cn(
-              "flex size-5 cursor-pointer items-center justify-center rounded transition-colors hover:bg-secondary/60 hover:text-foreground",
+              "flex size-5 cursor-pointer items-center justify-center rounded transition-colors hover:bg-secondary/60 hover:text-foreground focus:outline-none focus:ring-1 focus:ring-inset focus:ring-ring",
               live ? "bg-secondary text-foreground" : "text-muted-foreground",
             )}
           />
@@ -33,7 +33,7 @@ export function LivePreviewToggle({ live, onToggle, shortcut = true }: LivePrevi
       >
         <Eye size={12} />
       </TooltipTrigger>
-      <TooltipContent>
+      <TooltipContent side="bottom" className="text-[10px]">
         Live preview
         {shortcut && <ShortcutKbd action="toggle-markdown-preview" spaced={false} />}
       </TooltipContent>

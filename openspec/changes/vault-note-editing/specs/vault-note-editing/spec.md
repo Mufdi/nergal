@@ -230,3 +230,35 @@ The system SHALL edit only files with the extension `.md` whose real location is
 - **GIVEN** a note whose bytes are not valid text
 - **WHEN** the user opens it and presses `leader Shift+M`
 - **THEN** the panel shows `Could not open the note:` with the error, and there is no editor
+
+### Requirement: The note view keeps the reader's place and serves the keyboard
+
+The reading view SHALL show the frontmatter of a note as a block of source. The first time the editor of a note opens, its cursor SHALL be at the first block visible in the reading view, or at the start of the note when that block cannot be told, never at the end. Back in the reading view, the note SHALL show at the position it had. The choices of a save notice SHALL be reachable with the keyboard, from the editor with `Ctrl+M` and `Shift+Tab`, and from the reading view with `Shift+Tab`. A notice that appears over the editor SHALL NOT move the line under the cursor, unless the cursor is on the first lines of the view.
+
+#### Scenario: Frontmatter does not show as a heading
+
+- **GIVEN** a note that starts with `---`, `type: note`, `tags: [a, b]`, `---`
+- **WHEN** it shows in the reading view
+- **THEN** `type: note` shows in a block of source, with no heading and no rule made from it
+
+#### Scenario: The editor opens where the reader was
+
+- **GIVEN** a note `# One`, `two`, `three`, `four`, scrolled so that `three` is the first block on screen
+- **WHEN** the user presses `Edit`
+- **THEN** the cursor is at the start of `three`
+- **WHEN** no block can be told
+- **THEN** the cursor is at the start of the note
+
+#### Scenario: The reading view keeps its position
+
+- **GIVEN** a note scrolled down in the reading view
+- **WHEN** the user presses `Edit` and then `Edit` again
+- **THEN** the reading view is scrolled as before
+
+#### Scenario: Keep mine is reachable with the keyboard
+
+- **GIVEN** a note whose file changed while it holds unsaved text
+- **WHEN** the user presses `Ctrl+M` and `Shift+Tab` two times in the editor
+- **THEN** the focus is on `Keep mine`
+- **WHEN** the reading view has the focus instead and the user presses `Shift+Tab` two times
+- **THEN** the focus is on `Keep mine`

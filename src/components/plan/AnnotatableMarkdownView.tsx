@@ -14,6 +14,7 @@ import { invoke } from "@/lib/tauri";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
+import { remarkSourceLines } from "@/lib/markdown/sourceLines";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
 
 interface ToolbarState {
@@ -50,7 +51,7 @@ const PlanMarkdown = memo(function PlanMarkdown({ content }: { content: string }
   const obsidianPlugin = useObsidianRemarkPlugin();
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, obsidianPlugin]}
+      remarkPlugins={[remarkGfm, obsidianPlugin, remarkSourceLines]}
       urlTransform={obsidianUrlTransform}
       components={{
         h1: ({ node, ...props }: ComponentPropsWithoutRef<"h1"> & { node?: unknown }) => (

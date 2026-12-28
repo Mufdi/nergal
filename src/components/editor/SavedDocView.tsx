@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { keymap, type EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { SaveNotices } from "@/components/editor/SaveNotices";
 import { remeasureOnTextScale } from "@/components/editor/textScaleMeasure";
 import { storeTextFollower, useMarkdownEditor } from "@/components/editor/useMarkdownEditor";
+import { NATIVE_TAB_ATTR } from "@/hooks/tabRoute";
 import { frontmatterSource } from "@/lib/livePreview";
+import { firstVisibleLine, lineOffset } from "@/lib/markdown/sourceLines";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import type { DocHandle, DocViewState } from "@/stores/savedDocs";
 
@@ -68,9 +70,16 @@ export function SavedDocView({
   const showEditor = editing && record !== null && reason === null;
   const finishedRead = record !== null || loadError !== null || gone;
 
+  const startLine = useRef(1);
+  const readingTop = useRef(0);
+
   // Kept once used, so undo, cursor and scroll survive the reading view.
   const [used, setUsed] = useState(false);
-  if (showEditor && !used) setUsed(true);
+  if (showEditor && !used) {
+    // Read during render: the commit removes the reading view.
+    startLine.current = firstVisibleLine(readingRef.current);
+    setUsed(true);
+  }
 
   useEffect(() => {
     const follow = storeTextFollower(viewRef);
@@ -113,7 +122,36 @@ export function SavedDocView({
     fontSize: "calc(13px * var(--panel-text-scale, 1))",
     preview: { frontmatter: true },
     extensions,
+    initialCursor: () => lineOffset(handleRef.current?.text() ?? "", startLine.current),
+    onCreate: (view) =>
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "start" }) }),
   });
+
+  useLayoutEffect(() => {
+    if (!showEditor && readingRef.current) readingRef.current.scrollTop = readingTop.current;
+  }, [showEditor]);
+
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const noticeShown = !!(record?.conflict || record?.loadDiskError || record?.error);
+  const shifted = useRef(0);
+  // A notice pushes the editor down: scrolling by its height keeps the text still under the eyes.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !showEditor) return;
+    if (!noticeShown) {
+      view.scrollDOM.scrollTop -= shifted.current;
+      shifted.current = 0;
+      return;
+    }
+    const height = noticeRef.current?.offsetHeight ?? 0;
+    if (height === 0 || shifted.current !== 0) return;
+    const caret = view.coordsAtPos(view.state.selection.main.head);
+    // Scrolling would take a caret on the first lines off screen.
+    if (caret && caret.top - view.scrollDOM.getBoundingClientRect().top < height) return;
+    const before = view.scrollDOM.scrollTop;
+    view.scrollDOM.scrollTop = before + height;
+    shifted.current = view.scrollDOM.scrollTop - before;
+  }, [noticeShown, showEditor]);
 
   useEffect(() => {
     document.addEventListener("nergal:save-file", save);
@@ -166,24 +204,34 @@ export function SavedDocView({
     <>
       {header?.(state)}
       <div ref={bodyRef} data-saved-doc className="flex min-h-0 flex-1 flex-col outline-none">
-        {record && (
-          <SaveNotices
-            subject={subject}
-            conflict={record.conflict}
-            loadDiskError={record.loadDiskError}
-            error={record.error}
-            onKeepMine={() => choose("keepMine")}
-            onLoadDisk={() => choose("loadDisk")}
-            onDiscard={discard}
-          />
-        )}
+        <div ref={noticeRef} className="shrink-0">
+          {record && (
+            <SaveNotices
+              subject={subject}
+              conflict={record.conflict}
+              loadDiskError={record.loadDiskError}
+              error={record.error}
+              onKeepMine={() => choose("keepMine")}
+              onLoadDisk={() => choose("loadDisk")}
+              onDiscard={discard}
+            />
+          )}
+        </div>
         <div className="relative min-h-0 flex-1">
           {/* Hidden, not unmounted or `display: none`: a measured editor keeps its scroll. */}
           {used && (
             <div ref={containerRef} className={showEditor ? "absolute inset-0" : "invisible absolute inset-0"} />
           )}
           {!showEditor && (
-            <div ref={readingRef} tabIndex={-1} data-scrollable className="absolute inset-0 overflow-y-auto outline-none">
+            <div
+              ref={readingRef}
+              tabIndex={-1}
+              data-scrollable
+              // Shift+Tab has to reach the choices of the notice above.
+              {...(record?.conflict ? { [NATIVE_TAB_ATTR]: "" } : {})}
+              onScroll={(e) => (readingTop.current = e.currentTarget.scrollTop)}
+              className="absolute inset-0 overflow-y-auto outline-none"
+            >
               {gone
                 ? goneView
                 : record

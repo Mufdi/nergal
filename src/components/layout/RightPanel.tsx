@@ -162,6 +162,8 @@ export function RightPanel({ collapsed }: RightPanelProps) {
 
     const SCROLL_KEYS = ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"];
     if (!SCROLL_KEYS.includes(e.key)) return;
+    // In a text field these keys move the caret.
+    if ((e.target as HTMLElement).closest("input, textarea, .cm-editor, [contenteditable='true']")) return;
 
     // Find the scrollable content area
     const panel = e.currentTarget as HTMLElement;

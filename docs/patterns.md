@@ -450,7 +450,10 @@ Contract:
 address in `title`, because a decoration cannot hold a React tooltip.
 
 **Tab inside an editor indents.** To reach the buttons of a save notice with the
-keyboard, press `Ctrl+M` (CodeMirror's tab focus mode), then `Shift+Tab`.
+keyboard, press `Ctrl+M` (CodeMirror's tab focus mode), then `Shift+Tab`. The
+button group of the notice keeps native `Tab`, so a second `Shift+Tab` goes from
+`Load disk version` to `Keep mine`. From the reading view of a note or a spec
+artifact, `Shift+Tab` reaches the same buttons.
 
 ## 7. Nested popups own Escape
 

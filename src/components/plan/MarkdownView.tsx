@@ -10,6 +10,7 @@ import { ReadingTable } from "./ReadingTable";
 import { CodeBlock, MarkdownCode } from "./markdownElements";
 import { cn } from "@/lib/utils";
 import { remarkTranslation } from "@/lib/markdown/translation";
+import { remarkSourceLines } from "@/lib/markdown/sourceLines";
 import { useObsidianRemarkPlugin, isObsidianHref, openObsidianHref, obsidianUrlTransform } from "@/lib/markdown/obsidianMarkdown";
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ExternalMarkdownLink } from "@/components/ui/ExternalMarkdownLink";
@@ -137,6 +138,7 @@ const MarkdownBody = memo(function MarkdownBody({
       remarkPlugins={[
         remarkGfm,
         obsidianPlugin,
+        remarkSourceLines,
         ...(translation
           ? [[remarkTranslation, translation] as [typeof remarkTranslation, ReadonlyMap<string, string>]]
           : []),

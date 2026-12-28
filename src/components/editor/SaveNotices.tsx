@@ -1,3 +1,4 @@
+import { NATIVE_TAB_ATTR } from "@/hooks/tabRoute";
 import type { FileConflict } from "@/lib/fileAutosaveRules";
 
 const noticeButton =
@@ -46,7 +47,7 @@ export function SaveNotices({
               ? `This ${subject} changed on disk. Autosave is paused.`
               : `This ${subject} was deleted. Autosave is paused.`}
           </span>
-          <span className="flex flex-wrap gap-1">
+          <span {...{ [NATIVE_TAB_ATTR]: "" }} className="flex flex-wrap gap-1">
             <button type="button" className={noticeButton} onClick={onKeepMine}>
               Keep mine
             </button>
@@ -72,7 +73,7 @@ export function SaveNotices({
       {error && (
         <div role="alert" className={`${errorNotice} flex flex-wrap items-center justify-between gap-2`}>
           <span>Not saved: {error}</span>
-          {closeButton}
+          <span {...{ [NATIVE_TAB_ATTR]: "" }}>{closeButton}</span>
         </div>
       )}
     </>

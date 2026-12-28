@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.1 — 2026-12-28
+
+### Security
+
+* Fixed AI summaries sending a local file to the model provider when the summarized text contained `@` followed by that file's path. Only setups with AI summaries turned on and Claude Code as the summary command were affected
+
+### Fixed
+
+* Fixed a freeze that used up all the memory when you typed in a long file or note while the cursor was scrolled out of view
+
 ## v0.6.0 — 2026-12-22
 
 **Linux is the supported platform; macOS and Windows builds remain experimental.** Those bundles build and pass CI, but they were never validated on a real machine, ship unsigned, and won't receive fixes. Some features below are Linux-only. Development now focuses on Linux, Claude Code and Codex.

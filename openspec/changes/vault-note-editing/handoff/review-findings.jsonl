@@ -3,3 +3,6 @@
 {"type": "finding", "id": "ADV1-3", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T05:29:04", "severity": "nit", "title": "`src/stores/scratchpad.ts:240-244` - Same silent detach for a scratchpad note in conflict when the panel closes. It predates this diff and the tab stays listed, so it is milder. The fix of Important 1", "plan_covered": false}
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T05:29:04", "verdict": "FAIL", "findings": 3}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T05:29:04", "verdict": "PASS", "findings": 0}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "d49c3f0a", "at": "2026-12-28T05:31:40"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "fixed", "note": "", "commit": "d49c3f0a", "at": "2026-12-28T05:31:40"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "accepted", "note": "Deliberate: links are now accent orange, and 0.55 over them gave 2.5:1 (dark) and 2.0:1 (light). 0.2 gives 5.4:1 and 2.9:1 and is the value of the file editor. The specificity fix of b9ab4021 stays. Reported to the user.", "commit": "", "at": "2026-12-28T05:31:40"}

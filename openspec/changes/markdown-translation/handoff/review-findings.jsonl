@@ -5,3 +5,8 @@
 {"type": "run", "reviewer": "adversarial", "round": 1, "model": "opus", "at": "2026-12-28T04:51:55", "verdict": "FAIL", "findings": 4}
 {"type": "finding", "id": "SEC1-1", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T04:51:55", "severity": "important", "title": "[Important] `src-tauri/src/mcp/summary/translate.rs:203` (with `:234-248`) — Consent is read before the wait for a slot and never again, so text leaves after the user withdrew it. Expectation: \"Each r", "plan_covered": false}
 {"type": "run", "reviewer": "security", "round": 1, "model": "opus", "at": "2026-12-28T04:51:55", "verdict": "FAIL", "findings": 1}
+{"type": "verdict", "id": "ADV1-1", "verdict": "fixed", "note": "", "commit": "8258e0bf", "at": "2026-12-28T05:13:19"}
+{"type": "verdict", "id": "ADV1-2", "verdict": "fixed", "note": "", "commit": "8258e0bf", "at": "2026-12-28T05:13:19"}
+{"type": "verdict", "id": "ADV1-3", "verdict": "fixed", "note": "", "commit": "8258e0bf", "at": "2026-12-28T05:13:19"}
+{"type": "verdict", "id": "ADV1-4", "verdict": "fixed", "note": "", "commit": "8258e0bf", "at": "2026-12-28T05:13:19"}
+{"type": "verdict", "id": "SEC1-1", "verdict": "fixed", "note": "", "commit": "8258e0bf", "at": "2026-12-28T05:13:19"}

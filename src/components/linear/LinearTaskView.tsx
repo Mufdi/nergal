@@ -479,7 +479,7 @@ export function useLinearIssueController({
     }
   }
 
-  function handleNavKeyDown(e: ReactKeyboardEvent) {
+  function handleNavKeyDown(e: ReactKeyboardEvent | KeyboardEvent) {
     // While a rail dropdown (state/cycle) is open it owns ↑/↓/Enter/Esc via its
     // own window-capture handler; don't let the cursor steal those keys.
     if (statusPickerOpen || cyclePickerOpen) return;
@@ -494,7 +494,10 @@ export function useLinearIssueController({
       !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey);
     if (!leavesComment && (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT")) return;
     if (arrow) {
-      const rail = railKeys();
+      const main = mainRef.current;
+      // With nothing to scroll, a separate column would leave the arrows with almost no visible effect.
+      const textFits = !!main && main.scrollHeight <= main.clientHeight + 1;
+      const rail = textFits ? [] : railKeys();
       const inRail = !leavesComment && navKey !== null && rail.includes(navKey);
       const keys = inRail ? rail : navKeysInOrder().filter((key) => !rail.includes(key));
       const scroller = inRail ? null : mainRef.current;

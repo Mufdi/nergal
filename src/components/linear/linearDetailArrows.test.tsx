@@ -77,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -111,5 +112,42 @@ describe("The arrows read the text of an issue", () => {
     expect(cursor()).toBeUndefined();
     await press("ArrowDown");
     expect(text.scrollTop).toBe(96);
+  });
+
+  it("The arrows work when a slow first frame leaves the focus on the window frame", async () => {
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => setTimeout(() => run(0), 90));
+    vi.stubGlobal("cancelAnimationFrame", (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
+    const text = await openLongIssue();
+    expect(text.contains(document.activeElement) || document.activeElement!.contains(text)).toBe(true);
+
+    await press("ArrowDown");
+    expect(text.scrollTop).toBe(48);
+  });
+
+  it("The arrows work from the frame of the window and from its header", async () => {
+    const text = await openLongIssue();
+    const card = document.querySelector<HTMLElement>("[data-floating-panel-id] > [tabindex='-1']")!;
+
+    card.focus();
+    await press("ArrowDown");
+    expect(text.scrollTop).toBe(48);
+
+    card.querySelector<HTMLElement>("button:not([data-nav-key])")!.focus();
+    await press("ArrowDown");
+    expect(text.scrollTop).toBe(96);
+    expect(text.parentElement!.contains(document.activeElement)).toBe(true);
+  });
+
+  it("The arrows walk every action when the text fits in the window", async () => {
+    const text = await openLongIssue();
+    Object.defineProperty(text, "scrollHeight", { configurable: true, value: 100 });
+
+    await press("ArrowDown");
+    expect(cursor()).toBe("status");
+    await press("ArrowDown");
+    expect(cursor()).toBe("cycle");
+    await press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
+    await press("ArrowUp");
+    expect(cursor()).toBe("open");
   });
 });

@@ -62,6 +62,9 @@
 - [x] 10.1 Test (Red), new `src/components/linear/linearDetailArrows.test.tsx`: "The first Down reads the text of a floating issue", "Right and Left move between the text and the properties"
 - [x] 10.2 `src/components/linear/LinearTaskView.tsx`: the arrows stay in the column of the cursor; `ArrowRight` and `ArrowLeft` change the column. Cause, reproduced with the whole app in the sandbox: the first 4 presses only moved a thin ring through the properties while the text stood still
 
+- [x] 10.3 Test (Red), same file: "The arrows work from the frame of the window and from its header", "The arrows work when a slow first frame leaves the focus on the window frame", "The arrows walk every action when the text fits in the window"
+- [x] 10.4 `src/components/linear/LinearTaskDetail.tsx` takes the arrows from the whole window, as the vault detail does; `src/components/floating/FloatingPanel.tsx` does not take the focus from its own content; `src/components/linear/LinearTaskView.tsx` walks every action when the text fits. The user's failure was not reproduced in the sandbox: the tests cover the focus order that produces it
+
 ## 11. Verification
 
 - [x] 11.1 `npx tsc --noEmit`

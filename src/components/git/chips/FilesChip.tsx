@@ -15,6 +15,9 @@ import { Kbd } from "@/components/ui/kbd";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { DiffView } from "@/components/plan/DiffView";
+import { ViewedMarkIcon } from "@/components/diff/DiffHeader";
+import { listState, markOf, viewedFilesMapAtom, type ViewedState } from "@/stores/viewedFiles";
+import { useViewedFiles } from "@/hooks/useViewedFiles";
 import {
   Plus,
   Minus,
@@ -89,6 +92,10 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
     ...status.unstaged.map((f) => f.path),
     ...status.untracked,
   ];
+
+  useViewedFiles(sessionId, allFiles, status);
+  const viewedMarks = useAtomValue(viewedFilesMapAtom)[sessionId];
+  const viewedState = (path: string) => listState(markOf(viewedMarks, path));
 
   type NavEntry = { path: string; group: "staged" | "unstaged" | "untracked" };
   const flatNav: NavEntry[] = [
@@ -270,6 +277,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
               key={f.path}
               path={f.path}
               status={f.status}
+              viewed={viewedState(f.path)}
               actionIcon={<Minus size={10} />}
               actionLabel="Unstage"
               expanded={expandedFile === f.path}
@@ -295,6 +303,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
                 key={f.path}
                 path={f.path}
                 status={f.status}
+                viewed={viewedState(f.path)}
                 actionIcon={<Plus size={10} />}
                 actionLabel="Stage"
                 expanded={expandedFile === f.path}
@@ -318,6 +327,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
                   key={path}
                   path={path}
                   status="Create"
+                  viewed={viewedState(path)}
                   actionIcon={<Plus size={10} />}
                   actionLabel="Stage"
                   expanded={expandedFile === path}
@@ -423,6 +433,7 @@ function FileSection({
 function FileRow({
   path,
   status,
+  viewed,
   actionIcon,
   actionLabel,
   expanded,
@@ -435,6 +446,7 @@ function FileRow({
 }: {
   path: string;
   status: string;
+  viewed: ViewedState;
   actionIcon: React.ReactNode;
   actionLabel: string;
   expanded: boolean;
@@ -470,7 +482,9 @@ function FileRow({
             render={
               <button
                 onClick={onOpenZen}
-                className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80 hover:text-foreground transition-colors"
+                className={`min-w-0 flex-1 truncate text-left text-[11px] hover:text-foreground transition-colors ${
+                  viewed === "viewed" ? "text-muted-foreground" : "text-foreground/80"
+                }`}
               />
             }
           >
@@ -478,6 +492,7 @@ function FileRow({
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-[10px]">{path}</TooltipContent>
         </Tooltip>
+        <ViewedMarkIcon state={viewed} />
         <button
           onClick={onAction}
           className="flex size-4 shrink-0 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-secondary text-muted-foreground hover:text-foreground"

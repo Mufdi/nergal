@@ -5,6 +5,7 @@ import type { HeightTable, MeasuredHeights } from "@/lib/diffLayout";
 
 interface Stamp {
   width: number;
+  charWidth: number;
   scale: number;
 }
 
@@ -14,10 +15,13 @@ interface Measured extends Stamp {
 
 const NONE: MeasuredHeights = new Map();
 
-/// A measured height holds only until the width or the text size changes.
-export function useMeasuredItems(contentRef: RefObject<HTMLDivElement | null>, { width, scale }: Stamp) {
-  const [measured, setMeasured] = useState<Measured>({ width, scale, heights: NONE });
-  const heights = measured.width === width && measured.scale === scale ? measured.heights : NONE;
+/// A measured height holds only until the width, the character width or the text size changes.
+const sameStamp = (a: Stamp, b: Stamp) => a.width === b.width && a.charWidth === b.charWidth && a.scale === b.scale;
+
+export function useMeasuredItems(contentRef: RefObject<HTMLDivElement | null>, stamp: Stamp) {
+  const { width, charWidth, scale } = stamp;
+  const [measured, setMeasured] = useState<Measured>({ width, charWidth, scale, heights: NONE });
+  const heights = sameStamp(measured, stamp) ? measured.heights : NONE;
   const tableRef = useRef<HeightTable | null>(null);
   const observers = useRef(new Map<Element, () => void>());
   const measureRef = useRef(() => {});
@@ -37,10 +41,10 @@ export function useMeasuredItems(contentRef: RefObject<HTMLDivElement | null>, {
     });
     if (changed.length === 0) return;
     setMeasured((current) => {
-      const kept = current.width === width && current.scale === scale ? current.heights : NONE;
+      const kept = sameStamp(current, stamp) ? current.heights : NONE;
       const next = new Map(kept);
       for (const entry of changed) next.set(entry.item.key, entry);
-      return { width, scale, heights: next };
+      return { width, charWidth, scale, heights: next };
     });
   };
 

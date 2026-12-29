@@ -7,6 +7,7 @@ export type PrViewerKeyAction =
   | "hunk-prev"
   | "toggle-collapse"
   | "annotate"
+  | "toggle-viewed"
   | "merge"
   | "open-session"
   | "toggle-view"
@@ -28,6 +29,7 @@ export function prViewerKeyAction(
     fileCount: number;
     canMerge: boolean;
     canOpenSession?: boolean;
+    canMarkViewed?: boolean;
     view?: "diff" | "guide";
   },
 ): PrViewerKeyAction | null {
@@ -50,6 +52,7 @@ export function prViewerKeyAction(
   if (e.code === "KeyM") return ctx.canMerge && !e.repeat ? "merge" : null;
   if (e.code === "KeyO") return ctx.canOpenSession && !e.shiftKey && !e.repeat ? "open-session" : null;
   if (e.code === "KeyG") return !e.shiftKey && !e.repeat ? "toggle-view" : null;
+  if (e.code === "KeyV") return ctx.canMarkViewed && !e.shiftKey && !e.repeat ? "toggle-viewed" : null;
   if (ctx.hunkCount === 0) return null;
   if (e.code === "KeyA") return ctx.view === "guide" ? null : "annotate";
   if (e.code === "KeyJ" || e.code === "ArrowDown") return "hunk-next";

@@ -174,3 +174,27 @@ Choices beyond the plan text:
 Parse cost measured once in Node on 2,000 lines: TSX 83 ms in steps of at most 5 ms, then one unsliced `highlightTree` of 12 ms. A segment with syntax errors is parsed up to 5 times, so its colours can take about a second to show.
 
 Not verified (happy-dom has no layout or paint): every colour, pattern and bar on screen (task 9.3), that marks and colours appear after the first paint in WebKitGTK, scroll smoothness while a large file is coloured, and a selection made while a line is still being coloured. All belong to tasks 9.3, 13.4 and 13.5.
+
+## Review fixes for groups 9 to 12 (2026-12-29)
+
+New file `src/components/diff/diffRefreshKeeps.test.tsx` (`diffRefresh.test.tsx` exists and is locked). The 7 tests failed before the fixes.
+
+```
+$ npx tsc --noEmit                                       exit 0
+$ npx vitest run src/components/diff src/components/git src/components/plan src/lib --maxWorkers=3
+  Test Files  209 passed (209); Tests  1836 passed (1836)
+$ npx vitest run diffRefreshKeeps (6 runs)               7 of 7 each
+$ git hash-object of every file in .red-tests            all match
+$ npx vitest run prDiffView (10 runs)                    3 runs with 1 failure
+```
+
+The failure is "Collapsed chunks survive a file round trip": `findByText("later new")` finds nothing when the word mark is applied before the lookup. It depends on timing only.
+
+- A read with the same text keeps the model; a changed one keeps the chunks that did not change (`src/lib/diffReuse.ts`). A chunk that only moved takes its colours and marks to its new lines.
+- A line that holds an end of the selection is not decorated until the selection leaves it; a caret holds it only while the button is down.
+- A failed highlight job stays registered for its chunk, so it is not parsed again.
+- The list commits after every programmatic scroll, and measured heights are dropped when the character width changes.
+
+- Ruling (orchestrator, 2026-12-29): the locked `src/components/diff/prDiffView.test.tsx` found the refreshed line with `findByText("later new")`, which fails once a word mark splits the line into spans. The scenario is about the text of the line, so it now asserts `await waitFor(() => expect(lineTexts()).toContain("later new"))`. Old hash `216b9769d0ddeec083e234aa43de08dc9b43aaa4`, new hash `47c0b24fae7403c68815ceb702290eda30635a97`. No other assertion changed.
+
+The ruling left the `screen` import unused in `prDiffView.test.tsx`; removed, hash 47c0b24f to 53b9f8b3.

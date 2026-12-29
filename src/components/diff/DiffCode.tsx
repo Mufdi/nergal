@@ -1,5 +1,6 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { coloursOf, requestDecorations, subscribeDecorations, type SyntaxSpan } from "@/lib/diffHighlight";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { holdsSelectionEnd, subscribeLook } from "@/components/diff/heldSelection";
+import { coloursOf, requestDecorations, type SyntaxSpan } from "@/lib/diffHighlight";
 import type { DiffLine, Hunk } from "@/lib/prDiff";
 import { marksOf, type TextSpan } from "@/lib/wordDiff";
 
@@ -39,10 +40,21 @@ function decorate(text: string, spans: SyntaxSpan[], marks: TextSpan[]): ReactNo
   return nodes;
 }
 
+interface DiffCodeProps {
+  chunk: Hunk;
+  line: DiffLine;
+  /// The element that holds the text.
+  holder: RefObject<HTMLElement | null>;
+}
+
 /// Marks and colours arrive after the first paint and render only the lines they belong to.
-export function DiffCode({ chunk, line }: { chunk: Hunk; line: DiffLine }) {
-  const spans = useSyncExternalStore(subscribeDecorations, () => coloursOf(line));
-  const marks = useSyncExternalStore(subscribeDecorations, () => marksOf(line));
+export function DiffCode({ chunk, line, holder }: DiffCodeProps) {
+  const shown = useRef<{ content: string; spans: SyntaxSpan[]; marks: TextSpan[] } | null>(null);
+  const held = () =>
+    shown.current?.content === line.content && holdsSelectionEnd(holder.current) ? shown.current : null;
+  const spans = useSyncExternalStore(subscribeLook, () => held()?.spans ?? coloursOf(line));
+  const marks = useSyncExternalStore(subscribeLook, () => held()?.marks ?? marksOf(line));
+  shown.current = { content: line.content, spans, marks };
   useEffect(() => requestDecorations(chunk, line), [chunk, line]);
   return decorate(line.content, spans, marks);
 }

@@ -63,9 +63,19 @@ import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { diffFiles, fileLineCounts } from "@/lib/prDiff";
-import { buildDiffModel, mapChunks, type DiffChunk, type DiffModel } from "@/lib/diffModel";
+import { buildDiffModel, mapChunks, type DiffChunk, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import { keepUnchanged } from "@/lib/diffReuse";
 import { DiffRows, type DiffNote, type DiffRowsHandle } from "@/components/diff/DiffRows";
-import { CopyDiffButton, DiffPath, DiffStat } from "@/components/diff/DiffHeader";
+import { CopyDiffButton, DiffPath, DiffStat, ViewedButton, ViewedMarkIcon } from "@/components/diff/DiffHeader";
+import {
+  listState,
+  markOf,
+  prDiffState,
+  refreshViewedPrAtom,
+  toggleViewedPrAtom,
+  viewedPrFilesMapAtom,
+  type PrFileText,
+} from "@/stores/viewedFiles";
 import { PrDraftNote, PrSavedNote } from "@/components/git/PrNotes";
 import { fetchPrDiff } from "@/lib/prDiffFetch";
 import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
@@ -107,11 +117,18 @@ function nextShown(previous: ShownPr | null, prKey: string, text: string, model:
   if (previous?.prKey !== prKey) return { prKey, text, model, active: 0, collapsed: new Set() };
   // Another read of the same text keeps the model, so the list does not take it for a refresh.
   if (previous.text === text) return previous;
-  const mapped = mapChunks(previous.model.chunks, model.chunks, previous.active, previous.collapsed);
-  return { prKey, text, model, ...mapped };
+  const kept = keepUnchanged(previous.model, model);
+  const mapped = mapChunks(previous.model.chunks, kept.chunks, previous.active, previous.collapsed);
+  return { prKey, text, model: kept, ...mapped };
 }
 
 const NO_CHUNKS: DiffChunk[] = [];
+
+// One listed file can hold the sections of several files when a name is quoted.
+function sectionsOf(chunks: DiffChunk[], sections: ModelSection[]): ModelSection[] {
+  const shownFiles = new Set(chunks.map((chunk) => chunk.ownFile));
+  return sections.filter((section) => shownFiles.has(section.ownFile));
+}
 const NOTHING_COLLAPSED: ReadonlySet<number> = new Set();
 // At text size 100: the padding of a saved note and one line of its text; the whole draft.
 const NOTE_PADDING = 12;
@@ -286,6 +303,45 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   /// +/- counts per file, derived once from the parsed lines so the picker
   /// can show "M src/foo.ts +12 -3" badges without re-walking on every key.
   const fileStats = useMemo(() => fileLineCounts(hunks.flatMap((h) => h.body)), [hunks]);
+
+  const sections = current?.model.sections;
+  const fileTexts = useMemo<PrFileText[]>(() => {
+    const byFile = new Map<string, DiffChunk[]>();
+    for (const hunk of hunks) {
+      const own = byFile.get(hunk.filePath);
+      if (own) own.push(hunk);
+      else byFile.set(hunk.filePath, [hunk]);
+    }
+    return prFiles.map((path) => ({
+      path,
+      diff_text: sectionsOf(byFile.get(path) ?? [], sections ?? []).map((s) => s.text).join(""),
+    }));
+  }, [prFiles, hunks, sections]);
+  const fileTextsRef = useRef(fileTexts);
+  fileTextsRef.current = fileTexts;
+  const refreshViewed = useSetAtom(refreshViewedPrAtom);
+  const toggleViewed = useSetAtom(toggleViewedPrAtom);
+  const viewedMarks = useAtomValue(viewedPrFilesMapAtom)[prKey];
+
+  useEffect(() => {
+    void refreshViewed({ workspaceId, prNumber, files: fileTexts });
+  }, [refreshViewed, workspaceId, prNumber, fileTexts]);
+
+  const viewedText = inGuide ? undefined : fileTexts.find((file) => file.path === selectedFile)?.diff_text;
+  const canMarkViewed = !error && !!viewedText;
+
+  async function pressViewed() {
+    if (!canMarkViewed || !selectedFile || !viewedText) return;
+    const asked = prIdentityRef.current;
+    await toggleViewed({ workspaceId, prNumber, path: selectedFile, diffText: viewedText });
+    // A diff that arrived during the save had its check ignored, and no timer asks again.
+    const now = prIdentityRef.current;
+    if (now.workspaceId !== asked.workspaceId || now.prNumber !== asked.prNumber) return;
+    const files = fileTextsRef.current;
+    if (files.some((file) => file.path === selectedFile && file.diff_text !== viewedText)) {
+      await refreshViewed({ workspaceId, prNumber, files });
+    }
+  }
 
   const visibleHunks = useMemo<DiffChunk[]>(
     () => (selectedFile ? hunks.filter((h) => h.filePath === selectedFile) : []),
@@ -695,6 +751,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           && !mergingRef.current
           && !appStore.get(prDraftMapAtom)[prKey],
         canOpenSession: !owningSessionId && !appStore.get(prOpenBusyMapAtom)[prKey],
+        canMarkViewed: canMarkViewed && !target?.closest?.("[data-focus-zone='linear']"),
       });
       if (!action) return;
       e.preventDefault();
@@ -736,6 +793,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         case "annotate":
           startAnnotating();
           return;
+        case "toggle-viewed":
+          void pressViewed();
+          return;
         case "merge":
           void requestMergeRef.current();
           return;
@@ -763,7 +823,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideEntry, hunks]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideEntry, hunks, canMarkViewed, viewedText]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
@@ -817,8 +877,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     }
   }, [isActive, prNumber]);
 
-  const shownFiles = new Set(listChunks.map((chunk) => chunk.ownFile));
-  const copied = current?.model.sections.filter((section) => shownFiles.has(section.ownFile)) ?? [];
+  const copied = sectionsOf(listChunks, sections ?? []);
   const listShown = !inGuide && !error && hunks.length > 0;
 
   return (
@@ -880,7 +939,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
             sticky headers on collapse and the user can't tell which chunk
             belongs to which file. */}
         {!inGuide && selectedFile && (
-          <div className="flex items-center gap-1.5 text-[10px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
             {prFiles.length > 1 && (
               <>
                 <Tooltip>
@@ -972,6 +1031,12 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 </button>
               </span>
             )}
+            {canMarkViewed && (
+              <ViewedButton
+                state={prDiffState(markOf(viewedMarks, selectedFile), viewedText ?? "")}
+                onToggle={() => void pressViewed()}
+              />
+            )}
             {copied.length > 0 && (
               <span className={`flex shrink-0 ${visibleHunks.length > 0 ? "" : "ml-auto"}`}>
                 <CopyDiffButton sections={copied} />
@@ -1061,6 +1126,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                   const isCursor = pickerCursor === i;
                   const isSelected = selectedFile === fp;
                   const stats = fileStats[fp];
+                  const viewed = listState(markOf(viewedMarks, fp));
                   return (
                     <button
                       key={fp}
@@ -1074,9 +1140,16 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                           : "border-l-transparent hover:bg-secondary/30"
                       }`}
                     >
-                      <span className={`flex-1 truncate font-mono text-[11px] ${isSelected ? "text-foreground" : "text-foreground/80"}`}>
+                      <span className={`flex-1 truncate font-mono text-[11px] ${
+                        isSelected
+                          ? "text-foreground"
+                          : viewed === "viewed"
+                            ? "text-muted-foreground"
+                            : "text-foreground/80"
+                      }`}>
                         {fp}
                       </span>
+                      <ViewedMarkIcon state={viewed} />
                       {stats && (
                         <span className="shrink-0 font-mono text-[10px]">
                           <span className="text-green-400">+{stats.adds}</span>
@@ -1102,6 +1175,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       <HintBar>
         {(inGuide ? !!guideEntry?.guide.order.length : visibleHunks.length > 0) && <Hint keys={["j", "k"]}>hunk</Hint>}
         {!inGuide && visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
+        {canMarkViewed && <Hint keys="v">viewed</Hint>}
         <Hint keys="g">{inGuide ? "diff" : "guide"}</Hint>
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>{inGuide ? "section" : "file"}</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}

@@ -2,15 +2,20 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
-import { CopyDiffButton, DiffPath, DiffStat } from "@/components/diff/DiffHeader";
+import { CopyDiffButton, DiffPath, DiffStat, ViewedButton } from "@/components/diff/DiffHeader";
 import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import { keepUnchanged } from "@/lib/diffReuse";
 import type { NoChunkReason } from "@/lib/prDiff";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { activeSessionFilesAtom } from "@/stores/files";
 import { zenModeAtom, zenActiveZoneAtom, prZenAtom, type CommitScope } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
 import { filePickerOpenAtom } from "@/stores/rightPanel";
+import { appStore } from "@/stores/jotaiStore";
+import { leaderPendingAtom } from "@/stores/leader";
+import { sessionDiffState, toggleViewedAtom } from "@/stores/viewedFiles";
+import { useViewedFiles, useViewedMark } from "@/hooks/useViewedFiles";
 import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Maximize2 } from "lucide-react";
 import {
   Tooltip,
@@ -47,17 +52,31 @@ function noChunkMessage(sections: ModelSection[]): string {
   return `Renamed from ${section.renamedFrom} to ${section.ownFile}`;
 }
 
+interface DiffAnswer {
+  diff_text: string;
+  digest?: string;
+  unchanged?: boolean;
+}
+
 interface ShownDiff {
   source: string;
+  text: string;
+  /// Null when the diff takes no mark: a commit, an empty diff, or a file without changes.
+  digest: string | null;
   model: DiffModel;
   active: number;
   collapsed: Set<number>;
 }
 
-function nextShown(previous: ShownDiff | null, source: string, model: DiffModel): ShownDiff {
-  if (previous?.source !== source) return { source, model, active: 0, collapsed: new Set() };
-  const mapped = mapChunks(previous.model.chunks, model.chunks, previous.active, previous.collapsed);
-  return { source, model, ...mapped };
+function nextShown(previous: ShownDiff | null, source: string, answer: DiffAnswer): ShownDiff {
+  const text = answer.diff_text;
+  const digest = answer.unchanged || !text.trim() ? null : (answer.digest ?? null);
+  const model = buildDiffModel(text);
+  if (previous?.source !== source) return { source, text, digest, model, active: 0, collapsed: new Set() };
+  if (previous.text === text) return previous.digest === digest ? previous : { ...previous, digest };
+  const kept = keepUnchanged(previous.model, model);
+  const mapped = mapChunks(previous.model.chunks, kept.chunks, previous.active, previous.collapsed);
+  return { source, text, digest, model: kept, ...mapped };
 }
 
 const NOTHING_COLLAPSED: ReadonlySet<number> = new Set();
@@ -94,38 +113,73 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const listRef = useRef<DiffRowsHandle>(null);
   const requestRef = useRef(0);
 
+  const viewedPaths = useMemo(() => (commit ? [] : [filePath]), [commit, filePath]);
+  useViewedFiles(sessionId, viewedPaths);
+  const mark = useViewedMark(sessionId, filePath);
+  const markRef = useRef(mark);
+  markRef.current = mark;
+  const toggleViewed = useSetAtom(toggleViewedAtom);
+  const seenAnswerRef = useRef(0);
+  const goneSourceRef = useRef<string | null>(null);
+  const source = JSON.stringify([sessionId, filePath, commit?.scope, commit?.hash]);
+
   const fileTimestamp = commit ? 0 : (files.find((f) => f.path === filePath)?.timestamp ?? 0);
 
   const fetchDiff = useCallback(() => {
     setLoading(true);
     setError(null);
 
-    const source = JSON.stringify([sessionId, filePath, commit?.scope, commit?.hash]);
     const id = ++requestRef.current;
+    seenAnswerRef.current = markRef.current?.answer ?? 0;
     const request = commit
-      ? invoke<{ diff_text: string }>("get_commit_file_diff", {
+      ? invoke<DiffAnswer>("get_commit_file_diff", {
           scope: commit.scope,
           hash: commit.hash,
           filePath,
         })
-      : invoke<{ diff_text: string }>("get_file_diff", { sessionId, filePath });
+      : invoke<DiffAnswer>("get_file_diff", { sessionId, filePath });
     request
       .then((res) => {
         if (id !== requestRef.current) return;
-        const next = buildDiffModel(res.diff_text);
-        setShown((previous) => nextShown(previous, source, next));
+        setShown((previous) => nextShown(previous, source, res));
         setLoading(false);
       })
       .catch((err: unknown) => {
         if (id !== requestRef.current) return;
+        goneSourceRef.current = null;
         setError(String(err));
         setLoading(false);
       });
-  }, [filePath, sessionId, commit?.hash, commit?.scope]);
+  }, [source, filePath, sessionId, commit?.hash, commit?.scope]);
 
   useEffect(() => {
     fetchDiff();
   }, [fetchDiff, fileTimestamp]);
+
+  const onScreen = shown?.source === source ? shown : null;
+
+  // At most one read for each answer of a check, so a digest that never matches cannot loop.
+  useEffect(() => {
+    if (commit || loading || !onScreen || !mark?.marked) return;
+    if (mark.answer <= seenAnswerRef.current) return;
+    if (mark.current === null) {
+      if (goneSourceRef.current === source || (!error && onScreen.digest === null)) return;
+      goneSourceRef.current = source;
+      fetchDiff();
+      return;
+    }
+    goneSourceRef.current = null;
+    if (error || mark.current !== onScreen.digest) fetchDiff();
+  }, [commit, loading, onScreen, mark, source, error, fetchDiff]);
+
+  const markable = !error && onScreen?.digest ? { text: onScreen.text, digest: onScreen.digest } : null;
+  const pressViewed = () => {
+    if (!markable) return;
+    void toggleViewed({ sessionId, path: filePath, diffText: markable.text, digest: markable.digest });
+  };
+  const pressViewedRef = useRef(pressViewed);
+  pressViewedRef.current = pressViewed;
+  const canMark = markable !== null;
 
   const selectChunk = useCallback((index: number) => {
     setShown((previous) => previous && { ...previous, active: index });
@@ -221,6 +275,15 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
         }
       }
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.code === "KeyV" && canMark && !e.altKey && !e.repeat) {
+        // The Linear panel has its own V, and a pending leader chord owns the next key.
+        if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
+        if (target?.closest?.("[data-focus-zone='linear']")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pressViewedRef.current();
+        return;
+      }
       if (chunks.length > 1) {
         if (e.code === "KeyK" || e.code === "ArrowUp") {
           e.preventDefault();
@@ -243,7 +306,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [chunks.length, activeHunk, navigateHunk, toggleCollapse, listenerActive, onNavFile]);
+  }, [chunks.length, activeHunk, navigateHunk, toggleCollapse, listenerActive, onNavFile, canMark]);
 
   if (loading && !shown) {
     return (
@@ -274,8 +337,8 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* File header + hunk navigation */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-y-1 border-b border-border/50 px-3 py-1.5">
+        <div className="flex min-w-0 flex-1 basis-32 items-center gap-1">
           {onNavFile && (
             <>
               <Tooltip>
@@ -320,7 +383,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
             </TooltipContent>
           </Tooltip>
         </div>
-        <div className="flex shrink-0 items-center gap-2 ml-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 ml-2">
           <DiffStat adds={adds} removes={removes} />
           {chunks.length > 1 && (
             <div className="flex items-center gap-0.5 ml-1">
@@ -358,6 +421,9 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
                 <TooltipContent side="bottom" className="text-[10px]">Next change (J)</TooltipContent>
               </Tooltip>
             </div>
+          )}
+          {markable && (
+            <ViewedButton state={sessionDiffState(mark, markable.digest)} onToggle={pressViewed} />
           )}
           {copied.length > 0 && <CopyDiffButton sections={copied} />}
           {onOpenZen && (

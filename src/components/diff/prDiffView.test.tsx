@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { screen, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pressCopyDiff } from "@/test/diffRefreshWorld";
 import {
@@ -141,7 +141,7 @@ describe("PR Diff view", () => {
       fileDiff("a.ts", { oldStart: 1, lines: [...lines, ...added(["fresh"])] }) +
         fileDiff("b.ts", shortChunk("later")),
     );
-    await screen.findByText("later new");
+    await waitFor(() => expect(lineTexts()).toContain("later new"));
     ctrlLeft();
     await shownFile(12, "a.ts");
 

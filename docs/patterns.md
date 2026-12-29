@@ -121,7 +121,7 @@ Toggle it in Settings → Keymap.
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
 (`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `T` opens a vault row or the vault detail as a tab, `O` opens the vault note in Obsidian from a vault row, the detail or the tab, `M` edits the body in the vault detail and tab), Conflicts (`O/T`), PrViewer
-(`A`, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), PR list (`O` open a session on the branch of the row), Obsidian note
+(`A`, `V` mark the file as viewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), the session diff (`V` mark the file as viewed), PR list (`O` open a session on the branch of the row), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated), and the
 sidebar (`R` rename · `D` delete · `X` clear chats, on the keyboard-selected
@@ -487,7 +487,8 @@ own bubble handler otherwise, so the field can't intercept it without this.
 
 A focused panel/surface exposes its actions as **single bare letters** (no
 modifier) that act on the current item, scoped to that zone so they don't fire
-globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` is off, `j`/`k` follow the reading order of the guide and `Ctrl+←/→` move between its sections), PR list (`O` open a session on the branch of the row),
+globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `V` mark the file as viewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` and `V` are off, `j`/`k` follow the reading order of the guide and `Ctrl+←/→` move between its sections), PR list (`O` open a session on the branch of the row),
+the session diff `V` (mark the file as viewed, in the view that answers the chunk keys; not in the diff of a commit, and the Linear zone keeps its own `V`),
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
 pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault
 issues, linear zone) and the Linear vault detail `M` (edit the note body, only in the

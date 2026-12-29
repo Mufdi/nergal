@@ -17,10 +17,26 @@ import {
 } from "@/stores/git";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { DiffView } from "@/components/plan/DiffView";
+import { ViewedMarkIcon } from "@/components/diff/DiffHeader";
+import {
+  listState,
+  markOf,
+  viewedFilesMapAtom,
+  viewedPrFilesMapAtom,
+  type ViewedState,
+} from "@/stores/viewedFiles";
+import { useViewedFiles } from "@/hooks/useViewedFiles";
 import { ConflictsPanel } from "@/components/git/ConflictsPanel";
 import { PrViewer } from "@/components/git/PrViewer";
 import { setPrViewModeAtom } from "@/stores/prGuide";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
+
+const NO_FILES: string[] = [];
+
+function fileNameTone(viewed: ViewedState, isCurrent: boolean): string {
+  if (isCurrent) return "text-foreground";
+  return viewed === "viewed" ? "text-muted-foreground" : "text-foreground/80";
+}
 
 /// Full-screen diff review overlay with git sidebar.
 export function GitFullView() {
@@ -33,6 +49,11 @@ export function GitFullView() {
   const navigate = useSetAtom(zenModeNavigateAtom);
   const selectFile = useSetAtom(zenModeSelectFileAtom);
   const [zone, setZone] = useAtom(zenActiveZoneAtom);
+  const marksShown = state.open && !state.commit && state.sessionId !== null;
+  useViewedFiles(state.sessionId ?? "", marksShown ? state.files : NO_FILES);
+  const viewedMap = useAtomValue(viewedFilesMapAtom);
+  const viewedState = (path: string): ViewedState =>
+    marksShown ? listState(markOf(viewedMap[state.sessionId ?? ""], path)) : null;
 
   const closeAll = useCallback(() => {
     if (conflictsZen) setConflictsZen(false);
@@ -193,6 +214,7 @@ export function GitFullView() {
   if (!state.open || !state.filePath || !state.sessionId) return null;
 
   const fileName = state.filePath.split("/").pop() ?? state.filePath;
+  const viewedCount = state.files.filter((path) => viewedState(path) === "viewed").length;
 
   return (
     <div
@@ -285,6 +307,9 @@ export function GitFullView() {
           <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Files ({state.files.length})
           </span>
+          {viewedCount > 0 && (
+            <span className="ml-2 mr-auto text-[10px] text-muted-foreground">{viewedCount} viewed</span>
+          )}
           <span className="text-[9px] text-muted-foreground/50">
             {zone === "sidebar" ? "j/k move · Enter pick" : "Alt+→ to focus"}
           </span>
@@ -295,6 +320,7 @@ export function GitFullView() {
             const isCursor = zone === "sidebar" && sidebarCursor === i;
             const filename = fp.split("/").pop() ?? fp;
             const dir = fp.includes("/") ? fp.slice(0, fp.lastIndexOf("/")) : "";
+            const viewed = viewedState(fp);
             return (
               <button
                 key={fp}
@@ -310,8 +336,11 @@ export function GitFullView() {
                       : "border-l-transparent hover:bg-secondary/30"
                 }`}
               >
-                <span className={`truncate font-mono text-[11px] ${isCurrent ? "text-foreground" : "text-foreground/80"}`}>
-                  {filename}
+                <span className="flex items-center gap-2">
+                  <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${fileNameTone(viewed, isCurrent)}`}>
+                    {filename}
+                  </span>
+                  <ViewedMarkIcon state={viewed} />
                 </span>
                 {dir && (
                   <span className="truncate font-mono text-[9px] text-muted-foreground/60">
@@ -338,6 +367,7 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
   const filesCache = useAtomValue(prFilesCacheAtom);
   const [selectedMap, setSelectedMap] = useAtom(selectedPrFileAtom);
   const files = filesCache[key] ?? [];
+  const viewedMarks = useAtomValue(viewedPrFilesMapAtom)[key];
   const selected = selectedMap[key] ?? null;
   const [cursor, setCursor] = useState(0);
   const setViewMode = useSetAtom(setPrViewModeAtom);
@@ -411,6 +441,7 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
             const isCursor = sidebarActive && cursor === i;
             const filename = f.path.split("/").pop() ?? f.path;
             const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+            const viewed = listState(markOf(viewedMarks, f.path));
             return (
               <button
                 key={f.path}
@@ -427,9 +458,10 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${isCurrent ? "text-foreground" : "text-foreground/80"}`}>
+                  <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${fileNameTone(viewed, isCurrent)}`}>
                     {filename}
                   </span>
+                  <ViewedMarkIcon state={viewed} />
                   <span className="shrink-0 font-mono text-[9px]">
                     <span className="text-green-400">+{f.adds}</span>
                     <span className="text-muted-foreground/40 px-0.5">/</span>

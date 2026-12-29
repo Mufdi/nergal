@@ -8,7 +8,7 @@ f7fc521946915a95ccf8b3158bc3e0bd0f29c8b5  src/components/diff/diffResize.test.ts
 3c51564603ff155b2e52009cbf9ba70867a91322  src/components/diff/diffCopy.test.tsx
 26e2673b1cb50634035916a248ea2a754ed4e749  src/test/prDiffWorld.tsx
 58c51192d4271f7def80f7e694eb9279487e4b6d  src/test/diffLookWorld.tsx
-216b9769d0ddeec083e234aa43de08dc9b43aaa4  src/components/diff/prDiffView.test.tsx
+53b9f8b3796a65f5d0b8adb53dcf998f291a30b9  src/components/diff/prDiffView.test.tsx
 b0582b73a276daa337495b2077605eb32b14dcf4  src/components/diff/prDiffNotes.test.tsx
 6329177556b461d03046ce5a4a486245d362f473  src/components/diff/diffHeader.test.tsx
 4c8426c3e031ba940bb7e3e1ba239cdfebc79ede  src/components/diff/diffWordMarks.test.tsx

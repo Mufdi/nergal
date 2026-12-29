@@ -1,9 +1,10 @@
 import { useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { Copy } from "lucide-react";
+import { Check, CircleDot, Copy, Square, SquareCheck } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModelSection } from "@/lib/diffModel";
 import { toastsAtom } from "@/stores/toast";
+import type { ViewedState } from "@/stores/viewedFiles";
 
 export function DiffPath({ path }: { path: string }) {
   const cut = path.lastIndexOf("/") + 1;
@@ -41,6 +42,58 @@ export function DiffStat({ adds, removes }: { adds: number; removes: number }) {
           <span key={i} data-segment={kind} className="size-1.5 rounded-[1px]" />
         ))}
       </span>
+    </span>
+  );
+}
+
+export function ViewedButton({ state, onToggle }: { state: ViewedState; onToggle: () => void }) {
+  const viewed = state === "viewed";
+  const Icon = viewed ? SquareCheck : Square;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-[10px]">
+      {state === "changed" && (
+        <span className="flex items-center gap-1 text-foreground/80">
+          <CircleDot size={10} aria-hidden className="text-warning" />
+          <span>Changed since viewed</span>
+        </span>
+      )}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-pressed={viewed}
+              className={`flex h-5 shrink-0 items-center gap-1 rounded px-1 font-sans transition-colors ${
+                viewed
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            />
+          }
+        >
+          <Icon size={11} aria-hidden />
+          Viewed
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="text-[10px]">
+          {viewed ? "Remove the viewed mark (V)" : "Mark as viewed (V)"}
+        </TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}
+
+export function ViewedMarkIcon({ state }: { state: ViewedState }) {
+  if (state === null) return null;
+  const viewed = state === "viewed";
+  const Icon = viewed ? Check : CircleDot;
+  return (
+    <span
+      role="img"
+      aria-label={viewed ? "Viewed" : "Changed since viewed"}
+      className={`flex shrink-0 items-center ${viewed ? "text-success" : "text-warning"}`}
+    >
+      <Icon size={10} aria-hidden />
     </span>
   );
 }

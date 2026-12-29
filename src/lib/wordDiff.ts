@@ -100,6 +100,11 @@ export function marksOf(line: DiffLine): TextSpan[] {
   return marks.get(line) ?? NO_MARKS;
 }
 
+export function carryMarks(from: DiffLine, to: DiffLine): void {
+  const found = marks.get(from);
+  if (found) marks.set(to, found);
+}
+
 export function needsMarks(chunk: Hunk, line: DiffLine): boolean {
   return !marks.has(line) && partnersOf(chunk).has(line);
 }

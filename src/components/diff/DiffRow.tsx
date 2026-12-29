@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { DiffCode } from "@/components/diff/DiffCode";
 import type { DiffRowData } from "@/lib/diffLayout";
 import type { DiffLine, Hunk } from "@/lib/prDiff";
@@ -16,6 +16,7 @@ function LineNumber({ side, line, split }: { side: "old" | "new"; line: DiffLine
 
 function Code({ side, chunk, line }: { side: "unified" | "old" | "new"; chunk: Hunk; line: DiffLine }) {
   const wrap = side === "unified" ? "whitespace-pre" : "min-w-0 whitespace-pre-wrap break-all";
+  const holder = useRef<HTMLSpanElement>(null);
   return (
     <>
       <span
@@ -25,11 +26,12 @@ function Code({ side, chunk, line }: { side: "unified" | "old" | "new"; chunk: H
         {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
       </span>
       <span
+        ref={holder}
         data-diff-code={side}
         data-no-newline={line.noNewline ? "" : undefined}
         className={`flex-1 ${wrap} data-[no-newline]:after:select-none data-[no-newline]:after:pl-2 data-[no-newline]:after:text-muted-foreground data-[no-newline]:after:content-['No_newline_at_end_of_file']`}
       >
-        <DiffCode chunk={chunk} line={line} />
+        <DiffCode chunk={chunk} line={line} holder={holder} />
       </span>
     </>
   );

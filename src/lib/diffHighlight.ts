@@ -112,6 +112,11 @@ export function coloursOf(line: DiffLine): SyntaxSpan[] {
   return coloured.get(line) ?? NO_SPANS;
 }
 
+export function carryColours(from: DiffLine, to: DiffLine): void {
+  const spans = coloured.get(from);
+  if (spans) coloured.set(to, spans);
+}
+
 function splitSides(chunk: Hunk): Sides {
   let sides = sidesOf.get(chunk);
   if (sides) return sides;
@@ -198,8 +203,15 @@ function runSlice() {
   while (queue.length > 0 && performance.now() < deadline) {
     const job = queue[0];
     if (job.users > 0) {
-      if (!job.steps.next().done) continue;
-      finished = true;
+      try {
+        if (!job.steps.next().done) continue;
+        finished = true;
+      } catch (error) {
+        console.error("[diff] highlight failed:", error);
+        // Left in `jobs`, so that the rows that mount later do not parse it again.
+        queue.shift();
+        continue;
+      }
     }
     queue.shift();
     job.jobs.delete(job.key);

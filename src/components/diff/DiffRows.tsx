@@ -246,7 +246,7 @@ export function DiffRows({
   });
   const contentRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
-  const measured = useMeasuredItems(contentRef, { width: view.width, scale });
+  const measured = useMeasuredItems(contentRef, { width: view.width, charWidth: view.charWidth, scale });
   const cellColumns =
     split && view.width && view.charWidth
       ? Math.max(
@@ -289,7 +289,8 @@ export function DiffRows({
       const el = scrollRef.current;
       if (el) el.scrollTop = top;
       topRef.current = top;
-      setView((current) => (current.top === top ? current : { ...current, top }));
+      // Also for an unchanged `view.top`: a scroll that mounted nothing new left it behind.
+      setView((current) => ({ ...current, top }));
     },
     [scrollRef],
   );

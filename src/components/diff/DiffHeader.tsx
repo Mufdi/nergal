@@ -6,16 +6,34 @@ import type { ModelSection } from "@/lib/diffModel";
 import { toastsAtom } from "@/stores/toast";
 import type { ViewedState } from "@/stores/viewedFiles";
 
-export function DiffPath({ path }: { path: string }) {
+// A folder has no width of its own and only fills what the names leave, so it gives way first.
+function PathParts({ path, nameClass = "" }: { path: string; nameClass?: string }) {
   const cut = path.lastIndexOf("/") + 1;
-  if (cut === 0) return path;
   return (
     <>
-      <span data-diff-folder className="text-muted-foreground">
-        {path.slice(0, cut)}
+      {cut > 0 && (
+        <span data-diff-folder className="w-0 max-w-max grow truncate text-muted-foreground">
+          {path.slice(0, cut)}
+        </span>
+      )}
+      <span data-diff-name className={`min-w-0 truncate ${nameClass}`}>
+        {path.slice(cut)}
       </span>
-      {path.slice(cut)}
     </>
+  );
+}
+
+export function DiffPath({ path, renamedFrom }: { path: string; renamedFrom?: string | null }) {
+  return (
+    <span className="flex min-w-0">
+      {renamedFrom && (
+        <>
+          <PathParts path={renamedFrom} nameClass="shrink-[100]" />
+          <span className="shrink-0 whitespace-pre"> → </span>
+        </>
+      )}
+      <PathParts path={path} />
+    </span>
   );
 }
 

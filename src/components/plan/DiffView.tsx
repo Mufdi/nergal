@@ -338,7 +338,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* File header + hunk navigation */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-y-1 border-b border-border/50 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 basis-32 items-center gap-1">
+        <div className="flex min-w-0 flex-auto items-center gap-1">
           {onNavFile && (
             <>
               <Tooltip>
@@ -372,10 +372,9 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
             </>
           )}
           <Tooltip>
-            <TooltipTrigger className="cursor-default min-w-0">
-              <span className="block truncate text-[11px] font-medium text-foreground/80 font-mono">
-                {renamedFrom && `${renamedFrom} → `}
-                <DiffPath path={relPath} />
+            <TooltipTrigger className="min-w-0 flex-1 cursor-default text-left">
+              <span className="block text-[11px] font-medium text-foreground/80 font-mono">
+                <DiffPath path={relPath} renamedFrom={renamedFrom} />
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-md">

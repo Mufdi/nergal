@@ -84,7 +84,7 @@ Copying a selection that touches diff lines SHALL give the text of every line be
 
 ### Requirement: The ends and the side of a copied selection
 
-In split the clipboard SHALL hold only one side: that of the cell where the selection starts, or else the new side (right). The highlight SHALL show the same side. A row without that side SHALL add nothing. An end inside the code of that side counts at its character. Any other end counts by its place: before that code it is the start of the row, after it the end of the row. An end outside the diff counts as the start or the end of the diff.
+In split the clipboard SHALL hold only one side: that of the cell where the selection starts, or else the new side (right). The highlight SHALL show the same side. A row without that side SHALL add nothing. An end inside the code of that side counts at its character. Any other end counts by its place: before that code it is the start of the row, after it the end of the row. When one end lies outside the diff, it counts as the edge of what is on screen at the copy: the last row that shows when it lies after the diff, and the first one when it lies before. It SHALL NOT pass the other end. A selection with both ends outside the diff, around all of it, counts as the whole diff. An end inside the diff counts in full, also when it is scrolled away.
 
 #### Scenario: Split copies one side
 
@@ -107,7 +107,16 @@ In split the clipboard SHALL hold only one side: that of the cell where the sele
 - **GIVEN** a chunk of 3,000 lines `line n`, followed by a chunk with the line `tail`
 - **WHEN** the user selects from the start of line 5 to the second separator and copies
 - **THEN** the clipboard holds the 2,996 lines from `line 5` to `line 3000`
-- **AND** a selection from the start of line 5 to a point after the diff gives 2,997 lines, ending with `tail`
+- **AND** with the end of the diff on screen, a selection from the start of line 5 to a point after the diff gives 2,997 lines, ending with `tail`
+
+#### Scenario: A drag out of the view stops at the rows on screen
+
+- **GIVEN** a chunk of 3,000 lines `line n` in a view 720 px high at scroll 0, with 39 lines on screen
+- **WHEN** the user selects from the start of line 1 to a point after the diff and copies
+- **THEN** the clipboard holds `line 1` to `line 39`
+- **AND** after a scroll of 1,828 px the same selection gives `line 1` to `line 140`
+- **AND** at that scroll, a selection from the end of line 120 to a point before the diff gives `line 101` to `line 120`
+- **AND** a selection from a point before the diff to a point after it gives all 3,000 lines
 
 ### Requirement: Copy diff copies the diff of the shown file
 
@@ -134,7 +143,7 @@ The header of the diff panel, the full view and the PR Diff view SHALL offer a `
 
 ### Requirement: A refresh keeps the place of the user
 
-When the diff of the shown file is read again, the line nearest to the top of the view that is unique before and after SHALL keep its position. When no unique line survives, the scroll position SHALL stay. Inside one pull request a change of file SHALL keep the collapsed chunks of every file, also across a refresh, and SHALL show the file at its active chunk. Another pull request, and in the diff panel another file, commit or session, SHALL start at its first chunk, expanded, at scroll 0.
+When the diff of the shown file is read again, the line nearest to the top of the view that is unique before and after SHALL keep its position. When no unique line survives, the scroll position SHALL stay. Inside one pull request a change of file SHALL keep the collapsed chunks of every file, also across a refresh, and SHALL show the file at its active chunk. Another pull request, and in the diff panel another file, commit or session, SHALL start at its first chunk, expanded, at scroll 0. Another file, in every view, SHALL start at the starts of its lines; a refresh of the same file SHALL keep the horizontal scroll.
 
 #### Scenario: Lines added above keep the top line
 
@@ -153,6 +162,13 @@ When the diff of the shown file is read again, the line nearest to the top of th
 - **GIVEN** a view 100 px high on a new file of 100 lines where lines 40 and 50 read `}` and all others differ, with line 50 at the top, scroll 910
 - **WHEN** a refresh inserts 10 new distinct lines at the start of the file
 - **THEN** the scroll is 1090, with the old line 50 at the top
+
+#### Scenario: Another file starts at its line starts
+
+- **GIVEN** a diff scrolled 300 px to the right, in the diff panel and in the PR Diff view
+- **WHEN** another file opens
+- **THEN** the horizontal scroll is 0
+- **AND** a refresh of the same file keeps 300
 
 #### Scenario: Another pull request starts fresh
 
@@ -288,7 +304,7 @@ A first read SHALL show `Loading diff...`. A failed read SHALL show its error. A
 
 ### Requirement: Rows show the structure of the diff
 
-Each chunk SHALL start with one separator row. It SHALL show the enclosing function, or `Start of file` at line 1, or else `Line N`, plus the count of unchanged lines before the chunk. The header SHALL show the folder dimmed, the added and removed counts and a bar of 5 segments. Each side with a change SHALL hold at least 1 segment.
+Each chunk SHALL start with one separator row. It SHALL show the enclosing function, or `Start of file` at line 1, or else `Line N`, plus the count of unchanged lines before the chunk. The header SHALL show the folder dimmed, the added and removed counts and a bar of 5 segments. Each side with a change SHALL hold at least 1 segment. When the header lacks room, the folders SHALL be cut before the file name, and in a rename the old name before the new one; a file name SHALL be cut only when it does not fit by itself.
 
 #### Scenario: Separator content
 
@@ -296,6 +312,13 @@ Each chunk SHALL start with one separator row. It SHALL show the enclosing funct
 - **WHEN** the diff shows
 - **THEN** the first separator reads `Start of file` without a count
 - **AND** the second reads `export function SavedDocView({` and `58 unchanged lines`
+
+#### Scenario: The folder gives way first
+
+- **GIVEN** a header for a rename of `src/old/before.ts` to `src/lib/new.ts`
+- **WHEN** the header has less room than the two paths
+- **THEN** the folders `src/old/` and `src/lib/` are cut first, then `before.ts`, then `new.ts`
+- **AND** its text reads `src/old/before.ts → src/lib/new.ts`
 
 #### Scenario: Header proportion
 

@@ -27,6 +27,7 @@ import {
   clampTop,
   columnsOf,
   heightTable,
+  lineRowsBetween,
   refreshedTop,
   SEPARATOR_HEIGHT,
   separatorTop,
@@ -117,7 +118,7 @@ function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   );
 }
 
-function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }: SeparatorProps) {
+export function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }: SeparatorProps) {
   return (
     <div
       data-diff-row="separator"
@@ -259,7 +260,12 @@ export function DiffRows({
     [items, scale, cellColumns, measured.heights],
   );
   measured.tableRef.current = table;
-  const { lockSide } = useDiffSelection({ contentRef, items, split, activeView });
+  const onScreen = () => {
+    const el = scrollRef.current;
+    if (!el) return { first: 0, end: 0 };
+    return lineRowsBetween(table, el.scrollTop, el.scrollTop + diffMetrics.viewport(el).height);
+  };
+  const { lockSide } = useDiffSelection({ contentRef, items, split, activeView, onScreen });
 
   // The DOM clamps scrollTop as soon as the content shrinks, so the place to restore is kept here.
   const topRef = useRef(0);
@@ -319,6 +325,7 @@ export function DiffRows({
     const previous = shownRef.current;
     shownRef.current = { table, chunks, source };
     const el = scrollRef.current;
+    if (el && previous.source !== source) el.scrollLeft = 0;
     if (previous.table === table || !el) return;
     let top = topRef.current;
     if (previous.source !== source) top = 0;

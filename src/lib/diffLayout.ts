@@ -176,6 +176,25 @@ export function visibleItems(table: HeightTable, top: number, height: number): n
   return visible;
 }
 
+/// The line rows that show between two heights, as boundaries in the count of all line rows.
+export function lineRowsBetween(table: HeightTable, from: number, to: number): { first: number; end: number } {
+  let first = 0;
+  let end = 0;
+  table.items.forEach((item, i) => {
+    if (item.kind !== "block") return;
+    let y = table.offsets[i];
+    for (const row of item.rows) {
+      const height = rowHeight(row, table.scale, table.cellColumns);
+      if (row.kind !== "separator") {
+        if (y + height <= from) first++;
+        if (y < to) end++;
+      }
+      y += height;
+    }
+  });
+  return { first, end };
+}
+
 export function clampTop(top: number, total: number, height: number): number {
   return Math.max(0, Math.min(top, total - height));
 }

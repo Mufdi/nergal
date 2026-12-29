@@ -29,6 +29,7 @@ export function selectionText(
   items: DiffItem[],
   selection: Selection,
   split: boolean,
+  onScreen: () => { first: number; end: number },
 ): string | null {
   const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
   if (!range || range.collapsed || !range.intersectsNode(content)) return null;
@@ -79,10 +80,16 @@ export function selectionText(
     return { boundary: "boundary" in at ? at.boundary : at.row };
   }
 
-  const start = position(range.startContainer, range.startOffset) ?? { boundary: 0 };
-  const end = position(range.endContainer, range.endOffset) ?? { boundary: lines.length };
-  const from = "boundary" in start ? { row: start.boundary, column: 0 } : start;
-  const to = "boundary" in end ? { row: end.boundary - 1, column: Infinity } : end;
+  const start = position(range.startContainer, range.startOffset);
+  const end = position(range.endContainer, range.endOffset);
+  let from = start && ("boundary" in start ? { row: start.boundary, column: 0 } : start);
+  let to = end && ("boundary" in end ? { row: end.boundary - 1, column: Infinity } : end);
+  // One end dragged out of the list takes no more than what shows there. A selection around the
+  // whole list, as Ctrl+A makes it, takes everything.
+  if (from && !to) to = { row: Math.max(onScreen().end - 1, from.row), column: Infinity };
+  if (to && !from) from = { row: Math.min(onScreen().first, to.row), column: 0 };
+  from ??= { row: 0, column: 0 };
+  to ??= { row: lines.length - 1, column: Infinity };
 
   const copied: string[] = [];
   for (let i = from.row; i <= to.row; i++) {

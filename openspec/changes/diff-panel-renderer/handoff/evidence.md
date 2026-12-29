@@ -198,3 +198,18 @@ The failure is "Collapsed chunks survive a file round trip": `findByText("later 
 - Ruling (orchestrator, 2026-12-29): the locked `src/components/diff/prDiffView.test.tsx` found the refreshed line with `findByText("later new")`, which fails once a word mark splits the line into spans. The scenario is about the text of the line, so it now asserts `await waitFor(() => expect(lineTexts()).toContain("later new"))`. Old hash `216b9769d0ddeec083e234aa43de08dc9b43aaa4`, new hash `47c0b24fae7403c68815ceb702290eda30635a97`. No other assertion changed.
 
 The ruling left the `screen` import unused in `prDiffView.test.tsx`; removed, hash 47c0b24f to 53b9f8b3.
+
+## Fixes from the deb11 walk (2026-12-29)
+
+New file `src/components/diff/diffWalk.test.tsx`: 6 of 8 tests failed before the fixes (the other 2 guard the refresh scroll and select-all).
+
+```
+$ npx vitest run src/components/diff src/components/git src/components/plan src/components/zen src/lib --maxWorkers=3
+  Test Files  5 failed | 211 passed (216); Tests  41 failed | 1851 passed (1892)
+```
+
+All 41 failures are in the `prGuide{Auto,Description,NoWait,Sections,Translate}` Red tests of another change, and the one `tsc` error is in `src/test/prGuideWorld.tsx` of the same change.
+
+- Decision (orchestrator): an end outside the list counts as the edge of what is on screen at the copy. It replaces "an end outside the list is the list end". Both ends outside still means the whole diff, so `Ctrl+A` copies all. No locked test changed.
+- Header: the PR header already wraps (`flex-wrap`, added after the walked build), so nothing is pushed out of view.
+- Header layout checked in headless Chromium with the built CSS, not in WebKitGTK: at 260, 390, 520 and 900 px the file name is whole, the folders are cut first and no button leaves the header.

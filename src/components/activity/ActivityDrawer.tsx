@@ -533,7 +533,7 @@ export function ActivityDrawer() {
                 className="h-5 w-24 bg-transparent text-[10px] text-foreground outline-none placeholder:text-muted-foreground/50"
               />
             </div>
-            <div className="flex items-center gap-0.5 overflow-x-auto scrollbar-none">
+            <div className="flex flex-wrap items-center gap-0.5">
               {TYPE_ORDER.map((t) => {
                 const active = activeTypes.has(t);
                 return (

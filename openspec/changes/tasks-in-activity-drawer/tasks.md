@@ -23,4 +23,4 @@
 
 - [x] 5.1 `npx tsc --noEmit` and `npx vitest run`
 - [x] 5.2 Update `docs/patterns.md`, `docs/shortcuts.md` and `docs/design.md`
-- [ ] 5.3 Walk in the sandbox: the drawer with tasks and events, a long task name, a narrow window, the count with the drawer closed
+- [x] 5.3 Walk in the sandbox: the drawer with tasks and events, a long task name, a narrow window, the count with the drawer closed

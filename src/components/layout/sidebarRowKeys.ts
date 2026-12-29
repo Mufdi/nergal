@@ -39,9 +39,12 @@ export function useSidebarRowKeys(): void {
       // active zone — `data-nav-selected` persists after the user moves on,
       // and a stale match here would steal "d"/"r" from other panels (a
       // stash drop used to open the delete-session modal, BUG-03 v0.2.0).
+      // The activity drawer is no zone of `focusZoneAtom`: the atom still says "sidebar" while
+      // its task list has the keys.
+      const inDrawer = !!target?.closest("[data-focus-zone='activity']");
       const row =
         mouseRow ??
-        (appStore.get(focusZoneAtom) === "sidebar"
+        (!inDrawer && appStore.get(focusZoneAtom) === "sidebar"
           ? document.querySelector<HTMLElement>(`${ROW}[data-nav-selected='true']`)
           : null);
       if (!row) return;

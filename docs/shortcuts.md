@@ -94,6 +94,15 @@ sessions. Two mitigations, layered:
    native muscle memory for users who lean on those specific agent bindings
    constantly. Toggle in Settings → Keymap; see `docs/patterns.md` §1.4.
 
+### Activity drawer: bare `C` and `D`
+
+With the keys in the activity drawer, `C` clears the list that holds the cursor
+(the completed tasks of the mini panel, or the timeline) and `D` deletes the
+selected task. The drawer stops both, so no panel behind it acts on them, and the
+sidebar does not take them for its selected row. A `D` with the mouse over a
+sidebar row still deletes that row (`docs/patterns.md` §8). Neither letter is a
+registry entry; `leader t` (Clear Completed Tasks) works from anywhere.
+
 ### Text size: `Ctrl` with `+`, `-`, `0`
 
 `text-size-increase`, `text-size-decrease` and `text-size-reset` size the text of

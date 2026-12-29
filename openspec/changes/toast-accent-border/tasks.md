@@ -6,5 +6,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 `npx tsc --noEmit`, `npx vitest run`, `cargo clippy`, `cargo test`, `cargo fmt --check`
+- [x] 2.1 `npx tsc --noEmit`, `npx vitest run`, `cargo clippy`, `cargo test`, `cargo fmt --check`
 - [ ] 2.2 Screenshot check: one toast with the border on and off, dark and light

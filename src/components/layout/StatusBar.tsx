@@ -6,6 +6,8 @@ import { activeGitInfoAtom, refreshGitInfoAtom, renameBranchSignalAtom } from "@
 import { loadSessionFilesAtom } from "@/stores/files";
 import { loadPinnedNotesAtom } from "@/stores/pinnedNotes";
 import { activitySummaryAtom, activityDrawerOpenAtom } from "@/stores/activity";
+import { activeSessionTasksAtom } from "@/stores/tasks";
+import { useLoadSessionTasks } from "@/hooks/useSessionTasks";
 import { activeAgentMetadataAtom } from "@/stores/agent";
 import { planReviewStatusMapAtom } from "@/stores/plan";
 import { pendingAsksAtom, pendingAttentionAtom } from "@/stores/askUser";
@@ -88,6 +90,8 @@ export function StatusBar() {
   const loadPinned = useSetAtom(loadPinnedNotesAtom);
   const cwd = useAtomValue(activeCwdAtom);
   const summary = useAtomValue(activitySummaryAtom);
+  useLoadSessionTasks(sessionId);
+  const activeTasks = useAtomValue(activeSessionTasksAtom).filter((t) => t.status !== "completed").length;
   const setDrawerOpen = useSetAtom(activityDrawerOpenAtom);
   const sl = useAtomValue(activeAgentStatusAtom);
   const lastResponseEffort = useAtomValue(activeLastResponseEffortAtom);
@@ -274,6 +278,14 @@ export function StatusBar() {
               </>
             ) : (
               <span className="shrink-0">No activity</span>
+            )}
+            {activeTasks > 0 && (
+              <>
+                <span className="shrink-0 text-muted-foreground/60">│</span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {activeTasks} {activeTasks === 1 ? "task" : "tasks"}
+                </span>
+              </>
             )}
             <ChevronUp className="ml-1 size-3 shrink-0" />
           </TooltipTrigger>

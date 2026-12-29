@@ -143,7 +143,7 @@ stateDiagram-v2
 
 ## Execution order
 
-1. Backend: `get_pr_description(workspace_id, pr_number)` in `pr_guide.rs`, async, one 60 second deadline, body cut at 65,536 bytes with a `cut` flag in the answer, no log of its text; coverage row. Config field `pr_guide_auto` with default true for old files; agent key in the class that asks.
+1. Backend: `get_pr_description(workspace_id, pr_number)` in `pr_guide.rs`, async, one 60 second deadline, the answer is `{ body, cut }` with the body cut at 65,536 bytes and `cut` (boolean) saying so, an empty body is not an error, no log of its text; coverage row. Config field `pr_guide_auto` with default true for old files; agent key in the class that asks.
 2. `src/lib/generatedFiles.ts` (pure): exact lock file names, `*.min.js`, `*.min.css`, `*.map`, `*.snap`, `*.generated.*`, `*.pb.go`, `*_pb2.py`, `*.g.dart`, and the folders `__generated__`, `__snapshots__`, `generated`, `dist`, `vendor`, `node_modules` as whole path segments. Risk: a real source folder with one of those names. Accepted: the section still shows and names every file.
 3. `src/lib/prGuide.ts`: the generated section, `All changes`, the place and the marks across guides.
 4. `src/stores/prGuide.ts`: the place of `All changes` and its toggled content keys, reviewed sections, the cancel mark, the description (last good text per pull request, plus the `updatedAt` it was read for). A step skips sections without chunks.
@@ -155,3 +155,10 @@ stateDiagram-v2
 Existing tests: those that expect an empty view or a press of `Write guide` were written for the setting off. `prGuideWorld.tsx` sets it off for them, and only the tests of this revision turn it on. "Opening the guide costs nothing" becomes "The setting is off".
 
 Security verdicts: only a key or a click of the user in the viewer starts the automatic run. A mount, a link or an agent command cannot. The description passes the same markdown gate as the explanations. A translation sends the description again, on a press.
+
+### Revision 2: interfaces the locked frontend tests rely on
+
+- Sections are `role=region` named by their title, `All changes` included. The description is not a region.
+- Buttons: `Previous section`, `Next section`, `Reviewed` (`aria-pressed`), `Copy diff` per section, `Retry`, `Translate`. Texts: `Section N of M`, `N of M reviewed`, `Loading PR #12` while the diff loads in the Guide view. The hint of `V` in the Guide view is `reviewed`.
+- `prViewerKeys` already has `canMarkViewed` for the Diff view (FRI-802). The mark of the guide needs its own field.
+- The switch is named `Write the guide when I open it`; `SummarySection` renders it, disabled while the summaries are off.
